@@ -4,7 +4,7 @@
 
 use super::element_rows::ElementView;
 use super::elements::DenseView;
-use super::{value, PropertyFrame, Stage};
+use super::{ArithFrame, KeyedStore, PropertyFrame, Stage, value};
 use crate::bytecode::{Operand, Register};
 
 /// The element frame's contract for a stencil. The only method a stencil frame must override is
@@ -14,21 +14,101 @@ use crate::bytecode::{Operand, Register};
 /// the fast-then-host join), so they are not overrides. `index_get_host` is declared on `PropertyFrame`,
 /// which this trait extends, and refuses there (`None`); `stored` is the same fast-then-slow join as
 /// `element_probed`. Neither is redeclared here, since a second declaration would make the call ambiguous.
-pub trait ElementFrame<S: Stage>: PropertyFrame<S> {
+pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
+    /// Whether a store row its plan leaves takes the VM's store in place (`field_store`, `element_store`). A frame
+    /// that keeps declining answers `false`, and the row stays unresolved.
+    #[inline(always)]
+    fn general_stores(&self) -> bool {
+        false
+    }
+
+    /// Whether a load row its plan leaves takes the VM's read in place (`field_load`, `element_load`). A frame
+    /// that keeps declining answers `false`, and the row stays unresolved.
+    #[inline(always)]
+    fn general_loads(&self) -> bool {
+        false
+    }
+
+    /// The VM's indexed read of `base[key]` (`Vm::load_element_step`) into `destination`, a symbol key's getter in
+    /// place as `field_load`'s. `None` where the frame has no host, or the read raised or pushed its getter.
+    #[inline(always)]
+    fn element_load(
+        &mut self,
+        _stage: &mut S,
+        _operands: [Operand; 2],
+        _destination: Register,
+    ) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+
+    /// The VM's keyed store `store`: a placeholder word where it stored. `None` where the frame has no host, or the
+    /// store raised, leaving the instruction to the interpreter.
+    #[inline(always)]
+    fn element_store(&mut self, _stage: &mut S, _store: KeyedStore) -> Option<S::Word> {
+        None
+    }
+
     /// The dense view of the array in base register `base` that the frame's array storage proofs
     /// hold, its readable elements, or its writable ones where `writable` (a store replacing in
     /// place). A frame that proves no storage answers `None`, and the access takes its own proof.
     #[inline(always)]
-    fn proved_view(&mut self, _stage: &mut S, _base: Register, _writable: bool) -> Option<DenseView<S::Word>> { None }
+    fn proved_view(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _writable: bool,
+    ) -> Option<DenseView<S::Word>> {
+        None
+    }
+
+    /// The element `base[key]` reads where the frame's facts place it whole (a closed array literal's
+    /// sealed word, or a value the frame keeps): no view and no guard. `None` where the frame holds no such
+    /// plan, and the read takes its view.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    fn planned_element(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _key: Operand,
+    ) -> Option<S::Word> {
+        None
+    }
+
+    /// The store of register `value` to `base[key]` where the frame's facts place the element whole (a closed
+    /// array literal's sealed word at an index its key's fact bounds into the literal): one store, no view and
+    /// no guard; the stored word. `None` where the frame holds no such plan, and the store takes its view.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    fn planned_element_store(
+        &mut self,
+        _stage: &mut S,
+        _base: Register,
+        _key: Register,
+        _value: Register,
+    ) -> Option<S::Word> {
+        None
+    }
 
     /// The VM's store of `value` to `base[key]` where no in-place replacement answers it: an
     /// added element, a typed array, a keyed property, a setter; a failure leaves at `miss`.
     #[inline(always)]
-    fn index_set_host(&mut self, _stage: &mut S, _base: S::Word, _key: S::Word, _value: S::Word, _miss: S::Miss) -> Option<()> { None }
+    fn index_set_host(
+        &mut self,
+        _stage: &mut S,
+        _base: S::Word,
+        _key: S::Word,
+        _value: S::Word,
+        _miss: S::Miss,
+    ) -> Option<()> {
+        None
+    }
 
     /// The base of the array record table, which an element access addresses.
     #[inline(always)]
-    fn array_records(&mut self, _stage: &mut S) -> Option<S::Word> { None }
+    fn array_records(&mut self, _stage: &mut S) -> Option<S::Word> {
+        None
+    }
 
     /// The tagged word of an element access's key operand; a register's by default.
     #[inline(always)]
@@ -63,36 +143,66 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> {
     /// (`elements::any_backing_element`: wide, narrow and double), as the interpreter's frame
     /// does; a frame that keeps views proves the wide one alone (`prove_view`).
     #[inline(always)]
-    fn reads_any_backing(&self) -> bool { false }
+    fn reads_any_backing(&self) -> bool {
+        false
+    }
 
     /// Whether a typed element a kept view reads is its `Value` word (`typed_read_value`) rather
     /// than its Number's `f64` word (`typed_read`): a frame whose registers hold values (the
     /// interpreter's lane) takes the value, so an int32 element stays an int32; a tier that keeps
     /// the Number unboxed takes the `f64`.
     #[inline(always)]
-    fn typed_values(&self) -> bool { false }
+    fn typed_values(&self) -> bool {
+        false
+    }
 
     /// The view of the array `base` an earlier access proved, or its loop's entering edge did for
     /// a typed array, which no storage change has retired; a view proved writable answers a read too.
     #[inline(always)]
-    fn kept_view(&mut self, _stage: &mut S, _base: S::Word, _writable: bool) -> Option<ElementView<S::Word>> { None }
+    fn kept_view(
+        &mut self,
+        _stage: &mut S,
+        _base: S::Word,
+        _writable: bool,
+    ) -> Option<ElementView<S::Word>> {
+        None
+    }
 
     /// Records the dense view an element access proved of the array `base`.
     #[inline(always)]
-    fn keep_view(&mut self, _stage: &mut S, _base: S::Word, _writable: bool, _view: DenseView<S::Word>) {}
+    fn keep_view(
+        &mut self,
+        _stage: &mut S,
+        _base: S::Word,
+        _writable: bool,
+        _view: DenseView<S::Word>,
+    ) {
+    }
 
     /// Continues where a store of `value` into the array `base` needs no barrier log, for a
     /// value whose type the frame did not prove immediate; a frame with no gate leaves at `miss`.
     #[inline(always)]
-    fn array_store_gate(&mut self, _stage: &mut S, _base: S::Word, _value: S::Word, _miss: S::Miss) -> Option<()> { None }
+    fn array_store_gate(
+        &mut self,
+        _stage: &mut S,
+        _base: S::Word,
+        _value: S::Word,
+        _miss: S::Miss,
+    ) -> Option<()> {
+        None
+    }
 
     /// What `fast` reads from the proved view, which leaves at the edge it is given (a hole, or
     /// an index past the backing); where it misses, `host` instead, and past the join only what
     /// both prove holds.
     #[inline(always)]
-    fn element_probed(&mut self, stage: &mut S, miss: S::Miss,
+    fn element_probed(
+        &mut self,
+        stage: &mut S,
+        miss: S::Miss,
         fast: impl FnOnce(&mut S, &mut Self, S::Miss) -> Option<S::Word>,
-        host: impl FnOnce(&mut S, &mut Self, S::Miss) -> Option<S::Word>) -> Option<S::Word> {
+        host: impl FnOnce(&mut S, &mut Self, S::Miss) -> Option<S::Word>,
+    ) -> Option<S::Word> {
         match fast(stage, self, miss) {
             Some(word) => Some(word),
             None => host(stage, self, miss),

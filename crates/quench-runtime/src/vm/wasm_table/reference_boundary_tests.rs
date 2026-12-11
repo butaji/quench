@@ -39,9 +39,7 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
     .unwrap();
     let mut vm = Vm::new(crate::SystemHost);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
-    let host_value = vm
-        .heap
-        .alloc_string("host-owned external identity".into());
+    let host_value = vm.heap.alloc_string("host-owned external identity".into());
     let reference = WasmValue::ExternRef(host_value);
     assert_eq!(
         vm.invoke_wasm(&instance, 0, &[reference]).unwrap(),
@@ -109,8 +107,7 @@ fn external_heap_reference_is_owned_by_table_and_function_boundary_checks_refere
         }],
     )
     .unwrap();
-    let binding =
-        vm.alloc_wasm_global(host_value, WasmType::EXTERNREF, Default::default(), false);
+    let binding = vm.alloc_wasm_global(host_value, WasmType::EXTERNREF, Default::default(), false);
     let binding_root = vm.root(binding);
     let imported_instance = vm
         .instantiate_wasm_module_with_imports(&imported, &[binding_root])

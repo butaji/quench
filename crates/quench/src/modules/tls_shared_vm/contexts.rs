@@ -1,9 +1,12 @@
 //! SSL_CTX ownership is weakly tied to its VM object; SSL streams retain OpenSSL refs.
-use crate::host::NodeHost;
+use crate::{host::NodeHost, modules::js::node_state};
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{NameType, SniError, Ssl, SslContextBuilder};
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
 use std::sync::OnceLock;
+#[path = "contexts/alpn.rs"]
+mod alpn;
+use alpn::select_alpn_protocol;
 
 type ServerNames = Vec<(String, usize)>;
 type AlpnProtocols = Vec<u8>;
@@ -19,7 +22,8 @@ pub(crate) struct Announcements {
 pub(crate) type SharedAnnouncements = std::sync::Mutex<Announcements>;
 
 pub(crate) fn announcements_index(
-) -> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack> {
+) -> Result<&'static openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>
+{
     static INDEX: OnceLock<
         Result<openssl::ex_data::Index<Ssl, SharedAnnouncements>, openssl::error::ErrorStack>,
     > = OnceLock::new();
@@ -30,10 +34,17 @@ pub(crate) fn announcements_index(
 }
 
 /// `ssl`'s announcements, for a callback to record into or the event loop to drain.
-pub(crate) fn with_announcements<T>(ssl: &openssl::ssl::SslRef, use_them: impl FnOnce(&mut Announcements) -> T) -> Option<T> {
+pub(crate) fn with_announcements<T>(
+    ssl: &openssl::ssl::SslRef,
+    use_them: impl FnOnce(&mut Announcements) -> T,
+) -> Option<T> {
     let index = announcements_index().ok()?;
     let shared = ssl.ex_data(*index)?;
-    Some(use_them(&mut shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+    Some(use_them(
+        &mut shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    ))
 }
 
 pub(crate) fn alpn_protocols_index(
@@ -122,7 +133,7 @@ pub(crate) fn owner(
     context: &mut NativeContext<'_>,
     receiver: RootId,
 ) -> Result<usize, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let identities = shared
         .borrow()
         .tls_contexts
@@ -148,9 +159,7 @@ pub(crate) fn register(
 ) -> Result<RootId, RootedError> {
     let object = args.first().copied().unwrap_or_else(|| context.undefined());
     let identity = context.host_weak_root(object)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .register(identity);
@@ -194,7 +203,7 @@ pub(crate) fn initialize(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_TLS_INVALID_PROTOCOL_METHOD",
+                crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
             )?;
             return Err(context.throw(error));
         };
@@ -221,7 +230,7 @@ pub(crate) fn initialize(
                 super::super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_TLS_INVALID_PROTOCOL_METHOD",
+                    crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
                 )?;
                 return Err(context.throw(error));
             }
@@ -230,7 +239,7 @@ pub(crate) fn initialize(
                 super::super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_TLS_INVALID_PROTOCOL_METHOD",
+                    crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
                 )?;
                 return Err(context.throw(error));
             }
@@ -326,56 +335,11 @@ pub(crate) fn initialize(
             openssl::error::ErrorStack::get(),
         ));
     }
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .initialize(index, configuration);
     Ok(context.undefined())
-}
-
-fn select_alpn_protocol<'a>(
-    server: &[u8],
-    client: &'a [u8],
-) -> Result<&'a [u8], openssl::ssl::AlpnError> {
-    if server.is_empty() {
-        return Err(openssl::ssl::AlpnError::NOACK);
-    }
-
-    let mut server_offset = 0;
-    while server_offset < server.len() {
-        let server_len = usize::from(server[server_offset]);
-        let server_end = server_offset + 1 + server_len;
-        if server_end > server.len() {
-            return Err(openssl::ssl::AlpnError::ALERT_FATAL);
-        }
-        let server_protocol = &server[server_offset + 1..server_end];
-
-        let mut client_offset = 0;
-        while client_offset < client.len() {
-            let client_len = usize::from(client[client_offset]);
-            let client_end = client_offset + 1 + client_len;
-            if client_end > client.len() {
-                return Err(openssl::ssl::AlpnError::ALERT_FATAL);
-            }
-            if server_protocol == &client[client_offset + 1..client_end] {
-                return Ok(&client[client_offset + 1..client_end]);
-            }
-            client_offset = client_end;
-        }
-        server_offset = server_end;
-    }
-
-    // ALPN is optional only when the peer sent no ALPN extension. If it did
-    // offer protocols but none are supported, reject the handshake with the
-    // no-application-protocol alert; otherwise incompatible clients remain
-    // connected and can hang waiting for an error that TLS never sends.
-    if client.is_empty() {
-        Err(openssl::ssl::AlpnError::NOACK)
-    } else {
-        Err(openssl::ssl::AlpnError::ALERT_FATAL)
-    }
 }
 
 #[cfg(test)]
@@ -421,7 +385,7 @@ pub(crate) fn set_options(
     else {
         return Err(RootedError::host("TLS option binding requires a number"));
     };
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut state = shared.borrow_mut();
     let configuration = state.tls_contexts.configuration(index)?;
     unsafe {
@@ -449,7 +413,7 @@ fn protocol_version(
     minimum: bool,
 ) -> Result<RootId, RootedError> {
     let index = owner(context, receiver)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut state = shared.borrow_mut();
     let configuration = state.tls_contexts.configuration(index)?;
     let version = unsafe {
@@ -463,15 +427,34 @@ fn protocol_version(
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { api, ciphers, transport_errors, sessions, entries, default_ca_certificates } = self;
-        require_quiescent(transport_errors.is_empty() && sessions.entries.is_empty() && entries.is_empty(), "a TLS context")?;
-        require_quiescent(default_ca_certificates.is_none(), "replaced default CA certificates")?;
+        let Self {
+            api,
+            ciphers,
+            transport_errors,
+            sessions,
+            entries,
+            default_ca_certificates,
+        } = self;
+        require_quiescent(
+            transport_errors.is_empty() && sessions.entries.is_empty() && entries.is_empty(),
+            "a TLS context",
+        )?;
+        require_quiescent(
+            default_ca_certificates.is_none(),
+            "replaced default CA certificates",
+        )?;
         api.write(writer)?;
         ciphers.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.api = HostSnap::read(reader)?;
         self.ciphers = HostSnap::read(reader)?;

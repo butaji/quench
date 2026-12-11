@@ -1,8 +1,8 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
+use crate::modules::js::{get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
-use crate::modules::js::{get, is_nullish, set};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(api) = shared.borrow().tls_contexts.api {
         return Ok(api);
     }
@@ -17,7 +17,11 @@ pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
     Ok(api)
 }
 /// Gives a host function the `name` Node's function of that name reports.
-fn name_function(context: &mut NativeContext<'_>, function: RootId, name: &str) -> Result<(), RootedError> {
+fn name_function(
+    context: &mut NativeContext<'_>,
+    function: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
     let key = context.string_rooted("name");
     let text = context.string_rooted(name);
     context.define_data_property_rooted(function, key, text, false, false, true)?;
@@ -50,36 +54,68 @@ fn crypto_binding(context: &mut NativeContext<'_>, native: RootId) -> Result<Roo
     Ok(binding)
 }
 /// SecureContext's native methods, then its configuration methods the engine supports.
-fn install_context_methods(context: &mut NativeContext<'_>, prototype: RootId) -> Result<(), RootedError> {
+fn install_context_methods(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+) -> Result<(), RootedError> {
     let native = [
-        ("init", crate::host::shared_vm::marked_operation!("tlsContextInit")),
-        ("setOptions", crate::host::shared_vm::marked_operation!("tlsContextSetOptions")),
-        ("getMinProto", crate::host::shared_vm::marked_operation!("tlsContextGetMinProto")),
-        ("getMaxProto", crate::host::shared_vm::marked_operation!("tlsContextGetMaxProto")),
+        (
+            "init",
+            crate::host::shared_vm::marked_operation!("tlsContextInit"),
+        ),
+        (
+            "setOptions",
+            crate::host::shared_vm::marked_operation!("tlsContextSetOptions"),
+        ),
+        (
+            "getMinProto",
+            crate::host::shared_vm::marked_operation!("tlsContextGetMinProto"),
+        ),
+        (
+            "getMaxProto",
+            crate::host::shared_vm::marked_operation!("tlsContextGetMaxProto"),
+        ),
     ];
+    for (name, operation) in native {
+        let function = context.host_function(operation.id())?;
+        install_context_method(context, prototype, name, function)?;
+    }
+    install_configured_methods(context, prototype)
+}
+
+/// The configuration methods the engine supports, each dispatching to the configure operation.
+fn install_configured_methods(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+) -> Result<(), RootedError> {
     let engine_methods = ["setClientCertEngine", "setEngineKey"];
-    let configured = super::configuration::METHODS
-        .iter()
-        .filter(|name| super::super::crypto_engine_shared_vm::SUPPORTED || !engine_methods.contains(*name));
-    let methods = native.into_iter().map(|(name, operation)| (name, Some(operation))).chain(configured.map(|name| (*name, None)));
-    for (name, operation) in methods {
-        let function = match operation {
-            Some(operation) => context.host_function(operation.id())?,
-            None => {
-                let action = context.string_rooted(name);
-                context.host_function_with_data(crate::host::shared_vm::operation!("tlsContextConfigure"), action)?
-            }
-        };
-        name_function(context, function, name)?;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(prototype, key, function, true, true, true)?;
+    let configured = super::configuration::METHODS.iter().filter(|name| {
+        super::super::crypto_engine_shared_vm::SUPPORTED || !engine_methods.contains(*name)
+    });
+    for name in configured {
+        let action = context.string_rooted(name);
+        let function = context.host_function_with_data(
+            crate::host::shared_vm::operation!("tlsContextConfigure"),
+            action,
+        )?;
+        install_context_method(context, prototype, name, function)?;
     }
     Ok(())
 }
-fn protocol_json(
+
+/// Names `function` after `name` and defines it as a writable, configurable method on `prototype`.
+fn install_context_method(
     context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<String, RootedError> {
+    prototype: RootId,
+    name: &str,
+    function: RootId,
+) -> Result<(), RootedError> {
+    name_function(context, function, name)?;
+    let key = context.string_rooted(name);
+    context.define_data_property_rooted(prototype, key, function, true, true, true)?;
+    Ok(())
+}
+fn protocol_json(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {
     let value = context.stringify_json_rooted(value)?;
     if context
         .rooted_value(value)
@@ -124,7 +160,7 @@ fn version(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_TLS_INVALID_PROTOCOL_VERSION",
+                crate::modules::codes::TLS_INVALID_PROTOCOL_VERSION,
             )?;
             return Err(context.throw(error));
         }
@@ -164,7 +200,7 @@ pub(crate) fn initialize(
                 super::super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_TLS_PROTOCOL_VERSION_CONFLICT",
+                    crate::modules::codes::TLS_PROTOCOL_VERSION_CONFLICT,
                 )?;
                 return Err(context.throw(error));
             }
@@ -186,10 +222,7 @@ pub(crate) fn initialize(
     }
     Ok(context.undefined())
 }
-fn validate_options(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<(), RootedError> {
+fn validate_options(context: &mut NativeContext<'_>, value: RootId) -> Result<(), RootedError> {
     use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
     let Some(number) = context
         .rooted_value(value)
@@ -215,9 +248,13 @@ fn validate_options(
         super::super::node_errors_shared_vm::decorate_range_error(
             context,
             error,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
         )?;
-        super::super::node_errors_shared_vm::hide_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+        super::super::node_errors_shared_vm::hide_range_error(
+            context,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
         return Err(context.throw(error));
     }
     Ok(())

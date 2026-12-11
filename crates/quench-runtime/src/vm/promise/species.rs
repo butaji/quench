@@ -13,14 +13,15 @@ impl Vm {
         if self.promise_species_proved(promise) {
             return true;
         }
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         let Some(constructor) = self.plain_named_load(promise, constructor_atom) else {
             return false;
         };
         if constructor.is_undefined() {
             return true;
         }
-        let intrinsic = constructor == self.intrinsic_promise_constructor() && self.has_intrinsic_species_getter(constructor);
+        let intrinsic = constructor == self.intrinsic_promise_constructor()
+            && self.has_intrinsic_species_getter(constructor);
         if intrinsic {
             self.record_promise_species_proof(promise, constructor);
         }
@@ -28,11 +29,11 @@ impl Vm {
     }
 
     /// Whether the `PromiseSpeciesProof` answers `promise`: a receiver of the proved layout
-    /// (shape and prototype), with no side descriptors, under the epoch and cells the proof was
+    /// (shape and prototype), with no side descriptors, under the watches and cells the proof was
     /// made in.
     #[inline]
     pub(in crate::vm) fn promise_species_proved(&self, promise: Value) -> bool {
-        let proofs = self.promise_species_proof.borrow();
+        let proofs = self.proof.promise_species.borrow();
         let Some(proof) = proofs.as_ref() else {
             return false;
         };
@@ -40,7 +41,7 @@ impl Vm {
             return false;
         };
         data.layout_id() == proof.layout
-            && proof.intrinsic_epoch == crate::heap::intrinsic_epoch()
+            && proof.watches.iter().all(|watch| watch.is_published())
             && proof.cells.iter().all(|cell| cell.holds())
             && !data.has_side_descriptors()
             && proof.realm == self.realm.globals
@@ -50,46 +51,86 @@ impl Vm {
     /// realm's `%Promise%` with its intrinsic `@@species` getter, where the read's proof found
     /// the constructor inherited from a prototype: the holder and the constructor become
     /// watched prototypes, whose writes retire the proof.
-    pub(in crate::vm) fn record_promise_species_proof(&mut self, promise: Value, constructor: Value) {
+    pub(in crate::vm) fn record_promise_species_proof(
+        &mut self,
+        promise: Value,
+        constructor: Value,
+    ) {
         use super::symbol_load_proof::SymbolLoadAnswer;
         let Some(data) = self.heap.ordinary_object(promise) else {
             return;
         };
-        let (layout, key, prototype) = (data.layout_id(), PropertyKey::string(self.runtime_atoms.constructor), data.proto());
+        let (layout, key, prototype) = (
+            data.layout_id(),
+            PropertyKey::string(self.atom.runtime.constructor),
+            data.proto(),
+        );
         let Some(SymbolLoadAnswer::Inherited { hops, .. }) =
-            self.symbol_load_proofs.answer(data.layout_id(), key)
+            self.proof.symbol_load.answer(data.layout_id(), key)
         else {
             return;
         };
-        // The holder is `hops` links up from the promise.
-        let mut holder = promise;
-        for _ in 0..hops {
-            let Some(link) = self.heap.object(holder) else { return };
-            holder = link.proto();
-        }
-        let (Some(chain), Some(own)) = (self.chain_cell(prototype, hops), self.chain_cell(constructor, 1)) else {
-            *self.promise_species_proof.borrow_mut() = None;
+        let Some(holder) = self.inherited_holder(promise, hops) else {
             return;
         };
-        let watch = |object| self.heap.object(object).and_then(|data| crate::heap::watch_prototype_values(data.exact_shape()));
-        *self.promise_species_proof.borrow_mut() = watch(holder).zip(watch(constructor))
+        let proof = self.species_proof(layout, prototype, hops, holder, constructor);
+        *self.proof.promise_species.borrow_mut() = proof;
+    }
+
+    /// The object `hops` links up from `promise`, where its `constructor` was found; `None`
+    /// where a link is missing.
+    fn inherited_holder(&self, promise: Value, hops: u8) -> Option<Value> {
+        let mut holder = promise;
+        for _ in 0..hops {
+            holder = self.heap.object(holder)?.proto();
+        }
+        Some(holder)
+    }
+
+    /// The `PromiseSpeciesProof` of a promise of layout `layout` and prototype `prototype`, whose
+    /// `constructor` is the value of `holder`, `hops` links up. `None` where a chain or a watch
+    /// cannot be made.
+    fn species_proof(
+        &mut self,
+        layout: u32,
+        prototype: Value,
+        hops: u8,
+        holder: Value,
+        constructor: Value,
+    ) -> Option<PromiseSpeciesProof> {
+        let (Some(chain), Some(own)) = (
+            self.chain_cell(prototype, hops),
+            self.chain_cell(constructor, 1),
+        ) else {
+            return None;
+        };
+        let watch = |object| {
+            self.heap
+                .object(object)
+                .and_then(|data| crate::heap::watch_prototype_values(data.exact_shape()))
+        };
+        watch(holder)
+            .zip(watch(constructor))
             .map(|(holder, constructor)| PromiseSpeciesProof {
                 layout,
-                intrinsic_epoch: crate::heap::intrinsic_epoch(),
                 cells: [chain, own],
                 realm: self.realm.globals,
-                _watches: [holder, constructor],
-            });
+                watches: [holder, constructor],
+            })
     }
 
     /// The active realm's `%Promise%`, which its field follows (`Vm::note_realm_promise`)
     /// without hashing the intrinsics table.
     pub(in crate::vm) fn intrinsic_promise_constructor(&self) -> Value {
         debug_assert_eq!(
-            self.realm.intrinsics.promise_constructors.get(&self.realm.globals).copied(),
-            Some(self.promise_constructor)
+            self.realm
+                .intrinsics
+                .promise_constructors
+                .get(&self.realm.globals)
+                .copied(),
+            Some(self.proto.promise_constructor)
         );
-        self.promise_constructor
+        self.proto.promise_constructor
     }
 
     pub(in crate::vm) fn promise_species_constructor(
@@ -101,7 +142,7 @@ impl Vm {
         if self.promise_species_intrinsic(promise) {
             return Ok(self.intrinsic_promise_constructor());
         }
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         let constructor = self.get_property(p, promise, constructor_atom)?;
         if constructor.is_undefined() {
             return Ok(self.intrinsic_promise_constructor());
@@ -119,6 +160,20 @@ impl Vm {
         }
     }
 
+    /// Resolves a fresh %Promise% to the value `value` roots, for `Promise.resolve` on the
+    /// intrinsic constructor, and returns it.
+    fn resolve_fresh_promise(
+        &mut self,
+        p: &ResidualProgram,
+        value: RootId,
+    ) -> Result<Value, JsError> {
+        let promise = self.promise_object()?;
+        let value = self.heap.root_value(value).unwrap();
+        self.with_call_roots([promise], |vm| vm.promise_resolve_value(p, promise, value))?;
+        Ok(promise)
+    }
+
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn promise_resolve_for_constructor(
         &mut self,
         p: &ResidualProgram,
@@ -135,7 +190,7 @@ impl Vm {
         let outcome = (|| {
             let input = self.heap.root_value(value).unwrap();
             if self.is_promise(input) {
-                let constructor_atom = self.runtime_atoms.constructor;
+                let constructor_atom = self.atom.runtime.constructor;
                 let observed = self.get_property(p, input, constructor_atom)?;
                 if observed == self.heap.root_value(constructor).unwrap() {
                     return Ok(self.heap.root_value(value).unwrap());
@@ -146,10 +201,7 @@ impl Vm {
                 // NewPromiseCapability(%Promise%) observes nothing: the executor is internal
                 // and %Promise%.prototype is fixed, so resolve a fresh promise directly
                 // instead of through resolving functions no code can reach.
-                let promise = self.promise_object()?;
-                let value = self.heap.root_value(value).unwrap();
-                self.with_call_roots([promise], |vm| vm.promise_resolve_value(p, promise, value))?;
-                return Ok(promise);
+                return self.resolve_fresh_promise(p, value);
             }
             let (promise, resolve, _) = self.new_promise_capability(p, constructor)?;
             let value = self.heap.root_value(value).unwrap();
@@ -166,7 +218,7 @@ impl Vm {
     /// prototype's. A getter reads as `undefined` here (`slot_data_value`), which names no
     /// constructor. `None` leaves the read to [[Get]].
     fn promise_constructor_data(&self, promise: Value) -> Option<Value> {
-        let atom = self.runtime_atoms.constructor;
+        let atom = self.atom.runtime.constructor;
         let own = self.shape_property_lookup(promise, atom)?;
         if self.shape_slot(own.shape(), atom).is_some() {
             return None;

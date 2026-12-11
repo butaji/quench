@@ -2,13 +2,20 @@
 use super::native_async_wrap::{Provider, Resource, View};
 use super::net_shared_vm as net;
 use crate::host::NodeHost;
-use crate::modules::js::{get, set, Context};
+use crate::modules::js::{get, node_state, set, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::{
     cell::Cell,
     collections::{HashMap, VecDeque},
     rc::Rc,
 };
+#[path = "stream_binding/requests.rs"]
+mod requests;
+
+pub(crate) use requests::{activate_request, retire_unqueued_request};
+use requests::{active_parent, request_lease, retain_request};
+pub(crate) use requests::{connect4, connect6, connect_wrap, shutdown, shutdown_wrap};
+
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) readers: HashMap<u64, RootId>,
@@ -45,18 +52,17 @@ pub(crate) struct PendingRequest {
     pub(crate) lease: RequestLease,
 }
 pub(crate) const UV_EOF: i32 = -4095;
-const READ: usize = 0;
-const OFFSET: usize = 1;
+const READ_BYTES_OR_ERROR: usize = 0;
+const ARRAY_BUFFER_OFFSET: usize = 1;
 const BYTES: usize = 2;
 const ASYNC: usize = 3;
 const ERROR: usize = 4;
 const FIELDS: usize = 5;
 fn field(c: &mut Context<'_>, index: usize, value: i32) -> Result<(), RootedError> {
-    let a = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let a = node_state(c)
         .borrow()
-        .native_stream
+        .native
+        .stream
         .array
         .ok_or_else(|| RootedError::host("streamBaseState unavailable"))?;
     let v = c.number(f64::from(value));
@@ -79,14 +85,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         })?;
         let a = c.retain(array)?;
         let getter = c.retain(buffer_getter)?;
-        let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-        shared.borrow_mut().native_stream.array = Some(a);
-        shared.borrow_mut().native_stream.buffer_getter = Some(getter);
+        let shared = node_state(c);
+        shared.borrow_mut().native.stream.array = Some(a);
+        shared.borrow_mut().native.stream.buffer_getter = Some(getter);
         let b = c.object_rooted()?;
         set(c, b, "streamBaseState", array)?;
         for (n, i) in [
-            ("kReadBytesOrError", READ),
-            ("kArrayBufferOffset", OFFSET),
+            ("kReadBytesOrError", READ_BYTES_OR_ERROR),
+            ("kArrayBufferOffset", ARRAY_BUFFER_OFFSET),
             ("kBytesWritten", BYTES),
             ("kLastWriteWasAsync", ASYNC),
             ("kLastWriteErr", ERROR),
@@ -125,8 +131,8 @@ fn register_request(
     receiver: RootId,
     kind: RequestKind,
 ) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().native_stream.identities);
+    let shared = node_state(c);
+    let entries = std::mem::take(&mut shared.borrow_mut().native.stream.identities);
     let mut live = Vec::with_capacity(entries.len() + 1);
     for brand in entries {
         if c.resolve_host_weak_root(brand.weak).is_some() {
@@ -135,12 +141,12 @@ fn register_request(
             c.release_host_weak_root(brand.weak);
         }
     }
-    shared.borrow_mut().native_stream.identities = live;
+    shared.borrow_mut().native.stream.identities = live;
     let identity = c.host_weak_root(receiver)?;
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow_mut()
-        .native_stream
+        .native
+        .stream
         .identities
         .push(RequestBrand {
             weak: identity,
@@ -154,13 +160,7 @@ pub(crate) fn request_has_kind(
     request: RootId,
     kind: RequestKind,
 ) -> Result<bool, RootedError> {
-    let ids = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow()
-        .native_stream
-        .identities
-        .clone();
+    let ids = node_state(c).borrow().native.stream.identities.clone();
     for brand in ids {
         if brand.kind != kind {
             continue;
@@ -189,7 +189,7 @@ pub(crate) fn write_buffer(
         .view_bytes_rooted(input)
         .ok_or_else(|| RootedError::host("writeBuffer requires an ArrayBufferView"))?;
     binding(c)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let admission = net::try_native_write(&mut shared.borrow_mut().tcp, socket, &bytes);
     let (asynchronous, error) = match admission {
         Ok(net::NativeWriteAdmission::Synchronous) => (false, 0),
@@ -213,7 +213,7 @@ pub(crate) fn write_buffer(
             );
             match result {
                 Ok(()) => {
-                    shared.borrow_mut().native_stream.requests.push_back((
+                    shared.borrow_mut().native.stream.requests.push_back((
                         request,
                         PendingRequest {
                             socket,
@@ -243,23 +243,17 @@ pub(crate) fn retain_reader(
     id: u64,
     handle: RootId,
 ) -> Result<(), RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    let raw = !shared.borrow().net_sockets.contains_key(&id);
-    if raw && !shared.borrow().native_stream.readers.contains_key(&id) {
+    let shared = node_state(c);
+    let raw = !shared.borrow().net.sockets.contains_key(&id);
+    if raw && !shared.borrow().native.stream.readers.contains_key(&id) {
         binding(c)?;
         let root = c.retain(handle)?;
-        shared.borrow_mut().native_stream.readers.insert(id, root);
+        shared.borrow_mut().native.stream.readers.insert(id, root);
     }
     Ok(())
 }
 pub(crate) fn release_reader(c: &mut Context<'_>, id: u64) {
-    let root = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow_mut()
-        .native_stream
-        .readers
-        .remove(&id);
+    let root = node_state(c).borrow_mut().native.stream.readers.remove(&id);
     if let Some(root) = root {
         c.release_root(root);
     }
@@ -270,7 +264,7 @@ pub(crate) fn read_start(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = super::net_reference_shared_vm::handle_id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let r = net::start_read(&mut shared.borrow_mut().tcp, id);
     if r.is_ok() {
         retain_reader(c, id, receiver)?;
@@ -286,7 +280,7 @@ pub(crate) fn read_stop(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = super::net_reference_shared_vm::handle_id(c, receiver)?;
-    net::stop_read(&mut c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().tcp, id);
+    net::stop_read(&mut node_state(c).borrow_mut().tcp, id);
     release_reader(c, id);
     Ok(c.number(0.0))
 }
@@ -310,11 +304,10 @@ pub(crate) fn intrinsic_array_buffer(
     bytes: &[u8],
 ) -> Result<RootId, RootedError> {
     let array = c.uint8_array_rooted(bytes)?;
-    let getter = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let getter = node_state(c)
         .borrow()
-        .native_stream
+        .native
+        .stream
         .buffer_getter
         .ok_or_else(|| RootedError::host("native buffer getter missing"))?;
     c.call_rooted(getter, array, &[])
@@ -328,7 +321,7 @@ pub(crate) fn deliver_read(
     let count = c.to_number(args[1])? as i32;
     let socket = c.to_number(args[2])? as u64;
     let result = call_onread(c, handle, args[0], count, 0);
-    net::release_delivery(&mut c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().tcp, socket);
+    net::release_delivery(&mut node_state(c).borrow_mut().tcp, socket);
     if count <= 0 {
         release_reader(c, socket);
     }
@@ -353,168 +346,6 @@ pub(crate) fn prepare_completion(
     Ok(c.undefined())
 }
 
-pub(crate) fn connect_wrap(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    register_request(c, receiver, RequestKind::Connect)
-}
-pub(crate) fn shutdown_wrap(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    register_request(c, receiver, RequestKind::Shutdown)
-}
-fn active_parent(c: &mut Context<'_>, handle: RootId) -> Result<Resource, RootedError> {
-    match super::native_async_wrap::view(c, handle)? {
-        View::Active(resource) => Ok(resource),
-        _ => {
-            let error = c.type_error_rooted("Native stream has no active AsyncWrap resource")?;
-            Err(c.throw(error))
-        }
-    }
-}
-
-fn retain_request(
-    c: &mut Context<'_>,
-    handle: RootId,
-    request: RootId,
-    kind: RequestKind,
-) -> Result<(RootId, RootId), RootedError> {
-    if !request_has_kind(c, request, kind)? {
-        let error = c.type_error_rooted("Invalid native stream request")?;
-        return Err(c.throw(error));
-    }
-    let request = c.retain(request)?;
-    let handle = c.retain(handle)?;
-    Ok((request, handle))
-}
-fn finish_submission(
-    c: &mut Context<'_>,
-    socket: u64,
-    request: RootId,
-    handle: RootId,
-    kind: RequestKind,
-    result: std::io::Result<()>,
-    lease: RequestLease,
-) -> Result<RootId, RootedError> {
-    let error = if let Err(error) = result {
-        let retired = retire_unqueued_request(c, lease);
-        c.release_root(request);
-        c.release_root(handle);
-        retired?;
-        -error.raw_os_error().unwrap_or(libc::EIO)
-    } else {
-        c.host_as::<crate::host::NodeHost>()
-            .shared_state()
-            .borrow_mut()
-            .native_stream
-            .requests
-            .push_back((
-                request,
-                PendingRequest {
-                    socket,
-                    handle,
-                    kind,
-                    lease,
-                },
-            ));
-        0
-    };
-    Ok(c.number(f64::from(error)))
-}
-fn connect(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-    ipv6: bool,
-) -> Result<RootId, RootedError> {
-    let socket = super::net_reference_shared_vm::handle_id(c, receiver)?;
-    let request = args.first().copied().unwrap_or_else(|| c.undefined());
-    let input = args.get(1).copied().unwrap_or_else(|| c.undefined());
-    let text = c.to_string(input)?;
-    let ip = match text.parse::<std::net::IpAddr>() {
-        Ok(ip) if ip.is_ipv6() == ipv6 => ip,
-        _ => return Ok(c.number(-f64::from(libc::EINVAL))),
-    };
-    let input = args.get(2).copied().unwrap_or_else(|| c.undefined());
-    let port = c.to_number(input)?;
-    if !port.is_finite() || port.fract() != 0.0 || !(0.0..=f64::from(u16::MAX)).contains(&port) {
-        return Ok(c.number(-f64::from(libc::EINVAL)));
-    }
-    let parent = active_parent(c, receiver)?;
-    let (request, handle) = retain_request(c, receiver, request, RequestKind::Connect)?;
-    let lease = match activate_request(c, request, RequestKind::Connect, parent) {
-        Ok(lease) => lease,
-        Err(error) => {
-            c.release_root(request);
-            c.release_root(handle);
-            return Err(error);
-        }
-    };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    let result = net::native_tcp_connect(
-        &mut shared.borrow_mut().tcp,
-        socket,
-        request,
-        std::net::SocketAddr::new(ip, port as u16),
-    );
-    finish_submission(
-        c,
-        socket,
-        request,
-        handle,
-        RequestKind::Connect,
-        result,
-        lease,
-    )
-}
-pub(crate) fn connect4(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    connect(c, receiver, args, false)
-}
-pub(crate) fn connect6(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    connect(c, receiver, args, true)
-}
-pub(crate) fn shutdown(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let socket = super::net_reference_shared_vm::handle_id(c, receiver)?;
-    let request = args.first().copied().unwrap_or_else(|| c.undefined());
-    let parent = active_parent(c, receiver)?;
-    let (request, handle) = retain_request(c, receiver, request, RequestKind::Shutdown)?;
-    let lease = match activate_request(c, request, RequestKind::Shutdown, parent) {
-        Ok(lease) => lease,
-        Err(error) => {
-            c.release_root(request);
-            c.release_root(handle);
-            return Err(error);
-        }
-    };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    let result = net::native_shutdown_request(&mut shared.borrow_mut().tcp, socket, request);
-    finish_submission(
-        c,
-        socket,
-        request,
-        handle,
-        RequestKind::Shutdown,
-        result,
-        lease,
-    )
-}
-
 /// Publish canonical StreamBase fields immediately before invoking onread.
 /// The caller must admit its current consumer first, then release its own
 /// transport/protocol delivery credit even if the guest callback throws.
@@ -526,8 +357,8 @@ pub(crate) fn call_onread(
     count: i32,
     offset: i32,
 ) -> Result<RootId, RootedError> {
-    field(c, READ, count)?;
-    field(c, OFFSET, offset)?;
+    field(c, READ_BYTES_OR_ERROR, count)?;
+    field(c, ARRAY_BUFFER_OFFSET, offset)?;
     let callback = get(c, handle, "onread")?;
     c.call_rooted(callback, handle, &[array_buffer])
 }
@@ -544,75 +375,6 @@ pub(crate) fn publish_write_result(
     field(c, ERROR, error)
 }
 
-fn request_lease(
-    c: &mut Context<'_>,
-    request: RootId,
-    kind: Option<RequestKind>,
-) -> Result<Option<RequestLease>, RootedError> {
-    let brands = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow()
-        .native_stream
-        .identities
-        .clone();
-    for brand in brands {
-        if kind.is_some_and(|kind| kind != brand.kind) {
-            continue;
-        }
-        if let Some(object) = c.resolve_host_weak_root(brand.weak) {
-            if c.strict_equal_rooted(object, request)? {
-                return Ok(Some(brand.lease));
-            }
-        }
-    }
-    Ok(None)
-}
-/// Call only after the native try-write frontier selected a real request, and
-/// before dispatching its queued IO. Successful synchronous try-write allocates
-/// no resource. Parent is the genuine stream's existing AsyncWrap resource.
-pub(crate) fn activate_request(
-    c: &mut Context<'_>,
-    request: RootId,
-    kind: RequestKind,
-    parent: Resource,
-) -> Result<RequestLease, RootedError> {
-    let Some(lease) = request_lease(c, request, Some(kind))? else {
-        let error = c.type_error_rooted("Invalid native stream request")?;
-        return Err(c.throw(error));
-    };
-    if lease.resource().is_some() {
-        let error = c.type_error_rooted("Native stream request already dispatched")?;
-        return Err(c.throw(error));
-    }
-    let provider = match kind {
-        RequestKind::Write => Provider::Write,
-        RequestKind::Connect => Provider::TcpConnect,
-        RequestKind::Shutdown => Provider::Shutdown,
-    };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    let _scope = super::async_hooks_shared_vm::enter_default_trigger(&shared, parent.id as f64);
-    let id = super::async_hooks_shared_vm::create_context(&shared);
-    lease.0.set(Some(Resource { id, provider }));
-    if let Err(error) = super::async_hooks_shared_vm::emit_init(c, request, provider.name(), id) {
-        lease.0.set(None);
-        // No native dispatch occurred; release the admitted store snapshot.
-        let _ = super::async_hooks_shared_vm::complete_callback_context(c, id);
-        return Err(error);
-    }
-    Ok(lease)
-}
-/// A dispatch error after real request initialization disposes the request
-/// without invoking its callback; queued completion instead retires after hooks.
-pub(crate) fn retire_unqueued_request(
-    c: &mut Context<'_>,
-    lease: RequestLease,
-) -> Result<(), RootedError> {
-    if let Some(resource) = lease.0.take() {
-        super::async_hooks_shared_vm::complete_callback_context(c, resource.id)?;
-    }
-    Ok(())
-}
 pub(crate) fn resource_view(c: &mut Context<'_>, receiver: RootId) -> Result<View, RootedError> {
     Ok(match request_lease(c, receiver, None)? {
         None => View::NotNative,
@@ -626,7 +388,7 @@ pub(crate) fn detach_resource(
     shared: &Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
     id: u64,
 ) {
-    for brand in &shared.borrow().native_stream.identities {
+    for brand in &shared.borrow().native.stream.identities {
         if brand
             .lease
             .resource()
@@ -643,9 +405,9 @@ pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) 
     let (brands, requests, readers) = {
         let mut state = shared.borrow_mut();
         (
-            std::mem::take(&mut state.native_stream.identities),
-            std::mem::take(&mut state.native_stream.requests),
-            std::mem::take(&mut state.native_stream.readers),
+            std::mem::take(&mut state.native.stream.identities),
+            std::mem::take(&mut state.native.stream.requests),
+            std::mem::take(&mut state.native.stream.readers),
         )
     };
     for brand in brands {
@@ -664,14 +426,29 @@ pub(crate) fn cleanup_requests(runtime: &mut quench_runtime::Runtime<NodeHost>) 
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { readers, requests, identities, array, buffer_getter } = self;
-        require_quiescent(readers.is_empty() && requests.is_empty() && identities.is_empty(), "a stream request")?;
+        let Self {
+            readers,
+            requests,
+            identities,
+            array,
+            buffer_getter,
+        } = self;
+        require_quiescent(
+            readers.is_empty() && requests.is_empty() && identities.is_empty(),
+            "a stream request",
+        )?;
         array.write(writer)?;
         buffer_getter.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.array = HostSnap::read(reader)?;
         self.buffer_getter = HostSnap::read(reader)?;

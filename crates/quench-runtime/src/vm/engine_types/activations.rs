@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "activations/zeroed_words.rs"]
+mod zeroed_words;
+pub use zeroed_words::ZeroedWords;
+
 /// An environment activation's window past its registers (`activate_environment_in_lane`):
 /// its environment, a pointer to the environment's slot storage (`WINDOW_SLOTS`), then its
 /// `locals`; bit `k` of `captured` is set when local `k` lives in the environment
@@ -19,6 +23,10 @@ pub struct EnvironmentWindow {
     /// parameter `k` below this lives in register `k`, which its call fills
     /// (`call_environment::EnvironmentPassed::in_registers`), and its local stays `undefined`.
     pub parameter_registers: u16,
+    /// The `arguments` local (`Function::arguments_slot`) and whether the window answers its reads from the values
+    /// it kept (`Function::reads_passed_arguments_only`, the local then holds `UNMATERIALIZED_ARGUMENTS`); else the
+    /// entry binds the object made from every value passed.
+    pub arguments: Option<(u16, bool)>,
 }
 
 /// The objects of one activation's `with` chain, kept inline up to the nesting a function usually has.
@@ -74,6 +82,11 @@ pub struct Activation {
 /// Where the kind's tag lies in an activation.
 pub const KIND_OFFSET: usize = std::mem::offset_of!(Activation, kind);
 
+/// The argument count of the pair copy in `copy_arguments`.
+const PAIR_ARGUMENTS: u16 = 2;
+/// The argument count of the triple copy in `copy_arguments`.
+const TRIPLE_ARGUMENTS: u16 = PAIR_ARGUMENTS + 1;
+
 /// Copies the `count` values at `source` to `destination`: a window of at most
 /// `FIXED_ARGUMENT_COPIES` values as one move of its size, which needs no loop.
 ///
@@ -85,23 +98,27 @@ pub unsafe fn copy_arguments(destination: *mut Value, source: *const Value, coun
     #[inline(always)]
     unsafe fn copy<const N: usize>(destination: *mut Value, source: *const Value) {
         // SAFETY: the caller's contract, for `N` values.
-        unsafe { destination.cast::<[Value; N]>().write_unaligned(source.cast::<[Value; N]>().read_unaligned()) }
+        unsafe {
+            destination
+                .cast::<[Value; N]>()
+                .write_unaligned(source.cast::<[Value; N]>().read_unaligned())
+        }
     }
-    const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
+    const _: () = assert!(FIXED_ARGUMENT_COPIES == TRIPLE_ARGUMENTS + 1);
     // SAFETY: the function's contract.
     unsafe {
         // Compares, not a table, so the common windows of a value or two take a branch each.
-        if count <= 2 {
-            if count == 2 {
-                copy::<2>(destination, source);
+        if count <= PAIR_ARGUMENTS {
+            if count == PAIR_ARGUMENTS {
+                copy::<{ PAIR_ARGUMENTS as usize }>(destination, source);
             } else if count == 1 {
                 copy::<1>(destination, source);
             }
         } else if count <= FIXED_ARGUMENT_COPIES {
             if count == FIXED_ARGUMENT_COPIES {
-                copy::<4>(destination, source);
+                copy::<{ FIXED_ARGUMENT_COPIES as usize }>(destination, source);
             } else {
-                copy::<3>(destination, source);
+                copy::<{ TRIPLE_ARGUMENTS as usize }>(destination, source);
             }
         } else {
             std::ptr::copy_nonoverlapping(source, destination, usize::from(count));
@@ -123,45 +140,49 @@ pub unsafe fn fill_window(registers: *mut Value, count: usize, initial: Value) {
         }
         return;
     }
-    #[inline(always)]
-    unsafe fn pair(destination: *mut Value, initial: Value) {
-        // SAFETY: the caller provides both uninitialized values. Individual stores
-        // avoid aggregate-array temporaries in the production call handlers.
-        unsafe {
-            destination.write_unaligned(initial);
-            destination.add(1).write_unaligned(initial);
-        }
-    }
-    #[inline(always)]
-    unsafe fn half(destination: *mut Value, initial: Value) {
-        // SAFETY: the caller provides a complete half block.
-        unsafe {
-            pair(destination, initial);
-            pair(destination.add(WINDOW_FILL_PAIR), initial);
-        }
-    }
     let mut tail = 0;
     if count >= WINDOW_FILL_BLOCK {
         // SAFETY: the logical range contains one complete block.
         unsafe {
-            half(registers, initial);
-            half(registers.add(WINDOW_FILL_HALF), initial);
+            fill_half(registers, initial);
+            fill_half(registers.add(WINDOW_FILL_HALF), initial);
         }
         tail = WINDOW_FILL_BLOCK;
     }
     if count & WINDOW_FILL_HALF != 0 {
         // SAFETY: this bit proves that a half block remains in the exact tail.
-        unsafe { half(registers.add(tail), initial) };
+        unsafe { fill_half(registers.add(tail), initial) };
         tail += WINDOW_FILL_HALF;
     }
     if count & WINDOW_FILL_PAIR != 0 {
         // SAFETY: this bit proves that a pair remains after the half block.
-        unsafe { pair(registers.add(tail), initial) };
+        unsafe { fill_pair(registers.add(tail), initial) };
         tail += WINDOW_FILL_PAIR;
     }
     if !count.is_multiple_of(WINDOW_FILL_PAIR) {
         // SAFETY: the odd final value is within the logical range.
         unsafe { registers.add(tail).write_unaligned(initial) };
+    }
+}
+
+/// Writes two values from `destination`, for `fill_window`.
+#[inline(always)]
+unsafe fn fill_pair(destination: *mut Value, initial: Value) {
+    // SAFETY: the caller provides both uninitialized values. Individual stores
+    // avoid aggregate-array temporaries in the production call handlers.
+    unsafe {
+        destination.write_unaligned(initial);
+        destination.add(1).write_unaligned(initial);
+    }
+}
+
+/// Writes a half block of values from `destination`, for `fill_window`.
+#[inline(always)]
+unsafe fn fill_half(destination: *mut Value, initial: Value) {
+    // SAFETY: the caller provides a complete half block.
+    unsafe {
+        fill_pair(destination, initial);
+        fill_pair(destination.add(WINDOW_FILL_PAIR), initial);
     }
 }
 
@@ -180,13 +201,24 @@ pub enum ActivationKind {
     /// the function's own program, and `pc` the record its lane last left it at for a callout
     /// that may collect (`LaneStack::note_wasm_pc`): the collector reads its live registers
     /// there while no activation sits above it.
-    Wasm { memory: MemoryView, frame_storage_bytes: usize, program: ProgramId, pc: u32 } = KIND_WASM,
+    Wasm {
+        memory: MemoryView,
+        frame_storage_bytes: usize,
+        program: ProgramId,
+        pc: u32,
+    } = KIND_WASM,
     /// A Wasm activation a JavaScript call of an exported function made
     /// (`lane_wasm_export_frame`): it runs over `instance`, the export's instance environment
     /// (`LaneContext::instance`), and its return gives its caller, JavaScript, the result's
     /// JavaScript form (`CallCompletion::WasmExport`). The caller's receiver and environments
     /// stay in the context while it runs: no Wasm record reads or writes them.
-    WasmEntry { instance: Value, result: Option<crate::WasmType>, frame_storage_bytes: usize, program: ProgramId, pc: u32 },
+    WasmEntry {
+        instance: Value,
+        result: Option<crate::WasmType>,
+        frame_storage_bytes: usize,
+        program: ProgramId,
+        pc: u32,
+    },
 }
 
 /// The values of a call window to copy as one fixed-size move each; a longer window copies
@@ -245,50 +277,7 @@ pub struct ScriptActivation {
     pub record: *mut crate::vm::activation::FrameRecord,
 }
 
-/// A fixed table of words, zero until written, in a mapping of its own: untouched zero pages, so it
-/// costs memory only as far as it is ever written. A zeroed allocation below the allocator's
-/// mapping threshold is written zero byte by byte on a worker thread's arena instead: the lane
-/// stack's two 512 KiB tables were set and faulted at every VM's start.
-pub struct ZeroedWords {
-    base: std::ptr::NonNull<usize>,
-    len: usize,
-}
-
-impl ZeroedWords {
-    pub fn new(len: usize) -> Self {
-        Self { base: super::site_table::storage::map_zeroed(len * size_of::<usize>()).cast(), len }
-    }
-}
-
-impl std::ops::Deref for ZeroedWords {
-    type Target = [usize];
-    #[inline(always)]
-    fn deref(&self) -> &[usize] {
-        // SAFETY: `base` maps `len` words, zero or written, which this table owns.
-        unsafe { std::slice::from_raw_parts(self.base.as_ptr(), self.len) }
-    }
-}
-
-impl std::ops::DerefMut for ZeroedWords {
-    #[inline(always)]
-    fn deref_mut(&mut self) -> &mut [usize] {
-        // SAFETY: as `deref`, borrowed uniquely.
-        unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr(), self.len) }
-    }
-}
-
-impl Drop for ZeroedWords {
-    fn drop(&mut self) {
-        // SAFETY: the mapping `new` made, which nothing reads again.
-        unsafe { super::site_table::storage::unmap(self.base.cast(), self.len * size_of::<usize>()) };
-    }
-}
-
-// SAFETY: the table owns its mapping as a `Vec` owns its buffer.
-unsafe impl Send for ZeroedWords {}
-
 impl Registers {
-
     #[inline(always)]
     pub fn get(self, register: u16) -> Value {
         // SAFETY: the view admits only register fields below
@@ -329,7 +318,6 @@ pub struct ActivationView {
 }
 
 impl Registers {
-
     /// The frame's receiver, the context word just below register 0 (`FRAME_CONTEXT`): every
     /// register file (`RegisterFile`) and lane window (`LaneValues`) has it there.
     #[inline(always)]
@@ -348,25 +336,37 @@ impl Registers {
 }
 
 impl ActivationView {
-
     /// The function it runs.
-    #[inline(always)] pub fn function(&self) -> u32 { self.function }
+    #[inline(always)]
+    pub fn function(&self) -> u32 {
+        self.function
+    }
     /// What kind of activation it is (a plain header is a `Script` activation that completes
     /// plainly, returns to a native through the callback trampoline, or steps an array
     /// iteration through the array steps' trampoline).
-    #[inline(always)] pub fn kind(&self) -> ActivationKind { self.kind }
+    #[inline(always)]
+    pub fn kind(&self) -> ActivationKind {
+        self.kind
+    }
     /// Its prefix's WINDOW word, heap mark included (`Activation::window_word`).
-    #[inline(always)] pub fn window_word(&self) -> usize { self.window }
+    #[inline(always)]
+    pub fn window_word(&self) -> usize {
+        self.window
+    }
     /// The address of its first register (`Activation::window_ptr`).
     #[inline(always)]
-    pub fn window_ptr(&self) -> *mut Value { (self.window & !HEAP_WINDOW) as *mut Value }
+    pub fn window_ptr(&self) -> *mut Value {
+        (self.window & !HEAP_WINDOW) as *mut Value
+    }
 
     /// Its JavaScript frame state; `None` for Wasm and an unlinked native frame.
     #[inline(always)]
     pub fn script(&self) -> Option<ScriptActivation> {
         match self.kind {
             ActivationKind::Script(script) => Some(script),
-            ActivationKind::Native | ActivationKind::Wasm { .. } | ActivationKind::WasmEntry { .. } => None,
+            ActivationKind::Native
+            | ActivationKind::Wasm { .. }
+            | ActivationKind::WasmEntry { .. } => None,
         }
     }
 
@@ -375,12 +375,12 @@ impl ActivationView {
     #[inline]
     pub fn caller_pc(&self) -> Option<usize> {
         // SAFETY: a linked activation's call record lies in its caller's body.
-        (!matches!(self.kind, ActivationKind::Native)).then(|| unsafe { self.call.offset_from(self.caller_base) } as usize)
+        (!matches!(self.kind, ActivationKind::Native))
+            .then(|| unsafe { self.call.offset_from(self.caller_base) } as usize)
     }
 }
 
 impl ActivationView {
-
     /// The frame a record holds, with what its side record carries.
     #[inline(always)]
     pub fn of_record(record: &Activation, payload: SidePayload) -> Self {
@@ -402,35 +402,58 @@ impl ActivationView {
 
 impl Activation {
     /// The function it runs.
-    #[inline(always)] pub fn function(&self) -> u32 { self.function }
+    #[inline(always)]
+    pub fn function(&self) -> u32 {
+        self.function
+    }
     /// The caller's records base, which its return makes the lane's again.
-    #[inline(always)] pub fn caller_base(&self) -> Ip { self.caller_base }
+    #[inline(always)]
+    pub fn caller_base(&self) -> Ip {
+        self.caller_base
+    }
     /// The caller's registers, which its return makes the lane's again.
-    #[inline(always)] pub fn caller_registers(&self) -> Registers { self.caller_registers }
+    #[inline(always)]
+    pub fn caller_registers(&self) -> Registers {
+        self.caller_registers
+    }
     /// The program its caller runs (`caller_program` field).
-    #[inline(always)] pub fn caller_program(&self) -> ProgramId { self.caller_program }
+    #[inline(always)]
+    pub fn caller_program(&self) -> ProgramId {
+        self.caller_program
+    }
     /// What kind of activation it is.
-    #[inline(always)] pub fn kind(&self) -> &ActivationKind { &self.kind }
+    #[inline(always)]
+    pub fn kind(&self) -> &ActivationKind {
+        &self.kind
+    }
 
     /// The frame state of a JavaScript activation; `None` for Wasm and for a native frame
     /// the lane has not linked (`NativeFrames`), which no lane code observes.
-    #[inline] pub fn script(&self) -> Option<&ScriptActivation> {
+    #[inline]
+    pub fn script(&self) -> Option<&ScriptActivation> {
         match &self.kind {
             ActivationKind::Script(script) => Some(script),
-            ActivationKind::Native | ActivationKind::Wasm { .. } | ActivationKind::WasmEntry { .. } => None,
+            ActivationKind::Native
+            | ActivationKind::Wasm { .. }
+            | ActivationKind::WasmEntry { .. } => None,
         }
     }
 }
 
 impl ActivationView {
     /// The caller's registers.
-    #[inline(always)] pub fn caller_registers(&self) -> Registers { self.caller_registers }
+    #[inline(always)]
+    pub fn caller_registers(&self) -> Registers {
+        self.caller_registers
+    }
     /// The program its caller runs.
-    #[inline(always)] pub fn caller_program(&self) -> ProgramId { self.caller_program }
+    #[inline(always)]
+    pub fn caller_program(&self) -> ProgramId {
+        self.caller_program
+    }
 }
 
 impl Registers {
-
     /// The plain header's call record, caller registers and caller records.
     #[inline(always)]
     pub fn plain_caller(self) -> (Ip, Registers, Ip) {
@@ -447,5 +470,8 @@ impl Registers {
 
 impl Activation {
     /// The caller's call record, which its return completes.
-    #[inline(always)] pub fn call(&self) -> Ip { self.call }
+    #[inline(always)]
+    pub fn call(&self) -> Ip {
+        self.call
+    }
 }

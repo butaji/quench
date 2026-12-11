@@ -16,13 +16,19 @@ use crate::decision_trees::DecisionTrees;
 
 pub const MAX_FUNCTION_LINES: usize = 40;
 pub const MAX_COMPLEXITY: usize = 10;
-pub const MAX_FILE_LINES: usize = 500;
+pub const MAX_FILE_LINES: usize = 500; // AUDIT(TOD-2537 #1 #9) open work order (do it, then delete this comment; never delete it unfixed): quench-lint exits 1 on HEAD (3,514 violations; quench-runtime-engine unrecorded, dispatch_fast.rs 9,931 lines); find whether the v2-merged merge or 3f581c97 dropped entries and make the gate pass by splitting, never a blind --update; oversized.txt holds two heap.rs file-lines keys, keep one.
 
 /// What exceeds a law, by `rule subject`, with its measure.
 pub type Measures = BTreeMap<String, usize>;
 
 /// Records every file and function that exceeds a law.
-pub fn scan(file: &str, source: &str, syntax: &syn::File, measures: &mut Measures, trees: &mut DecisionTrees) {
+pub fn scan(
+    file: &str,
+    source: &str,
+    syntax: &syn::File,
+    measures: &mut Measures,
+    trees: &mut DecisionTrees,
+) {
     let lines = source.lines().count();
     if lines > MAX_FILE_LINES {
         measures.insert(format!("file-lines {file}"), lines);
@@ -30,7 +36,15 @@ pub fn scan(file: &str, source: &str, syntax: &syn::File, measures: &mut Measure
     crate::data_layout::scan(file, syntax, measures);
     crate::fn_identity::scan(file, syntax, measures);
     let hot = crate::hot_path::is_hot(file) && !crate::test_paths::in_test_path(file);
-    let mut functions = Functions { file, scope: Vec::new(), measures, trees, seen: BTreeMap::new(), hot, test: false };
+    let mut functions = Functions {
+        file,
+        scope: Vec::new(),
+        measures,
+        trees,
+        seen: BTreeMap::new(),
+        hot,
+        test: false,
+    };
     functions.visit_file(syntax);
 }
 
@@ -50,24 +64,41 @@ struct Functions<'a> {
 }
 
 impl Functions<'_> {
-    fn function(&mut self, ident: &syn::Ident, attrs: &[syn::Attribute], whole: proc_macro2::Span, body: &syn::Block) {
-        self.scope.push(ident.to_string());
-        let name = self.scope.join("::");
-        let occurrence = self.seen.entry(name.clone()).and_modify(|count| *count += 1).or_insert(0);
-        let subject = match occurrence {
+    /// A function's subject in its file: its scoped `name`, numbered from its second occurrence.
+    fn subject_of(&mut self, name: &str) -> String {
+        let occurrence = self
+            .seen
+            .entry(name.to_owned())
+            .and_modify(|count| *count += 1)
+            .or_insert(0);
+        match occurrence {
             0 => format!("{}::{name}", self.file),
             n => format!("{}::{name}#{n}", self.file),
-        };
+        }
+    }
+
+    fn function(
+        &mut self,
+        ident: &syn::Ident,
+        attrs: &[syn::Attribute],
+        whole: proc_macro2::Span,
+        body: &syn::Block,
+    ) {
+        self.scope.push(ident.to_string());
+        let name = self.scope.join("::");
+        let subject = self.subject_of(&name);
         let lines = whole.end().line - whole.start().line + 1;
         if lines > MAX_FUNCTION_LINES {
-            self.measures.insert(format!("function-lines {subject}"), lines);
+            self.measures
+                .insert(format!("function-lines {subject}"), lines);
         }
         let mut decisions = Decisions(0);
         decisions.visit_block(body);
         if decisions.0 + 1 > MAX_COMPLEXITY {
-            self.measures.insert(format!("complexity {subject}"), decisions.0 + 1);
+            self.measures
+                .insert(format!("complexity {subject}"), decisions.0 + 1);
         }
-        if self.hot {
+        if self.hot && !crate::hot_path::is_cold(attrs) {
             crate::hot_path::scan(&subject, body, self.measures);
         }
         if !self.test {
@@ -111,7 +142,9 @@ impl<'ast> Visit<'ast> for Functions<'_> {
         let (hot, test) = (self.hot, self.test);
         self.test |= is_test(&item.attrs);
         self.hot &= !self.test;
-        self.scoped(item.ident.to_string(), |this| syn::visit::visit_item_mod(this, item));
+        self.scoped(item.ident.to_string(), |this| {
+            syn::visit::visit_item_mod(this, item)
+        });
         (self.hot, self.test) = (hot, test);
     }
 
@@ -121,7 +154,9 @@ impl<'ast> Visit<'ast> for Functions<'_> {
     }
 
     fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
-        self.scoped(item.ident.to_string(), |this| syn::visit::visit_item_trait(this, item));
+        self.scoped(item.ident.to_string(), |this| {
+            syn::visit::visit_item_trait(this, item)
+        });
     }
 }
 
@@ -129,7 +164,9 @@ impl<'ast> Visit<'ast> for Functions<'_> {
 pub fn is_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
         let text = attr.to_token_stream().to_string();
-        text == "# [test]" || text.starts_with("# [cfg (test") || text.starts_with("# [cfg (all (test")
+        text == "# [test]"
+            || text.starts_with("# [cfg (test")
+            || text.starts_with("# [cfg (all (test")
     })
 }
 
@@ -139,9 +176,13 @@ struct Decisions(usize);
 impl<'ast> Visit<'ast> for Decisions {
     fn visit_expr(&mut self, expr: &'ast syn::Expr) {
         self.0 += match expr {
-            syn::Expr::If(_) | syn::Expr::While(_) | syn::Expr::ForLoop(_) | syn::Expr::Loop(_) => 1,
+            syn::Expr::If(_) | syn::Expr::While(_) | syn::Expr::ForLoop(_) | syn::Expr::Loop(_) => {
+                1
+            }
             syn::Expr::Match(arms) => arms.arms.len().saturating_sub(1),
-            syn::Expr::Binary(binary) => usize::from(matches!(binary.op, syn::BinOp::And(_) | syn::BinOp::Or(_))),
+            syn::Expr::Binary(binary) => {
+                usize::from(matches!(binary.op, syn::BinOp::And(_) | syn::BinOp::Or(_)))
+            }
             _ => 0,
         };
         syn::visit::visit_expr(self, expr);
@@ -156,9 +197,22 @@ fn entry(line: &str) -> Option<(&str, usize)> {
     Some((subject, measure.parse().ok()?))
 }
 
-/// The recorded offenders, as `oversized.txt` spells them.
-pub fn parse(listing: &str) -> Measures {
-    listing.lines().filter_map(entry).map(|(subject, measure)| (subject.to_owned(), measure)).collect()
+/// The recorded offenders, as `oversized.txt` spells them; fails listing every duplicated key.
+pub fn parse(listing: &str) -> Result<Measures, Vec<String>> {
+    let mut measures = Measures::new();
+    let mut duplicates = Vec::new();
+    for (subject, measure) in listing.lines().filter_map(entry) {
+        if measures.insert(subject.to_owned(), measure).is_some()
+            && !duplicates.iter().any(|seen| seen == subject)
+        {
+            duplicates.push(subject.to_owned());
+        }
+    }
+    if duplicates.is_empty() {
+        Ok(measures)
+    } else {
+        Err(duplicates)
+    }
 }
 
 /// `listing` with each entry that shrank rewritten to its current measure and each that no
@@ -168,7 +222,9 @@ pub fn lower(listing: &str, current: &Measures) -> (String, Vec<String>) {
     let mut lowered = String::new();
     let mut changes = Vec::new();
     for line in listing.lines() {
-        let kept = match entry(line).map(|(subject, recorded)| (subject, recorded, current.get(subject))) {
+        let kept = match entry(line)
+            .map(|(subject, recorded)| (subject, recorded, current.get(subject)))
+        {
             Some((subject, recorded, None)) => {
                 changes.push(format!("dropped {subject} (was {recorded})"));
                 continue;
@@ -192,14 +248,19 @@ const BORN_WITH_RULE: &[&str] = &["native_", "concept_", "inline_always_"];
 pub fn first_baseline(found: &Measures, recorded: &Measures, baseline: &mut Measures) {
     found
         .iter()
-        .filter(|(subject, _)| BORN_WITH_RULE.iter().any(|rule| subject.starts_with(rule)) && !recorded.contains_key(*subject))
+        .filter(|(subject, _)| {
+            BORN_WITH_RULE.iter().any(|rule| subject.starts_with(rule))
+                && !recorded.contains_key(*subject)
+        })
         .for_each(|(subject, count)| {
             baseline.insert(subject.clone(), *count);
         });
 }
 
 pub fn render(measures: &Measures) -> String {
-    let mut listing = String::from("# Generated by `quench-lint --update`; entries may only shrink or disappear.\n");
+    let mut listing = String::from(
+        "# Generated by `quench-lint --update`; entries may only shrink or disappear.\n",
+    );
     for (subject, measure) in measures {
         let _ = writeln!(listing, "{subject} {measure}");
     }
@@ -233,12 +294,17 @@ pub fn compare(recorded: &Measures, current: &Measures) -> usize {
     for (subject, &measure) in current {
         match recorded.get(subject) {
             None => println!("oversized: {subject} is {measure}; {}", remedy(subject)),
-            Some(&limit) if measure > limit => println!("oversized: {subject} grew from {limit} to {measure}"),
+            Some(&limit) if measure > limit => {
+                println!("oversized: {subject} grew from {limit} to {measure}")
+            }
             Some(_) => continue,
         }
         departures += 1;
     }
-    for subject in recorded.keys().filter(|subject| !current.contains_key(*subject)) {
+    for subject in recorded
+        .keys()
+        .filter(|subject| !current.contains_key(*subject))
+    {
         println!("oversized: {subject} now complies; run `quench-lint --update` to drop it");
         departures += 1;
     }
@@ -252,24 +318,57 @@ mod tests {
     #[test]
     fn lowering_rewrites_only_shrunk_entries_and_drops_the_vanished() {
         let listing = "# a header, may only shrink\ncomplexity a::f 12\ncomplexity a::g 11\ncomplexity a::h 10\nmagic a::f 3\n";
-        let current: Measures = [("complexity a::f", 11), ("complexity a::g", 11), ("magic a::f", 5), ("magic a::new", 1)]
-            .into_iter()
-            .map(|(subject, measure)| (subject.to_owned(), measure))
-            .collect();
+        let current: Measures = [
+            ("complexity a::f", 11),
+            ("complexity a::g", 11),
+            ("magic a::f", 5),
+            ("magic a::new", 1),
+        ]
+        .into_iter()
+        .map(|(subject, measure)| (subject.to_owned(), measure))
+        .collect();
         let (lowered, changes) = lower(listing, &current);
-        assert_eq!(lowered, "# a header, may only shrink\ncomplexity a::f 11\ncomplexity a::g 11\nmagic a::f 3\n");
-        assert_eq!(changes, ["lowered complexity a::f 12 -> 11", "dropped complexity a::h (was 10)"]);
+        assert_eq!(
+            lowered,
+            "# a header, may only shrink\ncomplexity a::f 11\ncomplexity a::g 11\nmagic a::f 3\n"
+        );
+        assert_eq!(
+            changes,
+            [
+                "lowered complexity a::f 12 -> 11",
+                "dropped complexity a::h (was 10)"
+            ]
+        );
     }
 
     #[test]
     fn a_born_rule_records_only_measures_the_list_never_held() {
-        let found: Measures = [("native_ir a.rs", 2), ("native_ir b.rs", 1), ("magic a::f", 1)]
-            .into_iter()
-            .map(|(subject, measure)| (subject.to_owned(), measure))
-            .collect();
+        let found: Measures = [
+            ("native_ir a.rs", 2),
+            ("native_ir b.rs", 1),
+            ("magic a::f", 1),
+        ]
+        .into_iter()
+        .map(|(subject, measure)| (subject.to_owned(), measure))
+        .collect();
         let recorded: Measures = [("native_ir b.rs".to_owned(), 1)].into_iter().collect();
         let mut baseline = Measures::new();
         first_baseline(&found, &recorded, &mut baseline);
         assert_eq!(baseline.keys().collect::<Vec<_>>(), ["native_ir a.rs"]);
+    }
+
+    #[test]
+    fn parse_detects_duplicates() {
+        let unique = "complexity a::f 11\ncomplexity a::g 12\n";
+        assert!(parse(unique).is_ok());
+
+        let duplicate = "complexity a::f 11\ncomplexity a::g 12\ncomplexity a::f 10\ncomplexity a::g 9\ncomplexity a::f 8\n";
+        assert_eq!(
+            parse(duplicate),
+            Err(vec![
+                "complexity a::f".to_owned(),
+                "complexity a::g".to_owned()
+            ])
+        );
     }
 }

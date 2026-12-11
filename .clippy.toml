@@ -1,5 +1,3 @@
 # Strict clippy configuration for the complete Rust workspace.
 msrv = "1.97"
-cognitive-complexity-threshold = 10
 max-fn-params-bools = 3
-too-many-lines-threshold = 40

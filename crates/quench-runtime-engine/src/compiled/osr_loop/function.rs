@@ -1,6 +1,6 @@
+use super::{LoopRegion, MAX_REGION_INSTRUCTIONS, Register, Value, WideInstruction, empty_table};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{LoopRegion, MAX_REGION_INSTRUCTIONS, Register, Value, WideInstruction};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[quench_macros::ext(LoopRegionOps4)]
@@ -26,7 +26,9 @@ impl LoopRegion {
         live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
         header: u32,
     ) -> Option<Self> {
-        if instructions.len() > MAX_REGION_INSTRUCTIONS { return None; }
+        if instructions.len() > MAX_REGION_INSTRUCTIONS {
+            return None;
+        }
         Self::unbounded_span(instructions, constants, live, header)
     }
 
@@ -48,8 +50,10 @@ impl LoopRegion {
         live: Option<&std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
         header: u32,
     ) -> Option<Self> {
-        let backedge = header.checked_add(u32::try_from(instructions.len().checked_sub(1)?).ok()?)?;
+        let backedge =
+            header.checked_add(u32::try_from(instructions.len().checked_sub(1)?).ok()?)?;
         let live = live?.clone();
+        let len = instructions.len();
         Some(Self {
             stencil_only: false,
             header,
@@ -60,16 +64,16 @@ impl LoopRegion {
             captures: Vec::new(),
             stored_captures: Vec::new(),
             fields: Vec::new(),
-            field_reads: BTreeMap::new(),
-            dynamic_field_reads: BTreeMap::new(),
+            field_reads: empty_table(len),
+            dynamic_field_reads: empty_table(len),
             dynamic_arrays: BTreeSet::new(),
-            field_stores: BTreeMap::new(),
-            dynamic_field_stores: BTreeMap::new(),
+            field_stores: empty_table(len),
+            dynamic_field_stores: empty_table(len),
             field_store_sites: Vec::new(),
             held: BTreeMap::new(),
-            identity_branches: BTreeMap::new(),
+            identity_branches: empty_table(len),
             instructions,
-            constants: constants.iter().enumerate().filter_map(|(index, value)| Some((index, value.as_number()?))).collect(),
+            constants: constants.iter().map(|value| value.as_number()).collect(),
             live: Some(live),
             inlining: None,
         })

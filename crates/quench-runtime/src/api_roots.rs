@@ -64,7 +64,9 @@ impl<H: Host> Runtime<H> {
     }
 
     fn run_jobs_value(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.drain_jobs(program)
     }
 
@@ -86,7 +88,9 @@ impl<H: Host> Runtime<H> {
     /// Force the VM's named GC safepoint. The residual program supplies the
     /// frame root maps used when a host asks for collection between calls.
     pub fn collect(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.collect_now(program);
         Ok(())
     }
@@ -95,7 +99,9 @@ impl<H: Host> Runtime<H> {
     /// makes one due, as at a back edge. A host's event-loop turn, which may run no guest
     /// loop, names it so a due collection does not wait for one.
     pub fn collect_if_due(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        program.validate_unless_proven().map_err(JsError::validation)?;
+        program
+            .validate_unless_proven()
+            .map_err(JsError::validation)?;
         self.vm.maybe_collect(program);
         Ok(())
     }

@@ -1,6 +1,7 @@
 //! Exit: `process.exitCode`, `process.exit`, the `exit` event and the environment's cleanup after it.
 
 use super::*;
+use crate::modules::js::node_state;
 
 pub(super) fn install_exit_code(
     context: &mut NativeContext<'_>,
@@ -31,12 +32,7 @@ pub(crate) fn exit_code_get(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let code = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow()
-        .process_control
-        .exit_code();
+    let code = node_state(context).borrow().process_control.exit_code();
     let value = match code {
         Some(code) => context.number(code as f64),
         None => context.undefined(),
@@ -50,9 +46,7 @@ pub(crate) fn exit_code_set(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let Some(value_root) = args.first().copied() else {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow()
             .process_control
             .set_exit_code(None);
@@ -62,9 +56,7 @@ pub(crate) fn exit_code_set(
         .rooted_value(value_root)
         .ok_or_else(|| RootedError::host("invalid process.exitCode value root"))?;
     if value.is_undefined() || value.is_null() {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow()
             .process_control
             .set_exit_code(None);
@@ -89,9 +81,7 @@ pub(crate) fn exit_code_set(
     if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_EXIT_CODE {
         return exit_code_range_error(context, number);
     }
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .process_control
         .set_exit_code(Some(number as i64 as i32));
@@ -105,12 +95,7 @@ pub(crate) fn exit(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow()
-        .process_module
-        .ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = super::process_root(context)?;
     if let Some(code) = args.first() {
         set_exit_property(context, process, "exitCode", *code)?;
     }
@@ -215,21 +200,23 @@ fn emit_exit_event_inner(
     code: RootId,
     origin: ExitEventOrigin,
 ) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let _span = crate::modules::trace_state::EnvironmentSpan::enter(&state, "AtExit");
     if matches!(origin, ExitEventOrigin::Natural)
         && !state.borrow_mut().scheduler.begin_shared_exit()
     {
         return Ok(context.undefined());
     }
-    let Some(process) = state.borrow().process_module else {
+    let Some(process) = state.borrow().process.module else {
         return Ok(context.undefined());
     };
-    let exiting = context.boolean(true);
+    let exiting = context.boolean(true); // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): derive process._exiting from the shared Exiting state instead of writing it here.
     set_exit_property(context, process, "_exiting", exiting)?;
     let event = context.string_rooted("exit");
     call_process_method(context, process, "emit", &[event, code])?;
-    if matches!(origin, ExitEventOrigin::Natural) { crate::modules::napi::run_cleanup_hooks(context); }
+    if matches!(origin, ExitEventOrigin::Natural) {
+        crate::modules::napi::run_cleanup_hooks(context);
+    }
     Ok(context.undefined())
 }
 
@@ -238,10 +225,6 @@ pub(crate) fn really_exit(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    // A memory census of the process as it exits (`QUENCH_TRACE=memory`), whose allocation counts
-    // after a known amount of work give that work's allocations.
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("process_exit");
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     let mask = context.number(-1.0);
     // Node's native Int32Value boundary exits with zero when coercion throws.
@@ -260,15 +243,11 @@ pub(crate) fn really_exit(
             0
         }
     };
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .process_control
         .request_really_exit(code);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .begin_shared_exit();
@@ -281,7 +260,9 @@ fn invalid_exit_code_type(
     context: &mut NativeContext<'_>,
     value: RootId,
 ) -> Result<RootId, RootedError> {
-    Err(super::super::util_shared_vm::argument_type_error(context, value, "code", "number")?)
+    Err(super::super::util_shared_vm::argument_type_error(
+        context, value, "code", "number",
+    )?)
 }
 
 fn exit_code_range_error(
@@ -294,7 +275,9 @@ fn exit_code_range_error(
         "an integer".to_owned()
     };
     let value = context.number(number);
-    Err(super::super::util_shared_vm::out_of_range_error(context, "code", &range, value)?)
+    Err(super::super::util_shared_vm::out_of_range_error(
+        context, "code", &range, value,
+    )?)
 }
 
 pub(super) fn cleanup_environment(
@@ -311,7 +294,7 @@ pub(super) fn cleanup_environment(
 // executing guest callbacks. Teardown also runs when an exit listener throws.
 fn cleanup_native_work(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    shared.borrow_mut().native_tasks.shutdown();
+    shared.borrow_mut().native.tasks.shutdown();
     let hooks: Vec<_> = shared.borrow().armed_hooks().collect();
     for hooks in hooks {
         (hooks.teardown)(runtime);

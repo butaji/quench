@@ -3,9 +3,9 @@
 //! one, and a guarded operation a pair of blocks that join on the flag.
 use super::{Emit, RegexpMachine};
 use crate::staged::machine::{Binary, Extend, Lane, Relation};
+use quench_regexp::backtrack::UnitTest;
 use quench_regexp::backtrack::matcher::MatchStage;
 use quench_regexp::backtrack::native::NATIVE_ASCII_UNITS;
-use quench_regexp::backtrack::UnitTest;
 
 /// The bits of a mask word, and the mask of a shift within one.
 const WORD_BITS: i64 = 64;
@@ -66,13 +66,16 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
 
     fn unit_at(&mut self, index: M::Word) -> M::Word {
         let address = self.b.raw_binary(Binary::Add, self.bytes, index);
-        self.b.raw_load_extended(Lane::I8, Extend::Zero, Lane::I64, self.flags, address, 0)
+        self.b
+            .raw_load_extended(Lane::I8, Extend::Zero, Lane::I64, self.flags, address, 0)
     }
 
     /// An ASCII subject's unit: a literal at or past 128 matches none, a set by its ASCII mask.
     fn passes(&mut self, unit: M::Word, test: UnitTest) -> M::Word {
         match test {
-            UnitTest::Exact(expected) if expected < NATIVE_ASCII_UNITS => self.compare_constant(Relation::Equal, unit, i64::from(expected)),
+            UnitTest::Exact(expected) if expected < NATIVE_ASCII_UNITS => {
+                self.compare_constant(Relation::Equal, unit, i64::from(expected))
+            }
             UnitTest::Exact(_) => self.b.raw_const(Lane::I8, 0),
             UnitTest::Set(set) => self.in_mask(self.plan.masks[set as usize], unit),
         }
@@ -83,15 +86,22 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
         // Two or more ranges (`\w`, which `\b` reads twice) are one test of their mask.
         if ranges.len() > 1 {
             let mut mask = [0u64; MASK_WORDS];
-            for &(first, last) in ranges.iter().filter(|(first, _)| *first < NATIVE_ASCII_UNITS) {
+            for &(first, last) in ranges
+                .iter()
+                .filter(|(first, _)| *first < NATIVE_ASCII_UNITS)
+            {
                 for unit in first..=last.min(NATIVE_ASCII_UNITS - 1) {
-                    mask[(unit as i64 / WORD_BITS) as usize] |= 1 << (unit as i64 & WORD_SHIFT_MASK);
+                    mask[(unit as i64 / WORD_BITS) as usize] |=
+                        1 << (unit as i64 & WORD_SHIFT_MASK);
                 }
             }
             return self.in_mask(mask, unit);
         }
         let mut found = self.b.raw_const(Lane::I8, 0);
-        for &(first, last) in ranges.iter().filter(|(first, _)| *first < NATIVE_ASCII_UNITS) {
+        for &(first, last) in ranges
+            .iter()
+            .filter(|(first, _)| *first < NATIVE_ASCII_UNITS)
+        {
             let hit = self.in_range(unit, (first, last.min(NATIVE_ASCII_UNITS - 1)));
             found = self.b.raw_binary(Binary::Or, found, hit);
         }
@@ -100,7 +110,9 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
 
     /// The complement of a comparison is the opposite comparison, which a branch fuses with.
     fn not(&mut self, flag: M::Word) -> M::Word {
-        self.b.compare_complement(flag).unwrap_or_else(|| self.b.raw_binary_imm(Binary::Xor, flag, 1))
+        self.b
+            .compare_complement(flag)
+            .unwrap_or_else(|| self.b.raw_binary_imm(Binary::Xor, flag, 1))
     }
 
     fn differ(&mut self, left: M::Word, right: M::Word) -> M::Word {

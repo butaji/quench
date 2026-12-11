@@ -6,6 +6,9 @@
 
 use std::ops::Range;
 
+/// Bytes in a wide (16-bit) string unit.
+const WIDE_UNIT_BYTES: usize = super::code_units::WIDE_UNIT_BYTES as usize;
+
 /// The filler of `padStart` and `padEnd` when none is given.
 pub(crate) const PAD_FILL: &[u8] = b" ";
 
@@ -19,43 +22,70 @@ pub fn is_ecma_whitespace_char(character: char) -> bool {
 /// (`strings::is_trim_space`) on `Concrete`.
 pub(crate) fn is_ecma_whitespace(unit: u16) -> bool {
     let mut stage = super::Concrete::new(std::ptr::null());
-    super::strings::is_trim_space(&mut stage, super::builtins::UnitWidth::Wide, u64::from(unit))
+    super::strings::is_trim_space(
+        &mut stage,
+        super::builtins::UnitWidth::Wide,
+        u64::from(unit),
+    )
 }
 
 /// The units that `trim`, `trimStart` or `trimEnd` keeps of `units` (bytes of an ASCII or Latin-1
 /// string, or wide units): the staged row (`strings::trim_bounds`) on `Concrete`, over the units in place.
-pub(crate) fn trim_range<T: Copy + Into<u16>>(units: &[T], from_start: bool, from_end: bool) -> Range<usize> {
-    let width = if size_of::<T>() == 2 { super::builtins::UnitWidth::Wide } else { super::builtins::UnitWidth::Narrow };
+pub(crate) fn trim_range<T: Copy + Into<u16>>(
+    units: &[T],
+    from_start: bool,
+    from_end: bool,
+) -> Range<usize> {
+    let width = if size_of::<T>() == WIDE_UNIT_BYTES {
+        super::builtins::UnitWidth::Wide
+    } else {
+        super::builtins::UnitWidth::Narrow
+    };
     let mut stage = super::Concrete::new(std::ptr::null());
-    let (start, end) = super::strings::trim_bounds(&mut stage, width, units.as_ptr() as u64, units.len() as u64, (from_start, from_end));
+    let (start, end) = super::strings::trim_bounds(
+        &mut stage,
+        width,
+        units.as_ptr() as u64,
+        units.len() as u64,
+        (from_start, from_end),
+    );
     start as usize..end as usize
 }
 
 /// The ASCII case mapping of `byte`, upper or lower; any other byte maps to itself.
 pub(crate) fn ascii_case_byte(byte: u8, upper: bool) -> u8 {
-    if upper { byte.to_ascii_uppercase() } else { byte.to_ascii_lowercase() }
+    if upper {
+        byte.to_ascii_uppercase()
+    } else {
+        byte.to_ascii_lowercase()
+    }
 }
 
-/// Whether the ASCII case mapping changes any of `bytes`.
-pub(crate) fn ascii_case_changes(bytes: &[u8], upper: bool) -> bool {
+/// The index of the first of `bytes` that the ASCII case mapping changes, or `bytes.len()` where
+/// it changes none: the staged row (`Stage::case_first_change_span`) on `Concrete`.
+pub(crate) fn ascii_case_first_change(bytes: &[u8], upper: bool) -> usize {
     use super::Stage;
     let mut stage = super::Concrete::new(std::ptr::null());
-    stage.case_changes_span(bytes.as_ptr() as u64, bytes.len() as u64, upper)
+    stage.case_first_change_span(bytes.as_ptr() as u64, bytes.len() as u64, upper) as usize
 }
 
-/// The ASCII case mapping of `bytes` written into `out`, which is as long as `bytes`: the span
-/// primitive (`Stage::case_span`) on `Concrete`.
-pub(crate) fn ascii_case(bytes: &[u8], upper: bool, out: &mut [u8]) {
-    assert_eq!(out.len(), bytes.len());
-    ascii_case_raw(bytes, upper, out.as_mut_ptr());
-}
-
-/// `ascii_case` into the `bytes.len()` bytes at `out`, which may be uninitialized; the caller
-/// proves they are writable and apart from `bytes`.
-pub(crate) fn ascii_case_raw(bytes: &[u8], upper: bool, out: *mut u8) {
+/// The ASCII case mapping of `bytes` into the `bytes.len()` bytes at `out`, which may be
+/// uninitialized, given `from`, the index of its first changed byte (`ascii_case_first_change`):
+/// the bytes before it map to themselves, so they are copied and only the rest is mapped (the
+/// span primitive `Stage::case_span` on `Concrete`). The caller proves `out` is writable and
+/// apart from `bytes`.
+pub(crate) fn ascii_case_from_raw(bytes: &[u8], from: usize, upper: bool, out: *mut u8) {
     use super::Stage;
+    // SAFETY: `from` is within `bytes`, so the prefix is readable; the caller's `out` holds
+    // `bytes.len()` writable bytes apart from `bytes`, so the prefix copy stays inside it.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, from) };
     let mut stage = super::Concrete::new(std::ptr::null());
-    stage.case_span(out as u64, bytes.as_ptr() as u64, bytes.len() as u64, upper);
+    stage.case_span(
+        out.wrapping_add(from) as u64,
+        bytes.as_ptr().wrapping_add(from) as u64,
+        (bytes.len() - from) as u64,
+        upper,
+    );
 }
 
 /// The length of `padStart` or `padEnd` of a `len`-unit receiver to `target` units, or `None`
@@ -67,10 +97,19 @@ pub(crate) fn pad_length(len: usize, target: usize) -> Option<usize> {
 /// `text` written into `out`, the rest of `out` filled with repeats of `fill` (non-empty): at its
 /// end when `at_end` (`padEnd`), else at its start (`padStart`).
 pub(crate) fn pad_into<T: Copy>(out: &mut [T], text: &[T], fill: &[T], at_end: bool) {
-    assert!(out.len() > text.len() && !fill.is_empty() && size_of::<T>() <= 2);
+    assert!(out.len() > text.len() && !fill.is_empty() && size_of::<T>() <= WIDE_UNIT_BYTES);
     let mut stage = super::Concrete::new(std::ptr::null());
-    super::strings::pad_into_row(&mut stage, size_of::<T>() == 2, out.as_mut_ptr() as u64, out.len() as u64,
-        text.as_ptr() as u64, text.len() as u64, fill.as_ptr() as u64, fill.len() as u64, at_end);
+    super::strings::pad_into_row(
+        &mut stage,
+        size_of::<T>() == WIDE_UNIT_BYTES,
+        out.as_mut_ptr() as u64,
+        out.len() as u64,
+        text.as_ptr() as u64,
+        text.len() as u64,
+        fill.as_ptr() as u64,
+        fill.len() as u64,
+        at_end,
+    );
 }
 
 /// `unit` repeated through `out`, whose length is a multiple of `unit.len()` (non-empty): the one
@@ -78,5 +117,11 @@ pub(crate) fn pad_into<T: Copy>(out: &mut [T], text: &[T], fill: &[T], at_end: b
 pub(crate) fn repeat_into(out: &mut [u8], unit: &[u8]) {
     assert!(!unit.is_empty() && out.len() % unit.len() == 0);
     let mut stage = super::Concrete::new(std::ptr::null());
-    super::strings::repeat_into_row(&mut stage, out.as_mut_ptr() as u64, out.len() as u64, unit.as_ptr() as u64, unit.len() as u64);
+    super::strings::repeat_into_row(
+        &mut stage,
+        out.as_mut_ptr() as u64,
+        out.len() as u64,
+        unit.as_ptr() as u64,
+        unit.len() as u64,
+    );
 }

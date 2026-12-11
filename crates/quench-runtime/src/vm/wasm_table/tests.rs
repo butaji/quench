@@ -19,10 +19,7 @@ fn table_copy_between_tables_uses_exact_ranges_without_changing_overlap() {
     let destination = vm
         .alloc_wasm_table(table_type, declarations, Value::NULL)
         .unwrap();
-    let values = ["a", "b", "c", "d"].map(|text| {
-        vm.heap
-            .alloc_string(text.into())
-    });
+    let values = ["a", "b", "c", "d"].map(|text| vm.heap.alloc_string(text.into()));
     let Some(Cell::WasmTable { elements, .. }) = vm.heap.get_mut(source) else {
         unreachable!()
     };

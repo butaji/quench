@@ -29,7 +29,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     pub(in crate::compile) fn local_register(&self, atom: Atom) -> Option<Register> {
         let slot = self.local_slots.get(&atom)?;
-        self.local_registers.get(usize::from(*slot)).copied().flatten()
+        self.local_registers
+            .get(usize::from(*slot))
+            .copied()
+            .flatten()
     }
 
     /// Whether `atom` is a promoted local some expression writes (`clobbered_locals`).
@@ -78,7 +81,11 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     /// Compiles `body` with the temporaries allocated past `result` free again: the caller
     /// proves that only `result` and the registers below it are live where `body` starts.
-    pub(in crate::compile) fn reuse_temporaries_from<T>(&mut self, result: Register, body: impl FnOnce(&mut Self) -> T) -> T {
+    pub(in crate::compile) fn reuse_temporaries_from<T>(
+        &mut self,
+        result: Register,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         debug_assert!(result >= self.temporary_floor && result < self.next_reg);
         self.next_reg = result + 1;
         body(self)
@@ -86,7 +93,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     /// Compiles `body` with every register allocated so far kept from statement-level
     /// release, for a construct that reads them after the body's statements run.
-    pub(in crate::compile) fn with_registers_held<T>(&mut self, body: impl FnOnce(&mut Self) -> T) -> T {
+    pub(in crate::compile) fn with_registers_held<T>(
+        &mut self,
+        body: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let floor = std::mem::replace(&mut self.temporary_floor, self.next_reg);
         let result = body(self);
         self.temporary_floor = floor;

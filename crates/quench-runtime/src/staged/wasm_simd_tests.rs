@@ -5,14 +5,14 @@
 use super::wasm_machine::ConcreteInstance;
 use super::wasm_memory::effective_address;
 use super::wasm_simd::{Lanes, Native, NativeOp, Simd, WasmSimd};
-use super::wasm_simd_rules::{NATIVE, native, simd};
 use super::wasm_simd_concrete::{ConcreteSimd, execute};
+use super::wasm_simd_rules::{NATIVE, native, simd};
 use super::wasm_step::Step;
 use super::wasm_tests::Probe;
 use crate::bytecode::{InstructionField, Op, WideInstruction};
 use crate::wasm::V128_BYTES;
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
-use crate::wasm::simd::{SimdKernel, SimdOperator, bits_of, shuffle, value_of};
+use crate::wasm::simd::{SimdKernel, SimdOperator, bits_of, value_of};
 
 const VECTORS: [u128; 7] = [
     0,
@@ -113,15 +113,6 @@ fn an_operator_with_a_row_is_native_and_any_other_runs_its_kernel() {
 }
 
 #[test]
-fn the_shuffle_is_the_interpreters() {
-    let indices: [u8; V128_BYTES] = std::array::from_fn(|byte| (byte as u8 * 7) % 32);
-    assert_eq!(
-        ConcreteSimd.vector_shuffle(indices, VECTORS[3], VECTORS[5]),
-        shuffle(VECTORS[3], VECTORS[5], indices)
-    );
-}
-
-#[test]
 fn the_table_names_each_vector_opcode() {
     let selector = SimdOperator::V128And.selector(0);
     assert_eq!(
@@ -197,7 +188,10 @@ fn an_executed_operator_is_its_kernel_typed_by_its_table_entry() {
         SimdOperator::I8x16Splat,
         SimdOperator::I32x4ExtractLane,
     ];
-    let operators = NATIVE.map(|(operator, _)| operator).into_iter().chain(kernels);
+    let operators = NATIVE
+        .map(|(operator, _)| operator)
+        .into_iter()
+        .chain(kernels);
     for operator in operators {
         let selector = operator.selector(0);
         let (kernel, lane) = SimdKernel::of(selector).expect("an operator");
@@ -206,7 +200,10 @@ fn an_executed_operator_is_its_kernel_typed_by_its_table_entry() {
             let right = kernel.right.map(|ty| value_of(ty, *right));
             assert_eq!(
                 execute(kernel, selector, left, right),
-                value_of(kernel.result_type(lane), kernel.apply_bits(bits_of(left), right.map_or(0, bits_of), lane)),
+                value_of(
+                    kernel.result_type(lane),
+                    kernel.apply_bits(bits_of(left), right.map_or(0, bits_of), lane)
+                ),
                 "{operator:?} {left:?} {right:?}"
             );
         }

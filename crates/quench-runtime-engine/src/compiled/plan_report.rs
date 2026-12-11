@@ -1,9 +1,9 @@
 //! The planning report of a function (`QUENCH_WASM_JIT_PLAN_MEMORY`, diagnostic runs only): the
 //! states the plan held, and the time and memory planning took.
 
+use super::{AnalysisState, Slot, jit_memory_snapshot};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{AnalysisState, Slot, jit_memory_snapshot};
 
 /// Reports the plan of function `index` that started at `started`: its bytecodes, registers, the
 /// reachable states and their stored slots, and the memory before and after (`memory_before`).
@@ -17,8 +17,14 @@ pub(crate) fn report(
 ) {
     let reachable = states.iter().flatten().count();
     let stored_slots: usize = states.iter().flatten().map(|state| state.slots.len()).sum();
-    let slot_capacity: usize = states.iter().flatten().map(|state| state.slots.capacity()).sum();
-    let dense_state_bytes = reachable.saturating_mul(registers).saturating_mul(std::mem::size_of::<Slot>());
+    let slot_capacity: usize = states
+        .iter()
+        .flatten()
+        .map(|state| state.slots.capacity())
+        .sum();
+    let dense_state_bytes = reachable
+        .saturating_mul(registers)
+        .saturating_mul(std::mem::size_of::<Slot>());
     let sparse_state_bytes = states
         .len()
         .saturating_mul(std::mem::size_of::<Option<AnalysisState>>())

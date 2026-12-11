@@ -22,8 +22,7 @@ pub(crate) const ENCODINGS: &[&str] = &[
     "base64url",
 ];
 
-pub(crate) const MAX_STRING_BYTES: usize =
-    quench_runtime::NativeContext::MAX_STRING_CODE_UNITS;
+pub(crate) const MAX_STRING_BYTES: usize = quench_runtime::NativeContext::MAX_STRING_CODE_UNITS;
 #[derive(Debug)]
 pub(crate) struct StringTooLong;
 fn make_string(bytes: &[u8], encoding: &str) -> Result<Vec<u16>, StringTooLong> {

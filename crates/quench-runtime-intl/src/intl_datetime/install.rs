@@ -18,11 +18,10 @@ impl Vm {
             .intrinsics
             .intl_datetime_format_prototypes
             .insert(global, prototype);
-        let fallback_symbol = self.allocate_symbol(
-            quench_runtime::library_surface::SymbolData::public(Some(
+        let fallback_symbol =
+            self.allocate_symbol(quench_runtime::library_surface::SymbolData::public(Some(
                 INTL_LEGACY_CONSTRUCTED_SYMBOL.into(),
-            )),
-        );
+            )));
         self.realm
             .intrinsics
             .intl_datetime_format_fallback_symbols

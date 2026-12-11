@@ -16,32 +16,30 @@
 //! for a row `heap_name` already names.
 
 use crate::bytecode::Operand;
-use crate::codes::{STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_LOOSE_EQ, STAGED_INIT_LOCAL, STAGED_LOOSE_NE, STAGED_RELVAL_EQ, STAGED_RELVAL_GE, STAGED_RELVAL_GT, STAGED_RELVAL_LE, STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE, STAGED_VOID};
+use crate::codes::{
+    STAGED_BITWISE_NOT, STAGED_COERCIBLE, STAGED_INIT_LOCAL, STAGED_LOOSE_EQ, STAGED_LOOSE_NE,
+    STAGED_RELVAL_LT, STAGED_RELVAL_NE, STAGED_REMAINDER, STAGED_STRICT_EQ, STAGED_STRICT_NE,
+    STAGED_VOID,
+};
 use crate::numeric::{Kind, any_double};
 use crate::places::{DEST, LEFT, Places, RIGHT, finish};
 use crate::stage::StencilStage;
-use crate::staged::{Concrete, Domain, NegativeZero, NumberOperation, Operation, Step, numeric, op_kind, step_generic_of, step_local_of, step_value_of};
-use crate::vm::operations::NumberRelation;
+use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
+use crate::staged::stencil_rows::{
+    step_coercible_of, step_equality_of, step_initialize_local_of, step_relation_value_of,
+    step_void_of,
+};
+use crate::staged::{Concrete, Domain, NegativeZero, NumberOperation, Step, numeric, op_kind};
 use crate::words::{HOLE_A, Out, S, exit_here, hole};
 
 /// The Number operation over the row's places, whether it completed.
 #[inline(always)]
 fn number<const KIND: u8>(frame: &mut Places, operation: NumberOperation, _: Kind<KIND>) -> bool {
     // `step_number`'s arm for a Number operation, with the variant `KIND` known (`numeric::step_of`).
-    matches!(numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation), Step::Value(_))
-}
-
-/// The Number relation a value-form relation row of code `kind` computes: the staged relation's own variant, the one
-/// table the operator rows define (`vm/operations/number_rows.rs`).
-const fn value_relation_of(kind: u8) -> NumberRelation {
-    match kind {
-        STAGED_RELVAL_LT => NumberRelation::LessThan,
-        STAGED_RELVAL_LE => NumberRelation::LessEqual,
-        STAGED_RELVAL_GT => NumberRelation::GreaterThan,
-        STAGED_RELVAL_GE => NumberRelation::GreaterEqual,
-        STAGED_RELVAL_EQ => NumberRelation::Equal,
-        _ => NumberRelation::NotEqual,
-    }
+    matches!(
+        numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation),
+        Step::Value(_)
+    )
 }
 
 /// `Binary` `%` of the two operands into the destination (`NumberOperation::Remainder`): the int32
@@ -51,8 +49,14 @@ const fn value_relation_of(kind: u8) -> NumberRelation {
 #[inline(always)]
 pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Places) -> Out {
     let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let remainder = NumberOperation::Remainder { destination: DEST, left, right, domain: Domain::Int32,
-        zero: NegativeZero::Exit, divisor_nonzero: false };
+    let remainder = NumberOperation::Remainder(RemainderOperation {
+        destination: DEST,
+        left,
+        right,
+        domain: Domain::Int32,
+        zero: NegativeZero::Exit,
+        divisor_nonzero: false,
+    });
     let done = if const { !any_double(D, A, B) } && frame.prove_ints() {
         number(&mut frame, remainder, Kind::<{ numeric::kind::REMAINDER }>)
     } else {
@@ -61,19 +65,30 @@ pub(crate) fn remainder_row<const D: u8, const A: u8, const B: u8>(mut frame: Pl
     finish(frame, done)
 }
 
-/// A relation as a value (`Binary` of `<`, `<=`, `>`, `>=`, `==`, `!=`): its Boolean into the destination
-/// (`NumberOperation::RelationValue`). The destination is a frame slot (a Boolean is no int word).
+/// A relation as a value (`Binary` of `<`, `<=`, `>`, `>=`, `==`, `!=`): its Boolean into the destination, in the
+/// domain the row's places prove. The destination is a frame slot (a Boolean is no int word).
 #[inline(always)]
-pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B: u8>(mut frame: Places) -> Out {
-    let (left, right, relation) = (Operand::register(LEFT), Operand::register(RIGHT), value_relation_of(K));
-    let value = |domain: Domain| NumberOperation::RelationValue { destination: DEST, left, right, relation, domain };
-    let done = if const { any_double(D, A, B) } {
-        number(&mut frame, value(Domain::Float64), Kind::<{ numeric::kind::RELATION_VALUE }>)
+pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B: u8>(
+    mut frame: Places,
+) -> Out {
+    let domain = if const { any_double(D, A, B) } {
+        Domain::Float64
     } else if frame.prove_ints() {
-        number(&mut frame, value(Domain::Int32), Kind::<{ numeric::kind::RELATION_VALUE }>)
+        Domain::Int32
     } else {
-        number(&mut frame, value(Domain::Float64), Kind::<{ numeric::kind::RELATION_VALUE }>)
+        Domain::Float64
     };
+    let done = matches!(
+        step_relation_value_of::<{ numeric::kind::RELATION_VALUE }, _, _>(
+            &mut Concrete::from_hole(0),
+            &mut frame,
+            K,
+            DEST,
+            (LEFT, RIGHT),
+            domain,
+        ),
+        Step::Value(_)
+    );
     finish(frame, done)
 }
 
@@ -81,43 +96,74 @@ pub(crate) fn relation_value_row<const K: u8, const D: u8, const A: u8, const B:
 /// int32 leaves.
 #[inline(always)]
 pub(crate) fn bitwise_not_row(mut frame: Places) -> Out {
-    let done = number(&mut frame, NumberOperation::BitwiseNot { destination: DEST, source: Operand::register(LEFT) }, Kind::<{ numeric::kind::BITWISE_NOT }>);
+    let done = number(
+        &mut frame,
+        NumberOperation::BitwiseNot(BitwiseNotOperation {
+            destination: DEST,
+            source: Operand::register(LEFT),
+        }),
+        Kind::<{ numeric::kind::BITWISE_NOT }>,
+    );
     finish(frame, done)
 }
 
-/// `InitializeTdz` of local slot `hole 1` (`Operation::InitializeLocal`): the slot takes the deleted marker. The
+/// `InitializeTdz` of local slot `hole 1` (`InitializeLocal`): the slot takes the deleted marker. The
 /// row reads no operand place, so it is instantiated over `(MEM, MEM, MEM)` only.
 #[inline(always)]
 pub(crate) fn initialize_local_row(mut frame: Places) -> Out {
     let slot = hole::<HOLE_A>() as u16;
-    let done = matches!(step_local_of::<{ op_kind::INITIALIZE_LOCAL }, _, _>(&mut Concrete::from_hole(0), &mut frame, Operation::InitializeLocal { slot }), Step::Value(_));
+    let done = matches!(
+        step_initialize_local_of::<{ op_kind::INITIALIZE_LOCAL }, _, _>(
+            &mut Concrete::from_hole(0),
+            &mut frame,
+            slot,
+        ),
+        Step::Value(_)
+    );
     finish(frame, done)
 }
 
-/// `RequireObjectCoercible` of the operand (`Operation::RequireObjectCoercible`): continues where the operand is
-/// neither `null` nor `undefined` (it writes nothing); a nullish operand leaves for the helper step, which raises.
+/// `RequireObjectCoercible` of the operand: continues where the operand is neither `null` nor `undefined` (it
+/// writes nothing); a nullish operand leaves for the helper step, which raises.
 #[inline(always)]
 pub(crate) fn coercible_row(mut frame: Places) -> Out {
-    let done = matches!(step_value_of::<{ op_kind::REQUIRE_OBJECT_COERCIBLE }, _, _>(&mut Concrete::from_hole(0), &mut frame, Operation::RequireObjectCoercible { register: LEFT }), Step::Value(_));
+    let done = matches!(
+        step_coercible_of::<{ op_kind::REQUIRE_OBJECT_COERCIBLE }, _, _>(
+            &mut Concrete::from_hole(0),
+            &mut frame,
+            LEFT,
+        ),
+        Step::Value(_)
+    );
     finish(frame, done)
 }
 
-/// `void` of anything into the destination (`Operation::Void`, `undefined` as the constant). The destination is a
+/// `void` of anything into the destination (`undefined` as the constant). The destination is a
 /// frame slot (`undefined` is no int word). Needs `Places::constant` to answer the constant (places.rs).
 #[inline(always)]
 pub(crate) fn void_row(mut frame: Places) -> Out {
-    let done = matches!(step_generic_of::<{ op_kind::VOID }, _, _>(&mut Concrete::from_hole(0), &mut frame, Operation::Void { destination: DEST }), Step::Value(_));
+    let done = matches!(
+        step_void_of::<{ op_kind::VOID }, _, _>(&mut Concrete::from_hole(0), &mut frame, DEST),
+        Step::Value(_)
+    );
     finish(frame, done)
 }
 
-/// The value-form equality of the two operands (`Operation::Equality`), negated where `NEGATED`: the Boolean where the
+/// The value-form equality of the two operands, negated where `NEGATED`: the Boolean where the
 /// two words decide it (`generic::decide`); any other pair (a string, a BigInt, an object) leaves for the VM.
 /// The destination is a frame slot.
 #[inline(always)]
 pub(crate) fn equality_row<const STRICT: bool, const NEGATED: bool>(mut frame: Places) -> Out {
-    let (left, right) = (Operand::register(LEFT), Operand::register(RIGHT));
-    let done = matches!(step_generic_of::<{ op_kind::EQUALITY }, _, _>(&mut Concrete::from_hole(0), &mut frame,
-        Operation::Equality { destination: DEST, left, right, strict: STRICT, negated: NEGATED }), Step::Value(_));
+    let done = matches!(
+        step_equality_of::<{ op_kind::EQUALITY }, _, _>(
+            &mut Concrete::from_hole(0),
+            &mut frame,
+            DEST,
+            (LEFT, RIGHT),
+            (STRICT, NEGATED),
+        ),
+        Step::Value(_)
+    );
     finish(frame, done)
 }
 
@@ -130,7 +176,15 @@ pub(crate) fn run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -
         relation_value_row::<KIND, D, A, B>(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_BITWISE_NOT } {
         bitwise_not_row(Places::new::<D, A, B>(s))
-    } else if const { KIND == STAGED_INIT_LOCAL } {
+    } else {
+        state_run::<KIND, D, A, B>(s)
+    }
+}
+
+/// The rows of the local, guard, `void` and equality operations, the kinds `run` routes after the Number rows.
+#[inline(always)]
+fn state_run<const KIND: u8, const D: u8, const A: u8, const B: u8>(s: S) -> Out {
+    if const { KIND == STAGED_INIT_LOCAL } {
         initialize_local_row(Places::new::<D, A, B>(s))
     } else if const { KIND == STAGED_COERCIBLE } {
         coercible_row(Places::new::<D, A, B>(s))

@@ -12,9 +12,9 @@ impl JsString {
         match units {
             // SAFETY: `Units::Ascii` only views an ASCII `FlatUnits`, and every run of ASCII
             // bytes is UTF-8.
-            Units::Ascii(bytes) => {
-                Self::from_flat(FlatUnits::ascii(unsafe { std::str::from_utf8_unchecked(bytes) }))
-            }
+            Units::Ascii(bytes) => Self::from_flat(FlatUnits::ascii(unsafe {
+                std::str::from_utf8_unchecked(bytes)
+            })),
             Units::Latin1(bytes) => Self::from_flat(latin1_units(bytes)),
             Units::Wide(units) => Self::from_units(units),
         }
@@ -27,7 +27,12 @@ impl JsString {
         debug_assert!(bytes.len() <= SHORT_ASCII_CAPACITY && bytes.is_ascii());
         let mut inline = [0; SHORT_ASCII_CAPACITY];
         inline[..bytes.len()].copy_from_slice(bytes);
-        Self { repr: Repr::Flat(FlatUnits::Short(ShortAscii { length: bytes.len() as u8, bytes: inline })) }
+        Self {
+            repr: Repr::Flat(FlatUnits::Short(ShortAscii {
+                length: bytes.len() as u8,
+                bytes: inline,
+            })),
+        }
     }
 
     /// Number::toString(10) of `value`, written on the stack: text this short is held inline.
@@ -35,7 +40,9 @@ impl JsString {
         let mut text = crate::number_to_string::Short::new();
         crate::number_to_string::write(value, &mut text);
         // SAFETY: `write` appends ASCII only.
-        Self::from_flat(FlatUnits::ascii(unsafe { std::str::from_utf8_unchecked(&text) }))
+        Self::from_flat(FlatUnits::ascii(unsafe {
+            std::str::from_utf8_unchecked(&text)
+        }))
     }
 
     pub fn from_str(text: &str) -> Self {

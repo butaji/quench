@@ -23,17 +23,31 @@ pub(crate) fn library(name: &str) -> Option<Stencil> {
 /// A routine by name, kept for the process's life: the routines are few and every stitch asks.
 pub(crate) fn routine(name: &'static str) -> Result<&'static Stencil, String> {
     static ROUTINES: quench_bjit::rustc::Memo<&'static str> = std::sync::OnceLock::new();
-    quench_bjit::rustc::memoized(&ROUTINES, name, || library(name).ok_or_else(|| format!("no stencil routine {name}")))
+    quench_bjit::rustc::memoized(&ROUTINES, name, || {
+        library(name).ok_or_else(|| format!("no stencil routine {name}"))
+    })
 }
 
 /// Copies `routine` into `code` at `start`: its value holes from `holes`, each of its successors
 /// (its call or jump into the rows) the code offset `successor`.
-pub(crate) fn place_routine(code: &mut [u8], start: usize, routine: &Stencil, holes: &[u64; HOLES], successor: usize) -> Result<(), String> {
+pub(crate) fn place_routine(
+    code: &mut [u8],
+    start: usize,
+    routine: &Stencil,
+    holes: &[u64; HOLES],
+    successor: usize,
+) -> Result<(), String> {
     code[start..start + routine.code.len()].copy_from_slice(&routine.code);
     for reloc in &routine.relocs {
         let at = start + reloc.offset as usize;
         if quench_bjit::class::is_successor(reloc.class) {
-            quench_bjit::patch_successor(code, at, reloc.class, successor as i64 + reloc.addend - at as i64).map_err(|error| format!("routine successor: {error:?}"))?;
+            quench_bjit::patch_successor(
+                code,
+                at,
+                reloc.class,
+                successor as i64 + reloc.addend - at as i64,
+            )
+            .map_err(|error| format!("routine successor: {error:?}"))?;
         } else {
             quench_bjit::patch_value(code, at, reloc.class, holes[reloc.index as usize]);
         }
@@ -54,8 +68,16 @@ pub(crate) fn room(rows: &[Row]) -> usize {
 /// Copies `rows` into `code` at `at` and patches them, `exit` giving each row's exit of a kind.
 /// Returns the placed length and each row's code offset (from the code's start). The code is
 /// position independent: it may move to executable memory afterwards.
-pub(crate) fn place_rows(code: &mut [u8], at: usize, rows: &[Row], exit: impl Fn(usize, u32) -> Exit) -> (usize, Vec<usize>) {
-    assert!(code.len() >= at + room(rows), "the code has room for every row");
+pub(crate) fn place_rows(
+    code: &mut [u8],
+    at: usize,
+    rows: &[Row],
+    exit: impl Fn(usize, u32) -> Exit,
+) -> (usize, Vec<usize>) {
+    assert!(
+        code.len() >= at + room(rows),
+        "the code has room for every row"
+    );
     let (len, starts) = placement(rows);
     let base = code.as_ptr() as usize + at;
     let address = |target: Exit| match target {
@@ -63,7 +85,11 @@ pub(crate) fn place_rows(code: &mut [u8], at: usize, rows: &[Row], exit: impl Fn
         Exit::Row(row) => base + starts[row],
     };
     // SAFETY: `code` holds every stencil's full length past `at` (asserted above), which bounds the copy.
-    let (copied, copied_starts) = unsafe { quench_bjit::copy_patch(rows, code.as_mut_ptr().add(at), |row, kind| address(exit(row, kind))) };
+    let (copied, copied_starts) = unsafe {
+        quench_bjit::copy_patch(rows, code.as_mut_ptr().add(at), |row, kind| {
+            address(exit(row, kind))
+        })
+    };
     debug_assert_eq!((copied, &copied_starts), (len, &starts));
     (len, starts.into_iter().map(|start| at + start).collect())
 }
@@ -79,7 +105,12 @@ pub(crate) enum Behind {
 /// Routines then rows in one code buffer, as the Wasm and regexp families lay a unit out: the entry
 /// routine first (its holes, its call the first row), then `routines` copied as they are, then the
 /// rows, every exit going to `exit`. Returns the code, each routine's offset and each row's.
-pub(crate) fn stitch_behind(entry: (&Stencil, &[u64; HOLES]), routines: &[&Stencil], rows: &[Row], exit: Behind) -> Result<(Vec<u8>, Vec<usize>, Vec<usize>), String> {
+pub(crate) fn stitch_behind(
+    entry: (&Stencil, &[u64; HOLES]),
+    routines: &[&Stencil],
+    rows: &[Row],
+    exit: Behind,
+) -> Result<(Vec<u8>, Vec<usize>, Vec<usize>), String> {
     let mut routine_at = Vec::with_capacity(routines.len());
     let mut rows_at = entry.0.code.len();
     for routine in routines {

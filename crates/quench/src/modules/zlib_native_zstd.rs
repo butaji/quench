@@ -1,4 +1,5 @@
 //! Rust ownership of the Zstd streaming ABI already linked by the Node host.
+use super::brotli::PARAM_UNSET;
 use super::{Failure, Step};
 use crate::modules::zlib_constants::Mode;
 use std::{
@@ -6,7 +7,6 @@ use std::{
     ptr::NonNull,
 };
 use zstd::zstd_safe::{self, zstd_sys as sys};
-use super::brotli::PARAM_UNSET;
 const END: c_int = 2;
 const SKIPPABLE_TAG_MASK: u8 = 0xf0;
 extern "C" {
@@ -100,7 +100,7 @@ impl Codec {
         .ok_or_else(|| {
             initialization(
                 "Could not initialize zstd instance",
-                "ERR_ZLIB_INITIALIZATION_FAILED",
+                crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
             )
         })?;
         let codec = Self {
@@ -132,7 +132,7 @@ impl Codec {
             if error(result).is_some() {
                 return Err(initialization(
                     "Failed to load zstd dictionary",
-                    "ERR_ZLIB_DICTIONARY_LOAD_FAILED",
+                    crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED,
                 ));
             }
         }
@@ -144,7 +144,7 @@ impl Codec {
             {
                 return Err(initialization(
                     "Could not set pledged src size",
-                    "ERR_ZLIB_INITIALIZATION_FAILED",
+                    crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
                 ));
             }
         }
@@ -167,7 +167,7 @@ impl Codec {
             if error(result).is_some() {
                 return Err(initialization(
                     "Setting parameter failed",
-                    "ERR_ZSTD_PARAM_SET_FAILED",
+                    crate::modules::codes::ZSTD_PARAM_SET_FAILED,
                 ));
             }
         }
@@ -233,7 +233,7 @@ impl Codec {
                         if self.reject_trailing {
                             return Err(Failure {
                                 errno: sys::ZSTD_ErrorCode::ZSTD_error_GENERIC as i32,
-                                code: "ERR_TRAILING_JUNK_AFTER_STREAM_END".into(),
+                                code: crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END.into(),
                                 message:
                                     "Trailing junk found after the end of the compressed stream"
                                         .into(),
@@ -292,7 +292,7 @@ impl Codec {
                 if self.reject_trailing {
                     return Err(initialization(
                         "Trailing junk found after the end of the compressed stream",
-                        "ERR_TRAILING_JUNK_AFTER_STREAM_END",
+                        crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END,
                     ));
                 }
             } else {
@@ -311,26 +311,7 @@ impl Codec {
 
     /// node_zlib.cc `ZstdCompressContext::ResetStream`/`ZstdDecompressContext::ResetStream`.
     pub(crate) fn reset(&mut self) -> Result<(), Failure> {
-        let result = unsafe {
-            match self.state {
-                State::Compress(p) => {
-                    if !self.frame_complete && self.frame_output_emitted {
-                        return Err(Failure {
-                            errno: sys::ZSTD_ErrorCode::ZSTD_error_stage_wrong as i32,
-                            code: "ERR_ZLIB_INCOMPLETE_FRAME".into(),
-                            message: "Cannot reset a zstd stream with an incomplete frame; end the frame or discard the output produced so far".into(),
-                        });
-                    }
-                    let result = sys::ZSTD_CCtx_reset(p.as_ptr(), sys::ZSTD_ResetDirective::ZSTD_reset_session_only);
-                    if error(result).is_some() {
-                        result
-                    } else {
-                        sys::ZSTD_CCtx_setPledgedSrcSize(p.as_ptr(), self.pledged.unwrap_or(u64::MAX))
-                    }
-                }
-                State::Decompress(p) => sys::ZSTD_DCtx_reset(p.as_ptr(), sys::ZSTD_ResetDirective::ZSTD_reset_session_only),
-            }
-        };
+        let result = self.reset_context()?;
         if let Some(e) = error(result) {
             return Err(e);
         }
@@ -341,5 +322,39 @@ impl Codec {
         self.after_frame_prefix = None;
         self.ignoring_trailing = false;
         Ok(())
+    }
+
+    /// Resets the zstd context of the current direction, returning zstd's result code.
+    fn reset_context(&mut self) -> Result<usize, Failure> {
+        let result = unsafe {
+            match self.state {
+                State::Compress(p) => {
+                    if !self.frame_complete && self.frame_output_emitted {
+                        return Err(Failure {
+                            errno: sys::ZSTD_ErrorCode::ZSTD_error_stage_wrong as i32,
+                            code: crate::modules::codes::ZLIB_INCOMPLETE_FRAME.into(),
+                            message: "Cannot reset a zstd stream with an incomplete frame; end the frame or discard the output produced so far".into(),
+                        });
+                    }
+                    let result = sys::ZSTD_CCtx_reset(
+                        p.as_ptr(),
+                        sys::ZSTD_ResetDirective::ZSTD_reset_session_only,
+                    );
+                    if error(result).is_some() {
+                        result
+                    } else {
+                        sys::ZSTD_CCtx_setPledgedSrcSize(
+                            p.as_ptr(),
+                            self.pledged.unwrap_or(u64::MAX),
+                        )
+                    }
+                }
+                State::Decompress(p) => sys::ZSTD_DCtx_reset(
+                    p.as_ptr(),
+                    sys::ZSTD_ResetDirective::ZSTD_reset_session_only,
+                ),
+            }
+        };
+        Ok(result)
     }
 }

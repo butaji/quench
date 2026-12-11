@@ -10,12 +10,41 @@
 
 use crate::staged::machine::MachineStage;
 use crate::staged::wasm_concrete::ConcreteWasm;
-use crate::staged::wasm_float::{Float, float_binary, opaque};
+use crate::staged::wasm_float::{Float, opaque};
 use crate::wasm::conversion::ScalarConversionOperator as Conversion;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
 
+#[path = "wasm_simd_lanes/float_ops.rs"]
+mod float_ops;
+#[path = "wasm_simd_lanes/widen.rs"]
+mod widen;
+use float_ops::{float_compare, float_lanes, float_pseudo, float_unary};
+use widen::{dot, extend, extend_multiply, narrow, pairwise_add, relaxed_dot};
+
 /// The Q15 rounding bias: half of the fraction's unit, 2^14.
 const Q15_ROUNDING: i64 = 1 << 14;
+/// The Q15 fraction's bit count: a product's shift back to the i16 scale.
+const Q15_SHIFT: u32 = 15;
+/// Bits in a 16-bit lane.
+const I16_BITS: u32 = 16;
+/// Bits in a 32-bit lane.
+const I32_BITS: u32 = 32;
+/// Bits in a 32-bit float lane.
+const F32_BITS: u32 = 32;
+/// Bits in a 64-bit float lane.
+const F64_BITS: u32 = 64;
+/// Bits in a v128 vector.
+const V128_BITS: u32 = 128;
+/// Bytes in a v128 vector: the bytes a swizzle or shuffle selects.
+const V128_BYTES: u32 = 16;
+/// The lanes of an i16x8 vector.
+const I16_LANES: u32 = 8;
+/// The lanes of an i32x4 vector.
+const I32_LANES: u32 = 4;
+/// A wide lane is two narrow lanes: the ratio of a widening, narrowing or pairwise operator.
+const LANE_RATIO: u32 = 2;
+/// A shuffle's byte indices are taken modulo the two vectors' 32 bytes.
+const SHUFFLE_INDEX_MASK: u8 = 31;
 
 /// `width`-bit lane mask, as a v128 value.
 #[inline(always)]
@@ -32,7 +61,7 @@ const fn mask64(width: u32) -> u64 {
 /// The lanes of a `width`-bit lane in a v128 (a power of two; no division).
 #[inline(always)]
 const fn lanes_of(width: u32) -> u32 {
-    128 >> width.trailing_zeros()
+    V128_BITS >> width.trailing_zeros()
 }
 
 /// Lane `index` of `bits`, `width` bits wide, zero-extended.
@@ -59,7 +88,11 @@ pub(crate) fn signed(bits: u64, width: u32) -> i64 {
 /// The `width`-bit lane `bits` holds as an integer: signed when `sign`, else zero-extended.
 #[inline(always)]
 fn lane_as(bits: u64, width: u32, sign: bool) -> i64 {
-    if sign { signed(bits, width) } else { bits as i64 }
+    if sign {
+        signed(bits, width)
+    } else {
+        bits as i64
+    }
 }
 
 /// All ones in a `width`-bit lane where `holds`, zero where not. Opaque in the stencil build, where
@@ -107,7 +140,12 @@ fn zip(left: u128, right: u128, width: u32, operation: impl Fn(u64, u64) -> u64)
     let mut index = 0;
     while index < lanes_of(width) {
         let at = index as u8;
-        result = replace(result, width, at, operation(lane(left, width, at), lane(right, width, at)));
+        result = replace(
+            result,
+            width,
+            at,
+            operation(lane(left, width, at), lane(right, width, at)),
+        );
         index += 1;
     }
     result
@@ -116,25 +154,52 @@ fn zip(left: u128, right: u128, width: u32, operation: impl Fn(u64, u64) -> u64)
 /// Each lane pair where `holds` is all ones, the rest zero.
 #[inline(always)]
 fn compare(left: u128, right: u128, width: u32, holds: impl Fn(u64, u64) -> bool) -> u128 {
-    zip(left, right, width, #[inline(always)] |x, y| when(holds(x, y), width))
+    zip(
+        left,
+        right,
+        width,
+        #[inline(always)]
+        |x, y| when(holds(x, y), width),
+    )
 }
 
 /// Every lane set to `value`'s low `width` bits.
 #[inline(always)]
 fn splat(value: u64, width: u32) -> u128 {
-    each(0, width, #[inline(always)] |_| value)
+    each(
+        0,
+        width,
+        #[inline(always)]
+        |_| value,
+    )
 }
 
 /// Each lane negated (wrapping).
 #[inline(always)]
 fn negate(bits: u128, width: u32) -> u128 {
-    each(bits, width, #[inline(always)] |x| 0u64.wrapping_sub(x))
+    each(
+        bits,
+        width,
+        #[inline(always)]
+        |x| 0u64.wrapping_sub(x),
+    )
 }
 
 /// Each lane's magnitude (wrapping at the minimum).
 #[inline(always)]
 fn absolute(bits: u128, width: u32) -> u128 {
-    each(bits, width, #[inline(always)] |x| if signed(x, width) < 0 { 0u64.wrapping_sub(x) } else { x })
+    each(
+        bits,
+        width,
+        #[inline(always)]
+        |x| {
+            if signed(x, width) < 0 {
+                0u64.wrapping_sub(x)
+            } else {
+                x
+            }
+        },
+    )
 }
 
 /// 1 where every lane is nonzero.
@@ -164,160 +229,106 @@ fn bitmask(bits: u128, width: u32) -> u128 {
 /// Each byte's population count.
 #[inline(always)]
 fn population_count(bits: u128) -> u128 {
-    each(bits, 8, #[inline(always)] |x| u64::from(x.count_ones()))
+    each(
+        bits,
+        u8::BITS,
+        #[inline(always)]
+        |x| u64::from(x.count_ones()),
+    )
 }
 
 /// Each lane shifted left by `count` modulo the lane width.
 #[inline(always)]
 fn shift_left(bits: u128, count: u128, width: u32) -> u128 {
     let amount = (count as u32) & (width - 1);
-    each(bits, width, #[inline(always)] |x| x << amount)
+    each(
+        bits,
+        width,
+        #[inline(always)]
+        |x| x << amount,
+    )
 }
 
 /// Each lane shifted right, zero-filled, by `count` modulo the lane width.
 #[inline(always)]
 fn shift_right_unsigned(bits: u128, count: u128, width: u32) -> u128 {
     let amount = (count as u32) & (width - 1);
-    each(bits, width, #[inline(always)] |x| x >> amount)
+    each(
+        bits,
+        width,
+        #[inline(always)]
+        |x| x >> amount,
+    )
 }
 
 /// Each lane shifted right, sign-filled, by `count` modulo the lane width.
 #[inline(always)]
 fn shift_right_signed(bits: u128, count: u128, width: u32) -> u128 {
     let amount = (count as u32) & (width - 1);
-    each(bits, width, #[inline(always)] |x| (signed(x, width) >> amount) as u64)
+    each(
+        bits,
+        width,
+        #[inline(always)]
+        |x| (signed(x, width) >> amount) as u64,
+    )
 }
 
 /// Each lane's minimum (`greater` false) or maximum (`greater` true) of the pair.
 #[inline(always)]
 fn extrema(left: u128, right: u128, width: u32, sign: bool, greater: bool) -> u128 {
-    zip(left, right, width, #[inline(always)] |x, y| {
-        let (a, b) = (lane_as(x, width, sign), lane_as(y, width, sign));
-        let keeps = if greater { a > b } else { a < b };
-        if keeps { x } else { y }
-    })
+    zip(
+        left,
+        right,
+        width,
+        #[inline(always)]
+        |x, y| {
+            let (a, b) = (lane_as(x, width, sign), lane_as(y, width, sign));
+            let keeps = if greater { a > b } else { a < b };
+            if keeps { x } else { y }
+        },
+    )
 }
 
 /// Each lane's saturating sum or difference of the pair.
 #[inline(always)]
 fn saturating(left: u128, right: u128, width: u32, sign: bool, subtract: bool) -> u128 {
-    zip(left, right, width, #[inline(always)] |x, y| {
-        let (a, b) = (lane_as(x, width, sign), lane_as(y, width, sign));
-        saturate(if subtract { a - b } else { a + b }, width, sign)
-    })
+    zip(
+        left,
+        right,
+        width,
+        #[inline(always)]
+        |x, y| {
+            let (a, b) = (lane_as(x, width, sign), lane_as(y, width, sign));
+            saturate(if subtract { a - b } else { a + b }, width, sign)
+        },
+    )
 }
 
 /// Each lane's unsigned rounding average of the pair.
 #[inline(always)]
 fn average(left: u128, right: u128, width: u32) -> u128 {
-    zip(left, right, width, #[inline(always)] |x, y| (x + y + 1) >> 1)
+    zip(
+        left,
+        right,
+        width,
+        #[inline(always)]
+        |x, y| (x + y + 1) >> 1,
+    )
 }
 
 /// Q15 fixed-point multiply with rounding and saturation, per i16 lane.
 #[inline(always)]
 fn q15(left: u128, right: u128) -> u128 {
-    zip(left, right, 16, #[inline(always)] |x, y| {
-        let product = signed(x, 16) * signed(y, 16);
-        saturate((product + Q15_ROUNDING) >> 15, 16, true)
-    })
-}
-
-/// `left`'s then `right`'s lanes, each signed source lane saturated to `width` bits.
-#[inline(always)]
-fn narrow(left: u128, right: u128, width: u32, sign: bool) -> u128 {
-    let source = width * 2;
-    let count = lanes_of(source);
-    let mut result = 0;
-    let mut index = 0;
-    while index < lanes_of(width) {
-        let bits = if index < count { left } else { right };
-        let value = signed(lane(bits, source, (index & (count - 1)) as u8), source);
-        result = replace(result, width, index as u8, saturate(value, width, sign));
-        index += 1;
-    }
-    result
-}
-
-/// The lanes of `bits`' low (or high) half, each widened to `width` bits.
-#[inline(always)]
-fn extend(bits: u128, width: u32, sign: bool, high: bool) -> u128 {
-    let source = width / 2;
-    let first = if high { lanes_of(width) } else { 0 };
-    let mut result = 0;
-    let mut index = 0;
-    while index < lanes_of(width) {
-        let value = lane_as(lane(bits, source, (first + index) as u8), source, sign);
-        result = replace(result, width, index as u8, value as u64);
-        index += 1;
-    }
-    result
-}
-
-/// Each wide lane is the product of one half's narrow lanes of `left` and `right`.
-#[inline(always)]
-fn extend_multiply(left: u128, right: u128, width: u32, sign: bool, high: bool) -> u128 {
-    let source = width / 2;
-    let first = if high { lanes_of(width) } else { 0 };
-    let mut result = 0;
-    let mut index = 0;
-    while index < lanes_of(width) {
-        let at = (first + index) as u8;
-        let a = lane_as(lane(left, source, at), source, sign) as u64;
-        let b = lane_as(lane(right, source, at), source, sign) as u64;
-        result = replace(result, width, index as u8, a.wrapping_mul(b));
-        index += 1;
-    }
-    result
-}
-
-/// Each lane is the sum of an adjacent narrow pair of `bits`, widened.
-#[inline(always)]
-fn pairwise_add(bits: u128, width: u32, sign: bool) -> u128 {
-    let source = width / 2;
-    let mut result = 0;
-    let mut index = 0;
-    while index < lanes_of(width) {
-        let low = (2 * index) as u8;
-        let a = lane_as(lane(bits, source, low), source, sign);
-        let b = lane_as(lane(bits, source, low + 1), source, sign);
-        result = replace(result, width, index as u8, a.wrapping_add(b) as u64);
-        index += 1;
-    }
-    result
-}
-
-/// Each i32 lane is the wrapping sum of two i16 products (`i32x4.dot_i16x8_s`).
-#[inline(always)]
-fn dot(left: u128, right: u128) -> u128 {
-    let product = |at: u8| crate::staged::int_math::int_multiply(signed(lane(left, 16, at), 16) as i32, signed(lane(right, 16, at), 16) as i32);
-    let mut result = 0;
-    let mut index = 0;
-    while index < 4 {
-        let low = (2 * index) as u8;
-        let sum = product(low).wrapping_add(product(low + 1));
-        result = replace(result, 32, index as u8, sum as u32 as u64);
-        index += 1;
-    }
-    result
-}
-
-/// Each i16 lane is the saturated sum of two signed i8 products (`i16x8.relaxed_dot_i8x16_i7x16_s`).
-#[inline(always)]
-fn relaxed_dot(left: u128, right: u128) -> u128 {
-    let mut result = 0;
-    let mut index = 0;
-    while index < 8 {
-        let mut sum: i64 = 0;
-        let mut part = 0;
-        while part < 2 {
-            let at = (2 * index + part) as u8;
-            sum += signed(lane(left, 8, at), 8) * signed(lane(right, 8, at), 8);
-            part += 1;
-        }
-        result = replace(result, 16, index as u8, saturate(sum, 16, true));
-        index += 1;
-    }
-    result
+    zip(
+        left,
+        right,
+        I16_BITS,
+        #[inline(always)]
+        |x, y| {
+            let product = signed(x, I16_BITS) * signed(y, I16_BITS);
+            saturate((product + Q15_ROUNDING) >> Q15_SHIFT, I16_BITS, true)
+        },
+    )
 }
 
 /// `indices`' sixteen bytes select from `bits`; an index of 16 or more selects zero.
@@ -325,10 +336,14 @@ fn relaxed_dot(left: u128, right: u128) -> u128 {
 pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
-    while index < 16 {
-        let at = (indices >> (8 * index)) as u8;
-        let byte = if at < 16 { (bits >> (8 * u32::from(at))) as u8 } else { 0 };
-        result |= u128::from(byte) << (8 * index);
+    while index < V128_BYTES {
+        let at = (indices >> (u8::BITS * index)) as u8;
+        let byte = if u32::from(at) < V128_BYTES {
+            (bits >> (u8::BITS * u32::from(at))) as u8
+        } else {
+            0
+        };
+        result |= u128::from(byte) << (u8::BITS * index);
         index += 1;
     }
     result
@@ -339,51 +354,18 @@ pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
 pub(crate) fn shuffle(left: u128, right: u128, indices: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
-    while index < 16 {
-        let at = ((indices >> (8 * index)) as u8) & 31;
-        let source = if at < 16 { left } else { right };
-        let byte = (source >> (8 * u32::from(at & 15))) as u8;
-        result |= u128::from(byte) << (8 * index);
+    while index < V128_BYTES {
+        let at = ((indices >> (u8::BITS * index)) as u8) & SHUFFLE_INDEX_MASK;
+        let source = if u32::from(at) < V128_BYTES {
+            left
+        } else {
+            right
+        };
+        let byte = (source >> (u8::BITS * u32::from(at & (V128_BYTES as u8 - 1)))) as u8;
+        result |= u128::from(byte) << (u8::BITS * index);
         index += 1;
     }
     result
-}
-
-/// The bit width of a float type's lanes.
-#[inline(always)]
-const fn float_width(float: Float) -> u32 {
-    match float {
-        Float::F32 => 32,
-        Float::F64 => 64,
-    }
-}
-
-/// Each lane's float operator (`float_binary`: the canonical NaN for an extremum with a NaN operand).
-#[inline(always)]
-fn float_lanes(left: u128, right: u128, float: Float, operator: FloatBinary) -> u128 {
-    zip(left, right, float_width(float), #[inline(always)] |x, y| float_binary(&mut ConcreteWasm, operator, float, x, y))
-}
-
-/// Each lane's comparison, all ones where it holds.
-#[inline(always)]
-fn float_compare(left: u128, right: u128, float: Float, operator: FloatBinary) -> u128 {
-    let width = float_width(float);
-    zip(left, right, width, #[inline(always)] |x, y| when(float_binary(&mut ConcreteWasm, operator, float, x, y) != 0, width))
-}
-
-/// Each lane's pseudo-min or -max: the right lane where `comparison` holds, else the left; the bits
-/// are the operands', not the comparison's.
-#[inline(always)]
-fn float_pseudo(left: u128, right: u128, float: Float, comparison: FloatBinary) -> u128 {
-    zip(left, right, float_width(float), #[inline(always)] |x, y| {
-        if float_binary(&mut ConcreteWasm, comparison, float, x, y) != 0 { y } else { x }
-    })
-}
-
-/// Each lane's unary float operator.
-#[inline(always)]
-fn float_unary(bits: u128, float: Float, operator: FloatUnary) -> u128 {
-    each(bits, float_width(float), #[inline(always)] |x| ConcreteWasm.operate_float_unary(operator, float, x))
 }
 
 /// Each source lane (`source` bits wide) converted by the scalar rule into a `result`-bit lane; the
@@ -395,7 +377,12 @@ fn convert_lanes(bits: u128, operator: Conversion, source: u32, result: u32) -> 
     let mut index = 0;
     while index < count {
         let at = index as u8;
-        out = replace(out, result, at, ConcreteWasm.convert(operator, lane(bits, source, at)));
+        out = replace(
+            out,
+            result,
+            at,
+            ConcreteWasm.convert(operator, lane(bits, source, at)),
+        );
         index += 1;
     }
     out
@@ -420,6 +407,7 @@ macro_rules! define_simd_operators {
             pub const ALL: &'static [Self] = &[$(Self::$name,)*];
 
             /// The operator whose tag is `tag`, in a const context (a row's OP folds to it).
+            #[cfg(stencil_build)]
             #[inline(always)]
             pub(crate) const fn from_tag(tag: u32) -> Option<Self> {
                 let mut index = 0;

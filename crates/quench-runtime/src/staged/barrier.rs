@@ -20,11 +20,19 @@ pub struct MarkList {
 /// Continues where the record `record_id` is unmarked: its block lies below the count `list` names
 /// in the dispatch `payload`, and its mark bit is clear. A failed condition leaves at `miss`.
 #[inline(always)]
-pub fn unmarked<S: Stage>(stage: &mut S, payload: S::Word, list: MarkList, record_id: S::Word,
-    miss: S::Miss) -> Option<()> {
+pub fn unmarked<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    list: MarkList,
+    record_id: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let blocks = stage.load_u64(Region::Dispatch.mutable(), payload, list.blocks as i32);
     let count = stage.load_u64(Region::Dispatch.mutable(), payload, list.count as i32);
-    let block = stage.shr_imm(record_id, u64::from(OBJECT.mark_records_per_block.trailing_zeros()));
+    let block = stage.shr_imm(
+        record_id,
+        u64::from(OBJECT.mark_records_per_block.trailing_zeros()),
+    );
     let live = stage.ult(block, count);
     stage.guard(live, miss)?;
     let bit = mark_bit(stage, blocks, record_id);
@@ -37,14 +45,21 @@ pub fn unmarked<S: Stage>(stage: &mut S, payload: S::Word, list: MarkList, recor
 /// concrete stage, so every tier and the interpreter test the same bit the same way.
 #[inline(always)]
 pub fn mark_bit<S: Stage>(stage: &mut S, blocks: S::Word, record_id: S::Word) -> S::Word {
-    let block = stage.shr_imm(record_id, u64::from(OBJECT.mark_records_per_block.trailing_zeros()));
+    let block = stage.shr_imm(
+        record_id,
+        u64::from(OBJECT.mark_records_per_block.trailing_zeros()),
+    );
     let block_offset = stage.mul_imm(block, OBJECT.mark_block_size as u64);
     let block_address = stage.add(blocks, block_offset);
     let within = stage.and_imm(record_id, (OBJECT.mark_records_per_block - 1) as u64);
     let word_index = stage.shr_imm(within, u64::from(OBJECT.mark_word_bits.trailing_zeros()));
     let word_offset = stage.mul_imm(word_index, size_of::<u64>() as u64);
     let word_address = stage.add(block_address, word_offset);
-    let marks = stage.load_u64(Region::HeapMeta.mutable(), word_address, OBJECT.mark_offset as i32);
+    let marks = stage.load_u64(
+        Region::HeapMeta.mutable(),
+        word_address,
+        OBJECT.mark_offset as i32,
+    );
     let bit_index = stage.and_imm(within, (OBJECT.mark_word_bits - 1) as u64);
     let marked = stage.shr(marks, bit_index);
     stage.and_imm(marked, 1_u64)
@@ -54,13 +69,26 @@ pub fn mark_bit<S: Stage>(stage: &mut S, blocks: S::Word, record_id: S::Word) ->
 /// (`RecordSpace::store_logs` while no counts are kept): an immediate value names no heap record
 /// and joins no log; a heap value needs its owner `unmarked`. A marked owner leaves at `miss`.
 #[inline(always)]
-pub fn value_unlogged<S: Stage>(stage: &mut S, payload: S::Word, list: MarkList, record_id: S::Word,
-    value: S::Word, miss: S::Miss) -> Option<()> {
+pub fn value_unlogged<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    list: MarkList,
+    record_id: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let tag = stage.and_imm(value, ValueLayout::TAG_MASK);
     let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
     let zero = stage.constant(0);
-    stage.choose_leaving(heap, #[inline(always)] |stage| unmarked(stage, payload, list, record_id, miss).map(|()| zero),
-        #[inline(always)] |_| Some(zero)).map(drop)
+    stage
+        .choose_leaving(
+            heap,
+            #[inline(always)]
+            |stage| unmarked(stage, payload, list, record_id, miss).map(|()| zero),
+            #[inline(always)]
+            |_| Some(zero),
+        )
+        .map(drop)
 }
 
 /// Continues where storing `value` into the direct array `base` logs nothing, the whole rule of
@@ -70,8 +98,15 @@ pub fn value_unlogged<S: Stage>(stage: &mut S, payload: S::Word, list: MarkList,
 /// with counts clear logs nothing whatever `base` is, so that path reads no base (an entry view's
 /// row holds none). Otherwise leaves at `miss`.
 #[inline(always)]
-pub fn counted_store_unlogged<S: Stage>(stage: &mut S, payload: S::Word, (watch, counts): (usize, u64), list: MarkList,
-    base: S::Word, value: S::Word, miss: S::Miss) -> Option<()> {
+pub fn counted_store_unlogged<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    (watch, counts): (usize, u64),
+    list: MarkList,
+    base: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let tag = stage.and_imm(value, ValueLayout::TAG_MASK);
     let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
     let word = stage.load_u64(Region::Dispatch.mutable(), payload, watch as i32);
@@ -79,19 +114,34 @@ pub fn counted_store_unlogged<S: Stage>(stage: &mut S, payload: S::Word, (watch,
     let counted = stage.ne_imm(counted_bit, 0_u64);
     let tested = stage.any(heap, counted);
     let zero = stage.constant(0);
-    stage.choose_leaving(tested, #[inline(always)] |stage| {
-        let direct = super::value::is_direct_array(stage, base);
-        stage.guard(direct, miss)?;
-        let record_id = stage.and_imm(base, u64::from(u32::MAX));
-        unmarked(stage, payload, list, record_id, miss).map(|()| zero)
-    }, #[inline(always)] |_| Some(zero)).map(drop)
+    stage
+        .choose_leaving(
+            tested,
+            #[inline(always)]
+            |stage| {
+                let direct = super::value::is_direct_array(stage, base);
+                stage.guard(direct, miss)?;
+                let record_id = stage.and_imm(base, u64::from(u32::MAX));
+                unmarked(stage, payload, list, record_id, miss).map(|()| zero)
+            },
+            #[inline(always)]
+            |_| Some(zero),
+        )
+        .map(drop)
 }
 
 /// The store gate every tier shares: the dispatch `payload`'s store-watch word (at byte `watch`)
 /// is clear, so nothing observes the store, and `value_unlogged` holds. Otherwise leaves at `miss`.
 #[inline(always)]
-pub fn store_unlogged<S: Stage>(stage: &mut S, payload: S::Word, watch: usize, list: MarkList, record_id: S::Word,
-    value: S::Word, miss: S::Miss) -> Option<()> {
+pub fn store_unlogged<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    watch: usize,
+    list: MarkList,
+    record_id: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let tracked = stage.load_u64(Region::Dispatch.mutable(), payload, watch as i32);
     let untracked = stage.eq_imm(tracked, 0_u64);
     stage.guard(untracked, miss)?;
@@ -104,12 +154,26 @@ pub fn store_unlogged<S: Stage>(stage: &mut S, payload: S::Word, watch: usize, l
 /// `counts` of the watch word at byte `watch`) any value needs its owner `unmarked`, else
 /// `value_unlogged` decides.
 #[inline(always)]
-pub fn held_unlogged<S: Stage>(stage: &mut S, payload: S::Word, (watch, counts): (usize, u64), list: MarkList,
-    record_id: S::Word, value: S::Word, miss: S::Miss) -> Option<()> {
+pub fn held_unlogged<S: Stage>(
+    stage: &mut S,
+    payload: S::Word,
+    (watch, counts): (usize, u64),
+    list: MarkList,
+    record_id: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let word = stage.load_u64(Region::Dispatch.mutable(), payload, watch as i32);
     let kept = stage.and_imm(word, counts);
     let counted = stage.ne_imm(kept, 0_u64);
     let zero = stage.constant(0);
-    stage.choose_leaving(counted, #[inline(always)] |stage| unmarked(stage, payload, list, record_id, miss).map(|()| zero),
-        #[inline(always)] |stage| value_unlogged(stage, payload, list, record_id, value, miss).map(|()| zero)).map(drop)
+    stage
+        .choose_leaving(
+            counted,
+            #[inline(always)]
+            |stage| unmarked(stage, payload, list, record_id, miss).map(|()| zero),
+            #[inline(always)]
+            |stage| value_unlogged(stage, payload, list, record_id, value, miss).map(|()| zero),
+        )
+        .map(drop)
 }

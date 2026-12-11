@@ -11,7 +11,7 @@
 //! JavaScript exceptions raised while an addon runs become the environment's pending
 //! exception; the trampoline rethrows it when the addon returns, as Node does.
 
-use crate::modules::js::Context;
+use crate::modules::js::{node_state, Context};
 use quench_runtime::{RootId, RootedError};
 use std::{
     cell::{Cell, RefCell},
@@ -25,14 +25,18 @@ mod cleanup;
 mod errors;
 mod functions;
 mod lifecycle;
+mod loader;
 mod memory;
 mod objects;
+mod promise;
+mod threadsafe;
 mod values;
 mod work;
 /// The event loop's addon source (`host::pollers::napi`).
-pub(crate) use work::{WakeSignal, poll};
+pub(crate) use work::poll;
 
 pub(crate) use abi::*;
+pub(crate) use work::WakeSignal;
 
 pub(crate) fn wake_fd() -> Option<std::os::fd::RawFd> {
     work::wake_fd()
@@ -88,7 +92,7 @@ pub(crate) struct Env {
     events: Arc<work::EventQueue>,
     /// Outstanding work that keeps the event loop alive.
     pending_async_work: Cell<usize>,
-    threadsafe_functions: RefCell<Vec<*mut work::ThreadsafeFunction>>,
+    threadsafe_functions: RefCell<Vec<*mut threadsafe::ThreadsafeFunction>>,
 }
 
 thread_local! {
@@ -100,12 +104,51 @@ thread_local! {
     static REGISTERED: Cell<Option<abi::RegisterFunction>> = const { Cell::new(None) };
 }
 
-/// The context of the innermost entry; addons can only run JavaScript inside one.
-fn current<'a>() -> Option<&'a mut Context<'static>> {
-    let context = CURRENT.with(Cell::get).cast::<Context<'static>>();
-    // SAFETY: `enter` publishes a context only while it is borrowed for that entry and
-    // restores the previous pointer before the borrow ends.
-    unsafe { context.as_mut() }
+struct CurrentGuard(*mut c_void);
+
+impl Drop for CurrentGuard {
+    fn drop(&mut self) {
+        let _ = CURRENT.try_with(|current| current.set(self.0));
+    }
+}
+
+/// Run `body` with the innermost entry's context, clearing `CURRENT` for its duration so
+/// no reentrant call can form a second mutable reference to the same `Context`.
+fn with_current<R>(body: impl FnOnce(&mut Context<'_>) -> R) -> Option<R> {
+    let raw = CURRENT.with(|current| current.replace(std::ptr::null_mut()));
+    if raw.is_null() {
+        return None;
+    }
+    let _restore = CurrentGuard(raw);
+    // SAFETY: `raw` was published by an active `enter` frame; clearing `CURRENT` while
+    // `body` holds `&mut Context` ensures no second mutable reference aliases it.
+    Some(body(unsafe { &mut *raw.cast::<Context<'_>>() }))
+}
+
+/// The startup `WeakMap` constructor with its `set` and `delete` methods.
+fn weak_map_intrinsics(c: &mut Context<'_>) -> Result<(RootId, RootId, RootId), RootedError> {
+    let global = c.global_root()?;
+    let weak_map = c
+        .startup_data_property_rooted(global, "WeakMap")
+        .ok_or_else(|| RootedError::host("WeakMap intrinsic is unavailable"))?;
+    let prototype = c
+        .startup_data_property_rooted(weak_map, "prototype")
+        .ok_or_else(|| RootedError::host("WeakMap.prototype intrinsic is unavailable"))?;
+    let method = |c: &mut Context<'_>, name| {
+        c.startup_data_property_rooted(prototype, name)
+            .ok_or_else(|| RootedError::host("WeakMap method intrinsic is unavailable"))
+    };
+    let (set, delete) = (method(c, "set")?, method(c, "delete")?);
+    Ok((weak_map, set, delete))
+}
+
+/// The addon's location as a `file:` URL, empty when the path has none.
+fn addon_file_url(filename: &str) -> CString {
+    url::Url::from_file_path(filename)
+        .map(String::from)
+        .ok()
+        .and_then(|url| CString::new(url).ok())
+        .unwrap_or_default()
 }
 
 impl Env {
@@ -114,18 +157,7 @@ impl Env {
         filename: &str,
         module_api_version: i32,
     ) -> Result<*mut Env, RootedError> {
-        let global = c.global_root()?;
-        let weak_map = c
-            .startup_data_property_rooted(global, "WeakMap")
-            .ok_or_else(|| RootedError::host("WeakMap intrinsic is unavailable"))?;
-        let prototype = c
-            .startup_data_property_rooted(weak_map, "prototype")
-            .ok_or_else(|| RootedError::host("WeakMap.prototype intrinsic is unavailable"))?;
-        let method = |c: &mut Context<'_>, name| {
-            c.startup_data_property_rooted(prototype, name)
-                .ok_or_else(|| RootedError::host("WeakMap method intrinsic is unavailable"))
-        };
-        let (set, delete) = (method(c, "set")?, method(c, "delete")?);
+        let (weak_map, set, delete) = weak_map_intrinsics(c)?;
         let wraps = c.construct_rooted(weak_map, weak_map, &[])?;
         let type_tags = c.construct_rooted(weak_map, weak_map, &[])?;
         let template_instances = c.construct_rooted(weak_map, weak_map, &[])?;
@@ -134,18 +166,15 @@ impl Env {
             pending_exception: Cell::new(None),
             last_error: RefCell::new(ExtendedErrorInfo::default()),
             module_api_version,
-            file_url: url::Url::from_file_path(filename)
-                .map(String::from)
-                .ok()
-                .and_then(|url| CString::new(url).ok())
-                .unwrap_or_default(),
+            file_url: addon_file_url(filename),
             wraps: c.retain(wraps)?,
             type_tags: c.retain(type_tags)?,
             template_instances: c.retain(template_instances)?,
             weak_map_set: c.retain(set)?,
             weak_map_delete: c.retain(delete)?,
             instance_data: Cell::new(None),
-            cleanup_hooks: Default::default(), open_callback_scopes: Cell::new(0),
+            cleanup_hooks: Default::default(),
+            open_callback_scopes: Cell::new(0),
             external_memory: Cell::new(0),
             finalizers: RefCell::new(Vec::new()),
             events: work::new_events().map_err(RootedError::host)?,
@@ -154,8 +183,10 @@ impl Env {
         });
         let env = Box::into_raw(env);
         ENVS.with(|envs| envs.borrow_mut().push(env));
-        c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut()
-            .poll_on(crate::host::node_host::PollSlot::Napi, |runtime, program, _| work::poll(runtime, program));
+        node_state(c).borrow_mut().poll_on(
+            crate::host::node_host::PollSlot::Napi,
+            |runtime, program, _| work::poll(runtime, program),
+        );
         Ok(env)
     }
 
@@ -217,6 +248,14 @@ impl<T> Thrown<T> for Result<T, RootedError> {
     }
 }
 
+struct HandleScopeGuard<'a>(&'a Env, usize);
+
+impl Drop for HandleScopeGuard<'_> {
+    fn drop(&mut self) {
+        self.0.handles.borrow_mut().truncate(self.1);
+    }
+}
+
 /// Run an addon entry with `c` published as the current context in a fresh handle scope.
 /// `run` returns the addon's result handle; a pending exception becomes the entry's throw.
 fn enter(
@@ -226,14 +265,16 @@ fn enter(
 ) -> Result<RootId, RootedError> {
     // SAFETY: environments are leaked at creation and never freed.
     let env_ref = unsafe { &*env };
-    let mark = env_ref.handles.borrow().len();
-    let previous = CURRENT.with(|current| current.replace((c as *mut Context<'_>).cast()));
-    let result = run(env);
-    CURRENT.with(|current| current.set(previous));
+    let _scope = HandleScopeGuard(env_ref, env_ref.handles.borrow().len());
+    let result = {
+        let previous = CURRENT.with(|current| current.replace((c as *mut Context<'_>).cast()));
+        let _current = CurrentGuard(previous);
+        run(env)
+    };
     let value = (result != NULL_VALUE)
         .then(|| env_ref.value(result).ok())
         .flatten();
-    env_ref.handles.borrow_mut().truncate(mark);
+    drop(_scope);
     if let Some(exception) = env_ref.take_exception() {
         let error = c.throw(exception);
         c.release_root(exception);
@@ -244,16 +285,13 @@ fn enter(
 
 /// The status-returning shape of every exported function: validate the environment, clear
 /// the last error, run `body` in the current context and record its status.
-fn api(
-    env: *mut Env,
-    body: impl FnOnce(&Env, &mut Context<'static>) -> Result<(), Status>,
-) -> Status {
+fn api(env: *mut Env, body: impl FnOnce(&Env, &mut Context<'_>) -> Result<(), Status>) -> Status {
     // SAFETY: a non-null `napi_env` is an environment created by `Env::new`.
     let Some(env) = (unsafe { env.as_ref() }) else {
         return Status::InvalidArg;
     };
-    let status = match current() {
-        Some(c) => body(env, c).err().unwrap_or(Status::Ok),
+    let status = match with_current(|c| body(env, c)) {
+        Some(result) => result.err().unwrap_or(Status::Ok),
         None => Status::CannotRunJs,
     };
     env.last_error.borrow_mut().error_code = status;
@@ -263,7 +301,7 @@ fn api(
 /// `api` for operations that may run JavaScript: refused while an exception is pending.
 fn js_api(
     env: *mut Env,
-    body: impl FnOnce(&Env, &mut Context<'static>) -> Result<(), Status>,
+    body: impl FnOnce(&Env, &mut Context<'_>) -> Result<(), Status>,
 ) -> Status {
     api(env, |env, c| {
         if env.pending_exception.get().is_some() {
@@ -307,101 +345,6 @@ fn c_text<'a>(text: *const c_char, length: usize) -> Result<std::borrow::Cow<'a,
     c_bytes(text, length).map(String::from_utf8_lossy)
 }
 
-/// The `module_api_version` an addon declares through `node_api_module_get_api_version_v1`.
-fn declared_api_version(library: *mut c_void) -> i32 {
-    let symbol = c"node_api_module_get_api_version_v1";
-    // SAFETY: dlsym on a live handle with a NUL-terminated name.
-    let address = unsafe { libc::dlsym(library, symbol.as_ptr()) };
-    let default = crate::modules::process_state::NODE_API_DEFAULT_MODULE_API_VERSION
-        .parse()
-        .unwrap_or(0);
-    if address.is_null() {
-        return default;
-    }
-    // SAFETY: the symbol is the documented `int32_t (*)(void)` version getter.
-    let version: abi::ApiVersionFunction = unsafe { std::mem::transmute(address) };
-    unsafe { version() }
-}
-
-/// Whether this binary links the C runtime statically (the qualification builds).
-/// An addon links the shared C runtime, and `dlopen` would load a second
-/// copy beside the static one, with its own thread-local storage and heap: addon code running
-/// on a thread the static runtime created reads another runtime's thread state and faults
-/// (the vitest scenario's rolldown binding, 2026-10-24).
-const STATIC_C_RUNTIME: bool = cfg!(target_feature = "crt-static");
-
-/// `process.dlopen(module, filename[, flags])`: load an addon and run its registration with
-/// `module.exports`, replacing the exports when registration returns another value.
-pub(crate) fn dlopen(
-    c: &mut Context<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    for symbol in EXPORTS.iter().flat_map(|symbols| symbols.iter()) {
-        std::hint::black_box(symbol.address);
-    }
-    let module = args.first().copied().unwrap_or_else(|| c.undefined());
-    let filename = match args.get(1) {
-        Some(&name) => c.to_string(name)?,
-        None => String::new(),
-    };
-    let flags = match args.get(2) {
-        Some(&flags)
-            if c.value_type_rooted(flags) != Some(quench_runtime::ValueType::Undefined) =>
-        {
-            c.to_number(flags)? as i32
-        }
-        _ => libc::RTLD_LAZY,
-    };
-    let exports_key = c.string_rooted("exports");
-    let exports = c.get_property_rooted(module, exports_key)?;
-    let path =
-        CString::new(filename.as_str()).map_err(|_| RootedError::host("invalid addon path"))?;
-    if STATIC_C_RUNTIME {
-        let message = format!(
-            "{filename}: native addons need a dynamically linked quench; this build links \
-             the C runtime statically, and the addon's libc would run beside it"
-        );
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
-    }
-    REGISTERED.with(|registered| registered.set(None));
-    // SAFETY: loading a native library runs its constructors, which is the purpose of dlopen.
-    let library = unsafe { libc::dlopen(path.as_ptr(), flags) };
-    if library.is_null() {
-        // SAFETY: dlerror returns the thread's last loader message or null.
-        let message = unsafe { libc::dlerror() };
-        let message = if message.is_null() {
-            String::from("dlopen failed")
-        } else {
-            unsafe { CStr::from_ptr(message) }
-                .to_string_lossy()
-                .into_owned()
-        };
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
-    }
-    let register = REGISTERED.with(Cell::take).or_else(|| {
-        // SAFETY: dlsym on the live handle; the symbol is the documented registration entry.
-        let address = unsafe { libc::dlsym(library, c"napi_register_module_v1".as_ptr()) };
-        (!address.is_null())
-            .then(|| unsafe { std::mem::transmute::<*mut c_void, abi::RegisterFunction>(address) })
-    });
-    let Some(register) = register else {
-        let message = format!("Module did not self-register: '{filename}'.");
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
-    };
-    let env = Env::new(c, &filename, declared_api_version(library))?;
-    let returned = enter(c, env, |env| {
-        // SAFETY: entering registration with a live environment and exports handle.
-        let exports = unsafe { &*env }.handle(exports);
-        unsafe { register(env, exports) }
-    })?;
-    let undefined = c.value_type_rooted(returned) == Some(quench_runtime::ValueType::Undefined);
-    if !undefined && !c.strict_equal_rooted(returned, exports)? {
-        c.set_property_rooted(module, exports_key, returned, module)?;
-    }
-    Ok(c.undefined())
-}
-
 /// The exported ABI, referenced so the linker keeps every symbol for `dlopen`ed addons.
 static EXPORTS: &[&[ExportedSymbol]] = &[
     abi::EXPORTS,
@@ -412,16 +355,26 @@ static EXPORTS: &[&[ExportedSymbol]] = &[
     lifecycle::EXPORTS,
     memory::EXPORTS,
     objects::EXPORTS,
+    promise::EXPORTS,
+    threadsafe::EXPORTS,
     values::EXPORTS,
     work::EXPORTS,
 ];
 
-pub(crate) use functions::invoke;
 pub(crate) use cleanup::run_cleanup_hooks;
-pub(crate) use work::{drain, has_work, promise_executor};
+pub(crate) use functions::invoke;
+pub(crate) use loader::dlopen;
+pub(crate) use promise::promise_executor;
+pub(crate) use work::{drain, has_work};
 
 /// The linker interface derives from the same declarations as the C functions.
 /// Names are compiler-only; execution support retains just the address table.
 pub(crate) fn exported_symbol_names() -> impl Iterator<Item = &'static str> {
-    EXPORTS.iter().flat_map(|symbols| symbols.iter()).map(|symbol| symbol.name)
+    EXPORTS
+        .iter()
+        .flat_map(|symbols| symbols.iter())
+        .map(|symbol| symbol.name)
 }
+
+#[cfg(test)]
+mod tests;

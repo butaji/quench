@@ -19,9 +19,32 @@ const GUEST_NAME_READS: &[&str] = &["atoms [", "atoms . get (", "field_name (", 
 
 /// Names whose meaning the language defines, which semantics may test for.
 const LANGUAGE_NAMES: &[&str] = &[
-    "arguments", "eval", "constructor", "prototype", "__proto__", "length", "name", "value",
-    "done", "next", "return", "throw", "then", "get", "set", "default", "use strict", "async",
-    "await", "yield", "let", "static", "undefined", "NaN", "Infinity", "globalThis",
+    "arguments",
+    "eval",
+    "constructor",
+    "prototype",
+    "__proto__",
+    "length",
+    "name",
+    "value",
+    "done",
+    "next",
+    "return",
+    "throw",
+    "then",
+    "get",
+    "set",
+    "default",
+    "use strict",
+    "async",
+    "await",
+    "yield",
+    "let",
+    "static",
+    "undefined",
+    "NaN",
+    "Infinity",
+    "globalThis",
 ];
 
 /// The measure every guest-name test is recorded under, by subject.
@@ -48,13 +71,21 @@ fn reads_guest_name(expr: &impl ToTokens) -> bool {
 
 /// The program-specific string literals among `tokens`.
 fn specific_literals(tokens: &impl ToTokens) -> usize {
-    tokens.to_token_stream().into_iter().map(|token| match token {
-        proc_macro2::TokenTree::Group(group) => specific_literals(&group.stream()),
-        proc_macro2::TokenTree::Literal(literal) => syn::parse_str::<syn::LitStr>(&literal.to_string())
-            .is_ok_and(|text| !text.value().is_empty() && !LANGUAGE_NAMES.contains(&text.value().as_str()))
-            .into(),
-        _ => 0,
-    }).sum()
+    tokens
+        .to_token_stream()
+        .into_iter()
+        .map(|token| match token {
+            proc_macro2::TokenTree::Group(group) => specific_literals(&group.stream()),
+            proc_macro2::TokenTree::Literal(literal) => {
+                syn::parse_str::<syn::LitStr>(&literal.to_string())
+                    .is_ok_and(|text| {
+                        !text.value().is_empty() && !LANGUAGE_NAMES.contains(&text.value().as_str())
+                    })
+                    .into()
+            }
+            _ => 0,
+        })
+        .sum()
 }
 
 /// Whether `expr` compares anything with a program-specific string literal.
@@ -85,14 +116,22 @@ impl<'ast> Visit<'ast> for Tests {
 
     fn visit_expr_match(&mut self, expr: &'ast syn::ExprMatch) {
         if reads_guest_name(&expr.expr) {
-            self.0 += expr.arms.iter().filter(|arm| specific_literals(&arm.pat) > 0).count();
+            self.0 += expr
+                .arms
+                .iter()
+                .filter(|arm| specific_literals(&arm.pat) > 0)
+                .count();
         }
         syn::visit::visit_expr_match(self, expr);
     }
 
     /// A helper that tests a guest name against its argument (`field_is(.., "name")`).
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
-        let tester = call.func.to_token_stream().to_string().ends_with("field_is");
+        let tester = call
+            .func
+            .to_token_stream()
+            .to_string()
+            .ends_with("field_is");
         self.0 += usize::from(tester && call.args.iter().any(|arg| specific_literals(arg) > 0));
         syn::visit::visit_expr_call(self, call);
     }

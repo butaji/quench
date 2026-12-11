@@ -28,8 +28,16 @@ impl Vm {
     #[inline(never)]
     pub(super) fn array_pop_slow(&mut self, this: Value) -> Option<Value> {
         let length = self.dense_array_length(this)?;
-        let Some(last) = length.checked_sub(1) else { return Some(Value::UNDEFINED) };
-        if self.heap.array(this)?.elements().get(last).is_some_and(Value::is_deleted) {
+        let Some(last) = length.checked_sub(1) else {
+            return Some(Value::UNDEFINED);
+        };
+        if self
+            .heap
+            .array(this)?
+            .elements()
+            .get(last)
+            .is_some_and(Value::is_deleted)
+        {
             return None;
         }
         // Removing stores no reference, which the write barrier passes.

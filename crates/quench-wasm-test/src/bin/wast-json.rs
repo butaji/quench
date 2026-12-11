@@ -15,11 +15,16 @@ fn main() -> ExitCode {
         eprintln!("usage: wast-json OUT_DIR WAST_FILE...");
         return ExitCode::from(2);
     };
-    let root = quench_wasm_test::testsuite_root().canonicalize().unwrap_or_default();
+    let root = quench_wasm_test::testsuite_root()
+        .canonicalize()
+        .unwrap_or_default();
     let mut failed = false;
     for file in arguments {
         let absolute = file.canonicalize().unwrap_or_else(|_| file.clone());
-        let relative = absolute.strip_prefix(&root).unwrap_or(&file).with_extension("json");
+        let relative = absolute
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .with_extension("json");
         let target = out.join(relative);
         let result = fs::read_to_string(&file)
             .map_err(|error| error.to_string())
@@ -34,5 +39,9 @@ fn main() -> ExitCode {
             failed = true;
         }
     }
-    if failed { ExitCode::from(1) } else { ExitCode::SUCCESS }
+    if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
 }

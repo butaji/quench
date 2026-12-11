@@ -18,59 +18,24 @@
 //! `concrete_*`); the u-jit's lane frame emits them. `ret` completes an activation with a register.
 //! A native's entry is `native_call`.
 
-use super::plan::{CallEntry, CalleeKind, DirectPlan, Identity, NativeId, WordList};
-use super::region::Region;
-use super::property::get_field;
-use super::protocol::{bind_this_with, complete_call, fill_call, guard_received};
-use super::{word_bytes, word_offset, Arguments, CallFacts, CallOperation, Callee, Frame, Invocation, Operation, Passed, PropertyFrame,
-    Receiver, Register, RegisterList, Stage, Step};
-#[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
-use crate::bytecode::{FieldBase, FieldLookup};
-use crate::Value;
+use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
+use super::protocol::{complete_call, fill_call};
+use super::{
+    Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, Passed, PropertyFrame,
+    Register, RegisterList, Stage, Step, word_bytes,
+};
 
-/// The general forms of the call-family records a frame may run where its staged row declines
-/// (`CallFrame::call_general`): the call's operands are the record's own.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum CallForm {
-    /// A call through a callee register and a receiver register, over a window (`Call`, direct eval included).
-    Plain,
-    /// A call that passes the activation's `arguments` as its last argument (`CallForwardingArguments`).
-    Forwarding,
-    /// A call whose one argument register holds the array to apply (`CallArray`).
-    Array,
-    /// A call whose one argument register holds the iterable to spread (`CallSpread`).
-    Spread,
-    /// A call of a function the record names (`CallKnown`).
-    Known,
-    /// A method call through its receiver register (`CallMethod`).
-    Method,
-    /// A method call on the activation's `this` (`CallThisMethod`).
-    ThisMethod,
-    /// A construction, plain, applied or `super(...)` (`Construct`).
-    Construct,
-    /// A first-call stub's call of its chunk (`CallFirstChunk`).
-    FirstChunk,
-}
+#[path = "invoke/call_form.rs"]
+mod call_form;
+#[path = "invoke/callee.rs"]
+mod callee;
 
 #[cfg(not(stencil_build))]
-/// The general form of the call-family opcode `op`, else `None`: the records the call runner answers
-/// (`vm::dispatch`'s `Runner::Call`).
+use crate::bytecode::WideInstruction;
+pub(crate) use call_form::CallForm;
 #[cfg(not(stencil_build))]
-pub(crate) const fn general_call_form(op: Op) -> Option<CallForm> {
-    Some(match op {
-        Op::Call => CallForm::Plain,
-        Op::CallForwardingArguments => CallForm::Forwarding,
-        Op::CallArray => CallForm::Array,
-        Op::CallSpread => CallForm::Spread,
-        Op::CallKnown => CallForm::Known,
-        Op::CallMethod => CallForm::Method,
-        Op::CallThisMethod => CallForm::ThisMethod,
-        Op::Construct => CallForm::Construct,
-        Op::CallFirstChunk => CallForm::FirstChunk,
-        _ => return None,
-    })
-}
+pub(crate) use call_form::general_call_form;
+pub(super) use callee::callee_this;
 
 /// The stacks a direct call is admitted to: the callee's entry cell, its window at `top` (its
 /// end at `next`), and the frame below at `shadow`.
@@ -146,7 +111,14 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// The method `atom` (method site `site`) of `receiver`, loaded through the frame's property
     /// rows; `None` where the frame has no plan for it, leaving at `miss` a method that is not there.
     #[inline(always)]
-    fn call_method(&mut self, _stage: &mut S, _receiver: S::Word, _atom: u32, _site: u32, _miss: S::Miss) -> Option<S::Word> {
+    fn call_method(
+        &mut self,
+        _stage: &mut S,
+        _receiver: S::Word,
+        _atom: u32,
+        _site: u32,
+        _miss: S::Miss,
+    ) -> Option<S::Word> {
         None
     }
 
@@ -208,22 +180,38 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// where the frame enters the callee through its cell and takes its completion here
     /// (`call_enter`, `call_settle`). The lane's frame activates (`LaneControl::Resumed`).
     #[inline(always)]
-    fn call_hand_over(&mut self, _stage: &mut S, _this: S::Word, _room: Room<S::Word>) -> Option<Self::Control> {
+    fn call_hand_over(
+        &mut self,
+        _stage: &mut S,
+        _this: S::Word,
+        _room: Room<S::Word>,
+    ) -> Option<Self::Control> {
         None
     }
 
     /// Push the callee's frame, which holds `this`, and call the entry of its cell with its
     /// window filled.
     #[inline(always)]
-    fn call_enter(&mut self, _stage: &mut S, _this: S::Word, _room: Room<S::Word>) -> Option<Entered<S::Word, S::Miss>> {
+    fn call_enter(
+        &mut self,
+        _stage: &mut S,
+        _this: S::Word,
+        _room: Room<S::Word>,
+    ) -> Option<Entered<S::Word, S::Miss>> {
         None
     }
 
     /// The call returned `value`: pop its frame and define the call's result, where a status
     /// other than returned goes the way the frame routes it.
     #[inline(always)]
-    fn call_settle(&mut self, _stage: &mut S, _site: &Invocation, _entered: Entered<S::Word, S::Miss>, _room: Room<S::Word>,
-        _value: S::Word) -> Option<()> {
+    fn call_settle(
+        &mut self,
+        _stage: &mut S,
+        _site: &Invocation,
+        _entered: Entered<S::Word, S::Miss>,
+        _room: Room<S::Word>,
+        _value: S::Word,
+    ) -> Option<()> {
         None
     }
 
@@ -233,7 +221,11 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// frame suspends by the step result (`Vm::staged_suspend`), the lane's in place
     /// (`dispatch_fast::lane_frame::suspension_row_in_lane`).
     #[inline(always)]
-    fn suspend(&mut self, _stage: &mut S, _suspending: super::Suspending<S::Word>) -> Option<Self::Control> {
+    fn suspend(
+        &mut self,
+        _stage: &mut S,
+        _suspending: super::Suspending<S::Word>,
+    ) -> Option<Self::Control> {
         None
     }
 
@@ -261,7 +253,11 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// The word a step of `yield*`'s delegation defines (`delegation`), with the fact the frame
     /// keeps of it; `None` where the frame cannot make it, or it raised.
     #[inline(always)]
-    fn delegation(&mut self, _stage: &mut S, _step: super::DelegationStep<S::Word>) -> Option<(S::Word, Self::Fact)> {
+    fn delegation(
+        &mut self,
+        _stage: &mut S,
+        _step: super::DelegationStep<S::Word>,
+    ) -> Option<(S::Word, Self::Fact)> {
         None
     }
 
@@ -270,8 +266,12 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// place: the control that runs it, whose result arrives in `state` with this instruction run
     /// again (`delegation`). `None`, before any effect, where the frame calls `next` instead.
     #[inline(always)]
-    fn delegation_in_place(&mut self, _stage: &mut S, _step: super::DelegationStep<S::Word>, _state: Register)
-        -> Option<Self::Control> {
+    fn delegation_in_place(
+        &mut self,
+        _stage: &mut S,
+        _step: super::DelegationStep<S::Word>,
+        _state: Register,
+    ) -> Option<Self::Control> {
         None
     }
 
@@ -288,8 +288,14 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// returned (the lane's activations left): `unfinished` is where that goes. `None` where the
     /// frame cannot enter natives; it answers `call_result` where it answers this.
     #[inline(always)]
-    fn call_native(&mut self, _stage: &mut S, _native: NativeId, _this: S::Word, _arguments: (S::Word, u16), _miss: S::Miss)
-        -> Option<Entered<S::Word, S::Miss>> {
+    fn call_native(
+        &mut self,
+        _stage: &mut S,
+        _native: NativeId,
+        _this: S::Word,
+        _arguments: (S::Word, u16),
+        _miss: S::Miss,
+    ) -> Option<Entered<S::Word, S::Miss>> {
         None
     }
 
@@ -302,8 +308,23 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// The VM's own call of `site`, which a call that took no direct entry runs; `direct` is the
     /// word a direct entry produced, which the VM's call does not run again.
     #[inline(always)]
-    fn call_helper(&mut self, _stage: &mut S, _site: &Invocation, direct: Option<S::Word>) -> Option<S::Word> {
+    fn call_helper(
+        &mut self,
+        _stage: &mut S,
+        _site: &Invocation,
+        direct: Option<S::Word>,
+    ) -> Option<S::Word> {
         direct
+    }
+
+    #[cfg(not(stencil_build))]
+    /// Hand the call of `site`, whose callee no plan fixed, to the callee's activation where the frame
+    /// resolves at run time that the callee has a body it activates in place (`call_hand_over`'s run-time
+    /// twin): the control the caller's step ends in, which runs the callee's first record. `None`, before
+    /// any effect, where the frame cannot, and the VM's call runs.
+    #[inline(always)]
+    fn call_activate(&mut self, _stage: &mut S, _site: &Invocation) -> Option<Self::Control> {
+        None
     }
 
     #[cfg(not(stencil_build))]
@@ -312,7 +333,12 @@ pub trait CallFrame<S: Stage>: Frame<S> {
     /// `Invocation` does not name every form). `None` where the frame runs no general calls.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    fn call_general(&mut self, _form: CallForm, _instruction: WideInstruction, _pc: usize) -> Option<Step<S::Word, Self::Control>> {
+    fn call_general(
+        &mut self,
+        _form: CallForm,
+        _instruction: WideInstruction,
+        _pc: usize,
+    ) -> Option<Step<S::Word, Self::Control>> {
         None
     }
 }
@@ -321,87 +347,50 @@ pub trait CallFrame<S: Stage>: Frame<S> {
 /// `CallEntry::Inline` the unit spliced, whose entry stays the fallback), else by the VM. A
 /// guard that fails leaves at `miss`, where the VM's call runs.
 #[inline(always)]
-pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, frame: &mut F, miss: S::Miss, site: Invocation)
-    -> Step<S::Word, F::Control> {
+pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    miss: S::Miss,
+    site: Invocation,
+) -> Step<S::Word, F::Control> {
     let direct = match frame.call_entry(&site) {
         CallEntry::Direct(plan) | CallEntry::Inline(plan) => match plan.kind {
-            CalleeKind::Native(native) if const { F::NATIVE_CALLEES } => super::native_call::enter_native(stage, frame, miss, &site, (plan, native)),
+            CalleeKind::Native(native) if const { F::NATIVE_CALLEES } => {
+                super::native_call::enter_native(stage, frame, miss, &site, (plan, native))
+            }
             CalleeKind::Native(_) => None,
-            CalleeKind::Script | CalleeKind::Class => match enter_direct(stage, frame, miss, &site, plan) {
-                Some(Direct::Activated(control)) => return Step::Control(control),
-                Some(Direct::Returned(word)) => Some(word),
-                None => None,
-            },
+            CalleeKind::Script | CalleeKind::Class => {
+                match enter_direct(stage, frame, miss, &site, plan) {
+                    Some(Direct::Activated(control)) => return Step::Control(control),
+                    Some(Direct::Returned(word)) => Some(word),
+                    None => None,
+                }
+            }
         },
-        CallEntry::Helper => None,
+        CallEntry::Helper => {
+            #[cfg(not(stencil_build))]
+            if let Some(control) = frame.call_activate(stage, &site) {
+                return Step::Control(control);
+            }
+            None
+        }
     };
-    frame.call_helper(stage, &site, direct).map_or(Step::Unresolved, Step::Value)
-}
-
-/// The receiver `site` binds, a word of the caller's file or the activation's; `None` where the
-/// frame cannot read it. A construction has none: its plan allocates it.
-#[inline(always)]
-fn receiver_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, frame: &mut F, file: S::Word, miss: S::Miss,
-    receiver: Receiver) -> Option<S::Word> {
-    match receiver {
-        Receiver::Register(register) => Some(stage.load_u64(Region::Frame.mutable(), file, word_offset(register))),
-        Receiver::Undefined => Some(stage.constant(Value::UNDEFINED.to_bits())),
-        Receiver::This { path: None } => frame.field_this(stage, miss),
-        Receiver::This { path: Some(_) } if const { !F::THIS_PATHS } => None,
-        Receiver::This { path: Some((atom, cache_site)) } =>
-            get_field(stage, frame, FieldBase::THIS, FieldLookup::Atom { atom, base: FieldBase::THIS, cache_site }, miss),
-        Receiver::Base => frame.call_base(stage),
-        Receiver::Allocated => None,
-    }
-}
-
-/// The callee's word: read and checked once where its identity varies, a constant where the call's
-/// form or the frame's proof fixes it, and a method loaded from the receiver through the frame's
-/// property rows.
-#[inline(always)]
-fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, frame: &mut F, file: S::Word, miss: S::Miss,
-    (site, plan, receiver): (&Invocation, &DirectPlan, Option<S::Word>)) -> Option<S::Word> {
-    let held = match (site.callee, plan.identity) {
-        (Callee::Register(register), Identity::Guarded(_)) => stage.load_u64(Region::Frame.mutable(), file, word_offset(register)),
-        (Callee::Method { .. }, Identity::Guarded(_)) if const { !F::METHOD_CALLEES } => return None,
-        (Callee::Method { atom, site: index }, Identity::Guarded(_)) => frame.call_method(stage, receiver?, atom, index, miss)?,
-        (_, identity) => return Some(frame.call_identity(stage).unwrap_or_else(|| stage.constant(identity.word()))),
-    };
-    // One guard for the bound target: the callee is the one it holds, and its admission word is the
-    // run's (`CallFrame::call_admission`), folded into one branch (`call::guard_bound_target`).
-    let expected = frame.call_identity(stage).unwrap_or_else(|| stage.constant(plan.identity.word()));
-    let admission = frame.call_admission(stage);
-    super::call::guard_bound_target(stage, held, expected, admission, miss)?;
-    Some(held)
-}
-
-/// The callee's `this`: a construction's allocated receiver, or the receiver a call binds (a bound
-/// function's own), after the callee's identity is proved.
-#[inline(always)]
-pub(super) fn callee_this<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, frame: &mut F, file: S::Word, miss: S::Miss,
-    (site, plan): (&Invocation, &DirectPlan)) -> Option<S::Word> {
-    if plan.kind.allocates_receiver() {
-        let held = callee_word(stage, frame, file, miss, (site, plan, None))?;
-        let allocated = frame.call_receiver(stage, held)?;
-        guard_received(stage, allocated, miss)?;
-        return Some(allocated);
-    }
-    let receiver = receiver_word(stage, frame, file, miss, site.receiver)?;
-    callee_word(stage, frame, file, miss, (site, plan, Some(receiver)))?;
-    let this = plan.bound.map_or(receiver, |bound| stage.constant(bound.this));
-    let binder = &mut *frame;
-    let global = plan.sloppy.map(|global| move |stage: &mut S| binder.call_global(stage).unwrap_or_else(|| stage.constant(global)));
-    let this = bind_this_with(stage, this, global, miss)?;
-    frame.call_this_bound(stage, this, miss)?;
-    Some(this)
+    frame
+        .call_helper(stage, &site, direct)
+        .map_or(Step::Unresolved, Step::Value)
 }
 
 /// The callee's window at `top` of `registers` words, filled from the bound function's arguments
 /// the plan folded, then the call's: a window of the caller's file, or the registers of the list
 /// the frame resolves.
 #[inline(always)]
-pub(super) fn fill_arguments<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &F, file: S::Word, top: S::Word,
-    (site, plan, registers): (&Invocation, &DirectPlan, u16)) -> Option<()> {
+pub(super) fn fill_arguments<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &F,
+    file: S::Word,
+    top: S::Word,
+    (site, plan, registers): (&Invocation, &DirectPlan, u16),
+) -> Option<()> {
     let constants: &[u64] = match plan.bound {
         Some(bound) => frame.call_constants(bound.arguments)?,
         None => &[],
@@ -412,10 +401,15 @@ pub(super) fn fill_arguments<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &F
         _ => (constants, 0),
     };
     let passed = match site.arguments {
-        Arguments::Window { first, count } if held <= count =>
-            Passed::Window { arguments: stage.add_imm(file, word_bytes(first + held)), count: count - held },
+        Arguments::Window { first, count } if held <= count => Passed::Window {
+            arguments: stage.add_imm(file, word_bytes(first + held)),
+            count: count - held,
+        },
         Arguments::Window { .. } => return None,
-        Arguments::List(list) if held == 0 => Passed::List { file, registers: frame.call_list(list)? },
+        Arguments::List(list) if held == 0 => Passed::List {
+            file,
+            registers: frame.call_list(list)?,
+        },
         Arguments::List(_) => return None,
     };
     fill_call(stage, top, prefix, passed, registers);
@@ -432,20 +426,40 @@ enum Direct<W, C> {
 /// The direct call of `site` through `plan`: the call protocol's rows in order, on the words the
 /// frame keeps.
 #[inline(always)]
-fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, frame: &mut F, miss: S::Miss, site: &Invocation,
-    plan: DirectPlan) -> Option<Direct<S::Word, F::Control>> {
+fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    miss: S::Miss,
+    site: &Invocation,
+    plan: DirectPlan,
+) -> Option<Direct<S::Word, F::Control>> {
     let constructs = plan.kind.allocates_receiver();
-    if constructs != site.constructs() || (constructs && plan.bound.is_some()) { return None; }
+    if constructs != site.constructs() || (constructs && plan.bound.is_some()) {
+        return None;
+    }
     let file = frame.call_registers(stage)?;
     let this = callee_this(stage, frame, file, miss, (site, &plan))?;
     let room = frame.call_room(stage, miss)?;
     if let Some(control) = frame.call_hand_over(stage, this, room) {
         return Some(Direct::Activated(control));
     }
-    fill_arguments(stage, frame, file, room.top, (site, &plan, frame.call_fill().unwrap_or(plan.registers)))?;
+    fill_arguments(
+        stage,
+        frame,
+        file,
+        room.top,
+        (site, &plan, frame.call_fill().unwrap_or(plan.registers)),
+    )?;
     let entered = frame.call_enter(stage, this, room)?;
     let receiver = constructs.then_some(this);
-    let value = complete_call(stage, entered.status, entered.word, receiver, plan.returned, entered.unfinished)?;
+    let value = complete_call(
+        stage,
+        entered.status,
+        entered.word,
+        receiver,
+        plan.returned,
+        entered.unfinished,
+    )?;
     frame.call_settle(stage, site, entered, room, value)?;
     Some(Direct::Returned(value))
 }
@@ -465,8 +479,14 @@ impl<W, P> Operation<W, P> {
 
 /// Complete the activation with the value of `source`, where the frame can.
 #[inline(always)]
-pub(crate) fn ret<S: Stage, F: CallFrame<S>>(stage: &mut S, frame: &mut F, source: Register) -> Step<S::Word, F::Control> {
-    frame.ret(stage, source).map_or(Step::Unresolved, Step::Control)
+pub(crate) fn ret<S: Stage, F: CallFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    source: Register,
+) -> Step<S::Word, F::Control> {
+    frame
+        .ret(stage, source)
+        .map_or(Step::Unresolved, Step::Control)
 }
 
 #[cfg(test)]

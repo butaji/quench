@@ -4,8 +4,12 @@ use super::*;
 
 impl Vm {
     /// A frame from the pool, or a fresh one; its fields are set by activation.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn pooled_frame(&mut self) -> Box<Frame> {
-        self.frame_pool.pop().unwrap_or_else(|| self.empty_frame())
+        self.reuse
+            .frames
+            .pop()
+            .unwrap_or_else(|| self.empty_frame())
     }
 
     pub fn promote_frame_environment(&mut self, frame: usize) -> Value {
@@ -13,7 +17,10 @@ impl Vm {
             return self.frames[frame].env;
         }
         let state = &mut *self.frames[frame];
-        let (mut locals, bindings) = (std::mem::take(&mut state.locals), std::mem::take(&mut state.dynamic_bindings));
+        let (mut locals, bindings) = (
+            std::mem::take(&mut state.locals),
+            std::mem::take(&mut state.dynamic_bindings),
+        );
         let (program, function, parent) = (state.program, state.function, state.env);
         let (env, _) = self.promoted_environment(parent, program, function, &mut locals, bindings);
         // A root's promoted environment is the one its written-once slots are read from (`root_environment`).
@@ -69,9 +76,42 @@ impl Vm {
         if !self.frames[frame].captured {
             return Ok(());
         }
-        let (source, program, function) = (self.frames[frame].env, self.frames[frame].program, self.frames[frame].function);
-        self.frames[frame].env = self.iteration_environment(source, program, function, fresh, reset)?;
+        let (source, program, function) = (
+            self.frames[frame].env,
+            self.frames[frame].program,
+            self.frames[frame].function,
+        );
+        self.frames[frame].env =
+            self.iteration_environment(source, program, function, fresh, reset)?;
         Ok(())
+    }
+
+    /// The environment whose dynamic bindings a copy of `source` shares: `None` when `source` holds none
+    /// and its function's names all resolve statically (so the copy keeps an unboxed scope of its own).
+    /// A copy shares the activation's dynamic bindings with it: its implicit `this` and `new.target` and
+    /// any a direct eval declares. A function whose names all resolve statically has no direct eval, so an
+    /// activation holding none now never will, and its copies keep an unboxed scope of their own.
+    fn copy_binding_owner(
+        &self,
+        source: Value,
+        program: ProgramId,
+        function: u32,
+    ) -> Result<Option<Value>, JsError> {
+        let never_binds_dynamically = self
+            .heap
+            .environment_bindings(source)
+            .is_some_and(Vec::is_empty)
+            && self.programs.residual(program).is_some_and(|p| {
+                p.function_get(function as usize)
+                    .is_some_and(|function| function.names_resolve_statically(p))
+            });
+        if never_binds_dynamically {
+            return Ok(None);
+        }
+        self.heap
+            .environment_binding_owner(source)
+            .map(Some)
+            .ok_or_else(|| JsError("invalid environment clone owner".into()))
     }
 
     /// The copy of `source`, the captured environment of an activation of `function` of
@@ -92,49 +132,16 @@ impl Vm {
             .heap
             .clone_environment_slots(source, fresh, reset)
             .ok_or_else(|| JsError("invalid environment clone slots".into()))?;
-        // A copy shares the activation's dynamic bindings with it: its implicit `this` and
-        // `new.target` and any a direct eval declares. A function whose names all resolve
-        // statically has no direct eval, so an activation holding none now never will, and
-        // its copies keep an unboxed scope of their own.
-        let never_binds_dynamically = self
-            .heap
-            .environment_bindings(source)
-            .is_some_and(Vec::is_empty)
-            && self.programs.residual(program).is_some_and(|p| {
-                p.function_get(function as usize).is_some_and(|function| {
-                    function.names_resolve_statically(p)
-                })
-            });
-        let owner = if never_binds_dynamically {
-            None
-        } else {
-            Some(
-                self.heap
-                    .environment_binding_owner(source)
-                    .ok_or_else(|| JsError("invalid environment clone owner".into()))?,
-            )
-        };
-        let Some(crate::heap::EnvironmentRecord {
-            parent,
-            function,
-            scope,
-            ..
-        }) = self.heap.environment(source)
-        else {
+        let owner = self.copy_binding_owner(source, program, function)?;
+        let Some(record) = self.heap.environment(source) else {
             return Err(JsError("invalid environment clone".into()));
         };
-        let (parent, function) = (*parent, *function);
-        let scope_ref = crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: scope.program(),
-            root_eval_scope: scope.root_eval_scope(),
-            binding_site_pc: scope.binding_site_pc(),
-            dynamic_bindings: owner.map_or_else(
-                || crate::heap::EnvironmentBindings::Owned(Vec::new()),
-                crate::heap::EnvironmentBindings::Shared,
-            ),
-            with_objects: scope.with_objects().into(),
-        });
-        Ok(self.heap.alloc_environment(parent, function, slots, scope_ref).0)
+        let (parent, function) = (record.parent, record.function);
+        let scope_ref = iteration_scope(&record.scope, owner);
+        Ok(self
+            .heap
+            .alloc_environment(parent, function, slots, scope_ref)
+            .0)
     }
 
     pub(in crate::vm) fn deactivate_frame(
@@ -159,12 +166,20 @@ impl Vm {
     /// stopped as `stop` says (returned where `None`), and its result is the call's value; any
     /// other frame ends its scopes and goes back to the pool, its value unchanged. True where a
     /// generator's step finished, which may have allocated.
-    pub fn retire_returned_frame(&mut self, completed: Box<Frame>, completion: &mut CallCompletion, value: Value,
-        stop: Option<super::super::generator::MaterializedStop>) -> (Value, bool) {
+    pub fn retire_returned_frame(
+        &mut self,
+        completed: Box<Frame>,
+        completion: &mut CallCompletion,
+        value: Value,
+        stop: Option<super::super::generator::MaterializedStop>,
+    ) -> (Value, bool) {
         match completion.take_generator() {
             Some(resume) => {
                 let stop = stop.unwrap_or(super::super::generator::MaterializedStop::Returned);
-                (self.finish_materialized_generator_step(completed, resume, value, stop), true)
+                (
+                    self.finish_materialized_generator_step(completed, resume, value, stop),
+                    true,
+                )
             }
             None => {
                 self.finish_frame_scopes(&completed);
@@ -191,12 +206,13 @@ impl Vm {
     pub fn pool_frame(&mut self, frame: impl Into<Box<Frame>>) {
         let mut frame = frame.into();
         Self::recycle_frame(&mut frame);
-        self.frame_pool.push(frame);
+        self.reuse.frames.push(frame);
     }
 
     /// Empties a finished frame's appendable buffers and drops its callee for reuse, bounding
     /// what the buffers retain. Every activation sets legacy argument reflection and
     /// `fixed_this` itself.
+    #[quench_macros::test_visible]
     #[inline]
     pub(in crate::vm) fn recycle_frame(frame: &mut Frame) {
         frame.context = CallContext::Internal;
@@ -232,4 +248,44 @@ impl Vm {
         frame.initialized_registers = frame.initialized_registers.min(frame.registers.len());
         frame.dynamic_bindings.shrink_to(RETAINED_FRAME_VALUES);
     }
+}
+
+/// The scope of an iteration copy of the environment whose scope is `source`, sharing the dynamic
+/// bindings of `owner` (owning none when `None`). A scope that names only its program stays the
+/// one word it was, with nothing built.
+fn iteration_scope(
+    source: &crate::heap::EnvironmentScopeRef,
+    owner: Option<Value>,
+) -> crate::heap::EnvironmentScopeRef {
+    if let (None, Some(program)) = (owner, source.program())
+        && names_only_program(source)
+    {
+        return crate::heap::EnvironmentScopeRef::of_program(program);
+    }
+    general_iteration_scope(source, owner)
+}
+
+/// Whether `scope` holds nothing but its program and dynamic bindings: no root eval scope, no
+/// binding site and no `with` object.
+fn names_only_program(scope: &crate::heap::EnvironmentScopeRef) -> bool {
+    !scope.root_eval_scope() && scope.binding_site_pc().is_none() && scope.with_objects().is_empty()
+}
+
+/// `iteration_scope` of a scope that carries more than its program: cold, since only a loop under
+/// a `with`, a direct eval's scope or an activation holding dynamic bindings makes one.
+#[cold]
+fn general_iteration_scope(
+    source: &crate::heap::EnvironmentScopeRef,
+    owner: Option<Value>,
+) -> crate::heap::EnvironmentScopeRef {
+    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+        program: source.program(),
+        root_eval_scope: source.root_eval_scope(),
+        binding_site_pc: source.binding_site_pc(),
+        dynamic_bindings: owner.map_or_else(
+            || crate::heap::EnvironmentBindings::Owned(Vec::new()),
+            crate::heap::EnvironmentBindings::Shared,
+        ),
+        with_objects: source.with_objects().into(),
+    })
 }

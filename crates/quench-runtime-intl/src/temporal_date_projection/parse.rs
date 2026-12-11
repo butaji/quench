@@ -85,10 +85,11 @@ pub(super) fn parse_plain_year_month_string(
             return Ok((date, calendar));
         }
         if !text.contains(['Z', 'z'])
-            && let Ok(parsed) = parse_plain_year_month_boundary(vm, p, text, year, month) {
-                validate_plain_year_month_calendar_string(vm, p, text, &parsed.1)?;
-                return Ok(parsed);
-            }
+            && let Ok(parsed) = parse_plain_year_month_boundary(vm, p, text, year, month)
+        {
+            validate_plain_year_month_calendar_string(vm, p, text, &parsed.1)?;
+            return Ok(parsed);
+        }
     }
     Err(vm.range_error(p, "Invalid PlainYearMonth".into()))
 }
@@ -100,7 +101,10 @@ pub(super) fn validate_plain_year_month_calendar_string(
     calendar: &str,
 ) -> Result<(), JsError> {
     let base = text.split('[').next().unwrap_or(text);
-    if calendar != "iso8601" && !base.contains(['T', 't', ' ']) && base.len() <= BARE_YEAR_MONTH_LENGTH {
+    if calendar != "iso8601"
+        && !base.contains(['T', 't', ' '])
+        && base.len() <= BARE_YEAR_MONTH_LENGTH
+    {
         return Err(vm.range_error(p, "Invalid PlainYearMonth".into()));
     }
     Ok(())
@@ -154,12 +158,9 @@ pub(super) fn normalize_iso_offset(offset: &str) -> Option<String> {
         BASIC_ISO_TIME_MINUTES_LENGTH if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
             Some(format!("{sign}{}:{}", &digits[..2], &digits[2..]))
         }
-        BASIC_ISO_TIME_SECONDS_LENGTH if digits.bytes().all(|byte| byte.is_ascii_digit()) => Some(format!(
-            "{sign}{}:{}:{}",
-            &digits[..2],
-            &digits[2..4],
-            &digits[4..]
-        )),
+        BASIC_ISO_TIME_SECONDS_LENGTH if digits.bytes().all(|byte| byte.is_ascii_digit()) => Some(
+            format!("{sign}{}:{}:{}", &digits[..2], &digits[2..4], &digits[4..]),
+        ),
         _ => Some(offset.to_owned()),
     }
 }
@@ -193,7 +194,10 @@ pub(super) fn valid_iso_day(value: &str) -> bool {
 
 /// The year and month of a compact `YYYYMM[DD]` or `±YYYYYYMM[DD]` date whose year is `year_length`
 /// characters: the month is the two digits after the year, and an optional day follows.
-pub(super) fn compact_year_month_components(date: &str, year_length: usize) -> Option<(&str, &str)> {
+pub(super) fn compact_year_month_components(
+    date: &str,
+    year_length: usize,
+) -> Option<(&str, &str)> {
     let month_end = year_length + ISO_MONTH_CODE_DIGITS;
     (date.len() == month_end || date.len() == month_end + ISO_MONTH_CODE_DIGITS)
         .then(|| (&date[..year_length], &date[year_length..month_end]))
@@ -206,8 +210,10 @@ pub(super) fn parse_plain_year_month_boundary(
     year: i32,
     month: u32,
 ) -> Result<(crate::temporal_date::IsoDate, String), JsError> {
-    let lower_edge = year == crate::temporal_date::MIN_ISO_YEAR && month as i32 == MIN_SUPPORTED_ISO_MONTH;
-    let upper_edge = year == crate::temporal_date::MAX_ISO_YEAR && month as i32 == MAX_SUPPORTED_ISO_MONTH;
+    let lower_edge =
+        year == crate::temporal_date::MIN_ISO_YEAR && month as i32 == MIN_SUPPORTED_ISO_MONTH;
+    let upper_edge =
+        year == crate::temporal_date::MAX_ISO_YEAR && month as i32 == MAX_SUPPORTED_ISO_MONTH;
     if !lower_edge && !upper_edge {
         return Err(vm.range_error(p, "Invalid PlainYearMonth".into()));
     }

@@ -273,7 +273,10 @@ impl super::Lowering<'_> {
             return Ok(memory);
         }
         let moved = self.push()?;
-        debug_assert_eq!(moved, window, "the window's first input follows its guest inputs");
+        debug_assert_eq!(
+            moved, window,
+            "the window's first input follows its guest inputs"
+        );
         self.emit_emission(wasm_emit::move_register(moved, memory))?;
         Ok(moved)
     }

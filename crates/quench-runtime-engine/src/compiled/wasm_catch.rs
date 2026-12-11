@@ -4,14 +4,14 @@
 //! raised when a handler catches it, and binds its thrown value to the handler's frame local. A
 //! trap, a link failure and a termination are never caught, as `Vm::exception_handler_target` does.
 
+use super::{AnalysisState, CallContext, Emitter, JsError, Kind, RAISED_STATUS, Raised, Slot, Vm};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{AnalysisState, CallContext, Emitter, JsError, Kind, RAISED_STATUS, Raised, Slot, Vm};
+use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Handler, ThrownValueSlot};
 use quench_runtime::staged::machine::{MachineAccess as _, MachineFlow as _, MachineScalar as _};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance::local_register;
-use cranelift_codegen::ir::{self, MemFlagsData};
 
 /// The catch a raise enters: the pc its thrown value goes to, and the register that holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,9 +47,14 @@ fn catch_of(function: &Function, handler: Handler) -> Option<Catch> {
     let Some(ThrownValueSlot::Local(slot)) = handler.slot else {
         return None;
     };
-    let target = usize::try_from(handler.target).ok().filter(|target| *target < function.code.len())?;
+    let target = usize::try_from(handler.target)
+        .ok()
+        .filter(|target| *target < function.code.len())?;
     (handler.return_target.is_none() && handler.with_depth == 0).then_some(())?;
-    Some(Catch { target, local: local_register(function.registers, u32::from(slot)) })
+    Some(Catch {
+        target,
+        local: local_register(function.registers, u32::from(slot)),
+    })
 }
 
 /// Joins the entry of a raise at a pc into its handler's state: the state `before` the raising
@@ -81,17 +86,23 @@ pub(crate) fn raise_edge(
 /// Whether a handler catches `error`: a Wasm exception, or a JavaScript exception, which `catch_all`
 /// and `WebAssembly.JSTag` catch. A trap, a link failure and a termination are never caught.
 fn catches(error: &JsError) -> bool {
-    !error.is_execution_terminated() && (error.wasm_exception().is_some() || error.is_javascript_exception())
+    !error.is_execution_terminated()
+        && (error.wasm_exception().is_some() || error.is_javascript_exception())
 }
 
 /// The catch of a raised `status`: where a handler catches the error the call left raised, the error
 /// leaves the context and its thrown value goes to `out`, and the status is 0. Otherwise `status`
 /// returns unchanged and the error stays raised for the activation to leave with.
-pub(super) unsafe extern "C" fn exception_catch_callout(context: *mut CallContext, status: i64, out: *mut u64) -> i64 {
+pub(super) unsafe extern "C" fn exception_catch_callout(
+    context: *mut CallContext,
+    status: i64,
+    out: *mut u64,
+) -> i64 {
     // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
     let context = unsafe { &mut *context };
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
-    let caught = status == RAISED_STATUS && matches!(&context.raised, Some(Raised::Error(error)) if catches(error));
+    let caught = status == RAISED_STATUS
+        && matches!(&context.raised, Some(Raised::Error(error)) if catches(error));
     if !caught {
         return status;
     }
@@ -121,11 +132,15 @@ impl Emitter<'_, '_> {
     /// raised, the error leaves the context and its thrown value binds to the handler's local, which
     /// control enters. Otherwise the status leaves the activation (`leave_raised`).
     pub(crate) fn catch_raised(&mut self, status: ir::Value, catch: Catch) {
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            size_of::<u64>() as u32,
-            size_of::<u64>().trailing_zeros() as u8,
-        ));
+        let slot = self
+            .body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                size_of::<u64>() as u32,
+                size_of::<u64>().trailing_zeros() as u8,
+            ));
         let context = self.body.core.context;
         let out = self.slot_address(slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionCatch;

@@ -78,7 +78,10 @@ pub const ENTRY_CELL: CellLayout = CellLayout {
 };
 #[allow(dead_code)] // read by the stencil build (`quench-bjit/stencils/call_rows.rs`), which includes this file
 const CELL: CellLayout = ENTRY_CELL;
-const _: () = assert!(std::mem::size_of::<EntryCellLayoutWords>() == 128 && std::mem::align_of::<EntryCellLayoutWords>() == 64);
+const _: () = assert!(
+    std::mem::size_of::<EntryCellLayoutWords>() == 128
+        && std::mem::align_of::<EntryCellLayoutWords>() == 64
+);
 /// The facts word: registers, room and params in 16-bit fields from the low end, then the entry fill
 /// byte (`CellFacts::fill`), then the entry kind byte at the top (`ENTRY_ACTIVATES` for a plain
 /// activation), which a shift alone reads.
@@ -103,7 +106,12 @@ pub(crate) fn fits<S: Stage>(stage: &mut S, limit: S::Word, needed: S::Word) -> 
 
 /// Continues where `needed` fits within `limit` (`fits`); leaves at `miss` otherwise.
 #[inline(always)]
-pub fn admit_room<S: Stage>(stage: &mut S, limit: S::Word, needed: S::Word, miss: S::Miss) -> Option<()> {
+pub fn admit_room<S: Stage>(
+    stage: &mut S,
+    limit: S::Word,
+    needed: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let holds = fits(stage, limit, needed);
     stage.guard(holds, miss)
 }
@@ -112,7 +120,13 @@ pub fn admit_room<S: Stage>(stage: &mut S, limit: S::Word, needed: S::Word, miss
 /// native tiers emit.
 #[inline(always)]
 pub fn concrete_fits(limit: u64, needed: u64) -> bool {
-    admit_room(&mut super::Concrete::new(std::ptr::null()), limit, needed, ()).is_some()
+    admit_room(
+        &mut super::Concrete::new(std::ptr::null()),
+        limit,
+        needed,
+        (),
+    )
+    .is_some()
 }
 
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
@@ -134,17 +148,40 @@ impl CellFacts {
     /// The facts of a function whose body needs `registers` words and takes `params` parameters: a plain
     /// activation (`plain`) or one whose calls take a frame or a window.
     pub const fn of_function(registers: u16, params: u16, fill: u16, plain: bool) -> Self {
-        let fill = if fill < FILL_ALL as u16 { fill as u8 } else { FILL_ALL };
-        Self { registers, room: registers, params, fill, entry: if plain { ENTRY_ACTIVATES as u8 } else { ENTRY_FRAMED } }
+        let fill = if fill < FILL_ALL as u16 {
+            fill as u8
+        } else {
+            FILL_ALL
+        };
+        Self {
+            registers,
+            room: registers,
+            params,
+            fill,
+            entry: if plain {
+                ENTRY_ACTIVATES as u8
+            } else {
+                ENTRY_FRAMED
+            },
+        }
     }
 
     pub const fn word(self) -> u64 {
-        self.registers as u64 | (self.room as u64) << ROOM_SHIFT | (self.params as u64) << PARAMS_SHIFT | (self.fill as u64) << FILL_SHIFT
+        self.registers as u64
+            | (self.room as u64) << ROOM_SHIFT
+            | (self.params as u64) << PARAMS_SHIFT
+            | (self.fill as u64) << FILL_SHIFT
             | (self.entry as u64) << ENTRY_SHIFT
     }
 
     pub const fn of_word(word: u64) -> Self {
-        Self { registers: word as u16, room: (word >> ROOM_SHIFT) as u16, params: (word >> PARAMS_SHIFT) as u16, fill: (word >> FILL_SHIFT) as u8, entry: (word >> ENTRY_SHIFT) as u8 }
+        Self {
+            registers: word as u16,
+            room: (word >> ROOM_SHIFT) as u16,
+            params: (word >> PARAMS_SHIFT) as u16,
+            fill: (word >> FILL_SHIFT) as u8,
+            entry: (word >> ENTRY_SHIFT) as u8,
+        }
     }
 }
 
@@ -155,8 +192,15 @@ impl CellFacts {
 /// kind and argc are decided at site admission or publish, so the admission does not read them.
 #[allow(dead_code)] // read by the stencil build (`quench-bjit/stencils/call_rows.rs`), which includes this file
 #[inline(always)]
-pub(crate) fn admit_native<S: Stage>(stage: &mut S, cell: S::Word, expected: S::Word, top: S::Word, end: S::Word, reserved: S::Word, miss: S::Miss)
-    -> Option<(S::Word, S::Word)> {
+pub(crate) fn admit_native<S: Stage>(
+    stage: &mut S,
+    cell: S::Word,
+    expected: S::Word,
+    top: S::Word,
+    end: S::Word,
+    reserved: S::Word,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word)> {
     let validity = stage.load_u64(Region::EntryCell.mutable(), cell, CELL.validity_offset);
     let difference = stage.sub(validity, expected);
     let valid = stage.eq_imm(difference, 0u32);
@@ -191,8 +235,13 @@ pub(crate) fn window_fill<S: Stage>(stage: &mut S, facts: S::Word, room: S::Word
 /// is the one load. `cell` is the bound function's cell, a constant at a bound site.
 #[allow(dead_code)] // emitted by the JIT tiers (u-jit `call_frames.rs`, b-jit `call_rows.rs`)
 #[inline(always)]
-pub(crate) fn enter_cached<S: Stage>(stage: &mut S, held: S::Word, expected: Option<u64>, cell: S::Word, miss: S::Miss)
-    -> Option<S::Word> {
+pub(crate) fn enter_cached<S: Stage>(
+    stage: &mut S,
+    held: S::Word,
+    expected: Option<u64>,
+    cell: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     if let Some(expected) = expected {
         // `protocol::guard_callee`, written out: the stencil build includes this file without `protocol`.
         let same = stage.eq_imm(held, expected);
@@ -206,20 +255,54 @@ mod tests {
     use super::*;
     use crate::staged::Concrete;
 
-    fn cell(validity: u64, registers: u64, room: u64, params: u64, entry: u64) -> EntryCellLayoutWords {
+    fn cell(
+        validity: u64,
+        registers: u64,
+        room: u64,
+        params: u64,
+        entry: u64,
+    ) -> EntryCellLayoutWords {
         let facts = registers | room << ROOM_SHIFT | params << PARAMS_SHIFT | entry << ENTRY_SHIFT;
-        EntryCellLayoutWords { entry: 1, body: 0, facts, epoch: validity, recovery: 0, counters: 0, scalar: 0, rows: 0, proven: 0, numbers: 0, uses_this: 0 }
+        EntryCellLayoutWords {
+            entry: 1,
+            body: 0,
+            facts,
+            epoch: validity,
+            recovery: 0,
+            counters: 0,
+            scalar: 0,
+            rows: 0,
+            proven: 0,
+            numbers: 0,
+            uses_this: 0,
+        }
     }
 
     /// Each word sits at the offset the layout names, in two 64-byte lines, and the layout's words are
     /// the order the contract lists.
     #[test]
     fn the_entry_cell_is_one_line_with_the_contract_offsets() {
-        let offsets = [ENTRY_CELL.entry_offset, ENTRY_CELL.body_offset, ENTRY_CELL.facts_offset, ENTRY_CELL.validity_offset,
-            ENTRY_CELL.recovery_offset, ENTRY_CELL.counters_offset, ENTRY_CELL.scalar_offset, ENTRY_CELL.rows_offset,
-            ENTRY_CELL.proven_offset, ENTRY_CELL.numbers_offset, ENTRY_CELL.uses_this_offset];
+        let offsets = [
+            ENTRY_CELL.entry_offset,
+            ENTRY_CELL.body_offset,
+            ENTRY_CELL.facts_offset,
+            ENTRY_CELL.validity_offset,
+            ENTRY_CELL.recovery_offset,
+            ENTRY_CELL.counters_offset,
+            ENTRY_CELL.scalar_offset,
+            ENTRY_CELL.rows_offset,
+            ENTRY_CELL.proven_offset,
+            ENTRY_CELL.numbers_offset,
+            ENTRY_CELL.uses_this_offset,
+        ];
         assert_eq!(offsets, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
-        assert_eq!((std::mem::size_of::<EntryCellLayoutWords>(), std::mem::align_of::<EntryCellLayoutWords>()), (128, 64));
+        assert_eq!(
+            (
+                std::mem::size_of::<EntryCellLayoutWords>(),
+                std::mem::align_of::<EntryCellLayoutWords>()
+            ),
+            (128, 64)
+        );
     }
 
     #[test]
@@ -229,8 +312,16 @@ mod tests {
         cell.entry = 0xC0DE;
         let at = std::ptr::addr_of!(cell) as u64;
         assert_eq!(enter_cached(&mut stage, 42, Some(42), at, ()), Some(0xC0DE));
-        assert_eq!(enter_cached(&mut stage, 41, Some(42), at, ()), None, "another callee leaves");
-        assert_eq!(enter_cached(&mut stage, 41, None, at, ()), Some(0xC0DE), "a folded identity is the load alone");
+        assert_eq!(
+            enter_cached(&mut stage, 41, Some(42), at, ()),
+            None,
+            "another callee leaves"
+        );
+        assert_eq!(
+            enter_cached(&mut stage, 41, None, at, ()),
+            Some(0xC0DE),
+            "a folded identity is the load alone"
+        );
     }
 
     #[test]
@@ -238,9 +329,22 @@ mod tests {
         let mut stage = Concrete::new(std::ptr::null());
         // The values stack from 0 to `free` words, with nothing reserved past the room.
         let mut admit = |cell: EntryCellLayoutWords, expected: u64, free: u64| {
-            admit_native(&mut stage, std::ptr::addr_of!(cell) as u64, expected, 0, free * WORD_BYTES, 0, ()).map(|(room, _)| room)
+            admit_native(
+                &mut stage,
+                std::ptr::addr_of!(cell) as u64,
+                expected,
+                0,
+                free * WORD_BYTES,
+                0,
+                (),
+            )
+            .map(|(room, _)| room)
         };
-        assert_eq!(admit(cell(7, 5, 8, 2, 1), 7, 100), Some(8), "kind and argc are not read");
+        assert_eq!(
+            admit(cell(7, 5, 8, 2, 1), 7, 100),
+            Some(8),
+            "kind and argc are not read"
+        );
         assert_eq!(admit(cell(7, 5, 8, 2, 0), 6, 100), None);
         assert_eq!(admit(cell(7, 5, 8, 2, 0), 7, 7), None);
     }
@@ -251,8 +355,13 @@ mod tests {
 /// admission word equals the run's (`admission`), as `((held - callee) | (admitted - run)) == 0`,
 /// one branch. A tier holding the callee as a fact folds the guard away.
 #[inline(always)]
-pub(crate) fn guard_bound_target<S: Stage>(stage: &mut S, held: S::Word, callee: S::Word,
-    admission: Option<(S::Word, S::Word)>, miss: S::Miss) -> Option<()> {
+pub(crate) fn guard_bound_target<S: Stage>(
+    stage: &mut S,
+    held: S::Word,
+    callee: S::Word,
+    admission: Option<(S::Word, S::Word)>,
+    miss: S::Miss,
+) -> Option<()> {
     let mut difference = stage.sub(held, callee);
     if let Some((admitted, run)) = admission {
         let other = stage.sub(admitted, run);

@@ -1,0 +1,9 @@
+# Core check debt: each place a core row tests a fact per run (`FactEdge::core_check_debt`)
+# (`tests/staged_guards/coverage/fact_edges.rs`, `core_fact_checks_only_shrink`). Lines are
+# `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
+# total 8
+staged/builtins.rs core_check_debt 1
+staged/elements/backing.rs core_check_debt 4
+staged/iteration_steps.rs core_check_debt 1
+staged/numeric/decode.rs core_check_debt 1
+staged/plan_fields.rs core_check_debt 1

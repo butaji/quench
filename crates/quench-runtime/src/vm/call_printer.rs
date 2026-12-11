@@ -3,28 +3,23 @@
 //! position is found in source on the dynamic error path. Native images freeze the same
 //! descriptions before publication, so their error path needs no syntax frontend.
 
-use oxc_ast::ast::{
-    ArrayExpressionElement, CallExpression, ChainElement, Comment, Expression, MemberExpression,
-    NewExpression, SimpleAssignmentTarget,
-};
+use oxc_ast::ast::{CallExpression, Comment, Expression, NewExpression};
 use oxc_ast_visit::Visit;
-use oxc_parser::{ParseOptions, Parser, Token, Kind, config::TokensParserConfig};
+use oxc_parser::{ParseOptions, Parser, config::TokensParserConfig};
 use oxc_span::SourceType;
 
 use super::Vm;
 use crate::bytecode::{ResidualProgram, WideInstruction};
 use crate::heap::Cell;
 use crate::value::Value;
+use expression_spans::freeze_expressions;
+use rendering::find;
 use std::collections::BTreeMap;
-mod function_sites;
+mod expression_spans;
+pub mod function_sites;
+mod rendering;
 #[cfg(feature = "source")]
 pub(crate) use function_sites::unfrozen_call_sites;
-
-/// What `CallPrinter` prints for an operand it does not render.
-const INTERMEDIATE_VALUE: &str = "(intermediate value)";
-
-/// A nested call's arguments.
-const CALL_ARGUMENTS: &str = "(...)";
 
 /// The message templates (V8 `kCalledNonCallable`, `kNotConstructor`).
 const NOT_A_FUNCTION: &str = " is not a function";
@@ -40,14 +35,24 @@ enum Callee {
     /// The callee is this value.
     Value(Value),
     /// The callee is the receiver's `atom` property, read without running guest code.
-    Method { receiver: Value, atom: crate::bytecode::Atom },
+    Method {
+        receiver: Value,
+        atom: crate::bytecode::Atom,
+    },
 }
 
 impl Vm {
     /// `error` with the callee named when it is the call paths' failure to call or construct
     /// the callee of the call at `pc` (`NOT_CALLABLE_MESSAGE`, `NOT_CONSTRUCTOR_MESSAGE`):
     /// the TypeError V8 throws there. Any other error is returned as it is.
-    pub(super) fn name_non_callable_callee(&mut self, program: &ResidualProgram, frame: usize, function: usize, pc: u32, error: super::JsError) -> super::JsError {
+    pub(super) fn name_non_callable_callee(
+        &mut self,
+        program: &ResidualProgram,
+        frame: usize,
+        function: usize,
+        pc: u32,
+        error: super::JsError,
+    ) -> super::JsError {
         let construct = if error.has_message(NOT_CALLABLE_MESSAGE) {
             false
         } else if error.has_message(NOT_CONSTRUCTOR_MESSAGE) {
@@ -64,39 +69,85 @@ impl Vm {
     /// The message for calling (or, with `construct`, constructing) a non-callable callee at
     /// `pc` of `function`, the instruction `frame` runs: `None` when that instruction is not a
     /// call whose own callee is not callable, so the failure is from inside the call.
-    pub(super) fn non_callable_call_site_message(&self, program: &ResidualProgram, frame: usize, function: usize, pc: u32, construct: bool) -> Option<String> {
+    pub(super) fn non_callable_call_site_message(
+        &self,
+        program: &ResidualProgram,
+        frame: usize,
+        function: usize,
+        pc: u32,
+        construct: bool,
+    ) -> Option<String> {
         let instruction = program.function(function).instructions().nth(pc as usize)?;
         let callee = self.call_instruction_callee(program, frame, instruction, construct)?;
         let value = match callee {
             Callee::Value(value) => Some(value),
-            Callee::Method { receiver, atom } => self.data_property_value_without_getters(receiver, atom),
+            Callee::Method { receiver, atom } => {
+                self.data_property_value_without_getters(receiver, atom)
+            }
         };
         // An accessor or proxy hides the callee: the failure may be anywhere, so keep the
         // generic message.
         let value = value?;
-        let callable = if construct { self.is_constructable(value) } else { self.is_function(value) };
+        let callable = if construct {
+            self.is_constructable(value)
+        } else {
+            self.is_function(value)
+        };
         if callable {
             return None;
         }
-        let template = if construct { NOT_A_CONSTRUCTOR } else { NOT_A_FUNCTION };
-        let rendered = program
+        let template = if construct {
+            NOT_A_CONSTRUCTOR
+        } else {
+            NOT_A_FUNCTION
+        };
+        let rendered = self.rendered_callee(program, function, pc, construct, value);
+        Some(rendered + template)
+    }
+
+    /// The callee text of the call at `pc` of `function`: the text its source gives, else V8's default for `value`.
+    fn rendered_callee(
+        &self,
+        program: &ResidualProgram,
+        function: usize,
+        pc: u32,
+        construct: bool,
+        value: Value,
+    ) -> String {
+        program
             .source_offset(function as u32, pc)
             .and_then(|offset| {
                 let source = program.source.as_ref()?;
                 let span = program.functions[function].header().source_span;
                 function_sites::call_site_callee(source, span, (offset, construct))
             })
-            .unwrap_or_else(|| self.default_call_site(value));
-        Some(rendered + template)
+            .unwrap_or_else(|| self.default_call_site(value))
     }
 
-    fn call_instruction_callee(&self, program: &ResidualProgram, frame: usize, instruction: WideInstruction, construct: bool) -> Option<Callee> {
-        let register = |index: u16| self.frames.get(frame)?.registers.get(usize::from(index)).copied();
-        if call_kind(instruction)? != construct { return None; }
+    fn call_instruction_callee(
+        &self,
+        program: &ResidualProgram,
+        frame: usize,
+        instruction: WideInstruction,
+        construct: bool,
+    ) -> Option<Callee> {
+        let register = |index: u16| {
+            self.frames
+                .get(frame)?
+                .registers
+                .get(usize::from(index))
+                .copied()
+        };
+        if call_kind(instruction)? != construct {
+            return None;
+        }
         Some(if crate::staged::calls_method_site(instruction.op()) {
             Callee::Method {
                 receiver: register(instruction.register_b())?,
-                atom: program.method_sites.get(instruction.method_site_index())?.atom,
+                atom: program
+                    .method_sites
+                    .get(instruction.method_site_index())?
+                    .atom,
             }
         } else {
             Callee::Value(register(instruction.register_b())?)
@@ -105,7 +156,11 @@ impl Vm {
 
     /// `receiver[atom]` when every object on its prototype chain answers it with a data
     /// property or nothing (undefined); `None` when an accessor or proxy would run code.
-    fn data_property_value_without_getters(&self, receiver: Value, atom: crate::bytecode::Atom) -> Option<Value> {
+    fn data_property_value_without_getters(
+        &self,
+        receiver: Value,
+        atom: crate::bytecode::Atom,
+    ) -> Option<Value> {
         let key = crate::vm::PropertyKey::string(atom);
         let mut holder = self.primitive_prototype(receiver).unwrap_or(receiver);
         loop {
@@ -116,7 +171,9 @@ impl Vm {
                 return None;
             }
             if let Some(attributes) = self.property_attributes(holder, key) {
-                return (!attributes.accessor).then(|| self.own_property(holder, atom)).flatten();
+                return (!attributes.accessor)
+                    .then(|| self.own_property(holder, atom))
+                    .flatten();
             }
             holder = match self.object_data(holder) {
                 Some(object) => object.proto(),
@@ -147,7 +204,9 @@ impl Vm {
 fn call_kind(instruction: WideInstruction) -> Option<bool> {
     // merge: HEAD's named_callee_is_construction is replaced by the derivation's construction and makes_call tests.
     if crate::staged::Operation::<u64, ()>::is_construction(instruction)
-        && !matches!(crate::staged::Operation::<u64, ()>::of(instruction), Some(crate::staged::Operation::SuperCall { .. }))
+        && !crate::staged::meaning_facts::is_super_call_operation(
+            crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
+        )
     {
         Some(true)
     } else if crate::staged::makes_call(instruction.op()) {
@@ -169,8 +228,12 @@ pub fn freeze_call_sites(program: &ResidualProgram) {
 
 /// The call-site descriptions of `source`: frozen ones, or, in a dynamic build, those its
 /// text gives now. Native-only execution never reconstructs syntax on a diagnostic path.
-fn frozen_call_sites(source: &crate::bytecode::ProgramSource) -> Option<&[crate::bytecode::CallSiteDescription]> {
-    if crate::DYNAMIC_EXECUTION_ENABLED && let Some(routes) = crate::compile::source_routes::routes() {
+fn frozen_call_sites(
+    source: &crate::bytecode::ProgramSource,
+) -> Option<&[crate::bytecode::CallSiteDescription]> {
+    if crate::DYNAMIC_EXECUTION_ENABLED
+        && let Some(routes) = crate::compile::source_routes::routes()
+    {
         (routes.freeze_call_sites)(source);
     }
     source.call_sites.get().map(|sites| &sites[..])
@@ -181,8 +244,16 @@ pub fn freeze_source_call_sites(source: &crate::bytecode::ProgramSource) {
         let mut found = CallSites::new();
         for goal in CALL_SOURCE_GOALS.map(|goal| goal.with_typescript(source.typescript)) {
             match parse_call_sites(source.text.as_ref(), goal, found) {
-                Ok((next, valid)) => { found = next; if valid { break; } }
-                Err(previous) => { found = previous; break; }
+                Ok((next, valid)) => {
+                    found = next;
+                    if valid {
+                        break;
+                    }
+                }
+                Err(previous) => {
+                    found = previous;
+                    break;
+                }
             }
         }
         found.into_values().collect::<Vec<_>>().into()
@@ -191,13 +262,22 @@ pub fn freeze_source_call_sites(source: &crate::bytecode::ProgramSource) {
 
 /// The admitted source expression at an exact call position. Native-only execution
 /// consumes frozen facts; it never reconstructs syntax on a diagnostic path.
-pub(super) fn source_expression(program: &ResidualProgram, line: u32, column: u32) -> Option<String> {
+pub(super) fn source_expression(
+    program: &ResidualProgram,
+    line: u32,
+    column: u32,
+) -> Option<String> {
     let source = program.source.as_ref()?;
     let offset = source.byte_offset(crate::bytecode::SourcePosition { line, column })?;
     let sites = frozen_call_sites(source)?;
-    let index = sites.binary_search_by_key(&offset, |site| site.offset).ok()?;
+    let index = sites
+        .binary_search_by_key(&offset, |site| site.offset)
+        .ok()?;
     let span = sites[index].expression?;
-    source.text.get(span.start as usize..span.end as usize).map(str::to_owned)
+    source
+        .text
+        .get(span.start as usize..span.end as usize)
+        .map(str::to_owned)
 }
 
 /// The calls V8 positions at an offset, by offset and kind: a call of a name at the name, a
@@ -205,114 +285,70 @@ pub(super) fn source_expression(program: &ResidualProgram, line: u32, column: u3
 /// other call at its argument list's `(`.
 type CallSites = BTreeMap<(u32, bool), crate::bytecode::CallSiteDescription>;
 
-fn parse_call_sites(source: &str, goal: SourceType, found: CallSites) -> Result<(CallSites, bool), CallSites> {
+fn parse_call_sites(
+    source: &str,
+    goal: SourceType,
+    found: CallSites,
+) -> Result<(CallSites, bool), CallSites> {
     // Without the front end no source is parsed: the call sites stay as found.
     if !cfg!(feature = "source") {
         return Err(found);
     }
     // A data script's literal holds no call, and its tree takes several times its text: it
     // is parsed blank, as its compilation parses it (`data_literal`).
-    let located = (!goal.is_typescript()).then(|| crate::compile::data_literal::locate(source)).flatten();
+    let located = (!goal.is_typescript())
+        .then(|| crate::compile::data_literal::locate(source))
+        .flatten();
     match located {
-        Some(literal) => parse_call_sites_in(source, &literal.substituted, Some(literal.start), goal, found),
+        Some(literal) => parse_call_sites_in(
+            source,
+            &literal.substituted,
+            Some(literal.start),
+            goal,
+            found,
+        ),
         None => parse_call_sites_in(source, source, None, goal, found),
     }
 }
 
 /// `parse_call_sites` of `source` parsed as `text`, which blanks the data literal at `blank`;
 /// a literal that is not a top-level value is parsed as it is.
-fn parse_call_sites_in(source: &str, text: &str, blank: Option<u32>, goal: SourceType, found: CallSites) -> Result<(CallSites, bool), CallSites> {
+fn parse_call_sites_in(
+    source: &str,
+    text: &str,
+    blank: Option<u32>,
+    goal: SourceType,
+    found: CallSites,
+) -> Result<(CallSites, bool), CallSites> {
     // The parse arena compiles share: its pages go back when it is handed back, and a
     // diagnostic's parse leaves none of the malloc heap behind.
     let allocator = crate::compile::lazy_bodies::sized_arena(text);
-    let options = ParseOptions { allow_return_outside_function: true, ..ParseOptions::default() };
-    let parsed = Parser::new(&allocator, text, goal).with_options(options).with_config(TokensParserConfig).parse();
-    if blank.is_some_and(|start| !crate::compile::data_literal::is_top_level_value(&parsed.program, start)) {
+    let options = ParseOptions {
+        allow_return_outside_function: true,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::new(&allocator, text, goal)
+        .with_options(options)
+        .with_config(TokensParserConfig)
+        .parse();
+    if blank.is_some_and(|start| {
+        !crate::compile::data_literal::is_top_level_value(&parsed.program, start)
+    }) {
         drop(parsed);
         return parse_call_sites_in(source, source, None, goal, found);
     }
-    if crate::compile::stack::validate_parsed(&parsed).is_err() { return Err(found); }
-    let mut finder = CallFinder { source, comments: &parsed.program.comments, found };
+    if crate::compile::stack::validate_parsed(&parsed).is_err() {
+        return Err(found);
+    }
+    let mut finder = CallFinder {
+        source,
+        comments: &parsed.program.comments,
+        found,
+    };
     finder.visit_program(&parsed.program);
     let mut found = finder.found;
     freeze_expressions(source, &parsed.tokens, &mut found);
     Ok((found, parsed.diagnostics.is_empty()))
-}
-
-/// Acorn's `name` label includes contextual keywords, `await`, `yield` and `enum`.
-fn expression_name(kind: Kind) -> bool {
-    kind.is_identifier() || matches!(kind, Kind::Await | Kind::Yield | Kind::Enum)
-}
-
-fn member_access(kind: Kind) -> bool {
-    matches!(kind, Kind::Dot | Kind::QuestionDot | Kind::LBrack | Kind::RBrack)
-}
-
-/// Node 26's `getFirstExpression`: remember a simple member prefix before the
-/// call position, then stop at the first balanced argument list on that line.
-/// OXC owns tokenization; line prefixes and closing pairs are processed once,
-/// even when thousands of calls share a minified line.
-fn freeze_expressions(source: &str, tokens: &[Token], sites: &mut CallSites) {
-    let starts: Vec<_> = crate::bytecode::source_line_starts(source).collect();
-    let mut sites = sites.values_mut().peekable();
-    let mut closes = Vec::new();
-    let mut pending = Vec::new();
-    let mut endings = Vec::new();
-    let mut semicolons = Vec::new();
-    while let Some(site) = sites.peek() {
-        let line = starts.partition_point(|start| *start <= site.offset as usize).checked_sub(1).expect("source begins at zero");
-        let start = starts[line];
-        let text = source[start..starts.get(line + 1).copied().unwrap_or(source.len())]
-            .trim_end_matches(['\r', '\n', '\u{2028}', '\u{2029}']);
-        let end = start + text.len();
-        let first = tokens.partition_point(|token| (token.start() as usize) < start);
-        let last = tokens.partition_point(|token| (token.start() as usize) < end);
-        let tokens = &tokens[first..last];
-        closes.clear();
-        closes.resize(tokens.len(), None);
-        pending.clear();
-        for (index, token) in tokens.iter().enumerate() {
-            match token.kind() {
-                Kind::LParen => pending.push(index),
-                Kind::RParen => if let Some(open) = pending.pop() { closes[open] = Some(token.end()); },
-                _ => {},
-            }
-        }
-        endings.clear();
-        endings.resize(tokens.len() + 1, None);
-        semicolons.clear();
-        semicolons.resize(tokens.len() + 1, None);
-        for index in (0..tokens.len()).rev() {
-            endings[index] = if tokens[index].kind() == Kind::LParen { closes[index] } else { endings[index + 1] };
-            semicolons[index] = if tokens[index].kind() == Kind::Semicolon { Some(tokens[index].start()) } else { semicolons[index + 1] };
-        }
-        let mut cursor = 0;
-        let mut previous_name = None;
-        let mut member_start = None;
-        while sites.peek().is_some_and(|site| (site.offset as usize) < starts.get(line + 1).copied().unwrap_or(source.len() + 1)) {
-            let site = sites.next().expect("line has a site");
-            while cursor < tokens.len() && tokens[cursor].start() < site.offset {
-                let token = tokens[cursor];
-                let kind = token.kind();
-                cursor += 1;
-                if kind == Kind::Semicolon { member_start = None; continue; }
-                if member_access(kind) && previous_name.is_some() {
-                    member_start = member_start.or(previous_name);
-                } else if !member_access(kind) && !expression_name(kind) && kind != Kind::Str && !kind.is_number() {
-                    member_start = None;
-                }
-                previous_name = expression_name(kind).then_some(token.start());
-            }
-            let finish = endings[cursor].unwrap_or(end as u32).min(end as u32);
-            // Node's semicolon terminator converts its token object to zero;
-            // that yields no source expression, rather than the following statement.
-            site.expression = if semicolons[cursor].is_some_and(|semicolon| semicolon < finish) { None }
-                else {
-                    let begin = member_start.unwrap_or(site.offset);
-                    (begin < finish).then_some(crate::bytecode::SourceSpan { start: begin, end: finish })
-                };
-        }
-    }
 }
 
 struct CallFinder<'s> {
@@ -327,8 +363,13 @@ impl CallFinder<'_> {
     }
 
     fn observe(&mut self, offset: u32, construct: bool, callee: &Expression<'_>) {
-        self.found.entry((offset, construct)).or_insert_with(|| crate::bytecode::CallSiteDescription {
-            offset, construct, callee: find(callee, true), expression: None,
+        self.found.entry((offset, construct)).or_insert_with(|| {
+            crate::bytecode::CallSiteDescription {
+                offset,
+                construct,
+                callee: find(callee, true),
+                expression: None,
+            }
         });
     }
 }
@@ -345,125 +386,5 @@ impl<'a> Visit<'a> for CallFinder<'_> {
         oxc_ast_visit::walk::walk_new_expression(self, new);
     }
 }
-
-/// `CallPrinter::Find` once the call is found: `expression` printed, or the intermediate
-/// value when it prints nothing or is not printed.
-fn find(expression: &Expression<'_>, print: bool) -> String {
-    let printed = if print { render(expression) } else { String::new() };
-    if printed.is_empty() { INTERMEDIATE_VALUE.to_owned() } else { printed }
-}
-
-/// `CallPrinter`'s rendering of `expression`; empty when it prints nothing.
-fn render(expression: &Expression<'_>) -> String {
-    let expression = expression.get_inner_expression();
-    if let Some(member) = expression.as_member_expression() {
-        return render_member(member);
-    }
-    match expression {
-        Expression::Identifier(identifier) => identifier.name.to_string(),
-        Expression::ThisExpression(_) => "this".into(),
-        Expression::Super(_) => "super".into(),
-        Expression::ChainExpression(chain) => match &chain.expression {
-            ChainElement::CallExpression(call) => format!("{}{CALL_ARGUMENTS}", find(&call.callee, true)),
-            ChainElement::TSNonNullExpression(inner) => render(&inner.expression),
-            element => element.as_member_expression().map_or_else(String::new, render_member),
-        },
-        Expression::CallExpression(call) => format!("{}{CALL_ARGUMENTS}", find(&call.callee, true)),
-        // A nested construction's callee is not printed.
-        Expression::NewExpression(_) => INTERMEDIATE_VALUE.into(),
-        Expression::SequenceExpression(sequence) => {
-            let parts: Vec<String> = sequence.expressions.iter().map(|part| find(part, true)).collect();
-            format!("({})", parts.join(" , "))
-        }
-        Expression::BinaryExpression(binary) => {
-            format!("({} {} {})", find(&binary.left, true), binary.operator.as_str(), find(&binary.right, true))
-        }
-        Expression::LogicalExpression(logical) => {
-            format!("({} {} {})", find(&logical.left, true), logical.operator.as_str(), find(&logical.right, true))
-        }
-        Expression::UnaryExpression(unary) => {
-            let operator = unary.operator.as_str();
-            let space = if operator.chars().all(char::is_alphabetic) { " " } else { "" };
-            format!("({operator}{space}{})", find(&unary.argument, true))
-        }
-        Expression::UpdateExpression(update) => {
-            let target = render_simple_target(&update.argument);
-            let operator = update.operator.as_str();
-            if update.prefix { format!("({operator}{target})") } else { format!("({target}{operator})") }
-        }
-        Expression::StringLiteral(literal) => format!("\"{}\"", literal.value),
-        Expression::NumericLiteral(literal) => crate::number_to_string::format(literal.value),
-        Expression::BooleanLiteral(literal) => literal.value.to_string(),
-        Expression::NullLiteral(_) => "null".into(),
-        Expression::ArrayExpression(array) => {
-            let parts: Vec<String> = array
-                .elements
-                .iter()
-                .map(|element| match element {
-                    ArrayExpressionElement::Elision(_) => String::new(),
-                    ArrayExpressionElement::SpreadElement(spread) => format!("(...{})", find(&spread.argument, true)),
-                    element => element.as_expression().map_or_else(String::new, |value| find(value, true)),
-                })
-                .collect();
-            format!("[{}]", parts.join(","))
-        }
-        // Each operand is visited without printing (`CallPrinter::VisitConditional`).
-        Expression::ConditionalExpression(_) => INTERMEDIATE_VALUE.repeat(3),
-        // The target prints; the value is not visited for printing.
-        Expression::AssignmentExpression(assignment) => assignment
-            .left
-            .as_simple_assignment_target()
-            .map_or_else(String::new, render_simple_target),
-        Expression::RegExpLiteral(literal) => format!("/{}/{}", literal.regex.pattern.text, literal.regex.flags),
-        // A template without substitutions is a string literal to V8; one with them prints
-        // its substitutions.
-        Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
-            .quasis
-            .first()
-            .and_then(|quasi| quasi.value.cooked)
-            .map_or_else(String::new, |cooked| format!("\"{cooked}\"")),
-        Expression::TemplateLiteral(template) => {
-            template.expressions.iter().map(|expression| find(expression, true)).collect()
-        }
-        Expression::ObjectExpression(object) => {
-            format!("{{{}}}", INTERMEDIATE_VALUE.repeat(object.properties.len()))
-        }
-        _ => String::new(),
-    }
-}
-
-/// A member: `object.name` for a name or string key, `object[key]` for any other key.
-fn render_member(member: &MemberExpression<'_>) -> String {
-    let dot = |optional: bool| if optional { "?." } else { "." };
-    match member {
-        MemberExpression::StaticMemberExpression(member) => {
-            format!("{}{}{}", find(&member.object, true), dot(member.optional), member.property.name)
-        }
-        MemberExpression::ComputedMemberExpression(member) => match &member.expression {
-            Expression::StringLiteral(key) => {
-                format!("{}{}{}", find(&member.object, true), dot(member.optional), key.value)
-            }
-            key => format!(
-                "{}{}[{}]",
-                find(&member.object, true),
-                if member.optional { "?." } else { "" },
-                find(key, true)
-            ),
-        },
-        MemberExpression::PrivateFieldExpression(member) => {
-            let open = if member.optional { "?.[" } else { "[" };
-            format!("{}{open}#{}]", find(&member.object, true), member.field.name)
-        }
-    }
-}
-
-/// An update's target, printed as a member or name.
-fn render_simple_target(target: &SimpleAssignmentTarget<'_>) -> String {
-    match target {
-        SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) => identifier.name.to_string(),
-        target => target.as_member_expression().map_or_else(|| INTERMEDIATE_VALUE.to_owned(), render_member),
-    }
-}
-
 #[cfg(test)]
 mod tests;

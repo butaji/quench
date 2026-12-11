@@ -2,6 +2,55 @@
 
 use super::*;
 
+/// The attributes of an arguments object's own data property: writable and configurable, not enumerable.
+fn hidden_data_attributes() -> PropertyAttributes {
+    PropertyAttributes {
+        writable: true,
+        enumerable: false,
+        configurable: true,
+        accessor: false,
+        getter: None,
+        setter: None,
+    }
+}
+
+/// Keeps every argument of a frame whose calls forward `arguments` (`CallPlan::keeps_arguments`) or whose rest parameter is a view, for the
+/// object it may still materialize. Legacy reflection reads the same values, since such a frame reflects no
+/// parameter.
+#[cold]
+#[inline(never)]
+fn keep_original_arguments(frame: &mut Frame, args: &[Value]) {
+    debug_assert_eq!(frame.reflected_parameters, 0);
+    frame.original_arguments.clear();
+    frame.original_arguments.extend_from_slice(args);
+}
+
+/// The attributes of an arguments object's `callee`: a data property of the callable for a mapped object,
+/// else a strict accessor that throws.
+fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_callee: bool) {
+    if expose_callee {
+        vm.set_property_attributes(
+            arguments,
+            property_key::PropertyKey::string(callee),
+            hidden_data_attributes(),
+        );
+    } else {
+        let thrower = vm.throw_type_error_for_current_realm();
+        vm.set_property_attributes(
+            arguments,
+            property_key::PropertyKey::string(callee),
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: false,
+                accessor: true,
+                getter: Some(thrower),
+                setter: Some(thrower),
+            },
+        );
+    }
+}
+
 impl Vm {
     /// Binds an activation's locals to its call: fixed parameters, the rest array, the
     /// function's own name, the `arguments` object and the legacy invocation record.
@@ -14,10 +63,39 @@ impl Vm {
         context: CallContext,
         args: &[Value],
     ) -> Result<(), JsError> {
+        self.bind_parameter_locals(frame, function, context, args);
+        let plan = function.call_plan(p);
+        if let Some(slot) = function.arguments_slot {
+            self.bind_arguments_slot(
+                frame,
+                slot,
+                function,
+                context,
+                args,
+                plan.forwards_arguments,
+            )?;
+        }
+        self.initialize_frame_invocation(p, frame, function, context, args);
+        // A body keeping its values to a last read (`KeptArguments::Passes`) forwards too: its frameless
+        // activation, materialized past a forwarding read, holds the marker that names these values.
+        if plan.keeps_arguments || function.rest && function.rest_view() {
+            keep_original_arguments(frame, args);
+        }
+        Ok(())
+    }
+
+    /// Binds an activation's parameter locals: its fixed parameters, its rest array and its own name.
+    /// Promoted parameters live in registers; `place_parameters` clears their local slots once the frame
+    /// is set up, so every fixed parameter is copied here. Every other local starts undefined.
+    #[inline(always)]
+    fn bind_parameter_locals(
+        &mut self,
+        frame: &mut Frame,
+        function: &crate::bytecode::Function,
+        context: CallContext,
+        args: &[Value],
+    ) {
         let fixed = usize::from(function.params) - usize::from(function.rest);
-        // Promoted parameters live in registers; `place_parameters` clears their
-        // local slots once the frame is set up, so every fixed parameter is copied here. Every
-        // other local starts undefined.
         let passed = fixed.min(args.len());
         frame.locals.clear();
         frame.locals.extend_from_slice(&args[..passed]);
@@ -25,31 +103,44 @@ impl Vm {
             .locals
             .resize(usize::from(function.locals), Value::UNDEFINED);
         if function.rest {
-            // A rest view's local stays `undefined`: its reads take the values past the fixed
-            // parameters from those the frame keeps (`RestGet`), below.
-            if !function.rest_view() {
-                frame.locals[fixed] = self.rest_parameter_array(args.get(fixed..).unwrap_or_default());
-            }
+            self.bind_rest_parameter(frame, function, args, fixed);
         }
         if let Some(slot) = function.self_binding_slot {
             frame.locals[usize::from(slot)] = context.callee().unwrap_or(Value::UNDEFINED);
         }
-        let forwards_arguments = function.call_plan(p).forwards_arguments;
-        if let Some(slot) = function.arguments_slot {
-            frame.locals[usize::from(slot)] = if forwards_arguments {
-                Value::UNMATERIALIZED_ARGUMENTS
-            } else {
-                self.activation_arguments_object(function, context, args)?
-            };
+    }
+
+    /// Binds the rest parameter's local of an activation: its array of the values past the `fixed`
+    /// parameters, unless it is a rest view, whose local stays `undefined` (its reads take those values from
+    /// the frame's kept arguments, `RestGet`).
+    fn bind_rest_parameter(
+        &mut self,
+        frame: &mut Frame,
+        function: &crate::bytecode::Function,
+        args: &[Value],
+        fixed: usize,
+    ) {
+        if !function.rest_view() {
+            frame.locals[fixed] = self.rest_parameter_array(args.get(fixed..).unwrap_or_default());
         }
-        self.initialize_frame_invocation(p, frame, function, context, args);
-        if forwards_arguments || function.rest && function.rest_view() {
-            // The frame keeps every argument for the object it may still materialize; legacy
-            // reflection reads the same values, since such a frame reflects no parameter.
-            debug_assert_eq!(frame.reflected_parameters, 0);
-            frame.original_arguments.clear();
-            frame.original_arguments.extend_from_slice(args);
-        }
+    }
+
+    /// Binds the `arguments` local `slot` of an activation: the unmaterialized marker when its calls forward
+    /// `arguments`, else the object made now.
+    fn bind_arguments_slot(
+        &mut self,
+        frame: &mut Frame,
+        slot: u16,
+        function: &crate::bytecode::Function,
+        context: CallContext,
+        args: &[Value],
+        forwards_arguments: bool,
+    ) -> Result<(), JsError> {
+        frame.locals[usize::from(slot)] = if forwards_arguments {
+            Value::UNMATERIALIZED_ARGUMENTS
+        } else {
+            self.activation_arguments_object(function, context, args)?
+        };
         Ok(())
     }
 
@@ -105,8 +196,18 @@ impl Vm {
             }
             binding = self.materialize_activation_arguments(p, f)?;
         }
+        self.arguments_object_read(p, binding, key)
+    }
+
+    /// The `length` (`key` `None`) or element `key` of the arguments object `binding`.
+    pub(in crate::vm) fn arguments_object_read(
+        &mut self,
+        p: &ResidualProgram,
+        binding: Value,
+        key: Option<Value>,
+    ) -> Result<Value, JsError> {
         match key {
-            None => self.get_property(p, binding, self.length_atom),
+            None => self.get_property(p, binding, self.atom.length),
             Some(key) => self.get_index(p, binding, key),
         }
     }
@@ -127,20 +228,29 @@ impl Vm {
         context: CallContext,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if function.rest_alias { return Ok(self.rest_parameter_array(args)); }
+        if function.rest_alias {
+            return Ok(self.rest_parameter_array(args));
+        }
         let mapped = function.arguments_are_mapped();
         let mut array = crate::heap::ArrayObject::new(
-            Self::empty_object(self.object_proto),
+            Self::empty_object(self.proto.object),
             crate::heap::ArrayElements::from_slice(args),
         );
         array.set_arguments_object();
         if function.arguments_alias_parameters() {
-            array.set_arguments_map((0..function.params.min(args.len() as u16)).collect());
+            array.set_arguments_map(crate::vm::arguments::mapped_argument_count(
+                function,
+                args.len(),
+            ));
         }
         // The realm's template gives the whole object at once; the first one of a realm
         // defines its properties one by one, which records the template.
-        if let Some((shape, properties)) = self.arguments_template_properties(context.callee(), args, mapped)? {
-            return Ok(self.heap.alloc_array_with_properties(array, shape, &properties));
+        if let Some((shape, properties)) =
+            self.arguments_template_properties(context.callee(), args, mapped)?
+        {
+            return Ok(self
+                .heap
+                .alloc_array_with_properties(array, shape, &properties));
         }
         let arguments = self.heap.alloc_array(array);
         self.initialize_arguments_object(arguments, context.callee(), args, mapped)?;
@@ -176,7 +286,9 @@ impl Vm {
         let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
         properties[template.length_slot] = Value::number(args.len() as f64);
         properties[template.callee_slot] = if expose_callee {
-            callable.ok_or_else(|| JsError::validation("arguments object requires callable identity".into()))?
+            callable.ok_or_else(|| {
+                JsError::validation("arguments object requires callable identity".into())
+            })?
         } else {
             self.heap
                 .property_get(anchor, template.callee_slot)
@@ -193,8 +305,9 @@ impl Vm {
         args: &[Value],
         expose_callee: bool,
     ) -> Result<(), JsError> {
-        let template_key = (self.realm.globals, expose_callee);
-        if let Some((shape, properties)) = self.arguments_template_properties(callable, args, expose_callee)? {
+        if let Some((shape, properties)) =
+            self.arguments_template_properties(callable, args, expose_callee)?
+        {
             self.object_data_mut(arguments)
                 .expect("arguments object is an array")
                 .set_arguments_object();
@@ -205,21 +318,63 @@ impl Vm {
         if let Some(object) = self.object_data_mut(arguments) {
             object.set_arguments_object();
         }
-        let length = self.length_atom;
+        self.define_length_property(arguments, self.atom.length, args.len())?;
+        let callee = self.intern_atom("callee");
+        self.initialize_callee_property(arguments, callee, callable, expose_callee)?;
+        if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
+            self.define_iterator_property(arguments, iterator)?;
+            self.cache_arguments_object_template(
+                arguments,
+                (self.realm.globals, expose_callee),
+                self.atom.length,
+                callee,
+                iterator,
+            );
+        }
+        Ok(())
+    }
+
+    /// Defines the own `@@iterator` of an arguments object `arguments`: the realm's `Array.prototype.values`.
+    fn define_iterator_property(
+        &mut self,
+        arguments: Value,
+        iterator: Value,
+    ) -> Result<(), JsError> {
+        let iterator_method = self.native_value(Native::ArrayValues);
+        self.set_symbol_property(arguments, iterator, iterator_method)?;
+        self.set_property_attributes(
+            arguments,
+            property_key::PropertyKey::symbol(iterator),
+            hidden_data_attributes(),
+        );
+        Ok(())
+    }
+
+    /// Defines the own `length` of an arguments object `arguments` holding `count` arguments.
+    fn define_length_property(
+        &mut self,
+        arguments: Value,
+        length: Atom,
+        count: usize,
+    ) -> Result<(), JsError> {
         self.set_property_with_attributes(
             arguments,
             length,
-            Value::number(args.len() as f64),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            Value::number(count as f64),
+            hidden_data_attributes(),
         )?;
-        let callee = self.intern_atom("callee");
+        Ok(())
+    }
+
+    /// Defines the own `callee` of an arguments object `arguments`: the callee for a mapped object, else an
+    /// accessor that throws (the strict `callee`).
+    fn initialize_callee_property(
+        &mut self,
+        arguments: Value,
+        callee: Atom,
+        callable: Option<Value>,
+        expose_callee: bool,
+    ) -> Result<(), JsError> {
         let value = if expose_callee {
             callable.ok_or_else(|| {
                 JsError::validation("mapped arguments require callable identity".into())
@@ -228,52 +383,46 @@ impl Vm {
             Value::UNDEFINED
         };
         self.set_property(arguments, callee, value)?;
-        if expose_callee {
-            self.set_property_attributes(
-                arguments,
-                property_key::PropertyKey::string(callee),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        } else {
-            let thrower = self.throw_type_error_for_current_realm();
-            self.set_property_attributes(
-                arguments,
-                property_key::PropertyKey::string(callee),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: true,
-                    getter: Some(thrower),
-                    setter: Some(thrower),
-                },
-            );
-        }
-        if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
-            let iterator_method = self.native_value(Native::ArrayValues);
-            self.set_symbol_property(arguments, iterator, iterator_method)?;
-            self.set_property_attributes(
-                arguments,
-                property_key::PropertyKey::symbol(iterator),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-            self.cache_arguments_object_template(arguments, template_key, length, callee, iterator);
-        }
+        set_callee_attributes(self, arguments, callee, expose_callee);
         Ok(())
+    }
+
+    /// The shape of `arguments` and the slots of its `length`, `callee` and `iterator` properties, when the
+    /// object holds the standard arguments properties in a shape of their count.
+    fn arguments_template_layout(
+        &self,
+        arguments: Value,
+        length: Atom,
+        callee: Atom,
+        iterator: Value,
+    ) -> Option<(u32, usize, usize, usize)> {
+        let (shape, length_slot) =
+            self.object_property_slot(arguments, property_key::PropertyKey::string(length))?;
+        let (_, callee_slot) =
+            self.object_property_slot(arguments, property_key::PropertyKey::string(callee))?;
+        let (_, iterator_slot) =
+            self.object_property_slot(arguments, property_key::PropertyKey::symbol(iterator))?;
+        if self.shapes[shape as usize].storage_len() != ARGUMENTS_OBJECT_PROPERTY_COUNT {
+            return None;
+        }
+        Some((shape, length_slot, callee_slot, iterator_slot))
+    }
+
+    /// The values an arguments template keeps for its `callee` and `iterator` slots, read from the
+    /// object `arguments` was made as: the thrower of a strict `callee` unless `expose_callee`, and
+    /// the iterator method. `None` where a slot is absent.
+    fn arguments_template_values(
+        &self,
+        object: &crate::heap::Object,
+        (callee_slot, iterator_slot): (usize, usize),
+        expose_callee: bool,
+    ) -> Option<[Value; ARGUMENTS_OBJECT_PROPERTY_COUNT]> {
+        let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
+        properties[iterator_slot] = self.heap.property_get(object, iterator_slot)?;
+        if !expose_callee {
+            properties[callee_slot] = self.heap.property_get(object, callee_slot)?;
+        }
+        Some(properties)
     }
 
     pub(super) fn cache_arguments_object_template(
@@ -284,40 +433,20 @@ impl Vm {
         callee: Atom,
         iterator: Value,
     ) {
-        let Some((shape, length_slot)) =
-            self.object_property_slot(arguments, property_key::PropertyKey::string(length))
+        let Some((shape, length_slot, callee_slot, iterator_slot)) =
+            self.arguments_template_layout(arguments, length, callee, iterator)
         else {
             return;
         };
-        let Some((_, callee_slot)) =
-            self.object_property_slot(arguments, property_key::PropertyKey::string(callee))
-        else {
-            return;
-        };
-        let Some((_, iterator_slot)) =
-            self.object_property_slot(arguments, property_key::PropertyKey::symbol(iterator))
-        else {
-            return;
-        };
-        if self.shapes[shape as usize].storage_len() != ARGUMENTS_OBJECT_PROPERTY_COUNT {
-            return;
-        }
-        let mut properties = [Value::UNDEFINED; ARGUMENTS_OBJECT_PROPERTY_COUNT];
         let Some(object) = self.object_data(arguments) else {
             return;
         };
         let proto = object.proto();
-        let Some(iterator_method) = self.heap.property_get(object, iterator_slot) else {
+        let Some(properties) =
+            self.arguments_template_values(object, (callee_slot, iterator_slot), key.1)
+        else {
             return;
         };
-        properties[iterator_slot] = iterator_method;
-        let (_, expose_callee) = key;
-        if !expose_callee {
-            let Some(thrower) = self.heap.property_get(object, callee_slot) else {
-                return;
-            };
-            properties[callee_slot] = thrower;
-        }
         let anchor = self
             .heap
             .alloc_object_with_properties(proto, shape, &properties);

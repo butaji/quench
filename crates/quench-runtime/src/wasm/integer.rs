@@ -15,9 +15,13 @@ use super::numeric::selectors;
 #[cfg(not(stencil_build))]
 use crate::staged::ConcreteWasm;
 #[cfg(not(stencil_build))]
+#[cfg(test)]
 use crate::staged::machine::MachineStage;
 #[cfg(not(stencil_build))]
-use crate::staged::wasm::{Width, binary_result, integer_binary, unary_result};
+use crate::staged::wasm::{Width, binary_result, integer_binary};
+#[cfg(not(stencil_build))]
+#[cfg(test)]
+use crate::staged::wasm::unary_result;
 
 macro_rules! binary_family {
     ($(@ $decoded:ident)? $enum:ident, $signed:ty, $unsigned:ty, $variant:ident,
@@ -114,7 +118,6 @@ impl super::Lowering<'_> {
         &mut self,
         op: &wasmparser::Operator<'_>,
     ) -> Result<bool, crate::Diagnostic> {
-        use crate::staged::wasm_emit;
         use I64BinaryOperator as Binary;
         let (arithmetic, product_high) = match op {
             wasmparser::Operator::I64Add128 => (Binary::Add, None),
@@ -130,52 +133,87 @@ impl super::Lowering<'_> {
         if self.path == super::Reachability::Dead {
             return Ok(true);
         }
-        if let Some(product_high) = product_high {
-            let right = self.pop()?;
-            let left = self.pop()?;
-            let depth = self.depth;
-            self.depth = right + 1;
-            let high = self.push()?;
-            self.emit_emission(wasm_emit::i64_binary(product_high, high, left, right))?;
-            self.emit_emission(wasm_emit::i64_binary(arithmetic, left, left, right))?;
-            self.emit_emission(wasm_emit::move_register(right, high))?;
-            self.depth = depth;
-        } else {
-            let right_high = self.pop()?;
-            let right_low = self.pop()?;
-            let left_high = self.pop()?;
-            let left_low = self.pop()?;
-            let depth = self.depth;
-            self.depth = right_high + 1;
-            let low = self.push()?;
-            let carry = self.push()?;
-            let high = self.push()?;
-            self.emit_emission(wasm_emit::i64_binary(arithmetic, low, left_low, right_low))?;
-            let (compare_left, compare_right) = if arithmetic == Binary::Add {
-                (low, left_low)
-            } else {
-                (left_low, right_low)
-            };
-            self.emit_emission(wasm_emit::i64_binary(
-                Binary::LessUnsigned,
-                carry,
-                compare_left,
-                compare_right,
-            ))?;
-            self.emit_emission(wasm_emit::scalar_convert(
-                carry,
-                carry,
-                super::conversion::ScalarConversionOperator::ExtendI32Unsigned,
-            ))?;
-            self.emit_emission(wasm_emit::i64_binary(arithmetic, high, left_high, right_high))?;
-            self.emit_emission(wasm_emit::i64_binary(arithmetic, high, high, carry))?;
-            self.emit_emission(wasm_emit::move_register(left_low, low))?;
-            self.emit_emission(wasm_emit::move_register(left_high, high))?;
-            self.depth = depth;
+        match product_high {
+            Some(product_high) => self.wide_product(arithmetic, product_high)?,
+            None => self.wide_add_sub(arithmetic)?,
         }
         self.push()?;
         self.push()?;
         Ok(true)
+    }
+
+    /// A 64-bit product as two words: the low word in the left operand's register, the high
+    /// word in the right operand's.
+    fn wide_product(
+        &mut self,
+        arithmetic: I64BinaryOperator,
+        product_high: I64BinaryOperator,
+    ) -> Result<(), crate::Diagnostic> {
+        use crate::staged::wasm_emit;
+        let right = self.pop()?;
+        let left = self.pop()?;
+        let depth = self.depth;
+        self.depth = right + 1;
+        let high = self.push()?;
+        self.emit_emission(wasm_emit::i64_binary(product_high, high, left, right))?;
+        self.emit_emission(wasm_emit::i64_binary(arithmetic, left, left, right))?;
+        self.emit_emission(wasm_emit::move_register(right, high))?;
+        self.depth = depth;
+        Ok(())
+    }
+
+    /// A 128-bit sum or difference of two register pairs, its result left in the left pair: the
+    /// low words, their carry or borrow, then the high words.
+    fn wide_add_sub(&mut self, arithmetic: I64BinaryOperator) -> Result<(), crate::Diagnostic> {
+        use crate::staged::wasm_emit;
+        let right_high = self.pop()?;
+        let right_low = self.pop()?;
+        let left_high = self.pop()?;
+        let left_low = self.pop()?;
+        let depth = self.depth;
+        self.depth = right_high + 1;
+        let low = self.push()?;
+        let carry = self.push()?;
+        let high = self.push()?;
+        self.emit_emission(wasm_emit::i64_binary(arithmetic, low, left_low, right_low))?;
+        self.emit_carry(arithmetic, carry, low, left_low, right_low)?;
+        self.emit_emission(wasm_emit::i64_binary(
+            arithmetic, high, left_high, right_high,
+        ))?;
+        self.emit_emission(wasm_emit::i64_binary(arithmetic, high, high, carry))?;
+        self.emit_emission(wasm_emit::move_register(left_low, low))?;
+        self.emit_emission(wasm_emit::move_register(left_high, high))?;
+        self.depth = depth;
+        Ok(())
+    }
+
+    /// The carry (or borrow) of the low words of a 64-bit `arithmetic`, zero-extended into `carry`.
+    fn emit_carry(
+        &mut self,
+        arithmetic: I64BinaryOperator,
+        carry: crate::bytecode::Register,
+        low: crate::bytecode::Register,
+        left_low: crate::bytecode::Register,
+        right_low: crate::bytecode::Register,
+    ) -> Result<(), crate::Diagnostic> {
+        use crate::staged::wasm_emit;
+        use I64BinaryOperator as Binary;
+        let (compare_left, compare_right) = if arithmetic == Binary::Add {
+            (low, left_low)
+        } else {
+            (left_low, right_low)
+        };
+        self.emit_emission(wasm_emit::i64_binary(
+            Binary::LessUnsigned,
+            carry,
+            compare_left,
+            compare_right,
+        ))?;
+        self.emit_emission(wasm_emit::scalar_convert(
+            carry,
+            carry,
+            super::conversion::ScalarConversionOperator::ExtendI32Unsigned,
+        ))
     }
 }
 
@@ -216,13 +254,6 @@ impl I64BinaryOperator {
 }
 
 impl I32UnaryOperator {
-    /// `apply` as a raw i32 payload, through the staged rules (`staged::wasm`).
-    #[cfg(not(stencil_build))]
-    #[inline(always)]
-    pub(crate) fn evaluate(self, value: i32) -> i32 {
-        ConcreteWasm.operate_unary(self.widen(), Width::I32, u64::from(value as u32)) as i32
-    }
-
     /// The i64 operator of the same name: the i64 selectors extend the i32 ones.
     pub(crate) const fn widen(self) -> I64UnaryOperator {
         match self {
@@ -240,6 +271,7 @@ impl I32UnaryOperator {
 impl I64UnaryOperator {
     /// `apply` through the staged rules (`staged::wasm`).
     #[inline(always)]
+    #[cfg(test)]
     pub(crate) fn evaluate(self, value: i64) -> WasmValue {
         let word = ConcreteWasm.operate_unary(self, Width::I64, value as u64);
         match unary_result(self, Width::I64) {
@@ -247,17 +279,4 @@ impl I64UnaryOperator {
             Width::I64 => WasmValue::I64(word as i64),
         }
     }
-}
-
-/// A bit-field extraction: `(value >>> shift) & mask`, the shared semantics of
-/// the fused `WasmI32ShiftRightUnsignedAndImmediate`.
-#[cfg(not(stencil_build))]
-#[inline(always)]
-pub(crate) fn shift_right_unsigned_and(value: i32, shift: i32, mask: i32) -> i32 {
-    let shifted = I32BinaryOperator::ShiftRightUnsigned
-        .evaluate(value, shift)
-        .expect("shifts do not trap");
-    I32BinaryOperator::And
-        .evaluate(shifted, mask)
-        .expect("and does not trap")
 }

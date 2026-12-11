@@ -1,6 +1,7 @@
 //! Interpreter frames: general loop unwind.
 
 use super::*;
+use std::ops::ControlFlow;
 
 impl Vm {
     /// Share the ordinary loop across direct entry and lane exits. Parameter initialization
@@ -16,7 +17,13 @@ impl Vm {
         resume: Option<GeneralResume>,
     ) -> Result<FrameOutcome, JsError> {
         self.run_general_loop::<false>(
-            entry_program, frame, None, initial_error, allow_inline_calls, pending_calls, resume,
+            entry_program,
+            frame,
+            None,
+            initial_error,
+            allow_inline_calls,
+            pending_calls,
+            resume,
         )
     }
 
@@ -28,9 +35,15 @@ impl Vm {
     }
 
     /// Records a rejected native execution and builds the error for guest code at `pc` that native tiers may not run.
+    /// Cold: the message is formatted only on this refusal path.
     #[cold]
     #[inline(never)]
-    pub(super) fn native_execution_rejected(&mut self, p: &ResidualProgram, frame: usize, pc: usize) -> JsError {
+    pub(super) fn native_execution_rejected(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        pc: usize,
+    ) -> JsError {
         self.record_native_execution_rejection();
         JsError::validation(format!(
             "native guest code required: {} function {} at {}",
@@ -44,7 +57,9 @@ impl Vm {
     #[inline(never)]
     pub(super) fn interpreter_unavailable(&mut self) -> JsError {
         self.record_native_execution_rejection();
-        JsError::validation("native guest code required: interpreter dispatch is unavailable".into())
+        JsError::validation(
+            "native guest code required: interpreter dispatch is unavailable".into(),
+        )
     }
 
     /// The error for a callee whose residual program the VM no longer holds.
@@ -66,80 +81,213 @@ impl Vm {
     /// Out of line and cold, so the dispatch loop keeps registers for its hot paths.
     #[cold]
     #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn unwind_general_loop(
         &mut self,
         entry_program: &ResidualProgram,
-        mut frame: usize,
-        mut pc: usize,
-        mut throwing_pc: u32,
-        mut error: JsError,
+        frame: usize,
+        pc: usize,
+        throwing_pc: u32,
+        error: JsError,
         pending_calls: &mut Vec<PendingGeneralCall>,
         cursor: &mut GeneralCodeCursor,
         executing: &mut ExecutingProgram,
         fast_lane: bool,
     ) -> Result<(usize, usize), JsError> {
+        let mut state = (frame, pc, throwing_pc, error);
         loop {
-            // The clone keeps the residual alive for the whole iteration, past any switch of `executing`.
-            let retained = executing.retained.clone();
-            let p = retained.as_deref().unwrap_or(entry_program);
-            let function = self.frames[frame].function as usize;
-            match self.exception_handler_target(p, frame, function, throwing_pc, error) {
-                Ok(target) => return Ok((frame, target)),
-                Err(unhandled) => {
-                    self.frames[frame].pc = pc;
-                    self.frames[frame].pc_is_resume = true;
-                    let Some(mut pending) = pending_calls.pop() else {
-                        return Err(unhandled);
-                    };
-                    debug_assert_eq!(frame, pending.caller + 1);
-                    let result = Err(unhandled);
-                    let mut failed_frame = self.frames.pop().unwrap();
-                    self.deactivate_frame(&mut failed_frame, &result);
-                    self.pool_frame(failed_frame);
-                    frame = pending.caller;
-                    pc = self.frames[frame].pc;
-                    if let Some(saved) = pending.caller_program.take() {
-                        executing.id = saved.id;
-                        executing.retained = saved.retained;
-                        self.set_active_program(saved.id);
-                    }
-                    *cursor = pending.caller_cursor.unwrap_or_else(|| {
-                        self.general_cursor(
-                            executing.id,
-                            executing.residual(entry_program),
-                            self.frames[frame].function,
-                            fast_lane,
-                        )
-                    });
-                    self.active_registers = self.frames[frame].registers.as_mut_ptr();
-                    throwing_pc = pending.call_pc;
-                    drop(pending.call_guard);
-                    error = match result {
-                        Err(error) => error,
-                        Ok(_) => unreachable!(),
-                    };
-                    // A generator whose activation became a frame finishes with its throw.
-                    if let Some(resume) = pending.completion.take_generator() {
-                        self.abandon_materialized_generator_step(resume);
-                    }
-                    if let Some(step) = pending.completion.take_array_step() {
-                        self.abandon_array_step(*step);
-                    }
-                    // A trap leaving an exported function's frame reaches its JavaScript
-                    // caller as a `RuntimeError`, as the native call's (`call_wasm_exported_function`).
-                    if matches!(pending.completion, CallCompletion::WasmExport(_)) {
-                        error = self.trap_raised_in_javascript(executing.residual(entry_program), error);
-                    }
-                    // An async callee's or in-place request's abrupt completion settles its
-                    // promise, which the call yields; the caller resumes after the call.
-                    error = match self.settle_abandoned_call(executing.residual(entry_program), (frame, pending.destination), &mut pending.completion, error) {
-                        Ok(()) => return Ok((frame, pc)),
-                        Err(next) => next,
-                    };
-                }
+            match self.unwind_step(
+                entry_program,
+                pending_calls,
+                cursor,
+                executing,
+                fast_lane,
+                state,
+            )? {
+                ControlFlow::Break(resumed) => return Ok(resumed),
+                ControlFlow::Continue(next) => state = next,
             }
         }
+    }
+
+    /// One step of `unwind_general_loop` for the error `error` thrown at `throwing_pc` in frame `frame`
+    /// (resuming at `pc`): the handler's frame and target, or the abandoned frame's unwinding
+    /// (`unwind_unhandled_frame`).
+    fn unwind_step(
+        &mut self,
+        entry_program: &ResidualProgram,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        cursor: &mut GeneralCodeCursor,
+        executing: &mut ExecutingProgram,
+        fast_lane: bool,
+        (frame, pc, throwing_pc, error): (usize, usize, u32, JsError),
+    ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
+        // The clone keeps the residual alive for the step, past any switch of `executing`.
+        let retained = executing.retained.clone();
+        let p = retained.as_deref().unwrap_or(entry_program);
+        let unhandled = match self.exception_handler_target(
+            p,
+            frame,
+            self.frames[frame].function as usize,
+            throwing_pc,
+            error,
+        ) {
+            Ok(target) => return Ok(ControlFlow::Break((frame, target))),
+            Err(unhandled) => unhandled,
+        };
+        self.frames[frame].pc = pc;
+        self.frames[frame].pc_is_resume = true;
+        self.unwind_unhandled_frame(
+            entry_program,
+            frame,
+            pending_calls,
+            unhandled,
+            executing,
+            cursor,
+            fast_lane,
+        )
+    }
+
+    /// Abandons the frame `frame` that `unhandled` escaped, with its pending call: its caller resumes as the
+    /// call records it, and the abandoned call's completion settles. `Break` where the settled promise lets the
+    /// caller resume at `(frame, pc)`; `Continue` gives the caller's frame, throwing pc and the error to unwind on.
+    #[allow(clippy::too_many_arguments)]
+    fn unwind_unhandled_frame(
+        &mut self,
+        entry_program: &ResidualProgram,
+        frame: usize,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        unhandled: JsError,
+        executing: &mut ExecutingProgram,
+        cursor: &mut GeneralCodeCursor,
+        fast_lane: bool,
+    ) -> Result<ControlFlow<(usize, usize), (usize, usize, u32, JsError)>, JsError> {
+        let (mut pending, unhandled) = Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
+        let error = self.abandon_failed_frame(unhandled);
+        let (frame, pc, throwing_pc) =
+            self.resume_abandoned_caller(entry_program, &mut pending, executing, cursor, fast_lane);
+        // An async callee's or in-place request's abrupt completion settles its
+        // promise, which the call yields; the caller resumes after the call.
+        Ok(
+            match self.settle_abandoned_pending(
+                entry_program,
+                executing,
+                frame,
+                pending.destination,
+                &mut pending.completion,
+                error,
+            ) {
+                Ok(()) => ControlFlow::Break((frame, pc)),
+                Err(next) => ControlFlow::Continue((frame, pc, throwing_pc, next)),
+            },
+        )
+    }
+
+    /// The pending call that the frame `frame` returns to, popped: `Err(unhandled)` when there is none.
+    fn pop_abandoned_call(
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        frame: usize,
+        unhandled: JsError,
+    ) -> Result<(PendingGeneralCall, JsError), JsError> {
+        let Some(pending) = pending_calls.pop() else {
+            return Err(unhandled);
+        };
+        debug_assert_eq!(frame, pending.caller + 1);
+        Ok((pending, unhandled))
+    }
+
+    /// Pops and pools the frame that `unhandled` escaped, deactivated with that error, which it returns.
+    fn abandon_failed_frame(&mut self, unhandled: JsError) -> JsError {
+        let result = Err(unhandled);
+        let mut failed_frame = self.frames.pop().unwrap();
+        self.deactivate_frame(&mut failed_frame, &result);
+        self.pool_frame(failed_frame);
+        match result {
+            Err(error) => error,
+            Ok(_) => unreachable!(),
+        }
+    }
+
+    /// Resumes the caller of an abandoned frame: its frame, its resume pc, and the pc of the call it made.
+    /// The abandoned call's guard is released.
+    fn resume_abandoned_caller(
+        &mut self,
+        entry_program: &ResidualProgram,
+        pending: &mut PendingGeneralCall,
+        executing: &mut ExecutingProgram,
+        cursor: &mut GeneralCodeCursor,
+        fast_lane: bool,
+    ) -> (usize, usize, u32) {
+        let frame = pending.caller;
+        let pc = self.frames[frame].pc;
+        self.restore_caller_program(entry_program, frame, pending, executing, cursor, fast_lane);
+        self.active.registers = self.frames[frame].registers.as_mut_ptr();
+        drop(pending.call_guard.take());
+        (frame, pc, pending.call_pc)
+    }
+
+    /// Restores the caller of an abandoned frame as its pending call records it: the program the caller
+    /// runs in, and its cursor (a cold caller's cursor is rebuilt from its function).
+    fn restore_caller_program(
+        &mut self,
+        entry_program: &ResidualProgram,
+        frame: usize,
+        pending: &mut PendingGeneralCall,
+        executing: &mut ExecutingProgram,
+        cursor: &mut GeneralCodeCursor,
+        fast_lane: bool,
+    ) {
+        if let Some(saved) = pending.caller_program.take() {
+            executing.id = saved.id;
+            executing.retained = saved.retained;
+            self.set_active_program(saved.id);
+        }
+        *cursor = pending.caller_cursor.take().unwrap_or_else(|| {
+            self.general_cursor(
+                executing.id,
+                executing.residual(entry_program),
+                self.frames[frame].function,
+                fast_lane,
+            )
+        });
+    }
+
+    /// Abandons the generator and array steps an abandoned call's completion still holds.
+    fn abandon_pending_completion(&mut self, completion: &mut CallCompletion) {
+        // A generator whose activation became a frame finishes with its throw.
+        if let Some(resume) = completion.take_generator() {
+            self.abandon_materialized_generator_step(resume);
+        }
+        if let Some(step) = completion.take_array_step() {
+            self.abandon_array_step(*step);
+        }
+    }
+
+    /// Settles an abandoned call's `error` through its completion: a trap leaving an exported function
+    /// becomes a `RuntimeError` in JavaScript, and an async completion settles its promise. `Ok` when the
+    /// promise took the completion, else the error to propagate.
+    fn settle_abandoned_pending(
+        &mut self,
+        entry_program: &ResidualProgram,
+        executing: &ExecutingProgram,
+        frame: usize,
+        destination: Register,
+        completion: &mut CallCompletion,
+        error: JsError,
+    ) -> Result<(), JsError> {
+        self.abandon_pending_completion(completion);
+        // A trap leaving an exported function's frame reaches its JavaScript
+        // caller as a `RuntimeError`, as the native call's (`call_wasm_exported_function`).
+        let error = if matches!(completion, CallCompletion::WasmExport(_)) {
+            self.trap_raised_in_javascript(executing.residual(entry_program), error)
+        } else {
+            error
+        };
+        self.settle_abandoned_call(
+            executing.residual(entry_program),
+            (frame, destination),
+            completion,
+            error,
+        )
     }
 
     pub(super) fn exception_handler_target(
@@ -150,7 +298,9 @@ impl Vm {
         throwing_pc: u32,
         error: JsError,
     ) -> Result<usize, JsError> {
-        if error.is_execution_terminated() { return Err(error); }
+        if error.is_execution_terminated() {
+            return Err(error);
+        }
         let error = self.name_non_callable_callee(program, frame, function, throwing_pc, error);
         let wasm = program.kind == crate::bytecode::ProgramKind::Wasm;
         // Wasm catches Wasm exceptions and JavaScript ones (`catch_all`, or
@@ -173,12 +323,16 @@ impl Vm {
         Ok(handler.target as usize)
     }
 
+    /// The `with` objects of the scopes on `env`'s chain, outermost scope first. Only reached once a
+    /// `with` statement has been entered (`captured_with_objects_for_function`), and a `with` scope is
+    /// rare, so the walk and its copies stay off the hot path.
+    #[cold]
+    #[inline(never)]
     pub(in crate::vm) fn captured_with_objects(&self, mut env: Value) -> Vec<Value> {
-        if !self.with_scope_entered {
-            return Vec::new();
-        }
         let mut layers = Vec::new();
-        while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) = self.heap.environment(env) {
+        while let Some(crate::heap::EnvironmentRecord { parent, scope, .. }) =
+            self.heap.environment(env)
+        {
             if !scope.with_objects().is_empty() {
                 layers.push(scope.with_objects().to_vec());
             }
@@ -191,19 +345,21 @@ impl Vm {
         layers.into_iter().flatten().collect()
     }
 
+    /// The `with` objects an activation inherits from `env`, or `None` where it inherits no `with`
+    /// scope, so the common activation builds no list.
     #[inline(always)]
     pub(in crate::vm) fn captured_with_objects_for_function(
         &self,
         env: Value,
         inherited_with_scope: bool,
         program_kind: crate::bytecode::ProgramKind,
-    ) -> Vec<Value> {
-        if !self.with_scope_entered
+    ) -> Option<Vec<Value>> {
+        if !self.scope.with_entered
             || !inherited_with_scope && program_kind != crate::bytecode::ProgramKind::Eval
         {
-            return Vec::new();
+            return None;
         }
-        self.captured_with_objects(env)
+        Some(self.captured_with_objects(env))
     }
 
     /// The contiguous argument registers of a call window.
@@ -214,7 +370,7 @@ impl Vm {
         window: crate::bytecode::RegisterWindow,
     ) -> &[Value] {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(
@@ -224,7 +380,7 @@ impl Vm {
         // `active_registers` names.
         unsafe {
             std::slice::from_raw_parts(
-                self.active_registers.add(usize::from(window.base)),
+                self.active.registers.add(usize::from(window.base)),
                 usize::from(window.count),
             )
         }
@@ -233,7 +389,11 @@ impl Vm {
     /// An operand's value when reading it can run no guest code and cannot throw: a register
     /// or a constant. Field and local operands go through `resolve_operand`.
     #[inline(always)]
-    pub(super) fn inert_operand(&self, frame: usize, operand: crate::bytecode::Operand) -> Option<Value> {
+    pub(super) fn inert_operand(
+        &self,
+        frame: usize,
+        operand: crate::bytecode::Operand,
+    ) -> Option<Value> {
         match operand.kind() {
             Some(crate::bytecode::OperandKind::Register) => {
                 Some(self.read(frame, operand.payload() as Register))
@@ -248,25 +408,25 @@ impl Vm {
     #[inline(always)]
     pub fn read(&self, f: usize, r: u16) -> Value {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: register access happens only while dispatching frame `f`, whose register file
         // `active_registers` names (see `run_general_loop`); compiler-issued registers are below
         // the verified register count the file was sized to.
-        unsafe { *self.active_registers.add(usize::from(r)) }
+        unsafe { *self.active.registers.add(usize::from(r)) }
     }
 
     #[inline(always)]
     pub fn write(&mut self, f: usize, r: u16, v: Value) {
         debug_assert!(std::ptr::eq(
-            self.active_registers,
+            self.active.registers,
             self.frames[f].registers.as_ptr()
         ));
         debug_assert!(usize::from(r) < self.frames[f].registers.len());
         // SAFETY: same active-frame invariant as `read`; mutation stays here.
-        unsafe { *self.active_registers.add(usize::from(r)) = v };
+        unsafe { *self.active.registers.add(usize::from(r)) = v };
     }
 
     #[inline(always)]
@@ -288,8 +448,19 @@ impl Vm {
     ///
     /// # Safety
     /// As `read_validated_local`.
-    pub(in crate::vm) unsafe fn write_validated_local(&mut self, frame: usize, slot: usize, value: Value) {
+    pub(in crate::vm) unsafe fn write_validated_local(
+        &mut self,
+        frame: usize,
+        slot: usize,
+        value: Value,
+    ) {
         // SAFETY: as `read_validated_local`.
-        unsafe { *self.frames.get_unchecked_mut(frame).locals.get_unchecked_mut(slot) = value; }
+        unsafe {
+            *self
+                .frames
+                .get_unchecked_mut(frame)
+                .locals
+                .get_unchecked_mut(slot) = value;
+        }
     }
 }

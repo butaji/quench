@@ -1,6 +1,6 @@
+use super::{Block, CHUNK_BYTES, CODE_GRANULE, Chunk, CodeHeap, CodeMemory, REGION_CHUNKS, Views};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{Block, Chunk, CodeHeap, CodeMemory, Views, CHUNK_BYTES, CODE_GRANULE, REGION_CHUNKS};
 
 fn chunk(heap: &CodeHeap, block: Block) -> Chunk {
     heap.regions[block.region as usize].chunks[block.chunk()]
@@ -46,7 +46,10 @@ fn freed_blocks_serve_equal_and_smaller_bodies_before_the_bump() {
 /// bodies and that next one.
 fn fill_first_chunk(heap: &mut CodeHeap) -> (Vec<(Block, usize)>, (Block, usize)) {
     let mut first = Vec::new();
-    while first.last().is_none_or(|&(block, _): &(Block, usize)| block.chunk() == 0) {
+    while first
+        .last()
+        .is_none_or(|&(block, _): &(Block, usize)| block.chunk() == 0)
+    {
         first.push(heap.allocate(CHUNK_BYTES / 4).unwrap());
     }
     let next = first.pop().unwrap();
@@ -64,7 +67,16 @@ fn a_chunk_without_live_bodies_returns_its_pages() {
     for (block, granted) in first_chunk {
         heap.free(block, granted);
     }
-    assert_eq!(chunk(&heap, Block { region: 0, offset: 0 }), Chunk::Free);
+    assert_eq!(
+        chunk(
+            &heap,
+            Block {
+                region: 0,
+                offset: 0
+            }
+        ),
+        Chunk::Free
+    );
     // Linux returns the pages on release (`MADV_REMOVE`), so the mapping reads zero at once.
     // Darwin's `MADV_FREE` keeps the contents until the system reclaims them.
     #[cfg(target_os = "linux")]
@@ -115,4 +127,3 @@ fn published_code_executes_from_the_executable_view() {
         assert_eq!(function(), 42);
     }
 }
-

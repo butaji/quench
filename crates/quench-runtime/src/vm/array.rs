@@ -1,11 +1,11 @@
-use super::*;
 use super::array_view::{Match, Search};
+use super::*;
 
-mod splice_and_shift;
 mod fill_copy_and_delete;
-mod species_lookup;
-mod slice_concat_join;
 mod push_and_append;
+mod slice_concat_join;
+mod species_lookup;
+mod splice_and_shift;
 mod tail_removal;
 mod type_checks;
 
@@ -35,11 +35,11 @@ impl Vm {
         Ok(crate::staged::typed_elements::element_at(integer, length))
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn array_value_at(&self, array: Value, index: usize) -> Value {
         let value = self.heap.array_elements(array).and_then(|elements| {
             elements
                 .get(index)
-                
                 .filter(|value| !value.is_deleted())
                 .or_else(|| {
                     self.heap
@@ -88,7 +88,7 @@ impl Vm {
         // An array's `length` keeps non-default attributes only as a recorded descriptor.
         if object.has_length_descriptor()
             && self
-                .property_attributes(this, PropertyKey::string(self.length_atom))
+                .property_attributes(this, PropertyKey::string(self.atom.length))
                 .is_some_and(|attributes| !attributes.writable)
         {
             return None;
@@ -99,6 +99,7 @@ impl Vm {
     /// The elements `range` of an array whose indices there are present own data elements:
     /// it holds no indexed descriptors, sparse storage or arguments mapping, and no hole in
     /// `range`. HasProperty and Get of each such index read the element and observe nothing.
+    #[quench_macros::test_visible]
     pub(super) fn present_dense_elements(
         &self,
         this: Value,
@@ -120,7 +121,9 @@ impl Vm {
         value: Value,
         length: usize,
     ) -> Result<usize, JsError> {
-        Ok(crate::units::relative_index(self.to_number(p, value)?, length))
+        Ok(crate::units::relative_index(
+            self.to_number(p, value)?,
+            length,
+        ))
     }
-
 }

@@ -19,8 +19,8 @@
 //! stub pushed) and `leave_returned` (the activation completes with the register slot at hole 0; hole 1
 //! the status, hole 2 the record that completes it, which the lane reads from the dispatch payload).
 
-use crate::layout::{CALL_CONTEXT_ADAPTER_PAYLOAD, CONTEXT_BODY, JS_STEP_RETURNED_PC};
 use crate::layout::call_record::NATIVE_JS_STOPPED;
+use crate::layout::{CALL_CONTEXT_ADAPTER_PAYLOAD, CONTEXT_BODY, JS_STEP_RETURNED_PC};
 use crate::words::HOLE_V0;
 
 unsafe extern "C" {
@@ -142,4 +142,13 @@ pub unsafe extern "C" fn leave_returned() {
         payload = const CALL_CONTEXT_ADAPTER_PAYLOAD,
         returned = const JS_STEP_RETURNED_PC,
     )
+}
+
+/// `leave_status`: the leave a (status, word) in r14, r15 ends in, as every leave routine ends
+/// (`entry.rs`): the word in rax and the status in rdx, which `entry_body` swaps into the lane
+/// body ABI's (eax, rdx) and `entry_thunk` reads the word of.
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn leave_status() {
+    core::arch::naked_asm!("mov rax, r15", "mov edx, r14d", "ret")
 }

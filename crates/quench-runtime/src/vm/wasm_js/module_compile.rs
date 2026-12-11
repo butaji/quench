@@ -4,7 +4,11 @@ use super::*;
 
 impl Vm {
     /// `WebAssembly.Module.exports(module)`: a descriptor array of the module's exports.
-    pub(super) fn wasm_module_export_descriptors(&mut self, p: &ResidualProgram, module: Value) -> Result<Value, JsError> {
+    pub(super) fn wasm_module_export_descriptors(
+        &mut self,
+        p: &ResidualProgram,
+        module: Value,
+    ) -> Result<Value, JsError> {
         let module = self.wasm_module_of(p, module)?;
         let descriptors = module
             .exports()
@@ -13,15 +17,23 @@ impl Vm {
             .collect::<Vec<_>>();
         let mut values = Vec::with_capacity(descriptors.len());
         for (name, kind) in descriptors {
-            values.push(
-                self.wasm_descriptor(p, &[("name", &name), ("kind", crate::WasmExternKind::from(kind).name())])?,
-            );
+            values.push(self.wasm_descriptor(
+                p,
+                &[
+                    ("name", &name),
+                    ("kind", crate::WasmExternKind::from(kind).name()),
+                ],
+            )?);
         }
         Ok(self.new_array(values))
     }
 
     /// `WebAssembly.Module.customSections(module, sectionName)`: a buffer per custom section of that name.
-    pub(super) fn wasm_module_custom_sections(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn wasm_module_custom_sections(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let arg = |index: usize| args.get(index).copied().unwrap_or(Value::UNDEFINED);
         let module = self.wasm_module_of(p, arg(0))?;
         // `sectionName` is a required DOMString.
@@ -75,22 +87,48 @@ impl Vm {
         consumer: Native,
         f: impl FnOnce(&mut dyn Host, &[u8]) -> T,
     ) -> Result<T, JsError> {
-        let range = match self.heap.get(source) {
-            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => self.embedding_buffer_range(source),
-            _ => None,
+        let Some((buffer, range)) = self.wasm_source_range(source) else {
+            return Err(self.wasm_source_argument_error(p, consumer));
         };
-        let Some((buffer, range)) = range else {
-            let name = wasm_source_consumer_name(consumer);
-            let required = if consumer == Native::WebAssemblyInstantiate {
-                "a buffer source or a WebAssembly.Module object"
-            } else { "a buffer source" };
-            return Err(self.type_error(p, format!("WebAssembly.{name}(): Argument 0 must be {required}")));
-        };
-        let Some(Cell::ArrayBuffer { bytes, detached, .. }) = self.heap.get(buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes, detached, ..
+        }) = self.heap.get(buffer)
+        else {
             return Ok(f(&mut *self.host, &[]));
         };
         let read = bytes.read();
-        Ok(f(&mut *self.host, if *detached { &[] } else { read.get(range).unwrap_or_default() }))
+        Ok(f(
+            &mut *self.host,
+            if *detached {
+                &[]
+            } else {
+                read.get(range).unwrap_or_default()
+            },
+        ))
+    }
+
+    /// The buffer and byte range a buffer source covers; `None` for any other value.
+    fn wasm_source_range(&self, source: Value) -> Option<(Value, std::ops::Range<usize>)> {
+        match self.heap.get(source) {
+            Some(Cell::ArrayBuffer { shared: false, .. } | Cell::TypedArray { .. }) => {
+                self.embedding_buffer_range(source)
+            }
+            _ => None,
+        }
+    }
+
+    /// The TypeError of a `consumer` whose source is not a buffer source.
+    fn wasm_source_argument_error(&mut self, p: &ResidualProgram, consumer: Native) -> JsError {
+        let name = wasm_source_consumer_name(consumer);
+        let required = if consumer == Native::WebAssemblyInstantiate {
+            "a buffer source or a WebAssembly.Module object"
+        } else {
+            "a buffer source"
+        };
+        self.type_error(
+            p,
+            format!("WebAssembly.{name}(): Argument 0 must be {required}"),
+        )
     }
 
     pub(super) fn wasm_compile_module(
@@ -99,18 +137,22 @@ impl Vm {
         source: Value,
         consumer: Native,
     ) -> Result<Value, JsError> {
-        let mode = self.execution_mode;
+        let mode = self.execution.mode;
         let compiled = self.with_wasm_source(p, source, consumer, |host, bytes| {
             (!bytes.is_empty()).then(|| host.compile_wasm(bytes, mode))
         })?;
         let Some(compiled) = compiled else {
             let name = wasm_source_consumer_name(consumer);
-            return Err(self.wasm_js_error(p, Native::WasmCompileError,
-                format!("WebAssembly.{name}(): BufferSource argument is empty")));
+            return Err(self.wasm_js_error(
+                p,
+                Native::WasmCompileError,
+                format!("WebAssembly.{name}(): BufferSource argument is empty"),
+            ));
         };
-        let module = compiled.map_err(|message| self.wasm_js_error(p, Native::WasmCompileError, message))?;
+        let module =
+            compiled.map_err(|message| self.wasm_js_error(p, Native::WasmCompileError, message))?;
         Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.module)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.module)),
             slot: WasmObjectSlot::Module(Box::new(module)),
         }))
     }
@@ -158,6 +200,64 @@ impl Vm {
         }
     }
 
+    /// The value an import names in the `imports` object: its field `name.name` of the module
+    /// namespace `name.module`, which must be an object.
+    fn wasm_import_field(
+        &mut self,
+        p: &ResidualProgram,
+        imports: Value,
+        name: &crate::WasmImportName,
+    ) -> Result<Value, JsError> {
+        let module_atom = self.intern_atom(&name.module);
+        let namespace = self.get_property(p, imports, module_atom)?;
+        if !self.is_object_like(namespace) {
+            return Err(self.type_error(
+                p,
+                format!(
+                    "WebAssembly import module '{}' must be an object",
+                    name.module
+                ),
+            ));
+        }
+        let field_atom = self.intern_atom(&name.name);
+        self.get_property(p, namespace, field_atom)
+    }
+
+    /// Resolves each import of `module` (`import_kinds`, in order) from the `imports` object to a
+    /// value of its kind, rooted in `roots` in import order.
+    fn resolve_wasm_import_values(
+        &mut self,
+        p: &ResidualProgram,
+        module: &crate::WasmModule,
+        imports: Value,
+        import_kinds: &[(crate::WasmImportName, ExternalKind)],
+        roots: &mut Vec<RootId>,
+    ) -> Result<(), JsError> {
+        let mut function_index = 0;
+        for (name, kind) in import_kinds {
+            let value = self.wasm_import_field(p, imports, name)?;
+            let value = match kind {
+                ExternalKind::Func | ExternalKind::FuncExact => {
+                    let index = function_index;
+                    function_index += 1;
+                    self.wasm_import_function(p, module, index, value, name)?
+                }
+                ExternalKind::Global => self.wasm_import_global(p, module, name, value)?,
+                ExternalKind::Memory => self.wasm_import_object(p, value, name, |cell| {
+                    matches!(cell, Cell::WasmMemory { .. })
+                })?,
+                ExternalKind::Table => self.wasm_import_object(p, value, name, |cell| {
+                    matches!(cell, Cell::WasmTable { .. })
+                })?,
+                ExternalKind::Tag => self.wasm_import_object(p, value, name, |cell| {
+                    matches!(cell, Cell::WasmTag { .. })
+                })?,
+            };
+            roots.push(self.root(value));
+        }
+        Ok(())
+    }
+
     /// Resolves each import from `imports`, instantiates `module` and returns its
     /// `WebAssembly.Instance`.
     pub(super) fn wasm_instantiate(
@@ -178,43 +278,9 @@ impl Vm {
             return Err(self.type_error(p, "WebAssembly module requires an imports object".into()));
         }
         let mut roots = Vec::with_capacity(import_kinds.len());
-        let resolved = (|| {
-            let mut function_index = 0;
-            for (name, kind) in &import_kinds {
-                let module_atom = self.intern_atom(&name.module);
-                let namespace = self.get_property(p, imports, module_atom)?;
-                if !self.is_object_like(namespace) {
-                    return Err(self.type_error(
-                        p,
-                        format!(
-                            "WebAssembly import module '{}' must be an object",
-                            name.module
-                        ),
-                    ));
-                }
-                let field_atom = self.intern_atom(&name.name);
-                let value = self.get_property(p, namespace, field_atom)?;
-                let value = match kind {
-                    ExternalKind::Func | ExternalKind::FuncExact => {
-                        let index = function_index;
-                        function_index += 1;
-                        self.wasm_import_function(p, module, index, value, name)?
-                    }
-                    ExternalKind::Global => self.wasm_import_global(p, module, name, value)?,
-                    ExternalKind::Memory => self.wasm_import_object(p, value, name, |cell| {
-                        matches!(cell, Cell::WasmMemory { .. })
-                    })?,
-                    ExternalKind::Table => self.wasm_import_object(p, value, name, |cell| {
-                        matches!(cell, Cell::WasmTable { .. })
-                    })?,
-                    ExternalKind::Tag => self.wasm_import_object(p, value, name, |cell| {
-                        matches!(cell, Cell::WasmTag { .. })
-                    })?,
-                };
-                roots.push(self.root(value));
-            }
-            self.instantiate_wasm_module_with_imports(module, &roots)
-        })();
+        let resolved = self
+            .resolve_wasm_import_values(p, module, imports, &import_kinds, &mut roots)
+            .and_then(|()| self.instantiate_wasm_module_with_imports(module, &roots));
         for root in roots {
             self.release_root(root);
         }
@@ -223,7 +289,7 @@ impl Vm {
         self.release_root(instance.environment);
         let exports = exports?;
         Ok(self.heap.alloc(Cell::WasmObject {
-            object: Box::new(Self::empty_object(self.wasm_js.instance)),
+            object: Box::new(Self::empty_object(self.module.wasm_js.instance)),
             slot: WasmObjectSlot::Instance { exports },
         }))
     }

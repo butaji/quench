@@ -13,28 +13,28 @@
 //   SetField, SetFieldStrict, SetIndex, Unary, JumpBinaryFalse, WasmBranchTable, IteratorCleanupPush,
 //   IteratorCleanupPop, ForInNext, GetAsyncIterator, StringCaseIndex, CacheTemplateObject, LoadCachedTemplateObject,
 //   ToNumeric, IncDec, Return, Throw, SetThisField, SetThisFieldStrict. A read or store its plan leaves is answered by
-//   the frame's `CallOut::LoadField`, `LoadElement`, `StoreField` or `StoreElement`; a read that writes `this` stores
+//   the frame's `field_load`, `element_load`, `field_store` or `element_store`; a read that writes `this` stores
 //   its value through `store_field_sink`. A branch table's edge is an entry (`Edge::Entry`), which `run_row` takes.
 // - `ARITHMETIC_BINARY` (Binary, NumericAdd, NumericMultiply): the staged row, then the record's general `Binary` on
 //   a miss (`run_row_completed`). The Number relation of `==` or `===` is that miss, which `Binary` answers.
-// - `OWNER_ONLY` (LoadEnvLocal, StoreEnvLocal, StoreName): `owner_step` alone.
-// - An owned step (`Op::owned_step`) whose catalog marks a row (InitializeTdz): its row first, then `owner_step` on a
-//   miss; an owned step with no row: `owner_step` alone.
+// - An owned step (`Op::owned_step`: a local, capture or name access): its staged row alone, as `ROW_ONLY`. The
+//   binding rules a row leaves are the frame's `local_step`, `global_name` and `name_call`.
 // - `Decoder::Literal` (`decode_literal`, run completed on the frame), the Names, Generic, Property and Value
 //   call-outs (`staged_value_step`), `Decoder::Flow` (`LoadConst`, over the active program's constants), and any
 //   other opcode: a Wasm step (`step_wasm`).
 
-use super::*;
 use super::dispatch_frame::{InterpreterFrame, RowRun};
+use super::*;
 
 mod call_forms;
 mod increment;
 pub(super) use increment::number_increment;
 
+mod apply_argument_lists;
+pub(in crate::vm) use apply_argument_lists::ApplyValues;
 mod field_access;
 mod inline_calls;
 mod loop_pushes;
-mod apply_argument_lists;
 mod row_execution;
 
 /// What `step_unlisted` runs an opcode as. `runner_of` decides it once per opcode, in the priority order the
@@ -53,10 +53,6 @@ enum Runner {
     RowThenGeneralBinary,
     /// A call-family record (`invoke::general_call_form`): its staged row, then the call's general form on the frame.
     Call,
-    /// An owner's own step with no row first (`OWNER_ONLY`, or an owned step whose catalog marks no row): `owner_step`.
-    Owner,
-    /// An owned step whose staged row runs first, then the owner's own step on a miss.
-    OwnedRow,
     /// A literal's allocation or element definition (`Decoder::Literal`): its row, run completed.
     Literal,
     /// A call-out row the interpreter's stage answers in place (`Decoder::Names`, `Generic`, `Property`, `Value`).
@@ -83,22 +79,17 @@ const fn runner_of(op: Op) -> Runner {
     if traits.has(crate::bytecode::Traits::SUSPENDS) {
         return Runner::Suspend;
     }
-    if traits.has(crate::bytecode::Traits::ROW_ONLY) {
+    if traits.has(crate::bytecode::Traits::ROW_ONLY) || op.owned_step().is_some() {
         return Runner::RowOnly;
     }
     if traits.has(crate::bytecode::Traits::ARITHMETIC_BINARY) {
         return Runner::RowThenGeneralBinary;
     }
-    if traits.has(crate::bytecode::Traits::OWNER_ONLY) {
-        return Runner::Owner;
-    }
-    if op.owned_step().is_some() {
-        return if op.staged().is_some() || traits.has(crate::bytecode::Traits::ROW_HANDLER) {
-            Runner::OwnedRow
-        } else {
-            Runner::Owner
-        };
-    }
+    decoder_runner(op)
+}
+
+/// The runner of an opcode no earlier attribute claims, by its staged decoder.
+const fn decoder_runner(op: Op) -> Runner {
     match op.staged() {
         Some(crate::bytecode::Decoder::Literal) => Runner::Literal,
         Some(
@@ -131,7 +122,12 @@ impl Vm {
     /// record's immediate and element count); `None` for a range outside the program's
     /// constants.
     #[inline]
-    pub fn const_array_value(&mut self, program: ProgramId, start: usize, count: usize) -> Option<Value> {
+    pub fn const_array_value(
+        &mut self,
+        program: ProgramId,
+        start: usize,
+        count: usize,
+    ) -> Option<Value> {
         let elements = self.programs.const_array(program, start, count)?;
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         Some(self.heap.alloc_fresh_array(prototype, elements))

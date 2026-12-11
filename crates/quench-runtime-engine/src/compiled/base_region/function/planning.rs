@@ -2,9 +2,9 @@
 //! the guards they hold (`number_guard`, `live_guard`, `poll_row`), which rows a body interprets (`interprets`),
 //! and which rows control reaches (`reachable`).
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// Which rows control reaches from row 0; an error where one falls off the program's end.
 pub(crate) fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, String> {
@@ -27,21 +27,40 @@ pub(crate) fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, String
 
 /// A row that leaves at `pc` unless the frame slot at byte offset `slot` holds a Number.
 pub(crate) fn number_guard(pc: u32, slot: u64) -> Result<Planned, String> {
-    Ok(Planned { stop: Some(Stop { pc, returns: None }), ..Planned::single(control(Kind::Guard)?, padded_holes([0, slot]), None, None) })
+    Ok(Planned {
+        stop: Some(Stop { pc, returns: None }),
+        ..Planned::single(control(Kind::Guard)?, padded_holes([0, slot]), None, None)
+    })
 }
 
 /// A row that leaves at `pc` once the invalidation word at `address` is set (`Heap::Live`): a Stable
 /// fact the code holds changed under a call, so the interpreter makes the instruction.
 pub(crate) fn live_guard(pc: u32, address: usize) -> Result<Planned, String> {
-    let row = HeapRow { heap: Heap::Live, dst: Place::Mem, a: Place::Mem, b: Place::Mem, entry: false };
-    Ok(Planned::single(base_rows::stencil(row)?, padded_holes([0, address as u64]), None, Some(pc)))
+    let row = HeapRow {
+        heap: Heap::Live,
+        dst: Place::Mem,
+        a: Place::Mem,
+        b: Place::Mem,
+        entry: false,
+    };
+    Ok(Planned::single(
+        base_rows::stencil(row)?,
+        padded_holes([0, address as u64]),
+        None,
+        Some(pc),
+    ))
 }
 
 /// A row that leaves at `pc` when an interrupt is requested, and continues.
 pub(crate) fn poll_row(pc: u32) -> Result<Planned, String> {
     let interrupt = std::mem::offset_of!(super::super::super::CallContext, head.interrupt) as u64;
     let attention = quench_runtime::execution_interrupt::attention_address();
-    Ok(Planned::single(control(Kind::Poll)?, padded_holes([interrupt, 0, 0, attention]), None, Some(pc)))
+    Ok(Planned::single(
+        control(Kind::Poll)?,
+        padded_holes([interrupt, 0, 0, attention]),
+        None,
+        Some(pc),
+    ))
 }
 
 /// The rows that run before the row `pc`, at the same row: the check that a Stable fact the row
@@ -57,11 +76,7 @@ pub(crate) fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Pl
     if let Some(address) = layout.invalidation.filter(|_| row.holds_stable()) {
         before.push(live_guard(pc, address)?);
     }
-    // A declared Number parameter of this body (not an inlined callee's register) is proved by the entry's guard.
-    let proven = !layout.inlined(pc) && row.a.and_then(register_of).is_some_and(|register| layout.numbers.contains(&register));
-    // A checked operand that is a Number on every path into the row needs no guard (`numbers::proven_operands`).
-    let held = layout.number_held.get(pc as usize).copied().unwrap_or(false);
-    if row.checked && place == Place::Mem && (body || layout.inlined(pc)) && !proven && !held {
+    if number_guard_needed(layout, row, pc, place, body) {
         before.push(number_guard(pc, slot)?);
     }
     if body && row.kind != Kind::Jump && row.target.is_some_and(|target| target <= pc) {
@@ -70,16 +85,41 @@ pub(crate) fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Pl
     Ok(before)
 }
 
+/// Whether a checked operand at `place` needs its Number guard: it is none of a declared Number parameter of this body (not an
+/// inlined callee's register, which the entry's guard proves), nor a Number on every path into the row (`numbers::proven_operands`).
+fn number_guard_needed(layout: &Layout, row: &Decoded, pc: u32, place: Place, body: bool) -> bool {
+    let proven = !layout.inlined(pc)
+        && row
+            .a
+            .and_then(register_of)
+            .is_some_and(|register| layout.numbers.contains(&register));
+    let held = layout.number_held.contains(pc as usize);
+    row.checked && place == Place::Mem && (body || layout.inlined(pc)) && !proven && !held
+}
+
 /// Whether the register a heap row reads its array, object or callee through is held in its frame
 /// slot, where the row reads it: a pinned register holds a Number, never one of those, and its
 /// slot is not kept current.
 pub(crate) fn framed(homes: &Homes, row: &Decoded) -> bool {
     let through = match row.heap {
         Some(Heap::Store | Heap::TypedStore(_) | Heap::SiteStore) => row.base,
-        Some(Heap::Index | Heap::TypedIndex(_) | Heap::TypedLength | Heap::Site | Heap::SiteChain | Heap::Length | Heap::Held | Heap::Identity | Heap::CharCodeAt | Heap::ParseInt) => row.a.and_then(register_of),
+        Some(
+            Heap::Index
+            | Heap::TypedIndex(_)
+            | Heap::TypedLength
+            | Heap::Site
+            | Heap::SiteChain
+            | Heap::Length
+            | Heap::Held
+            | Heap::Identity
+            | Heap::CharCodeAt
+            | Heap::ParseInt,
+        ) => row.a.and_then(register_of),
         _ => None,
     };
-    through.into_iter().all(|register| homes.place(register) == Place::Mem)
+    through
+        .into_iter()
+        .all(|register| homes.place(register) == Place::Mem)
 }
 
 /// Whether the row leaves the body: a leave step, or a heap row whose array is not in its frame slot.
@@ -89,8 +129,12 @@ pub(crate) fn leaves(layout: &Layout, row: &Decoded) -> bool {
 
 /// The caller records whose rows leave, ascending, where the interpreter runs them: an image body's as a JIT body's.
 pub(crate) fn generic_records(layout: &Layout, decoded: &[Decoded], reached: &Bits) -> Box<[u32]> {
-    (0..decoded.len()).filter(|&k| reached.contains(k) && decoded[k].step == Some(Step::Leave) && !layout.inlined(k as u32))
-        .map(|k| layout.record(k as u32)).collect()
+    (0..decoded.len())
+        .filter(|&k| {
+            reached.contains(k) && decoded[k].step == Some(Step::Leave) && !layout.inlined(k as u32)
+        })
+        .map(|k| layout.record(k as u32))
+        .collect()
 }
 
 /// Whether `row` interprets its instruction rather than running its handler's residue: the general
@@ -115,7 +159,15 @@ pub(crate) fn interprets(row: &Decoded) -> bool {
 
 /// The plan of row `pc`: nothing where control never reaches it, a leave row, or the row with the
 /// rows before it its kind needs.
-pub(crate) fn plan_row(layout: &Layout, (reprs, kinds): (&Reprs, Option<&OperandKinds>), rows: &[Decoded], reached: bool, pc: u32, row: &Decoded, helpers: LaneHelpers) -> Result<Planned, String> {
+pub(crate) fn plan_row(
+    layout: &Layout,
+    (reprs, kinds): (&Reprs, Option<&OperandKinds>),
+    rows: &[Decoded],
+    reached: bool,
+    pc: u32,
+    row: &Decoded,
+    helpers: LaneHelpers,
+) -> Result<Planned, String> {
     if !reached {
         return Ok(skipped());
     }
@@ -126,7 +178,14 @@ pub(crate) fn plan_row(layout: &Layout, (reprs, kinds): (&Reprs, Option<&Operand
         return plan_step(&Decoded::step(Step::Leave, None), layout, pc, helpers);
     }
     // The preludes come before the row's own run (a chain's spills): their leaves write the pinned registers back themselves.
-    let mut planned = plan(row, layout, pc, (is_general(row, reprs), variant_of(row.kind, kinds)), helpers)?.after(preludes(layout, row, pc)?);
+    let mut planned = plan(
+        row,
+        layout,
+        pc,
+        (is_general(row, reprs), variant_of(row.kind, kinds)),
+        helpers,
+    )?
+    .after(preludes(layout, row, pc)?);
     if row.completes {
         planned = completing(planned, layout, pc, row.dst)?;
     }
@@ -137,7 +196,13 @@ pub(crate) fn plan_row(layout: &Layout, (reprs, kinds): (&Reprs, Option<&Operand
 /// `loop_kernel::install_loop_kernels`) runs the loop in fewer instructions than the rows (`LoopKernel::beats_rows`),
 /// dropped from the body's `entries`: a body is not entered at a kernel head, where the interpreter's head runs the
 /// kernel (`kernel_entries`). A region keeps them all.
-pub(crate) fn kernel_heads(ending: Ending, function: &Function, constants: &[Value], live: Option<&quench_runtime::compile::liveness::RegisterMasks>, entries: &mut Vec<(u32, u32)>) -> Vec<u32> {
+pub(crate) fn kernel_heads(
+    ending: Ending,
+    function: &Function,
+    constants: &[Value],
+    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    entries: &mut Vec<(u32, u32)>,
+) -> Vec<u32> {
     if ending != Ending::Body {
         return Vec::new();
     }
@@ -146,12 +211,31 @@ pub(crate) fn kernel_heads(ending: Ending, function: &Function, constants: &[Val
     heads
 }
 
-fn body_kernel_heads(function: &Function, constants: &[Value], live: Option<&quench_runtime::compile::liveness::RegisterMasks>) -> Vec<u32> {
+fn body_kernel_heads(
+    function: &Function,
+    constants: &[Value],
+    live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+) -> Vec<u32> {
     let code: Vec<_> = function.instructions().collect();
-    let jump = |word: quench_runtime::bytecode::WideInstruction| matches!(quench_runtime::staged::Operation::<(), ()>::decode(word, quench_runtime::staged::DecodeContext::EMPTY), Some(quench_runtime::staged::Operation::Jump));
-    code.iter().enumerate().filter(|&(backedge, &word)| jump(word) && (word.jump_target() as usize) < backedge)
-        .filter(|&(backedge, &word)| crate::dispatch_fast::loop_kernel::LoopKernel::beats_rows(&code, constants, function, (word.jump_target() as usize, backedge), live))
-        .map(|(_, word)| word.jump_target()).collect()
+    let jump = |word: quench_runtime::bytecode::WideInstruction| {
+        quench_runtime::staged::meaning_facts::is_jump_operation(
+            crate::compiled::decoded(word).as_ref(),
+        )
+    };
+    code.iter()
+        .enumerate()
+        .filter(|&(backedge, &word)| jump(word) && (word.jump_target() as usize) < backedge)
+        .filter(|&(backedge, &word)| {
+            crate::dispatch_fast::loop_kernel::LoopKernel::beats_rows(
+                &code,
+                constants,
+                function,
+                (word.jump_target() as usize, backedge),
+                live,
+            )
+        })
+        .map(|(_, word)| word.jump_target())
+        .collect()
 }
 
 /// The interpreter's loop kernels on their loops' entry edges: a body loop whose head is a kernel head (`kernel_heads`)
@@ -161,21 +245,57 @@ fn body_kernel_heads(function: &Function, constants: &[Value], live: Option<&que
 /// helper reads the head record, so a head without a kernel (stood down, or not installed) runs the rows; where the
 /// kernel ran, the body leaves at the head and the interpreter goes on after the loop. The kernel is the head's own
 /// semantics, the one definition every tier derives (S1.11).
-pub(crate) fn kernel_entries(layout: &Layout, heads: &[u32], decoded: &[Decoded], reached: &Bits, planned: &mut [Planned], helpers: LaneHelpers) -> Result<(), String> {
+pub(crate) fn kernel_entries(
+    layout: &Layout,
+    heads: &[u32],
+    decoded: &[Decoded],
+    reached: &Bits,
+    planned: &mut [Planned],
+    helpers: LaneHelpers,
+) -> Result<(), String> {
     if layout.ending != Ending::Body {
         return Ok(());
     }
     for &header in heads {
-        let Some(row) = (1..decoded.len() as u32).find(|&row| !layout.inlined(row) && layout.record(row) == header) else { continue };
+        let Some(row) = entered_row(layout, decoded.len(), header) else {
+            continue;
+        };
         let before = row as usize - 1;
         // The row falls into the head: no jump, and a conditional branch only on its fall-through (`if (n > 0) do ...`),
         // where its run's parts after it (`Planned::then_run`) are laid out.
-        let falls = reached.contains(before) && !layout.inlined(row - 1) && decoded[before].kind != Kind::Jump && !leaves(layout, &decoded[before]);
-        if !falls || planned[before].stop.is_some() || matches!(planned[before].branch, Some(Branch::Part(_))) {
+        if !falls_into_head(layout, decoded, reached, planned, before, row) {
             continue;
         }
-        let chain = super::steps::helper_chain(layout, row, &layout.spills(row), (super::super::super::LaneHelper::KernelStep, helpers), None)?;
+        let chain = super::steps::helper_chain(
+            layout,
+            row,
+            &layout.spills(row),
+            (super::super::super::LaneHelper::KernelStep, helpers),
+            None,
+        )?;
         planned[before].then_run(chain);
     }
     Ok(())
+}
+
+/// Whether row `before` falls into the head at `row`, with no stop or part branch of its own.
+fn falls_into_head(
+    layout: &Layout,
+    decoded: &[Decoded],
+    reached: &Bits,
+    planned: &[Planned],
+    before: usize,
+    row: u32,
+) -> bool {
+    reached.contains(before)
+        && !layout.inlined(row - 1)
+        && decoded[before].kind != Kind::Jump
+        && !leaves(layout, &decoded[before])
+        && planned[before].stop.is_none()
+        && !matches!(planned[before].branch, Some(Branch::Part(_)))
+}
+
+/// The first row past the entry (`1..count`) that is not inlined and records `header`.
+fn entered_row(layout: &Layout, count: usize, header: u32) -> Option<u32> {
+    (1..count as u32).find(|&row| !layout.inlined(row) && layout.record(row) == header)
 }

@@ -28,13 +28,13 @@
 //! A child of `wasm_stitch` (`#[path]`), so it names `wasm_stitch`'s private items
 //! through `super`.
 
+use super::{Planned, World, known_call, slot};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{Planned, World, known_call, slot};
+use quench_bjit::padded_holes;
 use quench_runtime::bytecode::{ImmediateLayout, RETURN_REGISTER, WideInstruction};
 use quench_runtime::staged::wasm_call::Call;
 use quench_runtime::staged::wasm_step::Step;
-use quench_bjit::padded_holes;
 
 /// Whether `instruction` is a call whose destination is flagged as a return.
 fn is_tail(instruction: WideInstruction) -> bool {
@@ -49,12 +49,26 @@ fn is_tail(instruction: WideInstruction) -> bool {
 /// `pc` is unused: a known tail call's rows depend on the instruction alone. The other tail
 /// shape, `Call::Reference`, needs the instruction list (its target check), so it goes through
 /// `indirect::reference` and `leave` at the plan arm.
-pub(crate) fn tail(_pc: usize, instruction: WideInstruction, returns: bool, world: &World<'_>) -> Option<Vec<Planned>> {
-    if !matches!(Step::of(instruction.op(), instruction.imm()), Some(Step::Call(Call::Known))) || !is_tail(instruction) {
+pub(crate) fn tail(
+    _pc: usize,
+    instruction: WideInstruction,
+    returns: bool,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
+    if !matches!(
+        Step::of(instruction.op(), instruction.imm()),
+        Some(Step::Call(Call::Known))
+    ) || !is_tail(instruction)
+    {
         return None;
     }
     let window = ImmediateLayout::call_window_base(instruction.imm());
-    let call = known_call(instruction.result_register(), window, usize::from(instruction.known_function_index()), world)?;
+    let call = known_call(
+        instruction.result_register(),
+        window,
+        usize::from(instruction.known_function_index()),
+        world,
+    )?;
     Some(vec![call, leave(instruction, returns)])
 }
 
@@ -63,8 +77,16 @@ pub(crate) fn tail(_pc: usize, instruction: WideInstruction, returns: bool, worl
 /// `leave_wasm_void`). Falls through nowhere: `taken` is `None` and the leave ends the function.
 pub(crate) fn leave(instruction: WideInstruction, returns: bool) -> Planned {
     if returns {
-        Planned { stencil: "leave_wasm_word", holes: padded_holes([slot(instruction.result_register())]), taken: None }
+        Planned {
+            stencil: "leave_wasm_word",
+            holes: padded_holes([slot(instruction.result_register())]),
+            taken: None,
+        }
     } else {
-        Planned { stencil: "leave_wasm_void", holes: padded_holes([]), taken: None }
+        Planned {
+            stencil: "leave_wasm_void",
+            holes: padded_holes([]),
+            taken: None,
+        }
     }
 }

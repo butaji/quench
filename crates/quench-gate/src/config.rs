@@ -21,6 +21,7 @@ const PASSED_FLAG: &str = "--passed";
 const ONLY_FLAG: &str = "--only";
 const STRICT_FLAG: &str = "--strict";
 const SUITES_FLAG: &str = "--suites";
+const FUNCTIONS_FLAG: &str = "--functions";
 const JETSTREAM_FLAG: &str = "--jetstream";
 /// The JetStream checkout (a submodule) the AOT step reads its rows from, relative to the root.
 const DEFAULT_JETSTREAM: &str = "quench-bench/jetstream";
@@ -43,6 +44,8 @@ pub struct Config {
     pub strict: bool,
     /// Run the AOT conformance sub-steps as well (`--suites`).
     pub suites: bool,
+    /// Add each AOT row's per-function instruction table to the report (`--functions`).
+    pub functions: bool,
     pub root: PathBuf,
     /// The JetStream checkout the rows' files and the C analogues' data come from (`--jetstream`).
     pub jetstream: PathBuf,
@@ -52,27 +55,83 @@ pub struct Config {
 
 impl Config {
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(ROOT_DEPTH).map(Path::to_path_buf).ok_or("the gate crate lies outside its workspace")?;
-        let target = root.join(env::var_os(TARGET_VARIABLE).unwrap_or_else(|| DEFAULT_TARGET.into()));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(ROOT_DEPTH)
+            .map(Path::to_path_buf)
+            .ok_or("the gate crate lies outside its workspace")?;
+        let target =
+            root.join(env::var_os(TARGET_VARIABLE).unwrap_or_else(|| DEFAULT_TARGET.into()));
         let jobs = thread::available_parallelism().map_or(1, NonZeroUsize::get);
         let jetstream = root.join(DEFAULT_JETSTREAM);
-        let mut config = Self { jobs, quick: false, record: false, passed: false, only: None, strict: false, suites: false, root, target, jetstream };
+        let mut config = Self {
+            jobs,
+            quick: false,
+            record: false,
+            passed: false,
+            only: None,
+            strict: false,
+            suites: false,
+            functions: false,
+            root,
+            target,
+            jetstream,
+        };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
-            match arg.as_str() {
-                QUICK_FLAG => config.quick = true,
-                RECORD_FLAG => config.record = true,
-                PASSED_FLAG => config.passed = true,
-                STRICT_FLAG => config.strict = true,
-                SUITES_FLAG => config.suites = true,
-                name if !name.starts_with('-') => config.only = Some(name.to_owned()),
-                ONLY_FLAG => config.only = Some(args.next().ok_or_else(|| format!("{ONLY_FLAG} needs a step name"))?),
-                JETSTREAM_FLAG => config.jetstream = config.root.join(args.next().ok_or_else(|| format!("{JETSTREAM_FLAG} needs a directory"))?),
-                JOBS_FLAG => config.jobs = args.next().and_then(|jobs| jobs.parse().ok()).filter(|jobs| *jobs > 0).ok_or_else(|| format!("{JOBS_FLAG} needs a positive number"))?,
-                other => return Err(format!("unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{JETSTREAM_FLAG} DIR]")),
-            }
+            config.apply(&arg, &mut args)?;
         }
         Ok(config)
+    }
+
+    /// Applies one command-line argument; a flag that takes a value reads it from `args`.
+    fn apply(&mut self, arg: &str, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+        match arg {
+            QUICK_FLAG => self.quick = true,
+            RECORD_FLAG => self.record = true,
+            PASSED_FLAG => self.passed = true,
+            STRICT_FLAG => self.strict = true,
+            SUITES_FLAG => self.suites = true,
+            FUNCTIONS_FLAG => self.functions = true,
+            name if !name.starts_with('-') => self.only = Some(name.to_owned()),
+            flag => self.apply_valued(flag, args)?,
+        }
+        Ok(())
+    }
+
+    /// Applies a flag that takes its value from the next argument in `args`.
+    fn apply_valued(
+        &mut self,
+        flag: &str,
+        args: &mut impl Iterator<Item = String>,
+    ) -> Result<(), String> {
+        match flag {
+            ONLY_FLAG => {
+                self.only = Some(
+                    args.next()
+                        .ok_or_else(|| format!("{ONLY_FLAG} needs a step name"))?,
+                )
+            }
+            JETSTREAM_FLAG => {
+                self.jetstream = self.root.join(
+                    args.next()
+                        .ok_or_else(|| format!("{JETSTREAM_FLAG} needs a directory"))?,
+                )
+            }
+            JOBS_FLAG => {
+                self.jobs = args
+                    .next()
+                    .and_then(|jobs| jobs.parse().ok())
+                    .filter(|jobs| *jobs > 0)
+                    .ok_or_else(|| format!("{JOBS_FLAG} needs a positive number"))?
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{FUNCTIONS_FLAG}] [{JETSTREAM_FLAG} DIR]"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The binary `name` the profile builds, or what to do when it is not built.
@@ -90,7 +149,10 @@ impl Config {
         if path.exists() {
             return Ok(path);
         }
-        Err(format!("{} is not built: run the gate without --quick, or `cargo build --profile {PROFILE} --bin {name}`", path.display()))
+        Err(format!(
+            "{} is not built: run the gate without --quick, or `cargo build --profile {PROFILE} --bin {name}`",
+            path.display()
+        ))
     }
 
     /// A command that runs in the repository root.
@@ -108,7 +170,10 @@ impl Config {
     /// `cargo <subcommand> --profile <profile> -j<jobs>` in the repository root.
     pub fn cargo_in(&self, subcommand: &str, profile: &str) -> Command {
         let mut command = self.command("cargo");
-        command.arg(subcommand).args(["--profile", profile]).arg(format!("-j{}", self.jobs));
+        command
+            .arg(subcommand)
+            .args(["--profile", profile])
+            .arg(format!("-j{}", self.jobs));
         command
     }
 }

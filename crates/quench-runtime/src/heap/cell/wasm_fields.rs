@@ -14,8 +14,7 @@ use std::ops::Range;
 #[derive(Clone, Debug, Default)]
 pub struct WasmGcFields(crate::heap::thin_slice::ThinBoxSlice<u8>);
 
-/// The bytes of a word: an array's length and a descriptor take one.
-const WORD: usize = 8;
+use crate::wasm::gc::WORD;
 
 /// The word at byte `at` of `bytes`, little-endian.
 fn read_word(bytes: &[u8], at: usize) -> u64 {
@@ -30,7 +29,11 @@ fn write_word(bytes: &mut [u8], at: usize, bits: u64) {
 impl WasmGcFields {
     /// A zeroed payload for an object of `layout`: `length` elements for an array, and for a struct
     /// its `descriptor` (`Some`) in the last word, marked. `None` where no room is left for it.
-    pub(crate) fn new(layout: &ObjectLayout, length: usize, descriptor: Option<Value>) -> Option<Self> {
+    pub(crate) fn new(
+        layout: &ObjectLayout,
+        length: usize,
+        descriptor: Option<Value>,
+    ) -> Option<Self> {
         let bytes = layout.bytes(length)?;
         let mut payload = crate::heap::thin_slice::ThinBoxSlice::<u8>::try_zeroed(bytes)?;
         if let ObjectLayout::Array { .. } = layout {
@@ -45,7 +48,9 @@ impl WasmGcFields {
 
     /// The descriptor of a struct that has one: its last word.
     pub(crate) fn descriptor(&self) -> Option<Value> {
-        self.0.marked().then(|| Value::from_bits(read_word(&self.0, self.0.len() - WORD)))
+        self.0
+            .marked()
+            .then(|| Value::from_bits(read_word(&self.0, self.0.len() - WORD)))
     }
 
     /// The number of fields of a struct, or the length of an array.
@@ -74,7 +79,14 @@ impl WasmGcFields {
     }
 
     /// Stores `bits` in `extent` elements of the array `layout` from element `start`.
-    pub(crate) fn fill(&mut self, layout: &ObjectLayout, field: GcField, start: usize, extent: usize, bits: u64) {
+    pub(crate) fn fill(
+        &mut self,
+        layout: &ObjectLayout,
+        field: GcField,
+        start: usize,
+        extent: usize,
+        bits: u64,
+    ) {
         for index in start..start + extent {
             self.put(layout, index, field, bits);
         }
@@ -99,13 +111,17 @@ impl WasmGcFields {
                     visit(Value::from_bits(read_word(&self.0, at)));
                 }
             }
-            ObjectLayout::Array { reference: true, .. } => {
+            ObjectLayout::Array {
+                reference: true, ..
+            } => {
                 for index in 0..self.count(layout) {
                     let at = layout.offset(index).expect("an element of the array");
                     visit(Value::from_bits(read_word(&self.0, at)));
                 }
             }
-            ObjectLayout::Array { reference: false, .. } => {}
+            ObjectLayout::Array {
+                reference: false, ..
+            } => {}
         }
     }
 
@@ -140,7 +156,11 @@ impl WasmGcRecord {
     /// The record of an object of type `ty` of `declarations`, with payload `fields`.
     pub(crate) fn new(declarations: crate::WasmTypes, ty: u32, fields: WasmGcFields) -> Self {
         let mut record = Self {
-            head: WasmGcHead { payload: 0, length: 0, ty },
+            head: WasmGcHead {
+                payload: 0,
+                length: 0,
+                ty,
+            },
             declarations,
             fields,
         };
@@ -196,7 +216,8 @@ impl WasmGcRecord {
     /// Pushes each reference word the object holds, which the collector follows.
     pub(crate) fn trace_children(&self, work: &mut Vec<Value>) {
         if let Some(layout) = self.layout() {
-            self.fields.for_each_reference(layout, |value| work.push(value));
+            self.fields
+                .for_each_reference(layout, |value| work.push(value));
         }
     }
 }
@@ -215,6 +236,7 @@ impl WasmGcRecord {
 /// that finds 0 takes the VM's slow path. It is a copy, so it is kept coherent by its writers:
 /// a row is written with the body the instance publishes for the function, and an instance's
 /// publication rewrites the rows that name it (`WasmTableElements::refresh_bodies`).
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct TableTarget {
@@ -235,6 +257,7 @@ impl TableTarget {
         body: 0,
     };
     /// The row of the null reference.
+    #[quench_macros::test_visible]
     pub(crate) const NULL: Self = Self {
         signature: CanonicalSignature::NULL,
         ..Self::FOREIGN
@@ -404,94 +427,4 @@ macro_rules! deref_to_values {
 deref_to_values!(WasmTableElements);
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const LEFT: TableTarget = TableTarget::NULL;
-    const RIGHT: TableTarget = TableTarget::FOREIGN;
-    const LINKED: TableTarget = TableTarget {
-        signature: CanonicalSignature::NULL,
-        entry: 7,
-        instance: 9,
-        body: 11,
-    };
-
-    fn elements(left: usize) -> WasmTableElements {
-        let mut elements =
-            WasmTableElements::filled(left, None, Value::from_bits(1), LEFT).unwrap();
-        elements.resize(left + 2, Value::from_bits(2), RIGHT);
-        elements
-    }
-
-    fn pairs(elements: &WasmTableElements) -> Vec<(u64, TableTarget)> {
-        elements
-            .values
-            .iter()
-            .map(|value| value.to_bits())
-            .zip(elements.targets().iter().copied())
-            .collect()
-    }
-
-    #[test]
-    fn a_row_stays_with_its_reference_through_every_write() {
-        let mut table = elements(2);
-        assert_eq!(table.targets().len(), table.values.len());
-        table.fill(1..3, Value::from_bits(3), RIGHT);
-        assert_eq!(
-            pairs(&table),
-            [(1, LEFT), (3, RIGHT), (3, RIGHT), (2, RIGHT)]
-        );
-        table.copy_within(0..2, 2);
-        assert_eq!(
-            pairs(&table),
-            [(1, LEFT), (3, RIGHT), (1, LEFT), (3, RIGHT)]
-        );
-        let source = elements(1);
-        table.copy_from(0..2, &source, 1..3);
-        assert_eq!(
-            pairs(&table),
-            [(2, RIGHT), (2, RIGHT), (1, LEFT), (3, RIGHT)]
-        );
-        table.copy_in(2, &[Value::from_bits(4)], &[LINKED]);
-        assert_eq!(table.values[2].to_bits(), 4);
-        assert_eq!(table.targets()[2], LINKED);
-    }
-
-    #[test]
-    fn growth_extends_both_arrays_and_counts_both() {
-        let mut table = elements(1);
-        let before = table.external_bytes();
-        assert!(table.try_grow(64, Value::from_bits(5), LEFT));
-        assert_eq!(table.targets().len(), 64);
-        assert_eq!(table.values.len(), 64);
-        assert_eq!(table.targets()[63], LEFT);
-        assert!(table.external_bytes() > before);
-        assert!(!table.try_grow(usize::MAX, Value::from_bits(5), LEFT));
-        assert_eq!(table.targets().len(), table.values.len());
-    }
-
-    #[test]
-    fn the_published_words_follow_the_rows_through_growth_and_a_clone() {
-        let mut table = elements(1);
-        let read = |table: &WasmTableElements| {
-            let words = table.words();
-            (words.base, words.length)
-        };
-        assert_eq!(read(&table), (table.targets().as_ptr() as usize, 3));
-        assert!(table.try_grow(4096, Value::from_bits(5), LEFT));
-        assert_eq!(read(&table), (table.targets().as_ptr() as usize, 4096));
-        let copy = table.clone();
-        assert_eq!(read(&copy), (copy.targets().as_ptr() as usize, 4096));
-        assert_ne!(read(&copy).0, read(&table).0);
-    }
-
-    #[test]
-    fn a_row_is_laid_out_as_compiled_code_reads_it() {
-        assert_eq!(TableTarget::SIZE, 24);
-        assert_eq!(
-            [TableTarget::SIGNATURE, TableTarget::ENTRY, TableTarget::INSTANCE, TableTarget::BODY],
-            [0, 4, 8, 16]
-        );
-        assert_eq!([TableWords::BASE, TableWords::LENGTH], [0, 8]);
-    }
-}
+mod tests;

@@ -12,7 +12,11 @@ impl FunctionCompiler<'_, '_> {
             return (callee, self.load_this_value());
         }
         let receiver = match member.object.without_parentheses() {
-            Expression::RegExpLiteral(literal) if matches!(member.property.name.as_str(), "test" | "exec") => self.regexp_literal(literal, true),
+            Expression::RegExpLiteral(literal)
+                if matches!(member.property.name.as_str(), "test" | "exec") =>
+            {
+                self.regexp_literal(literal, true)
+            }
             _ => self.expression(&member.object),
         };
         let (callee, end) = if member.optional {
@@ -25,9 +29,15 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.owner.atom(member.property.name.as_str());
         let cache = self.owner.cache_site();
         let source = self.static_access_source_offset(member);
-        self.with_source_offset(source, |compiler| compiler.emit(
-            Op::GetField, callee, FieldBase::register(receiver).0, cache, atom,
-        ));
+        self.with_source_offset(source, |compiler| {
+            compiler.emit(
+                Op::GetField,
+                callee,
+                FieldBase::register(receiver).0,
+                cache,
+                atom,
+            )
+        });
         if let Some(end) = end {
             self.patch(end);
         }
@@ -51,7 +61,9 @@ impl FunctionCompiler<'_, '_> {
             (self.reg(), None)
         };
         let source = self.computed_access_source_offset(member);
-        self.with_source_offset(source, |compiler| compiler.computed_callee_read(callee, receiver, &member.expression));
+        self.with_source_offset(source, |compiler| {
+            compiler.computed_callee_read(callee, receiver, &member.expression)
+        });
         if let Some(end) = end {
             self.patch(end);
         }
@@ -72,9 +84,15 @@ impl FunctionCompiler<'_, '_> {
         };
         let atom = self.owner.private_name_atom(member.field.span);
         let cache = self.owner.cache_site();
-        self.with_source_offset(member.field.span.start, |compiler| compiler.emit(
-            Op::GetField, callee, FieldBase::register(receiver).0, cache, atom,
-        ));
+        self.with_source_offset(member.field.span.start, |compiler| {
+            compiler.emit(
+                Op::GetField,
+                callee,
+                FieldBase::register(receiver).0,
+                cache,
+                atom,
+            )
+        });
         if let Some(end) = end {
             self.patch(end);
         }
@@ -98,7 +116,9 @@ impl FunctionCompiler<'_, '_> {
             | Expression::TSSatisfiesExpression(_)
             | Expression::TSTypeAssertion(_)
             | Expression::TSNonNullExpression(_)
-            | Expression::TSInstantiationExpression(_) => self.callee(super::super::super::binding_time::evaluated(value)),
+            | Expression::TSInstantiationExpression(_) => {
+                self.callee(super::super::super::binding_time::evaluated(value))
+            }
             Expression::ComputedMemberExpression(item) => self.computed_member_callee(item),
             Expression::Identifier(identifier) => {
                 let atom = self.owner.atom(identifier.name.as_str());
@@ -119,28 +139,23 @@ impl FunctionCompiler<'_, '_> {
 
     /// `arguments`, where `regexp_callee` names the callee register of a call whose first
     /// argument is a regexp literal that may share its object (`regexp_argument_call`).
-    pub(super) fn arguments_with_regexp_callee(&mut self, values: &[Argument<'_>], regexp_callee: Option<Register>) -> (Register, u16) {
+    pub(super) fn arguments_with_regexp_callee(
+        &mut self,
+        values: &[Argument<'_>],
+        regexp_callee: Option<Register>,
+    ) -> (Register, u16) {
         // Reserve the contiguous ABI argument window first, then compute each argument straight
         // into its slot. The expressions' temporaries are allocated past the window, so they
         // never occupy a slot of it. A primitive literal has no evaluation effect and loads
         // into its slot as a constant.
-        let expressions = values
-            .iter()
-            .filter_map(|argument| {
-                let Some(expression) = argument.as_expression() else {
-                    self.owner
-                        .reject(argument.span(), "spread arguments unsupported");
-                    return None;
-                };
-                Some(expression)
-            })
-            .collect::<Vec<_>>();
+        let expressions = self.argument_expressions(values);
         let base = self.next_reg;
         let targets: Vec<_> = (0..expressions.len()).map(|_| self.reg()).collect();
         let count = targets.len() as u16;
         for (index, (expression, target)) in expressions.into_iter().zip(targets).enumerate() {
             if index == 0
-                && let (Expression::RegExpLiteral(literal), Some(callee)) = (expression, regexp_callee)
+                && let (Expression::RegExpLiteral(literal), Some(callee)) =
+                    (expression, regexp_callee)
             {
                 let value = self.regexp_argument_literal(literal, callee);
                 if value != target {
@@ -159,5 +174,23 @@ impl FunctionCompiler<'_, '_> {
         // The arguments' temporaries are dead once their values sit in the window.
         self.next_reg = base + count;
         (base, count)
+    }
+
+    /// The expression of each argument in order; a spread argument is rejected and left out.
+    fn argument_expressions<'v, 'a>(
+        &mut self,
+        values: &'v [Argument<'a>],
+    ) -> Vec<&'v Expression<'a>> {
+        values
+            .iter()
+            .filter_map(|argument| {
+                let Some(expression) = argument.as_expression() else {
+                    self.owner
+                        .reject(argument.span(), "spread arguments unsupported");
+                    return None;
+                };
+                Some(expression)
+            })
+            .collect::<Vec<_>>()
     }
 }

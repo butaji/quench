@@ -3,6 +3,9 @@
 use super::*;
 
 pub struct StringCaseFilter {
+    /// The first of the selector's program constants. The record's operand holds the filter in
+    /// place of the immediate, so the filter is the authority for its constant run.
+    pub start: u32,
     pub short_lengths: u64,
     pub max_length: usize,
     pub buckets: Box<[Bucket]>,
@@ -88,7 +91,7 @@ pub enum Completion {
     /// it, which no pending call names.
     ReturnsToNative,
     /// `Generates` of a for-of step whose `done` and `value` reads its records make
-    /// (`iterator_step_reads_miss`): a yield or return writes them to those reads' registers and
+    /// (the general step): a yield or return writes them to those reads' registers and
     /// the caller goes on past them, the result object unmade. Made a frame, it is `Generates`.
     StepReads(ForOfTest),
     /// A plain call of a non-suspending async function of the caller's program
@@ -113,12 +116,6 @@ pub enum Completion {
     /// keeps (`step_array_iteration_in_lane`). Made a frame, its pending call finishes the
     /// iteration on the native's path (`CallCompletion::ArrayStep`).
     ArrayStep,
-    /// A plain call a lane body made of a callee that runs in the lane (`body_calls`): its
-    /// return ends that nested run with the value, which the body's call takes. Made a
-    /// frame, it is a plain call's.
-    ReturnsToBody,
-    /// `ReturnsToBody` of a body's `new`. Made a frame, it is a construction's.
-    ConstructsToBody,
     /// A Wasm call of a JavaScript-backed import (`WasmActivation::activate_import` in `wasm_calls`), of
     /// another program than its Wasm caller's: its return gives the caller the value's Wasm
     /// form and runs the caller's program and instance again, as its side record keeps them
@@ -197,9 +194,6 @@ pub struct JsStepDispatch {
     pub exit_line: u64,
     /// The element read past a present dense element (`general_elements`).
     pub element_get: usize,
-    /// The VM's frameless call admissions (`frameless`), valid in the heap's collection
-    /// `epoch`, and the admission a site whose entry misses asks.
-    pub call_cache: usize,
     pub layout_seen: u64, // `Heap::native_layout_epoch` at the last reread of the bases (`refresh_object_bases`); `u64::MAX`: never
     /// The VM whose bases the last reread read (`refresh_object_bases`), apart from `vm`, the VM whose storage the
     /// dispatch is bound to (`bind_lane_storage`): a region's dispatch refreshes its bases without that binding.
@@ -226,16 +220,24 @@ pub const LANE_LEAVE_SITES: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneExit {
     At(usize),
-    Inlined { frame: usize, pc: u32 },
+    Inlined {
+        frame: usize,
+        pc: u32,
+    },
     Terminated,
     /// A native call made its callee's activation and the lane continues in it
     /// (`dispatch_fast::body_call_helper`).
     Callee,
     /// The activation completes with `value`, by the `Return` or the returning call at `pc`.
-    Returned { pc: usize, value: Value },
+    Returned {
+        pc: usize,
+        value: Value,
+    },
     /// The activation ends by the exception in `Vm::lane_raised`, raised at the record `pc`,
     /// which no native handler of its function took: the lane unwinds from there.
-    Threw { pc: usize },
+    Threw {
+        pc: usize,
+    },
     /// The entry's proof of its inputs failed before any instruction ran: the activation
     /// resumes at its first record, and a plan again proves no input contract.
     Entry,
@@ -374,7 +376,6 @@ pub enum LaneRoot {
 pub struct Slot<T: Copy>(pub std::mem::MaybeUninit<T>);
 
 impl Miss {
-
     /// How many reasons there are.
     pub const COUNT: usize = MISS_NAMES.len();
 }
@@ -383,25 +384,35 @@ impl Miss {
 impl Deref for JsStepDispatch {
     type Target = JsStepHead<Value>;
     #[inline(always)]
-    fn deref(&self) -> &JsStepHead<Value> { &self.head }
+    fn deref(&self) -> &JsStepHead<Value> {
+        &self.head
+    }
 }
 
 impl DerefMut for JsStepDispatch {
     #[inline(always)]
-    fn deref_mut(&mut self) -> &mut JsStepHead<Value> { &mut self.head }
+    fn deref_mut(&mut self) -> &mut JsStepHead<Value> {
+        &mut self.head
+    }
 }
 
 impl Completion {
-
     /// Whether an activation completing so carries a payload in its side record (`SidePayload`).
     #[inline]
     pub fn carries_payload(self) -> bool {
-        matches!(self, Self::Forwarder | Self::SettlesPromise | Self::AsyncRequest | Self::ToWasm | Self::ReadsTrapped | Self::AssignsTrapped)
+        matches!(
+            self,
+            Self::Forwarder
+                | Self::SettlesPromise
+                | Self::AsyncRequest
+                | Self::ToWasm
+                | Self::ReadsTrapped
+                | Self::AssignsTrapped
+        )
     }
 }
 
 impl ExitKind {
-
     #[inline]
 
     pub const fn word(self, place: u64) -> u64 {
@@ -410,13 +421,11 @@ impl ExitKind {
 }
 
 impl ExitKind {
-
     pub const KINDS: [Self; 4] = [Self::At, Self::Inlined, Self::Callee, Self::Entry];
     pub const SHIFT: u32 = u64::BITS - Self::KINDS.len().trailing_zeros();
 }
 
 impl<T: Copy> Slot<T> {
-
     #[inline(always)]
     pub const fn of(value: T) -> Self {
         Self(std::mem::MaybeUninit::new(value))

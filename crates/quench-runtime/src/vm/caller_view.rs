@@ -3,8 +3,8 @@
 //! where that state lives, a VM frame or the window of a lane activation
 //! (`crate::vm::engine_types::WindowScope`), so each lookup reads the same facts of either
 //! and no lookup needs a frame fabricated for an activation that has none.
-use super::*;
 use super::activation::FrameRecord;
+use super::*;
 
 /// What a lookup reads of the activation it runs for. Whatever else is derived of these (the
 /// function's strictness, its home atom, its private names) is read of the function's metadata
@@ -37,7 +37,6 @@ pub trait CallerView {
     /// The `with` objects of its scope chain, outermost first, among `entered`, the scope
     /// stack of the VM's frames, which a frame's chain is a suffix of.
     fn scope_chain<'a>(&'a self, entered: &'a [Value]) -> &'a [Value];
-
 }
 
 impl CallerView for Frame {
@@ -117,9 +116,14 @@ impl Vm {
     }
 
     /// The dynamic bindings `caller` owns: its environment's once that holds them, else its own.
-    pub(super) fn own_dynamic_bindings<'a>(&'a self, caller: &'a dyn CallerView) -> Option<&'a [(Atom, Value)]> {
+    pub(super) fn own_dynamic_bindings<'a>(
+        &'a self,
+        caller: &'a dyn CallerView,
+    ) -> Option<&'a [(Atom, Value)]> {
         if caller.owns_environment() {
-            self.heap.environment_bindings(caller.environment()).map(Vec::as_slice)
+            self.heap
+                .environment_bindings(caller.environment())
+                .map(Vec::as_slice)
         } else {
             Some(caller.held_bindings())
         }
@@ -148,7 +152,10 @@ impl Vm {
     }
 
     /// The metadata in `p` of the function the eval's caller runs.
-    pub(super) fn eval_caller_function<'p>(&self, p: &'p ResidualProgram) -> Option<&'p crate::bytecode::Function> {
+    pub(super) fn eval_caller_function<'p>(
+        &self,
+        p: &'p ResidualProgram,
+    ) -> Option<&'p crate::bytecode::Function> {
         p.function_get(self.eval_caller()?.function() as usize)
     }
 }

@@ -3,24 +3,18 @@
 use super::*;
 
 impl JsString {
-    /// Non-materializing shape for aggregate diagnostics: inline flat, shared flat, or rope.
-    #[cfg(feature = "profile-aggregate")]
-    pub(crate) fn profile_shape(&self) -> usize {
-        match &self.repr {
-            Repr::Flat(_) => 0,
-            Repr::Shared(inner) if inner.flat.get().is_some() => 1,
-            Repr::Shared(_) => 2,
-        }
-    }
 
     pub(super) fn from_flat(units: FlatUnits) -> Self {
         let repr = match units {
-            FlatUnits::Short(_) | FlatUnits::Ascii(_) | FlatUnits::AsciiSlice(_) | FlatUnits::AsciiPrefix(..) => {
-                Repr::Flat(units)
-            }
-            FlatUnits::Wide(_) | FlatUnits::WideSlice(_) | FlatUnits::WidePrefix(..) | FlatUnits::Latin1(_) | FlatUnits::Latin1Prefix(..) => {
-                Repr::Shared(Rc::new(JsStringInner::flat(units)))
-            }
+            FlatUnits::Short(_)
+            | FlatUnits::Ascii(_)
+            | FlatUnits::AsciiSlice(_)
+            | FlatUnits::AsciiPrefix(..) => Repr::Flat(units),
+            FlatUnits::Wide(_)
+            | FlatUnits::WideSlice(_)
+            | FlatUnits::WidePrefix(..)
+            | FlatUnits::Latin1(_)
+            | FlatUnits::Latin1Prefix(..) => Repr::Shared(Rc::new(JsStringInner::flat(units))),
             FlatUnits::Parts(_) => parts::not_written_out(),
         };
         Self { repr }
@@ -29,8 +23,12 @@ impl JsString {
     /// The string a rope node holds.
     pub(super) fn from_node(node: Rc<JsStringInner>) -> Self {
         match node.flat.get() {
-            Some(units) if units.is_ascii() => Self { repr: Repr::Flat(units.clone()) },
-            Some(_) | None => Self { repr: Repr::Shared(node) },
+            Some(units) if units.is_ascii() => Self {
+                repr: Repr::Flat(units.clone()),
+            },
+            Some(_) | None => Self {
+                repr: Repr::Shared(node),
+            },
         }
     }
 
@@ -86,7 +84,11 @@ impl JsString {
                 return units.unit(index);
             }
             let Some((left, right)) = node.halves() else {
-                return Self { repr: Repr::Shared(node) }.units().get(index);
+                return Self {
+                    repr: Repr::Shared(node),
+                }
+                .units()
+                .get(index);
             };
             if index < left.length as usize {
                 node = left;
@@ -100,7 +102,9 @@ impl JsString {
     #[cold]
     pub(super) fn read_rope_unkept<R>(&self, read: impl FnOnce(Units<'_>) -> R) -> R {
         let mut read = Some(read);
-        if let Some(result) = self.with_ascii_rope_bytes(|bytes| (read.take().expect("read once"))(Units::Ascii(bytes))) {
+        if let Some(result) = self
+            .with_ascii_rope_bytes(|bytes| (read.take().expect("read once"))(Units::Ascii(bytes)))
+        {
             return result;
         }
         (read.take().expect("read once"))(self.flat_unkept().view())
@@ -109,7 +113,10 @@ impl JsString {
     /// Whether the string holds the flat form a string record reads in place (`native_string`): its
     /// units held by the record, short or ASCII or wide, rather than a rope, a slice or parts.
     pub fn holds_record_form(&self) -> bool {
-        matches!(&self.repr, Repr::Flat(FlatUnits::Short(_) | FlatUnits::Ascii(_) | FlatUnits::Wide(_)))
+        matches!(
+            &self.repr,
+            Repr::Flat(FlatUnits::Short(_) | FlatUnits::Ascii(_) | FlatUnits::Wide(_))
+        )
     }
 
     /// The flat units when the string already has them: never flattens a rope, so a
@@ -146,7 +153,9 @@ impl JsString {
                 Some(units) => std::borrow::Cow::Borrowed(units),
                 // Decoded text shares no storage a copy could leave in place: its units are
                 // made once and kept, so each reader does not decode them again.
-                None if inner.unflattened_host().is_some() => std::borrow::Cow::Borrowed(self.flat()),
+                None if inner.unflattened_host().is_some() => {
+                    std::borrow::Cow::Borrowed(self.flat())
+                }
                 None => std::borrow::Cow::Owned(Self::flattened(inner)),
             },
         }

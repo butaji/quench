@@ -2,28 +2,33 @@
 //! an f64 stored as the kind's element, as the typed array element get and set do.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::tier_surface::TypedArrayKind;
-use quench_runtime::staged::typed_elements::{
-    element_number, store_double_element, store_number_element, NATIVE_LITTLE_ENDIAN,
-};
 use quench_runtime::Value;
+use quench_runtime::staged::typed_elements::{
+    NATIVE_LITTLE_ENDIAN, element_number, store_double_element, store_number_element,
+};
+use quench_runtime::tier_surface::TypedArrayKind;
 
 /// Decodes `out.len()` elements of `kind` from element `first`, stepping by `step`.
 ///
 /// # Safety
 /// Every element read lies inside the typed array whose first element is at `elements`.
 #[inline(always)]
-pub(crate) unsafe fn load(kind: TypedArrayKind, elements: *const u8, first: i64, step: i64, out: &mut [f64]) {
+pub(crate) unsafe fn load(
+    kind: TypedArrayKind,
+    elements: *const u8,
+    first: i64,
+    step: i64,
+    out: &mut [f64],
+) {
     // Each arm loads with its kind as a constant, so the staged element load (`element_number`)
     // folds to that kind's one conversion, as the typed array element get makes it.
     macro_rules! load {
         ($kind:expr) => {{
             let width = $kind.width();
             for (k, o) in out.iter_mut().enumerate() {
+                let byte = (first + step * k as i64) as isize * width as isize;
                 // SAFETY: the caller's contract, for the element at `first + step * k`.
-                let field = unsafe {
-                    std::slice::from_raw_parts(elements.offset(((first + step * k as i64) as isize) * width as isize), width)
-                };
+                let field = unsafe { std::slice::from_raw_parts(elements.offset(byte), width) };
                 *o = element_number($kind, field, NATIVE_LITTLE_ENDIAN);
             }
         }};
@@ -47,8 +52,7 @@ pub(crate) unsafe fn load(kind: TypedArrayKind, elements: *const u8, first: i64,
 /// Stores `numbers` as elements of `kind` from element `first`, stepping by `step`.
 ///
 /// # Safety
-/// Every element written lies inside the typed array whose first element is at `elements`,
-/// whose buffer is the view's alone.
+/// Every element written lies inside the typed array at `elements`, which owns its buffer alone.
 #[inline(always)]
 pub(crate) unsafe fn store(
     kind: TypedArrayKind,
@@ -57,18 +61,15 @@ pub(crate) unsafe fn store(
     step: isize,
     numbers: impl Iterator<Item = f64>,
 ) {
-    // Each arm stores with its kind as a constant, so the staged element store folds to that kind's
-    // one conversion: `store_number_element` for an integer or float Number, then
-    // `store_double_element` for a non-integer Number into an integer kind (ToUint8 modulo the
-    // width, ToUint8Clamp, ToUint16, ToUint32). The integer kinds of one width store alike.
+    // Each arm stores with its kind as a constant, folding the staged store to that kind's
+    // conversion; `store_double_element` takes non-integer Numbers into integer kinds.
     macro_rules! store {
         ($kind:expr) => {{
-            let width = $kind.width() as isize;
-            for (k, number) in numbers.enumerate() {
-                let value = Value::number(number);
+            for (k, value) in numbers.map(Value::number).enumerate() {
                 // SAFETY: the caller's contract, for the element at `first + step * k`.
                 unsafe {
-                    let target = elements.offset((first + step * k as isize) * width);
+                    let target =
+                        elements.offset((first + step * k as isize) * $kind.width() as isize);
                     if !store_number_element($kind, target, value) {
                         store_double_element($kind, target, value);
                     }

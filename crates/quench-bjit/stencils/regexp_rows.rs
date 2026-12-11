@@ -8,11 +8,15 @@
 #![allow(dead_code)]
 
 use crate::regexp_layout::*;
-use crate::words::{S, hole64};
+use crate::words::{HIGH_SHIFT, S, hole64};
 
-use super::regexp_stage::{assertion, backtrack, enter, restart, test, Stencil, Way};
-use super::regexp_stage::machine::{self as m, Cursor, Machine, Resumed, Step};
+use super::regexp_stage::machine::{self as m, Cursor, Machine, Step};
 use super::regexp_stage::matcher::AssertionTest;
+use super::regexp_stage::{Stencil, UnitTest, Way, assertion, backtrack, enter, restart, test};
+/// A row's second flag bit in its code operand (the first is `1`).
+const FLAG_TWO: u8 = 2;
+/// The pc a step does not take or continue to: no row's pc equals it, so nothing is patched.
+const NO_PC: u32 = u32::MAX;
 
 /// The row of codes `K`, `A`, `B` (`regexp_layout.rs`): hole 1 its pc, holes 2 to 4 its
 /// instruction's operands; its way on (`Stencil::finish`) the next pc, or the pc the kind takes.
@@ -20,50 +24,207 @@ use super::regexp_stage::matcher::AssertionTest;
 pub(crate) unsafe fn run<const K: u8, const A: u8, const B: u8>(s: S) -> Way {
     let mut stage = unsafe { Stencil::of(s) };
     let pc = hole64::<HOLE_PC>() as u32;
-    let (first, second, third) = (hole64::<HOLE_FIRST>(), hole64::<HOLE_SECOND>(), hole64::<HOLE_THIRD>());
+    let (first, second, third) = (
+        hole64::<HOLE_FIRST>(),
+        hole64::<HOLE_SECOND>(),
+        hole64::<HOLE_THIRD>(),
+    );
     let at = Cursor::at(pc, stage.s.p[0]);
-    let none = u32::MAX;
     let (step, taken) = match K {
-        UNIT => (m::unit(&mut stage, test::<A, HOLE_FIRST>(), at), none),
-        UNIT_BACK => (m::unit_back(&mut stage, test::<A, HOLE_FIRST>(), at), none),
-        UNIT_REPEAT => (m::unit_repeat(&mut stage, (test::<A, HOLE_FIRST>(), second as u32, third as u32), (B & 1 != 0, B & 2 != 0), at), none),
-        UNIT_REPEAT_BACK => (m::unit_repeat_back(&mut stage, (test::<A, HOLE_FIRST>(), second as u32, third as u32, B != 0), at), none),
-        ASSERT => {
-            let test = AssertionTest { assertion: const { assertion(A) }, multiline: B & 1 != 0, word_ignore_case: B & 2 != 0 };
-            (m::assertion(&mut stage, test, at), none)
-        }
-        SPLIT => (m::split(&mut stage, first as u32, at), none),
-        GUARDED_SPLIT => {
-            let guard = stage.guard(second as u32);
-            (m::guarded_split(&mut stage, first as u32, guard, at), first as u32)
-        }
-        DISPATCH => (m::dispatch(&mut stage, first as u32, at), none),
         JUMP => return Way::Taken(stage.s),
-        CAPTURE_OPEN => (m::capture_open(&mut stage, (first as u32, second as u32, A != 0), at), none),
-        CAPTURE_CLOSE => (m::capture_close(&mut stage, (first as u32, second as u32), at), none),
-        CAPTURE_CLOSE_BACK => (m::capture_close_back(&mut stage, (first as u32, second as u32), at), none),
-        RESET_CAPTURES => (m::reset_captures(&mut stage, (first as u32, second as u32), at), none),
-        LOOP_INIT => (m::loop_init(&mut stage, first as u32, at), none),
-        // Hole 2 the counter, hole 3 the minimum (high half) and maximum, hole 4 the exit.
-        LOOP_HEAD => (m::loop_head(&mut stage, (first as u32, (second >> 32) as u32, second as u32), (A != 0, third as u32), at), third as u32),
-        LOOP_ITERATE => (m::loop_iterate(&mut stage, first as u32, at), none),
-        EMPTY_CHECK => (m::empty_check(&mut stage, first as u32, at), none),
-        // Hole 2 the counter (high half) and start, hole 3 the minimum, hole 4 the head.
-        LOOP_TAIL => (m::loop_tail(&mut stage, ((first >> 32) as u32, first as u32, second as u32, third as u32), at), third as u32),
-        BACKREFERENCE => (m::backreference(&mut stage, (first as u32, second as u32), (A & 1 != 0, A & 2 != 0, B != 0), at), none),
-        CLASS_WIDTHS => (m::class_widths(&mut stage, (first as u32, A != 0), at), none),
-        // Hole 2 the end, hole 3 the mark's slot.
-        LOOK => {
-            stage.look = (second as usize, A != 0, first as u32);
-            (stage.lookaround((A != 0, first as u32), at), none)
+        UNIT | UNIT_BACK | UNIT_REPEAT | UNIT_REPEAT_BACK => {
+            unit_step::<K, A, B>(&mut stage, at, second, third)
         }
-        LOOK_SUCCEED => {
-            stage.look = (second as usize, A != 0, first as u32);
-            (stage.look_succeed(at), first as u32)
+        ASSERT | BACKREFERENCE | CLASS_WIDTHS => {
+            subject_step::<K, A, B>(&mut stage, at, first, second)
         }
-        _ => (Step::Fail, none),
+        SPLIT | GUARDED_SPLIT | DISPATCH => choice_step::<K>(&mut stage, at, first, second),
+        CAPTURE_OPEN | CAPTURE_CLOSE | CAPTURE_CLOSE_BACK | RESET_CAPTURES => {
+            capture_step::<K, A>(&mut stage, at, first, second)
+        }
+        LOOP_INIT | LOOP_HEAD | LOOP_ITERATE | EMPTY_CHECK | LOOP_TAIL => {
+            loop_step::<K, A>(&mut stage, at, first, second, third)
+        }
+        LOOK | LOOK_SUCCEED => look_step::<K, A>(&mut stage, at, first, second),
+        _ => (Step::Fail, NO_PC),
     };
     stage.finish(step, pc + 1, taken)
+}
+
+/// The unit rows: one unit matched by the test in hole 2, or a counted run of units (holes 3
+/// and 4 the minimum and the maximum or the follower).
+#[inline(always)]
+fn unit_step<const K: u8, const A: u8, const B: u8>(
+    stage: &mut Stencil,
+    at: Cursor,
+    second: u64,
+    third: u64,
+) -> (Step<usize>, u32) {
+    match K {
+        UNIT => (m::unit(stage, test::<A, HOLE_FIRST>(), at), NO_PC),
+        UNIT_BACK => (m::unit_back(stage, test::<A, HOLE_FIRST>(), at), NO_PC),
+        UNIT_REPEAT => (
+            m::unit_repeat(
+                stage,
+                (test::<A, HOLE_FIRST>(), second as u32, third as u32),
+                (B & 1 != 0, B & FLAG_TWO != 0),
+                at,
+            ),
+            NO_PC,
+        ),
+        UNIT_REPEAT_BACK => (
+            m::unit_repeat_back(
+                stage,
+                (test::<A, HOLE_FIRST>(), second as u32, third as u32, B != 0),
+                at,
+            ),
+            NO_PC,
+        ),
+        _ => (Step::Fail, NO_PC),
+    }
+}
+
+/// The rows that test the subject at the cursor: an assertion, a back-reference, a class's
+/// widths.
+#[inline(always)]
+fn subject_step<const K: u8, const A: u8, const B: u8>(
+    stage: &mut Stencil,
+    at: Cursor,
+    first: u64,
+    second: u64,
+) -> (Step<usize>, u32) {
+    match K {
+        ASSERT => {
+            let test = AssertionTest {
+                assertion: const { assertion(A) },
+                multiline: B & 1 != 0,
+                word_ignore_case: B & FLAG_TWO != 0,
+            };
+            (m::assertion(stage, test, at), NO_PC)
+        }
+        BACKREFERENCE => (
+            m::backreference(
+                stage,
+                (first as u32, second as u32),
+                (A & 1 != 0, A & FLAG_TWO != 0, B != 0),
+                at,
+            ),
+            NO_PC,
+        ),
+        CLASS_WIDTHS => (m::class_widths(stage, (first as u32, A != 0), at), NO_PC),
+        _ => (Step::Fail, NO_PC),
+    }
+}
+
+/// The rows that branch: a split, a guarded split (hole 3 its guard, taken at hole 2), a
+/// dispatch.
+#[inline(always)]
+fn choice_step<const K: u8>(
+    stage: &mut Stencil,
+    at: Cursor,
+    first: u64,
+    second: u64,
+) -> (Step<usize>, u32) {
+    match K {
+        SPLIT => (m::split(stage, first as u32, at), NO_PC),
+        GUARDED_SPLIT => {
+            let guard = stage.guard(second as u32);
+            (
+                m::guarded_split(stage, first as u32, guard, at),
+                first as u32,
+            )
+        }
+        DISPATCH => (m::dispatch(stage, first as u32, at), NO_PC),
+        _ => (Step::Fail, NO_PC),
+    }
+}
+
+/// The rows that set and close capture slots: the open and close of a group, and the reset of
+/// the captures a repeat's body owns.
+#[inline(always)]
+fn capture_step<const K: u8, const A: u8>(
+    stage: &mut Stencil,
+    at: Cursor,
+    first: u64,
+    second: u64,
+) -> (Step<usize>, u32) {
+    match K {
+        CAPTURE_OPEN => (
+            m::capture_open(stage, (first as u32, second as u32, A != 0), at),
+            NO_PC,
+        ),
+        CAPTURE_CLOSE => (
+            m::capture_close(stage, (first as u32, second as u32), at),
+            NO_PC,
+        ),
+        CAPTURE_CLOSE_BACK => (
+            m::capture_close_back(stage, (first as u32, second as u32), at),
+            NO_PC,
+        ),
+        RESET_CAPTURES => (
+            m::reset_captures(stage, (first as u32, second as u32), at),
+            NO_PC,
+        ),
+        _ => (Step::Fail, NO_PC),
+    }
+}
+
+/// The rows of a counted loop: its init, head (hole 2 the counter, hole 3 the minimum (high
+/// half) and maximum, hole 4 the exit), iterate, empty check, and tail (hole 2 the counter
+/// (high half) and start, hole 3 the minimum, hole 4 the head).
+#[inline(always)]
+fn loop_step<const K: u8, const A: u8>(
+    stage: &mut Stencil,
+    at: Cursor,
+    first: u64,
+    second: u64,
+    third: u64,
+) -> (Step<usize>, u32) {
+    match K {
+        LOOP_INIT => (m::loop_init(stage, first as u32, at), NO_PC),
+        LOOP_HEAD => (
+            m::loop_head(
+                stage,
+                (first as u32, (second >> HIGH_SHIFT) as u32, second as u32),
+                (A != 0, third as u32),
+                at,
+            ),
+            third as u32,
+        ),
+        LOOP_ITERATE => (m::loop_iterate(stage, first as u32, at), NO_PC),
+        EMPTY_CHECK => (m::empty_check(stage, first as u32, at), NO_PC),
+        LOOP_TAIL => (
+            m::loop_tail(
+                stage,
+                (
+                    (first >> HIGH_SHIFT) as u32,
+                    first as u32,
+                    second as u32,
+                    third as u32,
+                ),
+                at,
+            ),
+            third as u32,
+        ),
+        _ => (Step::Fail, NO_PC),
+    }
+}
+
+/// The rows of a lookaround: its mark (hole 2 the end, hole 3 the mark's slot) is set before
+/// the body runs.
+#[inline(always)]
+fn look_step<const K: u8, const A: u8>(
+    stage: &mut Stencil,
+    at: Cursor,
+    first: u64,
+    second: u64,
+) -> (Step<usize>, u32) {
+    stage.look = (second as usize, A != 0, first as u32);
+    match K {
+        LOOK => (m::look(stage, (A != 0, first as u32), at), NO_PC),
+        LOOK_SUCCEED => (m::look_succeed(stage, at), first as u32),
+        _ => (Step::Fail, NO_PC),
+    }
 }
 
 /// The resume of kind `A` (its test's kind `B`) at hole 1's pc, from the frame the backtrack
@@ -75,23 +236,13 @@ pub(crate) unsafe fn resume<const A: u8, const B: u8>(s: S) -> Way {
     let mut stage = unsafe { Stencil::of(s) };
     let pc = hole64::<HOLE_PC>() as u32;
     let [_, first, second] = Stencil::frame(stage.s.p[1]);
-    let entry = match A {
-        RESUME_CHOICE => Resumed::Choice { pc, position: second },
-        RESUME_GREEDY => Resumed::Greedy { pc, floor: first, position: second },
-        RESUME_LAZY => Resumed::Lazy { pc, test: test::<B, HOLE_FIRST>(), ceiling: first, position: second },
-        RESUME_GREEDY_BACK => Resumed::GreedyBack { pc, ceiling: first, position: second },
-        RESUME_LAZY_BACK => Resumed::LazyBack { pc, test: test::<B, HOLE_FIRST>(), floor: first, position: second },
-        // A lookahead's mark: the body found no match. Hole 2 the lookahead's end.
-        _ => {
-            if B == 0 {
-                return Way::Fail(stage.s);
-            }
-            stage.s.p[0] = first;
-            return Way::Taken(stage.s);
+    match Stencil::resumed::<A, B>(pc, first, second) {
+        Some(entry) => {
+            let step = m::resume(&mut stage, entry);
+            stage.finish(step, NO_PC, pc)
         }
-    };
-    let step = m::resume(&mut stage, entry);
-    stage.finish(step, u32::MAX, pc)
+        None => stage.look_failed::<B>(first),
+    }
 }
 
 /// The row of codes `K`, `A`, `B`, whatever its kind.

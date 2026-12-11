@@ -25,14 +25,19 @@ impl<'a, A: GlobalAlloc> Block<'a, A> {
         // SAFETY: every fixture layout is nonzero and valid.
         let pointer = unsafe { allocator.alloc(layout) };
         let pointer = NonNull::new(pointer).unwrap_or_else(|| handle_alloc_error(layout));
-        Self { allocator, pointer, layout }
+        Self {
+            allocator,
+            pointer,
+            layout,
+        }
     }
 
     fn resize(&mut self, layout: Layout) {
         // SAFETY: this block owns the allocation under its current layout. The
         // fixture keeps alignment unchanged and requests a nonzero size.
         let pointer = unsafe {
-            self.allocator.realloc(self.pointer.as_ptr(), self.layout, layout.size())
+            self.allocator
+                .realloc(self.pointer.as_ptr(), self.layout, layout.size())
         };
         let pointer = NonNull::new(pointer).unwrap_or_else(|| handle_alloc_error(layout));
         self.pointer = pointer;

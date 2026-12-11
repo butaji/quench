@@ -1,8 +1,8 @@
 //! In-place fast paths for `Array.prototype.at`, `lastIndexOf`, `reverse`, `toReversed` and
 //! `with`: each completes the call with no guest code and no raised error, or answers `None`
 //! so the general native runs.
-use super::super::*;
 use super::super::array_view::{Match, Search};
+use super::super::*;
 
 /// The `indexOf`-style result for "not found".
 const NOT_FOUND: i32 = -1;
@@ -28,8 +28,8 @@ impl Vm {
     /// The `undefined` a read past the end of `receiver` gives when `receiver` is an array of this
     /// realm's `Array.prototype` and no prototype on that chain holds an index; `None` otherwise.
     fn undefined_past_end(&self, receiver: Value) -> Option<Value> {
-        let of_array_proto = self.heap.array(receiver)?.proto() == self.array_proto;
-        (of_array_proto && self.chain_holds_no_index(self.array_proto)).then_some(Value::UNDEFINED)
+        let of_array_proto = self.heap.array(receiver)?.proto() == self.proto.array;
+        (of_array_proto && self.chain_holds_no_index(self.proto.array)).then_some(Value::UNDEFINED)
     }
 
     /// `Array.prototype.lastIndexOf(searchElement, fromIndex)` over a dense array, searched with
@@ -59,7 +59,9 @@ impl Vm {
         if !array.holds_ordinary_elements() {
             return None;
         }
-        super::super::index::mutable_array_elements(array.elements_mut()).reverse_unless_holed().then_some(receiver)
+        super::super::index::mutable_array_elements(array.elements_mut())
+            .reverse_unless_holed()
+            .then_some(receiver)
     }
 
     /// `Array.prototype.toReversed()` of a dense array with no hole: a new array of its elements in
@@ -111,5 +113,10 @@ fn last_index_start(from: Option<Value>, length: usize) -> Option<isize> {
         Some(from) => (true, i64::from(from.as_int()?)),
     };
     let mut stage = crate::staged::Concrete::new(std::ptr::null());
-    Some(crate::staged::array_search::last_index_start_row(&mut stage, present, from as u64, length as u64) as i64 as isize)
+    Some(crate::staged::array_search::last_index_start_row(
+        &mut stage,
+        present,
+        from as u64,
+        length as u64,
+    ) as i64 as isize)
 }

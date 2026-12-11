@@ -27,10 +27,10 @@ pub(crate) fn admits(function: &Function) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{admits, STRAIGHT_LINE_LIMIT};
+    use super::{STRAIGHT_LINE_LIMIT, admits};
     use crate::bytecode::{Instr, Op};
-    use crate::compile::liveness::RegisterMasks;
     use crate::compile::MethodSiteSpec;
+    use crate::compile::liveness::RegisterMasks;
     use crate::test_host::TestHost;
     use crate::vm::Vm;
     use crate::{Engine, ResidualProgram};
@@ -52,14 +52,23 @@ mod tests {
 
     #[test]
     fn a_long_body_without_a_backward_jump_is_over_budget() {
-        assert!(admits(&program_of(STRAIGHT_LINE_LIMIT - 1, None).functions[0]));
-        assert!(!admits(&program_of(STRAIGHT_LINE_LIMIT + 1, None).functions[0]));
-        assert!(!admits(&program_of(STRAIGHT_LINE_LIMIT + 1, Some((0, 2))).functions[0]), "a forward jump is not a loop");
+        assert!(admits(
+            &program_of(STRAIGHT_LINE_LIMIT - 1, None).functions[0]
+        ));
+        assert!(!admits(
+            &program_of(STRAIGHT_LINE_LIMIT + 1, None).functions[0]
+        ));
+        assert!(
+            !admits(&program_of(STRAIGHT_LINE_LIMIT + 1, Some((0, 2))).functions[0]),
+            "a forward jump is not a loop"
+        );
     }
 
     #[test]
     fn a_long_looping_body_stays_in_budget() {
-        assert!(admits(&program_of(STRAIGHT_LINE_LIMIT + 1, Some((STRAIGHT_LINE_LIMIT, 1))).functions[0]));
+        assert!(admits(
+            &program_of(STRAIGHT_LINE_LIMIT + 1, Some((STRAIGHT_LINE_LIMIT, 1))).functions[0]
+        ));
     }
 
     #[test]
@@ -74,7 +83,8 @@ mod tests {
     fn run(source: &str) -> Vec<String> {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "budget-run.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(source, "budget-run.js").unwrap())
+            .unwrap();
         let lines = output.borrow().clone();
         lines
     }
@@ -84,7 +94,9 @@ mod tests {
         // A straight-line body past the budget and the same body in a loop (inside it), each
         // doing calls and copies between temporaries, compute what the plain arithmetic does.
         let rounds = 2000;
-        let long: String = (0..rounds).map(|i| format!("t = o.f({i}, a); a = t + {i}; b = a - t; ")).collect();
+        let long: String = (0..rounds)
+            .map(|i| format!("t = o.f({i}, a); a = t + {i}; b = a - t; "))
+            .collect();
         let source = format!(
             "const o = {{ f(x, y) {{ return x ^ y; }} }};\
              function straight(a) {{ let t, b; {long} return a + b; }}\

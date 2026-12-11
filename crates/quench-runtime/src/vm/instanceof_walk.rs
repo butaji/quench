@@ -43,7 +43,13 @@ impl Vm {
     fn instanceof_by_words(&self, value: Value, target: ProtoLink) -> Option<bool> {
         let records = self.heap.object_record_base()? as u64;
         let mut stage = crate::staged::Concrete::new(std::ptr::null());
-        crate::staged::object::instanceof_by_words(&mut stage, records, value.to_bits(), u64::from(target.bits()), ())
+        crate::staged::object::instanceof_by_words(
+            &mut stage,
+            records,
+            value.to_bits(),
+            u64::from(target.bits()),
+            (),
+        )
     }
 
     /// What the steady case remembers of `constructor` (its layout, its prototype slot, the holder it inherits
@@ -54,27 +60,30 @@ impl Vm {
         if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
             return None;
         }
-        let (shape, slot) = self.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
+        let (shape, slot) =
+            self.proof.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
         let holder = object.proto();
         if shape != object.shape()
-            || object.proto_link() != self.instanceof_has_instance_link && !self.remembers_inheriting_holder(holder)
+            || object.proto_link() != self.proof.instanceof_has_instance_link
+                && !self.remembers_inheriting_holder(holder)
         {
             return None;
         }
         // SAFETY: as `steady_instanceof`: the memo names the slot of `prototype` in the shape it holds.
         let prototype = unsafe { self.heap.property_get_shaped(object, slot) }?;
-        Some((object, ProtoLink::object_record(prototype.direct_object_index()?)?.bits(), slot))
-    }
-
-    /// The encoded `prototype` link `instanceof constructor` tests a chain for, where the steady case proved
-    /// the constructor (`proved_constructor`).
-    pub(super) fn instanceof_link(&self, constructor: Value) -> Option<u32> {
-        self.proved_constructor(constructor).map(|(_, link, _)| link)
+        Some((
+            object,
+            ProtoLink::object_record(prototype.direct_object_index()?)?.bits(),
+            slot,
+        ))
     }
 
     /// The facts a lowering may take of `instanceof constructor` as Stable, from what the steady case
     /// remembers of the constructor (`proved_constructor`): `None` where the steady case has not proved them.
-    pub fn instanceof_fact(&self, constructor: Value) -> Option<crate::code_dependencies::InstanceofFact> {
+    pub fn instanceof_fact(
+        &self,
+        constructor: Value,
+    ) -> Option<crate::code_dependencies::InstanceofFact> {
         let (object, link, slot) = self.proved_constructor(constructor)?;
         Some(crate::code_dependencies::InstanceofFact {
             link,
@@ -85,16 +94,35 @@ impl Vm {
         })
     }
 
+    /// `instanceof_fact` where compiled code can hold it: the `prototype` slot's observation is the
+    /// one its dependency subscribes to (`InstanceofFact::slot_dependency`). Where it is not (the
+    /// arena keeps no slot representations, or the slot held another class) the subscription at
+    /// publication would fail and retire the body, so the row takes its helper step instead.
+    pub fn held_instanceof_fact(
+        &self,
+        constructor: Value,
+    ) -> Option<crate::code_dependencies::InstanceofFact> {
+        let fact = self.instanceof_fact(constructor)?;
+        let held = fact.slot_dependency();
+        (self.heap.slot_type(held.shape, usize::from(held.slot)) == held.ty).then_some(fact)
+    }
+
     /// The objects `@@hasInstance` is looked up on from `constructor` (itself first) to the native holder,
     /// that one included: a new prototype of any, or an `@@hasInstance` of its own, would change what the
     /// lookup finds. `None` where the chain does not reach the holder.
-    fn has_instance_chain(&self, constructor: Value) -> Option<crate::code_dependencies::PrototypeChain> {
+    fn has_instance_chain(
+        &self,
+        constructor: Value,
+    ) -> Option<crate::code_dependencies::PrototypeChain> {
         let mut current = constructor;
         let mut depth = 1u8;
-        while current != self.instanceof_has_instance_holder {
+        while current != self.proof.instanceof_has_instance_holder {
             current = self.heap.object(current)?.proto();
             depth = depth.checked_add(1)?;
         }
-        Some(crate::code_dependencies::PrototypeChain { link: ProtoLink::of(constructor).bits(), depth })
+        Some(crate::code_dependencies::PrototypeChain {
+            link: ProtoLink::of(constructor).bits(),
+            depth,
+        })
     }
 }

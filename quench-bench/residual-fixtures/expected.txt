@@ -1,3 +1,61 @@
 null_read.js 2|0|null_read 3|aot
 null_read.js 3|1|TypeError: Cannot read properties of null|aot
 redefine.js 100000|0|redefine 50000|engine
+statics.js 10|0|statics 10 6|aot
+math_fields.js 10|0|math_fields 2702 -5|aot
+literals.js 10|0|literals 30 90|aot
+grow.js 10|0|grow 45 10 1|aot
+env.js 10|0|env 225 30|aot
+harness.js 10|0|harness 135 10|aot
+continuation.js 10|0|continuation 45 45|aot
+swallow.js 10|0|swallow 30|aot
+copies.js 10|0|copies 10 10 90|aot
+runner.js 10|0|runner 55|aot
+object_literal.js 10|0|object_literal 1 1|aot
+growing_sum.js 10|0|growing_sum 1|aot
+date.js 10|0|date 1 1 1|aot
+math.js 10|0|math 11 2 1|aot
+index_store.js 3|0|index_store 37|aot
+copy_bound.js 3|0|copy_bound 26|aot
+wrap_counter.js 10|0|wrap_counter 25|aot
+module_classes.js 3|0|module_classes 3|aot
+number_format.js 10|0|=node|aot
+intrinsics.js 10|0|=node|aot
+field_counter.js 10|0|field_counter 38|aot
+holes.js 10|0|holes 240|aot
+optional.js 10|0|optional 9|aot
+null_id.js 10|0|null_id 305|aot
+constructor_statics.js 10|0|=node|aot
+exceptions.js 10|0|=node|aot
+computed_consts.js 10|0|=node|aot
+to_int32.js 10|0|=node|aot
+hole_null.js 10|0|=node|aot
+uncaught.js 10|1|TypeError: value 6 over 5|aot
+prototype_defaults.js 10|0|=node|aot
+number_text.js 10|0|=node|aot
+char_codes.js 10|0|=node|aot
+booleans.js 10|0|=node|aot
+strings.js 10|0|=node|aot
+join.js 10|0|=node|aot
+number_truth.js 10|0|=node|aot
+unbound_global.js 10|0|=node|aot
+unbound_uncaught.js 10|1|ReferenceError: report is not defined|aot
+grown_read.js 10|0|=node|aot
+nullable_union.js 10|0|=node|aot
+prototype_chain.js 10|0|=node|aot
+array_pop.js 10|0|=node|aot
+dense_switch.js 10|0|=node|aot
+grown_store.js 10|0|=node|aot
+super_method.js 10|0|=node|aot
+integral_keys.js 5|0|=node|aot
+loop_step.js 10|0|=node|aot
+loop_bound_reload.js 2|0|=node|aot
+clamp_truncate.js 2|0|=node|aot
+bound_identity.js 100000|0|bound_identity 6|aot
+pop_bound.js 1000|0|=node|aot
+global_undefined.js 1000|0|=node|aot
+text_length.js 1000|0|=node|aot
+path_bound.js 100|0|=node|aot
+optional_update.js 1000|0|=node|aot
+global_divisor.js 5000|0|=node|aot
+integer_extremes.js 5000|0|=node|aot

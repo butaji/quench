@@ -30,7 +30,10 @@ impl Vm {
     /// `enum_cache_shape` of the ordinary object record `data`, for a caller that holds it.
     #[inline(always)]
     fn enum_cache_shape_of(&self, data: &Object) -> Option<u32> {
-        if data.has_exotic_access() || data.has_side_descriptors() || data.boxed_primitive().is_some() {
+        if data.has_exotic_access()
+            || data.has_side_descriptors()
+            || data.boxed_primitive().is_some()
+        {
             return None;
         }
         let shape = data.shape();
@@ -47,7 +50,7 @@ impl Vm {
             return false;
         };
         let (target_shape, target_proto) = (target_data.shape(), target_data.proto());
-        if target_proto != self.object_proto || !self.is_fresh_empty(target_data) {
+        if target_proto != self.proto.object || !self.is_fresh_empty(target_data) {
             return false;
         }
         let Some(source_data) = self.heap.object_record(source) else {
@@ -57,26 +60,46 @@ impl Vm {
             return false;
         };
         let memoized = self
-            .plain_assign_shapes
+            .shape
+            .plain_assign
             .get(target_shape, (source_shape, target_proto))
             .filter(|entry| entry.cell.holds());
-        let (Some(entry), Some(slots)) = (memoized, self.enumerable_keys.get(source_shape)) else {
+        let (Some(entry), Some(slots)) = (memoized, self.shape.enumerable_keys.get(source_shape))
+        else {
             return false;
         };
         // The memo's word proof makes the source's contiguous words the target's: one run copy.
         // `target` is fresh (`is_fresh_empty`): no prototype, so the adds name no method cache's
         // chain and need no `note_plain_copy_atoms`.
-        if entry.words == Some(self.heap.slot_encoding_epoch()) && self.heap.copy_slot_words(target, source, entry.shape) {
+        if entry.words == Some(self.heap.slot_encoding_epoch())
+            && self.heap.copy_slot_words(target, source, entry.shape)
+        {
             return true;
         }
+        self.initialize_copy_values(target, source, entry.shape, &slots)
+    }
+
+    /// Initializes `target` as `shape`, its slots read from `source` by `slots`: false, before
+    /// any effect, when the source's values cannot be read.
+    fn initialize_copy_values(
+        &mut self,
+        target: Value,
+        source: Value,
+        shape: u32,
+        slots: &super::super::enumerable_key_memo::EnumerableSlots,
+    ) -> bool {
         let Some(source_data) = self.heap.object_record(source) else {
             return false;
         };
-        let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::from_elem(Value::UNDEFINED, slots.len());
-        if !self.read_shaped_values(source_data, &slots, &mut values) {
+        let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::from_elem(
+            Value::UNDEFINED,
+            slots.len(),
+        );
+        if !self.read_shaped_values(source_data, slots, &mut values) {
             return false;
         }
-        self.heap.initialize_object_properties(target, entry.shape, &values);
+        self.heap
+            .initialize_object_properties(target, shape, &values);
         true
     }
 
@@ -110,7 +133,9 @@ impl Vm {
         if self.heap.object_record(target)?.has_exotic_access() {
             return None;
         }
-        if let [source] = sources && self.copy_into_fresh_empty(target, *source) {
+        if let [source] = sources
+            && self.copy_into_fresh_empty(target, *source)
+        {
             return Some(target);
         }
         for &source in sources {

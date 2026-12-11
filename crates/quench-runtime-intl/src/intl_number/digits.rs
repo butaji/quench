@@ -8,8 +8,7 @@ const DIGITS_PER_GROUP: usize = 3;
 const MIN2_GROUPING_DIGITS: usize = 5;
 /// The exponent step of engineering notation.
 const ENGINEERING_EXPONENT_STEP: i32 = 3;
-/// The digit a rounding decision compares its discarded head against.
-const HALF_DIGIT: u8 = 5;
+use quench_runtime::units::HALF_DIGIT;
 /// The divisor that tells an even digit from an odd one.
 const PARITY_DIVISOR: u8 = 2;
 /// The fraction a rounding decision treats as a tie.
@@ -146,7 +145,12 @@ fn increment_digit_run_chars(digits: &mut Vec<char>) {
     }
 }
 
-pub(crate) fn format_significant_integer(value: f64, maximum: usize, mode: &str, negative: bool) -> String {
+pub(crate) fn format_significant_integer(
+    value: f64,
+    maximum: usize,
+    mode: &str,
+    negative: bool,
+) -> String {
     let (mut digits, decimal_position) = significant_digits(value);
     if digits.len() > maximum {
         let round_up = significant_round_up(mode, &digits, maximum, negative);
@@ -222,7 +226,14 @@ fn split_decimal_digits(unsigned: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether a decimal string's discarded digits round the kept fraction up under `mode`.
-fn decimal_round_up(mode: &str, discarded: &[u8], first: u8, tail_nonzero: bool, retained_last: u8, negative: bool) -> bool {
+fn decimal_round_up(
+    mode: &str,
+    discarded: &[u8],
+    first: u8,
+    tail_nonzero: bool,
+    retained_last: u8,
+    negative: bool,
+) -> bool {
     let discard = Discard {
         first,
         tail_nonzero,

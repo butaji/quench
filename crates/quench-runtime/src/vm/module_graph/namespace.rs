@@ -9,7 +9,7 @@ impl Vm {
         module: &ModuleSource,
     ) -> Result<Option<Value>, JsError> {
         if !p.is_module()
-            || self.active_program != ProgramId::MAIN
+            || self.active.program != ProgramId::MAIN
             || !crate::module_identity::same_name(&module.name, &p.source_name)
         {
             return Ok(None);
@@ -25,8 +25,49 @@ impl Vm {
             crate::module_identity::normalize(std::path::Path::new(&module.name)),
             locals.clone(),
         );
-        let graph = self.resolve_static_module_links(p, module, locals, plan.reexports.clone(), &mut active)?;
+        let graph = self.resolve_static_module_links(
+            p,
+            module,
+            locals,
+            plan.reexports.clone(),
+            &mut active,
+        )?;
         self.static_graph_namespace(p, graph)
+    }
+
+    /// Keeps each module of an async graph instantiated until its evaluation settles.
+    fn retain_async_graph_instantiations(&mut self, linked: Vec<(ModuleSource, ProgramId)>) {
+        for (linked_module, _) in linked {
+            if let Some(record) = self
+                .realm
+                .promise
+                .modules
+                .get_mut(&module_cache_key(&linked_module.name, "javascript"))
+            {
+                record.retain_instantiation();
+            }
+        }
+    }
+
+    /// The synchronous answer for a module once its evaluation has run.
+    fn synchronous_outcome(&self, key: &str) -> Result<crate::SynchronousModule<Value>, JsError> {
+        use crate::SynchronousModule;
+        match self
+            .realm
+            .promise
+            .modules
+            .get(key)
+            .map(|record| record.outcome)
+        {
+            Some(ModuleOutcome::Evaluated(namespace)) => {
+                Ok(SynchronousModule::Namespace(namespace))
+            }
+            Some(ModuleOutcome::Errored(reason)) => Err(JsError::thrown(
+                reason,
+                "synchronous module evaluation failed".into(),
+            )),
+            _ => Ok(SynchronousModule::Evaluating),
+        }
     }
 
     pub(in crate::vm) fn synchronous_module_namespace(
@@ -47,20 +88,17 @@ impl Vm {
             .synchronous_graph_has_await(&key, &mut FxHashSet::default())
             .map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())?
         {
-            for (linked_module, _) in linked {
-                if let Some(record) = self
-                    .realm
-                    .promise
-                    .modules
-                    .get_mut(&module_cache_key(&linked_module.name, "javascript"))
-                {
-                    record.retain_instantiation();
-                }
-            }
+            self.retain_async_graph_instantiations(linked);
             return Ok(SynchronousModule::AsyncGraph);
         }
         drop(linked);
-        if self.realm.promise.modules.get(&key).is_some_and(|record| record.phase().is_evaluating()) {
+        if self
+            .realm
+            .promise
+            .modules
+            .get(&key)
+            .is_some_and(|record| record.phase().is_evaluating())
+        {
             return Ok(SynchronousModule::Evaluating);
         }
         self.evaluate_static_module_source(
@@ -68,22 +106,7 @@ impl Vm {
             module.clone(),
             &mut ModuleEvaluationStack::default(),
         )?;
-        match self
-            .realm
-            .promise
-            .modules
-            .get(&key)
-            .map(|record| record.outcome)
-        {
-            Some(ModuleOutcome::Evaluated(namespace)) => {
-                Ok(SynchronousModule::Namespace(namespace))
-            }
-            Some(ModuleOutcome::Errored(reason)) => Err(JsError::thrown(
-                reason,
-                "synchronous module evaluation failed".into(),
-            )),
-            _ => Ok(SynchronousModule::Evaluating),
-        }
+        self.synchronous_outcome(&key)
     }
 
     pub(in crate::vm) fn module_namespace_with_export(
@@ -232,26 +255,26 @@ impl Vm {
         Ok(namespace)
     }
 
-    pub(in crate::vm) fn module_namespace_default(&mut self, value: Value) -> Result<Value, JsError> {
+    pub(in crate::vm) fn module_namespace_default(
+        &mut self,
+        value: Value,
+    ) -> Result<Value, JsError> {
         self.module_namespace(vec![("default".into(), value)])
     }
 
-    pub(in crate::vm) fn module_namespace(&mut self, exports: Vec<(String, Value)>) -> Result<Value, JsError> {
+    pub(in crate::vm) fn module_namespace(
+        &mut self,
+        exports: Vec<(String, Value)>,
+    ) -> Result<Value, JsError> {
         self.module_namespace_with_tag(exports, "Module")
     }
 
-    pub(in crate::vm) fn module_namespace_with_tag(
+    /// Defines each export on the namespace as a non-writable, enumerable data property.
+    fn define_namespace_exports(
         &mut self,
+        namespace: Value,
         exports: Vec<(String, Value)>,
-        namespace_tag: &str,
-    ) -> Result<Value, JsError> {
-        let namespace = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
-        if let Some(object) = self.object_data_mut(namespace) {
-            object.set_module_namespace();
-        }
-        self.mark_object_dictionary(namespace, DictionaryTrigger::ModuleNamespace);
+    ) -> Result<(), JsError> {
         // Export names are distinct, so each is appended with its final attributes and
         // without a lookup: a lookup would index every intermediate dictionary shape,
         // making a namespace of N exports cost O(N^2).
@@ -270,10 +293,22 @@ impl Vm {
                 self.set_property(namespace, atom, value)?;
             }
         }
+        Ok(())
+    }
+
+    pub(in crate::vm) fn module_namespace_with_tag(
+        &mut self,
+        exports: Vec<(String, Value)>,
+        namespace_tag: &str,
+    ) -> Result<Value, JsError> {
+        let namespace = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        if let Some(object) = self.object_data_mut(namespace) {
+            object.set_module_namespace();
+        }
+        self.mark_object_dictionary(namespace, DictionaryTrigger::ModuleNamespace);
+        self.define_namespace_exports(namespace, exports)?;
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let module = self
-                .heap
-                .alloc_string(namespace_tag.to_string().into());
+            let module = self.heap.alloc_string(namespace_tag.to_string().into());
             self.set_symbol_property(namespace, symbol, module)?;
             self.set_property_attributes(
                 namespace,
@@ -300,9 +335,7 @@ impl Vm {
             Constant::WasmBits64(bits) => self.encode_bits64(bits),
             Constant::WasmV128(bits) => self.heap.alloc_v128(bits),
             Constant::String(value) => self.heap.alloc_string(JsString::from_shared_text(&value)),
-            Constant::StringUnits(value) => {
-                self.heap.alloc_string(JsString::from_units(&value))
-            }
+            Constant::StringUnits(value) => self.heap.alloc_string(JsString::from_units(&value)),
             Constant::BigInt(value) => self.heap.alloc(Cell::bigint(*value)),
             Constant::Boolean(true) => Value::TRUE,
             Constant::Boolean(false) => Value::FALSE,

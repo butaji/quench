@@ -12,50 +12,100 @@ pub(super) struct UjitTier<'t, 'e, 'f> {
 impl quench_runtime::staged::wasm_step::WasmTier for UjitTier<'_, '_, '_> {
     type Out = bool;
 
-    fn numeric(&mut self, pc: usize, instruction: WideInstruction, operation: quench_runtime::staged::wasm_operation::WasmOperation) -> bool {
+    fn numeric(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        operation: quench_runtime::staged::wasm_operation::WasmOperation,
+    ) -> bool {
         self.emitter.operation(pc, instruction, operation)
     }
 
-    fn instance(&mut self, pc: usize, instruction: WideInstruction, step: quench_runtime::staged::wasm_instance::Instance) -> bool {
+    fn instance(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        step: quench_runtime::staged::wasm_instance::Instance,
+    ) -> bool {
         self.emitter.instance(pc, instruction, step);
         true
     }
 
-    fn memory(&mut self, _pc: usize, instruction: WideInstruction, step: quench_runtime::staged::wasm_memory::Memory) -> bool {
+    fn memory(
+        &mut self,
+        _pc: usize,
+        instruction: WideInstruction,
+        step: quench_runtime::staged::wasm_memory::Memory,
+    ) -> bool {
         self.emitter.memory(instruction, step);
         true
     }
 
-    fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: quench_runtime::staged::wasm_flow::Flow) -> bool {
+    fn flow(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        flow: quench_runtime::staged::wasm_flow::Flow,
+    ) -> bool {
         self.emitter.flow(self.function, pc, instruction, flow)
     }
 
-    fn call(&mut self, pc: usize, instruction: WideInstruction, call: quench_runtime::staged::wasm_call::Call) -> bool {
+    fn call(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        call: quench_runtime::staged::wasm_call::Call,
+    ) -> bool {
         self.emitter.call(pc, instruction, call);
         // A tail call returns from the function with its result: nothing follows it.
         !wasm_call_stage::is_tail_call(instruction)
     }
 
-    fn table(&mut self, pc: usize, instruction: WideInstruction, op: quench_runtime::staged::wasm_table_ops::TableOp) -> bool {
+    fn table(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        op: quench_runtime::staged::wasm_table_ops::TableOp,
+    ) -> bool {
         self.emitter.table_op(pc, instruction, op);
         true
     }
 
-    fn simd(&mut self, pc: usize, instruction: WideInstruction, step: quench_runtime::staged::wasm_simd::Simd) -> bool {
+    fn simd(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        step: quench_runtime::staged::wasm_simd::Simd,
+    ) -> bool {
         self.emitter.simd(pc, instruction, step);
         true
     }
 
-    fn gc(&mut self, pc: usize, instruction: WideInstruction, op: quench_runtime::staged::wasm_gc::GcOp) -> bool {
+    fn gc(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        op: quench_runtime::staged::wasm_gc::GcOp,
+    ) -> bool {
         self.emitter.gc(pc, instruction, op);
         true
     }
 
-    fn exception(&mut self, pc: usize, instruction: WideInstruction, op: quench_runtime::staged::wasm_exception::Exception) -> bool {
+    fn exception(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        op: quench_runtime::staged::wasm_exception::Exception,
+    ) -> bool {
         self.emitter.exception_op(pc, instruction, op)
     }
 
-    fn atomic(&mut self, _pc: usize, _instruction: WideInstruction, _op: quench_runtime::staged::wasm_atomic::Atomic) -> bool {
+    fn atomic(
+        &mut self,
+        _pc: usize,
+        _instruction: WideInstruction,
+        _op: quench_runtime::staged::wasm_atomic::Atomic,
+    ) -> bool {
         unreachable!("the analysis rejects atomic steps")
     }
 }
@@ -70,13 +120,13 @@ fn compile_built(
     quench_runtime::vm::jit_backend::compile_function(func, isa, None, |compiled, function| {
         let code = compiled.code_buffer().to_vec();
         let names = function.params.user_named_funcs();
-        let calls = compiled.buffer
+        let calls = compiled
+            .buffer
             .relocs()
             .iter()
             .map(|relocation| {
-                let cranelift_codegen::RelocTarget::ExternalName(ir::ExternalName::User(
-                    name,
-                )) = &relocation.target
+                let cranelift_codegen::RelocTarget::ExternalName(ir::ExternalName::User(name)) =
+                    &relocation.target
                 else {
                     return None;
                 };
@@ -117,6 +167,13 @@ fn compile_body_and_entry(
     Some((code, calls, compile_entry(isa, entry)?))
 }
 
+/// The workers `count` functions compile on: one per available CPU, and never more than there are functions.
+fn worker_count(count: usize) -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(count)
+}
+
 /// Each of `count` functions' compiled body, by index, from the built functions `build`
 /// yields in any order: the building stays on this thread, which owns the VM, and the
 /// compiling, which needs only the function and the target, runs on one worker per
@@ -128,68 +185,27 @@ pub(super) fn compile_built_functions(
     policy: quench_runtime::MemoryPolicy,
     build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
 ) -> Option<Vec<Option<CompiledBody>>> {
-    let workers = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZeroUsize::get)
-        .min(count);
-    let mut bodies: Vec<Option<CompiledBody>> = std::iter::repeat_with(|| None).take(count).collect();
+    let workers = worker_count(count);
+    let mut bodies: Vec<Option<CompiledBody>> =
+        std::iter::repeat_with(|| None).take(count).collect();
     if workers <= 1 {
-        for built in build {
-            let (index, func, entry) = built?;
-            bodies[index] = Some(compile_body_and_entry(isa, func, entry)?);
-        }
+        compile_in_order(isa, build, &mut bodies)?;
         return Some(bodies);
     }
     let bound = WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT[policy as usize];
     let failed = std::sync::atomic::AtomicBool::new(false);
-    let (work, queue) =
-        std::sync::mpsc::sync_channel::<(usize, ir::Function, ir::Function)>(workers * BUILT_FUNCTIONS_QUEUED_PER_WORKER);
+    let (work, queue) = std::sync::mpsc::sync_channel::<(usize, ir::Function, ir::Function)>(
+        workers * BUILT_FUNCTIONS_QUEUED_PER_WORKER,
+    );
     let queue = std::sync::Mutex::new(queue);
     let (done, results) = std::sync::mpsc::channel::<CompiledBuilt>();
     let mut place = |(index, _, body): CompiledBuilt| bodies[index] = body;
     let built_all = std::thread::scope(|scope| {
         for _ in 0..workers {
             let (queue, done, failed) = (&queue, done.clone(), &failed);
-            scope.spawn(move || {
-                loop {
-                    let next = queue.lock().ok().and_then(|queue| queue.recv().ok());
-                    let Some((index, func, entry)) = next else { break };
-                    let instructions = func.dfg.num_insts();
-                    let body = if failed.load(std::sync::atomic::Ordering::Relaxed) {
-                        None
-                    } else {
-                        compile_body_and_entry(isa, func, entry)
-                    };
-                    if body.is_none() {
-                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    let _ = done.send((index, instructions, body));
-                }
-            });
+            scope.spawn(move || compile_worker(isa, queue, done, failed));
         }
-        drop(done);
-        let mut built_all = true;
-        // The instructions and the count of the functions sent and not yet compiled.
-        let (mut in_flight, mut pending) = (0, 0);
-        for built in build {
-            let Some((index, func, entry)) = built else {
-                built_all = false;
-                break;
-            };
-            let instructions = func.dfg.num_insts();
-            while pending > 0 && bound.is_some_and(|bound| in_flight + instructions > bound) {
-                let Ok(result) = results.recv() else { break };
-                in_flight -= result.1;
-                pending -= 1;
-                place(result);
-            }
-            if failed.load(std::sync::atomic::Ordering::Relaxed) || work.send((index, func, entry)).is_err() {
-                break;
-            }
-            in_flight += instructions;
-            pending += 1;
-        }
-        drop(work);
-        built_all
+        feed_workers(build, bound, work, done, &results, &failed, &mut place)
     });
     if !built_all || failed.into_inner() {
         return None;
@@ -198,10 +214,96 @@ pub(super) fn compile_built_functions(
     Some(bodies)
 }
 
+/// The sequential compile of `compile_built_functions`: each built function, in order, into `bodies`.
+fn compile_in_order(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
+    bodies: &mut [Option<CompiledBody>],
+) -> Option<()> {
+    for built in build {
+        let (index, func, entry) = built?;
+        bodies[index] = Some(compile_body_and_entry(isa, func, entry)?);
+    }
+    Some(())
+}
+
+/// One worker of `compile_built_functions`: compiles the functions it takes from `queue` until it
+/// closes, sending each result back, and compiles none once a function has failed.
+fn compile_worker(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    queue: &std::sync::Mutex<std::sync::mpsc::Receiver<(usize, ir::Function, ir::Function)>>,
+    done: std::sync::mpsc::Sender<CompiledBuilt>,
+    failed: &std::sync::atomic::AtomicBool,
+) {
+    loop {
+        let next = queue.lock().ok().and_then(|queue| queue.recv().ok());
+        let Some((index, func, entry)) = next else {
+            break;
+        };
+        let instructions = func.dfg.num_insts();
+        let body = if failed.load(std::sync::atomic::Ordering::Relaxed) {
+            None
+        } else {
+            compile_body_and_entry(isa, func, entry)
+        };
+        if body.is_none() {
+            failed.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let _ = done.send((index, instructions, body));
+    }
+}
+
+/// Sends each built function to the workers through `work`, placing the results they finish
+/// whenever the instructions in flight would exceed `bound`; `false` where a function fails to build.
+fn feed_workers(
+    build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
+    bound: Option<usize>,
+    work: std::sync::mpsc::SyncSender<(usize, ir::Function, ir::Function)>,
+    done: std::sync::mpsc::Sender<CompiledBuilt>,
+    results: &std::sync::mpsc::Receiver<CompiledBuilt>,
+    failed: &std::sync::atomic::AtomicBool,
+    place: &mut dyn FnMut(CompiledBuilt),
+) -> bool {
+    drop(done);
+    let mut built_all = true;
+    // The instructions and the count of the functions sent and not yet compiled.
+    let (mut in_flight, mut pending) = (0, 0);
+    for built in build {
+        let Some((index, func, entry)) = built else {
+            built_all = false;
+            break;
+        };
+        let instructions = func.dfg.num_insts();
+        while pending > 0 && bound.is_some_and(|bound| in_flight + instructions > bound) {
+            let Ok(result) = results.recv() else { break };
+            in_flight -= result.1;
+            pending -= 1;
+            place(result);
+        }
+        if failed.load(std::sync::atomic::Ordering::Relaxed)
+            || work.send((index, func, entry)).is_err()
+        {
+            break;
+        }
+        in_flight += instructions;
+        pending += 1;
+    }
+    drop(work);
+    built_all
+}
+
 /// The compiled code of an entry `build_entry` built, which calls only through the table.
-fn compile_entry(isa: &dyn cranelift_codegen::isa::TargetIsa, func: ir::Function) -> Option<Vec<u8>> {
+fn compile_entry(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    func: ir::Function,
+) -> Option<Vec<u8>> {
     let mut context = cranelift_codegen::Context::for_function(func);
-    let compiled = context.compile(isa, &mut cranelift_codegen::control::ControlPlane::default()).ok()?;
+    let compiled = context
+        .compile(
+            isa,
+            &mut cranelift_codegen::control::ControlPlane::default(),
+        )
+        .ok()?;
     if !compiled.buffer.relocs().is_empty() {
         return None;
     }

@@ -27,7 +27,7 @@ pub(crate) fn to_plain_year_month(
         })
         .map_or(DEFAULT_REFERENCE_ISO_DAY, |(_, _, day)| day);
     Ok(vm.allocate_cell(Cell::TemporalPlainYearMonth {
-        object: Box::new(Vm::empty_object(vm.temporal_plain_year_month_proto)),
+        object: Box::new(Vm::empty_object(vm.proto.temporal_plain_year_month)),
         year,
         month,
         calendar: Box::new(calendar),

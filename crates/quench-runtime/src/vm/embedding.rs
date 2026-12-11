@@ -1,56 +1,31 @@
 use super::*;
 
-mod object_introspection;
 mod error_stack;
-mod type_checks;
-mod property_inspection;
-mod realm_scripts;
-mod property_mutation;
-mod operators;
-mod strings;
-mod promises;
 mod iterators;
 mod json_values;
-mod module_replacement;
 mod lazy_properties;
+mod module_replacement;
+mod object_introspection;
+mod operators;
+mod promises;
+mod property_inspection;
+mod property_mutation;
+mod realm_scripts;
+mod strings;
+mod type_checks;
 
-const TYPED_BRANDS: &[(crate::BuiltinBrand, TypedArrayKind)] = &[
-    (crate::BuiltinBrand::Uint8Array, TypedArrayKind::Uint8),
-    (
-        crate::BuiltinBrand::Uint8ClampedArray,
-        TypedArrayKind::Uint8Clamped,
-    ),
-    (crate::BuiltinBrand::Uint16Array, TypedArrayKind::Uint16),
-    (crate::BuiltinBrand::Uint32Array, TypedArrayKind::Uint32),
-    (crate::BuiltinBrand::Int8Array, TypedArrayKind::Int8),
-    (crate::BuiltinBrand::Int16Array, TypedArrayKind::Int16),
-    (crate::BuiltinBrand::Int32Array, TypedArrayKind::Int32),
-    (crate::BuiltinBrand::BigInt64Array, TypedArrayKind::BigInt64),
-    (
-        crate::BuiltinBrand::BigUint64Array,
-        TypedArrayKind::BigUint64,
-    ),
-    (crate::BuiltinBrand::Float16Array, TypedArrayKind::Float16),
-    (crate::BuiltinBrand::Float32Array, TypedArrayKind::Float32),
-    (crate::BuiltinBrand::Float64Array, TypedArrayKind::Float64),
-];
 pub(super) fn typed_array_brand(kind: TypedArrayKind) -> crate::BuiltinBrand {
-    TYPED_BRANDS
-        .iter()
-        .find(|(_, candidate)| *candidate == kind)
-        .expect("typed kind")
-        .0
+    crate::heap::TYPED_ARRAYS[kind as usize].brand
 }
 
 impl Vm {
-
     pub(crate) fn create_embedding_array(&mut self, values: &[RootId]) -> Result<Value, JsError> {
         self.embedding_program()?;
         let elements = self.embedding_arguments(values)?;
         Ok(self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                elements,
-            )))
+            Self::empty_object(self.proto.array),
+            elements,
+        )))
     }
 
     pub(crate) fn create_embedding_exception(
@@ -83,7 +58,7 @@ impl Vm {
     }
 
     pub(crate) fn create_embedding_object(&mut self) -> Result<Value, JsError> {
-        self.create_embedding_object_with_prototype(self.object_proto)
+        self.create_embedding_object_with_prototype(self.proto.object)
     }
 
     pub(crate) fn create_embedding_null_object(&mut self) -> Result<Value, JsError> {
@@ -97,9 +72,7 @@ impl Vm {
 
     pub(crate) fn embedding_private_symbol(&mut self, description: Option<String>) -> Value {
         self.heap
-            .alloc_symbol(crate::heap::SymbolData::host_private(
-                description,
-            ))
+            .alloc_symbol(crate::heap::SymbolData::host_private(description))
     }
 
     /// The ordinary object `{ [names[0]]: values[0], ... }` of the realm's `Object.prototype`
@@ -118,18 +91,26 @@ impl Vm {
         let values = values.iter().map(|root| self.embedding_value(*root))
             .collect::<Result<smallvec::SmallVec<[Value; crate::value_vec::INLINE_PROPERTY_COUNT]>, _>>()?;
         let (storage, inline) = self.heap.initial_object_storage(shape, &values, true);
-        let prototype = if null_prototype { Value::NULL } else { self.object_proto };
-        Ok(self.heap.alloc_object(crate::heap::Object::with_property_storage(prototype, storage, inline)))
+        let prototype = if null_prototype {
+            Value::NULL
+        } else {
+            self.proto.object
+        };
+        Ok(self
+            .heap
+            .alloc_object(crate::heap::Object::with_property_storage(
+                prototype, storage, inline,
+            )))
     }
 
     /// The shape adding `names` in order to an empty ordinary object reaches, memoized by
     /// the list's address: a `'static` list is never freed, so its address names it.
     fn embedding_record_shape(&mut self, names: &'static [&'static str]) -> u32 {
         let key = names.as_ptr() as usize;
-        if let Some(shape) = self.embedding_record_shapes.get(&key) {
+        if let Some(shape) = self.shape.embedding_record.get(&key) {
             return *shape;
         }
-        let mut shape = Self::empty_object(self.object_proto).shape();
+        let mut shape = Self::empty_object(self.proto.object).shape();
         for name in names {
             debug_assert!(super::object_static::array_index(name).is_none());
             let atom = self.intern_atom(name);
@@ -139,7 +120,7 @@ impl Vm {
                 super::DEFAULT_DATA_ATTRIBUTES,
             );
         }
-        self.embedding_record_shapes.insert(key, shape);
+        self.shape.embedding_record.insert(key, shape);
         shape
     }
 
@@ -150,7 +131,7 @@ impl Vm {
 
     pub(crate) fn embedding_program(&self) -> Result<Rc<ResidualProgram>, JsError> {
         self.programs
-            .get(self.active_program)
+            .get(self.active.program)
             .ok_or_else(|| JsError("runtime is not initialized".into()))
     }
 
@@ -172,7 +153,7 @@ impl Vm {
         result
     }
 
-    fn embedding_arguments(&self, args: &[RootId]) -> Result<Vec<Value>, JsError> {
+    pub(super) fn embedding_arguments(&self, args: &[RootId]) -> Result<Vec<Value>, JsError> {
         args.iter()
             .map(|root| self.embedding_value(*root))
             .collect()
@@ -190,5 +171,4 @@ impl Vm {
         let program = self.embedding_program()?;
         self.construct_value_with_new_target(&program, callee, new_target, &args)
     }
-
 }

@@ -32,14 +32,8 @@ impl Vm {
             return Ok(0);
         }
         let byte_length = bytes.len();
-        let before = bytes.capacity();
-        let address = if *resizable {
-            bytes.as_ptr_bytes() as usize
-        } else {
-            bytes.pin_address()
-        };
-        let after = bytes.capacity();
-        self.heap.adjust_external_bytes(before, after);
+        let resizable = *resizable;
+        let address = self.array_buffer_address(value, resizable);
         let offset = address.wrapping_neg() & (alignment - 1);
         if offset > byte_length {
             return Err(self.range_error(&program, "Aligned offset exceeds backing buffer".into()));
@@ -47,19 +41,31 @@ impl Vm {
         Ok(offset)
     }
 
-    /// Pin and describe the bytes an ArrayBuffer or view names (see
-    /// [`crate::NativeContext::buffer_storage_rooted`]); `None` for other values.
-    pub(crate) fn embedding_buffer_storage(
+    /// The address of an ArrayBuffer's storage, its accounting adjusted for any growth. A resizable
+    /// buffer's address is its current bytes, which may move; any other is pinned.
+    fn array_buffer_address(&mut self, value: Value, resizable: bool) -> usize {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(value) else {
+            unreachable!("validated ArrayBuffer");
+        };
+        let before = bytes.capacity();
+        let address = if resizable {
+            bytes.as_ptr_bytes() as usize
+        } else {
+            bytes.pin_address()
+        };
+        let after = bytes.capacity();
+        self.heap.adjust_external_bytes(before, after);
+        address
+    }
+
+    /// The kind, backing buffer, byte offset, byte length, and element length of the buffer, typed
+    /// array, or DataView `value`; `None` for any other value.
+    fn embedding_storage_extent(
         &mut self,
-        root: RootId,
-    ) -> Result<Option<(crate::BufferStorage, Value)>, JsError> {
+        value: Value,
+    ) -> Option<(crate::BuiltinBrand, Value, usize, usize, usize)> {
         use crate::BuiltinBrand as B;
-        let program = self.embedding_program()?;
-        let value = self
-            .heap
-            .root_value(root)
-            .ok_or_else(|| self.type_error(&program, "buffer root expired".into()))?;
-        let (kind, buffer, byte_offset, byte_length, length) = match self.heap.get(value) {
+        Some(match self.heap.get(value) {
             Some(Cell::ArrayBuffer { shared, .. }) => {
                 let kind = if *shared {
                     B::SharedArrayBuffer
@@ -87,34 +93,60 @@ impl Vm {
                 let byte_length = self.embedding_view_bytes_length(value);
                 (B::DataView, buffer, offset, byte_length, byte_length)
             }
-            _ => return Ok(None),
-        };
-        // A naked pointer cannot carry the synchronized shared store's guard.
-        // Reject this host boundary explicitly rather than copy or expose bytes
-        // while other runtimes may access them concurrently.
-        if matches!(self.heap.get(buffer),Some(Cell::ArrayBuffer{bytes,shared:true,..}) if bytes.shared_backing().is_some())
-        {
-            return Err(self.type_error(&program,"Raw pointer access to synchronized shared backing requires a native lifetime protocol".into()));
-        }
-        let base = match self.heap.get_mut(buffer) {
+            _ => return None,
+        })
+    }
+
+    /// The address of an attached, non-empty ArrayBuffer's storage, or null for any other buffer.
+    fn storage_base_pointer(&mut self, buffer: Value) -> *mut u8 {
+        match self.heap.get_mut(buffer) {
             Some(Cell::ArrayBuffer {
                 bytes,
                 detached: false,
                 resizable,
                 ..
             }) if !bytes.is_empty() => {
-                let before = bytes.capacity();
-                let address = if *resizable {
-                    bytes.as_ptr_bytes() as usize
-                } else {
-                    bytes.pin_address()
-                };
-                let after = bytes.capacity();
-                self.heap.adjust_external_bytes(before, after);
-                address as *mut u8
+                let resizable = *resizable;
+                self.array_buffer_address(buffer, resizable) as *mut u8
             }
             _ => std::ptr::null_mut(),
+        }
+    }
+
+    /// Refuses a raw pointer to the synchronized shared backing of `buffer`, which a naked pointer cannot guard.
+    fn reject_synchronized_raw_access(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        buffer: Value,
+    ) -> Result<(), JsError> {
+        // A naked pointer cannot carry the synchronized shared store's guard.
+        // Reject this host boundary explicitly rather than copy or expose bytes
+        // while other runtimes may access them concurrently.
+        if matches!(self.heap.get(buffer),Some(Cell::ArrayBuffer{bytes,shared:true,..}) if bytes.shared_backing().is_some())
+        {
+            return Err(self.type_error(program,"Raw pointer access to synchronized shared backing requires a native lifetime protocol".into()));
+        }
+        Ok(())
+    }
+
+    /// Pin and describe the bytes an ArrayBuffer or view names (see
+    /// [`crate::NativeContext::buffer_storage_rooted`]); `None` for other values.
+    pub(crate) fn embedding_buffer_storage(
+        &mut self,
+        root: RootId,
+    ) -> Result<Option<(crate::BufferStorage, Value)>, JsError> {
+        let program = self.embedding_program()?;
+        let value = self
+            .heap
+            .root_value(root)
+            .ok_or_else(|| self.type_error(&program, "buffer root expired".into()))?;
+        let Some((kind, buffer, byte_offset, byte_length, length)) =
+            self.embedding_storage_extent(value)
+        else {
+            return Ok(None);
         };
+        self.reject_synchronized_raw_access(&program, buffer)?;
+        let base = self.storage_base_pointer(buffer);
         let data = if base.is_null() {
             base
         } else {
@@ -147,9 +179,12 @@ impl Vm {
         if self.array_buffer_detached(*buffer) {
             return 0;
         }
-        length.within(object.offset, 1, self.array_buffer_byte_length(*buffer)).unwrap_or(0)
+        length
+            .within(object.offset, 1, self.array_buffer_byte_length(*buffer))
+            .unwrap_or(0)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_uint8_array(&mut self, bytes: &[u8]) -> Result<Value, JsError> {
         self.embedding_uint8_array_from(bytes.to_vec())
     }
@@ -172,6 +207,7 @@ impl Vm {
         Ok(view)
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn embedding_view_bytes(&self, value: Value) -> Option<Vec<u8>> {
         self.embedding_view_bytes_prefix(value, usize::MAX)
     }
@@ -192,13 +228,23 @@ impl Vm {
     }
 
     /// The backing buffer of an ArrayBuffer or view and the byte range it currently covers.
-    pub(in crate::vm) fn embedding_buffer_range(&self, value: Value) -> Option<(Value, std::ops::Range<usize>)> {
+    pub(in crate::vm) fn embedding_buffer_range(
+        &self,
+        value: Value,
+    ) -> Option<(Value, std::ops::Range<usize>)> {
         let (buffer, offset, byte_length) = match self.heap.get(value)? {
             Cell::ArrayBuffer { bytes, .. } => (value, 0, bytes.len()),
-            Cell::TypedArray { object, buffer, .. } => {
-                (*buffer, object.offset, self.typed_array_length(value)?.checked_mul(object.native.kind().width())?)
-            }
-            Cell::DataView { object, buffer, .. } => (*buffer, object.offset, self.embedding_view_bytes_length(value)),
+            Cell::TypedArray { object, buffer, .. } => (
+                *buffer,
+                object.offset,
+                self.typed_array_length(value)?
+                    .checked_mul(object.native.kind().width())?,
+            ),
+            Cell::DataView { object, buffer, .. } => (
+                *buffer,
+                object.offset,
+                self.embedding_view_bytes_length(value),
+            ),
             _ => return None,
         };
         Some((buffer, offset..offset.checked_add(byte_length)?))
@@ -206,9 +252,16 @@ impl Vm {
 
     /// Run `f` over an ArrayBuffer's or view's current bytes without copying them;
     /// empty once detached.
-    pub(crate) fn embedding_with_buffer_bytes<T>(&self, value: Value, f: impl FnOnce(&[u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_buffer_bytes<T>(
+        &self,
+        value: Value,
+        f: impl FnOnce(&[u8]) -> T,
+    ) -> Option<T> {
         let (buffer, range) = self.embedding_buffer_range(value)?;
-        let Cell::ArrayBuffer { bytes, detached, .. } = self.heap.get(buffer)? else {
+        let Cell::ArrayBuffer {
+            bytes, detached, ..
+        } = self.heap.get(buffer)?
+        else {
             return None;
         };
         if *detached {
@@ -220,22 +273,40 @@ impl Vm {
 
     /// Run `f` over an ArrayBuffer's or view's current bytes for writing. `None` for
     /// another value, or a detached or immutable buffer, which accept no writes.
-    pub(crate) fn embedding_with_buffer_bytes_mut<T>(&mut self, value: Value, f: impl FnOnce(&mut [u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_buffer_bytes_mut<T>(
+        &mut self,
+        value: Value,
+        f: impl FnOnce(&mut [u8]) -> T,
+    ) -> Option<T> {
         let (buffer, range) = self.embedding_buffer_range(value)?;
-        let Cell::ArrayBuffer { bytes, detached: false, immutable: false, .. } = self.heap.buffer_bytes_mut(buffer)? else {
+        let Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            immutable: false,
+            ..
+        } = self.heap.buffer_bytes_mut(buffer)?
+        else {
             return None;
         };
         let mut bytes = bytes.make_mut();
         Some(f(bytes.get_mut(range)?))
     }
 
-    pub(super) fn embedding_view_bytes_prefix(&self, value: Value, maximum: usize) -> Option<Vec<u8>> {
+    pub(super) fn embedding_view_bytes_prefix(
+        &self,
+        value: Value,
+        maximum: usize,
+    ) -> Option<Vec<u8>> {
         self.embedding_with_view_bytes(value, |bytes| bytes[..bytes.len().min(maximum)].to_vec())
     }
 
     /// Run `f` over the bytes a typed array or DataView currently views, without copying
     /// them; empty once detached.
-    pub(crate) fn embedding_with_view_bytes<T>(&self, value: Value, f: impl FnOnce(&[u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_view_bytes<T>(
+        &self,
+        value: Value,
+        f: impl FnOnce(&[u8]) -> T,
+    ) -> Option<T> {
         if matches!(self.heap.get(value)?, Cell::ArrayBuffer { .. }) {
             return None;
         }
@@ -244,12 +315,23 @@ impl Vm {
 
     /// Run `f` over the bytes `within` a view and a writable buffer's bytes at once: the input read
     /// in place unless a write to the output could reach it; `None` past the view's end.
-    pub(crate) fn embedding_with_view_and_buffer_bytes_mut<T>(&mut self, input: Value, within: std::ops::Range<usize>, output: Value, f: impl FnOnce(&[u8], &mut [u8]) -> T) -> Option<T> {
+    pub(crate) fn embedding_with_view_and_buffer_bytes_mut<T>(
+        &mut self,
+        input: Value,
+        within: std::ops::Range<usize>,
+        output: Value,
+        f: impl FnOnce(&[u8], &mut [u8]) -> T,
+    ) -> Option<T> {
         if matches!(self.heap.get(input)?, Cell::ArrayBuffer { .. }) {
             return None;
         }
         let (buffer, range) = self.embedding_buffer_range(input)?;
-        let Cell::ArrayBuffer { bytes, detached, .. } = self.heap.get(buffer)? else { return None };
+        let Cell::ArrayBuffer {
+            bytes, detached, ..
+        } = self.heap.get(buffer)?
+        else {
+            return None;
+        };
         let length = if *detached { 0 } else { range.len() };
         if within.start > within.end || within.end > length {
             return None;

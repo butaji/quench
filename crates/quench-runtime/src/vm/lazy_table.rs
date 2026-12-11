@@ -100,7 +100,9 @@ impl<T: Copy + 'static, const N: usize> std::ops::Index<usize> for LazyEntries<T
 
     #[inline(always)]
     fn index(&self, index: usize) -> &T {
-        self.table.as_deref().map_or(&self.empty, |table| &table[index])
+        self.table
+            .as_deref()
+            .map_or(&self.empty, |table| &table[index])
     }
 }
 

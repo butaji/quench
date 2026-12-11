@@ -23,7 +23,10 @@ enum Origin {
 impl Origin {
     /// Whether the value is a `require` function.
     fn is_require(&self) -> bool {
-        matches!(self, Origin::RequireCurrent | Origin::RequireMethod | Origin::RequireUnknown)
+        matches!(
+            self,
+            Origin::RequireCurrent | Origin::RequireMethod | Origin::RequireUnknown
+        )
     }
 }
 type Origins = BTreeSet<Origin>;
@@ -299,9 +302,7 @@ impl<'s> LoaderBindings<'s> {
             }
             _ => return false,
         };
-        values.iter().any(|value| {
-            value.is_require()
-        })
+        values.iter().any(|value| value.is_require())
     }
 
     pub fn transfers(&self) -> BTreeSet<u32> {
@@ -318,9 +319,7 @@ impl<'s> LoaderBindings<'s> {
                 positions.insert(*offset);
             }
             Flow::Binding(_, offset)
-                if self.evaluate(value).iter().any(|value| {
-                    value.is_require()
-                }) =>
+                if self.evaluate(value).iter().any(|value| value.is_require()) =>
             {
                 positions.insert(*offset);
             }

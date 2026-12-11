@@ -5,8 +5,9 @@ use std::ops::Range;
 use std::path::Path;
 
 use wasmparser::{
-    BinaryReader, FuncValidatorAllocations, FunctionBody, KnownCustom, Operator, Parser, Payload,
-    TypeRef, ValidPayload, Validator, WasmFeatures,
+    BinaryReader, CustomSectionReader, FuncValidatorAllocations, FunctionBody, ImportSectionReader,
+    KnownCustom, Operator, Parser, Payload, TypeRef, TypeSectionReader, ValidPayload, Validator,
+    WasmFeatures,
 };
 
 /// Outcome of inspecting a Wasm binary without executing it.
@@ -90,7 +91,9 @@ pub fn inspect_binary_with(bytes: &[u8], features: WasmFeatures) -> ModuleStatus
 fn first_parse_error(bytes: &[u8], features: WasmFeatures) -> Option<String> {
     let mut parser = Parser::new(0);
     parser.set_features(features);
-    parser.parse_all(bytes).find_map(|payload| payload.err().map(|error| error.to_string()))
+    parser
+        .parse_all(bytes)
+        .find_map(|payload| payload.err().map(|error| error.to_string()))
 }
 
 /// The single validation: one parse that feeds wasmparser's `Validator` and gathers the facts
@@ -104,7 +107,10 @@ fn validate_with(bytes: &[u8], features: WasmFeatures) -> Result<(), String> {
     let mut functions = Vec::new();
     for payload in parser.parse_all(bytes) {
         let payload = payload.map_err(|error| error.to_string())?;
-        if let ValidPayload::Func(function, body) = validator.payload(&payload).map_err(|error| error.to_string())? {
+        if let ValidPayload::Func(function, body) = validator
+            .payload(&payload)
+            .map_err(|error| error.to_string())?
+        {
             functions.push((function, body));
         }
         facts.record(&payload);
@@ -112,7 +118,9 @@ fn validate_with(bytes: &[u8], features: WasmFeatures) -> Result<(), String> {
     let mut allocations = FuncValidatorAllocations::default();
     for (function, body) in functions {
         let mut body_validator = function.into_validator(allocations);
-        body_validator.validate(&body).map_err(|error| error.to_string())?;
+        body_validator
+            .validate(&body)
+            .map_err(|error| error.to_string())?;
         allocations = body_validator.into_allocations();
     }
     match facts.error(bytes) {
@@ -121,7 +129,8 @@ fn validate_with(bytes: &[u8], features: WasmFeatures) -> Result<(), String> {
     }
 }
 
-const DESCRIPTOR_SUBTYPE: &str = "sub type with descriptor does not match super type without descriptor";
+const DESCRIPTOR_SUBTYPE: &str =
+    "sub type with descriptor does not match super type without descriptor";
 const BRANCH_HINT_TARGET: &str = "@metadata.code.branch_hint annotation: invalid target";
 
 /// What the rules wasmparser 0.247 does not check need from a module, gathered as its payloads
@@ -138,45 +147,61 @@ struct ExtensionFacts {
 }
 
 impl ExtensionFacts {
-    /// Records the facts of `payload`, which has validated.
+    /// Records the facts of `payload`, which has validated. A payload that does not read back
+    /// marks the facts unreadable.
     fn record(&mut self, payload: &Payload<'_>) {
-        match payload {
-            Payload::TypeSection(section) => {
-                for rec in section.clone() {
-                    let Ok(rec) = rec else { self.unreadable = true; return };
-                    for ty in rec.types() {
-                        let has_descriptor = ty.composite_type.descriptor_idx.is_some();
-                        let supertype = ty.supertype_idx.and_then(|index| index.as_module_index());
-                        self.types.push((supertype, has_descriptor));
-                    }
-                }
+        let readable = match payload {
+            Payload::TypeSection(section) => self.record_types(section.clone()),
+            Payload::ImportSection(section) => self.record_imports(section.clone()),
+            Payload::CodeSectionEntry(body) => {
+                self.bodies.push(body.range());
+                Some(())
             }
-            Payload::ImportSection(section) => {
-                for group in section.clone() {
-                    let Ok(group) = group else { self.unreadable = true; return };
-                    for item in group {
-                        let Ok((_, import)) = item else { self.unreadable = true; return };
-                        if matches!(import.ty, TypeRef::Func(_) | TypeRef::FuncExact(_)) {
-                            self.imported_functions += 1;
-                        }
-                    }
-                }
+            Payload::CustomSection(section) => self.record_hints(section),
+            _ => Some(()),
+        };
+        self.unreadable |= readable.is_none();
+    }
+
+    /// The types of a type section, each with its supertype and whether it has a descriptor.
+    fn record_types(&mut self, section: TypeSectionReader<'_>) -> Option<()> {
+        for rec in section {
+            let rec = rec.ok()?;
+            for ty in rec.types() {
+                let has_descriptor = ty.composite_type.descriptor_idx.is_some();
+                let supertype = ty.supertype_idx.and_then(|index| index.as_module_index());
+                self.types.push((supertype, has_descriptor));
             }
-            Payload::CodeSectionEntry(body) => self.bodies.push(body.range()),
-            Payload::CustomSection(section) => {
-                if let KnownCustom::BranchHints(functions) = section.as_known() {
-                    for function in functions {
-                        let Ok(function) = function else { self.unreadable = true; return };
-                        let func = function.func;
-                        for hint in function.hints {
-                            let Ok(hint) = hint else { self.unreadable = true; return };
-                            self.hints.push((func, hint.func_offset));
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
+        Some(())
+    }
+
+    /// The function imports of an import section.
+    fn record_imports(&mut self, section: ImportSectionReader<'_>) -> Option<()> {
+        for group in section {
+            for item in group.ok()? {
+                let (_, import) = item.ok()?;
+                if matches!(import.ty, TypeRef::Func(_) | TypeRef::FuncExact(_)) {
+                    self.imported_functions += 1;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// The branch hints of a branch-hints custom section, by function index.
+    fn record_hints(&mut self, section: &CustomSectionReader<'_>) -> Option<()> {
+        if let KnownCustom::BranchHints(functions) = section.as_known() {
+            for function in functions {
+                let function = function.ok()?;
+                let func = function.func;
+                for hint in function.hints {
+                    let hint = hint.ok()?;
+                    self.hints.push((func, hint.func_offset));
+                }
+            }
+        }
+        Some(())
     }
 
     /// The first rule the module breaks, if any.
@@ -187,7 +212,10 @@ impl ExtensionFacts {
         let types = &self.types;
         for (supertype, has_descriptor) in types {
             if let (Some(parent), true) = (*supertype, *has_descriptor) {
-                if types.get(parent as usize).is_some_and(|(_, parent_has)| !parent_has) {
+                if types
+                    .get(parent as usize)
+                    .is_some_and(|(_, parent_has)| !parent_has)
+                {
                     return Some(DESCRIPTOR_SUBTYPE.to_string());
                 }
             }
@@ -215,11 +243,17 @@ impl ExtensionFacts {
 
 /// Whether the operator at absolute offset `target` in the body at `range` is `if` or `br_if`.
 fn conditional_at(bytes: &[u8], range: Range<usize>, target: usize) -> bool {
-    let Some(data) = bytes.get(range.clone()) else { return false };
+    let Some(data) = bytes.get(range.clone()) else {
+        return false;
+    };
     let body = FunctionBody::new(BinaryReader::new(data, range.start));
-    let Ok(reader) = body.get_operators_reader() else { return false };
+    let Ok(reader) = body.get_operators_reader() else {
+        return false;
+    };
     for item in reader.into_iter_with_offsets() {
-        let Ok((operator, offset)) = item else { return false };
+        let Ok((operator, offset)) = item else {
+            return false;
+        };
         if offset == target {
             return matches!(operator, Operator::If { .. } | Operator::BrIf { .. });
         }
@@ -239,4 +273,3 @@ pub fn validate_binary(bytes: &[u8]) -> bool {
 pub fn inspect_binary(bytes: &[u8]) -> ModuleStatus {
     inspect_binary_with(bytes, js_api_features())
 }
-

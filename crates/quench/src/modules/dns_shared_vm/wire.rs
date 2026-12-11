@@ -2,6 +2,11 @@
 //! Decoding validates the whole message like c-ares' `ares_dns_parse`: a malformed
 //! header, name, question or record of a known type rejects the response.
 
+#[path = "wire/resource.rs"]
+mod resource;
+
+use resource::record;
+
 /// Fixed DNS header length.
 const HEADER_LEN: usize = 12;
 /// Question type and class after the name.
@@ -43,8 +48,19 @@ pub(crate) enum RecordType {
 
 impl RecordType {
     const ALL: [Self; 13] = [
-        Self::A, Self::Ns, Self::Cname, Self::Soa, Self::Ptr, Self::Mx, Self::Txt, Self::Aaaa,
-        Self::Srv, Self::Naptr, Self::Tlsa, Self::Any, Self::Caa,
+        Self::A,
+        Self::Ns,
+        Self::Cname,
+        Self::Soa,
+        Self::Ptr,
+        Self::Mx,
+        Self::Txt,
+        Self::Aaaa,
+        Self::Srv,
+        Self::Naptr,
+        Self::Tlsa,
+        Self::Any,
+        Self::Caa,
     ];
 
     fn from_number(number: u16) -> Option<Self> {
@@ -96,12 +112,36 @@ pub(crate) enum RecordData {
     Aaaa([u8; IPV6_LEN]),
     Name(String),
     Soa(Soa),
-    Mx { priority: u16, exchange: String },
+    Mx {
+        priority: u16,
+        exchange: String,
+    },
     Txt(Vec<Vec<u8>>),
-    Srv { priority: u16, weight: u16, port: u16, target: String },
-    Naptr { order: u16, preference: u16, flags: Vec<u8>, service: Vec<u8>, regexp: Vec<u8>, replacement: String },
-    Tlsa { usage: u8, selector: u8, matching: u8, data: Vec<u8> },
-    Caa { flags: u8, tag: Vec<u8>, value: Vec<u8> },
+    Srv {
+        priority: u16,
+        weight: u16,
+        port: u16,
+        target: String,
+    },
+    Naptr {
+        order: u16,
+        preference: u16,
+        flags: Vec<u8>,
+        service: Vec<u8>,
+        regexp: Vec<u8>,
+        replacement: String,
+    },
+    Tlsa {
+        usage: u8,
+        selector: u8,
+        matching: u8,
+        data: Vec<u8>,
+    },
+    Caa {
+        flags: u8,
+        tag: Vec<u8>,
+        value: Vec<u8>,
+    },
     Other,
 }
 
@@ -191,8 +231,12 @@ fn unescape(rest: &[u8]) -> Option<(u8, usize)> {
     if !digits.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    let value = digits.iter().fold(0u32, |value, digit| value * 10 + u32::from(digit - b'0'));
-    u8::try_from(value).ok().map(|byte| (byte, DECIMAL_ESCAPE_DIGITS))
+    let value = digits
+        .iter()
+        .fold(0u32, |value, digit| value * 10 + u32::from(digit - b'0'));
+    u8::try_from(value)
+        .ok()
+        .map(|byte| (byte, DECIMAL_ESCAPE_DIGITS))
 }
 
 /// The response failed validation (c-ares `ARES_EBADRESP`).
@@ -237,11 +281,7 @@ impl<'a> Reader<'a> {
         loop {
             let length = *self.message.get(offset).ok_or(BadResponse)?;
             if length & POINTER_MASK == POINTER_MASK {
-                let low = *self.message.get(offset + 1).ok_or(BadResponse)?;
-                let target = usize::from(u16::from_be_bytes([length, low]) & POINTER_OFFSET_MASK);
-                if target >= limit {
-                    return Err(BadResponse);
-                }
+                let target = pointer_target(self.message, offset, length, limit)?;
                 resume.get_or_insert(offset + 2);
                 limit = target;
                 offset = target;
@@ -254,7 +294,10 @@ impl<'a> Reader<'a> {
             if length == 0 {
                 break;
             }
-            let label = self.message.get(offset..offset + usize::from(length)).ok_or(BadResponse)?;
+            let label = self
+                .message
+                .get(offset..offset + usize::from(length))
+                .ok_or(BadResponse)?;
             total += usize::from(length) + 1;
             if total > MAX_NAME_LEN {
                 return Err(BadResponse);
@@ -274,6 +317,22 @@ impl<'a> Reader<'a> {
         let length = self.u8()?;
         Ok(self.take(usize::from(length))?.to_vec())
     }
+}
+
+/// The target of the compression pointer at `offset` (its first byte is `length`); it must lie
+/// before `limit`.
+fn pointer_target(
+    message: &[u8],
+    offset: usize,
+    length: u8,
+    limit: usize,
+) -> Result<usize, BadResponse> {
+    let low = *message.get(offset + 1).ok_or(BadResponse)?;
+    let target = usize::from(u16::from_be_bytes([length, low]) & POINTER_OFFSET_MASK);
+    if target >= limit {
+        return Err(BadResponse);
+    }
+    Ok(target)
 }
 
 /// c-ares presentation escaping: non-printable bytes as `\DDD`, reserved characters
@@ -325,74 +384,6 @@ pub(crate) fn decode(message: &[u8]) -> Result<Response, BadResponse> {
     })
 }
 
-fn record(reader: &mut Reader<'_>) -> Result<Record, BadResponse> {
-    reader.name()?;
-    let kind = RecordType::from_number(reader.u16()?);
-    let class = reader.u16()?;
-    let ttl = reader.u32()?;
-    let length = usize::from(reader.u16()?);
-    let end = reader.offset + length;
-    if end > reader.message.len() {
-        return Err(BadResponse);
-    }
-    let data = match kind {
-        Some(RecordType::A) => RecordData::A(reader.take(IPV4_LEN)?.try_into().map_err(|_| BadResponse)?),
-        Some(RecordType::Aaaa) => RecordData::Aaaa(reader.take(IPV6_LEN)?.try_into().map_err(|_| BadResponse)?),
-        Some(RecordType::Ns | RecordType::Cname | RecordType::Ptr) => RecordData::Name(reader.name()?),
-        Some(RecordType::Soa) => RecordData::Soa(Soa {
-            nsname: reader.name()?,
-            hostmaster: reader.name()?,
-            serial: reader.u32()?,
-            refresh: reader.u32()?,
-            retry: reader.u32()?,
-            expire: reader.u32()?,
-            minttl: reader.u32()?,
-        }),
-        Some(RecordType::Mx) => RecordData::Mx { priority: reader.u16()?, exchange: reader.name()? },
-        Some(RecordType::Txt) => {
-            let mut strings = Vec::new();
-            while reader.offset < end {
-                strings.push(reader.character_string()?);
-            }
-            RecordData::Txt(strings)
-        }
-        Some(RecordType::Srv) => RecordData::Srv {
-            priority: reader.u16()?,
-            weight: reader.u16()?,
-            port: reader.u16()?,
-            target: reader.name()?,
-        },
-        Some(RecordType::Naptr) => RecordData::Naptr {
-            order: reader.u16()?,
-            preference: reader.u16()?,
-            flags: reader.character_string()?,
-            service: reader.character_string()?,
-            regexp: reader.character_string()?,
-            replacement: reader.name()?,
-        },
-        Some(RecordType::Tlsa) => RecordData::Tlsa {
-            usage: reader.u8()?,
-            selector: reader.u8()?,
-            matching: reader.u8()?,
-            data: reader.take(end.checked_sub(reader.offset).ok_or(BadResponse)?)?.to_vec(),
-        },
-        Some(RecordType::Caa) => {
-            let flags = reader.u8()?;
-            let tag = reader.character_string()?;
-            let value = reader.take(end.checked_sub(reader.offset).ok_or(BadResponse)?)?.to_vec();
-            RecordData::Caa { flags, tag, value }
-        }
-        Some(RecordType::Any) | None => {
-            reader.take(length)?;
-            RecordData::Other
-        }
-    };
-    if reader.offset != end {
-        return Err(BadResponse);
-    }
-    Ok(Record { kind, class, ttl, data })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,7 +392,9 @@ mod tests {
     fn query_names_reject_bad_labels_and_accept_escapes() {
         assert!(encode_query(1, "a..b", RecordType::A).is_err());
         assert!(encode_query(1, &"x".repeat(MAX_LABEL_LEN + 1), RecordType::A).is_err());
-        let query = encode_query(7, "a\\.b.test.", RecordType::Txt).ok().unwrap();
+        let query = encode_query(7, "a\\.b.test.", RecordType::Txt)
+            .ok()
+            .unwrap();
         assert_eq!(&query[HEADER_LEN..HEADER_LEN + 10], b"\x03a.b\x04test\x00");
     }
 

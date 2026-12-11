@@ -72,31 +72,48 @@ impl Heap {
     pub fn object_mut(&mut self, value: Value) -> Option<&mut Object> {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-            let object = unsafe { self.object_records.get_live_mut(record_id, &self.properties) };
+            let object = unsafe { self.object_records.get_live_mut(record_id) };
             widen_narrow_run(object, &mut self.properties);
             return Some(object);
         }
-        if let Some(record_id) = value.direct_array_index() {
-            // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
-            return Some(unsafe { self.array_records.get_live_mut(record_id, &self.properties) });
+        self.object_mut_other(value)
+    }
+
+    /// `object_mut` for a value that is not a direct object record: a legacy slot, or a
+    /// record of another family.
+    #[inline]
+    fn object_mut_other(&mut self, value: Value) -> Option<&mut Object> {
+        match value.heap_reference()? {
+            HeapReference::LegacySlot(_) => self.get_mut(value)?.object_mut(),
+            reference => self.record_object_mut(reference),
         }
-        if let Some(record_id) = value.direct_function_index() {
-            // SAFETY: direct-function Values name live records; `&mut self` is exclusive.
-            return Some(&mut unsafe { self.function_records.get_live_mut(record_id, &self.properties) }.object);
+    }
+
+    /// The object of a record of a family other than the object records (`object_mut`
+    /// widens an object record's narrow run itself).
+    #[inline]
+    fn record_object_mut(&mut self, reference: HeapReference) -> Option<&mut Object> {
+        // SAFETY: a record reference names a live record; `&mut self` is exclusive.
+        unsafe {
+            match reference {
+                HeapReference::ArrayRecord(record_id) => {
+                    Some(self.array_records.get_live_mut(record_id))
+                }
+                HeapReference::FunctionRecord(record_id) => {
+                    Some(&mut self.function_records.get_live_mut(record_id).object)
+                }
+                HeapReference::PromiseRecord(record_id) => {
+                    Some(&mut self.promise_records.get_live_mut(record_id).object)
+                }
+                HeapReference::IteratorRecord(record_id) => {
+                    Some(&mut self.iterator_records.get_live_mut(record_id).object)
+                }
+                HeapReference::CollectionRecord(record_id) => {
+                    Some(&mut self.collection_records.get_live_mut(record_id).object)
+                }
+                _ => None,
+            }
         }
-        if let Some(record_id) = value.direct_promise_index() {
-            // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
-            return Some(&mut unsafe { self.promise_records.get_live_mut(record_id, &self.properties) }.object);
-        }
-        if let Some(record_id) = value.direct_iterator_index() {
-            // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
-            return Some(&mut unsafe { self.iterator_records.get_live_mut(record_id, &self.properties) }.object);
-        }
-        if let Some(record_id) = value.direct_collection_index() {
-            // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
-            return Some(&mut unsafe { self.collection_records.get_live_mut(record_id, &self.properties) }.object);
-        }
-        self.get_mut(value)?.object_mut()
     }
 
     /// `object_mut` for a store of `stored`: the write barrier applies only when `stored`
@@ -107,39 +124,72 @@ impl Heap {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             // A narrow run stays: the stores that borrow this way (`property_set`) take a
             // narrow value in place and widen the run for any other.
-            return Some(unsafe { self.object_records.get_live_mut_storing(record_id, stored, &self.properties) });
+            return Some(unsafe { self.object_records.get_live_mut_storing(record_id, stored) });
         }
-        if let Some(record_id) = value.direct_array_index() {
-            // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
-            return Some(unsafe { self.array_records.get_live_mut_storing(record_id, stored, &self.properties) });
+        self.object_store_mut_other(value, stored)
+    }
+
+    /// `object_store_mut` for a value that is not a direct object record: a legacy slot, or a
+    /// record of another family.
+    #[inline]
+    fn object_store_mut_other(&mut self, value: Value, stored: Value) -> Option<&mut Object> {
+        match value.heap_reference()? {
+            HeapReference::LegacySlot(_) => self.get_mut_storing(value, stored)?.object_mut(),
+            reference => self.record_object_store_mut(reference, stored),
         }
-        if let Some(record_id) = value.direct_function_index() {
-            // SAFETY: direct-function Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.function_records.get_live_mut_storing(record_id, stored, &self.properties) }.object,
-            );
+    }
+
+    /// The object of a record of a family other than the object records, past the barrier
+    /// `stored` needs (`object_store_mut` handles an object record itself).
+    #[inline]
+    fn record_object_store_mut(
+        &mut self,
+        reference: HeapReference,
+        stored: Value,
+    ) -> Option<&mut Object> {
+        match reference {
+            // SAFETY: a record reference names a live record; `&mut self` is exclusive.
+            HeapReference::ArrayRecord(id) => {
+                Some(unsafe { self.array_records.get_live_mut_storing(id, stored) })
+            }
+            _ => self.held_object_store_mut(reference, stored),
         }
-        if let Some(record_id) = value.direct_promise_index() {
-            // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.promise_records.get_live_mut_storing(record_id, stored, &self.properties) }.object,
-            );
-        }
-        if let Some(record_id) = value.direct_iterator_index() {
-            // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.iterator_records.get_live_mut_storing(record_id, stored, &self.properties) }
-                    .object,
-            );
-        }
-        if let Some(record_id) = value.direct_collection_index() {
-            // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.collection_records.get_live_mut_storing(record_id, stored, &self.properties) }
-                    .object,
-            );
-        }
-        self.get_mut_storing(value, stored)?.object_mut()
+    }
+
+    /// `record_object_store_mut` for a record whose object is a field of the record.
+    #[inline]
+    fn held_object_store_mut(
+        &mut self,
+        reference: HeapReference,
+        stored: Value,
+    ) -> Option<&mut Object> {
+        // SAFETY: a record reference names a live record; `&mut self` is exclusive.
+        Some(unsafe {
+            match reference {
+                HeapReference::FunctionRecord(id) => {
+                    &mut self
+                        .function_records
+                        .get_live_mut_storing(id, stored)
+                        .object
+                }
+                HeapReference::PromiseRecord(id) => {
+                    &mut self.promise_records.get_live_mut_storing(id, stored).object
+                }
+                HeapReference::IteratorRecord(id) => {
+                    &mut self
+                        .iterator_records
+                        .get_live_mut_storing(id, stored)
+                        .object
+                }
+                HeapReference::CollectionRecord(id) => {
+                    &mut self
+                        .collection_records
+                        .get_live_mut_storing(id, stored)
+                        .object
+                }
+                _ => return None,
+            }
+        })
     }
 
     /// `object_mut` with the property arena, borrowed apart so a caller can grow an owner's
@@ -151,48 +201,42 @@ impl Heap {
         let reference = value.heap_reference()?;
         if let HeapReference::LegacySlot(index) = reference {
             self.remember(index as usize);
+            let object = self
+                .slots
+                .get_mut(index as usize)?
+                .cell
+                .as_mut()?
+                .object_mut()?;
+            return Some((object, &mut self.properties));
         }
-        let Self {
-            object_records,
-            array_records,
-            function_records,
-            promise_records,
-            iterator_records,
-            collection_records,
-            slots,
-            properties,
-            ..
-        } = self;
-        let object: &mut Object = match reference {
-            // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
-            HeapReference::ObjectRecord(record_id) => unsafe {
-                object_records.get_live_mut(record_id, properties)
-            },
-            // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
-            HeapReference::ArrayRecord(record_id) => unsafe {
-                array_records.get_live_mut(record_id, properties)
-            },
-            // SAFETY: direct-function Values name live records; `&mut self` is exclusive.
-            HeapReference::FunctionRecord(record_id) => {
-                &mut unsafe { function_records.get_live_mut(record_id, properties) }.object
-            }
-            // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
-            HeapReference::PromiseRecord(record_id) => {
-                &mut unsafe { promise_records.get_live_mut(record_id, properties) }.object
-            }
-            // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
-            HeapReference::IteratorRecord(record_id) => {
-                &mut unsafe { iterator_records.get_live_mut(record_id, properties) }.object
-            }
-            // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
-            HeapReference::CollectionRecord(record_id) => {
-                &mut unsafe { collection_records.get_live_mut(record_id, properties) }.object
-            }
-            HeapReference::AwaitRecord(_) | HeapReference::StringRecord(_) | HeapReference::V128Record(_) | HeapReference::EnvironmentRecord(_) | HeapReference::SymbolRecord(_) | HeapReference::WasmGcRecord(_) => {
-                return None;
-            }
-            HeapReference::LegacySlot(index) => {
-                slots.get_mut(index as usize)?.cell.as_mut()?.object_mut()?
+        self.record_object_and_arena(reference)
+    }
+
+    /// The object of a record reference with the property arena: the record tables and the
+    /// arena are disjoint fields, so both borrows may coexist.
+    fn record_object_and_arena(
+        &mut self,
+        reference: HeapReference,
+    ) -> Option<(&mut Object, &mut ValueArena)> {
+        let properties = &mut self.properties;
+        // SAFETY: record references name live records; `&mut self` is exclusive.
+        let object: &mut Object = unsafe {
+            match reference {
+                HeapReference::ObjectRecord(id) => self.object_records.get_live_mut(id),
+                HeapReference::ArrayRecord(id) => self.array_records.get_live_mut(id),
+                HeapReference::FunctionRecord(id) => {
+                    &mut self.function_records.get_live_mut(id).object
+                }
+                HeapReference::PromiseRecord(id) => {
+                    &mut self.promise_records.get_live_mut(id).object
+                }
+                HeapReference::IteratorRecord(id) => {
+                    &mut self.iterator_records.get_live_mut(id).object
+                }
+                HeapReference::CollectionRecord(id) => {
+                    &mut self.collection_records.get_live_mut(id).object
+                }
+                _ => return None,
             }
         };
         Some((object, properties))
@@ -201,7 +245,9 @@ impl Heap {
     #[quench_macros::test_visible]
     /// Changes a published object's shape, retiring target-shape readers first.
     pub(crate) fn set_object_shape(&mut self, value: Value, shape: u32) {
-        let (object, arena) = self.object_and_arena_mut(value).expect("shape owner is an object");
+        let (object, arena) = self
+            .object_and_arena_mut(value)
+            .expect("shape owner is an object");
         object.set_shape(shape, arena);
     }
 
@@ -212,12 +258,15 @@ impl Heap {
 
     /// The Map and Set record reservation's base (`NATIVE_COLLECTION_LAYOUT`), where reserved.
     pub fn collection_record_base(&self) -> Option<*const u8> {
-        self.collection_records.base_ptr().map(|base| base.cast::<u8>())
+        self.collection_records
+            .base_ptr()
+            .map(|base| base.cast::<u8>())
     }
 
     /// An ordinary object (an object record, or a promise, whose internal slots change no
     /// object operation). Ordinary objects are always records, so there is no legacy-slot fallback.
-    #[inline] pub fn ordinary_object(&self, value: Value) -> Option<&Object> {
+    #[inline]
+    pub fn ordinary_object(&self, value: Value) -> Option<&Object> {
         match self.object_record(value) {
             Some(object) => Some(object),
             None => match self.promise(value) {
@@ -227,7 +276,8 @@ impl Heap {
         }
     }
 
-    #[inline] pub fn object_record(&self, value: Value) -> Option<&Object> {
+    #[inline]
+    pub fn object_record(&self, value: Value) -> Option<&Object> {
         let record_id = value.direct_object_index()?;
         Some(self.object_record_by_id(record_id))
     }
@@ -289,7 +339,8 @@ impl Heap {
         }
     }
 
-    #[inline(always)] pub fn object_record_by_id(&self, record_id: u32) -> &Object {
+    #[inline(always)]
+    pub fn object_record_by_id(&self, record_id: u32) -> &Object {
         // SAFETY: direct-object Values name live records, retired after weak pruning.
         unsafe { self.object_records.get_live(record_id) }
     }
@@ -299,6 +350,6 @@ impl Heap {
     pub(crate) fn object_record_mut(&mut self, value: Value) -> Option<&mut Object> {
         let record_id = value.direct_object_index()?;
         // SAFETY: direct-object Values name live records and `&mut self` is exclusive.
-        Some(unsafe { self.object_records.get_live_mut(record_id, &self.properties) })
+        Some(unsafe { self.object_records.get_live_mut(record_id) })
     }
 }

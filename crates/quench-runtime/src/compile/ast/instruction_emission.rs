@@ -25,7 +25,10 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         }
     }
 
-    pub(in crate::compile) fn scoped_statements_without_completion(&mut self, body: &[Statement<'_>]) {
+    pub(in crate::compile) fn scoped_statements_without_completion(
+        &mut self,
+        body: &[Statement<'_>],
+    ) {
         let previous = self.statement_completion;
         self.statement_completion = match previous {
             StatementCompletion::Track(register) | StatementCompletion::Suppress(register) => {
@@ -60,7 +63,14 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// The instruction for a field too wide to pack: a wide entry, or a `Nop` once the wide
     /// index is exhausted too.
     #[cold]
-    pub(super) fn wide_instruction(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Instr {
+    pub(super) fn wide_instruction(
+        &mut self,
+        op: Op,
+        a: Register,
+        b: Register,
+        c: Register,
+        imm: u32,
+    ) -> Instr {
         self.store_wide_instruction(WideInstruction::new(op, a, b, c, imm))
             .unwrap_or_else(|| {
                 self.reject_packed_domain("wide instruction index exceeds its encoded domain");
@@ -71,8 +81,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// Records the current source offset at `at`, unless the last entry already holds it.
     #[inline]
     pub(super) fn record_source_position(&mut self, op: Op, at: usize) {
-        let Some(offset) = self.current_source_position else { return };
-        let repeats = self.source_positions.last().is_some_and(|entry| entry.offset == offset);
+        let Some(offset) = self.current_source_position else {
+            return;
+        };
+        let repeats = self
+            .source_positions
+            .last()
+            .is_some_and(|entry| entry.offset == offset);
         // Calls expose their own source position. An argument Move carrying
         // the same compressed position may disappear during rewriting.
         if repeats && op.control_flow_layout() != crate::bytecode::ControlFlowLayout::Call {

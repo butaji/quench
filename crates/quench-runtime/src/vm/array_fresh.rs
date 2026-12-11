@@ -43,7 +43,11 @@ impl Vm {
             unreachable!("fresh array owner remains an array");
         };
         let elements = super::index::mutable_array_elements(object.elements_mut());
-        debug_assert_eq!(index, elements.len(), "a fresh array grows by one element at a time");
+        debug_assert_eq!(
+            index,
+            elements.len(),
+            "a fresh array grows by one element at a time"
+        );
         let capacity = elements.capacity();
         elements.push(value);
         let grown = elements.capacity() - capacity;

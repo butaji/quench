@@ -37,7 +37,11 @@ pub fn store_vector<S: WasmMemoryWrite>(
 /// word zero-extended to 64 bits.
 #[inline(always)]
 pub(crate) const fn lane(bytes: usize) -> Access {
-    Access { ty: WasmType::I64, bytes, signed: false }
+    Access {
+        ty: WasmType::I64,
+        bytes,
+        signed: false,
+    }
 }
 
 /// The zero-extended lane of `bytes` bytes at `index + offset`: the staged `load` of `lane`.

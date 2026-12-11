@@ -1,8 +1,32 @@
 //! embedding API: property mutation.
 
+use crate::api::DescriptorFields;
 use super::*;
 
 impl Vm {
+    /// The checks of `ToPropertyDescriptor` that a descriptor object would have passed, for a descriptor `record` given as fields.
+    fn check_descriptor_fields(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        record: &DescriptorFields<Value>,
+    ) -> Result<(), JsError> {
+        // ToPropertyDescriptor's checks, which a descriptor object would have passed.
+        if [record.get, record.set]
+            .into_iter()
+            .flatten()
+            .any(|accessor| !accessor.is_undefined() && !self.is_function(accessor))
+        {
+            return Err(self.type_error(program, "Accessor descriptor must be callable".into()));
+        }
+        if record.has_accessor_fields() && record.has_data_fields() {
+            return Err(self.type_error(
+                program,
+                "Property descriptor cannot mix accessor and data fields".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// `Reflect.defineProperty(object, key, descriptor)` for a descriptor given as its fields:
     /// whether [[DefineOwnProperty]] succeeded. The fields' values stay rooted by the caller.
     pub(crate) fn embedding_define_property_fields(
@@ -14,30 +38,20 @@ impl Vm {
         let program = self.embedding_program()?;
         let target = self.embedding_value(object)?;
         if !self.is_object_like(target) {
-            return Err(self.type_error(&program, "Reflect.defineProperty called on non-object".into()));
+            return Err(self.type_error(
+                &program,
+                "Reflect.defineProperty called on non-object".into(),
+            ));
         }
-        let record = super::super::object_descriptors::PropertyDescriptorRecord {
+        let record = DescriptorFields::<Value> {
             value: fields.value,
             writable: fields.writable,
             enumerable: fields.enumerable,
             configurable: fields.configurable,
-            getter: fields.get,
-            setter: fields.set,
+            get: fields.get,
+            set: fields.set,
         };
-        // ToPropertyDescriptor's checks, which a descriptor object would have passed.
-        if [record.getter, record.setter]
-            .into_iter()
-            .flatten()
-            .any(|accessor| !accessor.is_undefined() && !self.is_function(accessor))
-        {
-            return Err(self.type_error(&program, "Accessor descriptor must be callable".into()));
-        }
-        if record.has_accessor_fields() && record.has_data_fields() {
-            return Err(self.type_error(
-                &program,
-                "Property descriptor cannot mix accessor and data fields".into(),
-            ));
-        }
+        self.check_descriptor_fields(&program, &record)?;
         let key = self.embedding_value(key)?;
         let key = self.to_property_key(&program, key)?;
         self.define_own_property_record(&program, target, key, record)
@@ -45,7 +59,11 @@ impl Vm {
 
     /// Creates and initializes the active realm's mutable global lexical binding `name`, as
     /// a Script's top-level `let name = value` does; an existing one is a SyntaxError.
-    pub(crate) fn define_embedding_global_lexical(&mut self, name: &str, root: RootId) -> Result<(), JsError> {
+    pub(crate) fn define_embedding_global_lexical(
+        &mut self,
+        name: &str,
+        root: RootId,
+    ) -> Result<(), JsError> {
         let program = self.embedding_program()?;
         let value = self.embedding_value(root)?;
         let atom = self.intern_atom(name);
@@ -121,18 +139,28 @@ impl Vm {
         self.set_index_mode(&program, object, key, value, true)
     }
 
-    pub(crate) fn delete_property_strict_rooted(&mut self, object: RootId, key: RootId) -> Result<(), JsError> {
+    pub(crate) fn delete_property_strict_rooted(
+        &mut self,
+        object: RootId,
+        key: RootId,
+    ) -> Result<(), JsError> {
         let object = self.embedding_value(object)?;
         let key = self.embedding_value(key)?;
         let program = self.embedding_program()?;
-        self.delete_reference_property_mode(&program, object, key, true).map(|_| ())
+        self.delete_reference_property_mode(&program, object, key, true)
+            .map(|_| ())
     }
 
-    pub(crate) fn delete_property_rooted(&mut self, object: RootId, key: RootId) -> Result<bool, JsError> {
+    pub(crate) fn delete_property_rooted(
+        &mut self,
+        object: RootId,
+        key: RootId,
+    ) -> Result<bool, JsError> {
         let object = self.embedding_value(object)?;
         let key = self.embedding_value(key)?;
         let program = self.embedding_program()?;
-        self.delete_reference_property_mode(&program, object, key, false).map(|value| value == Value::TRUE)
+        self.delete_reference_property_mode(&program, object, key, false)
+            .map(|value| value == Value::TRUE)
     }
 
     pub(crate) fn set_property_rooted(
@@ -191,13 +219,13 @@ impl Vm {
             &program,
             object,
             key,
-            super::super::object_descriptors::PropertyDescriptorRecord {
+            DescriptorFields::<Value> {
                 value: Some(value),
                 writable: Some(writable),
                 enumerable: Some(enumerable),
                 configurable: Some(configurable),
-                getter: None,
-                setter: None,
+                get: None,
+                set: None,
             },
         )
     }
@@ -219,15 +247,7 @@ impl Vm {
         let program = self.embedding_program()?;
         let atom = self.intern_atom(name);
         let key = super::super::property_key::PropertyKey::string(atom);
-        let absent_plain = self.plain_named_key(atom)
-            && !self.descriptors.contains_key(&(object, key))
-            && self.heap.ordinary_object(object).is_some_and(|data| {
-                data.is_extensible()
-                    && !data.is_module_namespace()
-                    && data.deferred_module().is_none()
-                    && self.property_shape_slot(data.shape(), key).is_none()
-            });
-        if absent_plain {
+        if self.is_absent_plain_named(object, atom, key) {
             let attributes = super::super::PropertyAttributes {
                 writable,
                 enumerable,
@@ -245,14 +265,43 @@ impl Vm {
             &program,
             object,
             key,
-            super::super::object_descriptors::PropertyDescriptorRecord {
-                value: Some(value),
-                writable: Some(writable),
-                enumerable: Some(enumerable),
-                configurable: Some(configurable),
-                getter: None,
-                setter: None,
-            },
+            full_data_descriptor(value, writable, enumerable, configurable),
         )
+    }
+
+    /// Whether `object` has no property `key` (`atom`) yet, and nothing else can answer for it:
+    /// the named key is plain, no descriptor or shape entry exists, and the object is an ordinary
+    /// extensible object that is not a module namespace.
+    fn is_absent_plain_named(
+        &self,
+        object: Value,
+        atom: Atom,
+        key: super::super::property_key::PropertyKey,
+    ) -> bool {
+        self.plain_named_key(atom)
+            && !self.descriptors.contains_key(&(object, key))
+            && self.heap.ordinary_object(object).is_some_and(|data| {
+                data.is_extensible()
+                    && !data.is_module_namespace()
+                    && data.deferred_module().is_none()
+                    && self.property_shape_slot(data.shape(), key).is_none()
+            })
+    }
+}
+
+/// The descriptor record of a data property with every field given.
+fn full_data_descriptor(
+    value: Value,
+    writable: bool,
+    enumerable: bool,
+    configurable: bool,
+) -> DescriptorFields<Value> {
+    DescriptorFields::<Value> {
+        value: Some(value),
+        writable: Some(writable),
+        enumerable: Some(enumerable),
+        configurable: Some(configurable),
+        get: None,
+        set: None,
     }
 }

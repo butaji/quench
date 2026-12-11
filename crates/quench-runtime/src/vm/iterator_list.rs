@@ -25,7 +25,7 @@ impl Vm {
         let mut values = Vec::new();
         let outcome = (|| {
             let value = self.heap.root_value(iterator_root).unwrap();
-            let next_atom = self.runtime_atoms.next;
+            let next_atom = self.atom.runtime.next;
             let value = self.get_property(p, value, next_atom)?;
             let next_root = self.heap.root(value);
             next = Some(next_root);
@@ -47,6 +47,15 @@ impl Vm {
         for root in [Some(iterator_root), next].into_iter().flatten() {
             self.heap.release_root(root);
         }
+        self.rooted_values_or_release(values, outcome)
+    }
+
+    /// The rooted `values` when the walk `outcome` succeeded, else their roots released and the error.
+    fn rooted_values_or_release(
+        &mut self,
+        values: Vec<RootId>,
+        outcome: Result<(), JsError>,
+    ) -> Result<Vec<RootId>, JsError> {
         match outcome {
             Ok(()) => Ok(values),
             Err(error) => {
@@ -58,6 +67,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn rooted_iterator_step_value(
         &mut self,
         p: &ResidualProgram,
@@ -101,18 +111,22 @@ impl Vm {
     ) -> Result<Option<Value>, JsError> {
         self.require_iterator_result(p, step)?;
         self.with_call_roots([step], |vm| {
-            let done_atom = vm.runtime_atoms.done;
+            let done_atom = vm.atom.runtime.done;
             let done = vm.get_property(p, step, done_atom)?;
             if vm.truthy(done) {
                 return Ok(None);
             }
-            let value_atom = vm.runtime_atoms.value;
+            let value_atom = vm.atom.runtime.value;
             vm.get_property(p, step, value_atom).map(Some)
         })
     }
 
     /// `step`, an iterator's next result, required to be an object.
-    pub(super) fn require_iterator_result(&mut self, p: &ResidualProgram, step: Value) -> Result<(), JsError> {
+    pub(super) fn require_iterator_result(
+        &mut self,
+        p: &ResidualProgram,
+        step: Value,
+    ) -> Result<(), JsError> {
         if self.is_object_like(step) {
             return Ok(());
         }

@@ -1,6 +1,6 @@
 //! Callable EventEmitter construction and the canonical capture policy.
 
-use crate::modules::js::{get, is_nullish};
+use crate::modules::js::{get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 /// The emitter configuration's members that `install` fixes: the private capture key and the
 /// EventEmitter constructor, retained once instead of read per use.
@@ -10,11 +10,8 @@ pub(crate) struct EmitterKeys {
     constructor: RootId,
 }
 
-fn emitter_keys(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-) -> Result<EmitterKeys, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+fn emitter_keys(context: &mut NativeContext<'_>, data: RootId) -> Result<EmitterKeys, RootedError> {
+    let state = node_state(context);
     if let Some(keys) = state.borrow().emitter_keys {
         return Ok(keys);
     }
@@ -28,10 +25,7 @@ fn emitter_keys(
     Ok(keys)
 }
 
-fn capture_default(
-    context: &mut NativeContext<'_>,
-    data: RootId,
-) -> Result<RootId, RootedError> {
+fn capture_default(context: &mut NativeContext<'_>, data: RootId) -> Result<RootId, RootedError> {
     let keys = emitter_keys(context, data)?;
     let prototype = get(context, keys.constructor, "prototype")?;
     context.get_property_rooted(prototype, keys.capture)
@@ -53,15 +47,23 @@ fn validate_boolean(
 }
 
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let data = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let data = node_state(context)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
     let global = context.global_root()?;
     let constructor = get(context, global, "__nodeEventEmitter")?;
     context.assign_named_property_rooted(data, "emitterCtor", constructor)?;
+    define_emitter_prototype_fields(context, data, constructor)?;
+    define_capture_rejections(context, data, constructor)
+}
+
+/// Defines the EventEmitter prototype's own state fields and the private capture key.
+fn define_emitter_prototype_fields(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    constructor: RootId,
+) -> Result<(), RootedError> {
     let prototype = get(context, constructor, "prototype")?;
     let zero = context.number(0.0);
     let undefined = context.undefined();
@@ -76,8 +78,27 @@ pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError
     let key = get(context, data, "captureKey")?;
     let no = context.boolean(false);
     context.define_data_property_rooted(prototype, key, no, true, false, false)?;
+    Ok(())
+}
+
+/// Defines `EventEmitter.captureRejections` as the accessor pair that reads and writes the
+/// canonical capture default.
+fn define_capture_rejections(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    constructor: RootId,
+) -> Result<(), RootedError> {
     let descriptor = context.null_object_rooted()?;
-    for (name, operation) in [("get", crate::host::shared_vm::operation!("emitterCaptureDefaultGet")), ("set", crate::host::shared_vm::operation!("emitterCaptureDefaultSet"))] {
+    for (name, operation) in [
+        (
+            "get",
+            crate::host::shared_vm::operation!("emitterCaptureDefaultGet"),
+        ),
+        (
+            "set",
+            crate::host::shared_vm::operation!("emitterCaptureDefaultSet"),
+        ),
+    ] {
         let accessor = context.host_function_named_with_data(operation, name, data)?;
         context.assign_named_property_rooted(descriptor, name, accessor)?;
     }
@@ -167,7 +188,7 @@ pub(super) fn capture_result(
     target: RootId,
     result: RootId,
     event: RootId,
-    event_args: RootId,
+    event_args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     if is_nullish(context, result) {
@@ -178,18 +199,7 @@ pub(super) fn capture_result(
     if !context.truthy_rooted(enabled)? {
         return Ok(undefined);
     }
-    let captured: Result<RootId, RootedError> = (|| {
-        let then = get(context, result, "then")?;
-        if context.is_callable_rooted(then)? {
-            let callback_data = context.array_rooted(&[data, target, event, event_args])?;
-            let rejected = context.host_function_with_data(
-                crate::host::shared_vm::operation!("emitterCaptureRejected"),
-                callback_data,
-            )?;
-            context.call_rooted(then, result, &[undefined, rejected])?;
-        }
-        Ok(undefined)
-    })();
+    let captured = attach_rejection(context, [data, target, result, event], event_args);
     match captured {
         Ok(value) => Ok(value),
         Err(error) => {
@@ -203,6 +213,25 @@ pub(super) fn capture_result(
             context.call_rooted(emit, target, &[event, exception])
         }
     }
+}
+/// Subscribes `emitterCaptureRejected` to the promise-like `result` of a listener.
+fn attach_rejection(
+    context: &mut NativeContext<'_>,
+    [data, target, result, event]: [RootId; 4],
+    event_args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let undefined = context.undefined();
+    let then = get(context, result, "then")?;
+    if context.is_callable_rooted(then)? {
+        let arguments = context.array_rooted(event_args)?;
+        let callback_data = context.array_rooted(&[data, target, event, arguments])?;
+        let rejected = context.host_function_with_data(
+            crate::host::shared_vm::operation!("emitterCaptureRejected"),
+            callback_data,
+        )?;
+        context.call_rooted(then, result, &[undefined, rejected])?;
+    }
+    Ok(undefined)
 }
 pub(crate) fn capture_rejected(
     context: &mut NativeContext<'_>,
@@ -266,4 +295,7 @@ pub(crate) fn capture_deliver(
     result
 }
 
-crate::host::startup_snapshot::host_snap_struct!(EmitterKeys { capture, constructor });
+crate::host::startup_snapshot::host_snap_struct!(EmitterKeys {
+    capture,
+    constructor
+});

@@ -82,10 +82,18 @@ fn strict_global_assignment_keeps_enclosing_locals_in_registers() {
     let layout = "(function () { 'use strict'; for (var i = 0; i < 3; ++i) {} function g() { undeclared = 1; } return g; })";
     let program = Engine::specialize(layout, "strict-global.js").unwrap();
     let outer = program.disassemble();
-    let outer = outer.split("\nfunction 2 ").next().unwrap().split("\nfunction 1 ").nth(1).unwrap();
+    let outer = outer
+        .split("\nfunction 2 ")
+        .next()
+        .unwrap()
+        .split("\nfunction 1 ")
+        .nth(1)
+        .unwrap();
     assert!(!outer.contains("EnvLocal"), "{outer}");
     assert_eq!(
-        output("(function () { 'use strict'; for (var i = 0; i < 3; ++i) {} function g() { undeclared = 1; } try { g(); } catch (e) { print(e.constructor.name + ':' + i); } })();"),
+        output(
+            "(function () { 'use strict'; for (var i = 0; i < 3; ++i) {} function g() { undeclared = 1; } try { g(); } catch (e) { print(e.constructor.name + ':' + i); } })();"
+        ),
         ["ReferenceError:3"]
     );
     assert_eq!(
@@ -99,13 +107,8 @@ fn strict_global_assignment_keeps_enclosing_locals_in_registers() {
     );
 }
 
-#[test]
-fn own_name_reads_load_the_callee() {
-    // A function expression reads its own name as `LoadCallee`; with no closure, eval or
-    // `with` able to reach the name's slot, the slot goes (`drop_unread_self_binding`) and
-    // the body runs as a registers-only activation. A captured, eval-visible, assigned or
-    // generator name keeps its slot and reads it as before.
-    let source = r#"
+/// The `source` text of `own_name_reads_load_the_callee`.
+const OWN_NAME_READS_LOAD_THE_CALLEE_SOURCE: &str = r#"
 const out = [];
 const api = {
   from: function from(value, depth) { if (depth > 0) return from(value + 1, depth - 1); return { value, same: from === api.from }; },
@@ -127,12 +130,24 @@ out.push(JSON.stringify(bound(7, 1)));
 out.push([1, 2].map(function m(x) { return m.length + x; }).join());
 print(out.join("|"));
 "#;
+
+#[test]
+fn own_name_reads_load_the_callee() {
+    // A function expression reads its own name as `LoadCallee`; with no closure, eval or
+    // `with` able to reach the name's slot, the slot goes (`drop_unread_self_binding`) and
+    // the body runs as a registers-only activation. A captured, eval-visible, assigned or
+    // generator name keeps its slot and reads it as before.
+    let source = OWN_NAME_READS_LOAD_THE_CALLEE_SOURCE;
     let program = Engine::specialize(source, "own-name.js").unwrap();
     program.compile_released();
     let from = program
         .functions
         .iter()
-        .find(|function| function.name.is_some_and(|atom| &program.atoms[atom as usize][..] == "from"))
+        .find(|function| {
+            function
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize][..] == "from")
+        })
         .unwrap();
     assert!(from.self_binding_slot.is_none());
     assert!(from.call_plan(&program).registers_only);
@@ -152,7 +167,7 @@ const out = [];
 function foo(a, b) {}
 const viaFn = Object.create(foo);
 const viaObj = Object.create(Object.create(foo));
-pub const plain = { name: "p", length: 3 };
+const plain = { name: "p", length: 3 };
 const bare = {};
 let s = "";
 for (let i = 0; i < 2000; i++) { const o = [viaFn, viaObj, plain, bare][i % 4]; s = String(o.name) + o.length; }
@@ -164,5 +179,8 @@ out.push(viaObj.name, Object.create(Object.create(Object.create(foo))).name);
 print(out.join(" "));
 })();
 "#;
-    assert_eq!(output(source), ["undefinedundefined foo2 foo2 p3 undefinedundefined K m 0 renamed renamed"]);
+    assert_eq!(
+        output(source),
+        ["undefinedundefined foo2 foo2 p3 undefinedundefined K m 0 renamed renamed"]
+    );
 }

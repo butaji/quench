@@ -3,10 +3,11 @@
 use super::*;
 
 impl ValueArena {
-    /// Append `value` past `vector`'s values, which an add of one property makes, moving to
-    /// `shape`. Inline: an append that fits its range is the store alone; growing is out of line.
+    /// Append `value` past `vector`'s values, which an add of one property makes. Inline: an append
+    /// that fits its range is the store alone; growing is out of line.
     /// `want` is the capacity the run takes if the add moves it (`grow`), or zero for the next class.
-    #[inline(always)] pub(crate) fn push(&mut self, vector: &mut ValueVec, value: Value, shape: u32, want: usize) {
+    #[inline(always)]
+    pub(crate) fn push(&mut self, vector: &mut ValueVec, value: Value, want: usize) {
         debug_assert!(!vector.has_inline_property_storage());
         assert!(!vector.is_narrow(), "an add widens a narrow vector first");
         let len = self.len(*vector);
@@ -27,8 +28,7 @@ impl ValueArena {
                 return;
             }
         }
-        let ty = self.word_type(shape, len);
-        self.values[vector.start() + len] = encode_slot(ty, value);
+        self.values[vector.start() + len] = value;
     }
 
     pub(crate) fn with_values(&mut self, shape: u32, values: &[Value]) -> ValueVec {
@@ -42,7 +42,6 @@ impl ValueArena {
         }
         if let Some(start) = self.run_of(values) {
             vector.start = start;
-            self.recode_run(start as usize, shape, values.len());
         } else {
             vector.use_dictionary(self.allocate_dictionary(values.to_vec()));
         }
@@ -51,21 +50,30 @@ impl ValueArena {
 
     /// A new arena run for an object of `shape`, holding the `len` words of `source`, an arena
     /// vector outside dictionary storage and not narrow. Its words are copied as they are: no value
-    /// is decoded or recoded, so the caller proved `encodings_match` for the source and `shape`
-    /// under the current `owner_epoch`. `None` once the arena's positions are spent.
-    pub(crate) fn copy_run(&mut self, source: ValueVec, len: usize, shape: u32) -> Option<ValueVec> {
+    /// is decoded, so the caller proved `encodings_match` for the source and `shape` under the
+    /// current `owner_epoch`. `None` once the arena's positions are spent.
+    pub(crate) fn copy_run(
+        &mut self,
+        source: ValueVec,
+        len: usize,
+        shape: u32,
+    ) -> Option<ValueVec> {
         debug_assert!(len > 0 && source.has_compact_range() && !source.is_narrow());
         debug_assert_eq!(self.len(source), len);
         let target = self.allocate(capacity_class(len), MAX_ARENA_START)?;
         let from = source.start();
         self.values.copy_within(from..from + len, target);
-        Some(ValueVec { start: target as u32, auxiliary: shape })
+        Some(ValueVec {
+            start: target as u32,
+            auxiliary: shape,
+        })
     }
 
     /// The start of a new arena run holding `values`, of the capacity their count derives
     /// (`ordered_capacity`); `None` once the arena's positions are spent, where storage takes
     /// a dictionary.
-    #[inline(always)] pub(crate) fn run_of(&mut self, values: &[Value]) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn run_of(&mut self, values: &[Value]) -> Option<u32> {
         let start = self.allocate(capacity_class(values.len()), MAX_ARENA_START)?;
         self.values[start..start + values.len()].copy_from_slice(values);
         Some(start as u32)
@@ -77,20 +85,32 @@ impl ValueArena {
     /// the sweep shows. The run's whole capacity is copied, as the smallest class and then the
     /// pairs of values each larger class adds (`capacity_class`), moves of fixed size rather
     /// than a copy of variable length, which is a call.
-    #[inline(always)] pub(crate) fn young_run_padded<const N: usize>(&mut self, values: &[Value; N], len: usize, shape: u32) -> Option<u32> {
+    #[inline(always)]
+    pub(crate) fn young_run_padded<const N: usize>(
+        &mut self,
+        values: &[Value; N],
+        len: usize,
+    ) -> Option<u32> {
         let capacity = capacity_class(len);
-        debug_assert!(len <= N && capacity <= N && values[len..].iter().all(|value| *value == Value::UNDEFINED));
+        debug_assert!(
+            len <= N
+                && capacity <= N
+                && values[len..].iter().all(|value| *value == Value::UNDEFINED)
+        );
         let start = self.young_run(capacity)?;
         let run = &mut self.values[start..start + capacity];
         let (first, mut rest) = run.split_at_mut(MIN_CAPACITY);
-        <&mut [Value; MIN_CAPACITY]>::try_from(first).unwrap().copy_from_slice(&values[..MIN_CAPACITY]);
+        <&mut [Value; MIN_CAPACITY]>::try_from(first)
+            .unwrap()
+            .copy_from_slice(&values[..MIN_CAPACITY]);
         let mut copied = MIN_CAPACITY;
         while let Some((pair, tail)) = rest.split_first_chunk_mut::<CAPACITY_CLASS_STEP>() {
-            *pair = *values[copied..].first_chunk::<CAPACITY_CLASS_STEP>().unwrap();
+            *pair = *values[copied..]
+                .first_chunk::<CAPACITY_CLASS_STEP>()
+                .unwrap();
             copied += CAPACITY_CLASS_STEP;
             rest = tail;
         }
-        self.recode_run(start, shape, len);
         Some(start as u32)
     }
 
@@ -98,18 +118,26 @@ impl ValueArena {
     /// of a constructor's receiver whose fields its learned count says will reach `slots`,
     /// bumped from the nursery's range whole, so the adds that follow append in place up to
     /// that count (`reserved_room`) where the class of each length would move the run. Its
-    /// owner must be a direct object record, as for every young run. `None`, taking nothing,
-    /// where the nursery's range lacks the room: a reservation never grows the arena.
+    /// owner must be a direct object record, as for every young run. Past the range's end the
+    /// nursery grows as for any young run (`grow_nursery`): a program whose free lists answer
+    /// every other young run never starts a range, and refusing there made every receiver move
+    /// its values class by class instead (a constructor of ten fields: 4 moves per receiver, a
+    /// fifth of its loop's instructions). `None`, taking nothing, where it cannot.
     #[inline(always)]
     pub(crate) fn young_reserved_run(&mut self, slots: usize) -> Option<u32> {
         let capacity = capacity_class(slots);
         let start = self.nursery.top;
-        if capacity > self.nursery.end - start {
-            return None;
-        }
-        self.nursery.top = start + capacity;
-        self.reservations[Reservation::index(start)] =
-            Reservation { start: start as u32, end: (start + capacity) as u32, cycle: self.reservation_cycle };
+        let start = if capacity <= self.nursery.end - start {
+            self.nursery.top = start + capacity;
+            start
+        } else {
+            self.grow_nursery(capacity)?
+        };
+        self.reservations[Reservation::index(start)] = Reservation {
+            start: start as u32,
+            end: (start + capacity) as u32,
+            cycle: self.reservation_cycle,
+        };
         Some(start as u32)
     }
 
@@ -119,12 +147,18 @@ impl ValueArena {
     /// (`ordered_capacity`), which every later reader takes as the run's.
     #[inline(always)]
     pub(crate) fn reserved_room(&self, vector: ValueVec, len: usize) -> bool {
-        if vector.is_narrow() || vector.is_dictionary() || vector.has_inline_property_storage() || !self.holds_young_run(vector) {
+        if vector.is_narrow()
+            || vector.is_dictionary()
+            || vector.has_inline_property_storage()
+            || !self.holds_young_run(vector)
+        {
             return false;
         }
         let start = vector.start();
         let entry = self.reservations[Reservation::index(start)];
-        entry.cycle == self.reservation_cycle && entry.start as usize == start && start + capacity_class(len) <= entry.end as usize
+        entry.cycle == self.reservation_cycle
+            && entry.start as usize == start
+            && start + capacity_class(len) <= entry.end as usize
     }
 
     /// Ends every reservation (`Reservation`): the young runs they name may move or be reused.
@@ -151,7 +185,8 @@ impl ValueArena {
     /// would move the run beneath its array. Never an ordinary run: a young array's death
     /// releases nothing, and the collection it survives copies its elements out
     /// (`ArrayElements::leave_nursery`).
-    #[inline(always)] pub(crate) fn young_elements(&mut self, len: usize) -> Option<std::ptr::NonNull<Value>> {
+    #[inline(always)]
+    pub(crate) fn young_elements(&mut self, len: usize) -> Option<std::ptr::NonNull<Value>> {
         // An empty array holds the shared empty header.
         if len.wrapping_sub(1) >= YOUNG_ELEMENTS_MAX || !self.values.keeps_addresses() {
             return None;
@@ -182,7 +217,8 @@ impl ValueArena {
         if !self.free[Self::bucket(capacity)].is_empty() {
             return self.allocate(capacity, MAX_ARENA_START);
         }
-        self.grow_nursery(capacity).or_else(|| self.allocate(capacity, MAX_ARENA_START))
+        self.grow_nursery(capacity)
+            .or_else(|| self.allocate(capacity, MAX_ARENA_START))
     }
 
     /// A young run of `capacity` past the nursery's end, where its range ends the arena and
@@ -192,7 +228,11 @@ impl ValueArena {
     pub(super) fn grow_nursery(&mut self, capacity: usize) -> Option<usize> {
         let tail = self.values.len();
         if self.nursery.end == self.nursery.floor {
-            self.nursery = Nursery { floor: tail, top: tail, end: tail };
+            self.nursery = Nursery {
+                floor: tail,
+                top: tail,
+                end: tail,
+            };
             self.forget_reservations();
         }
         let end = self.nursery.top + capacity.max(NURSERY_GROWTH);
@@ -211,12 +251,17 @@ impl ValueArena {
 
     /// The young runs taken since the last collection, as a sweep reads them beside its
     /// releases.
-    #[inline(always)] pub(crate) fn young_runs(&self) -> YoungRuns {
-        YoungRuns { floor: self.nursery.floor, top: self.nursery.top }
+    #[inline(always)]
+    pub(crate) fn young_runs(&self) -> YoungRuns {
+        YoungRuns {
+            floor: self.nursery.floor,
+            top: self.nursery.top,
+        }
     }
 
     /// Whether `vector` holds a young run (`Nursery`).
-    #[inline(always)] pub(crate) fn holds_young_run(&self, vector: ValueVec) -> bool {
+    #[inline(always)]
+    pub(crate) fn holds_young_run(&self, vector: ValueVec) -> bool {
         self.young_runs().hold(vector)
     }
 
@@ -258,7 +303,9 @@ impl ValueArena {
     /// its unused tail is released, where the tail is a class of its own. The arena never
     /// grows for it. `None` changes nothing.
     pub(crate) fn narrow_into_released(&mut self, vector: ValueVec) -> Option<ValueVec> {
-        debug_assert!(!vector.is_narrow() && !vector.is_dictionary() && !vector.has_inline_property_storage());
+        debug_assert!(
+            !vector.is_narrow() && !vector.is_dictionary() && !vector.has_inline_property_storage()
+        );
         let length = self.len(vector);
         if length == 0 || !self.narrows_to_fewer_words(vector, length) {
             return None;
@@ -271,7 +318,18 @@ impl ValueArena {
             return None;
         }
         let words = self.narrow_words_of(vector.start(), length);
-        let target = match self.pop_free(Self::bucket(capacity)) {
+        let target = self.narrow_target(vector, capacity, tail);
+        self.values[target..target + words.len()].copy_from_slice(&words);
+        self.values[target + words.len()..target + capacity].fill(Value::UNDEFINED);
+        narrow.relocate(target);
+        Some(narrow)
+    }
+
+    /// Where the narrow run of `vector` goes: a released range of its narrow class, which the
+    /// run's own storage then releases; else the run's place, its `tail` released as a class of
+    /// its own.
+    fn narrow_target(&mut self, vector: ValueVec, capacity: usize, tail: usize) -> usize {
+        match self.pop_free(Self::bucket(capacity)) {
             Some(target) => {
                 self.released_values -= capacity;
                 self.release_held(vector);
@@ -285,11 +343,7 @@ impl ValueArena {
                 self.released_values += tail;
                 source
             }
-        };
-        self.values[target..target + words.len()].copy_from_slice(&words);
-        self.values[target + words.len()..target + capacity].fill(Value::UNDEFINED);
-        narrow.relocate(target);
-        Some(narrow)
+        }
     }
 
     /// Where a surviving young run of `capacity` words at `source` moves: a free range of its
@@ -345,7 +399,11 @@ impl ValueArena {
         }
         if vector.is_narrow() {
             // SAFETY: each index is one of the live vector's values.
-            output.extend((0..len).map(|index| unsafe { self.narrow_get(vector, index) }).filter(|value| value.is_heap()));
+            output.extend(
+                (0..len)
+                    .map(|index| unsafe { self.narrow_get(vector, index) })
+                    .filter(|value| value.is_heap()),
+            );
             return;
         }
         output.extend(
@@ -371,30 +429,45 @@ impl ValueArena {
             return copy;
         }
         if vector.is_narrow() {
-            // The copy's owner may hold extras or be an array, which take wide runs only.
-            let values = self.narrow_values(vector);
-            copy.auxiliary &= !NARROW_FORM;
-            copy.start = copy.start & !START_MASK | EMPTY_START;
-            if !values.is_empty() {
-                match self.run_of(&values) {
-                    Some(start) => copy.start = start | (copy.start & !START_MASK),
-                    None => copy.use_dictionary(self.allocate_dictionary(values)),
-                }
-            }
-            return copy;
+            return self.duplicate_narrow(vector);
         }
         let capacity = self.capacity(vector);
         if capacity == 0 {
             return copy;
         }
+        self.duplicate_run(vector, capacity)
+    }
+
+    /// The copy of a narrow run: its values as a wide run, or as a dictionary when no range
+    /// holds them.
+    fn duplicate_narrow(&mut self, vector: ValueVec) -> ValueVec {
+        let mut copy = vector;
+        // The copy's owner may hold extras or be an array, which take wide runs only.
+        let values = self.narrow_values(vector);
+        copy.auxiliary &= !NARROW_FORM;
+        copy.start = copy.start & !START_MASK | EMPTY_START;
+        if !values.is_empty() {
+            match self.run_of(&values) {
+                Some(start) => copy.start = start | (copy.start & !START_MASK),
+                None => copy.use_dictionary(self.allocate_dictionary(values)),
+            }
+        }
+        copy
+    }
+
+    /// The copy of a plain run of `capacity` values: a range of its own, or a dictionary when
+    /// none can be allocated.
+    fn duplicate_run(&mut self, vector: ValueVec, capacity: usize) -> ValueVec {
+        let mut copy = vector;
         let len = self.len(vector);
         match self.allocate(capacity, MAX_ARENA_START) {
             Some(start) => {
-                self.values.copy_within(vector.start()..vector.start() + len, start);
+                self.values
+                    .copy_within(vector.start()..vector.start() + len, start);
                 copy.relocate(start);
             }
             None => {
-                let values = self.decoded_run(vector.start(), len);
+                let values = self.values[vector.start()..vector.start() + len].to_vec();
                 copy.use_dictionary(self.allocate_dictionary(values));
             }
         }

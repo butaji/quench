@@ -18,7 +18,8 @@ const ANY_THIS: u32 = 0;
 /// Makes `code` retire when the lane's `this` trust retires; `false` where it already has or the
 /// reader table is full, so the code must not fold it.
 pub fn subscribe_this_trust(code: &Rc<dyn crate::code_dependencies::DependentCode>) -> bool {
-    !THIS_RETIRED.with(std::cell::Cell::get) && THIS_HOLDERS.with(|holders| holders.borrow_mut().subscribe(ANY_THIS, code))
+    !THIS_RETIRED.with(std::cell::Cell::get)
+        && THIS_HOLDERS.with(|holders| holders.borrow_mut().subscribe(ANY_THIS, code))
 }
 
 /// The lane's `this` trust retired: every holder retires, and no code holds it again.

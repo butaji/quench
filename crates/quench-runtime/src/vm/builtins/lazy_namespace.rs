@@ -16,7 +16,11 @@ impl Vm {
 
     /// Materializes the current realm's global `name` when it is still a pending lazy member,
     /// before a native reads an intrinsic that the global's initializer builds.
-    pub(in crate::vm) fn materialize_global_intrinsic(&mut self, program: &ResidualProgram, name: &str) -> Result<(), JsError> {
+    pub(in crate::vm) fn materialize_global_intrinsic(
+        &mut self,
+        program: &ResidualProgram,
+        name: &str,
+    ) -> Result<(), JsError> {
         let global = self.realm.globals;
         let atom = self.intern_atom(name);
         self.materialize_lazy_data_property(program, global, PropertyKey::string(atom))

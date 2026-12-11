@@ -1,7 +1,11 @@
 //! Scheduler queues and callbacks owned by the shared Node host.
 
+use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+#[path = "shared_event_loop/timers.rs"]
+mod timers;
 
 /// Callback queues and scheduler state for the shared Node host.
 pub struct SharedEventLoop {
@@ -39,9 +43,13 @@ pub(crate) fn queue_next_tick(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<(), RootedError> {
-    let values = if args.is_empty() { context.undefined() } else { context.array_rooted(args)? };
+    let values = if args.is_empty() {
+        context.undefined()
+    } else {
+        context.array_rooted(args)?
+    };
     let resource = context.record_rooted(false, &TICK_OBJECT_FIELDS, &[callback, values])?;
-    let id = super::async_hooks_shared_vm::create_context(&context.host_as::<crate::host::NodeHost>().shared_state());
+    let id = super::async_hooks_shared_vm::create_context(&node_state(context));
     super::async_hooks_shared_vm::emit_init(context, resource, "TickObject", id)?;
     let execution = Some(CallbackExecution {
         lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
@@ -49,47 +57,65 @@ pub(crate) fn queue_next_tick(
         id,
         resource: context.retain(resource)?,
     });
-    // The job object owns the mutable callback/argument slots. The retained
-    // callable is only an invocation view, as for Timeout handles; it is never exposed to
-    // guest code, so every tick without a receiver shares one.
-    let receiverless = context.rooted_value(receiver).is_some_and(|value| value.is_undefined());
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
-    let cached = receiverless.then(|| shared.borrow().tick_invocation).flatten();
-    let invocation = match cached {
-        Some(invocation) => invocation,
-        None => {
-            let invocation = context.host_function_with_data(crate::host::shared_vm::operation!("asyncTickInvoke"), receiver)?;
-            if receiverless {
-                shared.borrow_mut().tick_invocation = Some(context.retain(invocation)?);
-            }
-            invocation
-        }
-    };
+    let invocation = tick_invocation(context, receiver)?;
     let callback = context.retain(invocation)?;
     let receiver = context.retain(resource)?;
-    let args = Vec::new();
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .queue_shared_next_tick(SharedCallback {
             execution,
             callback,
             receiver,
-            args,
+            args: Vec::new(),
         });
     Ok(())
+}
+
+/// The invocation view a tick calls through. The job object owns the mutable callback and
+/// argument slots; the retained callable is never exposed to guest code, as for Timeout
+/// handles, so every tick without a receiver shares one.
+fn tick_invocation(
+    context: &mut NativeContext<'_>,
+    receiver: RootId,
+) -> Result<RootId, RootedError> {
+    let receiverless = context
+        .rooted_value(receiver)
+        .is_some_and(|value| value.is_undefined());
+    let shared = node_state(context);
+    let cached = receiverless
+        .then(|| shared.borrow().tick_invocation)
+        .flatten();
+    match cached {
+        Some(invocation) => Ok(invocation),
+        None => {
+            let invocation = context.host_function_with_data(
+                crate::host::shared_vm::operation!("asyncTickInvoke"),
+                receiver,
+            )?;
+            if receiverless {
+                shared.borrow_mut().tick_invocation = Some(context.retain(invocation)?);
+            }
+            Ok(invocation)
+        }
+    }
 }
 
 /// Node's `processTicksAndRejections` step for one tick: read the TickObject's current
 /// `callback` and `args` slots, then call the callback with the arguments `args.length` and
 /// its elements give, as `callback(...args)` does for the array the tick queued.
-pub(crate) fn invoke_tick(context: &mut NativeContext<'_>, resource: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn invoke_tick(
+    context: &mut NativeContext<'_>,
+    resource: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let receiver = context.host_function_data()?;
     let callback = context.get_named_property_rooted(resource, "callback")?;
     let args = context.get_named_property_rooted(resource, "args")?;
-    if context.rooted_value(args).is_some_and(|value| value.is_undefined()) {
+    if context
+        .rooted_value(args)
+        .is_some_and(|value| value.is_undefined())
+    {
         return context.call_rooted(callback, receiver, &[]);
     }
     let values = context.array_like_values_rooted(args)?;
@@ -102,22 +128,40 @@ struct SharedCallbacks {
     next_immediate_id: u64,
     /// Node's Immediate ref count is an aliased Uint32 and follows ref/unref
     /// transitions, not the reflectable per-handle Symbol slot.
-    immediate_ref_count: u32,
+    immediate_ref_count: u32, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with one RefState owned by the loop, and name the immediate-ref latch as its own state machine; delete this counter.
     /// Node toggles the host's Immediate reference only at counter zero
     /// crossings; wrapping can make this differ from `immediate_ref_count`.
     immediate_ref_latch: bool,
-    timers: VecDeque<SharedTimer>,
+    /// The queued timers in firing order.
+    queued_timers: BTreeMap<TimerPlace, SharedTimer>,
+    /// Each live timer's lifecycle state, by id.
+    timer_states: HashMap<u64, TimerState>,
+    /// The ids in `TimerState::Firing`: the few whose callbacks are running.
+    firing_timer_ids: Vec<u64>,
+    /// How many queued timers are ref'd.
+    refed_queued_timers: usize,
+    next_timer_sequence: u64,
     next_timer_id: u64,
-    /// Live scheduler projections of each timer handle's private `refed` slot.
-    firing_timers: HashMap<u64, SharedFiringTimer>,
-    cancelled_timers: HashSet<u64>,
-    exiting: bool,
+    exiting: bool, // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): replace with one state enum Running -> Exiting(origin) -> Terminated; delete this bool.
 }
 
+/// A queued timer's place in firing order: its due time, then the sequence it was queued in,
+/// as libuv's timer heap orders timers.
+type TimerPlace = (std::time::Instant, u64);
+
+/// A timer's lifecycle: queued at its place in firing order, or firing while its callback runs.
+enum TimerState {
+    Queued(TimerPlace),
+    Firing(SharedFiringTimer),
+}
+
+/// A firing timer: the live projection of its handle's private `refed` slot, and what its
+/// callback did to it (a refresh, an interval's restart, a cancellation).
 struct SharedFiringTimer {
     refed: bool,
     refreshed_due: Option<std::time::Instant>,
     repeat_started: Option<std::time::Instant>,
+    cancelled: bool,
 }
 
 pub struct SharedImmediate {
@@ -130,6 +174,17 @@ pub struct SharedImmediate {
 pub enum SharedImmediateOwner {
     Guest,
     Host,
+    /// A host poll of a native worker's completion: it runs once per check phase, and running
+    /// it is no progress, so the loop waits for the worker's wake instead of spinning on it.
+    Worker,
+}
+
+impl SharedImmediateOwner {
+    /// Whether the host owns the immediate: it keeps the loop alive and runs ahead of the
+    /// guest's in the check phase.
+    pub fn is_host(self) -> bool {
+        self != Self::Guest
+    }
 }
 
 pub struct SharedTimer {
@@ -137,7 +192,7 @@ pub struct SharedTimer {
     pub due: std::time::Instant,
     pub interval: Option<std::time::Duration>,
     /// Live scheduler projection of the handle's canonical private ref bit.
-    pub refed: bool,
+    pub refed: bool, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): drop this flag and read the timer's RefState from the loop instead.
     pub callback: SharedCallback,
 }
 
@@ -151,10 +206,12 @@ impl Default for SharedCallbacks {
             next_immediate_id: FIRST_SHARED_IMMEDIATE_ID,
             immediate_ref_count: 0,
             immediate_ref_latch: false,
-            timers: VecDeque::new(),
+            queued_timers: BTreeMap::new(),
+            timer_states: HashMap::new(),
+            firing_timer_ids: Vec::new(),
+            refed_queued_timers: 0,
+            next_timer_sequence: 0,
             next_timer_id: FIRST_SHARED_IMMEDIATE_ID,
-            firing_timers: HashMap::new(),
-            cancelled_timers: HashSet::new(),
             exiting: false,
         }
     }
@@ -202,19 +259,8 @@ impl SharedEventLoop {
     }
 
     pub fn shared_active_timer_counts(&self) -> (usize, usize) {
-        let timers = self
-            .shared
-            .timers
-            .iter()
-            .filter(|timer| timer.refed)
-            .count()
-            + self
-                .shared
-                .firing_timers
-                .iter()
-                .filter(|(id, refed)| refed.refed && !self.shared.cancelled_timers.contains(id))
-                .count();
-        (timers, self.shared.immediate_ref_count as usize)
+        let firing = self.firing_timers().filter(|timer| timer.refed && !timer.cancelled).count();
+        (self.shared.refed_queued_timers + firing, self.shared.immediate_ref_count as usize)
     }
 
     pub fn shared_guest_immediate_handles(&self) -> Vec<(u64, quench_runtime::RootId)> {
@@ -254,13 +300,25 @@ impl SharedEventLoop {
         self.shared.immediates.remove(index)
     }
 
-    pub fn take_shared_native_immediate(&mut self) -> Option<SharedImmediate> {
+    /// The next host immediate queued no later than `cutoff`: one a host immediate queues runs
+    /// in the next check phase, as libuv's check handles do.
+    pub fn take_shared_native_immediate_through(&mut self, cutoff: u64) -> Option<SharedImmediate> {
         let index = self
             .shared
             .immediates
             .iter()
-            .position(|immediate| immediate.owner == SharedImmediateOwner::Host)?;
+            .position(|immediate| immediate.owner.is_host() && immediate.id <= cutoff)?;
         self.shared.immediates.remove(index)
+    }
+
+    /// Whether an immediate other than a worker poll is pending: the loop runs it without waiting.
+    pub fn has_runnable_shared_immediates(&self) -> bool {
+        self.shared.immediates.iter().any(|immediate| immediate.owner != SharedImmediateOwner::Worker)
+    }
+
+    /// Whether a worker poll is pending: a polled source the loop's wait stays bounded for.
+    pub fn has_shared_worker_polls(&self) -> bool {
+        self.shared.immediates.iter().any(|immediate| immediate.owner == SharedImmediateOwner::Worker)
     }
 
     pub fn take_all_shared_immediates(&mut self) -> Vec<SharedImmediate> {
@@ -284,14 +342,14 @@ impl SharedEventLoop {
                 .shared
                 .immediates
                 .iter()
-                .any(|immediate| immediate.owner == SharedImmediateOwner::Host)
+                .any(|immediate| immediate.owner.is_host())
     }
 
     pub fn discard_unreferenced_shared_immediates(&mut self) -> Vec<SharedCallback> {
         let mut retained = VecDeque::new();
         let mut released = Vec::new();
         for immediate in std::mem::take(&mut self.shared.immediates) {
-            if immediate.owner == SharedImmediateOwner::Host {
+            if immediate.owner.is_host() {
                 retained.push_back(immediate);
             } else {
                 released.push(immediate.callback);
@@ -299,154 +357,6 @@ impl SharedEventLoop {
         }
         self.shared.immediates = retained;
         released
-    }
-
-    pub fn reserve_shared_timer_id(&mut self) -> Option<u64> {
-        let id = self.shared.next_timer_id;
-        self.shared.next_timer_id = id.checked_add(1)?;
-        Some(id)
-    }
-
-    pub fn queue_shared_timer(
-        &mut self,
-        id: u64,
-        delay: std::time::Duration,
-        interval: Option<std::time::Duration>,
-        callback: SharedCallback,
-    ) {
-        self.shared.timers.push_back(SharedTimer {
-            id,
-            due: quench_runtime::clock::instant_now() + delay,
-            interval,
-            refed: true,
-            callback,
-        });
-    }
-
-    pub fn take_due_shared_timer(&mut self, now: std::time::Instant) -> Option<SharedTimer> {
-        let index = self
-            .shared
-            .timers
-            .iter()
-            .enumerate()
-            .filter(|(_, timer)| timer.due <= now)
-            .min_by_key(|(_, timer)| timer.due)
-            .map(|(index, _)| index)?;
-        let timer = self.shared.timers.remove(index)?;
-        self.shared.firing_timers.insert(
-            timer.id,
-            SharedFiringTimer {
-                refed: timer.refed,
-                refreshed_due: None,
-                repeat_started: None,
-            },
-        );
-        Some(timer)
-    }
-
-    pub fn next_shared_timer_due(&self) -> Option<std::time::Instant> {
-        self.shared.timers.iter().map(|timer| timer.due).min()
-    }
-
-    pub fn has_refed_shared_timers(&self) -> bool {
-        self.shared.timers.iter().any(|timer| timer.refed)
-            || self.shared.firing_timers.values().any(|timer| timer.refed)
-    }
-
-    pub fn discard_unreferenced_shared_timers(&mut self) -> Vec<SharedCallback> {
-        let mut retained = VecDeque::new();
-        let mut released = Vec::new();
-        for timer in std::mem::take(&mut self.shared.timers) {
-            if timer.refed {
-                retained.push_back(timer);
-            } else {
-                released.push(timer.callback);
-                self.shared.cancelled_timers.remove(&timer.id);
-            }
-        }
-        self.shared.timers = retained;
-        released
-    }
-
-    pub fn set_shared_timer_ref(&mut self, id: u64, refed: bool) {
-        if let Some(timer) = self.shared.timers.iter_mut().find(|timer| timer.id == id) {
-            timer.refed = refed;
-            return;
-        }
-        if let Some(current) = self.shared.firing_timers.get_mut(&id) {
-            current.refed = refed;
-        }
-    }
-
-    pub fn begin_shared_timer_repeat(&mut self, id: u64) {
-        if let Some(timer) = self.shared.firing_timers.get_mut(&id) {
-            timer.repeat_started = Some(quench_runtime::clock::instant_now());
-        }
-    }
-
-    /// Refresh the existing queue/firing owner; the caller creates a new owner
-    /// only when the previous callback has completed and been released.
-    pub fn refresh_shared_timer(&mut self, id: u64, delay: std::time::Duration) -> bool {
-        let due = quench_runtime::clock::instant_now() + delay;
-        if let Some(index) = self.shared.timers.iter().position(|timer| timer.id == id) {
-            let mut timer = self
-                .shared
-                .timers
-                .remove(index)
-                .expect("located queued timer");
-            timer.due = due;
-            self.shared.timers.push_back(timer);
-            self.shared.cancelled_timers.remove(&id);
-            return true;
-        }
-        if let Some(timer) = self.shared.firing_timers.get_mut(&id) {
-            timer.refreshed_due = Some(due);
-            self.shared.cancelled_timers.remove(&id);
-            return true;
-        }
-        false
-    }
-
-    pub fn cancel_shared_timer(&mut self, id: u64) -> Option<SharedCallback> {
-        if self.shared.firing_timers.contains_key(&id) {
-            self.shared.cancelled_timers.insert(id);
-            return None;
-        }
-        let index = self.shared.timers.iter().position(|timer| timer.id == id)?;
-        self.shared.timers.remove(index).map(|timer| timer.callback)
-    }
-
-    pub fn complete_shared_timer(
-        &mut self,
-        mut timer: SharedTimer,
-        completed_at: std::time::Instant,
-    ) -> Option<SharedCallback> {
-        let firing = self.shared.firing_timers.remove(&timer.id);
-        if let Some(firing) = &firing {
-            timer.refed = firing.refed;
-        }
-        if self.shared.cancelled_timers.remove(&timer.id) {
-            return Some(timer.callback);
-        }
-        let next_due = match timer.interval {
-            Some(interval) => firing
-                .as_ref()
-                .and_then(|firing| firing.repeat_started)
-                .unwrap_or(completed_at)
-                .checked_add(interval),
-            None => firing.and_then(|firing| firing.refreshed_due),
-        };
-        let Some(next_due) = next_due else {
-            return Some(timer.callback);
-        };
-        self.shared.timers.push_back(SharedTimer {
-            id: timer.id,
-            due: next_due,
-            interval: timer.interval,
-            refed: timer.refed,
-            callback: timer.callback,
-        });
-        None
     }
 
     pub fn take_shared_next_tick(&mut self) -> Option<SharedCallback> {
@@ -463,7 +373,7 @@ impl SharedEventLoop {
 
     pub fn begin_shared_exit(&mut self) -> bool {
         if self.shared.exiting {
-            return false;
+            return false; // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): make this the single Running -> Exiting(origin) transition; both callers pass their origin.
         }
         self.shared.exiting = true;
         true
@@ -471,6 +381,17 @@ impl SharedEventLoop {
 
     pub fn reset_shared(&mut self) {
         self.shared = SharedCallbacks::default();
+    }
+
+    pub(crate) fn reset_cached_vm_roots(&mut self) {
+        self.shared.next_ticks.clear();
+        self.shared.immediates.clear();
+        self.shared.queued_timers.clear();
+        self.shared.timer_states.clear();
+        self.shared.firing_timer_ids.clear();
+        self.shared.refed_queued_timers = 0;
+        self.shared.immediate_ref_count = 0;
+        self.shared.immediate_ref_latch = false;
     }
 }
 
@@ -498,19 +419,19 @@ impl SharedEventLoop {
             next_immediate_id: _,
             immediate_ref_count,
             immediate_ref_latch,
-            timers,
+            queued_timers: _,
+            timer_states,
+            firing_timer_ids: _,
+            refed_queued_timers: _,
+            next_timer_sequence: _,
             next_timer_id: _,
-            firing_timers,
-            cancelled_timers,
             exiting,
         } = &self.shared;
         next_ticks.is_empty()
             && immediates.is_empty()
             && *immediate_ref_count == 0
             && !immediate_ref_latch
-            && timers.is_empty()
-            && firing_timers.is_empty()
-            && cancelled_timers.is_empty()
+            && timer_states.is_empty()
             && !exiting
     }
 }

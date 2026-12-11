@@ -25,7 +25,9 @@ impl MemoryStorage {
     pub fn is_direct(&self) -> bool {
         match self {
             Self::Unshared(_) => addressable_in_place(false, false),
-            Self::Shared(memory) => addressable_in_place(true, memory.0.lock().bytes.guard().is_some()),
+            Self::Shared(memory) => {
+                addressable_in_place(true, memory.0.lock().bytes.guard().is_some())
+            }
         }
     }
 }
@@ -34,7 +36,12 @@ impl LinearBytes {
     /// Grows by `delta` pages of `page_size` bytes: the size in pages before, or `None` where
     /// the new length passes `maximum` bytes or the host refuses the memory, and nothing
     /// changes. The one place the rule of `memory.grow` is written.
-    pub(crate) fn grow_pages(&mut self, delta: u64, page_size: usize, maximum: usize) -> Option<u64> {
+    pub(crate) fn grow_pages(
+        &mut self,
+        delta: u64,
+        page_size: usize,
+        maximum: usize,
+    ) -> Option<u64> {
         let length = usize::try_from(delta)
             .ok()
             .and_then(|delta| delta.checked_mul(page_size))

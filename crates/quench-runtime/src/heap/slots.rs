@@ -17,7 +17,10 @@ pub(super) struct FreeSlotBitmap {
 impl FreeSlotBitmap {
     pub(super) fn insert(&mut self, offset: usize) {
         debug_assert!(offset < SLOTS_PER_SLAB);
-        self.insert_word(offset / FREE_SLOT_WORD_BITS, 1_u64 << (offset % FREE_SLOT_WORD_BITS));
+        self.insert_word(
+            offset / FREE_SLOT_WORD_BITS,
+            1_u64 << (offset % FREE_SLOT_WORD_BITS),
+        );
     }
 
     /// Lists the slots `mask` names in the slab's word `word_index` as free.
@@ -81,7 +84,12 @@ impl FreeSlotBitmap {
     }
 
     pub(super) fn merge(&mut self, other: &Self) {
-        for (word_index, &bits) in other.words.iter().enumerate().filter(|(_, bits)| **bits != 0) {
+        for (word_index, &bits) in other
+            .words
+            .iter()
+            .enumerate()
+            .filter(|(_, bits)| **bits != 0)
+        {
             self.insert_word(word_index, bits);
         }
     }
@@ -142,9 +150,12 @@ mod reservation {
             }
         }
 
-        /// Makes the next slab readable and writable.
+        /// Makes the next slab readable and writable.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Drop the second legacy slot space: ordinary objects live only in record space, so this extend and its 2^25 cap go away.
         pub(super) fn extend(&mut self) {
-            assert!(self.accessible < self.reserved, "legacy slots exhausted: a heap holds 2^25 legacy slots");
+            assert!(
+                self.accessible < self.reserved,
+                "legacy slots exhausted: a heap holds 2^25 legacy slots"
+            );
             let bytes = SLOTS_PER_SLAB * size_of::<Slot>();
             // SAFETY: the slab lies inside the reservation, after every accessible slot.
             let result = unsafe {
@@ -235,7 +246,8 @@ impl SlotArena {
         }
     }
 
-    #[inline(always)] pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
+    #[inline(always)]
+    pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
         debug_assert!(index < self.len);
         // SAFETY: the caller proves the index is below `len`.
         unsafe { &*self.base().add(index) }
@@ -261,28 +273,6 @@ impl SlotArena {
         self.occupied().iter()
     }
 
-    /// Pages of the occupied range whose slots are all empty.
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn fully_empty_page_count(&self, page_size: usize) -> usize {
-        let slots = self.occupied();
-        let start = slots.as_ptr() as usize;
-        let end = start + std::mem::size_of_val(slots);
-        let slot_size = std::mem::size_of::<Slot>();
-        let mut page_start = start.div_ceil(page_size) * page_size;
-        let mut empty_pages = 0;
-        while let Some(page_end) = page_start.checked_add(page_size)
-            && page_end <= end
-        {
-            let first = (page_start - start) / slot_size;
-            let last = (page_end - start).div_ceil(slot_size);
-            if slots[first..last].iter().all(|slot| slot.cell.is_none()) {
-                empty_pages += 1;
-            }
-            page_start = page_end;
-        }
-        empty_pages
-    }
-
     pub(super) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Slot> {
         self.occupied_mut().iter_mut()
     }
@@ -306,7 +296,8 @@ impl SlotArena {
         self.base = std::ptr::NonNull::dangling().as_ptr();
     }
 
-    #[inline(always)] pub(super) const fn len(&self) -> usize {
+    #[inline(always)]
+    pub(super) const fn len(&self) -> usize {
         self.len
     }
 
@@ -382,7 +373,8 @@ impl SlotArena {
         }
     }
 
-    #[inline(always)] pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
+    #[inline(always)]
+    pub(super) unsafe fn get_unchecked(&self, index: usize) -> &Slot {
         debug_assert!(index < self.len);
         // SAFETY: the caller proves the flat index is live; every slab has the
         // fixed size used by this decomposition.
@@ -419,33 +411,6 @@ impl SlotArena {
             .take(len)
     }
 
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn fully_empty_page_count(&self, page_size: usize) -> usize {
-        self.slabs
-            .iter()
-            .map(|slab| {
-                let slab_start = slab.as_ptr() as usize;
-                let slab_end = slab_start + slab.len() * std::mem::size_of::<Slot>();
-                let mut page_start = slab_start.div_ceil(page_size) * page_size;
-                let mut empty_pages = 0;
-                while let Some(page_end) = page_start.checked_add(page_size)
-                    && page_end <= slab_end
-                {
-                    let first_slot = (page_start - slab_start) / std::mem::size_of::<Slot>();
-                    let end_slot = (page_end - slab_start).div_ceil(std::mem::size_of::<Slot>());
-                    if slab[first_slot..end_slot]
-                        .iter()
-                        .all(|slot| slot.cell.is_none())
-                    {
-                        empty_pages += 1;
-                    }
-                    page_start = page_end;
-                }
-                empty_pages
-            })
-            .sum()
-    }
-
     /// Occupied slots grouped by slab, each with the flat index of its first
     /// slot, so whole-heap passes run a plain loop per slab.
     pub(super) fn slabs_mut(&mut self) -> impl Iterator<Item = (usize, &mut [Slot])> {
@@ -461,7 +426,8 @@ impl SlotArena {
         self.len = 0;
     }
 
-    #[inline(always)] pub(super) const fn len(&self) -> usize {
+    #[inline(always)]
+    pub(super) const fn len(&self) -> usize {
         self.len
     }
 

@@ -4,10 +4,10 @@
 //! async generator's request settles, or the activation awaits again. A run the lane ended as a
 //! job (`JobEnd`) and one whose activations became frames (`FrameOutcome`) settle here alike, as
 //! does an async call's first run (`Vm::settle_async_call`).
-use super::*;
 use super::super::activation::{JobRoot, SuspendKind};
-use crate::vm::engine_types::JobEnd;
 use super::super::generator::GeneratorStep;
+use super::*;
+use crate::vm::engine_types::JobEnd;
 
 /// Whose stop a suspended activation's run ends at, by its kind: a sync generator's, whose
 /// caller takes the step, or an async activation's (`AwaitResume`), an async function's run or
@@ -24,11 +24,19 @@ impl StopOwner {
     /// no await state names, resumes its async generator's record.
     pub(in crate::vm) fn job(self) -> JobRoot {
         match self {
-            Self::Generator(generator) => JobRoot { object: generator, kind: SuspendKind::Generator },
+            Self::Generator(generator) => JobRoot {
+                object: generator,
+                kind: SuspendKind::Generator,
+            },
             Self::Async(resume) => match (resume.state, resume.role.generator()) {
                 (Some(state), _) => resume.role.job(state),
-                (None, Some(generator)) => JobRoot { object: generator, kind: SuspendKind::AsyncGenerator },
-                (None, None) => unreachable!("an async function resumes from the reaction of its await"),
+                (None, Some(generator)) => JobRoot {
+                    object: generator,
+                    kind: SuspendKind::AsyncGenerator,
+                },
+                (None, None) => {
+                    unreachable!("an async function resumes from the reaction of its await")
+                }
             },
         }
     }
@@ -43,7 +51,9 @@ pub(in crate::vm) type Stop = Result<Option<GeneratorStep>, JsError>;
 fn generator_job_step(end: JobEnd) -> Stop {
     match end {
         JobEnd::Returned(value) => Ok(Some(GeneratorStep::Done(value))),
-        JobEnd::Suspended(value) | JobEnd::Yielded(value) => Ok(Some(GeneratorStep::Yielded(value))),
+        JobEnd::Suspended(value) | JobEnd::Yielded(value) => {
+            Ok(Some(GeneratorStep::Yielded(value)))
+        }
         JobEnd::Threw(error) => Err(error),
         JobEnd::Frames(_) => unreachable!("a run that became frames settles as its top frame"),
     }
@@ -54,21 +64,38 @@ impl Vm {
     /// generator steps (`generator_job_step`), an async activation's promise or request settles
     /// or it awaits again, and the frames its activations became settle as
     /// `settle_resumed_frame` settles them. `code` is the program of its function.
-    pub(in crate::vm) fn settle_job_end(&mut self, code: &ResidualProgram, owner: StopOwner, end: JobEnd) -> Stop {
+    pub(in crate::vm) fn settle_job_end(
+        &mut self,
+        code: &ResidualProgram,
+        owner: StopOwner,
+        end: JobEnd,
+    ) -> Stop {
         match (owner, end) {
             (_, JobEnd::Frames(result)) => self.settle_resumed_frame(code, owner, result),
             (StopOwner::Generator(_), end) => generator_job_step(end),
-            (StopOwner::Async(resume), end) => self.settle_async_job_end(code, resume, end).map(|()| None),
+            (StopOwner::Async(resume), end) => {
+                self.settle_async_job_end(code, resume, end).map(|()| None)
+            }
         }
     }
 
     /// `settle_job_end` of the async activation of `resume`, whose run did not become frames.
-    fn settle_async_job_end(&mut self, code: &ResidualProgram, resume: AwaitResume, end: JobEnd) -> Result<(), JsError> {
+    fn settle_async_job_end(
+        &mut self,
+        code: &ResidualProgram,
+        resume: AwaitResume,
+        end: JobEnd,
+    ) -> Result<(), JsError> {
         match end {
             JobEnd::Returned(value) => self.complete_resumed(code, resume, value),
             JobEnd::Suspended(value) => self.job_awaits(code, resume, value),
             JobEnd::Yielded(value) => match resume.role.generator() {
-                Some(generator) => self.await_again(code, resume, AwaitKind::AsyncGeneratorYield { generator }, value),
+                Some(generator) => self.await_again(
+                    code,
+                    resume,
+                    AwaitKind::AsyncGeneratorYield { generator },
+                    value,
+                ),
                 None => unreachable!("only an async generator's activation yields from a job"),
             },
             JobEnd::Threw(error) => self.fail_resumed(code, resume, error),
@@ -78,11 +105,20 @@ impl Vm {
 
     /// The async activation of `resume`, which the lane suspended at an `await` of `value`, awaits
     /// it: its generator in its record, its function in the await state its reaction spent.
-    fn job_awaits(&mut self, code: &ResidualProgram, resume: AwaitResume, value: Value) -> Result<(), JsError> {
+    fn job_awaits(
+        &mut self,
+        code: &ResidualProgram,
+        resume: AwaitResume,
+        value: Value,
+    ) -> Result<(), JsError> {
         match (resume.role.generator(), resume.state) {
-            (Some(generator), _) => self.await_again(code, resume, AwaitKind::generator_await(generator), value),
+            (Some(generator), _) => {
+                self.await_again(code, resume, AwaitKind::generator_await(generator), value)
+            }
             (None, Some(state)) => self.attach_await(code, state, resume.promise, None, value),
-            (None, None) => unreachable!("an async function resumes from the reaction of its await"),
+            (None, None) => {
+                unreachable!("an async function resumes from the reaction of its await")
+            }
         }
     }
 
@@ -117,16 +153,21 @@ impl Vm {
             }
         };
         match outcome {
-            super::FrameOutcome::Complete(value) | super::FrameOutcome::ConstructComplete { value, .. } => {
+            super::FrameOutcome::Complete(value)
+            | super::FrameOutcome::ConstructComplete { value, .. } => {
                 self.pool_stopped(popped);
                 self.stop_returned(p, owner, value)
             }
             super::FrameOutcome::ParameterInitializationComplete => {
                 self.pool_stopped(popped);
-                Err(JsError("unexpected generator parameter initialization boundary".into()))
+                Err(JsError(
+                    "unexpected generator parameter initialization boundary".into(),
+                ))
             }
             super::FrameOutcome::Suspend(suspended, retained) => match (popped, retained) {
-                (Some(frame), Some(retained)) => self.stop_retained(p, owner, (frame, retained), &suspended),
+                (Some(frame), Some(retained)) => {
+                    self.stop_retained(p, owner, (frame, retained), &suspended)
+                }
                 (frame, retained) => self.stop_suspended(p, owner, frame.or(retained), suspended),
             },
         }
@@ -172,10 +213,14 @@ impl Vm {
         suspended: super::Suspended,
     ) -> Stop {
         match suspended {
-            super::Suspended::Await { value, destination } => self.stop_awaited(p, owner, frame, (value, destination)),
-            super::Suspended::Yield { value, destination, delegated_result } => {
-                self.stop_yielded(p, owner, frame, (value, destination), delegated_result)
+            super::Suspended::Await { value, destination } => {
+                self.stop_awaited(p, owner, frame, (value, destination))
             }
+            super::Suspended::Yield {
+                value,
+                destination,
+                delegated_result,
+            } => self.stop_yielded(p, owner, frame, (value, destination), delegated_result),
         }
     }
 
@@ -193,11 +238,13 @@ impl Vm {
             (StopOwner::Generator(generator), frame) => {
                 self.pool_stopped(frame);
                 self.complete_generator(generator);
-                Err(JsError("await is not supported in a synchronous generator".into()))
+                Err(JsError(
+                    "await is not supported in a synchronous generator".into(),
+                ))
             }
-            (StopOwner::Async(resume), Some(frame)) => {
-                self.await_resumed_frame(p, resume, frame, value, destination).map(|()| None)
-            }
+            (StopOwner::Async(resume), Some(frame)) => self
+                .await_resumed_frame(p, resume, frame, value, destination)
+                .map(|()| None),
             (StopOwner::Async(_), None) => Err(JsError("async frame lost at suspension".into())),
         }
     }
@@ -214,14 +261,21 @@ impl Vm {
         delegated: Option<Value>,
     ) -> Stop {
         match (owner, frame) {
-            (StopOwner::Generator(generator), Some(frame)) => {
-                Ok(Some(self.park_generator_frame(generator, frame, (value, destination), delegated)))
+            (StopOwner::Generator(generator), Some(frame)) => Ok(Some(self.park_generator_frame(
+                generator,
+                frame,
+                (value, destination),
+                delegated,
+            ))),
+            (StopOwner::Async(resume), Some(frame)) => self
+                .yield_resumed_frame(p, resume, frame, (value, destination), delegated.is_some())
+                .map(|()| None),
+            (StopOwner::Generator(_), None) => {
+                Err(JsError("generator frame lost at suspension".into()))
             }
-            (StopOwner::Async(resume), Some(frame)) => {
-                self.yield_resumed_frame(p, resume, frame, (value, destination), delegated.is_some()).map(|()| None)
+            (StopOwner::Async(_), None) => {
+                Err(JsError("yield is not valid in an async function".into()))
             }
-            (StopOwner::Generator(_), None) => Err(JsError("generator frame lost at suspension".into())),
-            (StopOwner::Async(_), None) => Err(JsError("yield is not valid in an async function".into())),
         }
     }
 
@@ -236,14 +290,20 @@ impl Vm {
     ) -> Stop {
         let awaited = matches!(suspended, super::Suspended::Await { .. });
         match owner {
-            StopOwner::Generator(_) if awaited => self.stop_awaited(p, owner, Some(frame), (Value::UNDEFINED, 0)),
+            StopOwner::Generator(_) if awaited => {
+                self.stop_awaited(p, owner, Some(frame), (Value::UNDEFINED, 0))
+            }
             StopOwner::Generator(_) => {
                 self.pool_frame(retained);
                 Err(JsError("generator frame retained unexpectedly".into()))
             }
             StopOwner::Async(resume) => {
                 self.pool_frame(retained);
-                let message = if awaited { "resumed async frame retained unexpectedly" } else { "yield is not valid in an async function" };
+                let message = if awaited {
+                    "resumed async frame retained unexpectedly"
+                } else {
+                    "yield is not valid in an async function"
+                };
                 self.retained_resumed(p, resume, message).map(|()| None)
             }
         }
@@ -251,7 +311,12 @@ impl Vm {
 
     /// An async activation of `resume` threw: its generator fails the request it was running, or
     /// its function's promise rejects with the error.
-    pub(super) fn fail_resumed(&mut self, p: &ResidualProgram, resume: AwaitResume, error: JsError) -> Result<(), JsError> {
+    pub(super) fn fail_resumed(
+        &mut self,
+        p: &ResidualProgram,
+        resume: AwaitResume,
+        error: JsError,
+    ) -> Result<(), JsError> {
         if let Some(generator) = resume.role.generator() {
             return self.fail_async_generator(p, generator, resume.promise, error);
         }
@@ -273,9 +338,16 @@ impl Vm {
         value: Value,
         destination: u16,
     ) -> Result<(), JsError> {
-        let continuation = self.suspend_activation(frame, Completion::Await(value), Some(destination), resume.promise);
+        let continuation = self.suspend_activation(
+            frame,
+            Completion::Await(value),
+            Some(destination),
+            resume.promise,
+        );
         match resume.role.generator() {
-            Some(generator) => self.async_generator_await(p, generator, resume.promise, continuation, value),
+            Some(generator) => {
+                self.async_generator_await(p, generator, resume.promise, continuation, value)
+            }
             None => self.await_again(p, resume, AwaitKind::function(continuation), value),
         }
     }
@@ -291,9 +363,15 @@ impl Vm {
         delegated: bool,
     ) -> Result<(), JsError> {
         match resume.role.generator() {
-            Some(generator) => {
-                self.async_generator_yield(p, generator, resume.promise, frame, value, destination, delegated)
-            }
+            Some(generator) => self.async_generator_yield(
+                p,
+                generator,
+                resume.promise,
+                frame,
+                value,
+                destination,
+                delegated,
+            ),
             None => {
                 self.pool_frame(frame);
                 Err(JsError("yield is not valid in an async function".into()))
@@ -303,7 +381,12 @@ impl Vm {
 
     /// An activation of `resume` stopped with a frame the run should have taken: its generator
     /// fails its request, its function errors with `message`.
-    fn retained_resumed(&mut self, p: &ResidualProgram, resume: AwaitResume, message: &str) -> Result<(), JsError> {
+    fn retained_resumed(
+        &mut self,
+        p: &ResidualProgram,
+        resume: AwaitResume,
+        message: &str,
+    ) -> Result<(), JsError> {
         match resume.role.generator() {
             Some(generator) => self.fail_async_generator(
                 p,
@@ -317,7 +400,12 @@ impl Vm {
 
     /// An async activation of `resume` returned `value`: its function's promise resolves with it,
     /// or its generator completes and settles the request it was running.
-    pub(super) fn complete_resumed(&mut self, p: &ResidualProgram, resume: AwaitResume, value: Value) -> Result<(), JsError> {
+    pub(super) fn complete_resumed(
+        &mut self,
+        p: &ResidualProgram,
+        resume: AwaitResume,
+        value: Value,
+    ) -> Result<(), JsError> {
         match resume.role.generator() {
             Some(generator) => self.finish_async_generator(p, generator, resume.promise, value),
             None => {

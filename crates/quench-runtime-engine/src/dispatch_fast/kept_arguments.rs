@@ -1,6 +1,7 @@
 //! dispatch_fast: kept arguments.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// The values the running function kept for its forwarded `arguments`: a forwarding
 /// activation's, after its registers, or a frame's `original_arguments`.
@@ -19,33 +20,14 @@ pub(super) unsafe fn kept_arguments_in_lane(cx: *mut LaneContext) -> Option<Acti
     }
     let activation = vm.lane_stack.top_frame()?;
     let script = activation.script().filter(|script| script.forwards)?;
-    let registers = usize::from(unsafe { &*(*cx).code }.function(activation.function() as usize).registers);
+    let registers = usize::from(
+        unsafe { &*(*cx).code }
+            .function(activation.function() as usize)
+            .registers,
+    );
     // SAFETY: the activation's window holds its registers, then its kept values.
     let values = unsafe { activation.window_ptr().add(registers) };
     Some(ActivationArguments::Kept(values, usize::from(script.argc)))
-}
-
-/// The values the running function kept for its unmaterialized `arguments` binding, in the
-/// local slot `slot` (`kept_arguments_in_lane`): `None` where a frame's binding was
-/// materialized, which the general path then reads.
-///
-/// # Safety
-/// `cx` is the running lane's context, and `slot` its function's validated local slot.
-#[inline(always)]
-pub(super) unsafe fn unmaterialized_arguments_in_lane(
-    cx: *mut LaneContext,
-    slot: usize,
-) -> Option<(*const Value, usize)> {
-    if unsafe { (*cx).registers }.env().is_deleted()
-        && unsafe { vm(cx).read_validated_local((*cx).frame(), slot) }
-            != Value::UNMATERIALIZED_ARGUMENTS
-    {
-        return None;
-    }
-    match unsafe { kept_arguments_in_lane(cx) }? {
-        ActivationArguments::Kept(values, count) => Some((values, count)),
-        ActivationArguments::Window(_) => None,
-    }
 }
 
 /// The running keeping activation's kept-value count and its function, when the lane runs
@@ -65,14 +47,17 @@ pub(super) unsafe fn keeping_activation_in_lane(cx: *mut LaneContext) -> Option<
 }
 
 /// The count of the running function's `arguments` binding in local `slot`, for the
-/// `ArgumentsLength` row (`Frame::arguments_length`): a keeping activation's kept-value count.
+/// `ArgumentsLength` row (`EnvironmentFrame::arguments_length`): a keeping activation's kept-value count.
 /// `KEPT`: the view proved `slot` its function's kept arguments (`Function::kept_arguments`).
 /// `None` leaves the count to the row's general step, which reads the frame's or window's binding.
 ///
 /// # Safety
 /// `cx` is the running lane's context, and `slot` its function's validated local slot.
 #[inline(always)]
-pub(super) unsafe fn arguments_count<const KEPT: bool>(cx: *mut LaneContext, slot: u16) -> Option<Value> {
+pub(super) unsafe fn arguments_count<const KEPT: bool>(
+    cx: *mut LaneContext,
+    slot: u16,
+) -> Option<Value> {
     if let Some((argc, function)) = unsafe { keeping_activation_in_lane(cx) }
         // SAFETY: the context's program outlives the lane run.
         && (KEPT || unsafe { &*(*cx).code }.function(function as usize).arguments_slot == Some(slot))
@@ -82,7 +67,21 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(cx: *mut LaneContext, slo
     None
 }
 
-/// The keeping activation's `arguments` binding a local read of its slot takes (`Frame::arguments_binding`): a
+/// The count of an environment window's `arguments` binding (`FLAG_WINDOW`), whose function reads only the
+/// values passed (`Function::reads_passed_arguments_only`): its activation keeps every one (`arguments_local`), so
+/// the count is the activation's. `None` in a frame run, whose binding the general step reads.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+pub(super) unsafe fn window_arguments_count(cx: *mut LaneContext) -> Option<Value> {
+    if unsafe { (*cx).registers }.env().is_deleted() {
+        return None;
+    }
+    let script = unsafe { vm(cx) }.lane_stack.top_frame()?.script()?;
+    Some(Value::integer(i32::from(script.argc)))
+}
+
+/// The keeping activation's `arguments` binding a local read of its slot takes (`EnvironmentFrame::arguments_binding`): a
 /// frame run reads its own binding as the general path does (`Vm::read_validated_local`, which materializes it);
 /// a frameless activation's is the unmaterialized marker a forwarding read passes on (`OBJECT` false), or the
 /// object made from the values it kept (`OBJECT` true, `Vm::activation_arguments_object`), which the keeping
@@ -91,8 +90,11 @@ pub(super) unsafe fn arguments_count<const KEPT: bool>(cx: *mut LaneContext, slo
 ///
 /// # Safety
 /// `cx` is the running lane's context, and `r` its register file.
-pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(cx: *mut (), r: Registers, slot: u16) -> Option<Value> {
-    let cx = cx.cast::<LaneContext>();
+pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(
+    cx: *mut LaneContext,
+    r: Registers,
+    slot: u16,
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // The forwarding check: a frame run's registers hold the deleted environment marker.
     if unsafe { (*cx).registers }.env().is_deleted() {
@@ -102,8 +104,23 @@ pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(cx: *mut (), r: 
     if !OBJECT {
         return Some(Value::UNMATERIALIZED_ARGUMENTS);
     }
-    let Some((function, Some(script))) =
-        vm.lane_stack.top_frame().map(|activation| (activation.function(), activation.script()))
+    unsafe { keeping_activation_arguments_object(vm, cx, r) }
+}
+
+/// The object a keeping activation's last read makes from the values it kept
+/// (`Vm::activation_arguments_object`), or `None` where the object cannot be made.
+///
+/// # Safety
+/// `cx` is the running lane's context, and `r` its register file.
+unsafe fn keeping_activation_arguments_object(
+    vm: &mut Vm,
+    cx: *mut LaneContext,
+    r: Registers,
+) -> Option<Value> {
+    let Some((function, Some(script))) = vm
+        .lane_stack
+        .top_frame()
+        .map(|activation| (activation.function(), activation.script()))
     else {
         return None;
     };
@@ -112,7 +129,7 @@ pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(cx: *mut (), r: 
     // A keeping activation's values follow its registers (`activate_keeping_in_lane`).
     let kept = (0..script.argc)
         .map(|index| r.get(body.registers + index))
-        .collect::<SmallVec<[Value; GATHERED_INLINE_VALUES]>>();
+        .collect::<SmallVec<[Value; INLINE_ARGUMENTS]>>();
     let context = CallContext::user_function(function, script.callee);
     let arguments = vm.activation_arguments_object(body, context, &kept).ok()?;
     note_allocation(vm);
@@ -124,12 +141,16 @@ pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(cx: *mut (), r: 
 /// holds (`Vm::construct_target`): a lane activation would not bind it.
 #[inline(always)]
 pub(super) fn constructing_in_lane(vm: &Vm, callee: Value) -> bool {
-    vm.construct_target
+    vm.call
+        .construct_target
         .is_some_and(|target| target.callee == callee)
 }
 
 #[inline(always)]
-pub(super) fn script_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
+pub(super) fn script_target_in_lane(
+    cx: *mut LaneContext,
+    callee: Value,
+) -> Option<ScriptCallTarget> {
     script_target_in_in_lane(cx, callee, &mut None).copied()
 }
 
@@ -159,8 +180,9 @@ pub(super) fn script_target_in_in_lane(
     if vm.lane_stack.refuses_any() || vm.cross_call_entry(callee).is_some() {
         return None;
     }
-    let active = vm.active_program;
-    *resolved = vm.resolve_script_call_target(unsafe { &*(*cx).code }, callee)
+    let active = vm.active.program;
+    *resolved = vm
+        .resolve_script_call_target(unsafe { &*(*cx).code }, callee)
         .filter(|target| target.program() == active && admits_activation_in_lane(target));
     resolved.as_ref()
 }

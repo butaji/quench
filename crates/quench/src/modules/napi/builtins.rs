@@ -8,7 +8,9 @@ use quench_runtime::{Detach, RootId};
 /// A BigInt's sign and magnitude words; `napi_bigint_expected` for any other value.
 fn bigint(env: &Env, c: &mut Context<'_>, value: NapiValue) -> Result<(bool, Vec<u64>), Status> {
     let value = env.value(value)?;
-    c.bigint_words_rooted(value).napi(env, c)?.ok_or(Status::BigintExpected)
+    c.bigint_words_rooted(value)
+        .napi(env, c)?
+        .ok_or(Status::BigintExpected)
 }
 
 /// The low 64 bits of a BigInt in two's complement, and whether they hold it exactly.

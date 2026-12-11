@@ -2,10 +2,11 @@ use super::property_key::PropertyKey;
 use super::wtf16::JsString;
 use super::*;
 
-mod lazy_namespace;
-mod intrinsic_installers;
 mod atom_interning;
 mod builtin_properties;
+mod intrinsic_installers;
+mod lazy_namespace;
+mod symbol_install;
 
 /// Marks a cached atom field that has not been interned since the last program reset.
 pub(super) const NO_CACHED_ATOM: Atom = Atom::MAX;
@@ -54,7 +55,10 @@ crate::snapshot::snap_struct!(NativeTable { realm, functions });
 
 impl Default for NativeTable {
     fn default() -> Self {
-        Self { realm: Value::NULL, functions: Vec::new() }
+        Self {
+            realm: Value::NULL,
+            functions: Vec::new(),
+        }
     }
 }
 
@@ -102,35 +106,7 @@ pub enum RealmScope {
 }
 
 #[cfg(test)]
-mod namespace_tests {
-    use super::*;
-    use crate::{Engine, test_host::TestHost};
-
-    #[test]
-    fn a_new_realm_can_use_the_creators_unobserved_math_namespace() {
-        for compile in [Engine::specialize as fn(&str, &str) -> _, Engine::specialize_unspecialized] {
-            let program = compile("var other = $262.createRealm().global; print(typeof other.Math); print(typeof other.Math.sin); print(other.Math.abs(-4));", "lazy-realm-math.js").unwrap();
-            for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
-                let mut vm = Vm::new(TestHost::default().with_test262());
-                vm.set_execution_mode(mode);
-                vm.execute(&program).unwrap();
-                assert_eq!(&*vm.host_as::<TestHost>().lines(), &["object", "function", "4"]);
-            }
-        }
-    }
-
-    #[test]
-    fn independent_builtin_namespaces_remain_unallocated_until_observed() {
-        let program = Engine::specialize("0", "namespace-preparation.js").unwrap();
-        let mut vm = Vm::new(TestHost::default());
-        vm.initialize(&program).unwrap();
-        for name in ["Math", "Temporal", "Atomics", "Intl", "WebAssembly", "Reflect", "Proxy", "WeakRef", "FinalizationRegistry", "DataView"] {
-            let atom = vm.lookup_atom(name).unwrap();
-            assert!(vm.is_pending_lazy_data_property(vm.realm.globals, PropertyKey::string(atom)), "{name}");
-        }
-        assert!(vm.natives.get(Native::MathSin).is_none());
-    }
-}
+mod namespace_tests;
 
 impl Vm {
     pub(super) fn install_builtins(
@@ -139,36 +115,49 @@ impl Vm {
         scope: RealmScope,
     ) -> Result<(), JsError> {
         self.install_prototypes();
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_prototypes");
-        self.natives.reset(self.realm.globals);
+        self.native.table.reset(self.realm.globals);
         // A shared native proved before is no longer in the table (`RealmNativeProofs`).
-        self.realm_native_proofs.forget();
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_native_function_table");
+        self.proof.realm_native.forget();
         // Error intrinsics must exist before any guarded initialization step.
         self.install_error_intrinsics(program)?;
         self.install_throw_type_error_for_realm(self.realm.globals)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_core_errors");
         if scope == RealmScope::Core {
             return Ok(());
         }
+        self.install_object_array_and_collections(program)?;
+        self.install_iterators_and_immutable_globals(program)?;
+        self.install_date_regexp_and_host(program)?;
+        let symbol = self.install_symbol_constructor(program)?;
+        self.install_symbol_prototype(program, symbol)?;
+        self.install_function_prototype_has_instance()?;
+        self.install_symbol_globals(program, symbol)?;
+        let string = self.install_disposable_stacks_with_string(program)?;
+        self.install_string_and_global_object(program, string)?;
+        self.install_intl_uri_and_namespaces(program)?;
+        self.install_webassembly_and_temporal(program)?;
+        Ok(())
+    }
+
+    fn install_object_array_and_collections(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         self.install_object(program)?;
         self.install_console(program)?;
         self.install_array(program)?;
         if let Some(install) = self.builtins.typed_memory {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_object_arrays");
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_typed_memory");
         if let Some(install) = self.builtins.collections {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_collections");
+        Ok(())
+    }
+
+    fn install_iterators_and_immutable_globals(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         self.install_iterators(program)?;
         let native_iterator_close = self.native_value(Native::IteratorClose);
         self.global(
@@ -176,13 +165,7 @@ impl Vm {
             crate::bytecode::ITERATOR_CLOSE_BINDING,
             native_iterator_close,
         )?;
-        for (name, value) in immutable_globals() {
-            self.global(program, name, value)?;
-            let atom = self.intern_atom(name);
-            self.set_property_attributes(self.realm.globals, property_key::PropertyKey::string(atom), PropertyAttributes {
-                writable: false, enumerable: false, configurable: false, accessor: false, getter: None, setter: None,
-            });
-        }
+        self.install_immutable_globals(program)?;
         let native_print = self.native_value(Native::Print);
         self.global(program, "print", native_print)?;
         self.set_builtin_named(program, self.realm.globals, "eval", Native::Eval)?;
@@ -198,6 +181,31 @@ impl Vm {
             crate::bytecode::WITH_EXIT_BINDING,
             native_with_exit,
         )?;
+        Ok(())
+    }
+
+    /// The global value properties of `immutable_globals`: read-only and non-configurable.
+    fn install_immutable_globals(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        for (name, value) in immutable_globals() {
+            self.global(program, name, value)?;
+            let atom = self.intern_atom(name);
+            self.set_property_attributes(
+                self.realm.globals,
+                property_key::PropertyKey::string(atom),
+                PropertyAttributes {
+                    writable: false,
+                    enumerable: false,
+                    configurable: false,
+                    accessor: false,
+                    getter: None,
+                    setter: None,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn install_date_regexp_and_host(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         if let Some(install) = self.builtins.date {
             install(self, program)?;
         }
@@ -209,103 +217,53 @@ impl Vm {
         if let Some(install) = self.builtins.shadow_realm {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_date_regexp_realms");
-        let symbol = self.native_value(Native::Symbol);
-        self.set_builtin_function_name(symbol, "Symbol")?;
-        self.install_native_rows(program, symbol, super::native_rows::Holder::SymbolConstructor)?;
-        for well_known in WellKnownSymbol::ALL {
-            let name = well_known.name();
-            let value = self
-                .heap
-                .alloc_symbol(crate::heap::SymbolData::public(Some(format!("Symbol.{name}"))));
-            self.well_known_symbols.insert(well_known, value);
-            self.set_named_constant(program, symbol, name, value)?;
-        }
-        let symbol_prototype_atom = self.prototype_atom();
-        let symbol_prototype = self.get_property(program, symbol, symbol_prototype_atom)?;
-        self.realm
-            .intrinsics
-            .builtin_prototypes
-            .insert((self.realm.globals, Native::Symbol), symbol_prototype);
-        let symbol_to_primitive = self.native_value(Native::SymbolToPrimitive);
-        self.set_builtin_function_name(symbol_to_primitive, "[Symbol.toPrimitive]")?;
-        let to_primitive = self.well_known_symbols[WellKnownSymbol::ToPrimitive];
-        self.set_symbol_property(symbol_prototype, to_primitive, symbol_to_primitive)?;
-        self.set_property_attributes(
-            symbol_prototype,
-            PropertyKey::symbol(to_primitive),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        let to_string_tag = self.well_known_symbols[WellKnownSymbol::ToStringTag];
-        let symbol_tag = self.heap.alloc_string(JsString::from_str("Symbol"));
-        self.set_symbol_property(symbol_prototype, to_string_tag, symbol_tag)?;
-        self.set_property_attributes(
-            symbol_prototype,
-            PropertyKey::symbol(to_string_tag),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        let has_instance_symbol = self.well_known_symbols[WellKnownSymbol::HasInstance];
-        let has_instance = self.native_value(Native::FunctionPrototypeHasInstance);
-        self.set_builtin_function_name(has_instance, "[Symbol.hasInstance]")?;
-        self.set_symbol_property(self.function_proto, has_instance_symbol, has_instance)?;
-        self.set_property_attributes(
-            self.function_proto,
-            property_key::PropertyKey::symbol(has_instance_symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        if self.builtins.collections.is_some() {
-            self.install_lazy_builtin_namespace(program, "FinalizationRegistry", Native::FinalizationRegistryInitialize)?;
-        }
-        self.install_array_species()?;
-        self.install_array_unscopables(self.array_proto)?;
-        self.install_abstract_module_source(program)?;
-        self.global(program, "Symbol", symbol)?;
-        self.install_family_symbols(program)?;
+        Ok(())
+    }
+
+    fn install_disposable_stacks_with_string(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<Value, JsError> {
         let native_disposable_stack = self.native_value(Native::DisposableStack);
         let native_async_disposable_stack = self.native_value(Native::AsyncDisposableStack);
         self.install_disposable_stacks(
             program,
             self.realm.globals,
-            self.object_proto,
+            self.proto.object,
             native_disposable_stack,
             native_async_disposable_stack,
         )?;
         let string = self.native_value(Native::String);
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_symbols_disposal");
+        Ok(string)
+    }
+
+    fn install_string_and_global_object(
+        &mut self,
+        program: &ResidualProgram,
+        string: Value,
+    ) -> Result<(), JsError> {
         self.install_string(program, string)?;
-        self.install_native_rows(program, string, super::native_rows::Holder::StringConstructor)?;
+        self.install_native_rows(
+            program,
+            string,
+            super::native_rows::Holder::StringConstructor,
+        )?;
         self.global(program, "String", string)?;
         self.install_iterator_self(program)?;
-        self.install_native_rows(program, self.realm.globals, super::native_rows::Holder::GlobalObject)?;
+        self.install_native_rows(
+            program,
+            self.realm.globals,
+            super::native_rows::Holder::GlobalObject,
+        )?;
         self.install_number(program)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_core_builtins");
+        Ok(())
+    }
+
+    fn install_intl_uri_and_namespaces(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         self.install_lazy_builtin_namespace(program, "Intl", Native::IntlInitialize)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_intl");
         for (name, native) in [
             ("encodeURI", Native::EncodeUri),
             ("encodeURIComponent", Native::EncodeUriComponent),
@@ -328,15 +286,16 @@ impl Vm {
         if let Some(install) = self.builtins.promise {
             install(self, program)?;
         }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_before_webassembly");
+        Ok(())
+    }
+
+    fn install_webassembly_and_temporal(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         #[cfg(feature = "wasm")]
         self.install_lazy_builtin_namespace(program, "WebAssembly", Native::WebAssemblyInitialize)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_builtins_before_temporal");
         self.install_lazy_builtin_namespace(program, "Temporal", Native::TemporalInitialize)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_temporal");
         Ok(())
     }
 
@@ -345,15 +304,15 @@ impl Vm {
     }
     /// The shared function of a `NATIVES` entry, built in the table's realm on first read.
     pub fn native_value(&mut self, kind: Native) -> Value {
-        if let Some(function) = self.natives.get(kind) {
+        if let Some(function) = self.native.table.get(kind) {
             return function;
         }
         debug_assert!(
             super::native_rows::row_name(kind).is_some() || NATIVES.contains(&kind),
             "{kind:?} has no shared function"
         );
-        let function = self.native_with_realm(kind, Value::NULL, self.natives.realm);
-        self.natives.insert(kind, function);
+        let function = self.native_with_realm(kind, Value::NULL, self.native.table.realm);
+        self.native.table.insert(kind, function);
         function
     }
 
@@ -362,7 +321,7 @@ impl Vm {
     /// function. The table enters only `native`'s own function under it (`native_value`).
     #[inline(always)]
     pub(super) fn is_shared_native_of(&self, value: Value, native: Native) -> bool {
-        self.natives.get(native) == Some(value)
+        self.native.table.get(native) == Some(value)
     }
 
     /// Whether `value` is the function every realm shares for its native: one native serves
@@ -371,7 +330,7 @@ impl Vm {
         matches!(
             self.heap.function(value),
             Some(FunctionRecord { kind: FunctionKind::Native(kind), .. })
-                if self.natives.get(*kind) == Some(value)
+                if self.native.table.get(*kind) == Some(value)
         )
     }
     pub(super) fn throw_type_error_for_current_realm(&mut self) -> Value {
@@ -413,29 +372,17 @@ impl Vm {
         )?;
         Ok(())
     }
-
 }
 
 #[cfg(test)]
-mod math_function_tests {
-    use super::*;
-
-    #[test]
-    fn math_functions_are_the_math_natives() {
-        for (name, native) in MATH_FUNCTIONS {
-            assert!(native.is_math_function(), "Math.{name}");
-        }
-        for native in (0..Native::COUNT).filter_map(Native::from_discriminant).filter(|native| native.is_math_function()) {
-            assert!(
-                MATH_FUNCTIONS.iter().any(|(_, listed)| *listed == native),
-                "{native:?} is a Math function"
-            );
-        }
-    }
-}
+mod math_function_tests;
 
 /// The global object's value properties that are neither writable nor configurable (ECMA-262 19.1): no global
 /// lexical declaration may shadow them (`HasRestrictedGlobalProperty`), so a read the global scope resolves is its constant.
 pub fn immutable_globals() -> [(&'static str, Value); 3] {
-    [("undefined", Value::UNDEFINED), ("NaN", Value::number(f64::NAN)), ("Infinity", Value::number(f64::INFINITY))]
+    [
+        ("undefined", Value::UNDEFINED),
+        ("NaN", Value::number(f64::NAN)),
+        ("Infinity", Value::number(f64::INFINITY)),
+    ]
 }

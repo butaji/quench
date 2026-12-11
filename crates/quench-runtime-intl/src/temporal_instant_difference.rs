@@ -1,9 +1,13 @@
 use crate::intl_prelude::*;
+use crate::temporal_difference_options::{
+    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptionValues, ROUNDING_MODES,
+    read_difference_option_values, strip_unit_plural,
+};
 
 pub(crate) const NANOSECONDS_PER_HOUR: i128 = 3_600_000_000_000;
 pub(crate) const NANOSECONDS_PER_MINUTE: i128 = 60_000_000_000;
-use quench_runtime::units::NANOSECONDS_PER_SECOND;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
+use quench_runtime::units::NANOSECONDS_PER_SECOND;
 pub(crate) const NANOSECONDS_PER_MICROSECOND: i128 = 1_000;
 const UNITS: [(&str, i128, usize); 6] = [
     ("hour", NANOSECONDS_PER_HOUR, 4),
@@ -13,18 +17,6 @@ const UNITS: [(&str, i128, usize); 6] = [
     ("microsecond", NANOSECONDS_PER_MICROSECOND, 8),
     ("nanosecond", 1, 9),
 ];
-pub(crate) const ROUNDING_MODES: [&str; 9] = [
-    "ceil",
-    "floor",
-    "expand",
-    "trunc",
-    "halfCeil",
-    "halfFloor",
-    "halfExpand",
-    "halfTrunc",
-    "halfEven",
-];
-const DEFAULT_ROUNDING_MODE: &str = "trunc";
 const DEFAULT_SMALLEST_UNIT: &str = "nanosecond";
 const DEFAULT_LARGEST_UNIT: &str = "second";
 pub(crate) const TEMPORAL_DURATION_FIELDS: usize = 10;
@@ -42,7 +34,8 @@ pub(super) fn difference(
     let left = vm.temporal_instant_epoch(p, this)?;
     let right = vm.temporal_instant_input(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
     let delta = difference_delta(left, right, native);
-    let options = read_options(vm, p, args.get(1).copied())?;
+    let options =
+        read_difference_option_values(vm, p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
     let (smallest, largest, increment, mode) = normalize_options(options);
     let smallest = unit(vm, p, &smallest)?;
     let largest = unit(vm, p, &largest)?;
@@ -61,78 +54,7 @@ fn difference_delta(left: i128, right: i128, native: Native) -> i128 {
     }
 }
 
-#[derive(Default)]
-struct DifferenceOptions {
-    largest_unit: Option<String>,
-    increment: Option<f64>,
-    rounding_mode: Option<String>,
-    smallest_unit: Option<String>,
-}
-
-fn read_options(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Option<Value>,
-) -> Result<DifferenceOptions, JsError> {
-    let Some(options) = options.filter(|value| !value.is_undefined()) else {
-        return Ok(DifferenceOptions::default());
-    };
-    if !vm.is_object_like(options) {
-        return Err(vm.type_error(p, "Invalid options".into()));
-    }
-    let largest_unit = read_string_option(vm, p, options, "largestUnit")?;
-    let increment = read_number_option(vm, p, options, "roundingIncrement")?;
-    let rounding_mode = read_string_option(vm, p, options, "roundingMode")?;
-    let smallest_unit = read_string_option(vm, p, options, "smallestUnit")?;
-    Ok(DifferenceOptions {
-        largest_unit,
-        increment,
-        rounding_mode,
-        smallest_unit,
-    })
-}
-
-/// GetOption of a String: `options[name]` converted by ToString, `None` where undefined.
-pub(super) fn read_string_option(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-    name: &str,
-) -> Result<Option<String>, JsError> {
-    let value = read_option(vm, p, options, name)?;
-    if value.is_undefined() {
-        Ok(None)
-    } else {
-        vm.to_string(p, value).map(Some)
-    }
-}
-
-fn read_number_option(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-    name: &str,
-) -> Result<Option<f64>, JsError> {
-    let value = read_option(vm, p, options, name)?;
-    if value.is_undefined() {
-        Ok(None)
-    } else {
-        vm.to_number(p, value).map(|number| Some(number.trunc()))
-    }
-}
-
-/// `options[name]`.
-pub(super) fn read_option(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    options: Value,
-    name: &str,
-) -> Result<Value, JsError> {
-    let key = vm.intern_atom(name);
-    vm.get_property(p, options, key)
-}
-
-fn normalize_options(mut options: DifferenceOptions) -> (String, String, f64, String) {
+fn normalize_options(mut options: DifferenceOptionValues) -> (String, String, f64, String) {
     let smallest = options
         .smallest_unit
         .take()
@@ -145,9 +67,11 @@ fn normalize_options(mut options: DifferenceOptions) -> (String, String, f64, St
         }
     });
     (
-        smallest.strip_suffix('s').unwrap_or(&smallest).into(),
-        largest.strip_suffix('s').unwrap_or(&largest).into(),
-        options.increment.unwrap_or(1.0),
+        strip_unit_plural(&smallest).into(),
+        strip_unit_plural(&largest).into(),
+        options
+            .increment
+            .map_or(DEFAULT_ROUNDING_INCREMENT, f64::trunc),
         options
             .rounding_mode
             .take()

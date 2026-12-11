@@ -54,14 +54,14 @@ impl FunctionCompiler<'_, '_> {
         self.push_catch_binding(handler, binding);
         self.bind_catch_parameter(handler, binding);
         self.scoped_statements(&handler.body.body);
-        self.lexical_scopes.pop();
+        self.pop_lexical_scope();
         self.patch(skip);
     }
 
     fn try_finally_statement(&mut self, item: &TryStatement<'_>, finalizer: &BlockStatement<'_>) {
         self.clear_statement_completion();
-        let error_atom = self.hidden_local("\0quench:finally-error");
-        let return_atom = self.hidden_local("\0quench:finally-return");
+        let error_atom = self.frame_temporary("finally-error");
+        let return_atom = self.frame_temporary("finally-return");
         self.push_finally_context(return_atom);
         let start = self.code.len() as u32;
         self.iterator_close_exclusions.push(vec![]);
@@ -115,8 +115,8 @@ impl FunctionCompiler<'_, '_> {
     ) {
         self.clear_statement_completion();
         let (catch_slot, binding) = self.catch_slot(handler);
-        let error_atom = self.hidden_local("\0quench:finally-error");
-        let return_atom = self.hidden_local("\0quench:finally-return");
+        let error_atom = self.frame_temporary("finally-error");
+        let return_atom = self.frame_temporary("finally-return");
         self.push_finally_context(return_atom);
         let start = self.code.len() as u32;
         self.iterator_close_exclusions.push(vec![]);
@@ -153,7 +153,7 @@ impl FunctionCompiler<'_, '_> {
             .iterator_close_exclusions
             .pop()
             .expect("catch finally exclusion scope");
-        self.lexical_scopes.pop();
+        self.pop_lexical_scope();
         let context = self
             .finally_contexts
             .pop()
@@ -238,9 +238,16 @@ impl FunctionCompiler<'_, '_> {
     /// (`Handler::return_target`). Any other body reaches the path only through its own
     /// returns' jumps, so its handlers name neither, and the slot stays a plain local that
     /// may move into a register (`frame_registers::promote`, which keeps named slots).
-    fn resumed_return(&self, return_target: Option<u32>, return_atom: Atom) -> (Option<u32>, Option<u16>) {
+    fn resumed_return(
+        &self,
+        return_target: Option<u32>,
+        return_atom: Atom,
+    ) -> (Option<u32>, Option<u16>) {
         let return_target = return_target.filter(|_| self.generator);
-        (return_target, return_target.and_then(|_| self.local_slot(return_atom)))
+        (
+            return_target,
+            return_target.and_then(|_| self.local_slot(return_atom)),
+        )
     }
 
     fn append_iterator_close_finalizer(
@@ -289,7 +296,9 @@ impl FunctionCompiler<'_, '_> {
                 start: *start,
                 end: *end,
                 target,
-                slot: self.local_slot(error_atom).map(crate::bytecode::ThrownValueSlot::Local),
+                slot: self
+                    .local_slot(error_atom)
+                    .map(crate::bytecode::ThrownValueSlot::Local),
                 return_target: None,
                 return_slot: None,
                 with_depth: self.with_depth,
@@ -420,12 +429,12 @@ impl FunctionCompiler<'_, '_> {
                 let BindingPattern::BindingIdentifier(_) = &parameter.pattern else {
                     unreachable!()
                 };
-                let binding = self.hidden_local("\0quench:catch-binding");
+                let binding = self.frame_temporary("catch-binding");
                 (self.local_slot(binding), Some(binding))
             }
             None => (None, None),
             Some(_) => {
-                let atom = self.hidden_local("\0quench:catch");
+                let atom = self.frame_temporary("catch");
                 (self.local_slot(atom), Some(atom))
             }
         }

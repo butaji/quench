@@ -1,13 +1,15 @@
 use crate::{civil_from_days, days_from_civil, days_in_month, IsoDate};
 
-use crate::units::{DAYS_PER_WEEK, MAX_SAFE_INTEGER_I128, NANOSECONDS_PER_DAY, NANOSECONDS_PER_SECOND};
+use crate::units::{
+    DAYS_PER_WEEK, MAX_SAFE_INTEGER_I128, NANOSECONDS_PER_DAY, NANOSECONDS_PER_SECOND,
+};
 const NANOSECONDS_PER_WEEK: i128 = 604_800_000_000_000;
 const DURATION_FIELD_COUNT: usize = 10;
-use crate::duration::YEARS_FIELD;
-use crate::duration::MONTHS_FIELD;
-use crate::duration::WEEKS_FIELD;
 use crate::duration::DAYS_FIELD;
 use crate::duration::HOURS_FIELD;
+use crate::duration::MONTHS_FIELD;
+use crate::duration::WEEKS_FIELD;
+use crate::duration::YEARS_FIELD;
 const YEARS_UNIT: usize = YEARS_FIELD;
 const MONTHS_UNIT: usize = MONTHS_FIELD;
 const WEEKS_UNIT: usize = WEEKS_FIELD;

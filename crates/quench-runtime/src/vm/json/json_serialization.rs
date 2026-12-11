@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The longest indent a JSON.stringify gap keeps, in characters and in units.
+const MAX_GAP_COUNT: f64 = 10.0;
+const MAX_GAP_UNITS: usize = 10;
+
 impl Vm {
     /// JSON.stringify(value, replacer, space): the plain writer (`json_stringify_steady`) first,
     /// which answers plain data with no replacer or gap; otherwise the replacer and the gap,
@@ -11,7 +15,7 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if self.declined_fast.take() != Some(Native::JsonStringify)
+        if self.call.declined_fast.take() != Some(Native::JsonStringify)
             && let Some(text) = self.json_stringify_steady(args)
         {
             return Ok(text);
@@ -20,12 +24,20 @@ impl Vm {
         let space = argument(JSON_SPACE_ARGUMENT);
         let (replacer, property_list) = self.json_replacer(p, argument(JSON_REPLACER_ARGUMENT))?;
         let gap = self.with_call_roots([space], |vm| vm.json_gap(p, space))?;
-        let options = JsonOptions { replacer, property_list, gap };
-        self.json_run(Some(p), args.first().copied().unwrap_or(Value::UNDEFINED), options)
-            .map_err(|stop| match stop {
-                JsonStop::Thrown(error) => error,
-                JsonStop::Plain => unreachable!("a run with a program takes every step"),
-            })
+        let options = JsonOptions {
+            replacer,
+            property_list,
+            gap,
+        };
+        self.json_run(
+            Some(p),
+            args.first().copied().unwrap_or(Value::UNDEFINED),
+            options,
+        )
+        .map_err(|stop| match stop {
+            JsonStop::Thrown(error) => error,
+            JsonStop::Plain => unreachable!("a run with a program takes every step"),
+        })
     }
 
     pub(super) fn json_replacer(
@@ -75,7 +87,11 @@ impl Vm {
             })
     }
 
-    pub(super) fn json_gap(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    pub(super) fn json_gap(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<String, JsError> {
         let brand = self.boxed_primitive_data(value).map(|(brand, _)| brand);
         let number_box = brand == Some(crate::BuiltinBrand::NumberObject);
         let string_box = brand == Some(crate::BuiltinBrand::StringObject);
@@ -91,13 +107,16 @@ impl Vm {
             let count = if number.is_nan() || number <= 0.0 {
                 0
             } else {
-                number.floor().min(10.0) as usize
+                number.floor().min(MAX_GAP_COUNT) as usize
             };
             return Ok(" ".repeat(count));
         }
         if let Some(text) = self.heap.string(value) {
             return Ok(String::from_utf16_lossy(
-                &text.units().slice(0..text.units().len().min(10)).wide(),
+                &text
+                    .units()
+                    .slice(0..text.units().len().min(MAX_GAP_UNITS))
+                    .wide(),
             ));
         }
         Ok(String::new())
@@ -137,7 +156,9 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let value = match (value, key) {
             (Some(value), _) => value,
-            (None, JsonKey::Index(index)) => self.get_index(p, holder, Value::number(index as f64))?,
+            (None, JsonKey::Index(index)) => {
+                self.get_index(p, holder, Value::number(index as f64))?
+            }
             (None, JsonKey::Name(atom)) => self.get_property(p, holder, atom)?,
         };
         let value = self.with_call_roots([value], |vm| vm.json_to_json(p, key, value, to_json))?;
@@ -210,11 +231,15 @@ impl Vm {
         match key {
             // A pre-built index atom keeps its string; a larger index stays a transient
             // string, so stringifying a long array does not grow the atom table.
-            JsonKey::Index(index) => match u32::try_from(index).ok().and_then(|small| self.array_index_atoms.get(small)) {
+            JsonKey::Index(index) => match u32::try_from(index)
+                .ok()
+                .and_then(|small| self.atom.array_index.get(small))
+            {
                 Some(atom) => self.atom_string(atom),
                 None => {
                     let mut buffer = itoa::Buffer::new();
-                    self.heap.alloc_string(JsString::from_str(buffer.format(index)))
+                    self.heap
+                        .alloc_string(JsString::from_str(buffer.format(index)))
                 }
             },
             JsonKey::Name(atom) => {
@@ -263,14 +288,21 @@ impl Vm {
         value: Value,
         w: &mut JsonWriter,
     ) -> JsonStep {
-        let is_array = if self.heap.object_record(value).is_some() || self.heap.promise(value).is_some() {
+        // Maps, Sets and iterators are ordinary objects to IsArray, records of their own families.
+        let ordinary = self.heap.object_record(value).is_some()
+            || self.heap.promise(value).is_some()
+            || self.heap.collection(value).is_some()
+            || self.heap.iterator(value).is_some();
+        let is_array = if ordinary {
             false
         } else if let Some(array) = self.heap.array(value) {
             // An arguments object is an ordinary object to IsArray, so it serializes as one.
             !array.is_arguments_object()
         } else {
             match json_cell_form(self.heap.get(value)) {
-                JsonForm::BigInt => return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into()),
+                JsonForm::BigInt => {
+                    return Err(self.type_error(p, JSON_BIGINT_MESSAGE.into()).into());
+                }
                 JsonForm::Omitted => return Ok(false),
                 JsonForm::Object => self.is_array(p, value)?,
             }
@@ -283,7 +315,11 @@ impl Vm {
         written.map(|()| true)
     }
 
-    pub(super) fn json_unbox(&mut self, p: &ResidualProgram, value: Value) -> Result<Value, JsError> {
+    pub(super) fn json_unbox(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Value, JsError> {
         use crate::BuiltinBrand as B;
         match self.boxed_primitive_data(value) {
             Some((B::StringObject, _)) => {
@@ -301,7 +337,9 @@ impl Vm {
             return None;
         }
         let raw = self.lookup_atom("rawJSON")?;
-        self.heap.string(self.own_property(value, raw)?).map(|text| text.host_string().to_owned())
+        self.heap
+            .string(self.own_property(value, raw)?)
+            .map(|text| text.host_string().to_owned())
     }
 
     /// QuoteJSONString of the property name `atom`, written from the atom's own text.
@@ -311,4 +349,43 @@ impl Vm {
             AtomText::Js(text) => write_json_string(text, output),
         }
     }
+}
+
+/// How SerializeJSONValue writes a heap value that no earlier step classified.
+enum JsonForm {
+    /// An object (an array, if IsArray says so).
+    Object,
+    /// SerializeJSONValue throws a TypeError.
+    BigInt,
+    /// No JSON value: a function, or an internal record no guest value is.
+    Omitted,
+}
+
+/// The `JsonForm` of `cell`: a BigInt is its own form, the heap cells that serialize as objects
+/// are objects (`json_object_cell`), and every other cell is omitted. Strings, symbols and arrays
+/// are classified by earlier steps.
+fn json_cell_form(cell: Option<&Cell>) -> JsonForm {
+    use crate::heap::Cell as C;
+    match cell {
+        Some(C::BigInt(_)) => JsonForm::BigInt,
+        Some(cell) if json_object_cell(cell) => JsonForm::Object,
+        _ => JsonForm::Omitted,
+    }
+}
+
+/// Whether `cell` serializes as a JSON object's form: the object-like heap cells.
+#[rustfmt::skip]
+fn json_object_cell(cell: &Cell) -> bool {
+    use crate::heap::Cell as C;
+    matches!(
+        cell,
+        C::Promise(_) | C::Proxy { .. } | C::Date { .. } | C::Error(_)
+        | C::ShadowRealm { .. } | C::WeakMap { .. } | C::WeakSet { .. } | C::WeakRef { .. }
+        | C::FinalizationRegistry { .. } | C::RegExp { .. } | C::TypedArray { .. } | C::ArrayBuffer { .. }
+        | C::DataView { .. } | C::TemporalDuration { .. } | C::TemporalPlainDate { .. }
+        | C::TemporalPlainDateTime { .. } | C::TemporalPlainMonthDay { .. }
+        | C::TemporalPlainYearMonth { .. } | C::TemporalZonedDateTime { .. }
+        | C::TemporalInstant { .. } | C::WasmObject { .. } | C::WasmGlobal { .. }
+        | C::WasmMemory { .. } | C::WasmTable { .. }
+    )
 }

@@ -1,5 +1,9 @@
-use crate::temporal_date::{self, IsoDate};
 use crate::intl_prelude::*;
+use crate::temporal_date::{self, IsoDate};
+use crate::temporal_difference_options::{
+    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptions, ROUNDING_MODES,
+    read_option, strip_unit_plural,
+};
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
 const MAX_PLAIN_DATE_TIME_ROUNDING_INCREMENT: f64 = 1_000_000_000.0;
@@ -31,24 +35,6 @@ const UNITS: [&str; 10] = [
     "microsecond",
     "nanosecond",
 ];
-const ROUNDING_MODES: [&str; 9] = [
-    "ceil",
-    "floor",
-    "expand",
-    "halfCeil",
-    "halfFloor",
-    "halfEven",
-    "halfExpand",
-    "halfTrunc",
-    "trunc",
-];
-
-struct DifferenceOptions {
-    largest: &'static str,
-    smallest: &'static str,
-    increment: i128,
-    rounding_mode: String,
-}
 
 #[derive(Clone, Copy)]
 pub(super) enum DifferenceDomain {
@@ -144,7 +130,11 @@ impl Vm {
         if left_calendar != right_calendar {
             return Err(self.range_error(p, "Calendar mismatch".into()));
         }
-        Ok(((left_date, left_time), (right_date, right_time), left_calendar))
+        Ok((
+            (left_date, left_time),
+            (right_date, right_time),
+            left_calendar,
+        ))
     }
 
     /// A whole-month or whole-year difference of two dates in a non-ISO calendar.
@@ -224,10 +214,9 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<f64, JsError> {
-        let increment_atom = self.intern_atom("roundingIncrement");
-        let increment_value = self.get_property(p, value, increment_atom)?;
+        let increment_value = read_option(self, p, value, "roundingIncrement")?;
         if increment_value.is_undefined() {
-            return Ok(1.0);
+            return Ok(DEFAULT_ROUNDING_INCREMENT);
         }
         Ok(self.to_number(p, increment_value)?.trunc())
     }
@@ -237,10 +226,9 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
     ) -> Result<String, JsError> {
-        let mode_atom = self.intern_atom("roundingMode");
-        let mode_value = self.get_property(p, value, mode_atom)?;
+        let mode_value = read_option(self, p, value, "roundingMode")?;
         if mode_value.is_undefined() {
-            return Ok("trunc".to_owned());
+            return Ok(DEFAULT_ROUNDING_MODE.to_owned());
         }
         self.to_string(p, mode_value)
     }
@@ -252,13 +240,12 @@ impl Vm {
         name: &str,
         allow_auto: bool,
     ) -> Result<Option<&'static str>, JsError> {
-        let atom = self.intern_atom(name);
-        let value = self.get_property(p, options, atom)?;
+        let value = read_option(self, p, options, name)?;
         if value.is_undefined() {
             return Ok(None);
         }
         let value = self.to_string(p, value)?;
-        let value = value.strip_suffix('s').unwrap_or(&value);
+        let value = strip_unit_plural(&value);
         if allow_auto && value == "auto" {
             return Ok(Some("auto"));
         }

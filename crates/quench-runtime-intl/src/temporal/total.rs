@@ -17,10 +17,10 @@ impl Vm {
             return Ok(Value::number(total));
         }
         let has_date_units = index < DURATION_DAYS_FIELD
-            || fields[..=DURATION_DAYS_FIELD].iter().any(|value| *value != 0.0);
-        if has_date_units
-            && let Some(relative_date) = relative_date
-        {
+            || fields[..=DURATION_DAYS_FIELD]
+                .iter()
+                .any(|value| *value != 0.0);
+        if has_date_units && let Some(relative_date) = relative_date {
             return self.temporal_duration_total_relative_date(
                 p,
                 &fields,
@@ -55,11 +55,14 @@ impl Vm {
         {
             self.validate_zoned_relative_next_day(p, zoned)?;
         }
-        if relative.is_some_and(|relative| self.relative_duration_is_out_of_range(relative, fields)) {
+        if relative.is_some_and(|relative| self.relative_duration_is_out_of_range(relative, fields))
+        {
             return Err(self.range_error(p, "Invalid relativeTo range".into()));
         }
         let has_calendar_units = index < DURATION_DAYS_FIELD
-            || fields[..DURATION_DAYS_FIELD].iter().any(|value| *value != 0.0);
+            || fields[..DURATION_DAYS_FIELD]
+                .iter()
+                .any(|value| *value != 0.0);
         if has_calendar_units && relative.is_none() {
             return Err(self.range_error(p, "relativeTo required".into()));
         }
@@ -73,9 +76,7 @@ impl Vm {
         options: Value,
     ) -> Result<(String, Option<TemporalRelativeDate>), JsError> {
         match self.heap_reads().get(options) {
-            _ if let Some(text) = self.heap_reads().string(options) => {
-                Ok((text.to_string(), None))
-            }
+            _ if let Some(text) = self.heap_reads().string(options) => Ok((text.to_string(), None)),
             _ if self.is_object_like(options) => {
                 let relative_to_atom = self.intern_atom("relativeTo");
                 let relative_to = self.get_property(p, options, relative_to_atom)?;
@@ -111,7 +112,10 @@ impl Vm {
                 self.zoned_relative_day_balance(p, relative, fields)?;
             return Ok(Some(days as f64 + remainder as f64 / day_length as f64));
         }
-        if !fields[..=DURATION_DAYS_FIELD].iter().any(|value| *value != 0.0) {
+        if !fields[..=DURATION_DAYS_FIELD]
+            .iter()
+            .any(|value| *value != 0.0)
+        {
             return Ok(None);
         }
         if index == DURATION_MONTHS_FIELD {

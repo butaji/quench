@@ -26,12 +26,18 @@ impl Vm {
 
     /// The length of the text of String wrapper `object`.
     pub(super) fn string_wrapper_length(&self, object: Value) -> Option<usize> {
-        Some(self.heap.string(self.string_wrapper_primitive(object)?)?.len())
+        Some(
+            self.heap
+                .string(self.string_wrapper_primitive(object)?)?
+                .len(),
+        )
     }
 
     /// The index `key` names on String wrapper `object`: an array index below its length.
     pub(super) fn string_wrapper_index(&self, object: Value, key: PropertyKey) -> Option<usize> {
-        let PropertyKey::String(atom) = key else { return None };
+        let PropertyKey::String(atom) = key else {
+            return None;
+        };
         if !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
             return None;
         }

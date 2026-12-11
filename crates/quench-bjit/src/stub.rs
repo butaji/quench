@@ -2,10 +2,10 @@
 //! writes the live registers back. The stub pushes the PC on the stack, where no row's register
 //! and no spill row can clobber it, and the routine (`leave_pop`) pops it as the region's result.
 
-pub use crate::class::JMP_REL32;
-use crate::class::BRANCH26;
-use crate::patch::{INSN_BYTES, PatchError, patch_branch, patch_movw};
 use crate::JMP_REL32_LEN;
+use crate::class::BRANCH26;
+pub use crate::class::JMP_REL32;
+use crate::patch::{INSN_BYTES, PatchError, patch_branch, patch_movw};
 
 /// x86-64: `push imm32` then `jmp rel32`.
 const PUSH_IMM32: u8 = 0x68;
@@ -42,12 +42,23 @@ pub use x86_exit_stub as exit_stub;
 pub fn x86_exit_stub(pc: u32, to: i64) -> Result<Vec<u8>, PatchError> {
     let delta = to - X86_STUB_LEN as i64;
     let displacement = i32::try_from(delta).map_err(|_| PatchError::OutOfRange(delta))?;
-    Ok([&[PUSH_IMM32][..], &pc.to_le_bytes(), &[JMP_REL32], &displacement.to_le_bytes()].concat())
+    Ok([
+        &[PUSH_IMM32][..],
+        &pc.to_le_bytes(),
+        &[JMP_REL32],
+        &displacement.to_le_bytes(),
+    ]
+    .concat())
 }
 
 pub fn aarch64_exit_stub(pc: u32, to: i64) -> Result<Vec<u8>, PatchError> {
     let branch = patch_branch(A64_B, BRANCH26, to - A64_BRANCH_AT as i64)?;
-    let words = [patch_movw(MOVZ_W16, PC_LOW_GROUP, u64::from(pc)), patch_movw(MOVK_W16_LSL16, PC_HIGH_GROUP, u64::from(pc)), PUSH_X16, branch];
+    let words = [
+        patch_movw(MOVZ_W16, PC_LOW_GROUP, u64::from(pc)),
+        patch_movw(MOVK_W16_LSL16, PC_HIGH_GROUP, u64::from(pc)),
+        PUSH_X16,
+        branch,
+    ];
     Ok(words.iter().flat_map(|word| word.to_le_bytes()).collect())
 }
 
@@ -58,8 +69,19 @@ mod tests {
     #[test]
     fn the_aarch64_stub_pushes_the_pc_and_branches() {
         let stub = aarch64_exit_stub(0x0012_3456, 0x100).unwrap();
-        let words: Vec<u32> = stub.chunks(INSN_BYTES).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
-        assert_eq!(words, [0x5280_0010 | 0x3456 << 5, 0x72a0_0010 | 0x12 << 5, 0xf81f_0ff0, 0x1400_0000 | (0x100 - 12) / 4]);
+        let words: Vec<u32> = stub
+            .chunks(INSN_BYTES)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect();
+        assert_eq!(
+            words,
+            [
+                0x5280_0010 | 0x3456 << 5,
+                0x72a0_0010 | 0x12 << 5,
+                0xf81f_0ff0,
+                0x1400_0000 | (0x100 - 12) / 4
+            ]
+        );
     }
 
     #[test]

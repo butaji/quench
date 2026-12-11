@@ -1,13 +1,13 @@
 //! Uncaught exceptions: the capture callback, routing an uncaught value or callback failure, and the fatal report.
 
 use super::*;
+use crate::modules::js::node_state;
 
 fn capture_state(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
-        .process_capture_state
+        .process
+        .capture_state
         .ok_or_else(|| RootedError::host("process capture state is not initialized"))
 }
 
@@ -25,27 +25,48 @@ pub(crate) fn set_uncaught_exception_capture_callback(
     }
     let state = capture_state(context)?;
     if !is_null {
-        let current_key = context.string_rooted("captureFn");
-        let current = context.get_property_rooted(state, current_key)?;
-        if context
-            .rooted_value(current)
-            .is_some_and(|value| !value.is_null())
-        {
-            let error = context.error_rooted(
-                "`process.setupUncaughtExceptionCapture()` was called while a capture callback was already active",
-            )?;
-            super::super::node_errors_shared_vm::decorate_error(
-                context,
-                error,
-                "ERR_UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET",
-            )?;
-            return Err(context.throw(error));
-        }
+        reject_active_capture(context, state)?;
     }
     context.assign_named_property_rooted(state, "captureFn", callback)?;
-    // `process.report.reportOnUncaughtException` is the native setting this toggles.
+    sync_report_flag(context, state, is_null)?;
+    Ok(context.undefined())
+}
+
+/// A capture callback cannot replace an active one.
+fn reject_active_capture(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+) -> Result<(), RootedError> {
+    let current_key = context.string_rooted("captureFn");
+    let current = context.get_property_rooted(state, current_key)?;
+    if context
+        .rooted_value(current)
+        .is_some_and(|value| !value.is_null())
+    {
+        let error = context.error_rooted(
+            "`process.setupUncaughtExceptionCapture()` was called while a capture callback was already active",
+        )?;
+        super::super::node_errors_shared_vm::decorate_error(
+            context,
+            error,
+            crate::modules::codes::UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET,
+        )?;
+        return Err(context.throw(error));
+    }
+    Ok(())
+}
+
+/// `process.report.reportOnUncaughtException` is the native setting this toggles: an installed
+/// capture callback turns it off, and the last release restores the saved flag.
+fn sync_report_flag(
+    context: &mut NativeContext<'_>,
+    state: RootId,
+    is_null: bool,
+) -> Result<(), RootedError> {
+    use super::super::report_configuration_shared_vm::{
+        report_on_uncaught_exception, set_report_on_uncaught_exception,
+    };
     use crate::modules::js::get;
-    use super::super::report_configuration_shared_vm::{report_on_uncaught_exception, set_report_on_uncaught_exception};
     if is_null {
         let auxiliary = get(context, state, "auxiliaryCallbacks")?;
         let length = get(context, auxiliary, "length")?;
@@ -61,7 +82,7 @@ pub(crate) fn set_uncaught_exception_capture_callback(
         context.assign_named_property_rooted(state, "reportFlag", enabled)?;
         set_report_on_uncaught_exception(context, false);
     }
-    Ok(context.undefined())
+    Ok(())
 }
 
 pub(crate) fn has_uncaught_exception_capture_callback(
@@ -97,16 +118,14 @@ pub(crate) fn add_uncaught_exception_capture_callback(
     let capture_fn = crate::modules::js::get(context, state, "captureFn")?;
     let no_primary = context.rooted_value(capture_fn).is_some_and(Value::is_null);
     let no_auxiliary = context.strict_equal_rooted(length, zero)?;
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
-        .process_module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     if no_primary && no_auxiliary {
         let report = crate::modules::js::get(context, process, "report")?;
-        let flag =
-            crate::modules::js::get(context, report, "reportOnUncaughtException")?;
+        let flag = crate::modules::js::get(context, report, "reportOnUncaughtException")?;
         context.assign_named_property_rooted(state, "reportFlag", flag)?;
         let no = context.boolean(false);
         context.assign_named_property_rooted(report, "reportOnUncaughtException", no)?;
@@ -161,7 +180,7 @@ pub(crate) fn finish_after_uncaught_error(
     let handler_error = routed.err();
     let state = runtime.host_mut().shared_state();
     cleanup_environment(runtime, &state);
-    state.borrow_mut().scheduler.begin_shared_exit();
+    state.borrow_mut().scheduler.begin_shared_exit(); // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): pass a fatal origin (a new ExitEventOrigin variant) here so the Exiting state records its origin.
     cleanup_after_exit(runtime);
     handler_error.map_or(Ok(false), Err)
 }
@@ -265,20 +284,29 @@ pub(super) fn route_uncaught_failure(
 /// (`internal/errors`' `fatalExceptionStackEnhancers.afterInspector`), which inspects the
 /// error with its own properties (an `ERR_DLOPEN_FAILED` error's `code`) and falls back to
 /// its `stack`. `None` when the enhancer cannot be reached or gives no string.
-fn fatal_error_text(runtime: &mut quench_runtime::Runtime<NodeHost>, error: RootId) -> Option<String> {
+fn fatal_error_text(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    error: RootId,
+) -> Option<String> {
     let mut roots = Vec::new();
     let text = (|| {
         let global = runtime.global_root().ok()?;
         roots.push(global);
-        let require = runtime.get_named_property_rooted(global, crate::host::shared_vm::commonjs::BOOTSTRAP_REQUIRE).ok()?;
+        let require = runtime
+            .get_named_property_rooted(global, crate::host::shared_vm::commonjs::BOOTSTRAP_REQUIRE)
+            .ok()?;
         roots.push(require);
         let specifier = runtime.string_rooted("internal/errors");
         roots.push(specifier);
         let errors = runtime.call_rooted(require, global, &[specifier]).ok()?;
         roots.push(errors);
-        let enhancers = runtime.get_named_property_rooted(errors, "fatalExceptionStackEnhancers").ok()?;
+        let enhancers = runtime
+            .get_named_property_rooted(errors, "fatalExceptionStackEnhancers")
+            .ok()?;
         roots.push(enhancers);
-        let after = runtime.get_named_property_rooted(enhancers, "afterInspector").ok()?;
+        let after = runtime
+            .get_named_property_rooted(enhancers, "afterInspector")
+            .ok()?;
         roots.push(after);
         let text = runtime.call_rooted(after, enhancers, &[error]).ok()?;
         roots.push(text);

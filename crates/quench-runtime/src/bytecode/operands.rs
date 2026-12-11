@@ -20,16 +20,13 @@ pub enum OperandKind {
     Field = 2,
     Local = 3,
 }
-#[cfg(feature = "profile-aggregate")]
-impl OperandKind {
-    pub(crate) const COUNT: usize = Self::Local as usize + 1;
-}
 
 impl Operand {
     const TAG_SHIFT: u16 = 14;
     pub const PAYLOAD_MASK: u16 = (1 << Self::TAG_SHIFT) - 1;
 
-    #[inline] pub const fn kind(self) -> Option<OperandKind> {
+    #[inline]
+    pub const fn kind(self) -> Option<OperandKind> {
         match self.0 >> Self::TAG_SHIFT {
             tag if tag == OperandKind::Register as u16 => Some(OperandKind::Register),
             tag if tag == OperandKind::Constant as u16 => Some(OperandKind::Constant),
@@ -39,10 +36,16 @@ impl Operand {
         }
     }
 
+    /// The operand of `kind` at `payload`. Built from a kind the caller knows statically, its kind reads fold.
+    #[inline(always)]
+    pub const fn new(kind: OperandKind, payload: u16) -> Self {
+        debug_assert!(payload <= Self::PAYLOAD_MASK);
+        Self(((kind as u16) << Self::TAG_SHIFT) | payload)
+    }
+
     #[inline]
     pub fn register(value: Register) -> Self {
-        debug_assert!(value <= Self::PAYLOAD_MASK);
-        Self(((OperandKind::Register as u16) << Self::TAG_SHIFT) | value)
+        Self::new(OperandKind::Register, value)
     }
 
     /// A constant-pool operand, when the pool index fits the operand payload;
@@ -52,25 +55,27 @@ impl Operand {
         u16::try_from(index)
             .ok()
             .filter(|index| *index <= Self::PAYLOAD_MASK)
-            .map(|index| Self(((OperandKind::Constant as u16) << Self::TAG_SHIFT) | index))
+            .map(|index| Self::new(OperandKind::Constant, index))
     }
 
     #[inline]
     pub fn local(slot: u16) -> Self {
-        debug_assert!(slot <= Self::PAYLOAD_MASK);
-        Self(((OperandKind::Local as u16) << Self::TAG_SHIFT) | slot)
+        Self::new(OperandKind::Local, slot)
     }
 
+    #[cfg(test)]
     #[inline]
     pub(crate) fn tag(self) -> u16 {
         self.0 >> Self::TAG_SHIFT
     }
 
-    #[inline] pub fn payload(self) -> u16 {
+    #[inline]
+    pub fn payload(self) -> u16 {
         self.0 & Self::PAYLOAD_MASK
     }
 
-    #[inline(always)] pub fn register_index(self) -> Option<Register> {
+    #[inline(always)]
+    pub fn register_index(self) -> Option<Register> {
         (self.kind() == Some(OperandKind::Register)).then_some(self.payload())
     }
 }
@@ -90,7 +95,8 @@ impl FieldBase {
         Self(value)
     }
 
-    #[inline(always)] pub fn register_index(self) -> Option<Register> {
+    #[inline(always)]
+    pub fn register_index(self) -> Option<Register> {
         (self.0 <= REGISTER_MASK).then_some(self.0)
     }
 
@@ -99,9 +105,9 @@ impl FieldBase {
         (value <= REGISTER_MASK).then_some(Self(Self::LOCAL_FLAG | value))
     }
 
-    #[inline(always)] pub fn local_index(self) -> Option<u16> {
-        (self.0 & Self::LOCAL_FLAG != 0
-            && self.0 & !(Self::LOCAL_FLAG | REGISTER_MASK) == 0)
+    #[inline(always)]
+    pub fn local_index(self) -> Option<u16> {
+        (self.0 & Self::LOCAL_FLAG != 0 && self.0 & !(Self::LOCAL_FLAG | REGISTER_MASK) == 0)
             .then_some(self.0 & REGISTER_MASK)
     }
 }

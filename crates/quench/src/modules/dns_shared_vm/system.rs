@@ -32,32 +32,54 @@ pub(crate) fn ip_text(address: IpAddr) -> String {
     }
 }
 
+/// The fewest zero groups a run needs before it compresses to `::`.
+const MIN_COMPRESSED_RUN: usize = 2;
+
 /// libuv's `inet_ntop6`: the longest run of two or more zero groups compresses (first
 /// wins on ties), and a leading run of six or five-then-ffff zero groups prints the
 /// trailing 32 bits as IPv4.
 pub(crate) fn ipv6_text(address: Ipv6Addr) -> String {
-    const EMBEDDED_IPV4_GROUP: usize = 6;
-    const COMPATIBLE_RUN: usize = 6;
-    const MAPPED_RUN: usize = 5;
-    const MAPPED_MARKER: u16 = 0xffff;
     let words = address.segments();
-    let (mut best, mut current): (Option<(usize, usize)>, Option<(usize, usize)>) = (None, None);
+    let best = longest_zero_run(&words).filter(|run| run.1 >= MIN_COMPRESSED_RUN);
+    let mut text = String::new();
+    if push_groups(&mut text, address, best) {
+        return text;
+    }
+    if best.is_some_and(|(base, length)| base + length == words.len()) {
+        text.push(':');
+    }
+    text
+}
+
+/// The longest run of zero groups as `(first index, length)`; the earlier run wins ties.
+fn longest_zero_run(words: &[u16]) -> Option<(usize, usize)> {
+    let mut best: Option<(usize, usize)> = None;
+    let mut current: Option<(usize, usize)> = None;
     for (index, &word) in words.iter().enumerate() {
         if word == 0 {
             current = Some(current.map_or((index, 1), |(base, length)| (base, length + 1)));
         } else if let Some(run) = current.take() {
-            if best.is_none_or(|best| run.1 > best.1) {
-                best = Some(run);
-            }
+            keep_longer(&mut best, run);
         }
     }
     if let Some(run) = current {
-        if best.is_none_or(|best| run.1 > best.1) {
-            best = Some(run);
-        }
+        keep_longer(&mut best, run);
     }
-    let best = best.filter(|run| run.1 >= 2);
-    let mut text = String::new();
+    best
+}
+
+/// Replace `best` with `run` when `run` is strictly longer.
+fn keep_longer(best: &mut Option<(usize, usize)>, run: (usize, usize)) {
+    if best.is_none_or(|best| run.1 > best.1) {
+        *best = Some(run);
+    }
+}
+
+/// Append the groups of `address` to `text`, compressing the `best` run to `::`; `true` when
+/// the trailing IPv4 form ends the text.
+fn push_groups(text: &mut String, address: Ipv6Addr, best: Option<(usize, usize)>) -> bool {
+    const EMBEDDED_IPV4_GROUP: usize = 6;
+    let words = address.segments();
     for (index, &word) in words.iter().enumerate() {
         if let Some((base, length)) = best {
             if (base..base + length).contains(&index) {
@@ -70,20 +92,27 @@ pub(crate) fn ipv6_text(address: Ipv6Addr) -> String {
         if index != 0 {
             text.push(':');
         }
-        let embedded = best.is_some_and(|(base, length)| {
-            base == 0 && (length == COMPATIBLE_RUN || (length == MAPPED_RUN && words[MAPPED_RUN] == MAPPED_MARKER))
-        });
-        if index == EMBEDDED_IPV4_GROUP && embedded {
-            let octets = address.octets();
-            text.push_str(&Ipv4Addr::new(octets[12], octets[13], octets[14], octets[15]).to_string());
-            return text;
+        if index == EMBEDDED_IPV4_GROUP && embeds_ipv4(&words, best) {
+            let [.., a, b, c, d] = address.octets();
+            text.push_str(&Ipv4Addr::new(a, b, c, d).to_string());
+            return true;
         }
         text.push_str(&format!("{word:x}"));
     }
-    if best.is_some_and(|(base, length)| base + length == words.len()) {
-        text.push(':');
-    }
-    text
+    false
+}
+
+/// Whether the leading zero run prints the address's last 32 bits as IPv4: six zero groups, or
+/// five then `ffff`.
+fn embeds_ipv4(words: &[u16], best: Option<(usize, usize)>) -> bool {
+    const COMPATIBLE_RUN: usize = 6;
+    const MAPPED_RUN: usize = 5;
+    const MAPPED_MARKER: u16 = 0xffff;
+    best.is_some_and(|(base, length)| {
+        base == 0
+            && (length == COMPATIBLE_RUN
+                || (length == MAPPED_RUN && words[MAPPED_RUN] == MAPPED_MARKER))
+    })
 }
 
 /// One merged hosts-file entry: c-ares joins lines that share an address or a hostname.
@@ -92,53 +121,93 @@ struct HostsEntry {
     names: Vec<String>,
 }
 
-fn hosts_entries() -> Vec<HostsEntry> {
-    let Ok(text) = std::fs::read_to_string(HOSTS_FILE) else { return Vec::new() };
-    let mut entries: Vec<HostsEntry> = Vec::new();
-    let mut by_address: Vec<(IpAddr, usize)> = Vec::new();
-    let mut by_name: Vec<(String, usize)> = Vec::new();
-    for line in text.lines() {
-        let line = line.split('#').next().unwrap_or_default();
-        let mut words = line.split_whitespace();
-        let Some(address) = words.next().and_then(parse_ip) else { continue };
-        let mut names: Vec<String> = Vec::new();
-        for name in words {
-            let valid = name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_'));
-            if valid && !names.iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
-                names.push(name.to_owned());
-            }
-        }
-        if names.is_empty() {
-            continue;
-        }
-        let known = |name: &str, by_name: &[(String, usize)]| by_name.iter().find(|row| row.0.eq_ignore_ascii_case(name)).map(|row| row.1);
-        let matched_address = by_address.iter().find(|row| row.0 == address).map(|row| row.1);
-        let matched = matched_address.or_else(|| names.iter().find_map(|name| known(name, &by_name)));
+/// The hosts-file entries merged so far, with the lookups that find an entry by address or name.
+#[derive(Default)]
+struct Merged {
+    entries: Vec<HostsEntry>,
+    by_address: Vec<(IpAddr, usize)>,
+    by_name: Vec<(String, usize)>,
+}
+
+impl Merged {
+    /// The entry already holding `name`, compared without case.
+    fn entry_named(&self, name: &str) -> Option<usize> {
+        self.by_name
+            .iter()
+            .find(|row| row.0.eq_ignore_ascii_case(name))
+            .map(|row| row.1)
+    }
+
+    /// Merge one line: it joins the entry that holds its address or one of its names, else
+    /// starts a new entry.
+    fn add(&mut self, address: IpAddr, names: Vec<String>) {
+        let matched_address = self
+            .by_address
+            .iter()
+            .find(|row| row.0 == address)
+            .map(|row| row.1);
+        let matched =
+            matched_address.or_else(|| names.iter().find_map(|name| self.entry_named(name)));
         let index = match matched {
             Some(index) => {
                 if matched_address.is_none() {
-                    entries[index].addresses.push(address);
-                    by_address.push((address, index));
+                    self.entries[index].addresses.push(address);
+                    self.by_address.push((address, index));
                 }
-                for name in names {
-                    if known(&name, &by_name).is_none() {
-                        entries[index].names.push(name.clone());
-                        by_name.push((name, index));
-                    }
-                }
-                continue;
+                self.add_names(index, names);
+                return;
             }
-            None => entries.len(),
+            None => self.entries.len(),
         };
-        by_address.push((address, index));
+        self.by_address.push((address, index));
         for name in &names {
-            if known(name, &by_name).is_none() {
-                by_name.push((name.clone(), index));
+            if self.entry_named(name).is_none() {
+                self.by_name.push((name.clone(), index));
             }
         }
-        entries.push(HostsEntry { addresses: vec![address], names });
+        self.entries.push(HostsEntry {
+            addresses: vec![address],
+            names,
+        });
     }
-    entries
+
+    /// Add the names the entry at `index` does not hold yet.
+    fn add_names(&mut self, index: usize, names: Vec<String>) {
+        for name in names {
+            if self.entry_named(&name).is_none() {
+                self.entries[index].names.push(name.clone());
+                self.by_name.push((name, index));
+            }
+        }
+    }
+}
+
+/// A hosts-file line's address and its valid names, without repeats; `None` unless both exist.
+fn hosts_line(line: &str) -> Option<(IpAddr, Vec<String>)> {
+    let line = line.split('#').next().unwrap_or_default();
+    let mut words = line.split_whitespace();
+    let address = words.next().and_then(parse_ip)?;
+    let mut names: Vec<String> = Vec::new();
+    for name in words {
+        let valid = name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_'));
+        if valid && !names.iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
+            names.push(name.to_owned());
+        }
+    }
+    (!names.is_empty()).then_some((address, names))
+}
+
+fn hosts_entries() -> Vec<HostsEntry> {
+    let Ok(text) = std::fs::read_to_string(HOSTS_FILE) else {
+        return Vec::new();
+    };
+    let mut merged = Merged::default();
+    for (address, names) in text.lines().filter_map(hosts_line) {
+        merged.add(address, names);
+    }
+    merged.entries
 }
 
 /// A reverse lookup answered by the hosts file: the entry's aliases (every name after
@@ -163,8 +232,13 @@ pub(crate) fn lookup_order() -> Vec<Source> {
     const DEFAULT: [Source; 2] = [Source::Hosts, Source::Dns];
     const DNS_SERVICES: [&str; 6] = ["dns", "bind", "bind4", "bind6", "resolv", "resolve"];
     const FILE_SERVICES: [&str; 5] = ["files", "file", "local", "local4", "local6"];
-    let Ok(text) = std::fs::read_to_string(NSSWITCH_FILE) else { return DEFAULT.to_vec() };
-    let Some(services) = text.lines().find_map(|line| line.trim_start().strip_prefix("hosts:")) else {
+    let Ok(text) = std::fs::read_to_string(NSSWITCH_FILE) else {
+        return DEFAULT.to_vec();
+    };
+    let Some(services) = text
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("hosts:"))
+    else {
         return DEFAULT.to_vec();
     };
     let mut order = Vec::new();
@@ -181,7 +255,11 @@ pub(crate) fn lookup_order() -> Vec<Source> {
             order.push(source);
         }
     }
-    if order.is_empty() { DEFAULT.to_vec() } else { order }
+    if order.is_empty() {
+        DEFAULT.to_vec()
+    } else {
+        order
+    }
 }
 
 /// The reverse-lookup name for an address (`in-addr.arpa` or nibble `ip6.arpa`).
@@ -224,7 +302,10 @@ mod tests {
 
     #[test]
     fn reverse_names_use_nibbles() {
-        assert_eq!(reverse_name("192.0.2.1".parse().unwrap()), "1.2.0.192.in-addr.arpa");
+        assert_eq!(
+            reverse_name("192.0.2.1".parse().unwrap()),
+            "1.2.0.192.in-addr.arpa"
+        );
         assert!(reverse_name("2001:db8::1".parse().unwrap()).starts_with("1.0.0.0.0.0.0.0"));
     }
 }

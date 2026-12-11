@@ -8,7 +8,9 @@ struct StackHost {
 }
 impl Host for StackHost {
     // Its tests exercise no lane behaviour (`Host::runs_lane`).
-    fn runs_lane(&self) -> bool { false }
+    fn runs_lane(&self) -> bool {
+        false
+    }
     fn write_line(&mut self, text: &str) {
         self.output.borrow_mut().push(text.into());
     }

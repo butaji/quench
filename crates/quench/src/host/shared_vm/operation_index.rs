@@ -1,9 +1,9 @@
 //! The host-operation catalog's compile-time projections: name order, ABI hash, the
 //! bit set of operations that run beside activations, and name-to-identity resolution.
 
-use super::OPERATION_DESCRIPTORS;
-use quench_runtime::HostFunctionId;
+use super::catalog::OPERATION_DESCRIPTORS;
 use quench_runtime::property_names::same_text;
+use quench_runtime::HostFunctionId;
 
 const ABI_HASH_OFFSET: u64 = 0xcbf29ce484222325;
 const ABI_HASH_PRIME: u64 = 0x100000001b3;
@@ -40,7 +40,9 @@ pub(super) const fn operation_bits<const WORDS: usize>(policies: &[bool]) -> [u6
     let mut words = [0; WORDS];
     let mut index = 0;
     while index < policies.len() {
-        if policies[index] { words[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize); }
+        if policies[index] {
+            words[index / u64::BITS as usize] |= 1 << (index % u64::BITS as usize);
+        }
         index += 1;
     }
     words
@@ -59,6 +61,17 @@ pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
     panic!("unregistered Node operation")
 }
 
+/// Every operation's identity in name order, catalog order among equal names: the index that
+/// resolves a name found as the code runs (`commonjs::named_operation`) by binary search.
+pub(in crate::host::shared_vm) fn name_order() -> &'static [u32] {
+    static ORDER: std::sync::OnceLock<Box<[u32]>> = std::sync::OnceLock::new();
+    ORDER.get_or_init(|| {
+        let mut order: Vec<u32> = (0..OPERATION_DESCRIPTORS.len() as u32).collect();
+        order.sort_by_key(|&index| OPERATION_DESCRIPTORS[index as usize].name);
+        order.into_boxed_slice()
+    })
+}
+
 /// The rows an operation declares in the binding table (`[row KIND(...)]`, `host_row!`), one
 /// constructor per `HostRow` kind, naming operations by their literal names.
 pub(super) mod host_rows {
@@ -67,6 +80,9 @@ pub(super) mod host_rows {
     /// `HostRow::PlainText`: past the first `bound` arguments, strings alone are first written
     /// by operation `plain`.
     pub(in crate::host::shared_vm) const fn plain_text(bound: u8, plain: &str) -> HostRow {
-        HostRow::PlainText { bound, plain: super::static_operation(plain).0 }
+        HostRow::PlainText {
+            bound,
+            plain: super::static_operation(plain).0,
+        }
     }
 }

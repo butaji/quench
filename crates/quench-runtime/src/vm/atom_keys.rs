@@ -1,5 +1,5 @@
 use super::wtf16::JsString;
-use super::wtf16::{str_text_hash, table_hash, Units};
+use super::wtf16::{Units, str_text_hash, table_hash};
 use super::*;
 
 impl Vm {
@@ -13,14 +13,14 @@ impl Vm {
 
     /// The name of `index`, an atom the VM appended after its program's (`atom_text`).
     pub(super) fn dynamic_atom(&self, index: usize) -> &JsString {
-        self.atom_sequence.appended(index - self.atom_text.len())
+        self.atom.sequence.appended(index - self.atom.text.len())
     }
 
     pub fn atom_units_equal_str(&self, atom: Atom, text: &str) -> bool {
         let index = atom as usize;
-        if index < self.atom_text.len() {
+        if index < self.atom.text.len() {
             // Both are UTF-8 text, whose UTF-16 forms are equal exactly when they are.
-            &self.atom_text[index] == text
+            &self.atom.text[index] == text
         } else {
             match self.dynamic_atom(index).units() {
                 Units::Ascii(bytes) => bytes == text.as_bytes(),
@@ -46,6 +46,7 @@ impl Vm {
         self.insert_dynamic_atom(JsString::from_unit_run(units), hash)
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn intern_js_atom(&mut self, name: &JsString) -> Atom {
         let units = name.units();
         let hash = Self::atom_hash_units(units);
@@ -57,7 +58,9 @@ impl Vm {
 
     pub(super) fn lookup_js_atom(&self, name: &JsString) -> Option<Atom> {
         let units = name.units();
-        self.find_atom(Self::atom_hash_units(units), |atom| self.atom_units_equal(atom, units))
+        self.find_atom(Self::atom_hash_units(units), |atom| {
+            self.atom_units_equal(atom, units)
+        })
     }
 
     /// `lookup_js_atom` of the heap string `key`, found once per string record and then
@@ -67,7 +70,9 @@ impl Vm {
         if let Some(atom) = self.heap.string_atom(key) {
             return Some(atom);
         }
-        self.heap.is_string(key).then(|| self.find_string_atom(key))?
+        self.heap
+            .is_string(key)
+            .then(|| self.find_string_atom(key))?
     }
 
     /// `lookup_string_atom` of a string with no atom recorded yet, found by its text hash.
@@ -83,17 +88,18 @@ impl Vm {
     /// The text of `atom` as it is held: a host string, or the units of an atom added later.
     pub(super) fn atom_text(&self, atom: Atom) -> AtomText<'_> {
         let index = atom as usize;
-        if index < self.atom_text.len() {
-            AtomText::Host(&self.atom_text[index])
+        if index < self.atom.text.len() {
+            AtomText::Host(&self.atom.text[index])
         } else {
             AtomText::Js(self.dynamic_atom(index))
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn atom_value(&self, atom: Atom) -> JsString {
         let index = atom as usize;
-        if index < self.atom_text.len() {
-            JsString::from_str(&self.atom_text[index])
+        if index < self.atom.text.len() {
+            JsString::from_str(&self.atom.text[index])
         } else {
             self.dynamic_atom(index).clone()
         }
@@ -101,10 +107,10 @@ impl Vm {
 
     pub(super) fn atom_units_equal(&self, atom: Atom, units: Units<'_>) -> bool {
         let index = atom as usize;
-        if index < self.atom_text.len() {
+        if index < self.atom.text.len() {
             match units {
-                Units::Ascii(bytes) => self.atom_text[index].as_bytes() == bytes,
-                units => self.atom_text[index].encode_utf16().eq(units.iter()),
+                Units::Ascii(bytes) => self.atom.text[index].as_bytes() == bytes,
+                units => self.atom.text[index].encode_utf16().eq(units.iter()),
             }
         } else {
             self.dynamic_atom(index).units() == units
@@ -116,7 +122,7 @@ impl Vm {
 /// VM's, read through the shared sequence instead of copied.
 impl crate::compile::AtomPrefix for Vm {
     fn len(&self) -> usize {
-        self.atom_sequence.len()
+        self.atom.sequence.len()
     }
 
     fn name(&self, atom: Atom) -> &str {
@@ -129,7 +135,7 @@ impl crate::compile::AtomPrefix for Vm {
 
     fn table(&self) -> crate::bytecode::AtomTable {
         crate::bytecode::AtomTable::shared(
-            self.atom_sequence.clone(),
+            self.atom.sequence.clone(),
             crate::compile::AtomPrefix::len(self),
         )
     }
@@ -147,8 +153,8 @@ pub(super) enum AtomText<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_host::TestHost;
     use crate::Engine;
+    use crate::test_host::TestHost;
     use std::{cell::RefCell, rc::Rc};
 
     /// Equal texts held narrow and wide (an ASCII tail sliced from wide text) are one key to an
@@ -164,7 +170,8 @@ mod tests {
         "#;
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = super::Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "string-keys.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(source, "string-keys.js").unwrap())
+            .unwrap();
         assert_eq!(output.borrow().as_slice(), ["true,found,true,prop,"]);
     }
 
@@ -173,7 +180,8 @@ mod tests {
         // `d0`..`d255` differ only in late units; a weak hash shares their table control bits.
         let mut vm = super::Vm::new(crate::test_host::TestHost::default());
         let source = "var o = {}; for (var i = 0; i < 256; i++) o['d' + i] = i;";
-        vm.execute(&crate::Engine::specialize(source, "keys.js").unwrap()).unwrap();
+        vm.execute(&crate::Engine::specialize(source, "keys.js").unwrap())
+            .unwrap();
         let mut comparisons = 0;
         for index in 0..256 {
             let name = super::JsString::from_str(&format!("d{index}"));
@@ -184,6 +192,9 @@ mod tests {
             });
             assert!(found.is_some(), "d{index} is interned");
         }
-        assert!(comparisons < 256 * 5 / 4, "{comparisons} comparisons for 256 lookups");
+        assert!(
+            comparisons < 256 * 5 / 4,
+            "{comparisons} comparisons for 256 lookups"
+        );
     }
 }

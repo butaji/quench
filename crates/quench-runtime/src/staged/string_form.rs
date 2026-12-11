@@ -6,6 +6,9 @@
 
 use core::mem::{offset_of, size_of};
 
+/// The words the shared-units offset skips before its units.
+const SHARED_UNITS_OFFSET_WORDS: u64 = 2;
+
 /// A short record's inline ASCII text: its unit count, then its units (`#[repr(C)]`).
 #[repr(C)]
 pub(crate) struct ShortAsciiHead<Bytes> {
@@ -37,9 +40,11 @@ pub(crate) type ShortFormWords = ShortFormHead<ShortAsciiHead<u8>>;
 pub const RECORD_SIZE: usize = size_of::<SharedFormWords>();
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Where a `Short` record keeps its unit count, and its units.
-pub(crate) const SHORT_LENGTH_OFFSET: i32 = (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, length)) as i32;
+pub(crate) const SHORT_LENGTH_OFFSET: i32 =
+    (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, length)) as i32;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-pub(crate) const SHORT_UNITS_OFFSET: u64 = (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, bytes)) as u64;
+pub(crate) const SHORT_UNITS_OFFSET: u64 =
+    (offset_of!(ShortFormWords, text) + offset_of!(ShortAsciiHead<u8>, bytes)) as u64;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 /// Where an `Ascii` or `Wide` record keeps the address of its shared allocation and its unit
 /// count (the pointer of a `Rc<str>` or `Rc<[u16]>`, then its length).
@@ -52,7 +57,7 @@ pub(crate) const SHARED_LENGTH_OFFSET: i32 = SHARED_POINTER_OFFSET + size_of::<u
 /// the compiler's own `Rc` against it (`vm::wtf16::native_string`).
 #[inline]
 pub(crate) const fn shared_units_offset() -> u64 {
-    2 * size_of::<usize>() as u64
+    SHARED_UNITS_OFFSET_WORDS * size_of::<usize>() as u64
 }
 
 /// A prefix form: the tag byte, the handle to the append buffer, then the prefix's unit count

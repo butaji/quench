@@ -2,23 +2,34 @@
 //! a value at a slot, whichever of the two plain storage forms it keeps its values in. The
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
-use super::narrow::{narrow_form, packed_form, storable_form, UPPER_WORD};
-use super::object::{inline_storage, HALF_BYTES};
-use super::slot_store::{admitted_payload, gate_open, store_flat};
 use super::Stage;
+use super::narrow::{UPPER_WORD, narrow_form, packed_form, storable_form};
+use super::object::{HALF_BYTES, inline_storage};
 use super::region::Region;
+use super::slot_store::{admitted_payload, gate_open, store_flat};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::{Representation, Type};
 use crate::value::ValueLayout;
 use crate::{Value, ValueType};
+
+/// Narrow halves a word of the values run holds: two u32 halves.
+const STORE_NARROW_HALVES: usize = 2;
 
 /// Stores `value` at `slot` of the object record at `record` (id `record_id`) where its exact
 /// shape is `shape`, its values are plain (packed in its payload word or a run in the arena,
 /// no extras), a packed slot can hold the value's narrow form and the store gate admits the
 /// write; `None` (leaving at `miss`) otherwise, changing nothing.
 #[inline(always)]
-pub(crate) fn own_store<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, shape: u32, hinted: bool, slot: u16,
-    value: S::Word, miss: S::Miss) -> Option<()> {
+pub(crate) fn own_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    shape: u32,
+    hinted: bool,
+    slot: u16,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let payload = admitted_payload(stage, record, record_id, shape, hinted, value, miss)?;
     if hinted {
         // The hint is a layout id the record's matched: its form, packed or a flat run, is a
@@ -32,8 +43,13 @@ pub(crate) fn own_store<S: Stage>(stage: &mut S, record: S::Word, record_id: S::
 /// `own_store_with` of a record whose form the caller knows and of a value nothing is proved
 /// of: packed (`packed`), its narrow form into its half of the payload word, else into its run.
 #[inline(always)]
-fn own_store_formed<S: Stage>(stage: &mut S, (record, payload, slot): (S::Word, S::Word, u16),
-    value: S::Word, packed: bool, miss: S::Miss) -> Option<()> {
+fn own_store_formed<S: Stage>(
+    stage: &mut S,
+    (record, payload, slot): (S::Word, S::Word, u16),
+    value: S::Word,
+    packed: bool,
+    miss: S::Miss,
+) -> Option<()> {
     if !packed {
         store_flat(stage, payload, slot, (value, Representation::Tagged));
         return Some(());
@@ -51,21 +67,41 @@ fn own_store_formed<S: Stage>(stage: &mut S, (record, payload, slot): (S::Word, 
 /// `fact` is what the frame proved of `value` (`PropertyFrame::value_fact`): it folds the gate
 /// and selects the narrow encoder.
 #[inline(always)]
-pub(crate) fn own_store_proved<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, slot: u16,
-    value: (S::Word, Type), miss: S::Miss) -> Option<()> {
+pub(crate) fn own_store_proved<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    slot: u16,
+    value: (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
     // The arm proved the slot's type holds `value` (`fact`): the store observes nothing.
     super::slot_store::held_gate_open(stage, record_id, value, miss)?;
-    let payload = stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
     own_store_with(stage, (record, payload, slot), value, miss)
 }
 
 /// `own_store_proved` of a record whose layout the caller proved keeps its values in a plain arena
 /// run (`StoreArm::layout`): the gate, then the word into the run, with no form test.
 #[inline(always)]
-pub(crate) fn own_store_flat_proved<S: Stage>(stage: &mut S, record: S::Word, record_id: S::Word, slot: u16,
-    value: (S::Word, Type), miss: S::Miss) -> Option<()> {
+pub(crate) fn own_store_flat_proved<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    record_id: S::Word,
+    slot: u16,
+    value: (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
     super::slot_store::held_gate_open(stage, record_id, value, miss)?;
-    let payload = stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
     store_flat(stage, payload, slot, (value.0, Representation::Tagged));
     Some(())
 }
@@ -73,42 +109,43 @@ pub(crate) fn own_store_flat_proved<S: Stage>(stage: &mut S, record: S::Word, re
 /// The storage arms of an own store whose guards have passed: a packed slot takes the narrow
 /// form of `value`, a flat one any value.
 #[inline(always)]
-fn own_store_with<S: Stage>(stage: &mut S, (record, payload, slot): (S::Word, S::Word, u16),
-    (value, fact): (S::Word, Type), miss: S::Miss) -> Option<()> {
+fn own_store_with<S: Stage>(
+    stage: &mut S,
+    (record, payload, slot): (S::Word, S::Word, u16),
+    (value, fact): (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
     let inline = inline_storage(stage, record);
     // A packed slot needs the value's narrow form; a flat one takes any value.
     let narrow = packed_form(stage, inline, value, fact, miss)?;
-    stage.choose(inline, #[inline(always)] |stage| {
-        let half = stage.site(OBJECT.payload_offset as u64 + u64::from(slot) * HALF_BYTES);
-        let address = stage.add_imm(record, half);
-        stage.store_u32(Region::Payload.mutable(), address, 0, narrow);
-        stage.constant(0)
-    }, #[inline(always)] |stage| {
-        store_flat(stage, payload, slot, (value, Representation::Tagged));
-        stage.constant(0)
-    });
-    Some(())
-}
-
-/// The binary64 word `number` into `slot` of the plain object at `record`, whose exact shape the
-/// caller proved and keeps the slot in its arena run as a raw double (`StoreArm::raw_double`):
-/// no tag, no canonical integer form. A Number is immediate, so no barrier gates it; a narrow
-/// run, whose halves take no wide word, leaves at `miss`.
-#[inline(always)]
-pub(crate) fn own_store_raw<S: Stage>(stage: &mut S, record: S::Word, slot: u16, number: S::Word, miss: S::Miss) -> Option<()> {
-    let payload = stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
-    let run = super::object::flat_run(stage, payload, miss)?;
-    let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
-    let address = stage.add_imm(run, offset);
-    super::slot_store::store_word(stage, address, number, Representation::Float64);
+    stage.choose(
+        inline,
+        #[inline(always)]
+        |stage| {
+            let half = stage.site(OBJECT.payload_offset as u64 + u64::from(slot) * HALF_BYTES);
+            let address = stage.add_imm(record, half);
+            stage.store_u32(Region::Payload.mutable(), address, 0, narrow);
+            stage.constant(0)
+        },
+        #[inline(always)]
+        |stage| {
+            store_flat(stage, payload, slot, (value, Representation::Tagged));
+            stage.constant(0)
+        },
+    );
     Some(())
 }
 
 /// `value` into the full-word slot at `address` of record `record_id`, which a frame bound
 /// before the run (the site's cache slot): behind the barrier's gate, as the own store is.
 #[inline(always)]
-pub fn bound_full_store<S: Stage>(stage: &mut S, record_id: S::Word, address: S::Word,
-    (value, fact): (S::Word, Type), miss: S::Miss) -> Option<()> {
+pub fn bound_full_store<S: Stage>(
+    stage: &mut S,
+    record_id: S::Word,
+    address: S::Word,
+    (value, fact): (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
     gate_open(stage, record_id, (value, fact), miss)?;
     stage.store_u64(Region::ObjectSlots.mutable(), address, 0, value);
     Some(())
@@ -117,8 +154,13 @@ pub fn bound_full_store<S: Stage>(stage: &mut S, record_id: S::Word, address: S:
 /// `value`'s narrow form into the packed slot at `address` of record `record_id`; a value with
 /// no narrow form leaves at `miss`.
 #[inline(always)]
-pub fn bound_packed_store<S: Stage>(stage: &mut S, record_id: S::Word, address: S::Word,
-    (value, fact): (S::Word, Type), miss: S::Miss) -> Option<()> {
+pub fn bound_packed_store<S: Stage>(
+    stage: &mut S,
+    record_id: S::Word,
+    address: S::Word,
+    (value, fact): (S::Word, Type),
+    miss: S::Miss,
+) -> Option<()> {
     let narrow = narrow_form(stage, value, fact);
     let narrow = storable_form(stage, narrow, miss)?;
     gate_open(stage, record_id, (value, fact), miss)?;
@@ -141,7 +183,10 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
         let object = super::value::is_direct_object(stage, bits);
         held = stage.any(held, object);
     }
-    for (class, constant) in [(ValueType::Null, Value::NULL), (ValueType::Undefined, Value::UNDEFINED)] {
+    for (class, constant) in [
+        (ValueType::Null, Value::NULL),
+        (ValueType::Undefined, Value::UNDEFINED),
+    ] {
         if Type::language(class).is_subtype(holds) {
             let named = stage.eq_imm(bits, constant.to_bits());
             held = stage.any(held, named);
@@ -158,41 +203,19 @@ pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) ->
 /// # Safety
 /// `record_id` names a live object record of `heap`, whose shape's slot the hint covers.
 #[inline(always)]
-pub(crate) unsafe fn concrete_own_store(heap: &mut crate::heap::Heap, record_id: u32, shape: u32, hinted: bool, slot: u16,
-    value: crate::Value) -> bool {
+pub(crate) unsafe fn concrete_own_store(
+    heap: &mut crate::heap::Heap,
+    record_id: u32,
+    shape: u32,
+    hinted: bool,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) };
     if hinted {
-        // A hinted store's layout id (`Object::hint_shape`) names the shape and the form: one
-        // compare of the record's own word, then the form the id's entry tells picks the arm,
-        // as `own_store` does for a hint, without its second compare.
         // SAFETY: a live record, read before any write.
-        if unsafe { (*record).layout_id() } != shape {
-            return false;
-        }
-        let form = super::ic::layout_form(shape);
-        if form == OBJECT.inline_form {
-            // Packed: the value's narrow form into its half of the payload word, behind the gate.
-            let record = record as u64;
-            let mut stage = super::Concrete::storing(heap);
-            if gate_open(&mut stage, u64::from(record_id), (value.to_bits(), Type::ANY), ()).is_none() {
-                return false;
-            }
-            return own_store_formed(&mut stage, (record, 0, slot), value.to_bits(), true, ()).is_some();
-        }
-        if form != 0 {
-            // Extras or a narrow run: the general store.
-            return false;
-        }
-        // The arena form: the payload is the run's start (`Object::plain_arena_start`).
-        // SAFETY: a live record, read before any write.
-        let start = unsafe { (*record).proved_arena_start() };
-        if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
-            return false;
-        }
-        // SAFETY: the layout matched, so its run holds `slot`; the gate admitted the write.
-        unsafe { heap.arena_values_base().cast_mut().add(start + usize::from(slot)).write(value) };
-        return true;
+        return unsafe { hinted_own_store(heap, record, record_id, shape, slot, value) };
     }
     // The common form first, as `own_store` takes it: a plain object's arena run, whose start
     // is the payload itself, after the same store gate. An exact shape equals the record's
@@ -201,16 +224,124 @@ pub(crate) unsafe fn concrete_own_store(heap: &mut crate::heap::Heap, record_id:
     // store, which changes nothing on a miss.
     // SAFETY: a live record, read before any write.
     if let Some(start) = unsafe { (*record).formed_plain_start(shape) } {
-        if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
-            return false;
-        }
-        // SAFETY: the shape matched, so its run holds `slot`; the gate admitted the write.
-        unsafe { heap.arena_values_base().cast_mut().add(start + usize::from(slot)).write(value) };
-        return true;
+        // SAFETY: the shape matched, so its run holds `slot`.
+        return unsafe { arena_own_store(heap, record_id, start, slot, value) };
     }
+    staged_own_store(heap, record, record_id, shape, slot, value)
+}
+
+#[cfg(not(stencil_build))]
+/// `concrete_own_store` of a record whose shape is not proved: the staged `own_store`, unhinted.
+#[inline(always)]
+fn staged_own_store(
+    heap: &mut crate::heap::Heap,
+    record: *mut crate::heap::Object,
+    record_id: u32,
+    shape: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
     let record = record as u64;
     let mut stage = super::Concrete::storing(heap);
-    own_store(&mut stage, record, u64::from(record_id), shape, hinted, slot, value.to_bits(), ()).is_some()
+    own_store(
+        &mut stage,
+        record,
+        u64::from(record_id),
+        shape,
+        false,
+        slot,
+        value.to_bits(),
+        (),
+    )
+    .is_some()
+}
+
+#[cfg(not(stencil_build))]
+/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_shape`)
+/// names the shape and the form: one compare of the record's own word, then the form the id's
+/// entry tells picks the arm, as `own_store` does for a hint, without its second compare.
+///
+/// # Safety
+/// `record` is the live object record of `record_id` (`unlogged_object_record`).
+#[inline(always)]
+unsafe fn hinted_own_store(
+    heap: &mut crate::heap::Heap,
+    record: *mut crate::heap::Object,
+    record_id: u32,
+    shape: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
+    // SAFETY: a live record, read before any write.
+    if unsafe { (*record).layout_id() } != shape {
+        return false;
+    }
+    let form = super::ic::layout_form(shape);
+    if form == OBJECT.inline_form {
+        return packed_own_store(heap, record, record_id, slot, value);
+    }
+    if form != 0 {
+        // Extras or a narrow run: the general store.
+        return false;
+    }
+    // The arena form: the payload is the run's start (`Object::plain_arena_start`).
+    // SAFETY: a live record, read before any write.
+    let start = unsafe { (*record).proved_arena_start() };
+    // SAFETY: the layout matched, so its run holds `slot`.
+    unsafe { arena_own_store(heap, record_id, start, slot, value) }
+}
+
+#[cfg(not(stencil_build))]
+/// `hinted_own_store` of a packed record: the value's narrow form into its half of the payload
+/// word, behind the store gate.
+#[inline(always)]
+fn packed_own_store(
+    heap: &mut crate::heap::Heap,
+    record: *mut crate::heap::Object,
+    record_id: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
+    let record = record as u64;
+    let mut stage = super::Concrete::storing(heap);
+    if gate_open(
+        &mut stage,
+        u64::from(record_id),
+        (value.to_bits(), Type::ANY),
+        (),
+    )
+    .is_none()
+    {
+        return false;
+    }
+    own_store_formed(&mut stage, (record, 0, slot), value.to_bits(), true, ()).is_some()
+}
+
+#[cfg(not(stencil_build))]
+/// `value` into `slot` of the plain arena run starting at `start` of record `record_id`, behind
+/// the store gate; false changes nothing when the gate refuses it.
+///
+/// # Safety
+/// `start` is the run start of a layout that holds `slot`.
+#[inline(always)]
+unsafe fn arena_own_store(
+    heap: &mut crate::heap::Heap,
+    record_id: u32,
+    start: usize,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
+    if !heap.store_unlogged(super::StagedRecordSpace::Object, record_id, value) {
+        return false;
+    }
+    // SAFETY: the layout holds `slot` in its run; the gate admitted the write.
+    unsafe {
+        heap.arena_values_base()
+            .cast_mut()
+            .add(start + usize::from(slot))
+            .write(value)
+    };
+    true
 }
 
 #[cfg(not(stencil_build))]
@@ -222,7 +353,13 @@ pub(crate) unsafe fn concrete_own_store(heap: &mut crate::heap::Heap, record_id:
 /// # Safety
 /// `record_id` names a live object record of `heap`, whose shape's slot the hint covers.
 #[inline(always)]
-pub(crate) unsafe fn concrete_narrow_store(heap: &mut crate::heap::Heap, record_id: u32, shape: u32, slot: u16, value: crate::Value) -> bool {
+pub(crate) unsafe fn concrete_narrow_store(
+    heap: &mut crate::heap::Heap,
+    record_id: u32,
+    shape: u32,
+    slot: u16,
+    value: crate::Value,
+) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) };
     // SAFETY: a live record, read before any write.
@@ -236,126 +373,18 @@ pub(crate) unsafe fn concrete_narrow_store(heap: &mut crate::heap::Heap, record_
         return false;
     }
     // SAFETY: the shape matched, so the run's halves hold `slot`; the gate admitted the write.
-    unsafe { heap.arena_values_base().cast::<u32>().cast_mut().add(2 * start + usize::from(slot)).write(narrow) };
+    unsafe {
+        heap.arena_values_base()
+            .cast::<u32>()
+            .cast_mut()
+            .add(STORE_NARROW_HALVES * start + usize::from(slot))
+            .write(narrow)
+    };
     true
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::heap::{Heap, Object};
-    use crate::Value;
-
-    /// An object of `count` int32 properties, in packed inline storage where they fit.
-    fn object_of(heap: &mut Heap, count: usize) -> (Value, u32) {
-        for shape in 1..=count as u32 {
-            heap.register_property_shape(shape, shape as usize, None);
-        }
-        let object = heap.alloc_object(Object::new(Value::NULL));
-        for shape in 1..=count as u32 {
-            heap.property_add(object, Value::integer(0), shape);
-        }
-        let shape = heap.object(object).unwrap().exact_shape();
-        (object, shape)
-    }
-
-    fn read(heap: &Heap, object: Value, shape: u32, slot: u16) -> Option<Value> {
-        // SAFETY: a live record of the shape, whose slot it holds.
-        unsafe { crate::staged::concrete_own_field_hit(heap.object(object).unwrap(), heap.arena_values_base(), shape, slot) }
-    }
-
-    fn store(heap: &mut Heap, object: Value, shape: u32, slot: u16, value: Value) -> bool {
-        let id = object.direct_object_index().unwrap();
-        // SAFETY: a live record of the shape, whose slot it holds.
-        unsafe { concrete_own_store(heap, id, shape, false, slot, value) }
-    }
-
-    #[test]
-    fn a_packed_store_takes_integers_references_and_constants_and_leaves_the_rest() {
-        let mut heap = Heap::new();
-        let (object, shape) = object_of(&mut heap, 2);
-        let other = heap.alloc_object(Object::new(Value::NULL));
-        for value in [Value::integer(-7), Value::integer(1 << 20), other, Value::NULL, Value::UNDEFINED, Value::TRUE, Value::FALSE] {
-            assert!(store(&mut heap, object, shape, 1, value), "{value:?}");
-            assert_eq!(read(&heap, object, shape, 1), Some(value));
-            assert_eq!(read(&heap, object, shape, 0), Some(Value::integer(0)), "the other half stays");
-        }
-        let before = read(&heap, object, shape, 1);
-        for value in [Value::number(1.5), Value::integer(i32::MAX)] {
-            assert!(!store(&mut heap, object, shape, 1, value), "{value:?} has no narrow form");
-            assert_eq!(read(&heap, object, shape, 1), before, "a refused store changes nothing");
-        }
-        assert!(!store(&mut heap, object, shape + 1, 1, Value::integer(1)), "another shape leaves");
-    }
-
-    #[test]
-    fn a_flat_store_takes_any_value() {
-        let mut heap = Heap::new();
-        let (object, shape) = object_of(&mut heap, crate::value_vec::INLINE_PROPERTY_COUNT + 2);
-        let slot = crate::value_vec::INLINE_PROPERTY_COUNT as u16 + 1;
-        for value in [Value::number(1.5), Value::integer(i32::MAX), Value::NULL] {
-            assert!(store(&mut heap, object, shape, slot, value), "{value:?}");
-            assert_eq!(read(&heap, object, shape, slot), Some(value));
-        }
-    }
-
-    /// The store's holes are its shape, packed half offset and flat offset, in that order,
-    /// whatever their values: a stencil patches them and runs one code.
-    #[test]
-    fn the_store_leaves_its_operands_as_holes_not_trace() {
-        let run = |shape: u32, slot: u16| {
-            let mut stage = crate::staged::trace::Trace::default();
-            let (record, id, value) = (stage.constant(0), stage.constant(1), stage.constant(2));
-            own_store(&mut stage, record, id, shape, false, slot, value, ());
-            (stage.ops, stage.holes)
-        };
-        let (first, holes) = run(3, 1);
-        let (second, other) = run(40, 2);
-        assert_eq!(first, second);
-        assert_eq!(holes, [3, 4, 8]);
-        assert_eq!(other, [40, 8, 16]);
-    }
-
-    /// The operations of the shared own store of a value the frame proved of type `fact`.
-    fn trace_of(fact: Type) -> Vec<String> {
-        let mut stage = crate::staged::trace::Trace::default();
-        let (record, id, value) = (stage.constant(0), stage.constant(1), stage.constant(2));
-        own_store_proved(&mut stage, record, id, 1, (value, fact), ());
-        stage.ops
-    }
-
-    fn count(ops: &[String], operation: &str) -> usize { ops.iter().filter(|line| line.starts_with(operation)).count() }
-
-    /// The binding time of the value's type decides the store's shape: an immediate type
-    /// folds the barrier away, an int32 takes the integer narrow arm alone, and nothing known
-    /// keeps the gate and the generic encoder.
-    #[test]
-    fn a_static_fact_folds_the_barrier_and_selects_the_integer_narrow_arm() {
-        let (generic, int32) = (trace_of(Type::ANY), trace_of(Type::INT32));
-        assert_eq!(count(&generic, "store_gate"), 1, "an unknown value asks the gate");
-        for immediate in [Type::NUMBER, Type::INT32, Type::language(ValueType::Boolean), Type::NULLISH] {
-            assert_eq!(count(&trace_of(immediate), "store_gate"), 0, "{immediate:?} names no heap record");
-        }
-        assert_eq!(count(&trace_of(Type::language(ValueType::Object)), "store_gate"), 1, "an object needs the barrier");
-        assert_eq!(count(&generic, "choose"), count(&int32, "choose") + 1, "an int32 needs no tag test");
-        assert!(int32.len() < generic.len());
-    }
-
-    #[test]
-    fn a_slot_holds_test_names_the_classes_its_type_has() {
-        let ops = |holds: Type| {
-            let mut stage = crate::staged::trace::Trace::default();
-            let bits = stage.constant(0);
-            slot_holds(&mut stage, bits, holds);
-            stage.ops
-        };
-        let never = ops(Type::language(ValueType::String));
-        assert_eq!(count(&never, "any"), 0, "no class of the type is testable");
-        assert_eq!(count(&ops(Type::INT32), "any"), 1);
-        let nullable = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
-        assert_eq!(count(&ops(nullable), "any"), 3, "an object, null and undefined");
-    }
-}
+mod tests;
 
 /// Whether `value` can never be called: an immediate, or a direct object, array or string. Every
 /// callable (a function, a callable proxy) is another heap family.
@@ -376,19 +405,34 @@ pub(crate) fn uncallable<S: Stage>(stage: &mut S, value: S::Word) -> S::Cond {
 /// (`Vm::cached_store_is_callable`), so neither `value` nor the slot's word may be one. A record
 /// that keeps its values inline is not answered (its slot is a narrow half).
 #[inline(always)]
-pub(crate) fn quiet_store<S: Stage>(stage: &mut S, record: S::Word, slot: u16, value: S::Word) -> S::Cond {
+pub(crate) fn quiet_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    slot: u16,
+    value: S::Word,
+) -> S::Cond {
     let fresh = uncallable(stage, value);
     let inline = inline_storage(stage, record);
-    let kept = stage.choose(inline, #[inline(always)] |stage| stage.constant(0), #[inline(always)] |stage| {
-        let payload = stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32);
-        let run = super::object::arena_run(stage, payload);
-        let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
-        let address = stage.add_imm(run, offset);
-        let old = stage.load_u64(Region::ObjectSlots.mutable(), address, 0);
-        let quiet = uncallable(stage, old);
-        let (one, zero) = (stage.constant(1), stage.constant(0));
-        stage.select(quiet, one, zero)
-    });
+    let kept = stage.choose(
+        inline,
+        #[inline(always)]
+        |stage| stage.constant(0),
+        #[inline(always)]
+        |stage| {
+            let payload = stage.load_u64(
+                Region::Payload.mutable(),
+                record,
+                OBJECT.payload_offset as i32,
+            );
+            let run = super::object::arena_run(stage, payload);
+            let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
+            let address = stage.add_imm(run, offset);
+            let old = stage.load_u64(Region::ObjectSlots.mutable(), address, 0);
+            let quiet = uncallable(stage, old);
+            let (one, zero) = (stage.constant(1), stage.constant(0));
+            stage.select(quiet, one, zero)
+        },
+    );
     let kept = stage.ne_imm(kept, 0u32);
     stage.all(fresh, kept)
 }
@@ -397,7 +441,13 @@ pub(crate) fn quiet_store<S: Stage>(stage: &mut S, record: S::Word, slot: u16, v
 /// name its atom (`named`, the test that none does): admitted where none does or the store is
 /// quiet (`quiet_store`), else it leaves at `miss`. `None` admits it as is.
 #[inline(always)]
-pub(crate) fn admit_named<S: Stage>(stage: &mut S, named: Option<S::Cond>, (record, slot): (S::Word, u16), value: S::Word, miss: S::Miss) -> Option<()> {
+pub(crate) fn admit_named<S: Stage>(
+    stage: &mut S,
+    named: Option<S::Cond>,
+    (record, slot): (S::Word, u16),
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let Some(named) = named else { return Some(()) };
     let quiet = quiet_store(stage, record, slot, value);
     let admitted = stage.any(named, quiet);

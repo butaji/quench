@@ -12,7 +12,7 @@
 //!   by a read (`return k`, `return this`, `return this.f`), memoized for the receiver's layout
 //!   where the tier can; anything else activates the getter, its target resolved once.
 
-use super::invoke::{invoke, CallFrame};
+use super::invoke::{CallFrame, invoke};
 use super::{Arguments, Callee, FunctionId, Invocation, PropertyFrame, Receiver, Stage, Step};
 use crate::bytecode::Register;
 
@@ -35,11 +35,27 @@ pub trait GetterAnswer<S: Stage> {
     /// A script getter's call target, where the tier has one.
     fn target(&mut self, stage: &mut S, getter: Self::Value) -> Option<Self::Target>;
     /// A native getter's value for `base` where its call runs no guest code and no effect.
-    fn pure_native(&mut self, stage: &mut S, getter: Self::Value, base: Self::Value) -> Option<Self::Value>;
+    fn pure_native(
+        &mut self,
+        stage: &mut S,
+        getter: Self::Value,
+        base: Self::Value,
+    ) -> Option<Self::Value>;
     /// What a script getter's frameless body returns for `base` by a read, where it has such a body.
-    fn read_answer(&mut self, stage: &mut S, target: &Self::Target, base: Self::Value) -> Option<Self::Value>;
+    fn read_answer(
+        &mut self,
+        stage: &mut S,
+        target: &Self::Target,
+        base: Self::Value,
+    ) -> Option<Self::Value>;
     /// Records the answer of `getter` on `base` for the receivers of its layout, where the tier can.
-    fn memoize(&mut self, stage: &mut S, target: &Self::Target, getter: Self::Value, base: Self::Value);
+    fn memoize(
+        &mut self,
+        stage: &mut S,
+        target: &Self::Target,
+        getter: Self::Value,
+        base: Self::Value,
+    );
 }
 
 /// A tier's primitives for a getter's call on a base (`step_getter_call_of`).
@@ -52,10 +68,17 @@ pub trait GetterCall<S: Stage> {
     /// The read completes with `value`.
     fn answer(&mut self, stage: &mut S, value: Val<S, Self>) -> Self::Out;
     /// The native getter called in place on `base`.
-    fn call_native(&mut self, stage: &mut S, getter: Val<S, Self>, base: Val<S, Self>) -> Self::Out;
+    fn call_native(&mut self, stage: &mut S, getter: Val<S, Self>, base: Val<S, Self>)
+    -> Self::Out;
     /// The getter called on `base` through the tier's own call path (no call row of this step's:
     /// the lane's is `activate_getter_in_lane`), with its target where it is a script getter.
-    fn call(&mut self, stage: &mut S, getter: Val<S, Self>, base: Val<S, Self>, target: Option<<Self::Answer as GetterAnswer<S>>::Target>) -> Self::Out;
+    fn call(
+        &mut self,
+        stage: &mut S,
+        getter: Val<S, Self>,
+        base: Val<S, Self>,
+        target: Option<<Self::Answer as GetterAnswer<S>>::Target>,
+    ) -> Self::Out;
 }
 
 /// The value type of a getter call's answers.
@@ -64,7 +87,13 @@ pub type Val<S, G> = <<G as GetterCall<S>>::Answer as GetterAnswer<S>>::Value;
 /// The getter call of a read of `base` that met `getter`; `writes` where the read writes its
 /// register (a returning read completes only through the getter's activation).
 #[inline(always)]
-pub fn step_getter_call_of<S: Stage, G: GetterCall<S>>(stage: &mut S, call: &mut G, getter: Val<S, G>, base: Val<S, G>, writes: bool) -> G::Out {
+pub fn step_getter_call_of<S: Stage, G: GetterCall<S>>(
+    stage: &mut S,
+    call: &mut G,
+    getter: Val<S, G>,
+    base: Val<S, G>,
+    writes: bool,
+) -> G::Out {
     match call.answers().kind(stage, getter) {
         GetterKind::Native if writes => match call.answers().pure_native(stage, getter, base) {
             Some(value) => call.answer(stage, value),
@@ -89,7 +118,12 @@ pub fn step_getter_call_of<S: Stage, G: GetterCall<S>>(stage: &mut S, call: &mut
 /// value, or a script getter's frameless read answer (memoized as `step_getter_call_of` does);
 /// `None` where only its call answers.
 #[inline(always)]
-pub fn step_getter_answer_of<S: Stage, G: GetterAnswer<S>>(stage: &mut S, call: &mut G, getter: G::Value, base: G::Value) -> Option<G::Value> {
+pub fn step_getter_answer_of<S: Stage, G: GetterAnswer<S>>(
+    stage: &mut S,
+    call: &mut G,
+    getter: G::Value,
+    base: G::Value,
+) -> Option<G::Value> {
     match call.kind(stage, getter) {
         GetterKind::Native => call.pure_native(stage, getter, base),
         GetterKind::Script => {
@@ -105,9 +139,20 @@ pub fn step_getter_answer_of<S: Stage, G: GetterAnswer<S>>(stage: &mut S, call: 
 /// of the running program (`function`) whose identity the frame's plan holds, called on the base the
 /// read met (`Receiver::Base`) with no arguments, its value the read's register `result`.
 #[inline(always)]
-pub fn step_getter_invoke_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, frame: &mut F, miss: S::Miss,
-    function: FunctionId, result: Register) -> Step<S::Word, F::Control> {
-    let site = Invocation { callee: Callee::Known(function), receiver: Receiver::Base, arguments: Arguments::Window { first: 0, count: 0 },
-        result, returns: false, forwards: false };
+pub fn step_getter_invoke_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    miss: S::Miss,
+    function: FunctionId,
+    result: Register,
+) -> Step<S::Word, F::Control> {
+    let site = Invocation {
+        callee: Callee::Known(function),
+        receiver: Receiver::Base,
+        arguments: Arguments::Window { first: 0, count: 0 },
+        result,
+        returns: false,
+        forwards: false,
+    };
     invoke(stage, frame, miss, site)
 }

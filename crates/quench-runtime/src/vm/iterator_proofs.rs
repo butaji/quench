@@ -7,18 +7,28 @@ use super::*;
 
 impl Vm {
     /// Whether `iterator_absence_proof` proves that `proto`'s chain lacks `key`.
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(super) fn iterator_absence_proved(&self, proto: Value, key: PropertyKey) -> bool {
         let Some(atom) = key.key32() else {
             return false;
         };
-        self.iterator_absence_proof.get().is_some_and(|(held, held_atom, cell)| held == proto && held_atom == atom && cell.holds())
+        self.proof
+            .iterator_absence
+            .get()
+            .is_some_and(|(held, held_atom, cell)| {
+                held == proto && held_atom == atom && cell.holds()
+            })
     }
 
     /// `iterator_lacks_property`, proving for the next ask, when the iterator's prototype
     /// chain lacks `key`, that it does: each link becomes a prototype first, and the proof keeps
     /// the chain's cell, so a later change to one retires it (`Vm::chain_cell`).
-    pub(super) fn iterator_lacks_property_proving(&mut self, iterator: Value, key: PropertyKey) -> bool {
+    pub(super) fn iterator_lacks_property_proving(
+        &mut self,
+        iterator: Value,
+        key: PropertyKey,
+    ) -> bool {
         if !self.iterator_lacks_property(iterator, key) {
             return false;
         }
@@ -38,7 +48,7 @@ impl Vm {
     /// finding holds under the cell made after it.
     fn prove_iterator_absence(&mut self, proto: Value, atom: u32) {
         if let Some(cell) = self.chain_cell_to_end(proto) {
-            self.iterator_absence_proof.set(Some((proto, atom, cell)));
+            self.proof.iterator_absence.set(Some((proto, atom, cell)));
         }
     }
 
@@ -50,10 +60,13 @@ impl Vm {
         let Some(IteratorRecord { object, .. }) = self.heap.iterator(target) else {
             return false;
         };
-        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
+        let key = PropertyKey::string(self.atom.runtime.iterator_return);
         // An iterator with no own property (the empty shape, no side table) above a proved
         // prototype: the proof alone answers, without the lookup of `key` in its shape.
-        if object.shape() == 0 && !object.has_side_descriptors() && self.iterator_absence_proved(object.proto(), key) {
+        if object.shape() == 0
+            && !object.has_side_descriptors()
+            && self.iterator_absence_proved(object.proto(), key)
+        {
             return true;
         }
         self.iterator_lacks_property_proving(target, key)
@@ -67,11 +80,14 @@ impl Vm {
     /// done, and the array iterator's chain lacks `return`, so the close that follows calls
     /// nothing. `false` leaves the pattern to the iterator protocol.
     pub fn array_pattern_fits(&mut self, source: Value, count: usize) -> bool {
-        if !self.intact_spread_length(source).is_some_and(|length| length >= count) {
+        if !self
+            .intact_spread_length(source)
+            .is_some_and(|length| length >= count)
+        {
             return false;
         }
-        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
-        let proto = self.array_iterator_proto;
+        let key = PropertyKey::string(self.atom.runtime.iterator_return);
+        let proto = self.proto.array_iterator;
         if self.iterator_absence_proved(proto, key) {
             return true;
         }
@@ -86,8 +102,8 @@ impl Vm {
         if !self.fresh_array_iteration_intact() {
             return false;
         }
-        let key = PropertyKey::string(self.runtime_atoms.iterator_return);
-        let proto = self.array_iterator_proto;
+        let key = PropertyKey::string(self.atom.runtime.iterator_return);
+        let proto = self.proto.array_iterator;
         self.iterator_absence_proved(proto, key) || self.prove_array_iterator_lacks(key)
     }
 
@@ -96,7 +112,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn prove_array_iterator_lacks(&mut self, key: PropertyKey) -> bool {
-        let proto = self.array_iterator_proto;
+        let proto = self.proto.array_iterator;
         let Some(atom) = key.key32() else {
             return false;
         };
@@ -149,18 +165,20 @@ impl Vm {
     /// the proof holds the cell of the chain to its end (`chain_cell_to_end`), which a later
     /// layout change of any link retires.
     fn then_absence_proved(&mut self, prototype: Value) -> bool {
-        if let Some((proved, cell)) = self.then_absence_proof
+        if let Some((proved, cell)) = self.proof.then_absence
             && proved == prototype
             && cell.holds()
         {
             return true;
         }
-        let key = PropertyKey::string(self.runtime_atoms.then);
+        let key = PropertyKey::string(self.atom.runtime.then);
         if self.plain_property_lookup(prototype, key) != Some(None) {
             return false;
         }
         // Marking a link changes no layout, so a cell made after the lookup holds its answer.
-        self.then_absence_proof = self.chain_cell_to_end(prototype).map(|cell| (prototype, cell));
+        self.proof.then_absence = self
+            .chain_cell_to_end(prototype)
+            .map(|cell| (prototype, cell));
         true
     }
 
@@ -168,7 +186,7 @@ impl Vm {
     /// and its kin make one.
     pub fn array_iterator_of(&mut self, kind: IteratorKind, source: Value) -> Value {
         self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.array_iterator_proto),
+            object: Self::empty_object(self.proto.array_iterator),
             source,
             kind,
             index: 0,
@@ -180,16 +198,17 @@ impl Vm {
 
 #[cfg(test)]
 mod tests {
+    use crate::Engine;
     use crate::test_host::TestHost;
     use crate::vm::Vm;
-    use crate::Engine;
     use std::cell::RefCell;
     use std::rc::Rc;
 
     fn run(source: &str) -> String {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.execute(&Engine::specialize(source, "array_patterns.js").unwrap()).unwrap();
+        vm.execute(&Engine::specialize(source, "array_patterns.js").unwrap())
+            .unwrap();
         output.borrow().join("\n")
     }
 
@@ -224,7 +243,10 @@ function f() {
 }
 print(JSON.stringify(f()));
 "#;
-        assert_eq!(run(source), r#"["a1","b2",2,1,7,9,"undefined","undefined",40,41,"x","y",1,1,1,1,"proto","TypeError"]"#);
+        assert_eq!(
+            run(source),
+            r#"["a1","b2",2,1,7,9,"undefined","undefined",40,41,"x","y",1,1,1,1,"proto","TypeError"]"#
+        );
     }
 
     #[test]
@@ -241,7 +263,10 @@ class MyA extends Array {} const m = MyA.from([1, 2, 3]);
 out.push(m.slice(1) instanceof MyA, m.concat([4]) instanceof MyA);
 print(JSON.stringify(out));
 "#;
-        assert_eq!(run(source), r#"[[2,3],[4,5],3,[1,2,3,4,5,6,7,8,[9]],[0,[1,2]],[[0],[1,2]],[0,1,2],[[0],[1,2]],true,true]"#);
+        assert_eq!(
+            run(source),
+            r#"[[2,3],[4,5],3,[1,2,3,4,5,6,7,8,[9]],[0,[1,2]],[[0],[1,2]],[0,1,2],[[0],[1,2]],true,true]"#
+        );
     }
 
     #[test]
@@ -270,6 +295,9 @@ function f() {
 }
 print(JSON.stringify(f()));
 "#;
-        assert_eq!(run(source), r#"["a1","b2","c3",true,"[[\"a\",1],[\"b\",2],[\"c\",3]]","a1","b1","c1","0p","1q","[[\"b\",2]]","a1,b2,c3","a","b","c",3,true,"[[\"a\",1],[\"b\",2],[\"c\",3]]"]"#);
+        assert_eq!(
+            run(source),
+            r#"["a1","b2","c3",true,"[[\"a\",1],[\"b\",2],[\"c\",3]]","a1","b1","c1","0p","1q","[[\"b\",2]]","a1,b2,c3","a","b","c",3,true,"[[\"a\",1],[\"b\",2],[\"c\",3]]"]"#
+        );
     }
 }

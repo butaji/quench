@@ -74,15 +74,15 @@ impl Vm {
         search: Value,
         resume: Option<usize>,
     ) -> Result<Value, JsError> {
-        let first = match resume {
-            Some(index) => index,
-            None => match self.search_dense(object, range.clone(), reverse, search, Match::Strict) {
-                Search::Found(index) => return Ok(Value::number(index as f64)),
-                Search::Missing => return Ok(Value::number(NOT_FOUND)),
-                Search::Resume(index) => index,
-            },
+        let first = match self.strict_search_start(object, range.clone(), reverse, search, resume) {
+            Ok(first) => first,
+            Err(answer) => return Ok(answer),
         };
-        let remaining = if reverse { first + 1 - range.start } else { range.end - first };
+        let remaining = if reverse {
+            first + 1 - range.start
+        } else {
+            range.end - first
+        };
         for step in 0..remaining {
             let index = if reverse { first - step } else { first + step };
             let key = Value::number(index as f64);
@@ -96,6 +96,26 @@ impl Vm {
         Ok(Value::number(NOT_FOUND))
     }
 
+    /// Where the general steps of a strict search begin: `resume`, or where the dense walk over
+    /// `range` stopped. `Err` carries the answer when the dense walk decides it.
+    fn strict_search_start(
+        &self,
+        object: Value,
+        range: std::ops::Range<usize>,
+        reverse: bool,
+        search: Value,
+        resume: Option<usize>,
+    ) -> Result<usize, Value> {
+        match resume {
+            Some(index) => Ok(index),
+            None => match self.search_dense(object, range, reverse, search, Match::Strict) {
+                Search::Found(index) => Err(Value::number(index as f64)),
+                Search::Missing => Err(Value::number(NOT_FOUND)),
+                Search::Resume(index) => Ok(index),
+            },
+        }
+    }
+
     /// Array.prototype.indexOf: the dense search (`dense_search_resume`) first, which decides a
     /// dense array from an integer or absent `fromIndex`; otherwise the general steps
     /// (`strict_search`, which resumes the dense walk at a hole and reads the rest by [[Get]]).
@@ -106,8 +126,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let declined = self.declined_fast.take() == Some(Native::ArrayIndexOf);
-        let recorded = self.declined_resume.take();
+        let declined = self.call.declined_fast.take() == Some(Native::ArrayIndexOf);
+        let recorded = self.call.declined_resume.take();
         let resume = if declined {
             recorded
         } else {

@@ -16,7 +16,7 @@ impl FunctionCompiler<'_, '_> {
     /// evaluation would.
     pub(super) fn literal_template(&mut self, value: &Expression<'_>) -> Option<Register> {
         let start = value.span().start;
-        let steps = if self.owner.data_literal == Some(start) {
+        let steps = if self.owner.sites.data_literal == Some(start) {
             vec![LiteralStep::Json(start)]
         } else {
             if Self::literal_containers(value)? < MIN_TEMPLATE_CONTAINERS {
@@ -26,8 +26,11 @@ impl FunctionCompiler<'_, '_> {
             self.literal_steps(value, &mut steps);
             steps
         };
-        let index = self.owner.literal_templates.len() as u32;
-        self.owner.literal_templates.push(steps.into_boxed_slice());
+        let index = self.owner.sites.literal_templates.len() as u32;
+        self.owner
+            .sites
+            .literal_templates
+            .push(steps.into_boxed_slice());
         let dst = self.reg();
         self.emit(Op::MakeLiteralTemplate, dst, 0, 0, index);
         Some(dst)
@@ -44,13 +47,12 @@ impl FunctionCompiler<'_, '_> {
             }
             Expression::ObjectExpression(object) => {
                 let mut keys = FxHashSet::default();
-                Self::static_object_data_properties(object)?.iter().try_fold(
-                    1,
-                    |count, (property, key)| {
+                Self::static_object_data_properties(object)?
+                    .iter()
+                    .try_fold(1, |count, (property, key)| {
                         keys.insert(*key).then_some(())?;
                         Some(count + Self::literal_containers(&property.value)?)
-                    },
-                )
+                    })
             }
             value => binding_time::expression(value).map(|_| 0),
         }
@@ -61,7 +63,9 @@ impl FunctionCompiler<'_, '_> {
         match value {
             Expression::ArrayExpression(array) => {
                 for element in &array.elements {
-                    let element = element.as_expression().expect("an admitted element is a value");
+                    let element = element
+                        .as_expression()
+                        .expect("an admitted element is a value");
                     self.literal_steps(element, steps);
                 }
                 steps.push(LiteralStep::Array(array.elements.len() as u32));
@@ -69,21 +73,28 @@ impl FunctionCompiler<'_, '_> {
             Expression::ObjectExpression(object) => {
                 let properties = Self::static_object_data_properties(object)
                     .expect("an admitted object has static data properties");
-                let atoms = properties.iter().map(|(_, key)| self.owner.atom(key)).collect();
+                let atoms = properties
+                    .iter()
+                    .map(|(_, key)| self.owner.atom(key))
+                    .collect();
                 for (property, _) in &properties {
                     self.literal_steps(&property.value, steps);
                 }
-                let site = self.owner.object_sites.len() as u32;
-                self.owner.object_sites.push(ObjectSite { atoms });
+                let site = self.owner.sites.object_sites.len() as u32;
+                self.owner.sites.object_sites.push(ObjectSite { atoms });
                 steps.push(LiteralStep::Object(site));
             }
-            value => steps.push(match binding_time::expression(value).expect("an admitted leaf is a constant") {
-                // The bits of an int32 other than -0 survive the round trip, as in `Value::number`.
-                Constant::Number(number) if f64::from(number as i32).to_bits() == number.to_bits() => {
-                    LiteralStep::Int(number as i32)
-                }
-                constant => LiteralStep::Constant(self.owner.constant(constant)),
-            }),
+            value => steps.push(
+                match binding_time::expression(value).expect("an admitted leaf is a constant") {
+                    // The bits of an int32 other than -0 survive the round trip, as in `Value::number`.
+                    Constant::Number(number)
+                        if f64::from(number as i32).to_bits() == number.to_bits() =>
+                    {
+                        LiteralStep::Int(number as i32)
+                    }
+                    constant => LiteralStep::Constant(self.owner.constant(constant)),
+                },
+            ),
         }
     }
 }

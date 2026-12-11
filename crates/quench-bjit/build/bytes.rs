@@ -14,8 +14,13 @@ pub fn u64_at(data: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(data[at..at + U64_BYTES].try_into().unwrap())
 }
 pub fn c_string(data: &[u8], at: usize) -> String {
-    let rest = data.get(at..).unwrap_or_else(|| panic!("string offset {at} past the object's {} bytes", data.len()));
-    let end = rest.iter().position(|b| *b == 0).unwrap_or_else(|| panic!("unterminated string at {at}"));
+    let rest = data
+        .get(at..)
+        .unwrap_or_else(|| panic!("string offset {at} past the object's {} bytes", data.len()));
+    let end = rest
+        .iter()
+        .position(|b| *b == 0)
+        .unwrap_or_else(|| panic!("unterminated string at {at}"));
     String::from_utf8_lossy(&rest[..end]).into_owned()
 }
 

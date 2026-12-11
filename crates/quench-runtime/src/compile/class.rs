@@ -1,8 +1,15 @@
+mod initializer_names;
+mod instance_fields;
+mod keys;
 mod method_name;
+mod source_span;
+use keys::*;
 pub(super) use method_name::class_method_function_name;
+pub(super) use source_span::class_method_source_span;
 
 use super::*;
-use crate::bytecode::{CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op};
+use crate::bytecode::{CALL_INVOKE, JUMP_IF_FALSE, REGISTER_MOVE, Traits, the_op};
+use initializer_names::function_parameter_names;
 
 /// The op that puts a block-scoped binding into its TDZ.
 const TDZ_INIT: Op = the_op(Traits::TDZ_INITIALIZE);
@@ -14,8 +21,7 @@ const CLOSURE_MAKER: Op = the_op(Traits::MAKES_CLOSURE);
 const FIELD_READ: Op = the_op(Traits::FIELD_LEAF);
 /// The op that marks a private name onto a home object.
 const PRIVATE_NAME_MARK: Op = the_op(Traits::PRIVATE_NAME_MARK);
-/// The op that always jumps.
-const JUMP: Op = the_op(Traits::UNCONDITIONAL_JUMP);
+use super::rewrite::JUMP;
 /// The op that converts a computed key to a property key.
 const PROPERTY_KEY_CONVERT: Op = the_op(Traits::PROPERTY_KEY_CONVERT);
 /// The op that sets a function name from a computed key.
@@ -24,8 +30,6 @@ const FUNCTION_NAME_KEY_SET: Op = the_op(Traits::FUNCTION_NAME_KEY_SET);
 const PRIVATE_FIELD_DEFINE: Op = the_op(Traits::PRIVATE_FIELD_DEFINE);
 /// The op that defines a computed-key field on an instance.
 const COMPUTED_FIELD_DEFINE: Op = the_op(Traits::COMPUTED_FIELD_DEFINE);
-/// The op that defines a named field on an instance.
-const FIELD_DEFINE: Op = the_op(Traits::FIELD_DEFINE);
 /// The op that stores a value into a local binding slot.
 const LOCAL_BINDING_STORE: Op = the_op(Traits::LOCAL_BINDING_STORE);
 /// The op that defines a property from a definition record.
@@ -68,10 +72,7 @@ impl FunctionCompiler<'_, '_> {
             ));
             let slot = self.local_slots[&binding];
             self.emit(TDZ_INIT, 0, 0, 0, u32::from(slot));
-            self.push_immutable_lexical_bindings(
-                FxHashMap::from_iter([(source, binding)]),
-                FxHashSet::from_iter([source]),
-            );
+            self.push_lexical_binding(source, binding, LexicalBindingKind::Immutable);
             binding
         });
         let heritage = class.heritage.as_ref().map(|heritage| {
@@ -86,7 +87,7 @@ impl FunctionCompiler<'_, '_> {
         let super_atom = heritage.map(|_| {
             let atom = self.hidden_local(&format!("\0quench:class-super:{}", class.span.start));
             let super_binding = self.owner.atom("\0quench:super");
-            self.push_lexical_bindings(FxHashMap::from_iter([(super_binding, atom)]));
+            self.push_lexical_binding(super_binding, atom, LexicalBindingKind::Mutable);
             atom
         });
         for element in &class.body.body {
@@ -113,7 +114,11 @@ impl FunctionCompiler<'_, '_> {
         let mut method_home_atoms = FxHashMap::default();
         for element in &class.body.body {
             if let ClassElement::MethodDefinition(method) = element {
-                let atom = self.hidden_local(&format!("{}{}", crate::bytecode::HOME_BINDING_PREFIX, method.span.start));
+                let atom = self.hidden_local(&format!(
+                    "{}{}",
+                    crate::bytecode::HOME_BINDING_PREFIX,
+                    method.span.start
+                ));
                 method_home_atoms.insert(method.span.start, atom);
             }
         }
@@ -137,33 +142,7 @@ impl FunctionCompiler<'_, '_> {
             .copied()
             .filter(|field| !class_field_static(*field))
             .collect();
-        let instance_private_method_spans: Vec<_> = class
-            .body
-            .body
-            .iter()
-            .flat_map(|element| {
-                let (name, backing) = match element {
-                    ClassElement::MethodDefinition(method) if !method.r#static => (
-                        matches!(&method.key, PropertyKey::PrivateIdentifier(_))
-                            .then(|| method.key.span()),
-                        None,
-                    ),
-                    ClassElement::AccessorProperty(accessor) if !accessor.r#static => (
-                        matches!(&accessor.key, PropertyKey::PrivateIdentifier(_))
-                            .then(|| accessor.key.span()),
-                        Some(accessor.span),
-                    ),
-                    _ => (None, None),
-                };
-                name.into_iter().chain(backing)
-            })
-            .collect();
-        let mut installed_private_names = FxHashSet::default();
-        let instance_private_methods: Vec<_> = instance_private_method_spans
-            .iter()
-            .map(|span| self.owner.private_name_atom(*span))
-            .filter(|atom| installed_private_names.insert(*atom))
-            .collect();
+        let instance_private_methods = self.instance_private_methods(class);
         let constructor = class.body.body.iter().find_map(|element| match element {
             ClassElement::MethodDefinition(method)
                 if method.kind == MethodDefinitionKind::Constructor =>
@@ -181,9 +160,13 @@ impl FunctionCompiler<'_, '_> {
                     class.span.start
                 ))
             });
-        let class_home_atom =
-            self.hidden_local(&format!("{}class:{}", crate::bytecode::HOME_BINDING_PREFIX, class.span.start));
-        let private_bindings: FxHashMap<_, _> = self.class_private_bindings(class, (class_home_atom, constructor_home_atom)).into_iter().collect();
+        let class_home_atom = self.hidden_local(&format!(
+            "{}class:{}",
+            crate::bytecode::HOME_BINDING_PREFIX,
+            class.span.start
+        ));
+        let private_bindings =
+            self.class_private_bindings(class, (class_home_atom, constructor_home_atom));
         let has_private_bindings = !private_bindings.is_empty();
         if has_private_bindings {
             self.push_private_bindings(private_bindings);
@@ -277,7 +260,8 @@ impl FunctionCompiler<'_, '_> {
                         super_home: true,
                         super_home_atom: Some(constructor_home_atom),
                         rest_override: implicit_super,
-                        implicit_body: implicit_super.then_some(super::first_call::ImplicitBody::Super),
+                        implicit_body: implicit_super
+                            .then_some(super::first_call::ImplicitBody::Super),
                         with_depth: self.with_depth,
                         strict: true,
                     },
@@ -582,8 +566,9 @@ impl FunctionCompiler<'_, '_> {
         if let Some(binding) = class_binding {
             self.initialize_class_binding(binding, class_value);
         }
-
+        let temporaries = self.next_reg; // An element's temporaries die once it is defined.
         for element in &class.body.body {
+            self.next_reg = temporaries;
             match element {
                 ClassElement::PropertyDefinition(_) | ClassElement::AccessorProperty(_) => {
                     let field = match element {
@@ -627,23 +612,17 @@ impl FunctionCompiler<'_, '_> {
                         self.literal(Constant::Undefined)
                     };
                     self.set_class_field_function_name(field, value);
-                    if matches!(field, ClassField::Property(field) if matches!(&field.key, PropertyKey::PrivateIdentifier(_)))
-                    {
-                        self.emit(
-                            PRIVATE_FIELD_DEFINE,
-                            value,
-                            class_value,
-                            class_value,
-                            name.unwrap(),
-                        );
-                    } else if let Some(key) =
-                        computed_key.filter(|_| matches!(field, ClassField::Property(_)))
-                    {
-                        self.emit(ELEMENT_STORE, value, class_value, key, 1);
-                    } else {
-                        let cache = self.owner.cache_site();
-                        self.emit(OBJECT_FIELD_STORE, value, class_value, cache, name.unwrap());
-                    }
+                    // A static field is defined on the constructor, as instance fields are on the receiver.
+                    self.define_field_element(
+                        field,
+                        name,
+                        computed_key,
+                        value,
+                        class_value,
+                        class_value,
+                        None,
+                        &mut None,
+                    );
                 }
                 ClassElement::StaticBlock(block) => {
                     let function_id = self.owner.compile_class_static_block(
@@ -682,9 +661,47 @@ impl FunctionCompiler<'_, '_> {
         class_value
     }
 
+    /// The private names of the class's instance methods and accessors, each installed once,
+    /// in element order.
+    fn instance_private_methods(&mut self, class: &Class<'_>) -> Vec<Atom> {
+        let instance_private_method_spans: Vec<_> = class
+            .body
+            .body
+            .iter()
+            .flat_map(|element| {
+                let (name, backing) = match element {
+                    ClassElement::MethodDefinition(method) if !method.r#static => (
+                        matches!(&method.key, PropertyKey::PrivateIdentifier(_))
+                            .then(|| method.key.span()),
+                        None,
+                    ),
+                    ClassElement::AccessorProperty(accessor) if !accessor.r#static => (
+                        matches!(&accessor.key, PropertyKey::PrivateIdentifier(_))
+                            .then(|| accessor.key.span()),
+                        Some(accessor.span),
+                    ),
+                    _ => (None, None),
+                };
+                name.into_iter().chain(backing)
+            })
+            .collect();
+        let mut installed_private_names = FxHashSet::default();
+        instance_private_method_spans
+            .iter()
+            .map(|span| self.owner.private_name_atom(*span))
+            .filter(|atom| installed_private_names.insert(*atom))
+            .collect()
+    }
+
     fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
         let slot = self.local_slots[&binding];
-        self.emit(LOCAL_BINDING_STORE, value, 0, u16::from(true), u32::from(slot));
+        self.emit(
+            LOCAL_BINDING_STORE,
+            value,
+            0,
+            u16::from(true),
+            u32::from(slot),
+        );
     }
 
     fn define_class_method(
@@ -750,205 +767,6 @@ impl FunctionCompiler<'_, '_> {
         );
     }
 
-    /// The instance elements' initialization: private methods' brands, then each field's define
-    /// in order. `fresh_receiver` where the receiver is the one the constructor's own [[Construct]]
-    /// just allocated (a base class constructor's), which may hold the leading constant fields
-    /// already (`vm::preshaped_receiver`): a run of two or more is then skipped where it does
-    /// (`Op::ConstantFieldsHeld`).
-    pub(super) fn emit_instance_fields(
-        &mut self,
-        fields: &[ClassField<'_>],
-        private_methods: &[Atom],
-        fresh_receiver: bool,
-    ) {
-        if fields.is_empty() && private_methods.is_empty() {
-            return;
-        }
-        let this = self.reg();
-        self.emit(THIS_LOAD, this, 0, 0, 0);
-        let private_field = |field: &ClassField<'_>| {
-            matches!(
-                field,
-                ClassField::Property(field)
-                    if matches!(&field.key, PropertyKey::PrivateIdentifier(_))
-            )
-        };
-        // Only private elements read the private home object.
-        let home = if private_methods.is_empty() && !fields.iter().any(private_field) {
-            0
-        } else {
-            let home_atom = self
-                .super_home_atom
-                .expect("class constructor carries its private home object");
-            let home_name = self.owner.atoms[home_atom as usize].to_string();
-            self.load_name(&home_name)
-        };
-        for atom in private_methods {
-            self.emit(PRIVATE_NAME_MARK, 0, this, home, *atom);
-        }
-        // The leading run of fields whose defines evaluate no code (`bytecode::ConstantField`):
-        // nothing before them observes the receiver, so its allocation may hold them already.
-        let mut leading = true;
-        self.constant_fields.clear();
-        // The skip over the run's first `PRESHAPED_FIELDS` defines, where it is taken: the jump to
-        // patch, the first define's own cache site, which the test reads (`Op::ConstantFieldsHeld`),
-        // and the PC after the last define it covers.
-        let mut skip: Option<(usize, u16, u32)> = None;
-        for (index, field) in fields.iter().enumerate() {
-            let span = class_field_span(*field);
-            let initializer = class_field_value(*field);
-            let backing = match field {
-                ClassField::AutoAccessor { backing, .. } => Some(*backing),
-                ClassField::Property(_) => None,
-            };
-            let computed_key = match field {
-                ClassField::Property(field) if field.computed => {
-                    Some(self.load_name(&computed_field_key_name(span.start)))
-                }
-                ClassField::Property(field) => self.unit_key(&field.key),
-                ClassField::AutoAccessor { .. } => None,
-            };
-            let name = match field {
-                ClassField::Property(field) if computed_key.is_none() => {
-                    match class_field_storage_name(self.owner, &field.key) {
-                        Some(name) => Some(self.owner.atom(&name)),
-                        None => {
-                            self.owner.reject(span, CLASS_FIELD_KEY_UNSUPPORTED);
-                            continue;
-                        }
-                    }
-                }
-                _ => backing,
-            };
-            // Whether this field continues the run, decided before its code: a define of a plain
-            // name with a constant (`leading_constant_field`).
-            let constant = match name {
-                Some(atom) if leading && computed_key.is_none() => self.leading_constant_field(*field, atom),
-                _ => None,
-            };
-            if constant.is_none() {
-                leading = false;
-                self.end_constant_skip(&mut skip);
-            } else if self.constant_fields.is_empty() && fresh_receiver {
-                skip = self.open_constant_skip(this, fields.get(index + 1).copied());
-            }
-            let value = if let Some(initializer) = initializer.filter(|initializer| {
-                observes_nothing(initializer) || self.initializer_inlines(initializer)
-            }) {
-                // Evaluating it here, in the constructor, is evaluating it in its initializer.
-                self.expression(initializer)
-            } else if initializer.is_some() {
-                let atom = self.owner.atom(&class_field_initializer_name(span.start));
-                let callee = self.load_atom(atom);
-                let value = self.reg();
-                self.emit(CALL_INVOKE, value, callee, this, 0);
-                value
-            } else {
-                self.literal(Constant::Undefined)
-            };
-            self.set_class_field_function_name(*field, value);
-            let private = matches!(
-                field,
-                ClassField::Property(field)
-                    if matches!(&field.key, PropertyKey::PrivateIdentifier(_))
-            );
-            if private {
-                let field_atom = name.unwrap();
-                self.emit(PRIVATE_FIELD_DEFINE, value, this, home, field_atom);
-            } else if let Some(key) = computed_key {
-                self.emit(COMPUTED_FIELD_DEFINE, value, this, key, 0);
-            } else if matches!(field, ClassField::AutoAccessor { .. }) {
-                let field_atom = name.unwrap();
-                let cache = self.owner.cache_site();
-                self.emit(OBJECT_FIELD_STORE, value, this, cache, field_atom);
-            } else {
-                let field_atom = name.unwrap();
-                // The run's first define takes the site its skip's test reads.
-                let cache = match skip {
-                    Some((_, site, _)) if constant.is_some() && self.constant_fields.is_empty() => site,
-                    _ => self.owner.cache_site(),
-                };
-                self.emit(Op::DefineField, value, this, cache, field_atom);
-                if let Some(constant) = constant {
-                    self.constant_fields.push(constant);
-                    if let Some((_, _, end)) = skip.as_mut() {
-                        *end = self.code.len() as u32;
-                    }
-                    if self.constant_fields.len() == crate::bytecode::PRESHAPED_FIELDS {
-                        // A receiver holds no more of the run than this (`vm::preshaped_receiver`).
-                        self.end_constant_skip(&mut skip);
-                    }
-                    continue;
-                }
-            }
-            leading = false;
-            self.end_constant_skip(&mut skip);
-        }
-        self.end_constant_skip(&mut skip);
-    }
-
-    /// The skip over a run of constant fields that starts at the field being emitted, whose next
-    /// field is `next`, emitted before the field's code where the next may extend the run (a run
-    /// of one would not repay the test): the test of the receiver in `this`
-    /// (`Op::ConstantFieldsHeld`) through a cache site reserved for the run's first define, and
-    /// the jump past the run, patched where the run ends (`end_constant_skip`). `None` where no
-    /// unique site is left, whose shared entries would prove nothing of this run.
-    fn open_constant_skip(&mut self, this: Register, next: Option<ClassField<'_>>) -> Option<(usize, u16, u32)> {
-        if !next.is_some_and(may_extend_constant_run) {
-            return None;
-        }
-        let site = self.owner.cache_site();
-        if site == crate::bytecode::SHARED_UNCACHED_SITE {
-            return None;
-        }
-        let held = self.reg();
-        self.emit(Op::ConstantFieldsHeld, held, this, site, 0);
-        let jump = self.emit(Op::JumpTrue, held, 0, 0, 0);
-        Some((jump, site, 0))
-    }
-
-    /// Ends the skip over the run of constant fields, if one is open: its jump lands after the
-    /// last define the run's test covers.
-    fn end_constant_skip(&mut self, skip: &mut Option<(usize, u16, u32)>) {
-        if let Some((jump, _, end)) = skip.take() {
-            self.patch_instruction(jump, end);
-        }
-    }
-
-    /// The `ConstantField` a field whose `DefineField` of `atom` the run of leading constant
-    /// fields has reached adds to it: a public, non-computed, undecorated property whose key
-    /// is neither `__proto__` nor a numeric string and not already in the run, whose
-    /// initializer is absent (`undefined`) or folds to a primitive constant other than a
-    /// BigInt or a string with lone surrogates (`binding_time::expression`). Evaluating such an
-    /// initializer runs no code and its define (CreateDataPropertyOrThrow on the fresh,
-    /// extensible receiver) can neither fail nor run code; `None` ends the run.
-    fn leading_constant_field(&mut self, field: ClassField<'_>, atom: Atom) -> Option<crate::bytecode::ConstantField> {
-        use crate::bytecode::{ConstantField, FieldConstant};
-        let ClassField::Property(property) = field else { return None };
-        if property.computed || property.r#static || !property.decorators.is_empty() {
-            return None;
-        }
-        if !matches!(property.key, PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_)) {
-            return None;
-        }
-        let key = &self.owner.atoms[atom as usize];
-        if key == "__proto__" || numeric_like_key(key) || self.constant_fields.iter().any(|constant| constant.atom == atom) {
-            return None;
-        }
-        let value = match class_field_value(field) {
-            None => FieldConstant::Undefined,
-            Some(initializer) => match super::binding_time::expression(initializer)? {
-                Constant::Undefined => FieldConstant::Undefined,
-                Constant::Null => FieldConstant::Null,
-                Constant::Boolean(value) => FieldConstant::Boolean(value),
-                Constant::Number(value) => FieldConstant::Number(value),
-                Constant::String(text) => FieldConstant::String(self.owner.atom(&text)),
-                _ => return None,
-            },
-        };
-        Some(ConstantField { atom, value })
-    }
-
     fn set_class_field_function_name(&mut self, field: ClassField<'_>, value: Register) {
         if !class_field_value(field).is_some_and(Self::anonymous_function_definition) {
             return;
@@ -988,6 +806,15 @@ impl FunctionCompiler<'_, '_> {
             _ => None,
         }
     }
+}
+
+/// The statements of a method's body, none when it has no body.
+fn method_statements<'m>(method: &'m MethodDefinition<'_>) -> &'m [Statement<'m>] {
+    method
+        .value
+        .body
+        .as_ref()
+        .map_or(&[][..], |body| body.statements.as_slice())
 }
 
 fn class_field_key<'a>(field: ClassField<'a>) -> &'a PropertyKey<'a> {
@@ -1060,27 +887,16 @@ impl FunctionCompiler<'_, '_> {
         references.visit_expression(initializer);
         // A name a function initializer binds as a parameter resolves inside it, to that
         // parameter or an inner shadow, never to the constructor's binding.
-        let params = match initializer {
-            Expression::ArrowFunctionExpression(arrow) => Some(&arrow.params),
-            Expression::FunctionExpression(function) => Some(&function.params),
-            _ => None,
-        };
-        let own = params
-            .into_iter()
-            .flat_map(|params| {
-                params
-                    .items
-                    .iter()
-                    .flat_map(|param| param.pattern.get_binding_identifiers())
-                    .chain(params.rest.iter().flat_map(|rest| rest.rest.argument.get_binding_identifiers()))
-            })
-            .map(|binding| binding.name.as_str())
-            .collect::<Vec<_>>();
+        let own = function_parameter_names(initializer);
         !references.activation_bound
-            && references.names.iter().filter(|name| !own.contains(name)).all(|name| {
-                let atom = self.owner.atom(name);
-                !self.binds_own_name(atom)
-            })
+            && references
+                .names
+                .iter()
+                .filter(|name| !own.contains(name))
+                .all(|name| {
+                    let atom = self.owner.atom(name);
+                    !self.binds_own_name(atom)
+                })
     }
 }
 
@@ -1091,9 +907,10 @@ fn observes_nothing(initializer: &Expression<'_>) -> bool {
     let constant = |value: &Expression<'_>| binding_time::expression(value).is_some();
     match initializer {
         Expression::ParenthesizedExpression(inner) => observes_nothing(&inner.expression),
-        Expression::ArrayExpression(array) => array.elements.iter().all(|element| {
-            element.as_expression().is_some_and(constant)
-        }),
+        Expression::ArrayExpression(array) => array
+            .elements
+            .iter()
+            .all(|element| element.as_expression().is_some_and(constant)),
         Expression::ObjectExpression(object) => object.properties.iter().all(|property| {
             matches!(
                 property,
@@ -1158,7 +975,7 @@ impl Compiler<'_> {
         let generated_private_names = private_name_ids(&semantic.semantic);
         for span in generated_private_names.keys() {
             self.private_name_ids.insert(*span, backing_id);
-            self.private_name_labels.insert(*span, String::new());
+            self.names.private_name_labels.insert(*span, String::new());
         }
         let Statement::ClassDeclaration(class) = &parsed.program.body[0] else {
             self.reject(accessor.span, "auto-accessor lowering produced no class");
@@ -1213,15 +1030,17 @@ impl Compiler<'_> {
         with_depth: u16,
     ) -> u32 {
         if lazy_bodies::is_released_method(method) {
-            let place = lazy_bodies::MethodPlace { source_span, scopes, parent, home_atom, with_depth };
+            let place = lazy_bodies::MethodPlace {
+                source_span,
+                scopes,
+                parent,
+                home_atom,
+                with_depth,
+            };
             return self.compile_released_method(method, place);
         }
         let params = FunctionCompiler::params_from_formals(&method.value.params, self);
-        let body = method
-            .value
-            .body
-            .as_ref()
-            .map_or(&[][..], |body| body.statements.as_slice());
+        let body = method_statements(method);
         let name = class_method_function_name(method);
         self.compile_function(
             name.as_deref(),
@@ -1232,10 +1051,7 @@ impl Compiler<'_> {
             FunctionOptions {
                 directive_completion: None,
                 defaults: Some(&method.value.params),
-                source_span: source_span.and_then(|span| {
-                    class_method_source_span(self.text, span, method.key.span().start)
-                        .and_then(|span| self.source_span(span))
-                }),
+                source_span: self.method_source_span(source_span, method),
                 name_binding: None,
                 async_function: method.value.r#async,
                 generator: method.value.generator,
@@ -1256,6 +1072,18 @@ impl Compiler<'_> {
                 strict: true,
             },
         )
+    }
+
+    /// The source span of a method's function: its text from the element's span start to its key.
+    fn method_source_span(
+        &self,
+        source_span: Option<Span>,
+        method: &MethodDefinition<'_>,
+    ) -> Option<crate::bytecode::SourceSpan> {
+        source_span.and_then(|span| {
+            class_method_source_span(self.text, span, method.key.span().start)
+                .and_then(|span| self.source_span(span))
+        })
     }
 
     fn compile_class_static_block(
@@ -1296,107 +1124,4 @@ impl Compiler<'_> {
             },
         )
     }
-}
-
-pub(super) fn class_method_source_span(mut text: &str, span: Span, key_start: u32) -> Option<Span> {
-    let mut start = span.start as usize;
-    let key_start = key_start as usize;
-    if start > key_start || key_start > text.len() {
-        return None;
-    }
-    text = text.get(start..key_start)?;
-    let leading = skip_source_trivia(text, 0);
-    start += leading;
-    text = text.get(leading..)?;
-    if text.starts_with("static")
-        && text
-            .as_bytes()
-            .get("static".len())
-            .is_none_or(|byte| !is_identifier_continue(*byte))
-    {
-        let after_static = "static".len();
-        start += skip_source_trivia(text, after_static);
-    }
-    Some(Span::new(u32::try_from(start).ok()?, span.end))
-}
-
-fn skip_source_trivia(text: &str, mut offset: usize) -> usize {
-    const COMMENT_PREFIX_LEN: usize = 2;
-    const BLOCK_COMMENT_SUFFIX_LEN: usize = 2;
-    let bytes = text.as_bytes();
-    loop {
-        while bytes
-            .get(offset)
-            .is_some_and(|byte| byte.is_ascii_whitespace())
-        {
-            offset += 1;
-        }
-        match (bytes.get(offset), bytes.get(offset + 1)) {
-            (Some(b'/'), Some(b'*')) => {
-                let Some(end) = text
-                    .get(offset + COMMENT_PREFIX_LEN..)
-                    .and_then(|tail| tail.find("*/"))
-                else {
-                    return offset;
-                };
-                offset += end + COMMENT_PREFIX_LEN + BLOCK_COMMENT_SUFFIX_LEN;
-            }
-            (Some(b'/'), Some(b'/')) => {
-                let end = text
-                    .get(offset + COMMENT_PREFIX_LEN..)
-                    .and_then(|tail| tail.find(['\n', '\r']))
-                    .map_or(text.len(), |end| offset + COMMENT_PREFIX_LEN + end);
-                offset = end;
-            }
-            _ => return offset,
-        }
-    }
-}
-
-fn is_identifier_continue(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
-}
-
-fn class_method_name(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::PrivateIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::StringLiteral(value) if super::string::is_well_formed(value) => Some(value.value.to_string()),
-        PropertyKey::NumericLiteral(value) => Some(crate::number_to_string::format(value.value)),
-        PropertyKey::BigIntLiteral(value) => Some(value.value.to_string()),
-        _ => None,
-    }
-}
-
-fn class_field_storage_name(compiler: &mut Compiler<'_>, key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::PrivateIdentifier(identifier) => {
-            Some(compiler.private_name_text(identifier.span))
-        }
-        _ => class_method_name(key),
-    }
-}
-
-/// Whether `field` may extend a run of leading constant fields (`leading_constant_field`), judged
-/// by its syntax alone: a public, non-computed, undecorated property of a plain key whose
-/// initializer is absent or folds to a constant. Only whether the run's skip is emitted rests on
-/// it; what the run holds is `leading_constant_field`'s, as each field is reached.
-fn may_extend_constant_run(field: ClassField<'_>) -> bool {
-    let ClassField::Property(property) = field else { return false };
-    !property.computed
-        && !property.r#static
-        && property.decorators.is_empty()
-        && matches!(property.key, PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_))
-        && property.value.as_ref().is_none_or(|value| binding_time::expression(value).is_some())
-}
-
-/// Whether a field key could name an array index or another canonical numeric string, which
-/// a receiver's layout of constant fields leaves out: every one starts with a digit or `-`,
-/// or is `Infinity` or `NaN`.
-fn numeric_like_key(key: &str) -> bool {
-    key.starts_with(|first: char| first.is_ascii_digit() || first == '-') || key == "Infinity" || key == "NaN"
-}
-
-pub(super) fn computed_field_key_name(start: u32) -> String {
-    format!("\0quench:computed-field-key:{start}")
 }

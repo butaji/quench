@@ -55,3 +55,4 @@ p5_fixed_array no-jit:miss 2541919
 p5_fixed_array default:miss 83562
 p5_fixed_array b-jit:miss 2541929
 p5_fixed_array u-jit:miss 83566
+bjit-exits total 36256

@@ -1,6 +1,6 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
 use crate::host::NodeHost;
-use crate::modules::js::{define, Context};
+use crate::modules::js::{define, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
 use std::sync::mpsc;
 #[path = "dns_backend.rs"]
@@ -22,13 +22,20 @@ pub(crate) struct Pending {
     receiver: mpsc::Receiver<Completion>,
 }
 #[derive(Default)]
-pub(crate) struct State { array_factory: Option<RootId>, pending: Vec<Pending> }
-impl State { pub(crate) fn has_work(&self) -> bool { !self.pending.is_empty() } }
+pub(crate) struct State {
+    array_factory: Option<RootId>,
+    pending: Vec<Pending>,
+}
+impl State {
+    pub(crate) fn has_work(&self) -> bool {
+        !self.pending.is_empty()
+    }
+}
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
     let factory = c.retain(factory)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().dns.array_factory = Some(factory);
+    node_state(c).borrow_mut().dns.array_factory = Some(factory);
     let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
     define(c, object, "GetAddrInfoReqWrap", request)?;
     let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
@@ -145,7 +152,7 @@ fn submit(
     resource_type: &str,
     work: impl FnOnce() -> Completion + Send + 'static,
 ) -> Result<RootId, RootedError> {
-    let state = c.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(c);
     let async_id = super::async_hooks_shared_vm::create_context(&state);
     if let Err(error) =
         super::async_hooks_shared_vm::emit_init(c, request_object, resource_type, async_id)
@@ -161,26 +168,40 @@ fn submit(
         }
     };
     let (reply, receiver) = mpsc::channel();
-    let submitted = state.borrow_mut().native_tasks.submit(move || {
+    let submitted = state.borrow_mut().native.tasks.submit(move || {
         let _ = reply.send(work());
     });
     if let Err(error) = submitted {
-        c.release_root(request);
-        super::async_hooks_shared_vm::complete_callback_context(c, async_id)?;
-        return match error.raw_os_error() {
-            Some(errno) => Ok(c.number((-errno) as f64)),
-            None => Err(RootedError::host(format!(
-                "native DNS work submission failed: {error}"
-            ))),
-        };
+        return refused_submission(c, request, async_id, error);
     }
-    state.borrow_mut().poll_on(crate::host::node_host::PollSlot::Cares, |runtime, program, _| poll(runtime, program));
+    state.borrow_mut().poll_on(
+        crate::host::node_host::PollSlot::Cares,
+        |runtime, program, _| poll(runtime, program),
+    );
     state.borrow_mut().dns.pending.push(Pending {
         request,
         async_id,
         receiver,
     });
     Ok(c.number(0.0))
+}
+
+/// Undoes a request whose work the native pool refused: its root is released and its async
+/// context completes. An OS error becomes the negated errno the binding returns to JavaScript.
+fn refused_submission(
+    c: &mut Context<'_>,
+    request: RootId,
+    async_id: u64,
+    error: std::io::Error,
+) -> Result<RootId, RootedError> {
+    c.release_root(request);
+    super::async_hooks_shared_vm::complete_callback_context(c, async_id)?;
+    match error.raw_os_error() {
+        Some(errno) => Ok(c.number((-errno) as f64)),
+        None => Err(RootedError::host(format!(
+            "native DNS work submission failed: {error}"
+        ))),
+    }
 }
 /// Poll phase transfers retained roots to the canonical native callback dispatcher.
 pub(crate) fn poll(
@@ -315,15 +336,23 @@ pub(crate) fn cleanup(runtime: &mut quench_runtime::Runtime<NodeHost>) {
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { array_factory, pending } = self;
+        let Self {
+            array_factory,
+            pending,
+        } = self;
         require_quiescent(pending.is_empty(), "a DNS query")?;
         array_factory.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         self.array_factory = crate::host::startup_snapshot::HostSnap::read(reader)?;
         Ok(())
     }
 }
-

@@ -1,10 +1,10 @@
 //! The residual counts of a stitched b-jit loop (`super::super::residuals`): its rows, the
 //! frame traffic of its registers and the exits its rows can take.
 
+use super::super::residuals::{Residual, report};
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::super::residuals::{report, Residual};
-use super::*;
 
 /// Whether a frame slot holds the register's home.
 fn in_frame(place: Place) -> bool {
@@ -61,13 +61,14 @@ fn of_rows(layout: &Layout, decoded: &[Decoded], body: &[Planned]) -> Residual {
 }
 
 /// Reports the region's counts and its code `bytes` when the channel is on.
-pub(crate) fn report_rows(layout: &Layout, header: u32, decoded: &[Decoded], body: &[Planned], bytes: usize) {
+pub(crate) fn report_rows(
+    layout: &Layout,
+    header: u32,
+    decoded: &[Decoded],
+    body: &[Planned],
+    bytes: usize,
+) {
     if quench_runtime::trace::Channel::Residuals.on() {
-        report(
-            "b-jit",
-            header,
-            of_rows(layout, decoded, body),
-            Some(bytes),
-        );
+        report("b-jit", header, of_rows(layout, decoded, body), Some(bytes));
     }
 }

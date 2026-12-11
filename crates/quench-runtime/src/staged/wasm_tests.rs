@@ -341,6 +341,10 @@ fn the_wasm_row_codes_match_the_selectors() {
     }
     for tag in 0..codes::BINARY_COUNT {
         let comparison = (codes::FIRST_COMPARISON..=codes::LAST_COMPARISON).contains(&tag);
-        assert_eq!(is_comparison(Binary::from_tag(tag).unwrap()), comparison, "{tag}");
+        assert_eq!(
+            is_comparison(Binary::from_tag(tag).unwrap()),
+            comparison,
+            "{tag}"
+        );
     }
 }

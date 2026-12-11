@@ -1,10 +1,10 @@
 //! Native UTF-8 operations used by Node's encoding algorithms.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{BuiltinData, RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:encoding";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
@@ -33,8 +33,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ("toASCII", marked_operation!("encodingToAscii")),
             ("toUnicode", marked_operation!("encodingToUnicode")),
         ] {
-            let function =
-                c.host_function_with_data(operation.id(), data)?;
+            let function = c.host_function_with_data(operation.id(), data)?;
             let key = c.string_rooted("name");
             let value = c.string_rooted(name);
             c.define_data_property_rooted(function, key, value, false, false, true)?;
@@ -104,7 +103,11 @@ pub(crate) fn decode(
 ) -> Result<RootId, RootedError> {
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[0])? else {
         let error = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
         return Err(c.throw(error));
     };
     let is_true = |c: &Context<'_>, index| {
@@ -122,16 +125,7 @@ pub(crate) fn decode(
     let text = if fatal {
         match std::str::from_utf8(bytes) {
             Ok(text) => text.into(),
-            Err(_) => {
-                let error =
-                    c.type_error_rooted("The encoded data was not valid for encoding utf-8")?;
-                super::node_errors_shared_vm::decorate_type_error(
-                    c,
-                    error,
-                    "ERR_ENCODING_INVALID_ENCODED_DATA",
-                )?;
-                return Err(c.throw(error));
-            }
+            Err(_) => return Err(invalid_utf8_error(c)?),
         }
     } else {
         String::from_utf8_lossy(bytes)
@@ -139,8 +133,23 @@ pub(crate) fn decode(
     Ok(c.string_rooted(&text))
 }
 
+/// The `ERR_ENCODING_INVALID_ENCODED_DATA` TypeError thrown by a fatal UTF-8 decode.
+fn invalid_utf8_error(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
+    let error = c.type_error_rooted("The encoded data was not valid for encoding utf-8")?;
+    super::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
+    )?;
+    Ok(c.throw(error))
+}
+
 /// `toASCII(domain)`: UTS #46 ToASCII, or the empty string on failure (`ada::idna::to_ascii`).
-pub(crate) fn to_ascii(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_ascii(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = match args.first() {
         Some(value) => c.to_string(*value)?,
         None => String::new(),
@@ -150,7 +159,11 @@ pub(crate) fn to_ascii(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
 }
 
 /// `toUnicode(domain)`: UTS #46 ToUnicode (`ada::idna::to_unicode`).
-pub(crate) fn to_unicode(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn to_unicode(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = match args.first() {
         Some(value) => c.to_string(*value)?,
         None => String::new(),

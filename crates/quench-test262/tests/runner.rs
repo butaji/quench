@@ -239,8 +239,7 @@ fn runner_composes_includes_and_only_strict_before_dispatch() {
 
 #[test]
 fn runner_composes_async_harness_before_declared_includes() {
-    let source =
-        "/*---\nflags: [async, onlyStrict]\nincludes: [asyncHelpers.js, propertyHelper.js]\n---*/\npass";
+    let source = "/*---\nflags: [async, onlyStrict]\nincludes: [asyncHelpers.js, propertyHelper.js]\n---*/\npass";
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut runner = Test262Runner::new(CaptureHost { seen: seen.clone() });
 
@@ -457,14 +456,20 @@ fn selected_variant_rejects_undeclared_modes_before_harness_or_guest_execution()
     use quench_test262::TestVariant;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strict.js");
-    std::fs::write(&path,"/*---\nflags: [onlyStrict]\n---*/\npass").unwrap();
+    std::fs::write(&path, "/*---\nflags: [onlyStrict]\n---*/\npass").unwrap();
     let mut runner = Test262Runner::new(SourceProbe);
     let mut cache = HarnessCache::new(dir.path().join("missing-harness"));
-    let error = runner.run_file_variant_with_cache(&path,&mut cache,TestVariant::Sloppy).unwrap_err();
-    assert!(error.contains("not declared"),"{error}");
-    for name in ["assert.js","sta.js"] { std::fs::write(dir.path().join(name),"").unwrap(); }
+    let error = runner
+        .run_file_variant_with_cache(&path, &mut cache, TestVariant::Sloppy)
+        .unwrap_err();
+    assert!(error.contains("not declared"), "{error}");
+    for name in ["assert.js", "sta.js"] {
+        std::fs::write(dir.path().join(name), "").unwrap();
+    }
     let mut cache = HarnessCache::new(dir.path().to_owned());
-    let result = runner.run_file_variant_with_cache(&path,&mut cache,TestVariant::Strict).unwrap();
-    assert_eq!(result.variant,TestVariant::Strict);
-    assert_eq!(result.outcome,TestOutcome::Pass);
+    let result = runner
+        .run_file_variant_with_cache(&path, &mut cache, TestVariant::Strict)
+        .unwrap();
+    assert_eq!(result.variant, TestVariant::Strict);
+    assert_eq!(result.outcome, TestOutcome::Pass);
 }

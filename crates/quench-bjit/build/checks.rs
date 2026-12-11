@@ -25,11 +25,14 @@ const NEGATIVE_DISP8: std::ops::RangeInclusive<u8> = 0x80..=0xff;
 /// A row in the sense of the checks: the routines around the rows (`entry_*`, `leave_*`) and
 /// the `call_*` rows have frames and exits of their own.
 pub(crate) fn is_row(name: &str) -> bool {
-    ![ENTRY_PREFIX, LEAVE_PREFIX, CALL_ROW_PREFIX].iter().any(|prefix| name.starts_with(prefix))
+    ![ENTRY_PREFIX, LEAVE_PREFIX, CALL_ROW_PREFIX]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
 }
 
 fn starts_with_push(code: &[u8]) -> bool {
-    matches!(code, [first, ..] if PUSH_OPCODES.contains(first)) || matches!(code, [REX_B, second, ..] if PUSH_OPCODES.contains(second))
+    matches!(code, [first, ..] if PUSH_OPCODES.contains(first))
+        || matches!(code, [REX_B, second, ..] if PUSH_OPCODES.contains(second))
 }
 
 /// Bytes of an `rsp`-relative store with an 8-bit displacement: ModRM, SIB, displacement.
@@ -43,12 +46,19 @@ fn spills_below_rsp(code: &[u8]) -> bool {
 /// Whether the row adjusts or uses the stack: a pinned register spilled, which a tail-called row
 /// never needs to.
 pub(crate) fn has_stack_frame(code: &[u8]) -> bool {
-    starts_with_push(code) || SUB_RSP.iter().any(|sub| code.windows(sub.len()).any(|w| w == sub)) || spills_below_rsp(code)
+    starts_with_push(code)
+        || SUB_RSP
+            .iter()
+            .any(|sub| code.windows(sub.len()).any(|w| w == sub))
+        || spills_below_rsp(code)
 }
 
 /// Whether the row ends with `jmp HOLE_NEXT`, or never continues to the next row: the
 /// relocations are (offset, class, index, addend) as `build.rs` reads them.
 pub(crate) fn ends_in_continuation(code: &[u8], relocs: &[(u16, u8, u8, i32)]) -> bool {
     let continues = |r: &&(u16, u8, u8, i32)| r.1 == SUCCESSOR && u32::from(r.2) == NEXT;
-    relocs.iter().filter(continues).all(|r| r.0 as usize + REL32_BYTES == code.len() && code[r.0 as usize - 1] == JMP_REL32)
+    relocs
+        .iter()
+        .filter(continues)
+        .all(|r| r.0 as usize + REL32_BYTES == code.len() && code[r.0 as usize - 1] == JMP_REL32)
 }

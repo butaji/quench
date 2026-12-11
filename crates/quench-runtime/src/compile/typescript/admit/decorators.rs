@@ -14,17 +14,33 @@
 use super::*;
 
 mod ast;
+mod metadata;
+mod types;
 
 /// One decorated element: where it lives, its decorators, and its metadata.
 struct Decoration<'a> {
     is_static: bool,
-    /// The property key's name; `None` for the class itself.
-    key: Option<String>,
+    /// The member's key; `None` for the class itself.
+    key: Option<MemberKey>,
     /// A method or accessor (its descriptor is decorated), not a field.
     has_descriptor: bool,
     decorators: Vec<Expression<'a>>,
     parameters: Vec<(usize, Expression<'a>)>,
     metadata: Vec<(&'static str, Runtime)>,
+}
+
+/// A decorated member's key as its decoration passes it: the member's name, or the binding its
+/// computed key was evaluated into, once, where the class evaluates it (tsc's `[_a = k]`).
+enum MemberKey {
+    Name(String),
+    Computed(String),
+}
+
+/// The bindings a class's decorated computed keys are evaluated into, named after the class,
+/// whose name is unique in its scope.
+struct ComputedKeys {
+    class: String,
+    bindings: Vec<String>,
 }
 
 /// A metadata value: what it is at run time.
@@ -55,36 +71,65 @@ enum Binding {
     Name(String),
     This,
     /// `ns["name"]`: the imported name, read through a namespace import of its module.
-    Imported { namespace: String, name: String },
+    Imported {
+        namespace: String,
+        name: String,
+    },
 }
 
 impl<'a> Admit<'a, '_> {
     /// A class declaration with decorators anywhere (class, members, parameters) as `let C =
     /// class C {}` and its decorations; `None` (the class unchanged) when it has none or one
-    /// this admission leaves to the decorator check (computed or private keys, no name), which
+    /// this admission leaves to the decorator check (private keys, no name), which
     /// gets the class back.
     pub(super) fn decorated_class(
-        &mut self, mut class: ArenaBox<'a, Class<'a>>, span: Span, how: Export<'_>,
+        &mut self,
+        mut class: ArenaBox<'a, Class<'a>>,
+        span: Span,
+        how: Export<'_>,
     ) -> Result<(String, Vec<Produced<'a>>), ArenaBox<'a, Class<'a>>> {
-        let Some(name) = class.id.as_ref().map(|id| id.name.to_string()) else { return Err(class) };
-        if !class_has_decorators(&class) || !class.body.body.iter().all(element_decorators_are_static) {
+        let Some(name) = class.id.as_ref().map(|id| id.name.to_string()) else {
+            return Err(class);
+        };
+        if !class_has_decorators(&class)
+            || !class.body.body.iter().all(element_decorators_are_static)
+        {
             return Err(class);
         }
-        let decorations = self.decorations(&mut class);
+        let (decorations, bindings) = self.decorations(&mut class, &name);
         class.r#type = ClassType::ClassExpression;
         let emit = ast::Emit::new(self.allocator, span);
-        let mut statements = vec![emit.class_binding(&name, class, how)];
-        statements.extend(decorations.into_iter().map(|decoration| emit.decoration(&name, decoration)));
+        let mut statements = Vec::from_iter(emit.computed_key_bindings(&bindings));
+        statements.push(emit.class_binding(&name, class, how));
+        statements.extend(
+            decorations
+                .into_iter()
+                .map(|decoration| emit.decoration(&name, decoration)),
+        );
         if let Export::Namespace(namespace) = how {
             statements.push(emit.publish(namespace, &name));
         }
-        Ok((name, statements.into_iter().map(|statement| (statement, false)).collect()))
+        Ok((
+            name,
+            statements
+                .into_iter()
+                .map(|statement| (statement, false))
+                .collect(),
+        ))
     }
 
-    /// The class's decorations in tsc's order, taken out of its nodes.
-    fn decorations(&mut self, class: &mut Class<'a>) -> Vec<Decoration<'a>> {
-        let mut instance = Vec::new();
-        let mut statics = Vec::new();
+    /// The class `name`'s decorations in tsc's order (instance members, static members, then the
+    /// class), taken out of its nodes, and the bindings its decorated computed keys evaluate into.
+    fn decorations(
+        &mut self,
+        class: &mut Class<'a>,
+        name: &str,
+    ) -> (Vec<Decoration<'a>>, Vec<String>) {
+        let mut computed = ComputedKeys {
+            class: name.to_owned(),
+            bindings: Vec::new(),
+        };
+        let mut decorations = Vec::new();
         let mut constructor_parameters = Vec::new();
         let mut constructor_types = None;
         for element in class.body.body.iter_mut() {
@@ -93,167 +138,173 @@ impl<'a> Admit<'a, '_> {
                     constructor_parameters = take_parameter_decorators(&mut method.value.params);
                     constructor_types = Some(self.parameter_types(&method.value.params));
                 }
-                ClassElement::MethodDefinition(method) => {
-                    let parameters = take_parameter_decorators(&mut method.value.params);
-                    if method.decorators.is_empty() && parameters.is_empty() { continue; }
-                    let decorators = method.decorators.drain(..).map(|decorator| decorator.expression).collect();
-                    let metadata = match method.kind {
-                        MethodDefinitionKind::Get => vec![("design:type", self.serialize(method.value.return_type.as_deref().map(|t| &t.type_annotation), false))],
-                        MethodDefinitionKind::Set => {
-                            let types = self.parameter_types(&method.value.params);
-                            let first = method.value.params.items.first().and_then(|item| item.type_annotation.as_deref()).map(|t| &t.type_annotation);
-                            vec![("design:type", self.serialize(first, false)), ("design:paramtypes", types)]
-                        }
-                        _ => vec![
-                            ("design:type", Runtime::Global("Function")),
-                            ("design:paramtypes", self.parameter_types(&method.value.params)),
-                            ("design:returntype", self.serialize(method.value.return_type.as_deref().map(|t| &t.type_annotation), true)),
-                        ],
-                    };
-                    let decoration = Decoration {
-                        is_static: method.r#static, key: static_key(&method.key), has_descriptor: true,
-                        decorators, parameters, metadata,
-                    };
-                    if method.r#static { statics.push(decoration) } else { instance.push(decoration) }
-                }
-                ClassElement::PropertyDefinition(property) if !property.decorators.is_empty() => {
-                    let decorators = property.decorators.drain(..).map(|decorator| decorator.expression).collect();
-                    let metadata = vec![("design:type", self.serialize(property.type_annotation.as_deref().map(|t| &t.type_annotation), false))];
-                    let decoration = Decoration {
-                        is_static: property.r#static, key: static_key(&property.key), has_descriptor: false,
-                        decorators, parameters: Vec::new(), metadata,
-                    };
-                    if property.r#static { statics.push(decoration) } else { instance.push(decoration) }
-                }
-                ClassElement::AccessorProperty(accessor) if !accessor.decorators.is_empty() => {
-                    let decorators = accessor.decorators.drain(..).map(|decorator| decorator.expression).collect();
-                    let metadata = vec![("design:type", self.serialize(accessor.type_annotation.as_deref().map(|t| &t.type_annotation), false))];
-                    let decoration = Decoration {
-                        is_static: accessor.r#static, key: static_key(&accessor.key), has_descriptor: true,
-                        decorators, parameters: Vec::new(), metadata,
-                    };
-                    if accessor.r#static { statics.push(decoration) } else { instance.push(decoration) }
-                }
-                _ => {}
+                element => decorations.extend(self.member_decoration(element, &mut computed)),
             }
         }
-        let class_decorators: Vec<_> = class.decorators.drain(..).map(|decorator| decorator.expression).collect();
-        if !class_decorators.is_empty() || !constructor_parameters.is_empty() {
-            let types = constructor_types.unwrap_or_else(|| Runtime::Array(Vec::new()));
-            statics.push(Decoration {
-                is_static: true, key: None, has_descriptor: false,
-                decorators: class_decorators, parameters: constructor_parameters,
-                metadata: vec![("design:paramtypes", types)],
-            });
-        }
-        instance.extend(statics);
-        instance
+        // Stable: each kind keeps its source order.
+        decorations.sort_by_key(|decoration| decoration.is_static);
+        decorations.extend(Self::class_decoration(
+            class,
+            constructor_parameters,
+            constructor_types,
+        ));
+        (decorations, computed.bindings)
     }
 
-    fn parameter_types(&mut self, params: &FormalParameters<'a>) -> Runtime {
-        let types = params.items.iter()
-            .map(|item| self.serialize(item.type_annotation.as_deref().map(|t| &t.type_annotation), false))
+    /// A member's decoration, `None` for an undecorated member.
+    fn member_decoration(
+        &mut self,
+        element: &mut ClassElement<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Option<Decoration<'a>> {
+        match element {
+            ClassElement::MethodDefinition(method) => self.method_decoration(method, computed),
+            ClassElement::PropertyDefinition(property) if !property.decorators.is_empty() => {
+                Some(self.property_decoration(property, computed))
+            }
+            ClassElement::AccessorProperty(accessor) if !accessor.decorators.is_empty() => {
+                Some(self.accessor_decoration(accessor, computed))
+            }
+            _ => None,
+        }
+    }
+
+    /// The class's own decoration, when it has class decorators or constructor parameter
+    /// decorators: the class's decorators, and the constructor's parameter decorators with the
+    /// constructor's parameter types.
+    fn class_decoration(
+        class: &mut Class<'a>,
+        constructor_parameters: Vec<(usize, Expression<'a>)>,
+        constructor_types: Option<Runtime>,
+    ) -> Option<Decoration<'a>> {
+        let class_decorators: Vec<_> = class
+            .decorators
+            .drain(..)
+            .map(|decorator| decorator.expression)
             .collect();
-        Runtime::Array(types)
+        if class_decorators.is_empty() && constructor_parameters.is_empty() {
+            return None;
+        }
+        let types = constructor_types.unwrap_or_else(|| Runtime::Array(Vec::new()));
+        Some(Decoration {
+            is_static: true,
+            key: None,
+            has_descriptor: false,
+            decorators: class_decorators,
+            parameters: constructor_parameters,
+            metadata: vec![("design:paramtypes", types)],
+        })
     }
 
-    /// tsc's runtime serialization of a declared type: the constructor a value of it has,
-    /// `Object` where none is known, `void 0` for no value (and an unannotated return).
-    fn serialize(&mut self, ty: Option<&TSType<'a>>, is_return: bool) -> Runtime {
-        let Some(ty) = ty else { return if is_return { Runtime::Void } else { Runtime::Global("Object") } };
-        match ty {
-            TSType::TSNumberKeyword(_) => Runtime::Global("Number"),
-            TSType::TSStringKeyword(_) | TSType::TSTemplateLiteralType(_) => Runtime::Global("String"),
-            TSType::TSBooleanKeyword(_) => Runtime::Global("Boolean"),
-            TSType::TSBigIntKeyword(_) => guarded("BigInt"),
-            TSType::TSSymbolKeyword(_) => guarded("Symbol"),
-            TSType::TSVoidKeyword(_) | TSType::TSUndefinedKeyword(_) | TSType::TSNullKeyword(_) | TSType::TSNeverKeyword(_) => Runtime::Void,
-            TSType::TSArrayType(_) | TSType::TSTupleType(_) => Runtime::Global("Array"),
-            TSType::TSFunctionType(_) | TSType::TSConstructorType(_) => Runtime::Global("Function"),
-            TSType::TSLiteralType(literal) => match &literal.literal {
-                TSLiteral::NumericLiteral(_) => Runtime::Global("Number"),
-                TSLiteral::StringLiteral(_) | TSLiteral::TemplateLiteral(_) => Runtime::Global("String"),
-                TSLiteral::BooleanLiteral(_) => Runtime::Global("Boolean"),
-                TSLiteral::BigIntLiteral(_) => guarded("BigInt"),
-                TSLiteral::UnaryExpression(_) => Runtime::Global("Number"),
-            },
-            TSType::TSParenthesizedType(inner) => self.serialize(Some(&inner.type_annotation), is_return),
-            TSType::TSTypeOperatorType(operator) if operator.operator == TSTypeOperatorOperator::Readonly => {
-                self.serialize(Some(&operator.type_annotation), is_return)
-            }
-            TSType::TSUnionType(union) => {
-                let mut serialized: Option<Runtime> = None;
-                for member in &union.types {
-                    if matches!(member, TSType::TSNullKeyword(_) | TSType::TSUndefinedKeyword(_) | TSType::TSNeverKeyword(_)) { continue; }
-                    let runtime = self.serialize(Some(member), is_return);
-                    match &serialized {
-                        None => serialized = Some(runtime),
-                        Some(previous) if *previous == runtime => {}
-                        Some(_) => return Runtime::Global("Object"),
-                    }
-                }
-                serialized.unwrap_or(Runtime::Void)
-            }
-            TSType::TSTypeReference(reference) => self.reference(&reference.type_name),
-            _ => Runtime::Global("Object"),
+    /// A method's decoration: its decorators and its parameters' (none for a method with neither).
+    fn method_decoration(
+        &mut self,
+        method: &mut MethodDefinition<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Option<Decoration<'a>> {
+        let parameters = take_parameter_decorators(&mut method.value.params);
+        if method.decorators.is_empty() && parameters.is_empty() {
+            return None;
+        }
+        let decorators = method
+            .decorators
+            .drain(..)
+            .map(|decorator| decorator.expression)
+            .collect();
+        let metadata = self.method_metadata(method);
+        Some(Decoration {
+            is_static: method.r#static,
+            key: Some(self.member_key(&mut method.key, computed)),
+            has_descriptor: true,
+            decorators,
+            parameters,
+            metadata,
+        })
+    }
+
+    /// A decorated property's decoration: a field, so no descriptor, with its declared type.
+    fn property_decoration(
+        &mut self,
+        property: &mut PropertyDefinition<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Decoration<'a> {
+        let decorators = property
+            .decorators
+            .drain(..)
+            .map(|decorator| decorator.expression)
+            .collect();
+        let metadata = vec![(
+            "design:type",
+            self.serialize(
+                property
+                    .type_annotation
+                    .as_deref()
+                    .map(|t| &t.type_annotation),
+                false,
+            ),
+        )];
+        Decoration {
+            is_static: property.r#static,
+            key: Some(self.member_key(&mut property.key, computed)),
+            has_descriptor: false,
+            decorators,
+            parameters: Vec::new(),
+            metadata,
         }
     }
 
-    /// A named type at run time: the value of its name when that is a constructor (a class,
-    /// an imported class), else `Object` (an interface, an alias, a missing binding).
-    fn reference(&mut self, name: &TSTypeName<'a>) -> Runtime {
-        match name {
-            TSTypeName::IdentifierReference(identifier) => match identifier.name.as_str() {
-                name if self.type_names.contains(name) => Runtime::Global("Object"),
-                name if self.imports.contains_key(name) => {
-                    let binding = self.metadata_binding(name);
-                    Runtime::Guarded(Reference { binding, members: Vec::new() })
-                }
-                "Array" | "ReadonlyArray" => Runtime::Global("Array"),
-                "Promise" | "PromiseLike" => guarded("Promise"),
-                name => guarded(name),
-            },
-            TSTypeName::QualifiedName(qualified) => Runtime::Qualified(self.qualified(qualified)),
-            TSTypeName::ThisExpression(_) => Runtime::Global("Object"),
+    /// A decorated accessor's decoration: its descriptor is decorated, with its declared type.
+    fn accessor_decoration(
+        &mut self,
+        accessor: &mut AccessorProperty<'a>,
+        computed: &mut ComputedKeys,
+    ) -> Decoration<'a> {
+        let decorators = accessor
+            .decorators
+            .drain(..)
+            .map(|decorator| decorator.expression)
+            .collect();
+        let metadata = vec![(
+            "design:type",
+            self.serialize(
+                accessor
+                    .type_annotation
+                    .as_deref()
+                    .map(|t| &t.type_annotation),
+                false,
+            ),
+        )];
+        Decoration {
+            is_static: accessor.r#static,
+            key: Some(self.member_key(&mut accessor.key, computed)),
+            has_descriptor: true,
+            decorators,
+            parameters: Vec::new(),
+            metadata,
         }
     }
 
-    /// `A.B.C` as its leftmost name (or `this`) and the members after it.
-    fn qualified(&mut self, name: &TSQualifiedName<'a>) -> Reference {
-        let mut members = vec![name.right.name.to_string()];
-        let mut left = &name.left;
-        let binding = loop {
-            match left {
-                TSTypeName::QualifiedName(inner) => {
-                    members.push(inner.right.name.to_string());
-                    left = &inner.left;
-                }
-                TSTypeName::IdentifierReference(identifier) => break self.metadata_binding(identifier.name.as_str()),
-                TSTypeName::ThisExpression(_) => break Binding::This,
-            }
-        };
-        members.reverse();
-        Reference { binding, members }
-    }
-
-    /// The run-time binding of `name` for metadata: an imported binding through a namespace
-    /// import of its module (a missing export reads `undefined`), else the name.
-    fn metadata_binding(&mut self, name: &str) -> Binding {
-        let Some((source, imported)) = self.imports.get(name).cloned() else { return Binding::Name(name.to_owned()) };
-        let Some(imported) = imported else { return Binding::Name(name.to_owned()) };
-        let namespace = match self.metadata_namespaces.iter().find(|(known, _)| *known == source) {
-            Some((_, namespace)) => namespace.clone(),
-            None => {
-                let namespace = format!("$$quench_metadata_{}", self.metadata_namespaces.len());
-                self.metadata_namespaces.push((source, namespace.clone()));
-                namespace
-            }
-        };
-        Binding::Imported { namespace, name: imported }
+    /// A decorated member's key. A computed key becomes `[binding = key]` in place, so the class
+    /// evaluates it once in its own order and the decoration reads the binding.
+    fn member_key(&self, key: &mut PropertyKey<'a>, computed: &mut ComputedKeys) -> MemberKey {
+        if let Some(name) = key.static_name() {
+            return MemberKey::Name(name.to_string());
+        }
+        let binding = format!("$$quench_{}_k{}", computed.class, computed.bindings.len());
+        let expression = key
+            .as_expression_mut()
+            .expect("a decorated key is a name or computed (`element_decorators_are_static`)");
+        let value = expression.take_in(&self.allocator);
+        let emit = ast::Emit::new(self.allocator, value.span());
+        *expression = emit.assign_named(&binding, value);
+        computed.bindings.push(binding.clone());
+        MemberKey::Computed(binding)
     }
 
     pub(super) fn import_metadata_namespaces(&mut self, body: &mut ArenaVec<'a, Statement<'a>>) {
-        if self.metadata_namespaces.is_empty() { return; }
+        if self.metadata_namespaces.is_empty() {
+            return;
+        }
         let imports = ast::metadata_imports(self.allocator, &self.metadata_namespaces);
         let rest = std::mem::replace(body, ArenaVec::new_in(&self.allocator));
         body.extend(imports);
@@ -263,65 +314,101 @@ impl<'a> Admit<'a, '_> {
 
 /// A constructor-or-`Object` metadata value of a global name.
 fn guarded(name: &str) -> Runtime {
-    Runtime::Guarded(Reference { binding: Binding::Name(name.to_owned()), members: Vec::new() })
-}
-
-fn class_has_decorators(class: &Class<'_>) -> bool {
-    !class.decorators.is_empty() || class.body.body.iter().any(|element| match element {
-        ClassElement::MethodDefinition(method) => !method.decorators.is_empty()
-            || method.value.params.items.iter().any(|item| !item.decorators.is_empty()),
-        ClassElement::PropertyDefinition(property) => !property.decorators.is_empty(),
-        ClassElement::AccessorProperty(accessor) => !accessor.decorators.is_empty(),
-        _ => false,
+    Runtime::Guarded(Reference {
+        binding: Binding::Name(name.to_owned()),
+        members: Vec::new(),
     })
 }
 
-/// A decorated element's key is a name or literal (a computed or private one stays for the
+fn class_has_decorators(class: &Class<'_>) -> bool {
+    !class.decorators.is_empty()
+        || class.body.body.iter().any(|element| match element {
+            ClassElement::MethodDefinition(method) => {
+                !method.decorators.is_empty()
+                    || method
+                        .value
+                        .params
+                        .items
+                        .iter()
+                        .any(|item| !item.decorators.is_empty())
+            }
+            ClassElement::PropertyDefinition(property) => !property.decorators.is_empty(),
+            ClassElement::AccessorProperty(accessor) => !accessor.decorators.is_empty(),
+            _ => false,
+        })
+}
+
+/// A decorated element's key is a name, literal or computed key (a private one stays for the
 /// decorator check).
 fn element_decorators_are_static(element: &ClassElement<'_>) -> bool {
     let (decorated, key) = match element {
         ClassElement::MethodDefinition(method) => (
-            !method.kind.is_constructor() && (!method.decorators.is_empty()
-                || method.value.params.items.iter().any(|item| !item.decorators.is_empty())),
+            !method.kind.is_constructor()
+                && (!method.decorators.is_empty()
+                    || method
+                        .value
+                        .params
+                        .items
+                        .iter()
+                        .any(|item| !item.decorators.is_empty())),
             &method.key,
         ),
-        ClassElement::PropertyDefinition(property) => (!property.decorators.is_empty(), &property.key),
-        ClassElement::AccessorProperty(accessor) => (!accessor.decorators.is_empty(), &accessor.key),
+        ClassElement::PropertyDefinition(property) => {
+            (!property.decorators.is_empty(), &property.key)
+        }
+        ClassElement::AccessorProperty(accessor) => {
+            (!accessor.decorators.is_empty(), &accessor.key)
+        }
         _ => return true,
     };
-    !decorated || static_key(key).is_some()
+    !decorated || !key.is_private_identifier()
 }
 
-fn static_key(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::PrivateIdentifier(_) => None,
-        key => key.static_name().map(|name| name.to_string()),
-    }
-}
-
-fn take_parameter_decorators<'a>(params: &mut FormalParameters<'a>) -> Vec<(usize, Expression<'a>)> {
+fn take_parameter_decorators<'a>(
+    params: &mut FormalParameters<'a>,
+) -> Vec<(usize, Expression<'a>)> {
     let mut decorators = Vec::new();
     for (index, parameter) in params.items.iter_mut().enumerate() {
-        decorators.extend(parameter.decorators.drain(..).map(|decorator| (index, decorator.expression)));
+        decorators.extend(
+            parameter
+                .decorators
+                .drain(..)
+                .map(|decorator| (index, decorator.expression)),
+        );
     }
     decorators
 }
 
 /// The value import bindings of `program` by local name: source, and imported name (`None`
 /// for a namespace import).
-pub(super) fn import_bindings(program: &Program<'_>) -> FxHashMap<String, (String, Option<String>)> {
+pub(super) fn import_bindings(
+    program: &Program<'_>,
+) -> FxHashMap<String, (String, Option<String>)> {
     let mut bindings = FxHashMap::default();
     for statement in &program.body {
-        let Statement::ImportDeclaration(import) = statement else { continue };
-        if import.import_kind.is_type() { continue; }
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        if import.import_kind.is_type() {
+            continue;
+        }
         for specifier in import.specifiers.iter().flatten() {
             let imported = match specifier {
-                ImportDeclarationSpecifier::ImportSpecifier(specifier) if specifier.import_kind.is_type() => continue,
-                ImportDeclarationSpecifier::ImportSpecifier(specifier) => Some(specifier.imported.name().to_string()),
+                ImportDeclarationSpecifier::ImportSpecifier(specifier)
+                    if specifier.import_kind.is_type() =>
+                {
+                    continue;
+                }
+                ImportDeclarationSpecifier::ImportSpecifier(specifier) => {
+                    Some(specifier.imported.name().to_string())
+                }
                 ImportDeclarationSpecifier::ImportDefaultSpecifier(_) => Some("default".to_owned()),
                 ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => None,
             };
-            bindings.insert(specifier.local().name.to_string(), (import.source.value.to_string(), imported));
+            bindings.insert(
+                specifier.local().name.to_string(),
+                (import.source.value.to_string(), imported),
+            );
         }
     }
     bindings

@@ -42,7 +42,9 @@ print(out.join(" | "));
 "#;
     assert_eq!(
         printed(source, "chain-arguments.js"),
-        [r#"{"_o":2999,"base":"b","lv":null,"s":"str","n":1.5,"t":true,"f":[2999]}:D:_o,base,lv,s,n,t,f {"lv":null,"s":"str","n":1.5,"t":true}:D:_o,base,lv,s,n,t,f {"_o":1,"base":2,"lv":null,"s":"str","n":1.5,"t":true,"f":3}:D:_o,base,lv,s,n,t,f | {"a":2999,"b":7,"c":1,"x":1}:B2:a,b,c,x {"a":"q","b":7,"c":"q","x":"q"}:C2:a,b,c,x {"a":9}:D2:a,b,c,d {}:D2:a,b,c,d"#]
+        [
+            r#"{"_o":2999,"base":"b","lv":null,"s":"str","n":1.5,"t":true,"f":[2999]}:D:_o,base,lv,s,n,t,f {"lv":null,"s":"str","n":1.5,"t":true}:D:_o,base,lv,s,n,t,f {"_o":1,"base":2,"lv":null,"s":"str","n":1.5,"t":true,"f":3}:D:_o,base,lv,s,n,t,f | {"a":2999,"b":7,"c":1,"x":1}:B2:a,b,c,x {"a":"q","b":7,"c":"q","x":"q"}:C2:a,b,c,x {"a":9}:D2:a,b,c,d {}:D2:a,b,c,d"#
+        ]
     );
 }
 
@@ -69,7 +71,9 @@ print(out.join(" | "));
 "#;
     assert_eq!(
         printed(source, "function-root-reparenting.js"),
-        [r#"{"a":5,"b":3000,"g":0}:G3:a,b,g {"a":3,"b":5,"g":3}:G3:a,b,g {"a":5,"b":3,"h":1}:H3:a,b,h {"a":1,"b":"x1"}:I3:a,b | {"a4":2999,"b4":2999,"c4":2999}:C4:a4,b4,c4 | {"z4":2999,"extra":1,"b4":2999,"c4":2999}:C4:z4,extra,b4,c4 true | {"z4":2999,"extra":1,"c4":2999}:C4:z4,extra,c4 true"#]
+        [
+            r#"{"a":5,"b":3000,"g":0}:G3:a,b,g {"a":3,"b":5,"g":3}:G3:a,b,g {"a":5,"b":3,"h":1}:H3:a,b,h {"a":1,"b":"x1"}:I3:a,b | {"a4":2999,"b4":2999,"c4":2999}:C4:a4,b4,c4 | {"z4":2999,"extra":1,"b4":2999,"c4":2999}:C4:z4,extra,b4,c4 true | {"z4":2999,"extra":1,"c4":2999}:C4:z4,extra,c4 true"#
+        ]
     );
 }
 
@@ -98,7 +102,9 @@ print(out.join(" | "));
 "#;
     assert_eq!(
         printed(source, "setter-and-new-target.js"),
-        [r#"{"v":2999,"w":2999}:B5:v,w | {"v":2999}:B5:v 3000 acc | {"v":2999,"w":2999}:B5:v,w 3001 | {"o":2999,"b":2,"f":3}:S6:o,b,f {"o":1,"b":2,"f":3,"t":true}:T6:o,b,f,t 1 false o,b,f"#]
+        [
+            r#"{"v":2999,"w":2999}:B5:v,w | {"v":2999}:B5:v 3000 acc | {"v":2999,"w":2999}:B5:v,w 3001 | {"o":2999,"b":2,"f":3}:S6:o,b,f {"o":1,"b":2,"f":3,"t":true}:T6:o,b,f,t 1 false o,b,f"#
+        ]
     );
 }
 
@@ -129,7 +135,9 @@ print(out.join(" | "));
 "#;
     assert_eq!(
         printed(source, "non-plain-roots.js"),
-        [r#"{"x":1,"v":2999,"y":2,"w":2999,"z":3}:C7:x,v,y,w,z | {"over":2999,"b":1}:Object:over,b boom2999 | ReferenceError | ReferenceError | ReferenceError | {"a":2999,"g":1}:G11:a,g 2999 msg2999 7 true true"#]
+        [
+            r#"{"x":1,"v":2999,"y":2,"w":2999,"z":3}:C7:x,v,y,w,z | {"over":2999,"b":1}:Object:over,b boom2999 | ReferenceError | ReferenceError | ReferenceError | {"a":2999,"g":1}:G11:a,g 2999 msg2999 7 true true"#
+        ]
     );
 }
 
@@ -156,7 +164,9 @@ print(out.join(" | "));
 "#;
     assert_eq!(
         printed(source, "field-layouts.js"),
-        [r#"{"k":"over","z":0,"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8}:B12:k,z,a,b,c,d,e,f,g,h | {"a":4,"b":3,"c":2,"d":1,"e":2999,"f":5,"g":2999,"h":1,"i":2,"j":0}:X12:a,b,c,d,e,f,g,h,i,j | {"k":3,"z":0,"q":3}:B13:k,z,q {"k":2999,"z":0,"q":2}:B14:k,z,q {"k":2999,"z":0,"q":1}:B15:k,z,q | 9000000 true"#]
+        [
+            r#"{"k":"over","z":0,"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8}:B12:k,z,a,b,c,d,e,f,g,h | {"a":4,"b":3,"c":2,"d":1,"e":2999,"f":5,"g":2999,"h":1,"i":2,"j":0}:X12:a,b,c,d,e,f,g,h,i,j | {"k":3,"z":0,"q":3}:B13:k,z,q {"k":2999,"z":0,"q":2}:B14:k,z,q {"k":2999,"z":0,"q":1}:B15:k,z,q | 9000000 true"#
+        ]
     );
 }
 
@@ -176,7 +186,10 @@ function tail(o) { try { return new E(o); } finally { s++; } }
 for (let i = 0; i < 1000; i++) s += tail(i).o;
 a(5).then(x => print([s, x.o, x instanceof E, [...g()].map(e => e.o).join()].join(" ")));
 "#;
-    assert_eq!(printed(source, "chain-returns.js"), ["5000949000 5 true 0,1,2"]);
+    assert_eq!(
+        printed(source, "chain-returns.js"),
+        ["5000949000 5 true 0,1,2"]
+    );
 }
 
 /// A class extending `Array` constructs its array in the lane with its own `prototype`, a
@@ -193,7 +206,10 @@ function F() {} F.prototype = Object.create(Array.prototype); F.prototype.tag = 
 log(Reflect.construct(M, [3], F).tag, Reflect.construct(M, [3], F) instanceof M);
 print(out.join(" | "));
 "#;
-    assert_eq!(printed(source, "array-subclass.js"), ["3 m 1 a true | RangeError | F false"]);
+    assert_eq!(
+        printed(source, "array-subclass.js"),
+        ["3 m 1 a true | RangeError | F false"]
+    );
 }
 
 /// A constructor that spreads its rest list into `super(...)` and stores constants builds the
@@ -216,7 +232,9 @@ print(out.join(" | "));
 "#;
     assert_eq!(
         printed(source, "rest-forwarding.js"),
-        [r#"{"a":2999,"b":2,"y":1}:RF:a,b,y {"a":2999,"y":1,"z":"k","u":null}:RF2:a,b,y,z,u {"a":2999,"b":2,"y":3}:RF3:a,b,y {"y":1,"z":"k","u":null}:RF2:a,b,y,z,u | nt false | {"z9":2999,"y":1,"z":"k","u":null}:RF2:z9,y,z,u"#]
+        [
+            r#"{"a":2999,"b":2,"y":1}:RF:a,b,y {"a":2999,"y":1,"z":"k","u":null}:RF2:a,b,y,z,u {"a":2999,"b":2,"y":3}:RF3:a,b,y {"y":1,"z":"k","u":null}:RF2:a,b,y,z,u | nt false | {"z9":2999,"y":1,"z":"k","u":null}:RF2:z9,y,z,u"#
+        ]
     );
 }
 
@@ -237,10 +255,16 @@ fn chain_constructions_cross_programs() {
     let first = Engine::specialize(sources[0], "cross-0.js").unwrap();
     quench_runtime::test_support::execute(&mut vm, &first).unwrap();
     for (index, source) in sources.iter().enumerate().skip(1) {
-        vm.eval_script_source(&first, source, &format!("cross-{index}.js")).unwrap();
+        vm.eval_script_source(&first, source, &format!("cross-{index}.js"))
+            .unwrap();
     }
     assert_eq!(
         output.take(),
-        ["9006000{\"x\":1,\"y\":2}x,y", "9006000{\"a\":1,\"b\":2,\"y\":2}a,b,y", "passed-literal"].map(String::from)
+        [
+            "9006000{\"x\":1,\"y\":2}x,y",
+            "9006000{\"a\":1,\"b\":2,\"y\":2}a,b,y",
+            "passed-literal"
+        ]
+        .map(String::from)
     );
 }

@@ -9,7 +9,11 @@ const DIRECT_ARGC_MAX: usize = 6;
 
 /// The modes a direct call row is built in: its name's suffix and its receiver binding (`call_rows.rs`'s
 /// `STRICT`, `SLOPPY`, `LEXICAL`).
-const DIRECT_MODES: [(&str, &str); 3] = [("strict", "STRICT"), ("sloppy", "SLOPPY"), ("lexical", "LEXICAL")];
+const DIRECT_MODES: [(&str, &str); 3] = [
+    ("strict", "STRICT"),
+    ("sloppy", "SLOPPY"),
+    ("lexical", "LEXICAL"),
+];
 
 /// The identity checks a direct row is built with: its name's suffix (only the unchecked variant has one) and whether it checks the callee register.
 const DIRECT_CHECKS: [(&str, bool); 2] = [("", true), ("_unchecked", false)];
@@ -22,9 +26,13 @@ pub fn invocations() -> String {
     for argc in 0..=DIRECT_ARGC_MAX {
         for (mode, sloppy) in DIRECT_MODES {
             for (suffix, checked) in DIRECT_CHECKS {
-                out += &format!("direct_row!(call_direct_a{argc}_{mode}{suffix}, {argc}, {sloppy}, {checked}, true);\n");
+                out += &format!(
+                    "direct_row!(call_direct_a{argc}_{mode}{suffix}, {argc}, {sloppy}, {checked}, true);\n"
+                );
                 if argc > 0 {
-                    out += &format!("direct_row!(call_direct_a{argc}_{mode}{suffix}_window, {argc}, {sloppy}, {checked}, false);\n");
+                    out += &format!(
+                        "direct_row!(call_direct_a{argc}_{mode}{suffix}_window, {argc}, {sloppy}, {checked}, false);\n"
+                    );
                 }
             }
         }

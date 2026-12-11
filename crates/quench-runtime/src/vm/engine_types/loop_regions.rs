@@ -56,17 +56,7 @@ pub struct LoopSite {
     pub diagnostics: bool,
     /// The thresholds its VM's tier controllers read.
     pub tiers: &'static Tiers,
-    pub lane_backedge_count: std::cell::Cell<u64>,
-    pub native_entry_attempts: std::cell::Cell<u64>,
-    pub native_region_runs: std::cell::Cell<u64>,
-    /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
-    pub tier_ups: std::cell::Cell<u64>,
-    pub body_runs: std::cell::Cell<u64>,
-    pub entry_guard_misses: std::cell::Cell<u64>,
-    pub native_exits: std::cell::Cell<u64>,
-    pub widenings: std::cell::Cell<u64>,
-    pub compile_attempts: std::cell::Cell<u64>,
-    pub compile_successes: std::cell::Cell<u64>,
+    pub counters: LoopSiteCounters,
     pub tier: std::cell::RefCell<LoopTier>,
     /// The function's lane body planned to start at this loop's header (`run_loop_body`).
     pub body: std::cell::RefCell<LoopBody>,
@@ -78,15 +68,37 @@ pub struct LoopSite {
     pub body_wait: std::cell::Cell<u64>,
     /// Whether a call boundary no region runs made the loop a body's (`loop_body::offer_body`).
     pub body_offered: std::cell::Cell<bool>,
-    /// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, and the back
-    /// edges still plain under it, and the wait that last refusal set (`LoopSite::refuse_warming`).
-    pub refused_epoch: std::cell::Cell<u32>,
-    /// The view that refused it: the site lies in that view, so its epoch is read through this pointer.
-    pub refused_view: std::cell::Cell<*const LaneView>,
-    pub refused_wait: std::cell::Cell<u32>,
-    pub refused_span: std::cell::Cell<u32>,
+    /// The compile this site was last refused under (`LoopSite::refuse_warming`).
+    pub refusal: LoopRefusal,
     /// Whether an enclosing admitted loop still enters (`LoopSite::inside_admitted_loop`); false once none does.
     pub enclosed: std::cell::Cell<bool>,
+}
+
+/// The counts a loop site keeps of the runs, entries, exits and compiles it made, which the
+/// diagnostics report and the tier model reads.
+#[derive(Default)]
+pub struct LoopSiteCounters {
+    pub lane_backedge_count: std::cell::Cell<u64>,
+    pub native_entry_attempts: std::cell::Cell<u64>,
+    pub native_region_runs: std::cell::Cell<u64>,
+    /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
+    pub tier_ups: std::cell::Cell<u64>,
+    pub body_runs: std::cell::Cell<u64>,
+    pub entry_guard_misses: std::cell::Cell<u64>,
+    pub native_exits: std::cell::Cell<u64>,
+    pub widenings: std::cell::Cell<u64>,
+    pub compile_attempts: std::cell::Cell<u64>,
+    pub compile_successes: std::cell::Cell<u64>,
+}
+
+/// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges
+/// still plain under it, and the wait that last refusal set.
+pub struct LoopRefusal {
+    pub epoch: std::cell::Cell<u32>,
+    /// The view that refused it: the site lies in that view, so its epoch is read through this pointer.
+    pub view: std::cell::Cell<*const LaneView>,
+    pub wait: std::cell::Cell<u32>,
+    pub span: std::cell::Cell<u32>,
 }
 
 /// A loop's admissible region and the facts its entry needs.
@@ -113,32 +125,32 @@ pub struct LoopRegion {
     /// through another's value follows it (`intern_field`).
     pub fields: Vec<FieldUse>,
     /// The field each `GetField` of the region reads, by offset from the header.
-    pub field_reads: std::collections::BTreeMap<u32, usize>,
+    pub field_reads: Vec<Option<usize>>,
     /// Reads whose direct register receiver is redefined in this loop. These use a
     /// side-effect-free field-cache callout at the instruction instead of an entry snapshot.
-    pub dynamic_field_reads: std::collections::BTreeMap<u32, usize>,
+    pub dynamic_field_reads: Vec<Option<usize>>,
     /// The array registers the region defines: each access reads the array its register
     /// holds then, from the array's record, and only a present
     /// element below the backing's length, which no prototype answers, stays native.
     pub dynamic_arrays: std::collections::BTreeSet<Register>,
     /// Existing own-data Number slots stored by the region, by offset from its header.
-    pub field_stores: std::collections::BTreeMap<u32, usize>,
+    pub field_stores: Vec<Option<usize>>,
     /// Own-data stores whose receiver the region redefines, by offset from its header: each
     /// stores through the VM's cached store (`OSR_FIELD_STORE`), so every read of the same
     /// name in the region reads the receiver's current slot (`dynamic_field_reads`).
-    pub dynamic_field_stores: std::collections::BTreeMap<u32, (crate::bytecode::Atom, u16)>,
+    pub dynamic_field_stores: Vec<Option<(crate::bytecode::Atom, u16)>>,
     /// Receivers and cache sites whose flat slots are guarded before native entry.
     pub field_store_sites: Vec<FieldStore>,
     /// The registers that hold a field's value at every read (`held_registers`), with the
     /// path they hold and that field's index.
     pub held: std::collections::BTreeMap<Register, (FieldPath, usize)>,
     /// Nullish equality branches against `null` or `undefined` that read an unchanged
-    /// tagged register directly from the activation's rooted register file.
-    pub identity_branches: std::collections::BTreeMap<u32, IdentityBranch>,
+    /// tagged register directly from the activation's rooted register file, by offset from the header.
+    pub identity_branches: Vec<Option<IdentityBranch>>,
     /// The region's instructions, from the header.
     pub instructions: Vec<WideInstruction>,
     /// The Number constants the region reads, by constant index.
-    pub constants: std::collections::BTreeMap<usize, f64>,
+    pub constants: Vec<Option<f64>>,
     /// The function's live registers before each instruction (`compile::liveness`), when
     /// liveness covers it; for an inlining region, by its own PCs (`Inlining`). A plain
     /// region shares its function's masks (`ResidualProgram::shared_register_root_masks`).
@@ -150,29 +162,36 @@ pub struct LoopRegion {
     pub stencil_only: bool,
 }
 
-/// What a loop site has of its body.
+/// What a loop site has of its body.  // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): merge this and LoopTier into one LoopSite enum (Idle, Compiling{pending,poll}, Published{method,tier}, Declined) with one wait field.
 pub enum LoopBody {
     /// Not yet compiled: where its earlier bodies' leaves went (`stuck`) is the next one's
     /// feedback, over `attempts` bodies.
-    Idle { stuck: LaneLeaves, attempts: u8 },
-    /// Its code compiling on the code generator's thread; `wait` counts the backedges left
-    /// before the next look.
-    Compiling { pending: Box<dyn std::any::Any>, wait: u16, stuck: LaneLeaves, attempts: u8 },
+    Idle {
+        stuck: LaneLeaves,
+        attempts: u8,
+    },
     /// `exits` counts its runs that left inside the loop, and `leaves` says where they went.
     /// `runs` counts its runs, those that left inside the loop among them.
-    Ready { method: std::rc::Rc<PublishedLaneMethod>, runs: u32, exits: u16, leaves: LaneLeaves, stuck: LaneLeaves, attempts: u8 },
+    Ready {
+        method: std::rc::Rc<PublishedLaneMethod>,
+        runs: u32,
+        exits: u16,
+        leaves: LaneLeaves,
+        stuck: LaneLeaves,
+        attempts: u8,
+    },
     Declined,
 }
 
 /// A loop site's compilations: the current code, if any, the compile under way, the element
 /// views both assume (those the latest entry found), and the values earlier code found were
 /// no `i32`, which the next compilation holds as `f64`s.
-#[derive(Default)]
+#[derive(Default)] // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
 pub struct LoopTier {
     pub views: ElementViews,
     pub code: Option<Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>>,
     /// The compile under way, and the entries left before the next look for its code
-    /// (`Tiers::lane_body`'s `compile_poll_interval`, as a lane body's).
+    /// (`Tiers::lane_body`'s `compile_poll_interval`).
     pub pending: Option<Box<dyn std::any::Any>>,
     pub wait: u16,
     pub compilations: u32,
@@ -215,6 +234,8 @@ pub struct LoopTier {
     /// promotion publishes is measured against (`LoopTier::weigh_run`).
     pub tier_runs: u32,
     pub tier_left: u32,
+    /// The current code's entries its guards declined, which ran no iteration (`LoopTier::weigh_declines`).
+    pub tier_declined: u32,
     /// The b-jit region's share of runs that left, per mille, measured when the u-jit region took its
     /// place; none before a promotion publishes.
     pub base_left_permille: Option<u32>,
@@ -238,10 +259,7 @@ pub struct RegionLoop {
 }
 
 impl LoopRegion {
-
-
     #[inline]
-
 
     pub fn call_boundary_pcs(&self) -> Vec<u32> {
         self.instructions
@@ -254,23 +272,26 @@ impl LoopRegion {
 }
 
 impl LoopSite {
-
     #[inline]
 
     pub fn active_region(&self) -> Option<&LoopRegion> {
-        self.inline_region.get().and_then(|region| region.as_deref()).or_else(|| self.region.get())
+        self.inline_region
+            .get()
+            .and_then(|region| region.as_deref())
+            .or_else(|| self.region.get())
     }
 
     #[inline]
 
     pub fn is_admitted(&self) -> bool {
         !self.promotion_only
-            && self.analysis_failure.is_none_or(|failure| failure.is_call_boundary())
+            && self
+                .analysis_failure
+                .is_none_or(|failure| failure.is_call_boundary())
     }
 }
 
 impl LoopSite {
-
     /// Whether the model has admitted the compile.
     #[inline]
     pub fn is_hot(&self) -> bool {
@@ -279,7 +300,6 @@ impl LoopSite {
 }
 
 impl LoopTier {
-
     #[inline]
 
     pub fn is_published(&self) -> bool {

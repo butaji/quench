@@ -62,6 +62,10 @@ pub struct Context {
     /// (`TargetIsa::compile_function`): a caller that reads nothing of `func` after the compile
     /// but its parameters keeps neither through register allocation.
     pub release_ir: bool,
+
+    /// Quench: a pass the embedder runs once known branches are folded (after the egraph), returning whether it
+    /// changed the graph. Quench merges short-circuit tests and predicates the diamonds they leave there.
+    pub after_branches: Option<fn(&mut Function) -> bool>,
 }
 
 impl Context {
@@ -87,6 +91,7 @@ impl Context {
             want_disasm: false,
             regalloc_ctx: regalloc2::Ctx::default(),
             release_ir: false,
+            after_branches: None,
         }
     }
 
@@ -390,7 +395,13 @@ impl Context {
             self.func.display()
         );
         let fisa = fisa.into();
+        // QUENCH: a frame slot only loaded and stored at constant offsets is SSA values, which
+        // the egraph and register allocation see (`slot_promote`); it adds parameters, no edge.
+        crate::slot_promote::run(&mut self.func, &self.cfg, &self.domtree);
         self.compute_loop_analysis();
+        // QUENCH: invariant header loads leave their loops before the egraph, so its LICM hoists
+        // their pure users and its alias analysis sees one load per entry (`loop_loads`).
+        crate::loop_loads::run(&mut self.func, &self.cfg, &self.loop_analysis);
         let mut alias_analysis = AliasAnalysis::new(&self.func, &self.domtree);
         let mut pass = EgraphPass::new(
             &mut self.func,
@@ -404,6 +415,27 @@ impl Context {
         log::debug!("egraph stats: {:?}", pass.stats);
         trace!("After egraph optimization:\n{}", self.func.display());
         crate::conditional_xor::run(&mut self.func);
+        self.compute_cfg();
+        self.compute_domtree();
+        let threaded = crate::known_branch::thread(&mut self.func, &self.cfg, &self.domtree);
+        if threaded {
+            self.compute_cfg();
+            self.compute_domtree();
+        }
+        if crate::known_branch::run(&mut self.func, &self.cfg, &self.domtree) || threaded {
+            self.compute_cfg();
+            self.compute_domtree();
+            self.eliminate_unreachable_code(fisa)?;
+            self.remove_constant_phis(fisa)?;
+            self.func.dfg.resolve_all_aliases();
+        }
+        if self.after_branches.is_some_and(|pass| pass(&mut self.func)) {
+            self.compute_cfg();
+            self.compute_domtree();
+            self.eliminate_unreachable_code(fisa)?;
+            self.remove_constant_phis(fisa)?;
+            self.func.dfg.resolve_all_aliases();
+        }
 
         // Branch optimizations can invalidate the CFG and dominator tree; recompute them once.
         // A rotation recomputes them itself before repairing phis, which change no edge, so
@@ -448,6 +480,10 @@ impl Context {
             self.compute_loop_analysis();
         }
         crate::loop_constants::run(&mut self.func, &self.domtree, &self.loop_analysis);
+        crate::loop_entry_split::run(&mut self.func, &self.cfg, &self.loop_analysis);
+        if crate::sibling_call::run(&mut self.func) {
+            self.compute_cfg();
+        }
         crate::operand_reuse::run(&mut self.func);
         self.verify_if(fisa)?;
 

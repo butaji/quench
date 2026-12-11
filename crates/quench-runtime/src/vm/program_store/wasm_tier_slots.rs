@@ -2,12 +2,16 @@
 
 use super::*;
 
+/// Coverage is compared in parts per thousand.
+const COVERAGE_PER_MILLE: usize = 1000;
+
 impl ProgramStore {
     /// Whether an already retained selective-tier artifact contains this
     /// function. This check is intentionally borrow-only so lane dispatches
     /// do not clone its `Rc` on every call.
     pub fn has_wasm_tier_containing(&self, id: ProgramId, function: usize) -> bool {
-        self.entry(id).is_some_and(|entry| entry.jit_tiers.wasm_holding(function as u32).is_some())
+        self.entry(id)
+            .is_some_and(|entry| entry.jit_tiers.wasm_holding(function as u32).is_some())
     }
 
     /// Whether a root tier may take `function` of Wasm module `id` (`wasm_activation::offer_entry`):
@@ -16,10 +20,16 @@ impl ProgramStore {
     pub fn wasm_root_admissible(&self, id: ProgramId, function: u32) -> bool {
         self.entry(id).is_some_and(|entry| {
             entry.residual.kind == crate::bytecode::ProgramKind::Wasm
-                && entry.jit_tiers.wasm_promotes_roots(self.wasm_module_compile)
-                && entry.residual.function_get(function as usize).is_some_and(|function| {
-                    function.code.len() <= crate::vm::tier_policy::MAX_JIT_TIER_BYTECODES_PER_FUNCTION
-                })
+                && entry
+                    .jit_tiers
+                    .wasm_promotes_roots(self.wasm_module_compile)
+                && entry
+                    .residual
+                    .function_get(function as usize)
+                    .is_some_and(|function| {
+                        function.code.len()
+                            <= crate::vm::tier_policy::MAX_JIT_TIER_BYTECODES_PER_FUNCTION
+                    })
         }) && self.wasm_tier_has_room()
     }
 
@@ -29,7 +39,8 @@ impl ProgramStore {
     /// hands the compile to the general loop) finds it due without claiming it.
     pub fn note_wasm_root_entry(&mut self, id: ProgramId, function: u32, handoff: bool) -> bool {
         let tiers = self.tiers;
-        self.entry_mut(id).is_some_and(|entry| entry.jit_tiers.note_wasm_entry(tiers, function, handoff))
+        self.entry_mut(id)
+            .is_some_and(|entry| entry.jit_tiers.note_wasm_entry(tiers, function, handoff))
     }
 
     /// Credit `function` with one interpreter entry's worth of loop work, short of the
@@ -49,7 +60,8 @@ impl ProgramStore {
     /// compile is due (`WasmModuleTier`).
     pub fn note_wasm_module_entry(&mut self, id: ProgramId) -> bool {
         let policy = self.wasm_module_compile;
-        self.entry_mut(id).is_some_and(|entry| entry.jit_tiers.note_wasm_module_work(1, policy))
+        self.entry_mut(id)
+            .is_some_and(|entry| entry.jit_tiers.note_wasm_module_work(1, policy))
     }
 
     /// Whether Wasm module `id` starts in the interpreter at its first entry: always under the
@@ -70,7 +82,8 @@ impl ProgramStore {
     /// Whether Wasm module `id` still runs selectively: its whole-module compile not yet
     /// claimed (`WasmModuleTier`).
     pub fn wasm_module_selective(&self, id: ProgramId) -> bool {
-        self.entry(id).is_some_and(|entry| entry.jit_tiers.wasm_module_selective())
+        self.entry(id)
+            .is_some_and(|entry| entry.jit_tiers.wasm_module_selective())
     }
 
     /// Whether Wasm modules compile whole at their first entry: not under a selective A/B arm that
@@ -89,21 +102,28 @@ impl ProgramStore {
 
     /// Keep every Wasm module to its hot roots (`WasmModuleCompile::NEVER`): tests of root
     /// promotion.
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn keep_wasm_modules_selective(&mut self) {
         self.wasm_module_compile = WasmModuleCompile::NEVER;
     }
 
     /// Compile a Wasm module whole at `work`, never by time: a deterministic test policy.
+    #[quench_macros::test_visible]
     #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
     pub(in crate::vm) fn compile_wasm_modules_after_work(&mut self, work: u32) {
-        self.wasm_module_compile = WasmModuleCompile { work, after: std::time::Duration::MAX };
+        self.wasm_module_compile = WasmModuleCompile {
+            work,
+            after: std::time::Duration::MAX,
+        };
     }
 
     /// Record that the program's whole-module compile was claimed at its first call (eager
     /// tiering, or a diagnostic root mode), so selective escalation never repeats it.
     pub fn settle_wasm_module_tier(&mut self, id: ProgramId) {
-        if let Some(tiers) = self.entry_mut(id).and_then(|entry| entry.jit_tiers.wasm_tiers_mut())
+        if let Some(tiers) = self
+            .entry_mut(id)
+            .and_then(|entry| entry.jit_tiers.wasm_tiers_mut())
             && tiers.module != WasmModuleTier::Declined
         {
             tiers.module = WasmModuleTier::Whole;
@@ -112,20 +132,30 @@ impl ProgramStore {
 
     /// Whether `compiled`, a whole compile of the Wasm module `id`, holds code for less than
     /// `WASM_MODULE_MIN_COVERAGE` of its bytecodes. JavaScript programs are never short.
-    pub(super) fn wasm_module_coverage_short(&self, id: ProgramId, compiled: &crate::vm::engine_types::CompiledProgram) -> bool {
-        let Some(entry) = self.entry(id) else { return false };
-        if entry.residual.kind != crate::bytecode::ProgramKind::Wasm || entry.residual.functions.len() < WASM_MODULE_WEIGHED_FUNCTIONS {
+    pub(super) fn wasm_module_coverage_short(
+        &self,
+        id: ProgramId,
+        compiled: &crate::vm::engine_types::CompiledProgram,
+    ) -> bool {
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
+        if entry.residual.kind != crate::bytecode::ProgramKind::Wasm
+            || entry.residual.functions.len() < WASM_MODULE_WEIGHED_FUNCTIONS
+        {
             return false;
         }
         let (mut held, mut total) = (0usize, 0usize);
         for index in 0..entry.residual.functions.len() {
-            let Some(function) = entry.residual.function_get(index) else { continue };
+            let Some(function) = entry.residual.function_get(index) else {
+                continue;
+            };
             total += function.code.len();
             if compiled.has_function(index) {
                 held += function.code.len();
             }
         }
-        held * 1000 < total * WASM_MODULE_MIN_COVERAGE
+        held * COVERAGE_PER_MILLE < total * WASM_MODULE_MIN_COVERAGE
     }
 
     /// Claim a due whole-module compile (`WasmModuleTier::Whole`), releasing the
@@ -188,7 +218,8 @@ impl ProgramStore {
     /// keep is work thrown away (sqlite3-wasm `--jit`: hundreds of root compiles after the
     /// tier budget filled, 15 s of its first iteration).
     pub fn wasm_tier_has_room(&self) -> bool {
-        self.jit_code_cache.can_retain(JitArtifactKind::WasmTierRoot, JIT_MIN_ARTIFACT_BYTES)
+        self.jit_code_cache
+            .can_retain(JitArtifactKind::WasmTierRoot, JIT_MIN_ARTIFACT_BYTES)
     }
 
     /// Retain one compiled root closure if the VM-wide tier budget permits
@@ -236,8 +267,15 @@ impl ProgramStore {
         true
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::vm) fn wasm_tier_state(&self, id: ProgramId, function: u32) -> Option<WasmTierState> {
-        self.entry(id).and_then(|entry| entry.jit_tiers.wasm(function)).cloned()
+    pub(in crate::vm) fn wasm_tier_state(
+        &self,
+        id: ProgramId,
+        function: u32,
+    ) -> Option<WasmTierState> {
+        self.entry(id)
+            .and_then(|entry| entry.jit_tiers.wasm(function))
+            .cloned()
     }
 }

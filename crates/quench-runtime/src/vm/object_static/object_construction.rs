@@ -13,6 +13,7 @@ impl Vm {
         Some(self.heap.alloc_object(Self::empty_object(proto)))
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_assign(
         &mut self,
         p: &ResidualProgram,
@@ -21,7 +22,7 @@ impl Vm {
         // The plain body answers when every copy is an ordinary data copy; it declines before
         // any guest code could observe a difference, so only the spec slow tail is left below.
         // A fast call that already declined (`declined_fast`) is not tried again.
-        if self.declined_fast.take() != Some(Native::ObjectAssign)
+        if self.call.declined_fast.take() != Some(Native::ObjectAssign)
             && let Some(target) = self.plain_object_assign(args)
         {
             return Ok(target);
@@ -29,7 +30,8 @@ impl Vm {
         // The arguments and the target stay reachable on the call roots while sources' getters
         // and the target's setters run.
         self.with_call_roots(args.iter().copied(), |vm| {
-            let target = vm.box_object_or_type_error(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+            let target =
+                vm.box_object_or_type_error(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
             vm.with_call_roots([target], |vm| {
                 for &source in args.iter().skip(1) {
                     vm.copy_enumerable_properties(p, target, source, &[], PropertyCopyKind::Set)?;
@@ -39,6 +41,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_from_entries(
         &mut self,
         p: &ResidualProgram,
@@ -50,65 +53,18 @@ impl Vm {
         let mut next_root = None;
         let mut result_root = None;
         let outcome = (|| {
-            let next_atom = self.runtime_atoms.next;
             let receiver = self.heap.root_value(iterator).unwrap();
-            let next = self.get_property(p, receiver, next_atom)?;
+            let next = self.get_property(p, receiver, self.atom.runtime.next)?;
             let next = self.heap.root(next);
             next_root = Some(next);
-            let prototype = self
-                .realm
-                .intrinsics
-                .builtin_prototypes
-                .get(&(self.realm.globals, Native::Object))
-                .copied()
-                .unwrap_or(self.object_proto);
-            let result = self.heap.alloc_object(Self::empty_object(prototype));
+            let result = self.new_from_entries_result();
             let result = self.heap.root(result);
             result_root = Some(result);
             loop {
                 let Some(entry) = self.rooted_iterator_step_value(p, iterator, next)? else {
                     return Ok(self.heap.root_value(result).unwrap());
                 };
-                let entry = self.heap.root(entry);
-                let mut key_root = None;
-                let mut value_root = None;
-                let install = (|| {
-                    let object = self.heap.root_value(entry).unwrap();
-                    if !self.is_object_like(object) {
-                        return Err(
-                            self.type_error(p, "Object.fromEntries entry is not an object".into())
-                        );
-                    }
-                    let key = self.get_index(p, object, Value::number(0.0))?;
-                    let key = self.heap.root(key);
-                    key_root = Some(key);
-                    let object = self.heap.root_value(entry).unwrap();
-                    let value = self.get_index(p, object, Value::number(1.0))?;
-                    let value = self.heap.root(value);
-                    value_root = Some(value);
-                    let raw_key = self.heap.root_value(key).unwrap();
-                    let property_key = self.to_property_key(p, raw_key)?;
-                    self.heap.update_root(key, property_key);
-                    let key = if self.heap.is_symbol(property_key) {
-                        PropertyKey::symbol(property_key)
-                    } else if let Some(atom) = self.string_key_atom(property_key) {
-                        PropertyKey::string(atom)
-                    } else {
-                        unreachable!("ToPropertyKey returns a string or symbol")
-                    };
-                    let object = self.heap.root_value(result).unwrap();
-                    let value = self.heap.root_value(value).unwrap();
-                    // The unexposed ordinary result owns only default data properties.
-                    self.set_shape_property(object, key, value)
-                })();
-                let install = install.map_err(|error| {
-                    let receiver = self.heap.root_value(iterator).unwrap();
-                    self.iterator_abrupt(p, receiver, error)
-                });
-                for root in [Some(entry), key_root, value_root].into_iter().flatten() {
-                    self.heap.release_root(root);
-                }
-                install?;
+                self.install_iterated_entry(p, iterator, result, entry)?;
             }
         })();
         for root in [Some(iterator), next_root, result_root]
@@ -118,6 +74,80 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// Installs the iterated `entry` of `iterator` into the `result` object, then releases the
+    /// entry's roots; an abrupt install closes the iterator.
+    fn install_iterated_entry(
+        &mut self,
+        p: &ResidualProgram,
+        iterator: crate::heap::RootId,
+        result: crate::heap::RootId,
+        entry: Value,
+    ) -> Result<(), JsError> {
+        let entry = self.heap.root(entry);
+        let mut key_root = None;
+        let mut value_root = None;
+        let install = self
+            .install_from_entry(p, entry, result, &mut key_root, &mut value_root)
+            .map_err(|error| {
+                self.iterator_abrupt(p, self.heap.root_value(iterator).unwrap(), error)
+            });
+        for root in [Some(entry), key_root, value_root].into_iter().flatten() {
+            self.heap.release_root(root);
+        }
+        install
+    }
+
+    /// The ordinary object `Object.fromEntries` fills: an empty object of `Object.prototype`
+    /// of the current realm.
+    fn new_from_entries_result(&mut self) -> Value {
+        let prototype = self
+            .realm
+            .intrinsics
+            .builtin_prototypes
+            .get(&(self.realm.globals, Native::Object))
+            .copied()
+            .unwrap_or(self.proto.object);
+        self.heap.alloc_object(Self::empty_object(prototype))
+    }
+
+    /// Installs one `[key, value]` entry of `Object.fromEntries` on `result`. `entry` is the
+    /// rooted entry; the key and value roots it takes are recorded in `key_root` and
+    /// `value_root` so the caller releases them.
+    fn install_from_entry(
+        &mut self,
+        p: &ResidualProgram,
+        entry: crate::heap::RootId,
+        result: crate::heap::RootId,
+        key_root: &mut Option<crate::heap::RootId>,
+        value_root: &mut Option<crate::heap::RootId>,
+    ) -> Result<(), JsError> {
+        let object = self.heap.root_value(entry).unwrap();
+        if !self.is_object_like(object) {
+            return Err(self.type_error(p, "Object.fromEntries entry is not an object".into()));
+        }
+        let key = self.get_index(p, object, Value::number(0.0))?;
+        let key = self.heap.root(key);
+        *key_root = Some(key);
+        let object = self.heap.root_value(entry).unwrap();
+        let value = self.get_index(p, object, Value::number(1.0))?;
+        let value = self.heap.root(value);
+        *value_root = Some(value);
+        let raw_key = self.heap.root_value(key).unwrap();
+        let property_key = self.to_property_key(p, raw_key)?;
+        self.heap.update_root(key, property_key);
+        let key = if self.heap.is_symbol(property_key) {
+            PropertyKey::symbol(property_key)
+        } else if let Some(atom) = self.string_key_atom(property_key) {
+            PropertyKey::string(atom)
+        } else {
+            unreachable!("ToPropertyKey returns a string or symbol")
+        };
+        let object = self.heap.root_value(result).unwrap();
+        let value = self.heap.root_value(value).unwrap();
+        // The unexposed ordinary result owns only default data properties.
+        self.set_shape_property(object, key, value)
     }
 
     pub fn box_object(&mut self, value: Value) -> Result<Value, JsError> {

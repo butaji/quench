@@ -1,14 +1,14 @@
 //! A generator's lifecycle: where it is, and the continuation it can resume from.
 
 use super::{AsyncGeneratorRequest, Completion, Continuation, FrameRecord};
-use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, Writer};
 use crate::Value;
+use crate::snapshot::{Reader, Snap, SnapshotError, SnapshotResult, Writer};
 use std::collections::VecDeque;
 
 /// Where a generator is in its life. The record parks a continuation exactly in
 /// `Suspended`, `Windowed` and `Busy` (`GeneratorRecord::parked`), so a lane's step switches
 /// the state in place and the continuation, frame box included, never moves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)] // AUDIT(TOD-2542 #56a) open work order (do it, then delete this comment; never delete it unfixed): carry the Continuation in the variants that need it; drop the parked Option that duplicates the state.
 pub(crate) enum GeneratorLife {
     /// Not running and not finished: `next`, `return` and `throw` may resume it from its
     /// continuation, which is the start of the body or a `yield`.
@@ -41,6 +41,7 @@ mod state_tag {
     pub(super) const AWAITING_RETURN: u8 = 3;
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub struct GeneratorRecord {
     pub(crate) life: GeneratorLife,
@@ -53,8 +54,14 @@ pub struct GeneratorRecord {
 
 impl GeneratorRecord {
     /// A generator about to run its body from `continuation`.
+    #[quench_macros::test_visible]
     pub(crate) fn new(continuation: Continuation, realm: Value) -> Self {
-        Self { life: GeneratorLife::Suspended, parked: Some(continuation), realm, requests: VecDeque::new() }
+        Self {
+            life: GeneratorLife::Suspended,
+            parked: Some(continuation),
+            realm,
+            requests: VecDeque::new(),
+        }
     }
 
     /// A record from the snapshot's state and continuation, which must agree.
@@ -65,7 +72,7 @@ impl GeneratorRecord {
         requests: VecDeque<AsyncGeneratorRequest>,
     ) -> Option<Self> {
         let life = match (state, continuation.is_some()) {
-            (state_tag::SUSPENDED, true) => GeneratorLife::Suspended,
+            (state_tag::SUSPENDED, true) => GeneratorLife::Suspended, // AUDIT(TOD-2542 #56a) open work order (do it, then delete this comment; never delete it unfixed): build the variant with its Continuation inside instead of re-pairing state with an Option.
             (state_tag::SUSPENDED, false) => GeneratorLife::Frameless,
             (state_tag::EXECUTING, true) => GeneratorLife::Busy,
             (state_tag::EXECUTING, false) => GeneratorLife::Executing,
@@ -73,7 +80,12 @@ impl GeneratorRecord {
             (state_tag::AWAITING_RETURN, false) => GeneratorLife::AwaitingReturn,
             _ => return None,
         };
-        Some(Self { life, parked: continuation, realm, requests })
+        Some(Self {
+            life,
+            parked: continuation,
+            realm,
+            requests,
+        })
     }
 
     /// The state tag and parked continuation the snapshot writes.
@@ -88,9 +100,16 @@ impl GeneratorRecord {
         }
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn is_executing(&self) -> bool {
-        matches!(self.life, GeneratorLife::Executing | GeneratorLife::Windowed | GeneratorLife::Busy | GeneratorLife::AwaitingReturn)
+        matches!(
+            self.life,
+            GeneratorLife::Executing
+                | GeneratorLife::Windowed
+                | GeneratorLife::Busy
+                | GeneratorLife::AwaitingReturn
+        )
     }
 
     #[inline(always)]
@@ -106,17 +125,30 @@ impl GeneratorRecord {
     }
 
     /// The continuation parked in the record, suspended or busy.
+    #[quench_macros::test_visible]
     pub(crate) fn continuation(&self) -> Option<&Continuation> {
-        if self.parks_resumable() { self.parked.as_ref() } else { None }
+        if self.parks_resumable() {
+            self.parked.as_ref()
+        } else {
+            None
+        }
     }
 
     pub(crate) fn continuation_mut(&mut self) -> Option<&mut Continuation> {
-        if self.parks_resumable() { self.parked.as_mut() } else { None }
+        if self.parks_resumable() {
+            self.parked.as_mut()
+        } else {
+            None
+        }
     }
 
     /// The continuation of a generator that is suspended, not busy.
     pub(crate) fn suspended_continuation(&self) -> Option<&Continuation> {
-        if self.life == GeneratorLife::Suspended { self.parked.as_ref() } else { None }
+        if self.life == GeneratorLife::Suspended {
+            self.parked.as_ref()
+        } else {
+            None
+        }
     }
 
     /// The parked continuation, taken, the generator becoming `life`.
@@ -174,14 +206,21 @@ impl GeneratorRecord {
         if self.life != GeneratorLife::Windowed {
             return None;
         }
-        self.parked.as_mut().map(|continuation| &mut *continuation.frame)
+        self.parked
+            .as_mut()
+            .map(|continuation| &mut *continuation.frame)
     }
 
     /// A windowed run stops in place at `completion`, the value it receives next going to
     /// `resume_register`: suspended at a `yield`, or busy (`busy`) where an async generator
     /// awaits. Nothing changes where the generator runs no window.
     #[inline(always)]
-    pub(crate) fn park_windowed(&mut self, completion: Completion, resume_register: Option<u16>, busy: bool) {
+    pub(crate) fn park_windowed(
+        &mut self,
+        completion: Completion,
+        resume_register: Option<u16>,
+        busy: bool,
+    ) {
         if self.life != GeneratorLife::Windowed {
             return;
         }
@@ -189,17 +228,23 @@ impl GeneratorRecord {
             continuation.completion = completion;
             continuation.resume_register = resume_register;
             continuation.promise = Value::UNDEFINED;
-            self.life = if busy { GeneratorLife::Busy } else { GeneratorLife::Suspended };
+            self.life = if busy {
+                GeneratorLife::Busy
+            } else {
+                GeneratorLife::Suspended
+            };
         }
     }
 
     /// The frame of a windowed run, read in place: what `take_windowed` would give a
-    /// materialization (`Vm::lane_stack_sites`).
+    /// materialization (`Vm::stack_sites_in_lane`).
     pub fn windowed_frame(&self) -> Option<&FrameRecord> {
         if self.life != GeneratorLife::Windowed {
             return None;
         }
-        self.parked.as_ref().map(|continuation| &*continuation.frame)
+        self.parked
+            .as_ref()
+            .map(|continuation| &*continuation.frame)
     }
 
     /// The frame of a windowed run, taken: the generator executes without one (a yield
@@ -208,10 +253,12 @@ impl GeneratorRecord {
         if self.life != GeneratorLife::Windowed {
             return None;
         }
-        self.take_parked(GeneratorLife::Executing).map(|continuation| continuation.frame)
+        self.take_parked(GeneratorLife::Executing)
+            .map(|continuation| continuation.frame)
     }
 
     /// The continuation of a suspended generator, taken without running it: it keeps no frame.
+    #[quench_macros::test_visible]
     pub(crate) fn take_suspended(&mut self) -> Option<Continuation> {
         if self.life != GeneratorLife::Suspended {
             return None;
@@ -236,7 +283,10 @@ impl GeneratorRecord {
 
     /// A run yielded: the generator is suspended at `continuation`.
     pub(crate) fn suspend(&mut self, continuation: Continuation) {
-        debug_assert!(matches!(self.life, GeneratorLife::Executing | GeneratorLife::Busy));
+        debug_assert!(matches!(
+            self.life,
+            GeneratorLife::Executing | GeneratorLife::Busy
+        ));
         self.life = GeneratorLife::Suspended;
         self.parked = Some(continuation);
     }
@@ -244,7 +294,10 @@ impl GeneratorRecord {
     /// An async generator awaits, a yielded value or inside its body: it is busy, its
     /// continuation parked here for the await's reaction to resume (`resume`).
     pub(crate) fn await_with(&mut self, continuation: Continuation) {
-        debug_assert!(matches!(self.life, GeneratorLife::Executing | GeneratorLife::Busy));
+        debug_assert!(matches!(
+            self.life,
+            GeneratorLife::Executing | GeneratorLife::Busy
+        ));
         self.life = GeneratorLife::Busy;
         self.parked = Some(continuation);
     }
@@ -296,7 +349,11 @@ impl GeneratorRecord {
         {
             continuation.frame.extend_roots(out);
         }
-        out.extend(self.requests.iter().flat_map(|request| [request.promise, request.value]));
+        out.extend(
+            self.requests
+                .iter()
+                .flat_map(|request| [request.promise, request.value]),
+        );
     }
 }
 

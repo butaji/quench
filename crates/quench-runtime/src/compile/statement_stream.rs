@@ -8,9 +8,10 @@
 //! `this` or `new.target`. The analyses then run over an empty body, and each run compiles as
 //! the statements would in the whole body.
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, Class, Expression, Function, IdentifierReference,
-    ImportExpression, ImportMeta, NewTarget, PrivateFieldExpression, PrivateInExpression, Program, RegExpLiteral, SimpleAssignmentTarget,
-    Statement, Super, TaggedTemplateExpression, ThisExpression, UnaryExpression, UnaryOperator, UpdateExpression,
+    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, Class, Expression, Function,
+    IdentifierReference, ImportExpression, ImportMeta, NewTarget, PrivateFieldExpression,
+    PrivateInExpression, Program, RegExpLiteral, SimpleAssignmentTarget, Statement, Super,
+    TaggedTemplateExpression, ThisExpression, UnaryExpression, UnaryOperator, UpdateExpression,
 };
 use oxc_ast_visit::{Visit, walk};
 
@@ -19,10 +20,10 @@ use super::FunctionCompiler;
 /// The least body, in bytes of source, that streams: below it the tree is small.
 pub(in crate::compile) const STREAM_MIN_BODY: u32 = 256 << 10;
 /// The statements, and the arena bytes, of one run.
-const RUN_STATEMENTS: usize = 4096;
-const RUN_BYTES: usize = 1 << 20;
+pub(crate) const RUN_STATEMENTS: usize = 4096;
+pub(crate) const RUN_BYTES: usize = 1 << 20;
 /// The stream's arena: a run releases what it took, so one chunk holds every run.
-const STREAM_ARENA: usize = 2 << 20;
+pub(crate) const STREAM_ARENA: usize = 2 << 20;
 
 /// A function body that compiles from its text as a stream, by its source range between the
 /// braces (offsets into the program's text).
@@ -61,27 +62,32 @@ pub(crate) struct StreamedRun {
 
 impl StreamRun {
     pub(crate) fn first(start: u32) -> Self {
-        Self { start, from: None, found: std::cell::Cell::new(None) }
+        Self {
+            start,
+            from: None,
+            found: std::cell::Cell::new(None),
+        }
     }
 
     pub(crate) fn after(start: u32, from: u32, body: StreamedRun) -> Self {
-        Self { start, from: Some((from, body)), found: std::cell::Cell::new(None) }
+        Self {
+            start,
+            from: Some((from, body)),
+            found: std::cell::Cell::new(None),
+        }
     }
 }
 
 /// The function `program` holds alone (as `BodyFacts::check` sees it) when its body may
 /// stream by its size and kind: plain, past the streaming size, without directives.
 pub(super) fn streaming_function<'p, 'a>(program: &'p Program<'a>) -> Option<&'p Function<'a>> {
-    let function = match program.body.first()? {
-        Statement::FunctionDeclaration(function) => function,
-        Statement::ExpressionStatement(statement) => match statement.expression.without_parentheses() {
-            Expression::FunctionExpression(function) => function,
-            _ => return None,
-        },
-        _ => return None,
-    };
+    let function = super::first_call::alone_function(program)?;
     let body = function.body.as_ref()?;
-    (body.span.size() >= STREAM_MIN_BODY && body.directives.is_empty() && !function.generator && !function.r#async).then_some(function)
+    (body.span.size() >= STREAM_MIN_BODY
+        && body.directives.is_empty()
+        && !function.generator
+        && !function.r#async)
+        .then_some(function)
 }
 
 /// The start of the function `program` holds alone when its body streams.
@@ -95,22 +101,41 @@ pub(super) fn streamable_start(program: &Program<'_>) -> Option<u32> {
 fn straight_line(statements: &[Statement<'_>]) -> bool {
     let mut check = StraightLine { fine: true };
     statements.iter().all(|statement| {
-        let Statement::ExpressionStatement(statement) = statement else { return false };
+        let Statement::ExpressionStatement(statement) = statement else {
+            return false;
+        };
         check.visit_expression(&statement.expression);
         check.fine
     })
 }
 
 /// Whether the body of the source range `body` streams, read from its text a run at a time.
-pub(super) fn body_streams(text: &str, source_type: oxc_span::SourceType, body: StreamedBody) -> bool {
+pub(super) fn body_streams(
+    text: &str,
+    source_type: oxc_span::SourceType,
+    body: StreamedBody,
+) -> bool {
     let allocator = oxc_allocator::Allocator::with_capacity(STREAM_ARENA);
-    let options = oxc_parser::ParseOptions { inherited_strict: body.strict, allow_return_outside_function: true, ..Default::default() };
-    let mut stream = oxc_parser::Parser::new(&allocator, &text[body.start as usize..body.end as usize], source_type)
-        .with_options(options)
-        .statement_stream();
+    let options = oxc_parser::ParseOptions {
+        inherited_strict: body.strict,
+        allow_return_outside_function: true,
+        ..Default::default()
+    };
+    let mut stream = oxc_parser::Parser::new(
+        &allocator,
+        &text[body.start as usize..body.end as usize],
+        source_type,
+    )
+    .with_options(options)
+    .statement_stream();
     let mut fine = true;
     loop {
-        match stream.next(RUN_STATEMENTS, RUN_BYTES, &mut |_| {}, &mut |statements, _| fine &= straight_line(statements)) {
+        match stream.next(
+            RUN_STATEMENTS,
+            RUN_BYTES,
+            &mut |_| {},
+            &mut |statements, _| fine &= straight_line(statements),
+        ) {
             oxc_parser::StreamStep::More if fine => {}
             oxc_parser::StreamStep::Done => return fine,
             _ => return false,
@@ -166,21 +191,34 @@ impl<'a> Visit<'a> for StraightLine {
         }
     }
     fn visit_assignment_expression(&mut self, expression: &AssignmentExpression<'a>) {
-        if !matches!(expression.left, AssignmentTarget::StaticMemberExpression(_) | AssignmentTarget::ComputedMemberExpression(_)) {
+        if !matches!(
+            expression.left,
+            AssignmentTarget::StaticMemberExpression(_)
+                | AssignmentTarget::ComputedMemberExpression(_)
+        ) {
             self.fine = false;
             return;
         }
         walk::walk_assignment_expression(self, expression);
     }
     fn visit_update_expression(&mut self, expression: &UpdateExpression<'a>) {
-        if !matches!(expression.argument, SimpleAssignmentTarget::StaticMemberExpression(_) | SimpleAssignmentTarget::ComputedMemberExpression(_)) {
+        if !matches!(
+            expression.argument,
+            SimpleAssignmentTarget::StaticMemberExpression(_)
+                | SimpleAssignmentTarget::ComputedMemberExpression(_)
+        ) {
             self.fine = false;
             return;
         }
         walk::walk_update_expression(self, expression);
     }
     fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
-        if expression.operator == UnaryOperator::Delete && matches!(expression.argument.without_parentheses(), Expression::Identifier(_)) {
+        if expression.operator == UnaryOperator::Delete
+            && matches!(
+                expression.argument.without_parentheses(),
+                Expression::Identifier(_)
+            )
+        {
             self.fine = false;
             return;
         }
@@ -194,8 +232,9 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn streamed_body(&mut self, body: StreamedBody) -> bool {
         let text = &self.owner.text[body.start as usize..body.end as usize];
         let allocator = oxc_allocator::Allocator::with_capacity(STREAM_ARENA);
-        let options = oxc_parser::ParseOptions { inherited_strict: body.strict, allow_return_outside_function: true, ..Default::default() };
-        let mut stream = oxc_parser::Parser::new(&allocator, text, self.owner.source_type).with_options(options).statement_stream();
+        let mut stream = oxc_parser::Parser::new(&allocator, text, self.owner.source_type)
+            .with_options(body_stream_options(body.strict))
+            .statement_stream();
         let mut shift = super::replay::ShiftSpans(body.start);
         let mut last_end = body.start;
         loop {
@@ -225,5 +264,15 @@ impl FunctionCompiler<'_, '_> {
                 oxc_parser::StreamStep::Failed => return false,
             }
         }
+    }
+}
+
+/// The parse options of a streamed function body: its inherited strictness, and a `return`
+/// allowed at its top level.
+fn body_stream_options(strict: bool) -> oxc_parser::ParseOptions {
+    oxc_parser::ParseOptions {
+        inherited_strict: strict,
+        allow_return_outside_function: true,
+        ..Default::default()
     }
 }

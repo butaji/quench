@@ -32,9 +32,18 @@ impl RegisterSet {
     /// The registers in the set, ascending: one step per member, however wide the set.
     #[inline]
     pub fn members(self) -> impl Iterator<Item = usize> {
-        self.0.into_iter().enumerate().flat_map(|(index, mut word)| std::iter::from_fn(move || {
-            (word != 0).then(|| { let bit = word.trailing_zeros() as usize; word &= word - 1; index * u64::BITS as usize + bit })
-        }))
+        self.0
+            .into_iter()
+            .enumerate()
+            .flat_map(|(index, mut word)| {
+                std::iter::from_fn(move || {
+                    (word != 0).then(|| {
+                        let bit = word.trailing_zeros() as usize;
+                        word &= word - 1;
+                        index * u64::BITS as usize + bit
+                    })
+                })
+            })
     }
 
     /// Whether `register` is in the set.
@@ -57,7 +66,9 @@ impl RegisterSet {
     /// The set shifted left by `bits`; `None` when a set bit would leave the width.
     #[inline(always)]
     pub fn checked_shl(self, bits: u32) -> Option<Self> {
-        if bits >= Self::BITS { return self.is_empty().then_some(Self::default()); }
+        if bits >= Self::BITS {
+            return self.is_empty().then_some(Self::default());
+        }
         let shifted = self << bits;
         (shifted >> bits == self).then_some(shifted)
     }
@@ -83,8 +94,8 @@ impl RegisterSet {
     /// The set as one `u128`, when no register past 128 is in it.
     #[inline(always)]
     pub(crate) fn as_u128(self) -> Option<u128> {
-        (self.0[HALF_WORDS..].iter().all(|word| *word == 0)).then(||
-            u128::from(self.0[0]) | (u128::from(self.0[1]) << u64::BITS))
+        (self.0[HALF_WORDS..].iter().all(|word| *word == 0))
+            .then(|| u128::from(self.0[0]) | (u128::from(self.0[1]) << u64::BITS))
     }
 }
 
@@ -111,7 +122,9 @@ impl TryFrom<RegisterSet> for u64 {
     type Error = ();
     #[inline(always)]
     fn try_from(set: RegisterSet) -> Result<Self, Self::Error> {
-        (set.0[1..].iter().all(|word| *word == 0)).then_some(set.0[0]).ok_or(())
+        (set.0[1..].iter().all(|word| *word == 0))
+            .then_some(set.0[0])
+            .ok_or(())
     }
 }
 
@@ -133,7 +146,9 @@ impl BitOr for RegisterSet {
     #[inline(always)]
     fn bitor(self, other: Self) -> Self {
         let mut words = self.0;
-        for (word, other) in words.iter_mut().zip(other.0) { *word |= other; }
+        for (word, other) in words.iter_mut().zip(other.0) {
+            *word |= other;
+        }
         Self(words)
     }
 }
@@ -143,7 +158,9 @@ impl BitAnd for RegisterSet {
     #[inline(always)]
     fn bitand(self, other: Self) -> Self {
         let mut words = self.0;
-        for (word, other) in words.iter_mut().zip(other.0) { *word &= other; }
+        for (word, other) in words.iter_mut().zip(other.0) {
+            *word &= other;
+        }
         Self(words)
     }
 }
@@ -153,7 +170,9 @@ impl BitXor for RegisterSet {
     #[inline(always)]
     fn bitxor(self, other: Self) -> Self {
         let mut words = self.0;
-        for (word, other) in words.iter_mut().zip(other.0) { *word ^= other; }
+        for (word, other) in words.iter_mut().zip(other.0) {
+            *word ^= other;
+        }
         Self(words)
     }
 }
@@ -163,19 +182,25 @@ impl Not for RegisterSet {
     #[inline(always)]
     fn not(self) -> Self {
         let mut words = self.0;
-        for word in &mut words { *word = !*word; }
+        for word in &mut words {
+            *word = !*word;
+        }
         Self(words)
     }
 }
 
 impl BitOrAssign for RegisterSet {
     #[inline(always)]
-    fn bitor_assign(&mut self, other: Self) { *self = *self | other; }
+    fn bitor_assign(&mut self, other: Self) {
+        *self = *self | other;
+    }
 }
 
 impl BitAndAssign for RegisterSet {
     #[inline(always)]
-    fn bitand_assign(&mut self, other: Self) { *self = *self & other; }
+    fn bitand_assign(&mut self, other: Self) {
+        *self = *self & other;
+    }
 }
 
 impl Sub<u32> for RegisterSet {
@@ -197,7 +222,9 @@ impl Shr<u32> for RegisterSet {
     type Output = Self;
     #[inline(always)]
     fn shr(self, bits: u32) -> Self {
-        if bits >= Self::BITS { return Self::default(); }
+        if bits >= Self::BITS {
+            return Self::default();
+        }
         let word_shift = (bits / u64::BITS) as usize;
         let bit_shift = bits % u64::BITS;
         let mut shifted = [0_u64; WORDS];
@@ -216,7 +243,9 @@ impl Shl<u32> for RegisterSet {
     type Output = Self;
     #[inline(always)]
     fn shl(self, bits: u32) -> Self {
-        if bits >= Self::BITS { return Self::default(); }
+        if bits >= Self::BITS {
+            return Self::default();
+        }
         let word_shift = (bits / u64::BITS) as usize;
         let bit_shift = bits % u64::BITS;
         let mut shifted = [0_u64; WORDS];
@@ -243,10 +272,22 @@ mod tests {
             assert!(set.contains(register));
             assert!(!set.contains(register + 1));
         }
-        assert_eq!(RegisterSet::bit(200).checked_shl(400).map(|set| set.contains(600)), None);
-        assert!(RegisterSet::bit(8).checked_shl(300).is_some_and(|set| set.contains(308)));
+        assert_eq!(
+            RegisterSet::bit(200)
+                .checked_shl(400)
+                .map(|set| set.contains(600)),
+            None
+        );
+        assert!(
+            RegisterSet::bit(8)
+                .checked_shl(300)
+                .is_some_and(|set| set.contains(308))
+        );
         assert!((RegisterSet::MAX >> 4).contains(507));
-        assert_eq!(u64::try_from(RegisterSet::bit(63)).map(|word| word.count_ones()), Ok(1));
+        assert_eq!(
+            u64::try_from(RegisterSet::bit(63)).map(|word| word.count_ones()),
+            Ok(1)
+        );
         assert!(u64::try_from(RegisterSet::bit(64)).is_err());
         assert_eq!(RegisterSet::from(u128::MAX).as_u128(), Some(u128::MAX));
         assert_eq!(RegisterSet::bit(255).as_u128(), None);

@@ -13,8 +13,10 @@ impl Vm {
         raised: Option<Option<JsError>>,
     ) -> Result<(Option<crate::stack::StackGuard>, Option<Option<JsError>>), JsError> {
         if kind == crate::bytecode::ProgramKind::Wasm {
-            let guard = crate::stack::StackGuard::enter()
-                .map_err(|crate::stack::StackExhausted| JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted))?;
+            let guard =
+                crate::stack::StackGuard::enter().map_err(|crate::stack::StackExhausted| {
+                    JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted)
+                })?;
             return Ok((Some(guard), raised));
         }
         match (self.enter_stack(), raised) {

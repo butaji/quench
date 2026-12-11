@@ -4,8 +4,14 @@
 /// A container whose members a parse is gathering: where its members start on the parse's
 /// stacks, and an object's layout so far.
 pub(super) enum JsonFrame<L> {
-    Array { values: usize },
-    Object { values: usize, keys: usize, layout: L },
+    Array {
+        values: usize,
+    },
+    Object {
+        values: usize,
+        keys: usize,
+        layout: L,
+    },
 }
 
 /// The members a fresh parse's stacks start with room for, which most texts' containers fit.

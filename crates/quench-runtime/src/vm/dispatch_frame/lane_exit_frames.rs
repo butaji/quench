@@ -7,18 +7,26 @@ impl Vm {
     /// instruction from a native (a promise job, a host callback), as a lane call of it would
     /// activate it (`Vm::resolve_script_call_target`): derived once its deferred runs complete
     /// (`ProgramStore::call_may_derive_in_lane`); null where the general loop runs it.
-    pub(in crate::vm) fn entered_lane_view(&self, p: &ResidualProgram, id: u32) -> *const crate::vm::engine_types::LaneView {
-        let program = self.active_program;
-        let runs_in_lane = (Self::FRAME_ENTRY_LANE_RUNS || self.programs.ahead_images(program, p).is_some())
+    pub(in crate::vm) fn entered_lane_view(
+        &self,
+        p: &ResidualProgram,
+        id: u32,
+    ) -> *const crate::vm::engine_types::LaneView {
+        let program = self.active.program;
+        let runs_in_lane = (Self::FRAME_ENTRY_LANE_RUNS
+            || self.programs.ahead_images(program, p).is_some())
             && !self.tier_may_run(crate::jit_mode::Tier::ANY);
         if !runs_in_lane
             || p.kind == crate::bytecode::ProgramKind::Wasm
             || !self.admits_in_lane(program, p)
-            || !self.programs.call_may_derive_in_lane(program, id, false, false)
+            || !self
+                .programs
+                .call_may_derive_in_lane(program, id, false, false)
         {
             return std::ptr::null();
         }
-        self.view_any_in_lane(program, id).unwrap_or(std::ptr::null())
+        self.view_any_in_lane(program, id)
+            .unwrap_or(std::ptr::null())
     }
 
     pub fn run_frame_general(
@@ -27,17 +35,6 @@ impl Vm {
         frame: usize,
     ) -> Result<FrameOutcome, JsError> {
         self.run_frame_general_until::<false>(p, frame, None, None, None)
-    }
-
-    /// Runs frame `frame` on from the transition its linked native body made at its entry.
-    #[cfg(feature = "native-execution")]
-    pub(in crate::vm) fn run_frame_general_after(
-        &mut self,
-        p: &ResidualProgram,
-        frame: usize,
-        entered: crate::vm::engine_types::JsNativeStep,
-    ) -> Result<FrameOutcome, JsError> {
-        self.run_frame_general_until::<false>(p, frame, None, None, Some(GeneralResume::Native(entered)))
     }
 
     /// Runs the general loop. `STOPS` monomorphizes the parameter-initialization variant, the
@@ -53,23 +50,46 @@ impl Vm {
         debug_assert!(STOPS || stop_pc.is_none());
         let frame_program = self.frames[frame].program;
         let allow_inline_calls = stop_pc.is_none() && initial_error.is_none();
-        let previous_program = self.replace_active_program(frame_program);
+        self.run_in_program_scope(frame_program, |vm, pending_calls| {
+            if STOPS {
+                vm.run_general_loop::<true>(
+                    p,
+                    frame,
+                    stop_pc,
+                    initial_error,
+                    allow_inline_calls,
+                    pending_calls,
+                    resume,
+                )
+            } else {
+                vm.run_general_loop_without_stop(
+                    p,
+                    frame,
+                    initial_error,
+                    allow_inline_calls,
+                    pending_calls,
+                    resume,
+                )
+            }
+        })
+    }
+
+    /// Runs `body` with `program` active and a pooled pending-call stack, then restores the caller's
+    /// program, realm global and register file (a nested loop leaves the caller's register file active
+    /// again) and returns the pending-call stack to the pool.
+    fn run_in_program_scope(
+        &mut self,
+        program: crate::vm::ProgramId,
+        body: impl FnOnce(&mut Self, &mut Vec<PendingGeneralCall>) -> Result<FrameOutcome, JsError>,
+    ) -> Result<FrameOutcome, JsError> {
+        let previous_program = self.replace_active_program(program);
         let previous_global = self.realm.globals;
-        // A nested loop leaves the caller's register file active again.
-        let caller_registers = self.active_registers;
-        let mut pending_calls = self.pending_call_stacks.pop().unwrap_or_default();
-        let outcome = if STOPS {
-            self.run_general_loop::<true>(
-                p, frame, stop_pc, initial_error, allow_inline_calls, &mut pending_calls, resume,
-            )
-        } else {
-            self.run_general_loop_without_stop(
-                p, frame, initial_error, allow_inline_calls, &mut pending_calls, resume,
-            )
-        };
+        let caller_registers = self.active.registers;
+        let mut pending_calls = self.reuse.call_stacks.pop().unwrap_or_default();
+        let outcome = body(self, &mut pending_calls);
         pending_calls.clear();
-        self.pending_call_stacks.push(pending_calls);
-        self.active_registers = caller_registers;
+        self.reuse.call_stacks.push(pending_calls);
+        self.active.registers = caller_registers;
         self.restore_active_program(previous_program);
         self.switch_realm_global(previous_global);
         outcome
@@ -86,16 +106,29 @@ impl Vm {
         exit: LaneExit,
     ) -> Result<FrameOutcome, JsError> {
         let previous_global = self.realm.globals;
-        let caller_registers = self.active_registers;
-        let outcome = self.run_general_loop_without_stop(entry_program, frame, None, true, pending_calls, Some(GeneralResume::Lane(exit)));
-        self.active_registers = caller_registers;
+        let caller_registers = self.active.registers;
+        let outcome = self.run_general_loop_without_stop(
+            entry_program,
+            frame,
+            None,
+            true,
+            pending_calls,
+            Some(GeneralResume::Lane(exit)),
+        );
+        self.active.registers = caller_registers;
         self.switch_realm_global(previous_global);
         outcome
     }
 
     /// Whether the general loop enters `view` at `pc`: where a lane run pays, or at the first instruction of
     /// the callee a due collection's lane stop left to it (`after_lane_exit`), as a native's call would.
-    pub(super) fn enters_in_lane(view: *const crate::vm::engine_types::LaneView, pc: usize, after_lane_exit: bool) -> bool { Self::runs_in_lane(view, pc) || after_lane_exit && pc == 0 && Self::runs_call_in_lane(view) }
+    pub(super) fn enters_in_lane(
+        view: *const crate::vm::engine_types::LaneView,
+        pc: usize,
+        after_lane_exit: bool,
+    ) -> bool {
+        Self::runs_in_lane(view, pc) || after_lane_exit && pc == 0 && Self::runs_call_in_lane(view)
+    }
 
     /// Runs frame `frame` from `pc` in the lane of `cursor`'s view, which runs that
     /// instruction. The frame's own return, a generator's plain `yield` and an async
@@ -110,40 +143,72 @@ impl Vm {
         cursor: &GeneralCodeCursor,
         pc: usize,
     ) -> Result<FrameOutcome, JsError> {
-        let (program, function) = (cursor.program, cursor.function);
-        let previous_program = self.replace_active_program(program);
-        let previous_global = self.realm.globals;
-        let caller_registers = self.active_registers;
-        let mut pending_calls = self.pending_call_stacks.pop().unwrap_or_default();
-        let outcome = (|| {
-            let _stack = self.enter_stack()?;
-            // As the loop checks before each step; a termination selects no guest handler.
-            self.check_execution_interrupt()?;
-            self.active_registers = self.frames[frame].registers.as_mut_ptr();
-            let mut executing = ExecutingProgram { id: program, retained: None };
-            let mut running = frame;
-            let pc = self.run_fast_lane(p, program, cursor.lane, &mut running, pc, &mut pending_calls, &mut executing, true);
-            let body = p.function(function as usize);
-            let stops_here = running == frame
-                && pending_calls.is_empty()
-                && executing.id == program
-                && !self.lane_completion.is_raised()
-                && pc < body.code.len();
-            if stops_here
-                && let Some(outcome) = self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
-            {
-                return Ok(outcome);
-            }
-            self.frames[running].pc = pc;
-            let raised = self.lane_completion.take_raised();
-            self.run_frames_after_lane_exit(p, running, &mut pending_calls, LaneExit { executing, raised })
-        })();
-        pending_calls.clear();
-        self.pending_call_stacks.push(pending_calls);
-        self.active_registers = caller_registers;
-        self.restore_active_program(previous_program);
-        self.switch_realm_global(previous_global);
-        outcome
+        self.run_in_program_scope(cursor.program, |vm, pending_calls| {
+            vm.run_lane_frame(p, frame, cursor, pc, pending_calls)
+        })
+    }
+
+    /// Runs the lane of `cursor`'s function from `pc` in `frame`, with its pending calls in `pending_calls`,
+    /// then returns the outcome of the frame (`run_frame_from_lane`, which sets up the program).
+    fn run_lane_frame(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        cursor: &GeneralCodeCursor,
+        pc: usize,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+    ) -> Result<FrameOutcome, JsError> {
+        let _stack = self.enter_stack()?;
+        // As the loop checks before each step; a termination selects no guest handler.
+        self.check_execution_interrupt()?;
+        self.active.registers = self.frames[frame].registers.as_mut_ptr();
+        let mut executing = ExecutingProgram {
+            id: cursor.program,
+            retained: None,
+        };
+        let mut running = frame;
+        let pc = self.run_fast_lane(
+            p,
+            cursor.program,
+            cursor.lane,
+            &mut running,
+            pc,
+            pending_calls,
+            &mut executing,
+            true,
+        );
+        self.finish_lane_run(p, frame, cursor, pc, running, executing, pending_calls)
+    }
+
+    /// The outcome of the lane run that stopped at `pc` in frame `running`, with `executing` the program it
+    /// ran in: the stop's own outcome where the general loop's step there would end the run, with the frame
+    /// `frame` the only one run and no call pending (`stop_outcome_in_lane`), else the general loop finishes
+    /// the frames the lane left.
+    fn finish_lane_run(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        cursor: &GeneralCodeCursor,
+        pc: usize,
+        running: usize,
+        executing: ExecutingProgram,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+    ) -> Result<FrameOutcome, JsError> {
+        let body = p.function(cursor.function as usize);
+        let stops_here = running == frame
+            && pending_calls.is_empty()
+            && executing.id == cursor.program
+            && !self.lane.completion.is_raised()
+            && pc < body.code.len();
+        if stops_here
+            && let Some(outcome) =
+                self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
+        {
+            return Ok(outcome);
+        }
+        self.frames[running].pc = pc;
+        let raised = self.lane.completion.take_raised();
+        self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
     }
 
     /// The outcome of frame `frame`, whose lane run stopped in it at `instruction` at `pc`
@@ -160,29 +225,53 @@ impl Vm {
         pc: usize,
         asynchronous: bool,
     ) -> Option<FrameOutcome> {
-        let returned = match self.lane_completion.take_returned() {
+        let returned = match self.lane.completion.take_returned() {
             Some(value) => Some(value),
-            None => match crate::staged::Operation::<u64, ()>::of(instruction) {
-                Some(crate::staged::Operation::Return { source }) => Some(self.read(frame, source)),
-                _ => None,
-            },
+            None => crate::staged::meaning_facts::returned_register(
+                crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
+            )
+            .map(|source| self.read(frame, source)),
         };
         if let Some(value) = returned {
             self.frames[frame].pc = pc;
             self.frames[frame].pc_is_resume = true;
             return Some(FrameOutcome::Complete(value));
         }
-        if !crate::staged::Operation::<u64, ()>::is_yield(instruction) {
-            return asynchronous.then(|| self.stop_awaits_in_lane(p, frame, Some(instruction), pc)).flatten();
+        if !crate::staged::meaning::is_yield(instruction) {
+            return asynchronous
+                .then(|| self.stop_awaits_in_lane(p, frame, Some(instruction), pc))
+                .flatten();
         }
+        self.yield_outcome_in_lane(p, frame, instruction, pc, asynchronous)
+    }
+
+    /// The suspension of frame `frame`, whose lane run stopped at its plain `yield` `instruction` at `pc`:
+    /// the yielded value, which an async generator's `yield` resolves to a promise. Where that resolution
+    /// would run guest code, `None` leaves the stop to the general loop.
+    fn yield_outcome_in_lane(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        instruction: WideInstruction,
+        pc: usize,
+        asynchronous: bool,
+    ) -> Option<FrameOutcome> {
         let value = self.read(frame, instruction.register_b());
         // An async generator's `yield` resolves a promise for the value, as the general step
         // does (`promise_for_value`), where that observes nothing.
-        let value = if asynchronous { self.intrinsic_promise_resolve(p, value)? } else { value };
+        let value = if asynchronous {
+            self.intrinsic_promise_resolve(p, value)?
+        } else {
+            value
+        };
         self.frames[frame].pc = pc + 1;
         self.frames[frame].pc_is_resume = true;
         Some(FrameOutcome::Suspend(
-            Suspended::Yield { value, destination: instruction.result_register(), delegated_result: None },
+            Suspended::Yield {
+                value,
+                destination: instruction.result_register(),
+                delegated_result: None,
+            },
             None,
         ))
     }
@@ -199,15 +288,37 @@ impl Vm {
         instruction: Option<WideInstruction>,
         pc: usize,
     ) -> Option<FrameOutcome> {
-        let instruction = instruction.filter(|instruction| crate::staged::Operation::<u64, ()>::is_await(*instruction))?;
-        self.await_value_in_lane(p, frame, instruction.register_b(), instruction.result_register(), pc)
-            .map(|value| FrameOutcome::Suspend(Suspended::Await { value, destination: instruction.result_register() }, None))
+        let instruction =
+            instruction.filter(|instruction| crate::staged::meaning::is_await(*instruction))?;
+        self.await_value_in_lane(
+            p,
+            frame,
+            instruction.register_b(),
+            instruction.result_register(),
+            pc,
+        )
+        .map(|value| {
+            FrameOutcome::Suspend(
+                Suspended::Await {
+                    value,
+                    destination: instruction.result_register(),
+                },
+                None,
+            )
+        })
     }
 
     /// `stop_awaits_in_lane` of the `Await` at `pc` that reads register `awaited` and resumes into
     /// `destination`: the value the suspension awaits, with the frame set to resume after it.
     #[inline(always)]
-    pub(in crate::vm) fn await_value_in_lane(&mut self, p: &ResidualProgram, frame: usize, awaited: u16, destination: u16, pc: usize) -> Option<Value> {
+    pub(in crate::vm) fn await_value_in_lane(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        awaited: u16,
+        destination: u16,
+        pc: usize,
+    ) -> Option<Value> {
         let _ = destination;
         let awaited = self.read(frame, awaited);
         let value = if self.is_object_like(awaited) {

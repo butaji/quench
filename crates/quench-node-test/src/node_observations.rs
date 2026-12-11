@@ -2,7 +2,7 @@
 
 use crate::{
     case_process::{
-        CaseObservation, DEFAULT_CASE_TIMEOUT_SECS, observe_command, observe_inventory_case,
+        observe_command, observe_inventory_case, CaseObservation, DEFAULT_CASE_TIMEOUT_SECS,
     },
     fixture_metadata::fixture_flags,
     outcome::NodeOutcome,

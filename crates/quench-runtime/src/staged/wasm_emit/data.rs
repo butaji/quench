@@ -213,7 +213,12 @@ pub(crate) fn simd(result: Register, left: Register, right: Register, selector: 
 }
 
 /// `result = shuffle(left, right)` by the 16 lane indices in constant slot `constant`.
-pub(crate) fn simd_shuffle(result: Register, left: Register, right: Register, constant: u32) -> Emission {
+pub(crate) fn simd_shuffle(
+    result: Register,
+    left: Register,
+    right: Register,
+    constant: u32,
+) -> Emission {
     Emission::new(Op::WasmSimdShuffle, result, left, right, constant)
 }
 

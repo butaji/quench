@@ -5,12 +5,15 @@
 //! again by the interpreter from the same start.
 use super::dispatch::Interval;
 use super::matcher::Admission;
-use super::{canonical, Inst, Program, Search, StringClass, Text, UnitTest, ASCII_UNITS, MAXIMUM_STACK_FRAMES};
+use super::{
+    canonical, Inst, Program, Search, StringClass, Text, UnitTest, ASCII_UNITS,
+    MAXIMUM_STACK_FRAMES,
+};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::task::Poll;
 use std::sync::OnceLock;
+use std::task::Poll;
 
 /// A program for a native compiler: its own instructions and the static tables they name,
 /// owned, so the compile runs on another thread. The search of an ASCII subject begins at
@@ -45,21 +48,21 @@ pub struct NativePlan {
 /// The bit an ASCII letter and its other case differ by.
 pub const CASE_BIT: u32 = 0x20;
 
+/// Words of the ASCII units' bit mask (`ASCII_UNITS` bits, 64 to a word).
+const CASE_MASK_WORDS: usize = 2;
+
 /// The ASCII units whose case partner (`unit ^ CASE_BIT`) has the same canonical form.
-fn case_partners(unicode: bool) -> [u64; 2] {
-    let mut mask = [0u64; 2];
-    for unit in (0..ASCII_UNITS).filter(|unit| canonical(*unit, unicode) == canonical(unit ^ CASE_BIT, unicode)) {
+fn case_partners(unicode: bool) -> [u64; CASE_MASK_WORDS] {
+    let mut mask = [0u64; CASE_MASK_WORDS];
+    for unit in (0..ASCII_UNITS)
+        .filter(|unit| canonical(*unit, unicode) == canonical(unit ^ CASE_BIT, unicode))
+    {
         mask[(unit / u64::BITS) as usize] |= 1 << (unit % u64::BITS);
     }
     mask
 }
 
-/// `native_class_ends`' result where no match of the class is at the position.
-pub const CLASS_NONE: usize = usize::MAX;
-/// `native_class_ends`' result where the stack has no room for the shorter matches.
-pub const CLASS_OVERFLOW: usize = usize::MAX - 1;
-/// A packed result's count of shorter matches is above this many bits.
-pub const CLASS_COUNT_SHIFT: u32 = u32::BITS;
+pub use super::machine::{CLASS_COUNT_SHIFT, CLASS_NONE, CLASS_OVERFLOW};
 
 /// `Inst::ClassWidths` for native code (`Machine::class_ends`): the matches of class
 /// `class` (`backward` in bit 0 of `class_and_backward`, the class above it) of the ASCII
@@ -71,20 +74,51 @@ pub const CLASS_COUNT_SHIFT: u32 = u32::BITS;
 /// # Safety
 /// `classes` is `NativePlan::classes` of a live program, `class` one of its classes,
 /// `bytes[..length]` readable, and `top..stack_end` writable words.
-pub unsafe extern "C" fn native_class_ends(classes: usize, class_and_backward: usize, bytes: *const u8, length: usize, position: usize, top: *mut usize, stack_end: *mut usize, choice: usize) -> usize {
+pub unsafe extern "C" fn native_class_ends(
+    classes: usize,
+    class_and_backward: usize,
+    bytes: *const u8,
+    length: usize,
+    position: usize,
+    top: *mut usize,
+    stack_end: *mut usize,
+    choice: usize,
+) -> usize {
     // SAFETY: the caller's contract.
-    let (class, subject) = unsafe { (&*(classes as *const StringClass).add(class_and_backward >> 1), std::slice::from_raw_parts(bytes, length)) };
+    let (class, subject) = unsafe {
+        (
+            &*(classes as *const StringClass).add(class_and_backward >> 1),
+            std::slice::from_raw_parts(bytes, length),
+        )
+    };
     let ends = class.ends(subject, position, class_and_backward & 1 != 0);
-    let Some((&first, rest)) = ends.split_first() else { return CLASS_NONE };
-    let room = (stack_end as usize - top as usize) / (NATIVE_FRAME_WORDS * std::mem::size_of::<usize>());
+    let Some((&first, rest)) = ends.split_first() else {
+        return CLASS_NONE;
+    };
+    let room =
+        (stack_end as usize - top as usize) / (NATIVE_FRAME_WORDS * std::mem::size_of::<usize>());
     if rest.len() > room {
         return CLASS_OVERFLOW;
     }
-    for (index, &end) in rest.iter().rev().enumerate() {
-        // SAFETY: `room` frames fit from `top`.
-        unsafe { top.add(index * NATIVE_FRAME_WORDS).cast::<[usize; NATIVE_FRAME_WORDS]>().write([choice, end, end]) };
-    }
+    // SAFETY: `room` frames fit from `top`.
+    unsafe { push_choice_frames(top, choice, rest) };
     rest.len() << CLASS_COUNT_SHIFT | first
+}
+
+/// Writes a choice frame `(choice, end, end)` from `top` for each of `ends`, in reverse, as the
+/// interpreter pushes them.
+///
+/// # Safety
+/// `ends.len()` frames of `NATIVE_FRAME_WORDS` words are writable from `top`.
+unsafe fn push_choice_frames(top: *mut usize, choice: usize, ends: &[usize]) {
+    for (index, &end) in ends.iter().rev().enumerate() {
+        // SAFETY: the caller's contract gives room for every frame.
+        unsafe {
+            top.add(index * NATIVE_FRAME_WORDS)
+                .cast::<[usize; NATIVE_FRAME_WORDS]>()
+                .write([choice, end, end])
+        };
+    }
 }
 
 /// Where a native search goes once no match starts at its start: back to its caller, which
@@ -105,7 +139,16 @@ pub enum NativeRestarts {
 /// registers are then as they were); or `NATIVE_OVERFLOW` where the stack of
 /// `stack..stack_end` words held too few frames for the start in `*found` (the registers
 /// are then unspecified).
-pub type NativeFn = unsafe extern "C" fn(*const u8, usize, usize, *mut usize, *mut usize, *mut usize, usize, *mut usize) -> usize;
+pub type NativeFn = unsafe extern "C" fn(
+    *const u8,
+    usize,
+    usize,
+    *mut usize,
+    *mut usize,
+    *mut usize,
+    usize,
+    *mut usize,
+) -> usize;
 pub const NATIVE_FAIL: usize = usize::MAX;
 pub const NATIVE_OVERFLOW: usize = usize::MAX - 1;
 /// The units of an ASCII subject: a byte below this.
@@ -125,9 +168,6 @@ pub struct NativeCompiler {
     pub runs: u32,
     /// Starts compiling a plan, which the search polls for its code while the interpreter runs.
     pub start: fn(NativePlan) -> NativeBuild,
-    /// The optimizing tier, where the mode has one above the first: the searches (counted from
-    /// the program's first) after which its code replaces the first tier's, and its compiler.
-    pub optimize: Option<(u32, fn(NativePlan) -> NativeBuild)>,
 }
 
 /// A compile in progress: polled for the code, or `Ready(None)` where it has none.
@@ -173,10 +213,6 @@ pub(super) struct NativeSlot {
     runs: Cell<u32>,
     code: OnceCell<Option<NativeCode>>,
     building: RefCell<Option<NativeBuild>>,
-    /// The optimizing tier's code, which replaces `code` once it arrives.
-    optimized: OnceCell<NativeCode>,
-    /// The first tier's code stays: no optimizing tier, or its compile gave no code.
-    settled: Cell<bool>,
 }
 
 /// The frames a native search starts with room for; it grows to `MAXIMUM_STACK_FRAMES`.
@@ -194,23 +230,46 @@ impl Program {
     /// Adopts the ahead search registered for this program's pattern (`register_ahead`), where
     /// there is one: the program's code from its first search, with no tier above it.
     pub(crate) fn adopt_ahead(&self, key: AheadKey) {
-        let Some((entry, keep)) = AHEAD.with_borrow(|ahead| ahead.get(&key).map(|(entry, keep)| (*entry, Rc::clone(keep)))) else { return };
-        if self.native.code.set(Some(NativeCode { entry, keep: Box::new(keep) })).is_ok() {
-            self.native.settled.set(true);
-        }
+        let Some((entry, keep)) = AHEAD.with_borrow(|ahead| {
+            ahead
+                .get(&key)
+                .map(|(entry, keep)| (*entry, Rc::clone(keep)))
+        }) else {
+            return;
+        };
+        let _ = self.native.code.set(Some(NativeCode {
+            entry,
+            keep: Box::new(keep),
+        }));
     }
 
     /// The program as a native plan: its instructions and the tables they name.
     fn native_plan(&self) -> NativePlan {
-        let starts = self.starts.as_ref().map(|starts| (starts.at_start, starts.at_end, starts.units.table.0));
-        let masks = self.sets.iter().map(|set| set.table.0).chain(starts.map(|(_, _, units)| units)).collect();
-        let restarts = self.native_restarts(starts.map(|(at_start, at_end, _)| Admission { at_start, at_end, units: UnitTest::Set(self.sets.len() as u32) }));
+        let starts = self
+            .starts
+            .as_ref()
+            .map(|starts| (starts.at_start, starts.at_end, starts.units.table.0));
+        let masks = self
+            .sets
+            .iter()
+            .map(|set| set.table.0)
+            .chain(starts.map(|(_, _, units)| units))
+            .collect();
+        let restarts = self.native_restarts(starts.map(|(at_start, at_end, _)| Admission {
+            at_start,
+            at_end,
+            units: UnitTest::Set(self.sets.len() as u32),
+        }));
         NativePlan {
             insts: self.instructions.clone(),
             masks,
             lists: self.lists.clone(),
             guards: self.guards.clone(),
-            dispatches: self.dispatches.iter().map(|dispatch| dispatch.intervals().into()).collect(),
+            dispatches: self
+                .dispatches
+                .iter()
+                .map(|dispatch| dispatch.intervals().into())
+                .collect(),
             classes: self.classes.as_ptr() as usize,
             folds: [false, true].map(case_partners),
             entry: self.entry.unwrap_or(0),
@@ -237,22 +296,18 @@ impl Program {
     /// Whether a scan finds the next start (a prefix, lookahead or inner literal), or the
     /// pattern is anchored: native code then gives a failed start back to its caller.
     fn restarts_through_caller(&self) -> bool {
-        self.anchored || self.prefix.is_some() || self.lookahead.is_some() || self.inner_literal.is_some()
+        self.anchored
+            || self.prefix.is_some()
+            || self.lookahead.is_some()
+            || self.inner_literal.is_some()
     }
 
     /// The native code for this program, asked of the embedder's compiler once the program has
     /// run `NativeCompiler::runs` searches; `None` while it has none.
     #[inline(always)]
     fn native_code(&self) -> Option<&NativeCode> {
-
         if let Some(code) = self.native.code.get() {
-            if let Some(optimized) = self.native.optimized.get() {
-                return Some(optimized);
-            }
-            if self.native.settled.get() {
-                return code.as_ref();
-            }
-            return self.native_optimizing(code.as_ref());
+            return code.as_ref();
         }
         // An interpreted run compiles no native search: no call to count its searches.
         if !ENABLED.get() {
@@ -272,48 +327,14 @@ impl Program {
         let mut building = self.native.building.borrow_mut();
         if building.is_none() {
             *building = Some((compiler.start)(self.native_plan()));
-        } else if runs % POLL_EVERY != 0 {
+        } else if !runs.is_multiple_of(POLL_EVERY) {
             return None;
         }
         let Some(Poll::Ready(code)) = building.as_mut().map(|build| build()) else {
             return None;
         };
         *building = None;
-        // A program with no first-tier code has no tier above it either.
-        self.native.settled.set(code.is_none() || compiler.optimize.is_none());
         self.native.code.get_or_init(|| code).as_ref()
-    }
-
-    /// The first tier's `code` while the optimizing tier counts the program's searches toward
-    /// its compile, then compiles it, polled as the first tier's compile is.
-    #[inline(never)]
-    fn native_optimizing<'a>(&'a self, code: Option<&'a NativeCode>) -> Option<&'a NativeCode> {
-        let Some((threshold, start)) = COMPILER.get().and_then(|compiler| compiler.optimize) else {
-            self.native.settled.set(true);
-            return code;
-        };
-        let runs = self.native.runs.get().saturating_add(1);
-        self.native.runs.set(runs);
-        if runs < threshold {
-            return code;
-        }
-        let mut building = self.native.building.borrow_mut();
-        if building.is_none() {
-            *building = Some(start(self.native_plan()));
-        } else if runs % POLL_EVERY != 0 {
-            return code;
-        }
-        let Some(Poll::Ready(optimized)) = building.as_mut().map(|build| build()) else {
-            return code;
-        };
-        *building = None;
-        match optimized {
-            Some(optimized) => Some(self.native.optimized.get_or_init(|| optimized)),
-            None => {
-                self.native.settled.set(true);
-                code
-            }
-        }
     }
 
     /// `run`'s search of an ASCII subject from the search start `start` in native code: the
@@ -331,9 +352,19 @@ impl Program {
         let bytes = text.bytes()?;
         let code = self.native_code()?;
         // Code that moves on by itself searches every start up to `last` in one call.
-        let last = if self.restarts_through_caller() { None } else { Some(search.last) };
+        let last = if self.restarts_through_caller() {
+            None
+        } else {
+            Some(search.last)
+        };
         loop {
-            let (found, end) = self.native_attempt(code, bytes, (start, last.unwrap_or(start)), registers, stack)?;
+            let (found, end) = self.native_attempt(
+                code,
+                bytes,
+                (start, last.unwrap_or(start)),
+                registers,
+                stack,
+            )?;
             if end != NATIVE_FAIL {
                 return Some(Some((found, end)));
             }
@@ -350,27 +381,48 @@ impl Program {
     /// One native run from the search start `start` through `last`, on a stack grown as far
     /// as `MAXIMUM_STACK_FRAMES` allows: the start of its match and the match's end (or
     /// `NATIVE_FAIL`); `None` where the stack is not enough.
-    fn native_attempt(&self, code: &NativeCode, bytes: &[u8], (mut start, last): (usize, usize), registers: &mut [usize], stack: &mut Vec<usize>) -> Option<(usize, usize)> {
+    fn native_attempt(
+        &self,
+        code: &NativeCode,
+        bytes: &[u8],
+        (mut start, last): (usize, usize),
+        registers: &mut [usize],
+        stack: &mut Vec<usize>,
+    ) -> Option<(usize, usize)> {
         let offset = self.entry.unwrap_or(0) as usize;
-        if stack.len() < INITIAL_STACK_FRAMES * NATIVE_FRAME_WORDS {
-            stack.resize(INITIAL_STACK_FRAMES * NATIVE_FRAME_WORDS, 0);
-        }
+        let initial = INITIAL_STACK_FRAMES * NATIVE_FRAME_WORDS;
+        stack.resize(stack.len().max(initial), 0);
         loop {
             let limit = stack.as_mut_ptr().wrapping_add(stack.len());
             let mut found = start;
             // SAFETY: the code reads `bytes` below `length`, writes `registers` below the
             // program's register count, its frames between `stack` and `limit`, and `found`.
-            let end = unsafe { (code.entry)(bytes.as_ptr(), bytes.len(), start + offset, registers.as_mut_ptr(), stack.as_mut_ptr(), limit, last, &raw mut found) };
+            let end = unsafe {
+                (code.entry)(
+                    bytes.as_ptr(),
+                    bytes.len(),
+                    start + offset,
+                    registers.as_mut_ptr(),
+                    stack.as_mut_ptr(),
+                    limit,
+                    last,
+                    &raw mut found,
+                )
+            };
             if end != NATIVE_OVERFLOW {
                 return Some((found, end));
             }
             // The start whose run overflowed runs again on a larger stack.
             start = found;
             registers.fill(super::UNSET);
-            if stack.len() >= MAXIMUM_STACK_FRAMES * NATIVE_FRAME_WORDS {
-                return None;
-            }
-            stack.resize(stack.len() * STACK_GROWTH, 0);
+            grow_stack(stack)?;
         }
     }
+}
+
+/// Grows `stack` by `STACK_GROWTH` for a run that overflowed it, `None` where it already holds
+/// `MAXIMUM_STACK_FRAMES`.
+fn grow_stack(stack: &mut Vec<usize>) -> Option<()> {
+    (stack.len() < MAXIMUM_STACK_FRAMES * NATIVE_FRAME_WORDS)
+        .then(|| stack.resize(stack.len() * STACK_GROWTH, 0))
 }

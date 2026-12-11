@@ -17,9 +17,14 @@ pub(crate) trait AtomPrefix {
     /// Whether the host runs specialized programs, which a program extending it follows.
     fn specialized(&self) -> bool;
     /// Optional producer-owned obligations; ordinary execution prefixes retain none.
-    fn native_source_requests(&self) -> Option<&std::cell::RefCell<std::collections::BTreeSet<super::NativeSourceKey>>> { None }
-    fn native_global_script_calls(&self) -> &[(String, String)] { &[] }
-
+    fn native_source_requests(
+        &self,
+    ) -> Option<&std::cell::RefCell<std::collections::BTreeSet<super::NativeSourceKey>>> {
+        None
+    }
+    fn native_global_script_calls(&self) -> &[(String, String)] {
+        &[]
+    }
 }
 
 /// A standalone program numbers its atoms from zero.
@@ -75,25 +80,17 @@ impl<'a> CompilerAtoms<'a> {
         }
     }
 
-    /// The names this compilation interned, and the table's capacity
-    /// (`profile-memory`'s compiler report).
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn index_len(&self) -> usize {
-        self.index.len()
-    }
-
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn index_capacity(&self) -> usize {
-        self.index.capacity()
-    }
-
     /// The count of atoms the host's prefix had when the compilation began.
     pub(super) fn prefix_len(&self) -> usize {
         self.prefix_len
     }
 
     pub(super) fn len(&self) -> usize {
-        debug_assert_eq!(self.prefix_len, self.prefix.len(), "atom prefix grew during compilation");
+        debug_assert_eq!(
+            self.prefix_len,
+            self.prefix.len(),
+            "atom prefix grew during compilation"
+        );
         self.prefix_len + self.added.len()
     }
 

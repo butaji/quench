@@ -21,7 +21,8 @@ impl Heap {
         unsafe { self.slots.get_unchecked(index) }.cell.as_ref()
     }
 
-    #[inline] pub fn get_mut(&mut self, value: Value) -> Option<&mut Cell> {
+    #[inline]
+    pub fn get_mut(&mut self, value: Value) -> Option<&mut Cell> {
         let HeapReference::LegacySlot(index) = value.heap_reference()? else {
             return None;
         };
@@ -85,10 +86,12 @@ impl Heap {
     pub(crate) fn is_live(&self, value: Value) -> bool {
         match value.heap_reference() {
             Some(HeapReference::LegacySlot(_)) => self.get(value).is_some(),
-            Some(HeapReference::StringRecord(id)) => match super::super::small_strings::small_string_local(id) {
-                Some(local) => self.small_strings.is_live(local),
-                None => self.string_records.is_live(id),
-            },
+            Some(HeapReference::StringRecord(id)) => {
+                match super::super::small_strings::small_string_local(id) {
+                    Some(local) => self.small_strings.is_live(local),
+                    None => self.string_records.is_live(id),
+                }
+            }
             reference => record_reference_test!(self, reference, is_live, false),
         }
     }

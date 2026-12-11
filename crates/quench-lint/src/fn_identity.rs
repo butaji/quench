@@ -26,9 +26,15 @@ struct Tests(usize);
 /// `fn` type, or a handler type.
 fn erases_function(ty: &syn::Type) -> bool {
     match ty {
-        syn::Type::Ptr(pointer) => matches!(&*pointer.elem, syn::Type::Tuple(unit) if unit.elems.is_empty()),
+        syn::Type::Ptr(pointer) => {
+            matches!(&*pointer.elem, syn::Type::Tuple(unit) if unit.elems.is_empty())
+        }
         syn::Type::BareFn(_) => true,
-        syn::Type::Path(path) => path.path.segments.last().is_some_and(|last| last.ident.to_string().ends_with("Handler")),
+        syn::Type::Path(path) => path
+            .path
+            .segments
+            .last()
+            .is_some_and(|last| last.ident.to_string().ends_with("Handler")),
         _ => false,
     }
 }
@@ -38,7 +44,9 @@ fn erases_function(ty: &syn::Type) -> bool {
 fn is_address(expr: &syn::Expr) -> bool {
     match expr {
         syn::Expr::Cast(cast) => erases_function(&cast.ty) || is_address(&cast.expr),
-        syn::Expr::Field(field) => matches!(&field.member, syn::Member::Named(name) if HANDLER_FIELDS.iter().any(|field| name == field)),
+        syn::Expr::Field(field) => {
+            matches!(&field.member, syn::Member::Named(name) if HANDLER_FIELDS.iter().any(|field| name == field))
+        }
         syn::Expr::Paren(inner) => is_address(&inner.expr),
         _ => false,
     }
@@ -46,12 +54,20 @@ fn is_address(expr: &syn::Expr) -> bool {
 
 impl<'ast> Visit<'ast> for Tests {
     fn visit_expr_binary(&mut self, binary: &'ast syn::ExprBinary) {
-        self.0 += usize::from(crate::is_equality(&binary.op) && (is_address(&binary.left) || is_address(&binary.right)));
+        self.0 += usize::from(
+            crate::is_equality(&binary.op)
+                && (is_address(&binary.left) || is_address(&binary.right)),
+        );
         syn::visit::visit_expr_binary(self, binary);
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
-        self.0 += usize::from(call.func.to_token_stream().to_string().ends_with("fn_addr_eq"));
+        self.0 += usize::from(
+            call.func
+                .to_token_stream()
+                .to_string()
+                .ends_with("fn_addr_eq"),
+        );
         syn::visit::visit_expr_call(self, call);
     }
 

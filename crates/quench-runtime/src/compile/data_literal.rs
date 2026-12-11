@@ -44,8 +44,12 @@ pub(crate) fn locate(text: &str) -> Option<DataLiteral> {
 /// is a whole expression with the same surroundings.
 pub(crate) fn is_top_level_value(program: &Program<'_>, start: u32) -> bool {
     let placeholder = |value: &Expression<'_>| match value {
-        Expression::ArrayExpression(array) => array.span.start == start && array.elements.is_empty(),
-        Expression::ObjectExpression(object) => object.span.start == start && object.properties.is_empty(),
+        Expression::ArrayExpression(array) => {
+            array.span.start == start && array.elements.is_empty()
+        }
+        Expression::ObjectExpression(object) => {
+            object.span.start == start && object.properties.is_empty()
+        }
         _ => false,
     };
     program.body.iter().any(|statement| match statement {
@@ -74,7 +78,9 @@ fn substitute(text: &str, literal: std::ops::Range<usize>) -> String {
         inner[at..at + offset].fill(b' ');
         at += offset;
         let separator = inner[at..].starts_with(&SEPARATOR_PREFIX)
-            && inner.get(at + SEPARATOR_PREFIX.len()).is_some_and(|last| SEPARATOR_LAST.contains(last));
+            && inner
+                .get(at + SEPARATOR_PREFIX.len())
+                .is_some_and(|last| SEPARATOR_LAST.contains(last));
         at += match inner[at] {
             b'\n' | b'\r' => 1,
             _ if separator => SEPARATOR_PREFIX.len() + 1,
@@ -109,7 +115,10 @@ fn skip_trivia(bytes: &[u8], mut at: usize) -> usize {
             };
             at += end + 2;
         } else if rest.starts_with(b"//") {
-            at += rest.iter().position(|&byte| byte == b'\n').unwrap_or(rest.len());
+            at += rest
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .unwrap_or(rest.len());
         } else {
             return at;
         }

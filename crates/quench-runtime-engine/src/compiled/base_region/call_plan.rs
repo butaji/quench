@@ -38,160 +38,38 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-pub(crate) mod inline;
-pub(crate) mod chain;
 pub(crate) mod builtin;
+pub(crate) mod chain;
+mod direct_rows;
+pub(crate) mod inline;
+mod parts;
+pub(crate) mod shape;
+
+/// The most arguments a native call's row computes from (`Math.min(a, b)`, `parseInt(s, radix)`).
+pub(crate) const MAX_NATIVE_ARGUMENTS: u16 = 2;
+use super::super::direct_callee::DirectCallee;
+use super::super::{LaneHelper, LaneHelpers};
+use super::{Exit, NO_SYMBOLS, SLOT, Symbolic};
+use crate::aot_image::Symbol;
 use builtin::BuiltinCall;
 pub(crate) use chain::ChainRead;
 use chain::chained_reads;
-use super::{Exit, NO_SYMBOLS, SLOT, Symbolic};
-use super::super::direct_callee::DirectCallee;
-use super::super::{LaneHelper, LaneHelpers};
+use direct_rows::direct_part;
+#[cfg(test)]
+use parts::slot;
+use parts::{helper_part, part};
+pub(crate) use parts::{reload_part, spill_part};
+use quench_bjit::call::{self, CallRow, ThisRow};
+use quench_bjit::call_record::{
+    CallRecord, DirectHole, HelperHole, MAX_DIRECT_ARGC, PLACED_ARGUMENTS,
+};
+use quench_bjit::numeric::{self, Kind, Place};
+use quench_bjit::{HOLES, Stencil, padded_holes};
 use quench_runtime::bytecode::{ImmediateLayout, Register, WideInstruction};
 use quench_runtime::staged::call::{CellFacts, ENTRY_ACTIVATES, ENTRY_CELL};
 use quench_runtime::staged::frame::{ARGC_SHIFT, NATIVE_FLAG, PLAIN_FLAG};
-use quench_bjit::call::{self, CallRow, ThisRow};
-use quench_bjit::call_record::{CallRecord, DirectHole, HelperHole, MAX_DIRECT_ARGC, PLACED_ARGUMENTS};
-use quench_bjit::numeric::{self, Kind, Place};
-use quench_bjit::{HOLES, Stencil, padded_holes};
-use crate::aot_image::Symbol;
 
-/// How a body makes a call, by the instruction's operation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CallForm {
-    /// `Call`, through its callee register and argument window: direct through the callee's entry
-    /// cell where its site recorded a stable callee, else the call helper (`body_call_helper`).
-    Plain,
-    /// `Construct` over registers: the construct helper (`body_construct_helper`), which plans the
-    /// receiver's fields or activates the constructor as the lane's own construction does.
-    Construct,
-    /// Every other form (method, this-method, array, spread and forwarding calls; a `super`
-    /// or array-argument construction): the interpreter's own step made in place by the step helper,
-    /// the call it makes running the callee as any call from a helper does. These sites record no
-    /// callee to call by its entry cell, and a method call's callee is the method cache's lookup,
-    /// which no register holds for a call row to read.
-    Stepped,
-    /// `CallMethod` with a window of consecutive argument registers (`method_shape`): a site read writes the
-    /// method's value to a scratch register, which the checked direct row compares with the recorded callee.
-    Method,
-}
-
-/// A method call's site read (`plan::method_read`): the cache entry that answers the method, and the scratch register
-/// the read writes the callee to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Method {
-    pub(crate) cache: u16,
-    pub(crate) scratch: Register,
-}
-
-impl CallForm {
-    /// The form of the call `instruction` is, if a body's call chain makes it: a call form with no
-    /// result flag left but the `this` binding (the return flag is `cover`'s). `CallKnown` is the Wasm
-    /// compiler's call, which no JavaScript function holds, so it has no form. A call that binds the caller's
-    /// `this` (`SET_THIS_REGISTER`, a `super()` call) or has an `eval` flag (which declares bindings in the
-    /// caller's scope) is the step helper's own step made in place, a helper call row whatever its form: the
-    /// helper binds the frame's `this` and publishes the receiver, or runs the eval in the frame.
-    pub(crate) fn of(instruction: WideInstruction) -> Option<Self> {
-        let bound_this = if instruction.writes_current_this() { quench_runtime::bytecode::SET_THIS_REGISTER } else { 0 };
-        let op = instruction.op();
-        let calls = op.makes_script_call() && !crate::compiled::meaning_compiled::is_call_known(instruction) && instruction.result_flags() & !bound_this == 0;
-        calls.then(|| Self::shaped(instruction))
-    }
-
-    /// The form of a script call `instruction` (`of`).
-    fn shaped(instruction: WideInstruction) -> Self {
-        let in_place = instruction.writes_current_this() || instruction.resolves_dynamic_scope();
-        if crate::compiled::meaning_compiled::is_call(instruction) && !in_place {
-            Self::Plain
-        } else if crate::compiled::meaning_compiled::is_construct(instruction) && !in_place && !crate::compiled::meaning_compiled::is_super_construct(instruction)
-            && !ImmediateLayout::construct_array_arguments(instruction.imm()) {
-            Self::Construct
-        } else {
-            Self::Stepped
-        }
-    }
-
-    /// The helper whose row makes the call.
-    pub(crate) fn helper(self) -> LaneHelper {
-        match self {
-            Self::Plain => LaneHelper::Call,
-            Self::Construct => LaneHelper::ConstructCall,
-            Self::Stepped | Self::Method => LaneHelper::Step,
-        }
-    }
-}
-
-/// What a call instruction names, decoded once: the record the helper takes (`call_pc`), the
-/// register that receives the result and the form. A plain call also names the callee and receiver
-/// registers, the first argument register and the argument count (zero for the other forms, whose
-/// helpers read their own operands from the record).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CallShape {
-    pub(crate) call_pc: u32,
-    pub(crate) callee: Register,
-    pub(crate) this: Register,
-    pub(crate) window: Register,
-    pub(crate) argc: u16,
-    pub(crate) result: Register,
-    /// The call completes its caller's activation with its result (`return f(x)`): the row that
-    /// follows it does (`steps::completing`), and nothing is live after it.
-    pub(crate) returning: bool,
-    pub(crate) form: CallForm,
-    /// The method site read a `Method` call makes before its direct row (`None` for the other forms).
-    pub(crate) method: Option<Method>,
-    /// The opcode of the call record, which keys the fast-row counter of a planned direct call (`note_fast`).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) op: quench_runtime::bytecode::Op,
-}
-
-impl CallShape {
-    pub(crate) fn of(call_pc: u32, instruction: WideInstruction, form: CallForm) -> Self {
-        let imm = instruction.imm();
-        let (result, returning, op) = (instruction.result_register(), instruction.returns_from_frame(), instruction.op());
-        match form {
-            CallForm::Plain => Self {
-                call_pc,
-                callee: instruction.register_b(),
-                this: instruction.register_c(),
-                window: ImmediateLayout::call_window_base(imm),
-                argc: ImmediateLayout::argument_count(imm),
-                result,
-                returning,
-                form,
-                method: None,
-                op,
-            },
-            CallForm::Construct | CallForm::Stepped | CallForm::Method => Self { call_pc, callee: 0, this: 0, window: 0, argc: 0, result, returning, form, method: None, op },
-        }
-    }
-}
-
-/// The shape of the method call `instruction` at `call_pc` (`CallMethod`, a receiver register and a method site) as a
-/// `Method` chain: its receiver is the direct row's `this`, its callee the `scratch` register the site read writes,
-/// its arguments a window of consecutive registers the direct row reads. `None` for any other call, or one whose
-/// arguments are not consecutive (`Arguments::List` is a list of registers, not a window).
-pub(crate) fn method_shape(program: &quench_runtime::bytecode::ResidualProgram, instruction: WideInstruction, call_pc: u32, scratch: Register, returning: bool) -> Option<CallShape> {
-    if !quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::MethodCall) || instruction.writes_current_this() || instruction.resolves_dynamic_scope()
-        || instruction.direct_eval() || instruction.parameter_eval() {
-        return None;
-    }
-    let context = quench_runtime::staged::DecodeContext::of(program);
-    let invocation = quench_runtime::staged::Invocation::of(instruction, context)?;
-    let quench_runtime::staged::Receiver::Register(receiver) = invocation.receiver else { return None };
-    let quench_runtime::staged::Arguments::List(list) = invocation.arguments else { return None };
-    let start = list.start as usize;
-    let registers = program.method_arguments.get(start..start + usize::from(list.count))?;
-    let window = registers.first().copied().unwrap_or(0);
-    if !registers.iter().enumerate().all(|(k, &register)| register == window + k as Register) {
-        return None;
-    }
-    let quench_runtime::staged::Callee::Method { site, .. } = invocation.callee else { return None };
-    let cache = context.method_site(site as usize)?.cache;
-    Some(CallShape {
-        call_pc, callee: scratch, this: receiver, window, argc: list.count, result: instruction.result_register(), returning,
-        form: CallForm::Method, method: Some(Method { cache, scratch }), op: instruction.op(),
-    })
-}
+pub(crate) use shape::{CallForm, CallShape, method_shape};
 
 /// What the call site's target record says of its callee, read once (`DirectFacts::of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,7 +137,10 @@ impl DirectFacts {
     /// arguments, so the stencil's admission (validity and room) is all that is left to check.
     fn describes(&self, argc: u16) -> bool {
         let facts = self.facts;
-        facts.registers == self.registers && facts.room == self.registers && facts.params >= argc && u64::from(facts.entry) == ENTRY_ACTIVATES
+        facts.registers == self.registers
+            && facts.room == self.registers
+            && facts.params >= argc
+            && u64::from(facts.entry) == ENTRY_ACTIVATES
     }
 }
 
@@ -279,9 +160,6 @@ pub(crate) enum Declined {
     Window,
     /// The cell's facts do not describe the callee (not yet published, or another function's).
     Facts,
-    /// A returning call: its callee's activation under a host that makes proper tail calls must not
-    /// grow the stack, which only the helper row's own admission (`returning_call_admitted`) knows.
-    Returning,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,16 +175,24 @@ pub(crate) fn choose(shape: &CallShape, direct: Option<&DirectFacts>) -> Choice 
     if shape.form != CallForm::Plain && !method {
         return Choice::Helper(Declined::Form);
     }
-    let Some(facts) = direct else { return Choice::Helper(Declined::NoTarget) };
+    let Some(facts) = direct else {
+        return Choice::Helper(Declined::NoTarget);
+    };
     let declined = [
-        (usize::from(shape.argc) > MAX_DIRECT_ARGC, Declined::Arguments),
+        (
+            usize::from(shape.argc) > MAX_DIRECT_ARGC,
+            Declined::Arguments,
+        ),
         (facts.construction, Declined::Construction),
         (facts.registers == 0, Declined::Window),
         (!facts.describes(shape.argc), Declined::Facts),
     ];
     // A returning call is a candidate only where the helper would admit it: `lane_direct_callees` withholds
     // returning sites under a host with proper tail calls and a strict body (`lane_returning_call_admitted`).
-    declined.into_iter().find(|(declined, _)| *declined).map_or(Choice::Direct, |(_, why)| Choice::Helper(why))
+    declined
+        .into_iter()
+        .find(|(declined, _)| *declined)
+        .map_or(Choice::Direct, |(_, why)| Choice::Helper(why))
 }
 
 /// One stencil of a chain with its hole values, chain-local `taken` successor and exits by kind.
@@ -365,46 +251,7 @@ pub(crate) fn helper_address(helpers: LaneHelpers, helper: LaneHelper) -> Option
     match helpers {
         LaneHelpers::Process(table) => Some(HelperPlace::Address(table[helper as usize].addr())),
         LaneHelpers::Ahead => Some(HelperPlace::Symbol(helper)),
-        _ => None,
     }
-}
-
-fn slot(register: Register) -> u64 {
-    u64::from(register) * SLOT
-}
-
-fn part(stencil: &'static Stencil, holes: [u64; HOLES], exits: Vec<Exit>) -> CallPart {
-    CallPart { stencil, holes, taken: None, exits, symbols: NO_SYMBOLS }
-}
-
-pub(crate) fn spill_part(place: Place, register: Register) -> Result<CallPart, String> {
-    let row = numeric::Row { kind: Kind::Spill, dst: Place::Mem, a: place, b: Place::Mem, speculate: false };
-    Ok(part(numeric::stencil(row)?, padded_holes([slot(register)]), Vec::new()))
-}
-
-pub(crate) fn reload_part(place: Place, register: Register) -> Result<CallPart, String> {
-    Ok(part(call::stencil(CallRow::Reload(place))?, padded_holes([slot(register)]), Vec::new()))
-}
-
-fn helper_part(call_pc: u32, helper: HelperPlace, packed: Option<[u64; 2]>) -> Result<CallPart, String> {
-    let (address, symbols) = match helper {
-        HelperPlace::Address(0) => return Err("call: no helper address".to_string()),
-        HelperPlace::Address(address) => (address as u64, NO_SYMBOLS),
-        HelperPlace::Symbol(helper) => (0, [Some((HelperHole::Helper as u8, Symbol::Helper(helper as u32))), None]),
-    };
-    let exits = vec![Exit::At(call_pc), Exit::Status];
-    let mut holes = [0; HOLES];
-    holes[HelperHole::CallPc as usize] = u64::from(call_pc);
-    holes[HelperHole::Helper as usize] = address;
-    let row = match packed {
-        None => part(call::stencil(CallRow::Helper)?, holes, exits),
-        Some([first, imm]) => {
-            holes[HelperHole::PackedFirst as usize] = first;
-            holes[HelperHole::PackedImm as usize] = imm;
-            part(call::stencil(CallRow::HelperPacked)?, holes, exits)
-        }
-    };
-    Ok(CallPart { symbols, ..row })
 }
 
 /// The pinned register holding argument `k` of the call, where the call passes it by place (the leading
@@ -414,68 +261,124 @@ fn pinned_argument(plan: &CallPlan, k: usize) -> Option<(Place, Register)> {
         return None;
     }
     let register = plan.shape.window + k as Register;
-    let (place, _) = plan.spills.iter().copied().find(|&(_, spilled)| spilled == register)?;
+    let (place, _) = plan
+        .spills
+        .iter()
+        .copied()
+        .find(|&(_, spilled)| spilled == register)?;
     Some((place, register))
 }
 
 /// The place each leading argument is passed from (`CallRecord::argument_places`): its pinned register, else the window slot.
 fn argument_places(plan: &CallPlan) -> [u8; PLACED_ARGUMENTS] {
-    std::array::from_fn(|k| pinned_argument(plan, k).map_or(Place::Mem.code(), |(place, _)| place.code()))
-}
-
-/// The direct row and the record it reads, whose address is its hole 0. `arguments` is the place each leading
-/// argument is passed from (`argument_places`).
-fn direct_part(shape: &CallShape, facts: &DirectFacts, arguments: [u8; PLACED_ARGUMENTS], proven_args: u64) -> Result<(CallPart, Box<CallRecord>), String> {
-    // The callee's plain header: a native frame (NATIVE, as the u-jit's `push_native` writes it) of `argc`
-    // arguments in the callee's function, which `native_frames::link_header` links by its descriptor.
-    let packed = u64::from(facts.function) | PLAIN_FLAG | NATIVE_FLAG | ((shape.argc as u64) << ARGC_SHIFT);
-    let record = Box::new(CallRecord {
-        proven_args,
-        callee: facts.callee,
-        cell: facts.cell as u64,
-        expected: facts.validity,
-        call: facts.call,
-        caller_base: facts.caller_base,
-        packed,
-        captures: facts.captures,
-        global_this: facts.global_this.unwrap_or_default(),
-        callee_register: shape.callee,
-        this_register: shape.this,
-        args_register: shape.window,
-        result_register: shape.result,
-        argument_places: arguments,
-        descriptor: facts.descriptor,
-        env: facts.env,
-        capture: facts.capture,
-    });
-    let argc = u8::try_from(shape.argc).map_err(|e| e.to_string())?;
-    let this = if facts.lexical { ThisRow::Lexical } else if facts.global_this.is_some() { ThisRow::Sloppy } else { ThisRow::Strict };
-    let pinned = arguments.iter().any(|&place| place != Place::Mem.code());
-    let stencil = call::stencil(CallRow::Direct { argc, this, checked: !facts.held, pinned })?;
-    let mut holes = [0; HOLES];
-    holes[DirectHole::Record as usize] = std::ptr::from_ref(&*record).addr() as u64;
-    holes[DirectHole::CallPc as usize] = u64::from(shape.call_pc);
-    Ok((part(stencil, holes, vec![Exit::Status]), record))
+    std::array::from_fn(|k| {
+        let _ = pinned_argument(plan, k);
+        Place::Mem.code()
+    })
 }
 
 /// A call of the builtin's arity whose callee is that builtin declines the region: the interpreter runs the call in
 /// place (`lane_call_in_place`), and with the call inside it the region measured slower than the interpreter
 /// (TOD-2211). Any other call is planned as it is.
 fn decline_builtin(shape: &CallShape, builtin: Option<BuiltinCall>) -> Result<(), String> {
-    let Some(BuiltinCall { row }) = builtin else { return Ok(()) };
+    let Some(BuiltinCall { row }) = builtin else {
+        return Ok(());
+    };
     if shape.form != CallForm::Plain || shape.returning || shape.argc != row.arguments() {
         return Ok(());
     }
-    Err(format!("the builtin call {row:?} runs in place in the interpreter"))
+    Err(format!(
+        "the builtin call {row:?} runs in place in the interpreter"
+    ))
 }
 
 /// The chain of a helper step at `pc` (any instruction whose operation the helper runs in place):
 /// the spills, the helper row, the reloads.
-pub(crate) fn plan_step(pc: u32, helper: HelperPlace, packed: Option<[u64; 2]>, spills: &[(Place, Register)], reloads: &[(Place, Register)]) -> Result<Vec<CallPart>, String> {
-    let mut parts = spills.iter().map(|&(place, register)| spill_part(place, register)).collect::<Result<Vec<_>, _>>()?;
+pub(crate) fn plan_step(
+    pc: u32,
+    helper: HelperPlace,
+    packed: Option<[u64; 2]>,
+    spills: &[(Place, Register)],
+    reloads: &[(Place, Register)],
+) -> Result<Vec<CallPart>, String> {
+    let mut parts = spills
+        .iter()
+        .map(|&(place, register)| spill_part(place, register))
+        .collect::<Result<Vec<_>, _>>()?;
     parts.push(helper_part(pc, helper, packed)?);
     for &(place, register) in reloads {
         parts.push(reload_part(place, register)?);
+    }
+    Ok(parts)
+}
+
+/// The choice of the call's chain: a direct row where one is chosen, else the first candidate's (or the lone choice).
+fn chosen_choice(plan: &CallPlan, choices: &[(Choice, &DirectFacts)]) -> Choice {
+    choices
+        .iter()
+        .map(|(choice, _)| *choice)
+        .find(|choice| *choice == Choice::Direct)
+        .unwrap_or_else(|| {
+            choices
+                .first()
+                .map_or_else(|| choose(&plan.shape, None), |(choice, _)| *choice)
+        })
+}
+
+/// The direct rows of a plan, one per choice that is direct, each with the record it owns.
+fn direct_parts(
+    plan: &CallPlan,
+    choices: Vec<(Choice, &DirectFacts)>,
+    arguments: [u8; PLACED_ARGUMENTS],
+) -> Result<Vec<(CallPart, Box<CallRecord>)>, String> {
+    let mut directs = Vec::new();
+    for (_, facts) in choices
+        .into_iter()
+        .filter(|(choice, _)| *choice == Choice::Direct)
+    {
+        directs.push(direct_part(
+            &plan.shape,
+            facts,
+            arguments,
+            plan.proven_args,
+        )?);
+    }
+    Ok(directs)
+}
+
+/// Appends the direct rows to `parts`, each refusing to the row past every direct row and the helper
+/// row behind them (`past`: the first reload, or the next instruction), and returns the records they own.
+fn push_direct_rows(
+    parts: &mut Vec<CallPart>,
+    directs: Vec<(CallPart, Box<CallRecord>)>,
+) -> Vec<Box<CallRecord>> {
+    let past = parts.len() + directs.len() + 1;
+    let mut records = Vec::new();
+    for (mut row, owned) in directs {
+        row.taken = Some(past);
+        parts.push(row);
+        records.push(owned);
+    }
+    records
+}
+
+/// The spills of the call, then its read of the method's entry when a direct row stands (`direct_count` rows). A miss
+/// takes the helper row behind the direct rows, as a refused direct call does: the spills ran, so the frame is canonical.
+fn leading_parts(plan: &CallPlan, direct_count: usize) -> Result<Vec<CallPart>, String> {
+    let mut parts = Vec::new();
+    let read = plan.read.filter(|_| direct_count > 0);
+    for &(place, register) in plan.spills {
+        parts.push(spill_part(place, register)?);
+    }
+    if let Some((stencil, holes)) = read {
+        let helper = 1 + direct_count;
+        parts.push(CallPart {
+            stencil,
+            holes,
+            taken: None,
+            exits: vec![Exit::Ahead(helper)],
+            symbols: NO_SYMBOLS,
+        });
     }
     Ok(parts)
 }
@@ -488,17 +391,14 @@ pub(crate) fn plan_call(plan: &CallPlan) -> Result<CallChain, String> {
     if let Some(chain) = chained_reads(plan)? {
         return Ok(chain);
     }
-    let choices: Vec<(Choice, &DirectFacts)> = plan.direct.iter().map(|facts| (choose(&plan.shape, Some(facts)), facts)).collect();
-    if quench_runtime::trace::Channel::AotLanes.on() && !plan.direct.is_empty() && !choices.iter().any(|(choice, _)| *choice == Choice::Direct) {
-        eprintln!("aot-lanes: call at {} declines its direct row: {:?} (form {:?}, method {})", plan.shape.call_pc, choices.first().map(|(choice, _)| *choice), plan.shape.form, plan.shape.method.is_some());
-    }
-    let choice = choices.iter().map(|(choice, _)| *choice).find(|choice| *choice == Choice::Direct)
-        .unwrap_or_else(|| choices.first().map_or_else(|| choose(&plan.shape, None), |(choice, _)| *choice));
+    let choices: Vec<(Choice, &DirectFacts)> = plan
+        .direct
+        .iter()
+        .map(|facts| (choose(&plan.shape, Some(facts)), facts))
+        .collect();
+    let choice = chosen_choice(plan, &choices);
     let arguments = argument_places(plan);
-    let mut directs = Vec::new();
-    for (_, facts) in choices.into_iter().filter(|(choice, _)| *choice == Choice::Direct) {
-        directs.push(direct_part(&plan.shape, facts, arguments, plan.proven_args)?);
-    }
+    let directs = direct_parts(plan, choices, arguments)?;
     // A builtin callee where no direct row stands declines the region (`decline_builtin`).
     if directs.is_empty() {
         decline_builtin(&plan.shape, plan.builtin)?;
@@ -508,31 +408,18 @@ pub(crate) fn plan_call(plan: &CallPlan) -> Result<CallChain, String> {
     // passes junk (`words::dead`), so the helper took a stale register word as the argument (JetStream ML's
     // "Row index out of range": `check(j)` in a nested loop got a pointer's low bits whenever its callee's cell
     // held the stub). The direct row still reads the argument from its pin (`argument_places`).
-    let mut parts = Vec::new();
-    let read = plan.read.filter(|_| !directs.is_empty());
-    for &(place, register) in plan.spills {
-        parts.push(spill_part(place, register)?);
-    }
-    if let Some((stencil, holes)) = read {
-        // A miss takes the helper row behind the direct rows, as a refused direct call does: the spills ran, so the frame is canonical.
-        let helper = 1 + directs.len();
-        parts.push(CallPart { stencil, holes, taken: None, exits: vec![Exit::Ahead(helper)], symbols: NO_SYMBOLS });
-    }
-    // Past every direct row and the helper row that follows them: the first reload, or the next instruction.
-    let past = parts.len() + directs.len() + 1;
-    let mut records = Vec::new();
-    for (mut row, owned) in directs {
-        row.taken = Some(past);
-        parts.push(row);
-        records.push(owned);
-    }
+    let mut parts = leading_parts(plan, directs.len())?;
+    let records = push_direct_rows(&mut parts, directs);
     parts.push(helper_part(plan.shape.call_pc, plan.helper, None)?);
     for &(place, register) in plan.reloads {
         parts.push(reload_part(place, register)?);
     }
-    Ok(CallChain { parts, records, choice })
+    Ok(CallChain {
+        parts,
+        records,
+        choice,
+    })
 }
-
 
 #[cfg(test)]
 pub(crate) mod tests;

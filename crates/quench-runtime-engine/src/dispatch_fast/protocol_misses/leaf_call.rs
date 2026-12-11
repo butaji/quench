@@ -4,11 +4,12 @@
 //! payload in the rest: a leaf call's payload is its leaf form (`leaf << 3`) and argument count,
 //! a builtin or Math call's is its row, a Reflect.get call's is none.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
-use super::super::*;
 use super::super::leaf_calls::script_call_leaf_prove_miss;
 use super::super::native_calls::{builtin_miss_of, math_miss_of, reflect_get_miss};
+use super::super::*;
+use super::script_call::{ARGC_2, ARGC_3, ARGC_4};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 
 /// The kind of a parameter byte: a leaf call (`leaf_parameters`).
 const KIND_MASK: u8 = 0xc0;
@@ -20,11 +21,14 @@ pub(crate) const MATH_KIND: u8 = 2 << 6;
 /// A `Reflect.get` call (`reflect_get_miss`).
 pub(crate) const REFLECT_GET_KIND: u8 = 3 << 6;
 const PAYLOAD_MASK: u8 = !KIND_MASK;
+/// The bits of a leaf payload below its form: the argument count's (`leaf_parameters`).
+const LEAF_SHIFT: u32 = 3;
+const ARGC_MASK: u8 = 7;
 
 /// The parameters of a leaf call of `leaf` form (`PLAIN_LEAF`..`THIS_LEAF`) and argument count
 /// `argc` (at most `FIXED_ARGUMENT_COPIES`).
 pub(crate) const fn leaf_parameters(leaf: u8, argc: u8) -> u8 {
-    LEAF_KIND | (leaf << 3) | argc
+    LEAF_KIND | (leaf << LEAF_SHIFT) | argc
 }
 
 /// The leaf form and argument count of a leaf call's `parameters` (`leaf_parameters`); `None` for
@@ -34,7 +38,7 @@ pub(crate) const fn leaf_of(parameters: u8) -> Option<(u8, u16)> {
         return None;
     }
     let payload = parameters & PAYLOAD_MASK;
-    Some((payload >> 3, (payload & 7) as u16))
+    Some((payload >> LEAF_SHIFT, (payload & ARGC_MASK) as u16))
 }
 
 /// The miss body of a record of this family with static parameters `parameters`
@@ -51,27 +55,25 @@ pub(crate) const fn leaf_call_miss_of(parameters: u8) -> Handler {
 
 /// The leaf call body of a leaf-form payload (`leaf_parameters`).
 const fn leaf_miss_of_form(payload: u8) -> Handler {
-    match (payload >> 3, payload & 7) {
-        (PLAIN_LEAF, 0) => script_call_leaf_prove_miss::<PLAIN_LEAF, 0> as Handler,
-        (PLAIN_LEAF, 1) => script_call_leaf_prove_miss::<PLAIN_LEAF, 1> as Handler,
-        (PLAIN_LEAF, 2) => script_call_leaf_prove_miss::<PLAIN_LEAF, 2> as Handler,
-        (PLAIN_LEAF, 3) => script_call_leaf_prove_miss::<PLAIN_LEAF, 3> as Handler,
-        (PLAIN_LEAF, 4) => script_call_leaf_prove_miss::<PLAIN_LEAF, 4> as Handler,
-        (CAPTURE_LEAF, 0) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 0> as Handler,
-        (CAPTURE_LEAF, 1) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 1> as Handler,
-        (CAPTURE_LEAF, 2) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 2> as Handler,
-        (CAPTURE_LEAF, 3) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 3> as Handler,
-        (CAPTURE_LEAF, 4) => script_call_leaf_prove_miss::<CAPTURE_LEAF, 4> as Handler,
-        (CONTEXT_LEAF, 0) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 0> as Handler,
-        (CONTEXT_LEAF, 1) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 1> as Handler,
-        (CONTEXT_LEAF, 2) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 2> as Handler,
-        (CONTEXT_LEAF, 3) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 3> as Handler,
-        (CONTEXT_LEAF, 4) => script_call_leaf_prove_miss::<CONTEXT_LEAF, 4> as Handler,
-        (THIS_LEAF, 0) => script_call_leaf_prove_miss::<THIS_LEAF, 0> as Handler,
-        (THIS_LEAF, 1) => script_call_leaf_prove_miss::<THIS_LEAF, 1> as Handler,
-        (THIS_LEAF, 2) => script_call_leaf_prove_miss::<THIS_LEAF, 2> as Handler,
-        (THIS_LEAF, 3) => script_call_leaf_prove_miss::<THIS_LEAF, 3> as Handler,
-        (THIS_LEAF, 4) => script_call_leaf_prove_miss::<THIS_LEAF, 4> as Handler,
+    let argc = payload & ARGC_MASK;
+    match payload >> LEAF_SHIFT {
+        PLAIN_LEAF => leaf_argc_miss_of::<PLAIN_LEAF>(argc),
+        CAPTURE_LEAF => leaf_argc_miss_of::<CAPTURE_LEAF>(argc),
+        CONTEXT_LEAF => leaf_argc_miss_of::<CONTEXT_LEAF>(argc),
+        THIS_LEAF => leaf_argc_miss_of::<THIS_LEAF>(argc),
+        _ => script_call_full_miss,
+    }
+}
+
+/// The leaf call body of form `LEAF` at argument count `argc`, where the counts the rows name
+/// (0, 1, `ARGC_2`..`ARGC_4`) each take their own instance and any other count is the full miss.
+const fn leaf_argc_miss_of<const LEAF: u8>(argc: u8) -> Handler {
+    match argc {
+        0 => script_call_leaf_prove_miss::<LEAF, 0> as Handler,
+        1 => script_call_leaf_prove_miss::<LEAF, 1> as Handler,
+        ARGC_2 => script_call_leaf_prove_miss::<LEAF, { ARGC_2 as u16 }> as Handler,
+        ARGC_3 => script_call_leaf_prove_miss::<LEAF, { ARGC_3 as u16 }> as Handler,
+        ARGC_4 => script_call_leaf_prove_miss::<LEAF, { ARGC_4 as u16 }> as Handler,
         _ => script_call_full_miss,
     }
 }

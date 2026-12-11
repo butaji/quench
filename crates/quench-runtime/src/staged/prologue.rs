@@ -17,7 +17,12 @@ pub trait PrologueFrame<S: Stage>: Frame<S> {
     /// JavaScript tier enters the function (its compiled body where it runs one), and the activation
     /// continues where that completes it. `None` where the frame does not enter it.
     #[inline(always)]
-    fn tier_prologue(&mut self, _stage: &mut S, _function: u32, _parameters: u16) -> Option<Self::Control> {
+    fn tier_prologue(
+        &mut self,
+        _stage: &mut S,
+        _function: u32,
+        _parameters: u16,
+    ) -> Option<Self::Control> {
         None
     }
 
@@ -25,7 +30,12 @@ pub trait PrologueFrame<S: Stage>: Frame<S> {
     /// the receiver where `binds_this`), and the activation continues where the body leaves. `None` where the
     /// frame does not run it.
     #[inline(always)]
-    fn body_entry(&mut self, _stage: &mut S, _function: u32, _binds_this: bool) -> Option<Self::Control> {
+    fn body_entry(
+        &mut self,
+        _stage: &mut S,
+        _function: u32,
+        _binds_this: bool,
+    ) -> Option<Self::Control> {
         None
     }
 }
@@ -33,11 +43,20 @@ pub trait PrologueFrame<S: Stage>: Frame<S> {
 /// The activation entry `operation` denotes, on any stage whose frame answers `PrologueFrame`; any other
 /// operation is unresolved.
 #[inline(always)]
-pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>)
-    -> Step<S::Word, F::Control> {
+pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
     let control = match operation {
-        Operation::Prologue { function, parameters } => frame.tier_prologue(stage, function, parameters),
-        Operation::BodyEntry { function, binds_this } => frame.body_entry(stage, function, binds_this),
+        Operation::Prologue {
+            function,
+            parameters,
+        } => frame.tier_prologue(stage, function, parameters),
+        Operation::BodyEntry {
+            function,
+            binds_this,
+        } => frame.body_entry(stage, function, binds_this),
         _ => None,
     };
     match control {
@@ -48,7 +67,10 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(stage: &mut S, frame: &mut F, 
 
 /// `step` of an entry row (`RowStep::Entry`) on the interpreter's word stage, whose frame is a lane frame.
 #[inline(always)]
-pub fn step_entry<F: PrologueFrame<super::Concrete>>(stage: &mut super::Concrete, frame: &mut F,
-    operation: Operation<u64, ()>) -> Step<u64, F::Control> {
+pub fn step_entry<F: PrologueFrame<super::Concrete>>(
+    stage: &mut super::Concrete,
+    frame: &mut F,
+    operation: Operation<u64, ()>,
+) -> Step<u64, F::Control> {
     step(stage, frame, operation)
 }

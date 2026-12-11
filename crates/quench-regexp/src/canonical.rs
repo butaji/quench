@@ -29,7 +29,11 @@ pub(crate) fn canonical(value: u32, unicode: bool) -> u32 {
 /// ordered by form: the table `build.rs` writes for each mode.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn preimages(unicode: bool) -> Vec<(u32, u32)> {
-    let last = if unicode { u32::from(char::MAX) } else { BMP_MAX };
+    let last = if unicode {
+        u32::from(char::MAX)
+    } else {
+        BMP_MAX
+    };
     let mut preimages: Vec<(u32, u32)> = (0..=last)
         .filter_map(|member| {
             let key = canonical(member, unicode);

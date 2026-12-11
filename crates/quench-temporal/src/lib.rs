@@ -9,6 +9,8 @@ mod rounding;
 pub mod units {
     pub const NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
     pub const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
+    /// `NANOSECONDS_PER_SECOND` as a JavaScript number.
+    pub const NANOSECONDS_PER_SECOND_F64: f64 = NANOSECONDS_PER_SECOND as f64;
     pub const NANOSECONDS_PER_DAY: i128 = 86_400_000_000_000;
     pub const SECONDS_PER_MINUTE: i32 = 60;
     pub const DAYS_PER_WEEK: i128 = 7;

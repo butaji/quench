@@ -14,7 +14,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 #[cfg(not(feature = "source"))]
-pub(super) fn names(_: &Path, _: &str) -> Vec<String> { Vec::new() }
+pub(super) fn names(_: &Path, _: &str) -> Vec<String> {
+    Vec::new()
+}
 
 #[cfg(feature = "source")]
 pub(super) fn names(path: &Path, source: &str) -> Vec<String> {
@@ -54,7 +56,9 @@ fn collect(
         let Some(base) = path.parent() else {
             continue;
         };
-        let Ok(resolution) = super::commonjs::resolve_kept(resolver, |resolver| resolver.resolve(base, &specifier)) else {
+        let Ok(resolution) =
+            super::commonjs::resolve_kept(resolver, |resolver| resolver.resolve(base, &specifier))
+        else {
             continue;
         };
         let resolved = resolution.full_path();
@@ -75,77 +79,30 @@ struct FileExports {
     reexports: Vec<String>,
 }
 
-/// The compile-cache name a file's `FileExports` is kept under, keyed by its exact text.
-const FILE_EXPORTS_NAME: &str = "\0quench:commonjs-exports";
-
-/// `FileExports` of `source`, kept across runs: an ES module importing a CommonJS package
-/// otherwise parsed each of its files on every run.
+/// `FileExports` of `source`. A strict image has no front end to parse a text with, so it
+/// recognizes no exports.
 fn file_exports(source: &str) -> FileExports {
-    let entry = super::commonjs::text_facts_cache().entry(FILE_EXPORTS_NAME, &[source]);
-    if let Some(found) = entry.as_ref().and_then(|entry| entry.load()).and_then(|bytes| FileExports::decode(bytes.as_ref().as_ref())) {
-        return found;
-    }
-    // A strict image carries facts its build wrote; without the front end it cannot parse
-    // text it did not see. (`parse` of a text the build kept still reads its cache entry.)
     #[cfg(not(feature = "source"))]
     {
-        let _ = (&entry, source);
-        return FileExports::default();
+        let _ = source;
+        FileExports::default()
     }
     #[cfg(feature = "source")]
     {
-    let allocator = oxc_allocator::Allocator::default();
-    let parsed = oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::cjs()).parse();
-    let mut exports = Exports {
-        source,
-        names: BTreeSet::new(),
-        reexports: BTreeSet::new(),
-        required: std::collections::BTreeMap::new(),
-    };
-    exports.visit_program(&parsed.program);
-    let found = FileExports { names: exports.names.into_iter().collect(), reexports: exports.reexports.into_iter().collect() };
-    if let Some(entry) = entry {
-        entry.store(&found.encode());
-    }
-    found
-    }
-}
-
-impl FileExports {
-    /// Each list as its length, then each string as its byte length and bytes (u32 LE).
-    #[cfg(feature = "source")]
-    fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for list in [&self.names, &self.reexports] {
-            bytes.extend_from_slice(&(list.len() as u32).to_le_bytes());
-            for text in list {
-                bytes.extend_from_slice(&(text.len() as u32).to_le_bytes());
-                bytes.extend_from_slice(text.as_bytes());
-            }
+        let allocator = oxc_allocator::Allocator::default();
+        let parsed =
+            oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::cjs()).parse();
+        let mut exports = Exports {
+            source,
+            names: BTreeSet::new(),
+            reexports: BTreeSet::new(),
+            required: std::collections::BTreeMap::new(),
+        };
+        exports.visit_program(&parsed.program);
+        FileExports {
+            names: exports.names.into_iter().collect(),
+            reexports: exports.reexports.into_iter().collect(),
         }
-        bytes
-    }
-
-    fn decode(mut bytes: &[u8]) -> Option<Self> {
-        let number = |bytes: &mut &[u8]| -> Option<usize> {
-            let (head, rest) = bytes.split_first_chunk::<{ size_of::<u32>() }>()?;
-            *bytes = rest;
-            usize::try_from(u32::from_le_bytes(*head)).ok()
-        };
-        let list = |bytes: &mut &[u8]| -> Option<Vec<String>> {
-            let count = number(bytes)?;
-            (0..count)
-                .map(|_| {
-                    let length = number(bytes)?;
-                    let (text, rest) = bytes.split_at_checked(length)?;
-                    *bytes = rest;
-                    String::from_utf8(text.to_vec()).ok()
-                })
-                .collect()
-        };
-        let names = list(&mut bytes)?;
-        let reexports = list(&mut bytes)?;
-        bytes.is_empty().then_some(Self { names, reexports })
     }
 }
 
@@ -173,15 +130,21 @@ fn callee_is(callee: &Expression<'_>, object: Option<&str>, property: &str) -> b
 #[cfg(feature = "source")]
 fn exporting_descriptor(object: &ObjectExpression<'_>) -> bool {
     let value = |name: &str| {
-        object.properties.iter().find_map(|property| match property {
-            ObjectPropertyKind::ObjectProperty(property) if property.key.static_name().as_deref() == Some(name) => {
-                Some(&property.value)
-            }
-            _ => None,
-        })
+        object
+            .properties
+            .iter()
+            .find_map(|property| match property {
+                ObjectPropertyKind::ObjectProperty(property)
+                    if property.key.static_name().as_deref() == Some(name) =>
+                {
+                    Some(&property.value)
+                }
+                _ => None,
+            })
     };
     value("value").is_some()
-        || value("get").is_some() && matches!(value("enumerable"), Some(Expression::BooleanLiteral(flag)) if flag.value)
+        || value("get").is_some()
+            && matches!(value("enumerable"), Some(Expression::BooleanLiteral(flag)) if flag.value)
 }
 #[cfg(feature = "source")]
 fn identifier(expression: &Expression<'_>, expected: &str) -> bool {
@@ -226,9 +189,34 @@ fn identifier_prefix(source: &str) -> Option<&str> {
     Some(&source[..end])
 }
 #[cfg(feature = "source")]
+impl Exports<'_> {
+    /// Babel's `Object.keys(_x).forEach(function (key) { ... exports[key] = _x[key] })`, where
+    /// `callee` is the `forEach` member: re-exports the module `_x` requires.
+    fn babel_key_reexport(&mut self, callee: &Expression<'_>) {
+        if let Expression::StaticMemberExpression(member) = callee {
+            if let Expression::CallExpression(keys) = &member.object {
+                if callee_is(&keys.callee, Some("Object"), "keys") {
+                    if let Some(Expression::Identifier(module)) = keys
+                        .arguments
+                        .first()
+                        .and_then(|argument| argument.as_expression())
+                    {
+                        if let Some(specifier) = self.required.get(module.name.as_str()) {
+                            self.reexports.insert(specifier.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "source")]
 impl<'a> Visit<'a> for Exports<'_> {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        if let (BindingPattern::BindingIdentifier(binding), Some(init)) = (&declarator.id, &declarator.init) {
+        if let (BindingPattern::BindingIdentifier(binding), Some(init)) =
+            (&declarator.id, &declarator.init)
+        {
             let specifier = require_specifier(init).or_else(|| match init {
                 // `_interopRequireWildcard(require("x"))` and similar helpers.
                 Expression::CallExpression(call) if call.arguments.len() == 1 => {
@@ -237,17 +225,25 @@ impl<'a> Visit<'a> for Exports<'_> {
                 _ => None,
             });
             if let Some(specifier) = specifier {
-                self.required.insert(binding.name.to_string(), specifier.to_owned());
+                self.required
+                    .insert(binding.name.to_string(), specifier.to_owned());
             }
         }
         walk::walk_variable_declarator(self, declarator);
     }
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        let argument = |index: usize| call.arguments.get(index).and_then(|argument| argument.as_expression());
+        let argument = |index: usize| {
+            call.arguments
+                .get(index)
+                .and_then(|argument| argument.as_expression())
+        };
         if callee_is(&call.callee, Some("Object"), "defineProperty") {
             // `Object.defineProperty(exports, "name", { enumerable: true, get() {...} })`.
-            if let (Some(target), Some(Expression::StringLiteral(name)), Some(Expression::ObjectExpression(descriptor))) =
-                (argument(0), argument(1), argument(2))
+            if let (
+                Some(target),
+                Some(Expression::StringLiteral(name)),
+                Some(Expression::ObjectExpression(descriptor)),
+            ) = (argument(0), argument(1), argument(2))
             {
                 if exported_object(target) && exporting_descriptor(descriptor) {
                     self.names.insert(name.value.to_string());
@@ -255,7 +251,9 @@ impl<'a> Visit<'a> for Exports<'_> {
             }
         } else if callee_is(&call.callee, None, "__exportStar") {
             // TypeScript's `__exportStar(require("x"), exports)`, also via `tslib.`.
-            if let (Some(specifier), Some(target)) = (argument(0).and_then(require_specifier), argument(1)) {
+            if let (Some(specifier), Some(target)) =
+                (argument(0).and_then(require_specifier), argument(1))
+            {
                 if exported_object(target) {
                     self.reexports.insert(specifier.to_owned());
                 }
@@ -266,18 +264,7 @@ impl<'a> Visit<'a> for Exports<'_> {
                 self.reexports.insert(specifier.to_owned());
             }
         } else if callee_is(&call.callee, None, "forEach") {
-            // Babel's `Object.keys(_x).forEach(function (key) { ... exports[key] = _x[key] })`.
-            if let Expression::StaticMemberExpression(member) = &call.callee {
-                if let Expression::CallExpression(keys) = &member.object {
-                    if callee_is(&keys.callee, Some("Object"), "keys") {
-                        if let Some(Expression::Identifier(module)) = keys.arguments.first().and_then(|argument| argument.as_expression()) {
-                            if let Some(specifier) = self.required.get(module.name.as_str()) {
-                                self.reexports.insert(specifier.clone());
-                            }
-                        }
-                    }
-                }
-            }
+            self.babel_key_reexport(&call.callee);
         }
         walk::walk_call_expression(self, call);
     }

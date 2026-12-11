@@ -9,8 +9,8 @@ use super::wasm_instance::{Instance, Storage, WasmInstance};
 use super::wasm_machine::ConcreteInstance;
 use super::wasm_step::Step;
 use crate::bytecode::{Op, WideInstruction};
-use crate::{Value, WasmType};
 use crate::wasm::integer::I64BinaryOperator as Binary;
+use crate::{Value, WasmType};
 
 #[test]
 fn the_table_names_the_register_and_instance_opcodes() {
@@ -34,8 +34,7 @@ fn the_table_names_the_register_and_instance_opcodes() {
 }
 
 #[test]
-fn only_a_global_access_reads_a_global() {
-}
+fn only_a_global_access_reads_a_global() {}
 
 #[test]
 fn a_constant_defines_one_register_and_a_fill_its_window() {
@@ -89,7 +88,11 @@ fn an_f32_global_keeps_the_payload_of_a_nan() {
 
 #[test]
 fn a_64_bit_global_holds_its_whole_payload_even_in_the_tag_space() {
-    let payloads = [0x0123_4567_89ab_cdefu64, (-0.0f64).to_bits(), 0x7ffc_0000_0000_0001];
+    let payloads = [
+        0x0123_4567_89ab_cdefu64,
+        (-0.0f64).to_bits(),
+        0x7ffc_0000_0000_0001,
+    ];
     for ty in [WasmType::I64, WasmType::F64] {
         for word in payloads {
             let (globals, loaded) = stored(ty, word);

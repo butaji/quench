@@ -12,7 +12,7 @@ NumberOperation::Extreme 3 max binary64
 NumberOperation::Imul 1 int32
 NumberOperation::IncDec 4 increment int32, overflow leaves
 NumberOperation::Unary 7 Negate int32
-NumberOperation::BitwiseNot 5 int32
+NumberOperation::BitwiseNot 1 int32
 NumberOperation::ToNumeric 0 int32
 NumberOperation::Math 2 Sqrt binary64
 NumberOperation::IntCase 10 int32, labels 0..=7

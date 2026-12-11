@@ -5,12 +5,14 @@
 
 use super::parser::{Event, Head, HeadOutcome, Kind, ParseError, Parser};
 use super::{class, get_slot, put_slot, Class, Slot};
-use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{call_method, get, is_nullish, node_state, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's default `parser.maxHeaderPairs`.
 const DEFAULT_MAX_HEADER_PAIRS: f64 = 2000.0;
+/// The header lines a header pair takes: its name and its value.
+pub(crate) const HEADER_LINES_PER_PAIR: usize = 2;
 /// The CLI switch that makes every parser lenient unless its owner chooses.
 pub(crate) const INSECURE_PARSER_FLAG: &str = "--insecure-http-parser";
 
@@ -28,14 +30,29 @@ pub(crate) enum Executed {
 /// defers to `--insecure-http-parser`.
 pub(crate) fn create(c: &mut Context<'_>, kind: Kind, socket: RootId, owner: RootId) -> Outcome {
     let max_header_size = get(c, owner, "maxHeaderSize")?;
-    let max_header_size = if is_nullish(c, max_header_size) { 0.0 } else { c.to_number(max_header_size)? };
-    let limit = if max_header_size > 0.0 { max_header_size } else { super::max_header_size(c) };
+    let max_header_size = if is_nullish(c, max_header_size) {
+        0.0
+    } else {
+        c.to_number(max_header_size)?
+    };
+    let limit = if max_header_size > 0.0 {
+        max_header_size
+    } else {
+        super::max_header_size(c)
+    };
     let insecure = get(c, owner, "insecureHTTPParser")?;
     let lenient = match c.rooted_value(insecure).and_then(|value| value.as_bool()) {
         Some(lenient) => lenient,
-        None => c.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.enabled(INSECURE_PARSER_FLAG),
+        None => node_state(c)
+            .borrow()
+            .config
+            .cli
+            .enabled(INSECURE_PARSER_FLAG),
     };
-    let id = c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().http.add_parser(Parser::new(kind, limit as usize, lenient));
+    let id = node_state(c)
+        .borrow_mut()
+        .http
+        .add_parser(Parser::new(kind, limit as usize, lenient));
     let parser = c.object_rooted()?;
     let id = c.number(id as f64);
     put_slot(c, parser, Slot::ParserId, id)?;
@@ -54,11 +71,22 @@ fn parser_id(c: &mut Context<'_>, parser: RootId) -> Result<Option<u64>, RootedE
         return Ok(None);
     }
     let id = get_slot(c, parser, Slot::ParserId)?;
-    Ok(c.rooted_value(id).and_then(|value| value.as_number()).map(|id| id as u64))
+    Ok(c.rooted_value(id)
+        .and_then(|value| value.as_number())
+        .map(|id| id as u64))
 }
 
-fn with_parser<T>(c: &mut Context<'_>, id: u64, operation: impl FnOnce(&mut Parser) -> T) -> Option<T> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().http.parsers.get_mut(&id).map(operation)
+fn with_parser<T>(
+    c: &mut Context<'_>,
+    id: u64,
+    operation: impl FnOnce(&mut Parser) -> T,
+) -> Option<T> {
+    node_state(c)
+        .borrow_mut()
+        .http
+        .parsers
+        .get_mut(&id)
+        .map(operation)
 }
 
 /// Whether the parser is inside a message: a connection that is not idle.
@@ -70,7 +98,12 @@ pub(crate) fn in_message(c: &mut Context<'_>, parser: RootId) -> Result<bool, Ro
 }
 
 /// Whether the current message has outlived its server's head or request timeout.
-pub(crate) fn expired(c: &mut Context<'_>, parser: RootId, headers_timeout: f64, request_timeout: f64) -> Result<bool, RootedError> {
+pub(crate) fn expired(
+    c: &mut Context<'_>,
+    parser: RootId,
+    headers_timeout: f64,
+    request_timeout: f64,
+) -> Result<bool, RootedError> {
     let Some(id) = parser_id(c, parser)? else {
         return Ok(false);
     };
@@ -88,7 +121,11 @@ pub(crate) fn expired(c: &mut Context<'_>, parser: RootId, headers_timeout: f64,
 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 
 /// `parser.execute(data)` with Node's callbacks.
-pub(crate) fn execute(c: &mut Context<'_>, parser: RootId, data: RootId) -> Result<Executed, RootedError> {
+pub(crate) fn execute(
+    c: &mut Context<'_>,
+    parser: RootId,
+    data: RootId,
+) -> Result<Executed, RootedError> {
     let Some(id) = parser_id(c, parser)? else {
         return Ok(Executed::Consumed);
     };
@@ -97,7 +134,7 @@ pub(crate) fn execute(c: &mut Context<'_>, parser: RootId, data: RootId) -> Resu
         if !parser.in_message() && !bytes.is_empty() {
             parser.started = Some(std::time::Instant::now());
         }
-        parser.push(&bytes);
+        parser.push(bytes);
     });
     loop {
         let Some(event) = with_parser(c, id, Parser::next) else {
@@ -107,33 +144,55 @@ pub(crate) fn execute(c: &mut Context<'_>, parser: RootId, data: RootId) -> Resu
             Err(failure) => return Ok(Executed::Failed(parse_error(c, &failure)?)),
             Ok(None) => return Ok(Executed::Consumed),
             Ok(Some(Event::Head(head))) => {
-                let kind = with_parser(c, id, |parser| parser.kind()).unwrap_or(Kind::Request);
-                let outcome = headers_complete(c, parser, kind, head)?;
-                with_parser(c, id, |parser| parser.resolve_head(outcome));
-                if outcome == HeadOutcome::Upgrade {
-                    let rest = with_parser(c, id, Parser::take_remaining).unwrap_or_default();
-                    return Ok(Executed::Upgraded(rest));
-                }
-                if with_parser(c, id, |parser| parser.at_message_start()).unwrap_or(false) {
-                    message_complete(c, id, parser, Vec::new())?;
+                if let Some(upgraded) = head_event(c, id, parser, head)? {
+                    return Ok(upgraded);
                 }
             }
-            Ok(Some(Event::Body(body))) => {
-                let incoming = get(c, parser, "incoming")?;
-                if !is_nullish(c, incoming) && !crate::modules::stream_shared_vm::truthy_member(c, incoming, "_dumped")? {
-                    let chunk = crate::modules::buffer_shared_vm::from_vec(c, body)?;
-                    let accepted = call_method(c, incoming, "push", &[chunk])?;
-                    if !c.truthy_rooted(accepted)? {
-                        let socket = get(c, parser, "socket")?;
-                        if !is_nullish(c, socket) {
-                            call_method(c, socket, "pause", &[])?;
-                        }
-                    }
-                }
-            }
+            Ok(Some(Event::Body(body))) => body_chunk(c, parser, body)?,
             Ok(Some(Event::Complete(trailers))) => message_complete(c, id, parser, trailers)?,
         }
     }
+}
+
+/// A parsed head builds the message's objects; an upgrade ends the parse, and a message without
+/// a body completes with its head.
+fn head_event(
+    c: &mut Context<'_>,
+    id: u64,
+    parser: RootId,
+    head: Head,
+) -> Result<Option<Executed>, RootedError> {
+    let kind = with_parser(c, id, |parser| parser.kind()).unwrap_or(Kind::Request);
+    let outcome = headers_complete(c, parser, kind, head)?;
+    with_parser(c, id, |parser| parser.resolve_head(outcome));
+    if outcome == HeadOutcome::Upgrade {
+        let rest = with_parser(c, id, Parser::take_remaining).unwrap_or_default();
+        return Ok(Some(Executed::Upgraded(rest)));
+    }
+    if with_parser(c, id, |parser| parser.at_message_start()).unwrap_or(false) {
+        message_complete(c, id, parser, Vec::new())?;
+    }
+    Ok(None)
+}
+
+/// A body chunk goes to the message unless the message was dumped; a full message pauses the
+/// socket.
+fn body_chunk(c: &mut Context<'_>, parser: RootId, body: Vec<u8>) -> Result<(), RootedError> {
+    let incoming = get(c, parser, "incoming")?;
+    if is_nullish(c, incoming)
+        || crate::modules::stream_shared_vm::truthy_member(c, incoming, "_dumped")?
+    {
+        return Ok(());
+    }
+    let chunk = crate::modules::buffer_shared_vm::from_vec(c, body)?;
+    let accepted = call_method(c, incoming, "push", &[chunk])?;
+    if !c.truthy_rooted(accepted)? {
+        let socket = get(c, parser, "socket")?;
+        if !is_nullish(c, socket) {
+            call_method(c, socket, "pause", &[])?;
+        }
+    }
+    Ok(())
 }
 
 /// `parser.finish()`: the end of input, with the error an unfinished message makes.
@@ -163,9 +222,14 @@ fn parse_error(c: &mut Context<'_>, failure: &ParseError) -> Outcome {
 }
 
 /// `freeParser(parser, req, socket)`: the host parser goes; the object forgets its peers.
-pub(crate) fn free(c: &mut Context<'_>, parser: RootId, request: Option<RootId>, socket: RootId) -> Result<(), RootedError> {
+pub(crate) fn free(
+    c: &mut Context<'_>,
+    parser: RootId,
+    request: Option<RootId>,
+    socket: RootId,
+) -> Result<(), RootedError> {
     if let Some(id) = parser_id(c, parser)? {
-        c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().http.parsers.remove(&id);
+        node_state(c).borrow_mut().http.parsers.remove(&id);
         let undefined = c.undefined();
         put_slot(c, parser, Slot::ParserId, undefined)?;
         let null = c.null();
@@ -184,7 +248,11 @@ pub(crate) fn free(c: &mut Context<'_>, parser: RootId, request: Option<RootId>,
 }
 
 /// Tell a response parser its request was `HEAD`: the response has no body.
-pub(crate) fn set_head_request(c: &mut Context<'_>, parser: RootId, head_request: bool) -> Result<(), RootedError> {
+pub(crate) fn set_head_request(
+    c: &mut Context<'_>,
+    parser: RootId,
+    head_request: bool,
+) -> Result<(), RootedError> {
     if let Some(id) = parser_id(c, parser)? {
         with_parser(c, id, |parser| parser.set_head_request(head_request));
     }
@@ -192,34 +260,21 @@ pub(crate) fn set_head_request(c: &mut Context<'_>, parser: RootId, head_request
 }
 
 /// `parserOnHeadersComplete`: the message object, then the side's `onIncoming`.
-fn headers_complete(c: &mut Context<'_>, parser: RootId, kind: Kind, head: Head) -> Result<HeadOutcome, RootedError> {
+fn headers_complete(
+    c: &mut Context<'_>,
+    parser: RootId,
+    kind: Kind,
+    head: Head,
+) -> Result<HeadOutcome, RootedError> {
     let socket = get(c, parser, "socket")?;
-    let server = if is_nullish(c, socket) { c.undefined() } else { get(c, socket, "server")? };
-    let custom = if is_nullish(c, server) { c.undefined() } else { get_slot(c, server, Slot::IncomingMessageClass)? };
-    let constructor = if c.truthy_rooted(custom)? { custom } else { class(c, Class::IncomingMessage)? };
-    let incoming = c.construct_rooted(constructor, constructor, &[socket])?;
-    put(c, parser, "incoming", incoming)?;
-    put_number(c, incoming, "httpVersionMajor", f64::from(head.major))?;
-    put_number(c, incoming, "httpVersionMinor", f64::from(head.minor))?;
-    let version = c.string_rooted(&format!("{}.{}", head.major, head.minor));
-    put(c, incoming, "httpVersion", version)?;
-    let server_join = if is_nullish(c, server) { c.undefined() } else { get(c, server, "joinDuplicateHeaders")? };
-    let join = if c.truthy_rooted(server_join)? { server_join } else { get(c, parser, "joinDuplicateHeaders")? };
-    put(c, incoming, "joinDuplicateHeaders", join)?;
-    let url = c.string_rooted(&head.url);
-    put(c, incoming, "url", url)?;
-    put_bool(c, incoming, "upgrade", head.upgrade)?;
-    let mut lines = Vec::with_capacity(head.headers.len() * 2);
-    for (name, value) in &head.headers {
-        lines.push(c.string_rooted(name));
-        lines.push(c.string_rooted(value));
-    }
-    let maximum = get(c, parser, "maxHeaderPairs")?;
-    let maximum = c.rooted_value(maximum).and_then(|value| value.as_number()).unwrap_or(0.0);
-    let count = if maximum > 0.0 { (lines.len() as f64).min(maximum) } else { lines.len() as f64 };
-    let lines = c.array_rooted(&lines)?;
-    let count = c.number(count);
-    call_method(c, incoming, "_addHeaderLines", &[lines, count])?;
+    let server = if is_nullish(c, socket) {
+        c.undefined()
+    } else {
+        get(c, socket, "server")?
+    };
+    let incoming = head_message(c, parser, socket, server, &head)?;
+    let limit = header_pair_limit(c, parser)?;
+    add_header_lines(c, incoming, &head.headers, limit)?;
     match kind {
         Kind::Request => {
             let method = c.string_rooted(&head.method);
@@ -235,21 +290,113 @@ fn headers_complete(c: &mut Context<'_>, parser: RootId, kind: Kind, head: Head)
     }
 }
 
+/// The message object a head builds: its version, joined-header mode, URL and upgrade flag.
+fn head_message(
+    c: &mut Context<'_>,
+    parser: RootId,
+    socket: RootId,
+    server: RootId,
+    head: &Head,
+) -> Result<RootId, RootedError> {
+    let incoming = construct_incoming(c, parser, socket, server)?;
+    put_number(c, incoming, "httpVersionMajor", f64::from(head.major))?;
+    put_number(c, incoming, "httpVersionMinor", f64::from(head.minor))?;
+    let version = c.string_rooted(&format!("{}.{}", head.major, head.minor));
+    put(c, incoming, "httpVersion", version)?;
+    let join = join_duplicate_headers(c, parser, server)?;
+    put(c, incoming, "joinDuplicateHeaders", join)?;
+    let url = c.string_rooted(&head.url);
+    put(c, incoming, "url", url)?;
+    put_bool(c, incoming, "upgrade", head.upgrade)?;
+    Ok(incoming)
+}
+
+/// The parser's `maxHeaderPairs` as a limit on header lines: none when it is zero.
+fn header_pair_limit(c: &mut Context<'_>, parser: RootId) -> Result<Option<f64>, RootedError> {
+    let maximum = get(c, parser, "maxHeaderPairs")?;
+    let maximum = c
+        .rooted_value(maximum)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0);
+    Ok((maximum > 0.0).then_some(maximum))
+}
+
+/// The request or response object of a head: the socket's server class when it names one, else
+/// the default. The parser keeps it as its `incoming`.
+fn construct_incoming(
+    c: &mut Context<'_>,
+    parser: RootId,
+    socket: RootId,
+    server: RootId,
+) -> Result<RootId, RootedError> {
+    let custom = if is_nullish(c, server) {
+        c.undefined()
+    } else {
+        get_slot(c, server, Slot::IncomingMessageClass)?
+    };
+    let constructor = if c.truthy_rooted(custom)? {
+        custom
+    } else {
+        class(c, Class::IncomingMessage)?
+    };
+    let incoming = c.construct_rooted(constructor, constructor, &[socket])?;
+    put(c, parser, "incoming", incoming)?;
+    Ok(incoming)
+}
+
+/// The message's `joinDuplicateHeaders`: the server's when it sets one, else the parser's.
+fn join_duplicate_headers(
+    c: &mut Context<'_>,
+    parser: RootId,
+    server: RootId,
+) -> Result<RootId, RootedError> {
+    let server_join = if is_nullish(c, server) {
+        c.undefined()
+    } else {
+        get(c, server, "joinDuplicateHeaders")?
+    };
+    if c.truthy_rooted(server_join)? {
+        Ok(server_join)
+    } else {
+        get(c, parser, "joinDuplicateHeaders")
+    }
+}
+
+/// Node's `_addHeaderLines(lines, count)` over `[name, value]` pairs, where `count` is the
+/// lines taken: all of them, or at most `limit` when a limit is set.
+fn add_header_lines(
+    c: &mut Context<'_>,
+    incoming: RootId,
+    pairs: &[(String, String)],
+    limit: Option<f64>,
+) -> Result<(), RootedError> {
+    let mut lines = Vec::with_capacity(pairs.len() * HEADER_LINES_PER_PAIR);
+    for (name, value) in pairs {
+        lines.push(c.string_rooted(name));
+        lines.push(c.string_rooted(value));
+    }
+    let count = match limit {
+        Some(limit) => (lines.len() as f64).min(limit),
+        None => lines.len() as f64,
+    };
+    let lines = c.array_rooted(&lines)?;
+    let count = c.number(count);
+    call_method(c, incoming, "_addHeaderLines", &[lines, count]).map(drop)
+}
+
 /// `parserOnMessageComplete`: the message completes with its trailers and ends.
-fn message_complete(c: &mut Context<'_>, id: u64, parser: RootId, trailers: Vec<(String, String)>) -> Result<(), RootedError> {
+fn message_complete(
+    c: &mut Context<'_>,
+    id: u64,
+    parser: RootId,
+    trailers: Vec<(String, String)>,
+) -> Result<(), RootedError> {
     with_parser(c, id, |parser| parser.started = None);
     let incoming = get(c, parser, "incoming")?;
     if !is_nullish(c, incoming) {
         put_bool(c, incoming, "complete", true)?;
         if !trailers.is_empty() {
-            let mut lines = Vec::with_capacity(trailers.len() * 2);
-            for (name, value) in &trailers {
-                lines.push(c.string_rooted(name));
-                lines.push(c.string_rooted(value));
-            }
-            let count = c.number(lines.len() as f64);
-            let lines = c.array_rooted(&lines)?;
-            call_method(c, incoming, "_addHeaderLines", &[lines, count])?;
+            add_header_lines(c, incoming, &trailers, None)?;
         }
         let null = c.null();
         call_method(c, incoming, "push", &[null])?;

@@ -21,20 +21,24 @@ pub(crate) fn immediate(constant: &Constant) -> Option<Value> {
 /// A numeric constant is a static semantic value, regardless of machine view.
 pub(crate) fn constant_number(constants: &[Constant], operand: Operand) -> Option<f64> {
     (operand.kind() == Some(OperandKind::Constant)).then_some(())?;
-    constants.get(usize::from(operand.payload())).and_then(immediate).and_then(Value::as_number)
-}
-
-/// Whether an immediate is an int32 Number in its tagged encoding.
-pub(crate) fn is_int32(value: Value) -> bool {
-    Type::immediate(value).is_subtype(Type::INT32)
+    constants
+        .get(usize::from(operand.payload()))
+        .and_then(immediate)
+        .and_then(Value::as_number)
 }
 
 /// A constant's type: an immediate's (an int32 number, its own range), a string's or a BigInt's.
 pub(crate) fn constant_type(constant: &Constant) -> Type {
     match constant {
-        Constant::String(_) | Constant::StringUnits(_) => Type::language(quench_runtime::ValueType::String),
+        Constant::String(_) | Constant::StringUnits(_) => {
+            Type::language(quench_runtime::ValueType::String)
+        }
         Constant::BigInt(_) => Type::language(quench_runtime::ValueType::BigInt),
-        constant => immediate(constant).map_or(Type::ANY, |value|
-            value.as_int().map_or_else(|| Type::immediate(value), |int| Type::int(IntRange::singleton(int)))),
+        constant => immediate(constant).map_or(Type::ANY, |value| {
+            value.as_int().map_or_else(
+                || Type::immediate(value),
+                |int| Type::int(IntRange::singleton(int)),
+            )
+        }),
     }
 }

@@ -57,7 +57,12 @@ o.push(acc, [...gen()].join());
 /// keep their semantics.
 #[test]
 fn proxy_get_traps_match_node() {
-    assert_eq!(printed(SOURCE, "proxy-get.js"), ["12000|9000|recv|TypeError|TypeError|TypeError|TypeError|H,string,true,3|H,string,false,3|50000|TypeError|TypeError|b0|2500|2,4,6|number|true|a,b,g|{\"v\":5}|2000|1,2,3|1000"]);
+    assert_eq!(
+        printed(SOURCE, "proxy-get.js"),
+        [
+            "12000|9000|recv|TypeError|TypeError|TypeError|TypeError|H,string,true,3|H,string,false,3|50000|TypeError|TypeError|b0|2500|2,4,6|number|true|a,b,g|{\"v\":5}|2000|1,2,3|1000"
+        ]
+    );
 }
 
 /// The stores `proxy_set_traps_match_node` runs.
@@ -104,7 +109,12 @@ o.push([...gen()].join());
 /// and generator and async callers keep their semantics.
 #[test]
 fn proxy_set_traps_match_node() {
-    assert_eq!(printed(SET_SOURCE, "proxy-set.js"), ["4|4|10|string:a:0:true;string:a:1:true|4|TypeError,f,TypeError,f,TypeError,f|0,1,2|RangeError,f,RangeError,f|0,1,2|TypeError,f,TypeError,f|TypeError,f,TypeError,f|ok,f,ok,f|:4|11|1|TypeError|0,1,TypeError,3,TypeError,TypeError|0,1,2|99"]);
+    assert_eq!(
+        printed(SET_SOURCE, "proxy-set.js"),
+        [
+            "4|4|10|string:a:0:true;string:a:1:true|4|TypeError,f,TypeError,f,TypeError,f|0,1,2|RangeError,f,RangeError,f|0,1,2|TypeError,f,TypeError,f|TypeError,f,TypeError,f|ok,f,ok,f|:4|11|1|TypeError|0,1,TypeError,3,TypeError,TypeError|0,1,2|99"
+        ]
+    );
 }
 
 /// The stores `reflect_set_through_proxy_receivers_matches_node` runs.
@@ -168,7 +178,12 @@ print(o.join('|'));
 /// revoked proxy included), also from a `set` trap running in the lane.
 #[test]
 fn reflect_set_through_proxy_receivers_matches_node() {
-    assert_eq!(printed(RECEIVER_SOURCE, "reflect-set-receiver.js"), ["true|5|true|{\"a\":5,\"b\":6}|true|{\"a\":9}|true|{\"a\":9,\"x\":9}|true|true|gopd:a;def:a:{\"value\":7};gopd:n;def:n:{\"value\":8,\"writable\":true,\"enumerable\":true,\"configurable\":true}|true|def:a|true|def:a;gopd:a|false|false|false|false|true|true|{\"a\":2}|true|true|true|[\"x\"]|true|1|TypeError|true|true|def|true|def,protogopd|true|def,protogopd,getter|1999|1999|9:n|1999"]);
+    assert_eq!(
+        printed(RECEIVER_SOURCE, "reflect-set-receiver.js"),
+        [
+            "true|5|true|{\"a\":5,\"b\":6}|true|{\"a\":9}|true|{\"a\":9,\"x\":9}|true|true|gopd:a;def:a:{\"value\":7};gopd:n;def:n:{\"value\":8,\"writable\":true,\"enumerable\":true,\"configurable\":true}|true|def:a|true|def:a;gopd:a|false|false|false|false|true|true|{\"a\":2}|true|true|true|[\"x\"]|true|1|TypeError|true|true|def|true|def,protogopd|true|def,protogopd,getter|1999|1999|9:n|1999"
+        ]
+    );
 }
 
 /// The source `trapless_proxy_reads_match_node` runs.
@@ -229,7 +244,12 @@ print(o.join('|'));
 /// A read through proxies whose handlers have no `get` trap completes in the lane (a data value, an absent key, a getter run with the proxy as receiver) as the target's would, through nested proxies, arrays, functions, revoked proxies, handlers gaining or losing the trap, prototype chains and returning reads.
 #[test]
 fn trapless_proxy_reads_match_node() {
-    assert_eq!(printed(TRAPLESS_GET_SOURCE, "get2.js"), ["1,str,inh,,proxy,5,|1,str,inh,,other,5,|200|50|f2function|1,1,trap,1,proto,1,1|111TypeError|RangeError|undefined|true,3|1,2,3|other1|5"]);
+    assert_eq!(
+        printed(TRAPLESS_GET_SOURCE, "get2.js"),
+        [
+            "1,str,inh,,proxy,5,|1,str,inh,,other,5,|200|50|f2function|1,1,trap,1,proto,1,1|111TypeError|RangeError|undefined|true,3|1,2,3|other1|5"
+        ]
+    );
 }
 
 /// The source `trapless_proxy_stores_match_node` runs.
@@ -288,7 +308,12 @@ print(o.join('|'));
 /// A store through proxies whose handlers have no `set`, `getOwnPropertyDescriptor` or `defineProperty` trap writes the target in the lane as OrdinarySet with the proxy as receiver does: setters, read-only and frozen properties, nested proxies, inherited receivers, handlers gaining traps, and revoked proxies keep their semantics.
 #[test]
 fn trapless_proxy_stores_match_node() {
-    assert_eq!(printed(TRAPLESS_SET_SOURCE, "set2.js"), ["4|{\"a\":4,\"fresh\":4}|a,fresh|3:setter:true:0|TypeError,TypeError,TypeError,TypeError|3|4|EEEE|xExE|xExE|2|2|d:a,d:a,d:a,g:a,g:a,g:a|0,1,200,3,4,-1,-1|a:4|[0,2,4,6]|2|012TypeError|33"]);
+    assert_eq!(
+        printed(TRAPLESS_SET_SOURCE, "set2.js"),
+        [
+            "4|{\"a\":4,\"fresh\":4}|a,fresh|3:setter:true:0|TypeError,TypeError,TypeError,TypeError|3|4|EEEE|xExE|xExE|2|2|d:a,d:a,d:a,g:a,g:a,g:a|0,1,200,3,4,-1,-1|a:4|[0,2,4,6]|2|012TypeError|33"
+        ]
+    );
 }
 
 /// The source `set_trap_results_through_returned_calls_match_node` runs.
@@ -320,7 +345,12 @@ print(o.join('|'));
 /// A strict store's falsish result is the `TypeError` of the store wherever the trap returns it from: its own `return`, a returned call to a function or a native (`Reflect.set`), and a chain of returned calls.
 #[test]
 fn set_trap_results_through_returned_calls_match_node() {
-    assert_eq!(printed(CHAINED_SET_SOURCE, "set3.js"), ["TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish|0,1,2|ok,ok,ok,ok|0,1,2|TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish|0,1,2|ok,ok,ok,ok|0,1,2|ok,TypeError:'set' on proxy: trap returned falsish,ok,TypeError:'set' on proxy: trap returned falsish|0,1,2|TypeError,TypeError,TypeError|'set' on proxy: trap returned falsish for property 'someName'|E,E,E"]);
+    assert_eq!(
+        printed(CHAINED_SET_SOURCE, "set3.js"),
+        [
+            "TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish|0,1,2|ok,ok,ok,ok|0,1,2|TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish,TypeError:'set' on proxy: trap returned falsish|0,1,2|ok,ok,ok,ok|0,1,2|ok,TypeError:'set' on proxy: trap returned falsish,ok,TypeError:'set' on proxy: trap returned falsish|0,1,2|TypeError,TypeError,TypeError|'set' on proxy: trap returned falsish for property 'someName'|E,E,E"
+        ]
+    );
 }
 
 /// The source `array_proxy_traps_keep_length_and_element_invariants_match_node` runs.
@@ -375,7 +405,12 @@ print(o.join('|'));
 /// A proxied array's `length` and elements read and store through the lane's trap activations unless the target constrains them: frozen arrays, a read-only `length`, a non-configurable element, expandos, holes, arguments objects, and the Vue-style array operations behave as in Node.
 #[test]
 fn array_proxy_traps_keep_length_and_element_invariants_match_node() {
-    assert_eq!(printed(ARRAY_PROXY_SOURCE, "arr1.js"), ["70|40|[3,2,3,null,null,3]6|TypeError|TypeError|none|TypeError|TypeError|TypeError|TypeError|TypeError|x,,3,3|3:2|1,3:1:2"]);
+    assert_eq!(
+        printed(ARRAY_PROXY_SOURCE, "arr1.js"),
+        [
+            "70|40|[3,2,3,null,null,3]6|TypeError|TypeError|none|TypeError|TypeError|TypeError|TypeError|TypeError|x,,3,3|3:2|1,3:1:2"
+        ]
+    );
 }
 
 /// The accesses `proxy_trap_results_meet_the_targets_invariants` runs: each trap changes its
@@ -417,5 +452,10 @@ print(o.join("|"));
 /// does not.
 #[test]
 fn proxy_trap_results_meet_the_targets_invariants() {
-    assert_eq!(printed(INVARIANT_SOURCE, "proxy-invariants.js"), ["plain:readonly:get:TypeError:TypeError|plain:readonly:set:TypeError:TypeError:warm:TypeError:1|plain:getterless:get:TypeError:undefined|plain:getterless:set:TypeError:TypeError:warm:TypeError:1|plain:freeze:get:TypeError:TypeError|plain:freeze:set:TypeError:TypeError:warm:TypeError:1|plain:sealed:get:9:undefined|plain:sealed:set:1:1:warm:TypeError:1|plain:extensions:get:9:undefined|plain:extensions:set:1:1:warm:TypeError:1|array:readonly:get:TypeError:TypeError|array:readonly:set:TypeError:TypeError:warm:TypeError:1|array:getterless:get:TypeError:undefined|array:getterless:set:TypeError:TypeError:warm:TypeError:1|array:freeze:get:TypeError:TypeError|array:freeze:set:TypeError:TypeError:warm:TypeError:1|array:sealed:get:9:undefined|array:sealed:set:1:1:warm:TypeError:1|array:extensions:get:9:undefined|array:extensions:set:1:1:warm:TypeError:1|map:readonly:get:TypeError:TypeError|map:readonly:set:TypeError:TypeError:warm:TypeError:1|map:getterless:get:TypeError:undefined|map:getterless:set:TypeError:TypeError:warm:TypeError:1|map:freeze:get:TypeError:TypeError|map:freeze:set:TypeError:TypeError:warm:TypeError:1|map:sealed:get:9:undefined|map:sealed:set:1:1:warm:TypeError:1|map:extensions:get:9:undefined|map:extensions:set:1:1:warm:TypeError:1|set:readonly:get:TypeError:TypeError|set:readonly:set:TypeError:TypeError:warm:TypeError:1|set:getterless:get:TypeError:undefined|set:getterless:set:TypeError:TypeError:warm:TypeError:1|set:freeze:get:TypeError:TypeError|set:freeze:set:TypeError:TypeError:warm:TypeError:1|set:sealed:get:9:undefined|set:sealed:set:1:1:warm:TypeError:1|set:extensions:get:9:undefined|set:extensions:set:1:1:warm:TypeError:1"]);
+    assert_eq!(
+        printed(INVARIANT_SOURCE, "proxy-invariants.js"),
+        [
+            "plain:readonly:get:TypeError:TypeError|plain:readonly:set:TypeError:TypeError:warm:TypeError:1|plain:getterless:get:TypeError:undefined|plain:getterless:set:TypeError:TypeError:warm:TypeError:1|plain:freeze:get:TypeError:TypeError|plain:freeze:set:TypeError:TypeError:warm:TypeError:1|plain:sealed:get:9:undefined|plain:sealed:set:1:1:warm:TypeError:1|plain:extensions:get:9:undefined|plain:extensions:set:1:1:warm:TypeError:1|array:readonly:get:TypeError:TypeError|array:readonly:set:TypeError:TypeError:warm:TypeError:1|array:getterless:get:TypeError:undefined|array:getterless:set:TypeError:TypeError:warm:TypeError:1|array:freeze:get:TypeError:TypeError|array:freeze:set:TypeError:TypeError:warm:TypeError:1|array:sealed:get:9:undefined|array:sealed:set:1:1:warm:TypeError:1|array:extensions:get:9:undefined|array:extensions:set:1:1:warm:TypeError:1|map:readonly:get:TypeError:TypeError|map:readonly:set:TypeError:TypeError:warm:TypeError:1|map:getterless:get:TypeError:undefined|map:getterless:set:TypeError:TypeError:warm:TypeError:1|map:freeze:get:TypeError:TypeError|map:freeze:set:TypeError:TypeError:warm:TypeError:1|map:sealed:get:9:undefined|map:sealed:set:1:1:warm:TypeError:1|map:extensions:get:9:undefined|map:extensions:set:1:1:warm:TypeError:1|set:readonly:get:TypeError:TypeError|set:readonly:set:TypeError:TypeError:warm:TypeError:1|set:getterless:get:TypeError:undefined|set:getterless:set:TypeError:TypeError:warm:TypeError:1|set:freeze:get:TypeError:TypeError|set:freeze:set:TypeError:TypeError:warm:TypeError:1|set:sealed:get:9:undefined|set:sealed:set:1:1:warm:TypeError:1|set:extensions:get:9:undefined|set:extensions:set:1:1:warm:TypeError:1"
+        ]
+    );
 }

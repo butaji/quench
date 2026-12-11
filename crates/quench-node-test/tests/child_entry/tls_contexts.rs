@@ -155,7 +155,9 @@ const marker={};assert.throws(()=>tls.createSecureContext({get ca(){throw marker
 fn native_tls_context_retains_real_certificate_material_and_view_offsets_match_node() {
     // Node's own fixture keys, read from the pinned checkout the oracle tests run against.
     let fixture_key = |name: &str| {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/node/test/fixtures/keys").join(name);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/node/test/fixtures/keys")
+            .join(name);
         std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
     };
     let cert = fixture_key("agent1-cert.pem");

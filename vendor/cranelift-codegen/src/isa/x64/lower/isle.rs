@@ -468,6 +468,14 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
     }
 
     #[inline]
+    fn lone_value(&mut self, value: Value) -> bool {
+        matches!(
+            self.lower_ctx.get_value_as_source_or_const(value).inst,
+            crate::machinst::InputSourceInst::UniqueUse(..)
+        )
+    }
+
+    #[inline]
     fn has_avx512vl(&mut self) -> bool {
         self.backend.x64_flags.has_avx512vl()
     }
@@ -1391,6 +1399,18 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         fused.then_some(inst)
     }
 
+    /// Whether `value`'s register holds it zero-extended from 32 bits: its instruction writes a 32-bit register
+    /// (`zeroes_upper32`), or it is a block parameter every argument of which does (`zero_upper32_params`).
+    fn value32_zeros_upper32(&mut self, value: Value) -> bool {
+        let f = self.lower_ctx.f;
+        zeroes_upper32(f, value)
+            || self
+                .lower_ctx
+                .zero_upper32_params
+                .get_or_insert_with(|| zero_upper32_params(f))
+                .contains(f.dfg.resolve_aliases(value))
+    }
+
     /// Quench: whether any lowered instruction reads `inst`'s overflow flag as a value.
     fn overflow_flag_read(&mut self, inst: Inst) -> bool {
         let flag = self.lower_ctx.dfg().inst_results(inst)[1];
@@ -2117,3 +2137,77 @@ const I8X16_USHR_MASKS: [u8; 128] = [
     0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
     0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
 ];
+
+/// Quench: whether `value` (32 bits wide) arrives with the upper 32 bits zeroed: a parameter of the function its
+/// signature extends (`uext`: each caller zero-extends it), or the result of an instruction that writes its register
+/// as a 32-bit operation: ALU arithmetic (checked or not), shifts, constants (`movl`, `xorl`) and loads of at most
+/// 32 bits (`movl`, `movzx`).
+fn zeroes_upper32(f: &crate::ir::Function, value: Value) -> bool {
+    let inst = match f.dfg.value_def(f.dfg.resolve_aliases(value)) {
+        crate::ir::ValueDef::Result(inst, 0) => inst,
+        crate::ir::ValueDef::Param(block, at) if Some(block) == f.layout.entry_block() => {
+            return f.signature.params[at].extension == crate::ir::ArgumentExtension::Uext;
+        }
+        _ => return false,
+    };
+    matches!(
+        f.dfg.insts[inst].opcode(),
+        Opcode::Iadd
+            | Opcode::Isub
+            | Opcode::Imul
+            | Opcode::Band
+            | Opcode::Bor
+            | Opcode::Bxor
+            | Opcode::Ishl
+            | Opcode::Ushr
+            | Opcode::Iconst
+            | Opcode::Load
+            | Opcode::Uload8
+            | Opcode::Uload16
+            | Opcode::Uload32
+            | Opcode::SaddOverflow
+            | Opcode::SsubOverflow
+            | Opcode::SmulOverflow
+    )
+}
+
+/// Quench: the 32-bit parameters of blocks other than the entry (whose arguments come from the caller, upper bits
+/// unspecified) every argument of which `zeroes_upper32` or is another such parameter. A loop counter arrives from
+/// the entry and from its own step, so this is the greatest fixpoint: start from every parameter and drop one an
+/// argument fails until none changes. Register moves, spills and reloads copy all 64 bits, so the zeroed upper
+/// half travels with the value.
+fn zero_upper32_params(f: &crate::ir::Function) -> crate::entity::EntitySet<Value> {
+    let entry = f.layout.entry_block();
+    let mut params = crate::entity::EntitySet::new();
+    let blocks = f.layout.blocks().filter(|block| Some(*block) != entry);
+    for &param in blocks.flat_map(|block| f.dfg.block_params(block)) {
+        if f.dfg.value_type(param) == types::I32 {
+            params.insert(param);
+        }
+    }
+    while drop_unzeroed_params(f, &mut params) {}
+    params
+}
+
+/// Removes from `params` each one some branch passes an argument that is neither zeroing nor in `params`; whether
+/// any was removed.
+fn drop_unzeroed_params(f: &crate::ir::Function, params: &mut crate::entity::EntitySet<Value>) -> bool {
+    let mut dropped = false;
+    let branches = f.layout.blocks().filter_map(|block| f.layout.last_inst(block));
+    for inst in branches {
+        let dfg = &f.dfg;
+        for call in dfg.insts[inst].branch_destination(&dfg.jump_tables, &dfg.exception_tables) {
+            let target = dfg.block_params(call.block(&dfg.value_lists));
+            for (&param, arg) in target.iter().zip(call.args(&dfg.value_lists)) {
+                let zeroed = match arg {
+                    crate::ir::BlockArg::Value(arg) => {
+                        zeroes_upper32(f, arg) || params.contains(dfg.resolve_aliases(arg))
+                    }
+                    _ => false,
+                };
+                dropped |= !zeroed && params.remove(param);
+            }
+        }
+    }
+    dropped
+}

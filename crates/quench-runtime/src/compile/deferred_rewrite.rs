@@ -21,11 +21,23 @@ impl<'a> Compiler<'a> {
         self.rewrite_now(function)
     }
 
+    /// Starts the rewrites of function `id`, which the load finished early. A load that
+    /// encodes it writes it unlowered, so its rewrites wait for its first read as a kept
+    /// record's do (`defers_kept_rewrites`); only one that runs pays them.
+    pub(super) fn start_early_rewrite(&mut self, id: u32, function: &mut BcFunction) -> replay::Rewrite {
+        if self.replays.load_encoding.is_some()
+            && self.defers_kept_rewrites(id as usize, function)
+        {
+            return replay::Rewrite::Deferred;
+        }
+        self.start_rewrite(function)
+    }
+
     /// Runs the rewrites of `function` at the load, and says where the sites they add start.
     fn rewrite_now(&mut self, function: &mut BcFunction) -> replay::Rewrite {
         let start = replay::RewriteStart {
-            field_sites: self.field_sites.len() as u32,
-            superinstructions: self.superinstructions.len() as u32,
+            field_sites: self.sites.field_sites.len() as u32,
+            superinstructions: self.sites.superinstructions.len() as u32,
         };
         self.rewrite_function(function);
         replay::Rewrite::Loaded(start)
@@ -35,7 +47,7 @@ impl<'a> Compiler<'a> {
     /// when their records are dropped for good, not encoded (`load_encoding`) or compared
     /// with their replays (`lowers_at_load`), and a program records them nowhere else.
     fn defers_rewrites(&self) -> bool {
-        self.replayable_source && self.may_defer_rewrites()
+        self.replays.replayable_source && self.may_defer_rewrites()
     }
 
     /// Whether any record's rewrites may wait for its first read: nothing encodes or compares
@@ -43,7 +55,7 @@ impl<'a> Compiler<'a> {
     /// the load while the load encodes it (`load_encoding`), because that encoding is made
     /// from the lowered record as the load finishes it (`LoadEncoding::add`).
     pub(super) fn may_defer_rewrites(&self) -> bool {
-        self.load_encoding.is_none() && self.may_defer_kept_rewrites()
+        self.replays.load_encoding.is_none() && self.may_defer_kept_rewrites()
     }
 
     /// Whether the rewrites of a kept function may wait for its first read, as far as the
@@ -54,7 +66,6 @@ impl<'a> Compiler<'a> {
         crate::DYNAMIC_EXECUTION_ENABLED
             && self.mode == SpecializationMode::Enabled
             && !lowers_at_load()
-            && !cfg!(feature = "profile-aggregate")
     }
 
     /// Whether some record of the program awaits its rewrites, which its first read runs: a
@@ -69,8 +80,10 @@ impl<'a> Compiler<'a> {
     /// the load encodes whole (`load_encoding`) and whose records a first read decodes. The
     /// root runs at once, so its rewrites stay in the load.
     fn defers_kept_rewrites(&mut self, id: usize, function: &BcFunction) -> bool {
-        let kept_form = self.eval_context.is_some() || self.load_encoding.is_some();
-        let defers = kept_form && id != crate::vm::ROOT_FUNCTION_ID as usize && self.may_defer_kept_rewrites();
+        let kept_form = self.eval_context.is_some() || self.replays.load_encoding.is_some();
+        let defers = kept_form
+            && id != crate::vm::ROOT_FUNCTION_ID as usize
+            && self.may_defer_kept_rewrites();
         if defers {
             self.deferred_rewrite_code += function.code.len();
             self.kept_rewrites.push(id as u32);
@@ -80,7 +93,12 @@ impl<'a> Compiler<'a> {
 
     /// Starts the rewrites of the load's function in `slot`, a replayable one's (`replay`) as
     /// `start_rewrite` settles them; the function, released from `slot`, when they are deferred.
-    pub(super) fn rewrite_replayable(&mut self, id: usize, slot: &mut Option<BcFunction>, replay: Option<&mut replay::FunctionReplay>) -> Option<Box<replay::ReleasedFunction>> {
+    pub(super) fn rewrite_replayable(
+        &mut self,
+        id: usize,
+        slot: &mut Option<BcFunction>,
+        replay: Option<&mut replay::FunctionReplay>,
+    ) -> Option<Box<replay::ReleasedFunction>> {
         let function = slot.as_mut()?;
         let Some(replay) = replay else {
             if !self.defers_kept_rewrites(id, function) {
@@ -88,46 +106,52 @@ impl<'a> Compiler<'a> {
             }
             return None;
         };
-        if self.load_encoding.is_some() {
+        if self.replays.load_encoding.is_some() {
             // The load encodes what it releases, so only a function it keeps reaches here: its
             // rewrites wait as those of a function with no replay do, and it is never released,
             // as `start_rewrite` would never defer it under the encoding.
-            replay.rewrite = if self.defers_kept_rewrites(id, function) { Rewrite::Deferred } else { self.rewrite_now(function) };
+            replay.rewrite = if self.defers_kept_rewrites(id, function) {
+                Rewrite::Deferred
+            } else {
+                self.rewrite_now(function)
+            };
             return None;
         }
         replay.rewrite = self.start_rewrite(function);
-        matches!(replay.rewrite, Rewrite::Deferred).then(|| slot.take().map(replay::ReleasedFunction::of))?
+        matches!(replay.rewrite, Rewrite::Deferred)
+            .then(|| slot.take().map(replay::ReleasedFunction::of))?
     }
 
     /// Settles `function`, whose rewrites started as `rewrite`. The record is released after
     /// and only its header stays, so a load that drops it settles just the dispatch class the
-    /// header keeps. One that encodes it finishes it as a replay would, against tables whose
-    /// entries for it are final (`lower_settled`); `verify-replay` keeps the whole record to
-    /// compare each replay with.
+    /// header keeps, and one that encodes it writes it unlowered for its first read to lower.
     pub(super) fn settle_early(&mut self, rewrite: &Rewrite, function: &mut BcFunction) {
-        if matches!(rewrite, Rewrite::Deferred) {
-            // Its replay settles it after its rewrites.
-        } else if cfg!(feature = "verify-replay") || self.load_encoding.is_some() {
-            let undefined_constant = self.constant(Constant::Undefined);
-            let solved = self.lower_function(function, undefined_constant);
-            function.register_roots = liveness::register_roots_from(function, self.method_arguments(), self.field_sites.as_slice(), self.superinstructions.as_slice(), solved);
-        } else {
+        // A deferred rewrite's replay settles the function after its rewrites.
+        if !matches!(rewrite, Rewrite::Deferred) || self.replays.load_encoding.is_some() {
             self.settle_dispatch_only(function);
         }
     }
 
     /// Applies function `id`'s replayed rewrites as `rewrite_plan` settles them.
-    pub(super) fn rewrite_replayed(&mut self, program: &'a crate::bytecode::ResidualProgram, id: u32, rewrite: Rewrite, function: &mut BcFunction) {
+    pub(super) fn rewrite_replayed(
+        &mut self,
+        program: &'a crate::bytecode::ResidualProgram,
+        id: u32,
+        rewrite: Rewrite,
+        function: &mut BcFunction,
+    ) {
         match rewrite_plan(program, id, rewrite, function.code.len()) {
             RewritePlan::Skip => {}
             RewritePlan::Replay(start) => {
-                self.field_sites.skip_to(start.field_sites as usize);
-                self.superinstructions.skip_to(start.superinstructions as usize);
+                self.sites.field_sites.skip_to(start.field_sites as usize);
+                self.sites
+                    .superinstructions
+                    .skip_to(start.superinstructions as usize);
                 self.rewrite_function(function);
             }
             RewritePlan::Append => {
-                self.field_sites = SiteTable::grow(&program.field_sites);
-                self.superinstructions = SiteTable::grow(&program.superinstructions);
+                self.sites.field_sites = SiteTable::grow(&program.field_sites);
+                self.sites.superinstructions = SiteTable::grow(&program.superinstructions);
                 self.rewrite_function(function);
             }
         }
@@ -143,7 +167,11 @@ impl<'a> Compiler<'a> {
 /// load's `settle_dispatch` would have taken it after them; the rewrites that fuse instructions
 /// can change the instruction count the class reads. A record whose rewrites stay unrun keeps
 /// the class the load settled, which is the one a load that skips them takes.
-pub(crate) fn settle_deferred_rewrite(program: &crate::bytecode::ResidualProgram, id: u32, function: &mut BcFunction) {
+pub(crate) fn settle_deferred_rewrite(
+    program: &crate::bytecode::ResidualProgram,
+    id: u32,
+    function: &mut BcFunction,
+) {
     if !program.specialized {
         return;
     }
@@ -181,7 +209,12 @@ enum RewritePlan {
     Skip,
 }
 
-fn rewrite_plan(program: &crate::bytecode::ResidualProgram, id: u32, rewrite: Rewrite, code: usize) -> RewritePlan {
+fn rewrite_plan(
+    program: &crate::bytecode::ResidualProgram,
+    id: u32,
+    rewrite: Rewrite,
+    code: usize,
+) -> RewritePlan {
     match rewrite {
         Rewrite::Loaded(start) => RewritePlan::Replay(start),
         Rewrite::Deferred => match program.settled_rewrite(id) {
@@ -189,21 +222,34 @@ fn rewrite_plan(program: &crate::bytecode::ResidualProgram, id: u32, rewrite: Re
             Some(None) => RewritePlan::Skip,
             None => {
                 let (fields, supers) = (&program.field_sites, &program.superinstructions);
-                let start = RewriteStart { field_sites: fields.len() as u32, superinstructions: supers.len() as u32 };
-                let fits = fields.spare() >= code / FIELD_SITE_WINDOW && supers.spare() >= code / SUPERINSTRUCTION_WINDOW;
+                let start = RewriteStart {
+                    field_sites: fields.len() as u32,
+                    superinstructions: supers.len() as u32,
+                };
+                let fits = fields.spare() >= code / FIELD_SITE_WINDOW
+                    && supers.spare() >= code / SUPERINSTRUCTION_WINDOW;
                 program.record_rewrite(id, fits.then_some(start));
-                if fits { RewritePlan::Append } else { RewritePlan::Skip }
+                if fits {
+                    RewritePlan::Append
+                } else {
+                    RewritePlan::Skip
+                }
             }
         },
     }
 }
 
-
 impl crate::bytecode::ResidualProgram {
     /// What an earlier replay of function `id` settled: its sites' start, or `None` for their
     /// skip. Read out of the cell before a plan records its own choice.
     fn settled_rewrite(&self, id: u32) -> Option<Option<RewriteStart>> {
-        self.rewrite_ranges.settled.borrow().get(id as usize).copied().unwrap_or(Settled::UNSETTLED).get()
+        self.rewrite_ranges
+            .settled
+            .borrow()
+            .get(id as usize)
+            .copied()
+            .unwrap_or(Settled::UNSETTLED)
+            .get()
     }
 
     /// Notes where the sites of function `id`'s deferred rewrites start, or `None` if they stayed unrun.

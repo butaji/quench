@@ -58,7 +58,7 @@ impl Vm {
             let on_fulfilled =
                 self.shadow_realm_import_handler(export_name, caller_global, false)?;
             let on_rejected = self.shadow_realm_import_handler(export_name, caller_global, true)?;
-            let then_atom = self.intern_atom("then");
+            let then_atom = self.atom.runtime.then;
             let then = self.get_property(p, import, then_atom)?;
             self.call_value(p, then, import, &[on_fulfilled, on_rejected])
         })();
@@ -108,6 +108,17 @@ impl Vm {
             return self.with_realm_type_error(p, caller, "ShadowRealm import failed");
         }
         let namespace = args.first().copied().unwrap_or(Value::UNDEFINED);
+        self.shadow_realm_export_value(p, namespace, export_name, caller)
+    }
+
+    /// The export `export_name` of the imported `namespace`, as `caller`'s realm takes it.
+    fn shadow_realm_export_value(
+        &mut self,
+        p: &ResidualProgram,
+        namespace: Value,
+        export_name: Value,
+        caller: Value,
+    ) -> Result<Value, JsError> {
         let descriptor = self.object_get_own_property_descriptor(p, &[namespace, export_name])?;
         if descriptor.is_undefined() {
             return self.with_realm_type_error(p, caller, "ShadowRealm export not found");
@@ -117,16 +128,11 @@ impl Vm {
         };
         let export_atom = self.intern_js_atom(&export_name);
         let value = self.get_property(p, namespace, export_atom)?;
-        if self.is_function(value) {
-            return self.wrap_shadow_callable(p, value, caller);
-        }
-        if self.is_object_like(value) {
-            return self.with_realm_type_error(
-                p,
-                caller,
-                "ShadowRealm imported value must be primitive or callable",
-            );
-        }
-        Ok(value)
+        self.cross_shadow_value(
+            p,
+            value,
+            caller,
+            "ShadowRealm imported value must be primitive or callable",
+        )
     }
 }

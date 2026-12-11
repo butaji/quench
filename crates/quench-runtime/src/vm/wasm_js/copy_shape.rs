@@ -3,10 +3,11 @@
 //! binding, proved on its bytecode, so any spelling of the helper is recognized and no source
 //! text or name decides it.
 
+use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use super::*;
-use crate::bytecode::{Atom, FieldBase, FieldLookup, Operand, OperandKind, Register, RETURN_REGISTER};
-use crate::staged::{Arguments, CallOperation, Callee, DecodeContext, Invocation, NumberOperation, Operation, Receiver};
-use crate::vm::operations::NumberArithmetic;
+use crate::bytecode::{Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register};
+use crate::staged::meaning_facts::{ValueStep, value_step};
+use crate::staged::{Arguments, Callee, DecodeContext, Invocation, Operation, Receiver};
 
 /// What a register or a frame local holds in a candidate helper body, as the walk proves it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,10 @@ enum BodyValue {
     Other,
 }
 
+/// The parameter the body's `copyWithin` reads its source from, and the one its byte count comes from.
+const SOURCE_PARAMETER: usize = 1;
+const COUNT_PARAMETER: usize = 2;
+
 /// The call's arguments, in order: `dest`, `src` and `src + num`.
 const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
     BodyValue::Parameter(0),
@@ -36,8 +41,9 @@ const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
 /// load, one `copyWithin` read of the view, one addition of parameters 1 and 2, one call of the method on
 /// the view with the arguments above, and a return of that call's result. Moves and loads of the
 /// parameters may appear around them; nothing else may.
-struct CopyWithinBody<'a> {
-    program: &'a ResidualProgram,
+struct CopyWithinBody {
+    /// The atom of `copyWithin` (`RuntimeAtoms::copy_within`).
+    copy_within: Atom,
     /// The frame local each of the three parameters arrives in.
     locals: [usize; 3],
     /// What each register holds, `Other` past the end.
@@ -52,9 +58,12 @@ struct CopyWithinBody<'a> {
     returned: bool,
 }
 
-impl CopyWithinBody<'_> {
+impl CopyWithinBody {
     fn value(&self, register: Register) -> BodyValue {
-        self.registers.get(usize::from(register)).copied().unwrap_or(BodyValue::Other)
+        self.registers
+            .get(usize::from(register))
+            .copied()
+            .unwrap_or(BodyValue::Other)
     }
 
     fn define(&mut self, register: Register, value: BodyValue) {
@@ -82,42 +91,45 @@ impl CopyWithinBody<'_> {
 
     /// Walks one operation; `false` where the body holds any other operation.
     fn step(&mut self, operation: Operation<(), ()>, flags: Register) -> bool {
+        let step = value_step(operation);
         if self.returned {
-            return matches!(operation, Operation::Nop);
+            return matches!(step, ValueStep::Nop);
         }
-        match operation {
-            Operation::Call(CallOperation::Site(call)) => self.invoke(call, flags),
-            Operation::Return { source } if flags == 0 => self.ret(source),
-            _ => flags == 0 && self.data(operation),
+        match step {
+            ValueStep::Call(call) => self.invoke(call, flags),
+            ValueStep::Return(source) if flags == 0 => self.ret(source),
+            _ => flags == 0 && self.data(step),
         }
     }
 
-    /// The value operations of the body: parameter and capture loads, the view's method read, the sum.
-    fn data(&mut self, operation: Operation<(), ()>) -> bool {
-        match operation {
-            Operation::Nop => true,
-            Operation::Move { destination, source } => {
+    /// The value steps of the body: parameter and capture loads, the view's method read, the sum.
+    fn data(&mut self, step: ValueStep) -> bool {
+        match step {
+            ValueStep::Nop => true,
+            ValueStep::Move {
+                destination,
+                source,
+            } => {
                 let value = self.value(source);
                 self.define(destination, value);
                 true
             }
-            Operation::LoadLocalPlain { destination, slot }
-            | Operation::LoadLocalChecked { destination, slot, .. } => self.load_local(destination, slot),
-            Operation::LoadCapture { destination, depth, slot, root: false } => {
-                self.load_capture(destination, depth, slot)
-            }
-            Operation::GetField {
-                lookup: FieldLookup::Atom { atom, base, .. },
+            ValueStep::LoadLocal { destination, slot } => self.load_local(destination, slot),
+            ValueStep::LoadCapture {
                 destination,
-                ..
+                depth,
+                slot,
+            } => self.load_capture(destination, depth, slot),
+            ValueStep::FieldRead {
+                destination,
+                atom,
+                base,
             } => self.read_method(destination, atom, base),
-            Operation::Number(NumberOperation::Arithmetic {
+            ValueStep::Add {
                 destination,
                 left,
                 right,
-                operation: NumberArithmetic::Add,
-                ..
-            }) => self.sum(destination, left, right),
+            } => self.sum(destination, left, right),
             _ => false,
         }
     }
@@ -142,9 +154,10 @@ impl CopyWithinBody<'_> {
     }
 
     fn read_method(&mut self, destination: Register, atom: Atom, base: FieldBase) -> bool {
-        let on_view = base.register_index().is_some_and(|register| self.value(register) == BodyValue::View);
-        let named_copy_within = self.program.atoms.get(atom as usize) == Some("copyWithin");
-        if self.method_read || !on_view || !named_copy_within {
+        let on_view = base
+            .register_index()
+            .is_some_and(|register| self.value(register) == BodyValue::View);
+        if self.method_read || !on_view || atom != self.copy_within {
             return false;
         }
         self.method_read = true;
@@ -153,8 +166,8 @@ impl CopyWithinBody<'_> {
     }
 
     fn sum(&mut self, destination: Register, left: Operand, right: Operand) -> bool {
-        let adds_parameters = self.operand(left) == BodyValue::Parameter(1)
-            && self.operand(right) == BodyValue::Parameter(2);
+        let adds_parameters = self.operand(left) == BodyValue::Parameter(SOURCE_PARAMETER)
+            && self.operand(right) == BodyValue::Parameter(COUNT_PARAMETER);
         if self.summed || !adds_parameters {
             return false;
         }
@@ -166,18 +179,25 @@ impl CopyWithinBody<'_> {
     /// The body's one call: `view.copyWithin` on the view, with the arguments in order. Its flags are the
     /// completion flags only: a call that returns makes the body return.
     fn invoke(&mut self, call: Invocation, flags: Register) -> bool {
-        let (Callee::Register(callee), Receiver::Register(receiver), Arguments::Window { first, count }) =
-            (call.callee, call.receiver, call.arguments)
+        let (
+            Callee::Register(callee),
+            Receiver::Register(receiver),
+            Arguments::Window { first, count },
+        ) = (call.callee, call.receiver, call.arguments)
         else {
             return false;
         };
-        let on_method = self.value(callee) == BodyValue::Method && self.value(receiver) == BodyValue::View;
-        let arguments = COPY_WITHIN_ARGUMENTS.iter().enumerate().all(|(index, expected)| {
-            u16::try_from(index)
-                .ok()
-                .and_then(|offset| first.checked_add(offset))
-                .is_some_and(|register| self.value(register) == *expected)
-        });
+        let on_method =
+            self.value(callee) == BodyValue::Method && self.value(receiver) == BodyValue::View;
+        let arguments = COPY_WITHIN_ARGUMENTS
+            .iter()
+            .enumerate()
+            .all(|(index, expected)| {
+                u16::try_from(index)
+                    .ok()
+                    .and_then(|offset| first.checked_add(offset))
+                    .is_some_and(|register| self.value(register) == *expected)
+            });
         if self.call.is_some()
             || call.forwards
             || usize::from(count) != COPY_WITHIN_ARGUMENTS.len()
@@ -205,12 +225,19 @@ impl CopyWithinBody<'_> {
 /// The captured binding `(depth, slot)` that the body of `function` reads as its view, when the body is
 /// `(p0, p1, p2) => V.copyWithin(p0, p1, p1 + p2)` over that one capture. Parameters are proved by the
 /// local each arrives in, or by the register it is promoted to; names play no part.
-fn copy_within_capture(program: &ResidualProgram, function: &crate::bytecode::Function) -> Option<(u16, u16)> {
-    let atoms: [Atom; 3] = function.parameter_atoms.get(..COPY_WITHIN_ARGUMENTS.len())?.try_into().ok()?;
+fn copy_within_capture(
+    copy_within: Atom,
+    function: &crate::bytecode::Function,
+) -> Option<(u16, u16)> {
+    let atoms: [Atom; 3] = function
+        .parameter_atoms
+        .get(..COPY_WITHIN_ARGUMENTS.len())?
+        .try_into()
+        .ok()?;
     let [first, second, third] = atoms.map(|atom| function.local_slot(atom));
     let locals = [first?, second?, third?];
     let mut body = CopyWithinBody {
-        program,
+        copy_within,
         locals,
         registers: Vec::new(),
         capture: None,
@@ -220,18 +247,30 @@ fn copy_within_capture(program: &ResidualProgram, function: &crate::bytecode::Fu
         returned: false,
     };
     for (index, &local) in locals.iter().enumerate() {
-        let promoted = u16::try_from(local).ok().and_then(|slot| function.promoted_register(slot));
+        let promoted = u16::try_from(local)
+            .ok()
+            .and_then(|slot| function.promoted_register(slot));
         if let Some(register) = promoted {
             body.define(register, BodyValue::Parameter(index));
         }
     }
+    step_copy_within_body(&mut body, function)?;
+    body.capture.filter(|_| body.returned)
+}
+
+/// Runs each instruction of `function` through `body`; `None` at the first one the body does not admit.
+fn step_copy_within_body(
+    body: &mut CopyWithinBody,
+    function: &crate::bytecode::Function,
+) -> Option<()> {
     for instruction in function.instructions() {
-        let (operation, flags) = Operation::<(), ()>::decode_completed(instruction, DecodeContext::EMPTY)?;
+        let (operation, flags) =
+            Operation::<(), ()>::decode_completed(instruction, DecodeContext::EMPTY)?;
         if !body.step(operation, flags) {
             return None;
         }
     }
-    body.capture.filter(|_| body.returned)
+    Some(())
 }
 
 impl Vm {
@@ -240,6 +279,7 @@ impl Vm {
     /// over one captured binding `V` (`copy_within_capture`). The binding is named by its capture's depth
     /// and slot in the owner's environment, never by name. The capture location is retained; the view itself
     /// is deliberately re-read on every call because Emscripten replaces it after `WebAssembly.Memory.grow()`.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn emscripten_memcpy_view_capture(
         &self,
         function: Value,
@@ -260,19 +300,30 @@ impl Vm {
         };
         let program = self.programs.get(*program_id)?;
         let metadata = program.function_get(*function_id as usize)?;
-        if metadata.params != 3
+        if usize::from(metadata.params) != EMSCRIPTEN_MEMCPY_ARITY
             || metadata.inherited_with_scope
             || !metadata.binding_sites.is_empty()
         {
             return None;
         }
-        let (depth, slot) = copy_within_capture(&program, metadata)?;
+        let (depth, slot) = copy_within_capture(self.atom.runtime.copy_within, metadata)?;
         let owner_environment = self.environment_capture_env(*env, false, depth)?;
         let view_atom = self.captured_binding_atom(owner_environment, slot)?;
-        // Verify that the statically resolved binding still names this slot in a
-        // plain lexical environment. Captured with/eval scopes can shadow a static
-        // outer declaration even though their parent chain also contains that slot.
-        let mut environment = *env;
+        self.lexical_capture_owner(*env, owner_environment, view_atom, slot)
+    }
+
+    /// Verifies that the statically resolved binding still names this slot in a plain lexical
+    /// environment, walking from `environment` out to `owner_environment`, and gives the owner's
+    /// capture location. Captured with/eval scopes can shadow a static outer declaration even though
+    /// their parent chain also contains that slot.
+    fn lexical_capture_owner(
+        &self,
+        environment: Value,
+        owner_environment: Value,
+        view_atom: Atom,
+        slot: u16,
+    ) -> Option<(Value, usize)> {
+        let mut environment = environment;
         loop {
             let crate::heap::EnvironmentRecord {
                 parent,
@@ -280,29 +331,13 @@ impl Vm {
                 slots,
                 scope,
             } = self.heap.environment(environment)?;
-            if scope.root_eval_scope()
-                || scope.binding_site_pc().is_some()
-                || !scope.with_objects().is_empty()
-                || self
-                    .heap
-                    .environment_bindings(environment)?
-                    .iter()
-                    .any(|(atom, _)| *atom == view_atom)
-            {
+            if self.scope_shadows_capture(environment, scope, view_atom)? {
                 return None;
             }
             if environment == owner_environment {
                 let owner_program_id = super::program_store::ProgramId::from_raw(scope.program()?);
                 let owner_program = self.programs.get(owner_program_id)?;
-                let owner_metadata = owner_program.function_get(*owner_function as usize)?;
-                let owns_atom = if *owner_function == super::ROOT_FUNCTION_ID {
-                    owner_metadata.declares_global_lexical(view_atom)
-                        || (owner_program.root_variables_are_local()
-                            && owner_metadata.global_var_atoms().contains(&view_atom))
-                } else {
-                    owner_metadata.declares_environment_atom(view_atom)
-                };
-                if !owns_atom
+                if !self.owner_declares_atom(&owner_program, *owner_function, view_atom)?
                     || self.local_binding_slot(&owner_program, *owner_function, view_atom)?
                         != usize::from(slot)
                     || usize::from(slot) >= slots.len()
@@ -313,6 +348,44 @@ impl Vm {
             }
             environment = *parent;
         }
+    }
+
+    /// Whether the scope `scope` of `environment` can shadow the binding `view_atom`: a root eval
+    /// scope, a binding site, a with-object, or a binding of the atom itself.
+    fn scope_shadows_capture(
+        &self,
+        environment: Value,
+        scope: &crate::heap::EnvironmentScopeRef,
+        view_atom: Atom,
+    ) -> Option<bool> {
+        Some(
+            scope.root_eval_scope()
+                || scope.binding_site_pc().is_some()
+                || !scope.with_objects().is_empty()
+                || self
+                    .heap
+                    .environment_bindings(environment)?
+                    .iter()
+                    .any(|(atom, _)| *atom == view_atom),
+        )
+    }
+
+    /// Whether function `owner_function` of `owner_program` declares `view_atom` as its own: a
+    /// root's global declaration, else one of its environment atoms.
+    fn owner_declares_atom(
+        &self,
+        owner_program: &ResidualProgram,
+        owner_function: u32,
+        view_atom: Atom,
+    ) -> Option<bool> {
+        let owner_metadata = owner_program.function_get(owner_function as usize)?;
+        Some(if owner_function == super::ROOT_FUNCTION_ID {
+            owner_metadata.declares_global_lexical(view_atom)
+                || (owner_program.root_variables_are_local()
+                    && owner_metadata.global_var_atoms().contains(&view_atom))
+        } else {
+            owner_metadata.declares_environment_atom(view_atom)
+        })
     }
 
     /// The atom of the binding in local `slot` of the function that owns `environment`: the name a

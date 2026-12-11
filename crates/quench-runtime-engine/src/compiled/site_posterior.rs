@@ -2,9 +2,9 @@
 //! section 4). A site that fails reads in place through the VM's cache (`lane_region::field_probe`,
 //! no exit) instead of guarding its shapes and leaving.
 
+use super::tier_policy::{SPECULATION, Tiers};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::tier_policy::{Tiers, SPECULATION};
 
 /// What a site's record holds, with no per-execution counter: its executions are bounded below
 /// by the entries its function made before planning (`LaneBody::warmup_entries`), its leaves are
@@ -21,7 +21,10 @@ impl SiteEvidence {
         let shape_misses = u32::try_from(shapes.saturating_sub(1)).unwrap_or(u32::MAX);
         let misses = u32::from(leaves).saturating_add(shape_misses);
         let executions = u32::from(tiers.lane_body.warmup_entries);
-        Self { hits: executions.saturating_sub(misses), misses }
+        Self {
+            hits: executions.saturating_sub(misses),
+            misses,
+        }
     }
 
     /// The Beta(1 + hits, 1 + misses) posterior's mean and standard deviation.
@@ -54,7 +57,9 @@ mod tests {
     use super::*;
     use crate::compiled::tier_policy::TierRows;
 
-    fn evidence(hits: u32, misses: u32) -> SiteEvidence { SiteEvidence { hits, misses } }
+    fn evidence(hits: u32, misses: u32) -> SiteEvidence {
+        SiteEvidence { hits, misses }
+    }
 
     #[test]
     fn break_even_lies_between_certain_loss_and_certain_gain() {

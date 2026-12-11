@@ -1,7 +1,10 @@
 //! Source-only common reduction of process_shared_vm's exception route.
 //! Both Runtime and NativeContext must call this authority after integration;
 //! do not leave a second copy of the route in the Runtime path.
-use crate::host::{NodeHost, SharedNodeState};
+use crate::{
+    host::{NodeHost, SharedNodeState},
+    modules::js::node_state,
+};
 use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
 use std::{cell::RefCell, rc::Rc};
 
@@ -25,7 +28,7 @@ pub(crate) trait Context {
 }
 impl Context for NativeContext<'_> {
     fn shared(&mut self) -> Rc<RefCell<SharedNodeState>> {
-        self.host_as::<crate::host::NodeHost>().shared_state()
+        node_state(self)
     }
     fn text(&mut self, text: &str) -> RootId {
         self.string_rooted(text)
@@ -103,7 +106,7 @@ pub(crate) fn event(
     name: &str,
     args: &[RootId],
 ) -> Result<Option<RootId>, RootedError> {
-    let process = c.shared().borrow().process_module;
+    let process = c.shared().borrow().process.module;
     let Some(process) = process else {
         return Ok(None);
     };
@@ -181,7 +184,8 @@ fn route_inner(c: &mut impl Context, exception: RootId, origin: &str) -> Result<
     let state = c
         .shared()
         .borrow()
-        .process_capture_state
+        .process
+        .capture_state
         .ok_or_else(|| RootedError::host("process capture state is not initialized"))?;
     let capture = property(c, state, "captureFn")?;
     let has_capture = c.value(capture).is_some_and(|value| !value.is_null());

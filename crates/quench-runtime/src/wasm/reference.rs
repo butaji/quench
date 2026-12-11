@@ -272,15 +272,26 @@ impl Lowering<'_> {
         Ok(true)
     }
     /// The target of a reference type `ty`; `described` targets must also have a descriptor.
-    fn reference_target(&self, ty: RefType, described: bool) -> Result<ReferenceTarget, Diagnostic> {
+    fn reference_target(
+        &self,
+        ty: RefType,
+        described: bool,
+    ) -> Result<ReferenceTarget, Diagnostic> {
         let error = || Diagnostic::unsupported(self.name, "unsupported Wasm reference target");
         self.signatures
             .declarations
             .callable_value_type(wasmparser::ValType::Ref(ty))
             .ok_or_else(error)?;
         let target = ReferenceTarget::from_type(ty).ok_or_else(error)?;
-        if described && target.descriptor_type(&self.signatures.declarations).is_none() {
-            return Err(Diagnostic::unsupported(self.name, "Wasm cast target has no descriptor"));
+        if described
+            && target
+                .descriptor_type(&self.signatures.declarations)
+                .is_none()
+        {
+            return Err(Diagnostic::unsupported(
+                self.name,
+                "Wasm cast target has no descriptor",
+            ));
         }
         Ok(target)
     }

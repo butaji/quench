@@ -11,10 +11,6 @@ description = "JavaScript and WebAssembly execution runtime for Quench"
 doctest = false
 name = "quench_runtime"
 
-[[bench]]
-name = "number_primitives"
-required-features = ["bench-primitives"]
-
 [features]
 default = ["jit", "native-execution", "source", "intl", "tzdb", "wasm"]
 # The front end: parsing and compiling JS/TS source (`Engine::specialize*`). A static image's support
@@ -32,33 +28,13 @@ wasm = []
 # What quench-runtime-engine's own tests reach of the core: `test_support` and the test-only
 # counters (the core's `cfg(test)` items, which a dependent crate's tests do not see).
 test-support = []
-# Compatibility alias: AOT code is always compiled, so this feature is a no-op.
-aot = []
-profile-aggregate = []
-# Successful field helper counts without changing lane admission or array proofs.
-profile-field-primitives = []
-profile-trace = ["profile-aggregate"]
-profile-memory = []
-profile-native-ops = ["native-execution"]
-profile-allocator = []
-profile-gc-time = []
-# Counts, by opcode, the instructions the lane leaves to the general loop; reported at exit.
-profile-lane-exits = []
-reference = []
-# Test-only measurements of shared primitives; workflow and evidence: Linear TOD-9.
-bench-primitives = []
-# Opt-in allocator routing for direct backing-growth measurements only.
-bench-alloc-routes = ["bench-primitives"]
-# Recompiles each replayable function after its program loads and logs any difference
-# (`QUENCH_TRACE=replay=<path>`); verification builds only.
-verify-replay = []
 # Every tier threshold at its floor, so short programs (Test262) run compiled code; the
 # results must equal the interpreter's. Verification builds only.
 tier-stress = []
 
 [dependencies]
 quench-alloc = { path = "../quench-alloc" }
-object = { version = "=0.39.1", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 serde_json = "1"
 quench-macros = { path = "../quench-macros" }
 quench-stack = { path = "../quench-stack" }
@@ -95,15 +71,12 @@ wasmparser = "0.247"
 cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
 cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
 cranelift-native = { version = "=0.137.1", default-features = false }
-cranelift-object = { version = "=0.137.1", default-features = false }
-cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
 # Target triples of AOT images: the object format (ELF, Mach-O, COFF) follows the triple.
 target-lexicon = "0.13.5"
 libc = "0.2"
 # fdlibm atan is part of the shared binary64 Math rounding policy.
 libm = "=0.2.16"
 unicode-normalization = "0.1"
-unicode-segmentation = "1.13"
 # Feature pins, not used here. quench's dependencies (oxc_resolver, openssl, tracing)
 # enable more features on crates this one shares. Cargo resolves features per selected
 # package, so without these `-p quench-runtime` and `-p quench` built oxc, cranelift and
@@ -111,9 +84,6 @@ unicode-segmentation = "1.13"
 # list the same features for this crate's dependencies.
 serde = { version = "1", features = ["derive"] }
 indexmap = "2"
-bitflags = { version = "2", features = ["std"] }
-foldhash = "0.2"
-utf8_iter = "1"
 
 [build-dependencies]
 # Feature pin, not used by build.rs: quench's proc-macros enable syn "visit-mut", and
@@ -127,13 +97,11 @@ phf = { version = "0.14", features = ["macros"] }
 quench-tier-corpus = { path = "../quench-tier-corpus" }
 # Links the layer crates into the integration tests and examples (`extern crate quench_layers`).
 quench-layers = { path = "../quench-layers" }
+# The tests mount the intl layer's source (`intl_layer`), which segments graphemes.
+unicode-segmentation = "1.13"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[[example]]
-name = "native_publication"
-required-features = ["jit"]
 
 [lints]
 workspace = true

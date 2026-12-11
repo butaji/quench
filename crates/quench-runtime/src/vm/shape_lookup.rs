@@ -6,27 +6,32 @@ pub(super) fn derive_shape_lookup_index(shapes: &[Shape], shape: u32) -> ShapeLo
     let mut entries = Vec::new();
     let mut seen_keys = FxHashSet::default();
     let mut seen_slots = FxHashSet::default();
-    let mut attributes = FxHashMap::default();
+    let mut attributes = vec![None; shapes[shape as usize].storage_len()];
     let mut current = Some(shape);
     while let Some(id) = current {
         let shape = &shapes[id as usize];
         match shape.transition {
-            ShapeTransition::Add { key, slot, attributes: value } => {
+            ShapeTransition::Add {
+                key,
+                slot,
+                attributes: value,
+            } => {
                 if seen_keys.insert(key) {
                     entries.push((key, slot));
                 }
                 if seen_slots.insert(slot) && value != DEFAULT_DATA_ATTRIBUTES {
-                    attributes.insert(slot, value.shape());
+                    set_stored_attributes(&mut attributes, slot, Some(value.shape()));
                 }
             }
             ShapeTransition::Delete { key, slot } => {
                 seen_keys.insert(key);
                 seen_slots.insert(slot);
             }
-            ShapeTransition::Descriptor { slot, attributes: value }
-                if seen_slots.insert(slot) && value != DEFAULT_SHAPE_ATTRIBUTES =>
-            {
-                attributes.insert(slot, value);
+            ShapeTransition::Descriptor {
+                slot,
+                attributes: value,
+            } if seen_slots.insert(slot) && value != DEFAULT_SHAPE_ATTRIBUTES => {
+                set_stored_attributes(&mut attributes, slot, Some(value));
             }
             _ => {}
         }
@@ -35,6 +40,22 @@ pub(super) fn derive_shape_lookup_index(shapes: &[Shape], shape: u32) -> ShapeLo
     entries.reverse();
     entries.shrink_to_fit();
     ShapeLookupIndex::new(entries, attributes)
+}
+
+/// Stores `attributes` for `slot` in a slot-indexed table (`ShapeLookupIndex::attributes`),
+/// growing it to reach the slot; `None` clears the slot to the default.
+pub(super) fn set_stored_attributes(
+    stored: &mut Vec<Option<ShapeAttributes>>,
+    slot: u32,
+    attributes: Option<ShapeAttributes>,
+) {
+    let slot = slot as usize;
+    if attributes.is_some() && stored.len() <= slot {
+        stored.resize(slot + 1, None);
+    }
+    if let Some(entry) = stored.get_mut(slot) {
+        *entry = attributes;
+    }
 }
 
 /// The slot of an entry whose property was deleted (`ShapeLookupIndex::remove`).
@@ -88,7 +109,10 @@ impl Vm {
     }
     /// `shape`'s entries read off its chain, when it has no lookup index and its chain makes
     /// them exactly its adds (`shape_entries`).
-    fn walked_shape_entries(&self, shape: u32) -> Option<smallvec::SmallVec<[(PropertyKey, u32); WALKED_SHAPE_ENTRIES]>> {
+    fn walked_shape_entries(
+        &self,
+        shape: u32,
+    ) -> Option<smallvec::SmallVec<[(PropertyKey, u32); WALKED_SHAPE_ENTRIES]>> {
         let mut entries = smallvec::SmallVec::<[(PropertyKey, u32); WALKED_SHAPE_ENTRIES]>::new();
         self.walk_shape_adds(shape, |key, slot| entries.push((key, slot)))?;
         entries.reverse();
@@ -117,12 +141,16 @@ impl Vm {
         Some(())
     }
     pub(super) fn shape_lookup_index(&self, shape: u32) -> &ShapeLookupIndex {
-        self.shapes[shape as usize].lookup_index.get_or_init(|| Box::new(derive_shape_lookup_index(&self.shapes, shape)))
+        self.shapes[shape as usize]
+            .lookup_index
+            .get_or_init(|| Box::new(derive_shape_lookup_index(&self.shapes, shape)))
     }
     /// `value`'s shape's lookup index, derived now (`Runtime::index_shape`), where the shape
     /// is not a dictionary's.
     pub(crate) fn index_shape_of(&self, value: Value) {
-        let Some(shape) = self.object_data(value).map(|object| object.shape()) else { return };
+        let Some(shape) = self.object_data(value).map(|object| object.shape()) else {
+            return;
+        };
         if !self.shape_is_dictionary(shape) {
             self.shape_lookup_index(shape);
         }
@@ -132,21 +160,36 @@ impl Vm {
 impl ShapeLookupIndex {
     /// Each of `storage_len` slots' live property and attributes, as a shape chain derives
     /// them (`gc::active_shape_attributes`).
-    pub(super) fn slot_entries(&self, storage_len: usize) -> Vec<Option<(PropertyKey, ShapeAttributes)>> {
+    pub(super) fn slot_entries(
+        &self,
+        storage_len: usize,
+    ) -> Vec<Option<(PropertyKey, ShapeAttributes)>> {
         let mut slots = vec![None; storage_len];
         for &(key, slot) in self.live_entries() {
-            let attributes = self.attributes.get(&slot).copied().unwrap_or(DEFAULT_SHAPE_ATTRIBUTES);
-            slots[slot as usize] = Some((key, attributes));
+            slots[slot as usize] = Some((key, self.stored_attributes(slot)));
         }
         slots
+    }
+    /// The slot's stored attributes: the default ones where none is stored.
+    pub(in crate::vm) fn stored_attributes(&self, slot: u32) -> ShapeAttributes {
+        (self.attributes.get(slot as usize).copied().flatten()).unwrap_or(DEFAULT_SHAPE_ATTRIBUTES)
     }
     /// The index `slot_entries` describes: the live properties in slot order, which is an
     /// owned dictionary's definition order.
     pub(super) fn from_slots(slots: &[Option<(PropertyKey, ShapeAttributes)>]) -> Self {
-        let live = slots.iter().enumerate().filter_map(|(slot, entry)| Some((slot as u32, (*entry)?)));
-        let entries = live.clone().map(|(slot, (key, _))| (key, slot)).collect();
-        let attributes = live.filter(|(_, (_, attributes))| *attributes != DEFAULT_SHAPE_ATTRIBUTES)
-            .map(|(slot, (_, attributes))| (slot, attributes)).collect();
+        let entries = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, entry)| Some(((*entry)?.0, slot as u32)))
+            .collect();
+        let attributes = slots
+            .iter()
+            .map(|entry| {
+                (*entry)
+                    .map(|(_, attributes)| attributes)
+                    .filter(|&attributes| attributes != DEFAULT_SHAPE_ATTRIBUTES)
+            })
+            .collect();
         Self::new(entries, attributes)
     }
     /// The live properties in definition order, with their slots.
@@ -165,10 +208,12 @@ impl ShapeLookupIndex {
     /// keeps the work per deletion constant on average.
     pub(super) fn remove(&mut self, key: PropertyKey, slot: u32) -> Option<()> {
         let entries = &self.entries;
-        let found = self.positions.find_entry(Self::key_hash(key), |&position| entries[position as usize].0 == key);
+        let found = self.positions.find_entry(Self::key_hash(key), |&position| {
+            entries[position as usize].0 == key
+        });
         let position = found.ok()?.remove().0;
         self.entries[position as usize].1 = VACANT_SLOT;
-        self.attributes.remove(&slot);
+        set_stored_attributes(&mut self.attributes, slot, None);
         if self.entries.len() > 2 * self.live_len() {
             self.compact();
         }
@@ -181,9 +226,14 @@ impl ShapeLookupIndex {
             self.compact();
         }
         let former: Vec<u32> = self.entries.iter().map(|&(_, slot)| slot).collect();
-        self.entries.iter_mut().zip(0..).for_each(|(entry, packed)| entry.1 = packed);
-        let mut attributes = std::mem::take(&mut self.attributes);
-        self.attributes = (former.iter().zip(0..)).filter_map(|(slot, packed)| Some((packed, attributes.remove(slot)?))).collect();
+        self.entries
+            .iter_mut()
+            .zip(0..)
+            .for_each(|(entry, packed)| entry.1 = packed);
+        self.attributes = former
+            .iter()
+            .map(|&slot| self.attributes.get(slot as usize).copied().flatten())
+            .collect();
         former
     }
     /// Drops the vacant entries and renumbers the live ones' positions.
@@ -192,15 +242,19 @@ impl ShapeLookupIndex {
         self.positions.clear();
         for (position, &(key, _)) in self.entries.iter().enumerate() {
             let entries = &self.entries;
-            self.positions.insert_unique(Self::key_hash(key), position as u32, |&position| {
-                Self::key_hash(entries[position as usize].0)
-            });
+            self.positions
+                .insert_unique(Self::key_hash(key), position as u32, |&position| {
+                    Self::key_hash(entries[position as usize].0)
+                });
         }
     }
 }
 
 mod owned_dictionary;
-pub(super) use owned_dictionary::{is_owned as is_owned_dictionary, owned_dictionaries, owned_slots, rebuild_owned_dictionary, restore_owned_dictionaries};
+pub(super) use owned_dictionary::{
+    owned_dictionaries, owned_slots, rebuild_owned_dictionary,
+    restore_owned_dictionaries,
+};
 
 #[cfg(test)]
 mod tests;
@@ -210,12 +264,27 @@ mod tests;
 const SHAPE_ATTRIBUTE_WALK_DISTANCE: usize = 4;
 
 impl ShapeTransition {
+    /// Whether this transition empties a slot: a property's delete, or a slot left vacant when
+    /// the chain was rebuilt (`ShapeFacts::DELETIONS`).
+    pub(super) fn is_deletion(self) -> bool {
+        matches!(self, Self::Delete { .. } | Self::Vacant)
+    }
+
     /// The attributes this transition gives `slot`, where it describes that slot.
     fn slot_attributes(self, slot: usize) -> Option<ShapeAttributes> {
         match self {
-            Self::Descriptor { slot: described, attributes } if described as usize == slot => Some(attributes),
-            Self::Add { slot: described, attributes, .. } if described as usize == slot => Some(attributes.shape()),
-            Self::Delete { slot: described, .. } if described as usize == slot => Some(DEFAULT_SHAPE_ATTRIBUTES),
+            Self::Descriptor {
+                slot: described,
+                attributes,
+            } if described as usize == slot => Some(attributes),
+            Self::Add {
+                slot: described,
+                attributes,
+                ..
+            } if described as usize == slot => Some(attributes.shape()),
+            Self::Delete {
+                slot: described, ..
+            } if described as usize == slot => Some(DEFAULT_SHAPE_ATTRIBUTES),
             _ => None,
         }
     }
@@ -225,7 +294,11 @@ impl Vm {
     /// The attributes the nearest transition describing `slot` gives it, walking `shape`'s
     /// chain. A shape whose walks keep running long earns its lookup index, which answers in
     /// one probe (`shape_slot_attributes`).
-    pub(super) fn walked_shape_attribute(&self, shape: u32, slot: usize) -> Option<ShapeAttributes> {
+    pub(super) fn walked_shape_attribute(
+        &self,
+        shape: u32,
+        slot: usize,
+    ) -> Option<ShapeAttributes> {
         let mut current = Some(shape);
         let mut distance = 0;
         while let Some(id) = current {

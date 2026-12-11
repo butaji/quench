@@ -1,25 +1,29 @@
-use crate::vm::EngineLaneView;
-use crate::vm::tier_policy::{TierRows, Tiers};
 use super::wtf16::JsString;
 use crate::Value;
 use crate::bytecode::ResidualProgram;
-use std::rc::{Rc, Weak};
 use crate::heap::{PromotionAge, WeakHandle};
-use rustc_hash::FxHashMap;
+use crate::vm::EngineLaneView;
+use crate::vm::tier_policy::{TierRows, Tiers};
 use residual::{EncodedResidual, Residual};
+use rustc_hash::FxHashMap;
+use std::rc::{Rc, Weak};
 
-pub mod lane_publication;
+/// The spacing of the context epochs each store starts from, so no two stores share one.
+const CONTEXT_EPOCH_STRIDE: u64 = 1 << 40;
+
 mod chunks;
 mod eval_cache;
 mod js_jit_report;
+pub mod lane_publication;
 mod loops;
 mod residual;
 mod root_constants;
 mod snapshot;
-mod tier_census;
 mod wasm_tier;
+#[quench_macros::test_visible]
 pub(super) use wasm_tier::WasmTierState;
 
+#[quench_macros::test_visible]
 #[derive(Default)]
 struct JsJitCounters {
     source_name: Option<Box<str>>,
@@ -34,14 +38,12 @@ struct JsJitCounters {
     lane_entries: u64,
     numeric_entries: u64,
     promotions: u64,
-    compile_attempts: u64,
-    compile_successes: u64,
     rejection_reason: Option<&'static str>,
-    compile_ns: u64,
     native_entries: u64,
     field_cache_probes: u64,
     field_cache_hits: u64,
-    field_cache_sites: FxHashMap<u16, (u64, u64)>,
+    /// Probes and hits by cache site number; a site's entry is made by its first probe.
+    field_cache_sites: Vec<(u64, u64)>,
     field_store_cache_probes: u64,
     field_store_cache_hits: u64,
     field_return_candidate_entries: u64,
@@ -57,7 +59,6 @@ struct JsJitCounters {
     interpreter_inclusive_ns: u64,
     opcode_counts: Vec<(u16, u32)>,
     call_sites: Vec<JsJitCallSiteCounters>,
-    code_bytes: usize,
 }
 
 #[derive(Default)]
@@ -140,18 +141,24 @@ impl JsJitCallOutcome {
     }
 }
 
-use crate::vm::tier_policy::{JS_JIT_MAX_FUNCTIONS, JS_JIT_MAX_MAPPED_BYTES, WASM_JIT_MAX_TIER_ROOTS, WASM_JIT_MODULE_CLOCK_INTERVAL, WASM_JIT_MAX_TIER_MAPPED_BYTES, WASM_JIT_MAX_BASELINE_MAPPED_BYTES, JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES, WASM_MODULE_MIN_COVERAGE, WASM_MODULE_WEIGHED_FUNCTIONS, LANE_VIEW_DEFERRED_RUNS};
+use crate::vm::tier_policy::{
+    JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES, JS_JIT_MAX_FUNCTIONS, JS_JIT_MAX_MAPPED_BYTES,
+    LANE_VIEW_DEFERRED_RUNS, WASM_JIT_MAX_BASELINE_MAPPED_BYTES, WASM_JIT_MAX_TIER_MAPPED_BYTES,
+    WASM_JIT_MAX_TIER_ROOTS, WASM_JIT_MODULE_CLOCK_INTERVAL, WASM_MODULE_MIN_COVERAGE,
+    WASM_MODULE_WEIGHED_FUNCTIONS,
+};
 
+mod js_jit_call_sites;
 mod js_jit_entry_records;
+mod js_tier_state;
 mod lane_views;
-mod reclaim_store;
 mod module_records;
+mod reclaim_store;
+mod regexp_literal_cache;
+pub(crate) use regexp_literal_cache::RegExpArgumentShare;
 mod script_identity;
 mod wasm_signature_records;
 mod wasm_tier_slots;
-mod js_tier_state;
-mod js_jit_call_sites;
-mod regexp_literal_cache;
 // Tier observations include dynamically generated functions across all retained
 // programs. Web-SSR exposes more than 1,300 functions in one VM; keep a fixed
 // metadata bound large enough to observe that workload without changing the
@@ -180,13 +187,21 @@ impl WasmModuleCompile {
     /// without the time bound, compiles it at 300 mappings too). JetStream 3 --jit, eager
     /// (one round) / this (median of 3): argon2 55.9 / 51.5, gcc-loops 78.0 / 68.3, quicksort
     /// 106.6 / 88.8, tsf 28.0 / 29.3, zlib 35.6 / 33.0 (Linux x86_64, 4 vCPU, 2026-10-27).
-    pub(super) const ADAPTIVE: Self =
-        Self { work: 4096, after: std::time::Duration::from_millis(20) };
+    pub(super) const ADAPTIVE: Self = Self {
+        work: 4096,
+        after: std::time::Duration::from_millis(20),
+    };
     /// Never compile whole: hot roots only (`QUENCH_DEV=wasm-selective`, for A/B runs).
-    const NEVER: Self = Self { work: u32::MAX, after: std::time::Duration::MAX };
+    const NEVER: Self = Self {
+        work: u32::MAX,
+        after: std::time::Duration::MAX,
+    };
     /// Compile at the first entry, as eager compilation does: a conformance run that
     /// exercises every module's compiled code, and tests of module-wide code.
-    pub(super) const EAGER: Self = Self { work: 1, after: std::time::Duration::ZERO };
+    pub(super) const EAGER: Self = Self {
+        work: 1,
+        after: std::time::Duration::ZERO,
+    };
 
     fn due(self, work: u32, since_first: std::time::Duration) -> bool {
         work >= self.work || since_first >= self.after
@@ -289,20 +304,15 @@ impl JitCodeCacheBudget {
             }
             JitArtifactKind::WasmTierRoot => {
                 self.wasm_tier_roots = self.wasm_tier_roots.saturating_sub(artifacts);
-                self.wasm_tier_mapped_bytes = self
-                    .wasm_tier_mapped_bytes
-                    .saturating_sub(mapped_bytes);
+                self.wasm_tier_mapped_bytes =
+                    self.wasm_tier_mapped_bytes.saturating_sub(mapped_bytes);
             }
         }
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone)] // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): delete this parallel tier enum; use the one TierState transition table in vm/tier_machine.rs for JS tiers.
 pub enum JsTierState {
-    Hot { observations: u8, numeric: u8 },
-    /// The numeric profile passed its look, so wait for a numeric entry before
-    /// compiling the specialized artifact.
-    PromotionPending,
     Rejected {
         entries: u64,
         reason: &'static str,
@@ -313,35 +323,14 @@ pub enum JsTierState {
     Compiled(Rc<crate::vm::engine_types::CompiledJsFunction>),
 }
 
-/// What one entry of a function does past counting it: whether it promotes the function's
-/// tier state (a diagnostic event) and whether it compiles the function now. All four occur:
-/// a pending numeric promotion compiles at a later numeric entry without promoting again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum JsEntryStep {
-    Count,
-    Promote,
-    Compile,
-    PromoteAndCompile,
-}
-
-impl JsEntryStep {
-    fn promotes(self) -> bool {
-        matches!(self, Self::Promote | Self::PromoteAndCompile)
-    }
-
-    fn compiles(self) -> bool {
-        matches!(self, Self::Compile | Self::PromoteAndCompile)
-    }
-}
-
-/// One sparse tier-state table per program. Frontend-specific transitions and
+/// One tier-state table per program, indexed by function. Frontend-specific transitions and
 /// artifacts stay typed, while JS and Wasm share the same state owner and
 /// avoid carrying a second empty hash-map header in every program entry.
 #[derive(Default)]
 enum JitTierManager {
     #[default]
     Empty,
-    JavaScript(FxHashMap<u32, JsTierState>),
+    JavaScript(Vec<Option<JsTierState>>),
     Wasm(WasmTiers),
 }
 
@@ -349,19 +338,21 @@ enum JitTierManager {
 /// module-wide lifecycle that ends selective tiering.
 #[derive(Default)]
 struct WasmTiers {
-    functions: FxHashMap<u32, WasmTierState>,
+    functions: Vec<Option<WasmTierState>>,
     /// The root whose selective artifact holds each function one holds: a function's own,
     /// else the first installed. A call finds its code without visiting every artifact.
-    holders: FxHashMap<u32, u32>,
+    holders: Vec<Option<u32>>,
     module: WasmModuleTier,
 }
 
 impl WasmTiers {
     /// Keeps `root`'s selective artifact, the holder of each function it holds that none held.
     fn install(&mut self, root: u32, compiled: Rc<crate::vm::engine_types::CompiledProgram>) {
-        for function in compiled.held_functions() { self.holders.entry(function as u32).or_insert(root); }
-        self.holders.insert(root, root);
-        *self.functions.entry(root).or_default() = WasmTierState::Compiled(compiled);
+        for function in compiled.held_functions() {
+            grown_slot(&mut self.holders, function).get_or_insert(root);
+        }
+        *grown_slot(&mut self.holders, root as usize) = Some(root);
+        *grown_slot(&mut self.functions, root as usize) = Some(WasmTierState::Compiled(compiled));
     }
 }
 
@@ -373,7 +364,10 @@ enum WasmModuleTier {
     /// The work observed so far: entries from the VM (interpreted calls, and host calls into
     /// the module), and interpreted loop work as entries (`TIERS.wasm.backedges_per_entry`);
     /// and when the first came.
-    Selective { work: u32, first: Option<std::time::Instant> },
+    Selective {
+        work: u32,
+        first: Option<std::time::Instant>,
+    },
     /// The whole-module compile was claimed, eagerly or by escalation; its result is the
     /// program's `compiled`.
     Whole,
@@ -385,74 +379,14 @@ enum WasmModuleTier {
 
 impl Default for WasmModuleTier {
     fn default() -> Self {
-        Self::Selective { work: 0, first: None }
+        Self::Selective {
+            work: 0,
+            first: None,
+        }
     }
 }
 
 impl JitTierManager {
-    /// Apply JavaScript's bounded statistical promotion transition to the
-    /// manager-owned tier record. ProgramStore handles only global counters
-    /// and diagnostic side effects after this decision is complete.
-    fn note_js_entry(
-        &mut self,
-        tiers: &Tiers,
-        function: u32,
-        numeric: bool,
-        first_entry_candidate: bool,
-        compiled_functions: usize,
-        can_track: bool,
-    ) -> JsEntryStep {
-        if self.is_wasm() {
-            return JsEntryStep::Count;
-        }
-        let full = compiled_functions >= JS_JIT_MAX_FUNCTIONS;
-        let Some(state) = self.js_mut(function) else {
-            if !can_track {
-                return JsEntryStep::Count;
-            }
-            let (initial, step) = if full {
-                (JsTierState::Unsupported, JsEntryStep::Count)
-            } else if first_entry_candidate {
-                (JsTierState::PromotionPending, JsEntryStep::PromoteAndCompile)
-            } else {
-                (JsTierState::Hot { observations: 1, numeric: u8::from(numeric) }, JsEntryStep::Count)
-            };
-            let inserted = self.js_insert(function, initial);
-            debug_assert!(inserted);
-            return step;
-        };
-        match state {
-            JsTierState::Hot { observations, numeric: numeric_entries } => {
-                *observations = observations.saturating_add(1);
-                *numeric_entries = numeric_entries.saturating_add(u8::from(numeric));
-                let promotion = numeric_promotion_decision(tiers, *numeric_entries, *observations);
-                let (next, step) = if full {
-                    (Some(JsTierState::Unsupported), JsEntryStep::Count)
-                } else if first_entry_candidate || (promotion == Some(true) && numeric) {
-                    (None, JsEntryStep::PromoteAndCompile)
-                } else if promotion == Some(true) {
-                    (Some(JsTierState::PromotionPending), JsEntryStep::Promote)
-                } else {
-                    let exhausted = promotion == Some(false) && *observations == u8::MAX;
-                    (exhausted.then_some(JsTierState::Unsupported), JsEntryStep::Count)
-                };
-                if let Some(next) = next {
-                    *state = next;
-                }
-                step
-            }
-            JsTierState::PromotionPending if full => {
-                *state = JsTierState::Unsupported;
-                JsEntryStep::Count
-            }
-            JsTierState::PromotionPending if numeric => JsEntryStep::Compile,
-            JsTierState::PromotionPending
-            | JsTierState::Rejected { .. }
-            | JsTierState::Unsupported
-            | JsTierState::Compiled(_) => JsEntryStep::Count,
-        }
-    }
-
     /// Advance the Wasm call-hotness state. Both the lane handoff and the
     /// ordinary dispatcher call this transition owner, so the threshold and
     /// one-shot attempt bit have one implementation.
@@ -482,32 +416,35 @@ impl JitTierManager {
             return;
         };
         if let WasmTierState::Counting(count) = state {
-            *count = count.saturating_add(1).min(tiers.wasm.promotion_entries - 1);
+            *count = count
+                .saturating_add(1)
+                .min(tiers.wasm.promotion_entries - 1);
         }
     }
 
     fn js(&self, function: u32) -> Option<&JsTierState> {
         match self {
-            Self::JavaScript(functions) => functions.get(&function),
+            Self::JavaScript(functions) => functions.get(function as usize)?.as_ref(),
             Self::Empty | Self::Wasm(_) => None,
         }
     }
 
     fn js_mut(&mut self, function: u32) -> Option<&mut JsTierState> {
         match self {
-            Self::JavaScript(functions) => functions.get_mut(&function),
+            Self::JavaScript(functions) => functions.get_mut(function as usize)?.as_mut(),
             Self::Empty | Self::Wasm(_) => None,
         }
     }
 
     fn js_insert(&mut self, function: u32, state: JsTierState) -> bool {
         if matches!(self, Self::Empty) {
-            *self = Self::JavaScript(FxHashMap::default());
+            *self = Self::JavaScript(Vec::new());
         }
         match self {
             Self::JavaScript(functions) => {
-                if let std::collections::hash_map::Entry::Vacant(slot) = functions.entry(function) {
-                    slot.insert(state);
+                let slot = grown_slot(functions, function as usize);
+                if slot.is_none() {
+                    *slot = Some(state);
                     true
                 } else {
                     false
@@ -522,12 +459,12 @@ impl JitTierManager {
             Self::JavaScript(functions) => Some(functions),
             Self::Empty | Self::Wasm(_) => None,
         };
-        functions.into_iter().flat_map(|functions| functions.values())
+        functions.into_iter().flatten().flatten()
     }
 
     fn wasm(&self, function: u32) -> Option<&WasmTierState> {
         match self {
-            Self::Wasm(tiers) => tiers.functions.get(&function),
+            Self::Wasm(tiers) => tiers.functions.get(function as usize)?.as_ref(),
             Self::Empty | Self::JavaScript(_) => None,
         }
     }
@@ -537,7 +474,10 @@ impl JitTierManager {
             *self = Self::Wasm(WasmTiers::default());
         }
         match self {
-            Self::Wasm(tiers) => Some(tiers.functions.entry(function).or_default()),
+            Self::Wasm(tiers) => Some(
+                grown_slot(&mut tiers.functions, function as usize)
+                    .get_or_insert_with(WasmTierState::default),
+            ),
             Self::Empty | Self::JavaScript(_) => None,
         }
     }
@@ -545,7 +485,8 @@ impl JitTierManager {
     /// The selective artifact holding `function` (`WasmTiers::holders`).
     fn wasm_holding(&self, function: u32) -> Option<&Rc<crate::vm::engine_types::CompiledProgram>> {
         let Self::Wasm(tiers) = self else { return None };
-        tiers.functions.get(tiers.holders.get(&function)?)?.compiled()
+        let root = tiers.holders.get(function as usize)?.as_ref()?;
+        tiers.functions.get(*root as usize)?.as_ref()?.compiled()
     }
 
     fn wasm_values(&self) -> impl Iterator<Item = &WasmTierState> {
@@ -553,7 +494,7 @@ impl JitTierManager {
             Self::Wasm(tiers) => Some(&tiers.functions),
             Self::Empty | Self::JavaScript(_) => None,
         };
-        functions.into_iter().flat_map(|functions| functions.values())
+        functions.into_iter().flatten().flatten()
     }
 
     fn wasm_tiers_mut(&mut self) -> Option<&mut WasmTiers> {
@@ -570,13 +511,17 @@ impl JitTierManager {
     /// whole-module compile is due (claimed by `claim_wasm_module_escalation`).
     fn note_wasm_module_work(&mut self, work: u32, policy: WasmModuleCompile) -> bool {
         match self.wasm_tiers_mut().map(|tiers| &mut tiers.module) {
-            Some(WasmModuleTier::Selective { work: observed, first }) => {
+            Some(WasmModuleTier::Selective {
+                work: observed,
+                first,
+            }) => {
                 let first = *first.get_or_insert_with(std::time::Instant::now);
                 let before = *observed;
                 *observed = observed.saturating_add(work);
                 // A passed time bound counts as the work bound from then on, so every later
                 // entry, whichever path observes it, finds the compile due.
-                if *observed / WASM_JIT_MODULE_CLOCK_INTERVAL != before / WASM_JIT_MODULE_CLOCK_INTERVAL
+                if *observed / WASM_JIT_MODULE_CLOCK_INTERVAL
+                    != before / WASM_JIT_MODULE_CLOCK_INTERVAL
                     && policy.due(0, first.elapsed())
                 {
                     *observed = (*observed).max(policy.work);
@@ -592,9 +537,10 @@ impl JitTierManager {
     /// compile was claimed without an artifact (it failed, or the budget refused it). A module
     /// still waiting to compile whole runs interpreted until then: a short use (an npm
     /// package's one source-map parse) runs faster in the interpreter than through root
-    /// compiles, and a long one would throw them away at its whole compile.
+    /// compiles, and a long one would throw them away at its whole compile.  // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): derive this from one match on (tier, policy) shared with the tier table, not separate checks.
     fn wasm_promotes_roots(&self, policy: WasmModuleCompile) -> bool {
-        !self.wasm_module_declined() && (policy == WasmModuleCompile::NEVER || !self.wasm_module_selective())
+        !self.wasm_module_declined()
+            && (policy == WasmModuleCompile::NEVER || !self.wasm_module_selective())
     }
 
     fn wasm_module_declined(&self) -> bool {
@@ -618,16 +564,22 @@ impl JitTierManager {
             Self::Wasm(tiers) => tiers,
             Self::Empty | Self::JavaScript(_) => return None,
         };
-        if matches!(tiers.module, WasmModuleTier::Whole | WasmModuleTier::Declined) {
+        if matches!(
+            tiers.module,
+            WasmModuleTier::Whole | WasmModuleTier::Declined
+        ) {
             return None;
         }
         tiers.module = WasmModuleTier::Whole;
         tiers.holders.clear();
         let retired = tiers
             .functions
-            .values_mut()
+            .iter_mut()
+            .flatten()
             .filter_map(WasmTierState::take_compiled)
-            .fold((0, 0), |(count, bytes), compiled| (count + 1, bytes + compiled.mapped_bytes()));
+            .fold((0, 0), |(count, bytes), compiled| {
+                (count + 1, bytes + compiled.mapped_bytes())
+            });
         Some(retired)
     }
 
@@ -640,19 +592,6 @@ impl JitTierManager {
     }
 }
 
-/// The one object a callee-argument RegExp literal site shares (`Vm::regexp_literal_argument_of`),
-/// and what keeps it unobservable: it is answered again only in `frame`, the frame of the
-/// evaluation that made it (`lane_allocations::regexp_argument_key`), while the current realm is
-/// `realm`, `watch` (on the values of `RegExp.prototype`) is published and the `@@species` fuse of
-/// `constructor` holds.
-pub(crate) struct RegExpArgumentShare {
-    pub(crate) object: Value,
-    pub(crate) frame: usize,
-    pub(crate) realm: Value,
-    pub(crate) constructor: Value,
-    pub(crate) watch: crate::heap::PrototypeValueWatch,
-}
-
 struct ProgramEntry {
     residual: Residual,
     wasm_signatures: Option<Rc<crate::wasm::WasmSignatures>>,
@@ -663,17 +602,17 @@ struct ProgramEntry {
     /// programs run any, so a table dense over every constant touched a page per 256 of them
     /// for nothing (an indirect eval of a 2 MB bundle, every load).
     const_arrays: FxHashMap<u32, crate::heap::ArrayElements>,
-    /// The source texts `Function.prototype.toString` made, by function: few functions are
-    /// printed, so the table holds those alone, not a slot for each function and its room.
-    function_sources: FxHashMap<u32, Value>,
+    /// The source texts `Function.prototype.toString` made, by function; the table ends at the
+    /// highest function printed.
+    function_sources: Vec<Option<Value>>,
     /// Each RegExp literal site's record, shared by every object it evaluates to.
     regexp_literals: Vec<Option<Rc<crate::heap::RegExpMeta>>>,
     /// The one object each receiver-only literal site evaluates to while it cannot escape
     /// (`RegExpLiteralSite::receiver`, `Vm::regexp_literal_receiver`).
-    regexp_receivers: FxHashMap<u32, Value>,
+    regexp_receivers: Vec<Option<Value>>,
     /// The one object each callee-argument literal site shares while it cannot escape
     /// (`Vm::regexp_literal_argument_of`).
-    regexp_arguments: FxHashMap<u32, RegExpArgumentShare>,
+    regexp_arguments: Vec<Option<RegExpArgumentShare>>,
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,
@@ -690,7 +629,7 @@ struct ProgramEntry {
     views_in_lane: LaneViews,
     /// Per Wasm function a collection found on the stack: the live registers holding raw
     /// words at each pc (`raw_webs::raw_live`), `None` for a function with no raw op.
-    raw_masks: std::cell::RefCell<FxHashMap<u32, Option<Rc<crate::compile::liveness::RegisterMasks>>>>,
+    raw_masks: std::cell::RefCell<Vec<Option<Option<Rc<crate::compile::liveness::RegisterMasks>>>>>,
     /// Per function: what the JavaScript tier found at its entries (`js_entry_facts`).
     js_entry_facts: JsEntryFactsTable,
     /// Per function: the runs it has made without its lane view (`entry_lane_view`,
@@ -699,7 +638,7 @@ struct ProgramEntry {
     /// The program's compiled functions, once the compiled mode first calls
     /// one; `Some(None)` records that none compile.
     compiled: Option<Option<Rc<crate::vm::engine_types::CompiledProgram>>>,
-    /// Sparse frontend-specific hotness state and compiled artifacts, owned
+    /// Frontend-specific hotness state and compiled artifacts, indexed by function, owned
     /// by one VM-local tier manager.
     jit_tiers: JitTierManager,
     /// The environment the program's root body evaluates in.
@@ -798,6 +737,7 @@ struct OwnedScript {
     instances: Vec<(WeakHandle, ProgramId)>,
 }
 
+#[quench_macros::test_visible]
 pub struct ProgramStore {
     /// Weak native-call proofs: the published bodies that call callees, whose publications root those callees.
     native_call_bindings: std::cell::RefCell<Vec<lane_publication::NativeCallBinding>>,
@@ -807,7 +747,12 @@ pub struct ProgramStore {
     /// The IR size of the last lane plan from each entry of each function (`Vm::start_lane_method`):
     /// what deciding the next compile's worth from costs, before planning it again.
     lane_plan_ir: std::cell::RefCell<std::collections::BTreeMap<(u32, u32, Option<u32>), usize>>,
-    lane_installed: std::cell::RefCell<std::collections::BTreeMap<lane_publication::LaneKey, Weak<crate::vm::engine_types::PublishedLaneMethod>>>,
+    lane_installed: std::cell::RefCell<
+        std::collections::BTreeMap<
+            lane_publication::LaneKey,
+            Weak<crate::vm::engine_types::PublishedLaneMethod>,
+        >,
+    >,
     /// The ahead-of-time bodies the loaded files hold.
     ahead: std::cell::RefCell<Vec<Rc<crate::vm::engine_types::AheadImages>>>,
     /// Indexed by `ProgramId`; a reclaimed program leaves an empty slot, so an
@@ -828,7 +773,8 @@ pub struct ProgramStore {
     /// per evaluation (its eval origin is not shared), so a later eval of the same text makes a
     /// new program over the latest one's code (`eval_cache.rs`).
     strict_direct_eval_code: FxHashMap<super::eval::eval_source::DirectEvalKey, ProgramId>,
-    owned_scripts: FxHashMap<ProgramId, OwnedScript>,
+    /// Indexed by the source program's `ProgramId`, like `programs`.
+    owned_scripts: Vec<Option<OwnedScript>>,
     /// Completed reclamation passes; see `reclaim_unreferenced`.
     reclaim_passes: u64,
     /// Reclaimable programs inserted since the last reclamation pass.
@@ -852,10 +798,6 @@ pub struct ProgramStore {
     /// Whether the lane prologue specializes a declined function into a frameless lane
     /// body (`Vm::compile_lane_method`).
     js_jit_lane_methods_enabled: bool,
-    /// The warming-entry clock a lane body's `recurrent` reads: one tick per entry a warming
-    /// body counts, program-wide. A plain cell of the store the lane already reaches, where a
-    /// thread-local read costs a `tlv_get_addr` call on every entry.
-    warming_ticks: std::cell::Cell<u32>,
     #[cfg(any(test, feature = "test-support"))]
     js_entry_specializations_enabled: bool,
     js_jit_dataview_float64_get_entries: u64,
@@ -866,9 +808,26 @@ pub struct ProgramStore {
     tiers: &'static Tiers,
 }
 
+/// The first context epoch of a new store. Each store's epochs start apart from every other's,
+/// so a context derived from a store a snapshot or reset replaced never matches its successor's.
+fn next_context_epoch_base() -> u64 {
+    static STORES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    STORES.fetch_add(CONTEXT_EPOCH_STRIDE, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The whole-module wasm compile mode of a new store. TOD-191's correctness oracle may force hot
+/// candidates past the payback model so guarded exits can be tested independently of profitability
+/// (diagnostic only).
+fn initial_wasm_module_compile() -> WasmModuleCompile {
+    if crate::vm::engine_calls::jit_wasm_selective_enabled() {
+        WasmModuleCompile::NEVER
+    } else {
+        WasmModuleCompile::ADAPTIVE
+    }
+}
+
 impl Default for ProgramStore {
     fn default() -> Self {
-        crate::jit_coverage::sample_this_thread();
         let tiers = TierRows::made();
         Self {
             native_call_bindings: Default::default(),
@@ -878,16 +837,11 @@ impl Default for ProgramStore {
             lane_plan_ir: Default::default(),
             programs: Vec::new(),
             shared_ids: FxHashMap::default(),
-            // Each store's epochs start apart from every other's, so a context derived from
-            // a store a snapshot or reset replaced never matches its successor's.
-            context_epoch: {
-                static STORES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                STORES.fetch_add(1 << 40, std::sync::atomic::Ordering::Relaxed)
-            },
+            context_epoch: next_context_epoch_base(),
             global_eval_programs: FxHashMap::default(),
             direct_eval_programs: FxHashMap::default(),
             strict_direct_eval_code: FxHashMap::default(),
-            owned_scripts: FxHashMap::default(),
+            owned_scripts: Vec::new(),
             reclaim_passes: 0,
             unchecked_reclaimable: 0,
             settled_reclaimable_bytes: 0,
@@ -896,16 +850,9 @@ impl Default for ProgramStore {
             js_jit_tracking_exhaustions: 0,
             js_jit_rejected_functions: 0,
             jit_code_cache: JitCodeCacheBudget::default(),
-            // TOD-191's correctness oracle may force hot candidates past the payback model so
-            // guarded exits can be tested independently of profitability (diagnostic only).
-            wasm_module_compile: if crate::vm::engine_calls::jit_wasm_selective_enabled() {
-                WasmModuleCompile::NEVER
-            } else {
-                WasmModuleCompile::ADAPTIVE
-            },
-            js_jit_diagnostics: (crate::trace::Channel::JsJit.on() || crate::trace::Channel::Census.on()).then(FxHashMap::default),
+            wasm_module_compile: initial_wasm_module_compile(),
+            js_jit_diagnostics: crate::trace::Channel::JsJit.on().then(FxHashMap::default),
             js_jit_lane_methods_enabled: tiers.stress,
-            warming_ticks: std::cell::Cell::new(0),
             #[cfg(any(test, feature = "test-support"))]
             js_entry_specializations_enabled: true,
             js_jit_dataview_float64_get_entries: 0,
@@ -917,7 +864,6 @@ impl Default for ProgramStore {
 }
 
 impl ProgramStore {
-
     pub fn len(&self) -> usize {
         self.programs.len()
     }
@@ -934,7 +880,6 @@ impl ProgramStore {
         entry.minor_root_traces = PromotionAge::OLDEST.minors();
         Some(entry)
     }
-
 }
 
 impl ProgramStore {
@@ -957,13 +902,8 @@ fn parts_per_million(part: u64, whole: u64) -> u64 {
 
 impl Drop for ProgramStore {
     fn drop(&mut self) {
-        let census = crate::trace::Channel::Census.on();
-        if census && self.js_jit_diagnostics.is_some() {
-            eprintln!("{}", self.tier_census().render());
-        }
-        if !census || crate::trace::Channel::JsJit.on() {
-            self.report_js_jit();
-        }
+        crate::vm::layer_hooks::end_lane_run();
+        self.report_js_jit();
     }
 }
 
@@ -976,33 +916,11 @@ fn write_json_string(output: &mut impl std::io::Write, value: &str) -> std::io::
             '\n' => write!(output, "\\n")?,
             '\r' => write!(output, "\\r")?,
             '\t' => write!(output, "\\t")?,
-            character if character <= '\u{1f}' => {
-                write!(output, "\\u{:04x}", character as u32)?
-            }
+            character if character <= '\u{1f}' => write!(output, "\\u{:04x}", character as u32)?,
             character => write!(output, "{character}")?,
         }
     }
     write!(output, "\"")
-}
-
-fn numeric_promotion_decision(tiers: &Tiers, numeric: u8, observations: u8) -> Option<bool> {
-    let minimum = tiers.js_function.promotion_looks
-        .iter()
-        .find_map(|(look, minimum)| (*look == observations).then_some(*minimum))?;
-    Some(numeric >= minimum)
-}
-
-/// The label the `profile-lane-exits` function census gives `function` of `entry`'s program.
-#[cfg(feature = "profile-lane-exits")]
-fn census_label(entry: &ProgramEntry, function: u32) -> String {
-    let code = &entry.residual;
-    let body = code.function_get(function as usize);
-    format!(
-        "{} f{function} {} @{:?}",
-        code.source_name,
-        body.and_then(|body| body.name).map(|atom| code.atoms[atom as usize].to_string()).unwrap_or_default(),
-        body.and_then(|body| body.source_span).map(|span| span.start),
-    )
 }
 
 /// Count one view-less run of a function; true once its deferred runs are complete.
@@ -1043,7 +961,11 @@ const LANE_VIEW_FIRST_CHUNK: usize = 8;
 /// 31K functions whose top level alone derives a view, and kept a 250 KB table written whole.
 enum LaneViewTable {
     Boxed(Box<[LaneViewCell]>),
-    Mapped { base: std::ptr::NonNull<LaneViewCell>, len: usize, bytes: usize },
+    Mapped {
+        base: std::ptr::NonNull<LaneViewCell>,
+        len: usize,
+        bytes: usize,
+    },
 }
 
 /// The smallest table that takes its own mapping, which costs two system calls.
@@ -1076,7 +998,9 @@ impl std::ops::Deref for LaneViewTable {
             Self::Boxed(cells) => cells,
             // SAFETY: the mapping holds `len` cells, zero bits being empty ones, for the table's
             // life.
-            Self::Mapped { base, len, .. } => unsafe { std::slice::from_raw_parts(base.as_ptr(), *len) },
+            Self::Mapped { base, len, .. } => unsafe {
+                std::slice::from_raw_parts(base.as_ptr(), *len)
+            },
         }
     }
 }
@@ -1092,10 +1016,12 @@ impl Drop for LaneViewTable {
 }
 
 /// One function's derived lane view, in its program's arena (`LaneViews::arena`).
-pub(super) type LaneViewCell = std::cell::OnceCell<std::ptr::NonNull<crate::vm::engine_types::LaneView>>;
+pub(super) type LaneViewCell =
+    std::cell::OnceCell<std::ptr::NonNull<crate::vm::engine_types::LaneView>>;
 
 /// The view a cell holds, if its function's was derived.
-#[inline(always)] pub fn derived_lane_view(cell: &LaneViewCell) -> Option<&crate::vm::engine_types::LaneView> {
+#[inline(always)]
+pub fn derived_lane_view(cell: &LaneViewCell) -> Option<&crate::vm::engine_types::LaneView> {
     // SAFETY: a cell points into its table's arena (`LaneViews::store`), which outlives it.
     cell.get().map(|view| unsafe { view.as_ref() })
 }
@@ -1116,15 +1042,15 @@ fn store_lane_view<'s>(
 ) -> *const crate::vm::engine_types::LaneView {
     view.get_or_init(|| {
         // Only a loop tier reads the masks; a collection derives them otherwise.
-        crate::clock::note_lowered(code.code.len());
         let live = || entry.residual.shared_register_root_masks(function);
         entry.residual.pin_tier0(function as usize);
-        let view = derive(code, &entry.constants, entry.residual.kind, &live, &entry.residual.field_sites);
-        #[cfg(feature = "profile-lane-exits")]
-        {
-            let (start, end) = view.record_range();
-            super::lane_exits::register_view(start, end, census_label(entry, function), code.instructions().map(|instruction| instruction.op()).collect());
-        }
+        let view = derive(
+            code,
+            &entry.constants,
+            entry.residual.kind,
+            &live,
+            &entry.residual.field_sites,
+        );
         entry.views_in_lane.store(view)
     })
     .as_ptr()
@@ -1142,12 +1068,15 @@ impl LaneViews {
     /// the lane context's pointer to it requires.
     #[inline(always)]
     fn of(&self, residual: &ResidualProgram) -> &[LaneViewCell] {
-        self.table.get().map_or_else(|| self.make_table(residual), |table| table)
+        self.table
+            .get()
+            .map_or_else(|| self.make_table(residual), |table| table)
     }
 
     #[cold]
     fn make_table(&self, residual: &ResidualProgram) -> &[LaneViewCell] {
-        self.table.get_or_init(|| LaneViewTable::new(residual.functions.capacity()))
+        self.table
+            .get_or_init(|| LaneViewTable::new(residual.functions.capacity()))
     }
 
     /// `function`'s view if it has one, without making the table.
@@ -1156,9 +1085,15 @@ impl LaneViews {
     }
 
     /// `view` moved into the arena, at an address fixed while the arena holds it.
-    fn store(&self, view: crate::vm::engine_types::LaneView) -> std::ptr::NonNull<crate::vm::engine_types::LaneView> {
+    fn store(
+        &self,
+        view: crate::vm::engine_types::LaneView,
+    ) -> std::ptr::NonNull<crate::vm::engine_types::LaneView> {
         let mut arena = self.arena.borrow_mut();
-        if arena.last().is_none_or(|chunk| chunk.len() == chunk.capacity()) {
+        if arena
+            .last()
+            .is_none_or(|chunk| chunk.len() == chunk.capacity())
+        {
             let held: usize = arena.iter().map(Vec::len).sum();
             arena.push(Vec::with_capacity(held.max(LANE_VIEW_FIRST_CHUNK)));
         }
@@ -1169,148 +1104,8 @@ impl LaneViews {
     }
 }
 
-// Profiled builds deliberately disable JS function tiers (`Vm::tier_may_run`).
-#[cfg(all(test, not(quench_profiled)))]
-mod lane_diagnostic_tests {
-    #[test]
-    fn plain_lane_calls_remain_visible_after_numeric_tier_rejection() {
-        let program = crate::Engine::compile(crate::ExecutionRequest::script(
-            r#"
-                function label(value) { return value + '!'; }
-                function drive(count) {
-                    let result;
-                    for (let index = 0; index < count; index++) result = label(index);
-                    return result;
-                }
-                for (let round = 0; round < 4; round++) {
-                    if (drive(2000) !== '1999!') throw Error('lane call result');
-                }
-            "#,
-            "lane-diagnostic-entries.js",
-        )).unwrap();
-        let mut vm = crate::vm::Vm::new(crate::test_host::TestHost::default());
-        vm.set_execution_mode(crate::ExecutionMode::Compiled);
-        vm.programs.enable_js_jit_diagnostics();
-        vm.execute(&program).unwrap();
-        let counters = vm.programs.js_jit_diagnostics.as_ref().unwrap().values()
-            .find(|counters| counters.function_name.as_deref() == Some("label"))
-            .expect("the called function must have diagnostic counters");
-        assert!(counters.lane_entries > 1000,
-            "hot plain calls must stay visible after tier rejection: {} tier entries, {} lane entries",
-            counters.entries, counters.lane_entries);
-    }
-}
-
 #[cfg(test)]
-mod jit_code_cache_tests {
-    use crate::vm::tier_policy::TierRows;
-    use super::{
-        JIT_MAX_ARTIFACTS, JIT_MAX_MAPPED_BYTES, JS_JIT_MAX_FUNCTIONS, WASM_JIT_MAX_BASELINE_MAPPED_BYTES,
-        JS_JIT_MAX_MAPPED_BYTES, JitArtifactKind, JitCodeCacheBudget,
-        WASM_JIT_MAX_TIER_MAPPED_BYTES, WASM_JIT_MAX_TIER_ROOTS,
-    };
-
-    #[test]
-    fn wasm_module_compiles_whole_once_its_work_or_time_says_it_runs_long() {
-        use super::WasmModuleCompile as Policy;
-        let policy = Policy::ADAPTIVE;
-        assert!(!policy.due(1, std::time::Duration::ZERO));
-        assert!(!policy.due(policy.work - 1, policy.after / 2));
-        assert!(policy.due(policy.work, std::time::Duration::ZERO));
-        assert!(policy.due(1, policy.after));
-        assert!(Policy::EAGER.due(1, std::time::Duration::ZERO));
-        assert!(!Policy::NEVER.due(u32::MAX - 1, std::time::Duration::MAX / 2));
-    }
-
-    #[test]
-    fn shared_jit_cache_budget_tracks_mixed_artifacts() {
-        let mut cache = JitCodeCacheBudget::default();
-        assert!(cache.retain(JitArtifactKind::JsFunction, 128 * 1024));
-        assert!(cache.retain(JitArtifactKind::WasmTierRoot, 256 * 1024));
-        assert_eq!(cache.artifacts, 2);
-        assert_eq!(cache.mapped_bytes, 384 * 1024);
-
-        cache.release(JitArtifactKind::WasmTierRoot, 1, 256 * 1024);
-        assert_eq!(cache.artifacts, 1);
-        assert_eq!(cache.mapped_bytes, 128 * 1024);
-
-        // An eager module artifact larger than the shared ceiling is admitted against its
-        // own, and leaves the tiers' allowance as it was.
-        assert!(cache.retain(JitArtifactKind::BaselineWasm, JIT_MAX_MAPPED_BYTES + 1));
-        assert_eq!((cache.artifacts, cache.mapped_bytes), (1, 128 * 1024));
-        assert!(cache.can_retain(JitArtifactKind::JsFunction, 128 * 1024));
-        assert!(!cache.can_retain(
-            JitArtifactKind::BaselineWasm,
-            WASM_JIT_MAX_BASELINE_MAPPED_BYTES - JIT_MAX_MAPPED_BYTES
-        ));
-        cache.release(JitArtifactKind::BaselineWasm, 1, JIT_MAX_MAPPED_BYTES + 1);
-        assert!(cache.can_retain(JitArtifactKind::BaselineWasm, WASM_JIT_MAX_BASELINE_MAPPED_BYTES));
-    }
-
-    #[test]
-    fn shared_jit_cache_enforces_each_tier_limit() {
-        let mut cache = JitCodeCacheBudget::default();
-        for _ in 0..JS_JIT_MAX_FUNCTIONS {
-            assert!(cache.retain(JitArtifactKind::JsFunction, 0));
-        }
-        assert!(!cache.can_retain(JitArtifactKind::JsFunction, 0));
-        assert!(!cache.can_retain(JitArtifactKind::JsFunction, JS_JIT_MAX_MAPPED_BYTES + 1));
-
-        for _ in 0..WASM_JIT_MAX_TIER_ROOTS {
-            assert!(cache.retain(JitArtifactKind::WasmTierRoot, 0));
-        }
-        assert!(!cache.can_retain(JitArtifactKind::WasmTierRoot, 0));
-        assert!(!cache.can_retain(
-            JitArtifactKind::WasmTierRoot,
-            WASM_JIT_MAX_TIER_MAPPED_BYTES + 1
-        ));
-        assert_eq!(cache.artifacts, JIT_MAX_ARTIFACTS);
-        // Full tiers do not hold back an eager module artifact.
-        assert!(cache.can_retain(JitArtifactKind::BaselineWasm, 0));
-    }
-
-    #[test]
-    fn jit_tier_manager_rejects_cross_frontend_state_for_one_program() {
-        let mut tiers = super::JitTierManager::default();
-        assert!(tiers.js_insert(3, super::JsTierState::Unsupported));
-        assert!(tiers.wasm_mut_or_default(3).is_none());
-        assert!(tiers.wasm_mut_or_default(4).is_none());
-        assert!(matches!(tiers.js(3), Some(super::JsTierState::Unsupported)));
-        assert_eq!(tiers.js_values().count(), 1);
-        assert_eq!(tiers.wasm_values().count(), 0);
-
-        let mut wasm_tiers = super::JitTierManager::default();
-        assert!(wasm_tiers.wasm_mut_or_default(4).is_some());
-        assert!(!wasm_tiers.js_insert(3, super::JsTierState::Unsupported));
-        assert_eq!(wasm_tiers.wasm_values().count(), 1);
-        assert_eq!(
-            wasm_tiers.note_js_entry(TierRows::Measured.table(), 3, true, true, 0, true),
-            super::JsEntryStep::Count
-        );
-    }
-
-    #[test]
-    fn jit_tier_manager_owns_frontend_promotion_transitions() {
-        let mut js_tiers = super::JitTierManager::default();
-        let first = js_tiers.note_js_entry(TierRows::Measured.table(), 1, true, true, 0, true);
-        assert_eq!(first, super::JsEntryStep::PromoteAndCompile);
-        assert!(matches!(
-            js_tiers.js(1),
-            Some(super::JsTierState::PromotionPending)
-        ));
-
-        let mut wasm_tiers = super::JitTierManager::default();
-        for _ in 1..TierRows::Measured.table().wasm.promotion_entries {
-            assert!(!wasm_tiers.note_wasm_entry(TierRows::Measured.table(), 2, false));
-        }
-        assert!(wasm_tiers.note_wasm_entry(TierRows::Measured.table(), 2, false));
-        assert!(!wasm_tiers.note_wasm_entry(TierRows::Measured.table(), 2, false));
-        assert!(matches!(
-            wasm_tiers.wasm(2),
-            Some(super::WasmTierState::Attempted)
-        ));
-    }
-}
+mod jit_code_cache_tests;
 
 /// A program's `JsEntryFacts` by function, the table made on the tier's first entry of one.
 #[derive(Default)]
@@ -1321,15 +1116,22 @@ pub(super) struct JsEntryFactsTable(
 // An empty cell is zero bits, which the zeroed table relies on.
 const _: () = assert!(
     // SAFETY: a cell is one pointer-sized `Option<Rc<_>>`, whose `None` this reads.
-    unsafe { std::mem::transmute::<std::cell::OnceCell<Rc<crate::vm::engine_types::JsEntryFacts>>, usize>(std::cell::OnceCell::new()) } == 0
+    unsafe {
+        std::mem::transmute::<std::cell::OnceCell<Rc<crate::vm::engine_types::JsEntryFacts>>, usize>(
+            std::cell::OnceCell::new(),
+        )
+    } == 0
 );
 
 /// `len` empty entry-fact cells on zero pages: a program's table takes a cell for each function
 /// it may append, and a filled table would touch every page of them at the first JavaScript
 /// tier entry of any function. Only the pages of functions that enter the tier become resident.
-fn zeroed_entry_facts(len: usize) -> Box<[std::cell::OnceCell<Rc<crate::vm::engine_types::JsEntryFacts>>]> {
+fn zeroed_entry_facts(
+    len: usize,
+) -> Box<[std::cell::OnceCell<Rc<crate::vm::engine_types::JsEntryFacts>>]> {
     let zeros: Box<[usize]> = vec![0; len].into_boxed_slice();
-    let cells = Box::into_raw(zeros) as *mut [std::cell::OnceCell<Rc<crate::vm::engine_types::JsEntryFacts>>];
+    let cells = Box::into_raw(zeros)
+        as *mut [std::cell::OnceCell<Rc<crate::vm::engine_types::JsEntryFacts>>];
     // SAFETY: the allocation is `len` words, the layout of `len` cells of one pointer each
     // (asserted above), zeroed, so every cell is empty; the box alone owns it.
     unsafe { Box::from_raw(cells) }
@@ -1339,14 +1141,18 @@ fn zeroed_entry_facts(len: usize) -> Box<[std::cell::OnceCell<Rc<crate::vm::engi
 /// order (`<`, `<=`, `>`, `>=`) in its fourth.
 fn count_comparison_guard(census: &mut (u32, u32, u32, u32), operator: u32) {
     use oxc_ast::ast::BinaryOperator;
-    const STRICT: [BinaryOperator; 2] = [BinaryOperator::StrictEquality, BinaryOperator::StrictInequality];
+    const STRICT: [BinaryOperator; 2] = [
+        BinaryOperator::StrictEquality,
+        BinaryOperator::StrictInequality,
+    ];
     const ORDER: [BinaryOperator; 4] = [
         BinaryOperator::LessThan,
         BinaryOperator::LessEqualThan,
         BinaryOperator::GreaterThan,
         BinaryOperator::GreaterEqualThan,
     ];
-    let named = |operators: &[BinaryOperator]| operators.iter().any(|&named| named as u32 == operator);
+    let named =
+        |operators: &[BinaryOperator]| operators.iter().any(|&named| named as u32 == operator);
     if named(&STRICT) {
         census.2 = census.2.saturating_add(1);
     } else if named(&ORDER) {
@@ -1360,7 +1166,22 @@ pub(super) fn zeroed_counts(len: usize) -> Vec<std::cell::Cell<u8>> {
     let mut zeros = std::mem::ManuallyDrop::new(vec![0u8; len]);
     // SAFETY: `Cell<u8>` has the layout of `u8`, so the zeroed buffer is `len` counts of 0,
     // owned by the new vector alone.
-    unsafe { Vec::from_raw_parts(zeros.as_mut_ptr().cast::<std::cell::Cell<u8>>(), zeros.len(), zeros.capacity()) }
+    unsafe {
+        Vec::from_raw_parts(
+            zeros.as_mut_ptr().cast::<std::cell::Cell<u8>>(),
+            zeros.len(),
+            zeros.capacity(),
+        )
+    }
+}
+
+/// The slot `index` of a dense table, which grows to hold it. A table keyed by a program's own
+/// function, site or program index is as long as the largest index it has recorded.
+pub(super) fn grown_slot<T: Default>(table: &mut Vec<T>, index: usize) -> &mut T {
+    if table.len() <= index {
+        table.resize_with(index + 1, T::default);
+    }
+    &mut table[index]
 }
 
 /// The tiers of a Wasm entry made where no compile is (`wasm_activation::offer_entry`): the lane's.
@@ -1376,7 +1197,10 @@ impl crate::staged::wasm_activation::WasmEntryTiers for HandoffTiers<'_> {
 
     #[inline(always)]
     fn whole(&mut self, function: u32) -> Option<Self::Code> {
-        self.store.compiled(self.program).flatten().filter(|compiled| compiled.has_function(function as usize))
+        self.store
+            .compiled(self.program)
+            .flatten()
+            .filter(|compiled| compiled.has_function(function as usize))
     }
 
     #[inline(always)]
@@ -1400,7 +1224,8 @@ impl crate::staged::wasm_activation::WasmEntryTiers for HandoffTiers<'_> {
 
     #[inline(always)]
     fn note_root_entry(&mut self, function: u32) -> bool {
-        self.store.note_wasm_root_entry(self.program, function, true)
+        self.store
+            .note_wasm_root_entry(self.program, function, true)
     }
 
     fn compile_root(&mut self, _function: u32) -> crate::staged::wasm_activation::Compile {
@@ -1409,6 +1234,7 @@ impl crate::staged::wasm_activation::WasmEntryTiers for HandoffTiers<'_> {
 
     #[inline(always)]
     fn note_fallback(&mut self, function: u32) {
-        self.store.has_compiled_function_or_note_fallback(self.program, function as usize);
+        self.store
+            .has_compiled_function_or_note_fallback(self.program, function as usize);
     }
 }

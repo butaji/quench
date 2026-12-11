@@ -31,7 +31,9 @@ impl CheckedParameters {
     }
 
     pub(in crate::compile) fn get(&self, formals_start: u32) -> Option<&[u16]> {
-        self.by_formals.get(&formals_start).map(|languages| &languages[..])
+        self.by_formals
+            .get(&formals_start)
+            .map(|languages| &languages[..])
     }
 }
 
@@ -66,12 +68,21 @@ fn hash(text: &str) -> u64 {
 pub fn register(text: &str, checked: CheckedParameters) {
     let text = super::super::early::normalize_hashbang(text);
     let hash = hash(&text);
-    let mut registry = REGISTRY.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut registry = REGISTRY
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let entries = registry.entry(text.len()).or_default();
     let checked = Arc::new(checked);
-    match entries.iter_mut().find(|entry| entry.hash == hash && *entry.text == *text) {
+    match entries
+        .iter_mut()
+        .find(|entry| entry.hash == hash && *entry.text == *text)
+    {
         Some(entry) => entry.checked = checked,
-        None => entries.push(Entry { hash, text: Arc::from(&*text), checked }),
+        None => entries.push(Entry {
+            hash,
+            text: Arc::from(&*text),
+            checked,
+        }),
     }
     ANY_REGISTERED.store(true, Ordering::Release);
 }
@@ -82,7 +93,9 @@ pub(in crate::compile) fn lookup(text: &str) -> Option<Arc<CheckedParameters>> {
     if !ANY_REGISTERED.load(Ordering::Acquire) {
         return None;
     }
-    let registry = REGISTRY.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let registry = REGISTRY
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let entries = registry.get(&text.len())?;
     let hash = hash(text);
     entries
@@ -132,7 +145,11 @@ pub(in crate::compile) fn parameter_sites(program: &Program<'_>) -> Vec<Paramete
             if !formals.items.is_empty() {
                 self.0.push(ParameterSite {
                     formals_start: formals.span.start,
-                    parameters: formals.items.iter().map(|item| item.pattern.span().start).collect(),
+                    parameters: formals
+                        .items
+                        .iter()
+                        .map(|item| item.pattern.span().start)
+                        .collect(),
                 });
             }
             walk::walk_formal_parameters(self, formals);

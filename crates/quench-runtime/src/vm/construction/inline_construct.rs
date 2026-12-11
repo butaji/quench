@@ -1,6 +1,7 @@
 //! Function construction: inline construct.
 
 use super::*;
+use crate::vm::dispatch::ApplyValues;
 
 impl Vm {
     /// A function's own data `prototype`, read without the generic [[Get]]. Functions are
@@ -16,7 +17,8 @@ impl Vm {
         frame: usize,
         callee: Value,
     ) -> Option<(ProgramId, u32, Value, Value)> {
-        let (program_id, id, env) = self.in_loop_constructor(p, frame, callee, super::super::ConstructKind::Base)?;
+        let (program_id, id, env) =
+            self.in_loop_constructor(p, frame, callee, super::super::ConstructKind::Base)?;
         Some((program_id, id, env, self.inline_construct_receiver(callee)?))
     }
 
@@ -48,17 +50,30 @@ impl Vm {
         frame: usize,
         parent: Value,
     ) -> Option<SuperConstruction> {
-        let new_target_atom = self.runtime_atoms.new_target;
+        let new_target_atom = self.atom.runtime.new_target;
         let new_target = self
             .dynamic_binding(self.frame_caller(frame), new_target_atom)
             .filter(|value| !value.is_undefined() && self.is_constructable(*value))?;
-        if let Some(target) = self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Derived) {
-            return Some(SuperConstruction { target, new_target, this: Value::UNDEFINED, completion: CallCompletion::DerivedConstructor });
+        if let Some(target) =
+            self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Derived)
+        {
+            return Some(SuperConstruction {
+                target,
+                new_target,
+                this: Value::UNDEFINED,
+                completion: CallCompletion::DerivedConstructor,
+            });
         }
-        let target = self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Base)?;
+        let target =
+            self.in_loop_constructor(p, frame, parent, super::super::ConstructKind::Base)?;
         let object = self.inline_construct_template_by(new_target, parent)?;
         let this = self.heap.alloc_object(object);
-        Some(SuperConstruction { target, new_target, this, completion: CallCompletion::Constructor(this) })
+        Some(SuperConstruction {
+            target,
+            new_target,
+            this,
+            completion: CallCompletion::Constructor(this),
+        })
     }
 
     /// The values `super(...)` applies from `array` (`ConstructArguments::Array`: an implicit
@@ -66,7 +81,7 @@ impl Vm {
     /// dense array's elements, as CreateListFromArrayLike reads them (`dense_apply_arguments`).
     /// `None` leaves the construction to `construct_super_value`, which reads them in full and
     /// rejects a non-array as the general step does.
-    pub fn dense_super_arguments(&self, array: Value) -> Option<Vec<Value>> {
+    pub fn dense_super_arguments(&self, array: Value) -> Option<ApplyValues> {
         self.heap.array(array)?;
         self.dense_apply_arguments(array)
     }
@@ -86,9 +101,9 @@ impl Vm {
         if frame + 1 != self.frames.len()
             || caller.function == super::super::ROOT_FUNCTION_ID
             || p.kind == crate::bytecode::ProgramKind::Wasm
-            || self.construct_target.is_some()
-            || self.direct_eval
-            || self.parameter_eval
+            || self.call.construct_target.is_some()
+            || self.eval.direct
+            || self.eval.parameter
             || p.function_get(caller.function as usize)?.dispatch != DispatchClass::General
         {
             return None;
@@ -134,6 +149,9 @@ impl Vm {
     /// A construct plan's own allocations take the empty template (`inline_construct_template`):
     /// a plan records the stores its body adds from it.
     pub fn inline_construct_receiver(&mut self, callee: Value) -> Option<Value> {
+        if let Some(this) = self.edge_receiver(callee) {
+            return Some(this);
+        }
         let object = self.inline_construct_template(callee)?;
         Some(self.alloc_construct_receiver(object, callee))
     }
@@ -146,7 +164,11 @@ impl Vm {
     /// The receiver [[Construct]] of `constructor` makes with `new_target` before its body
     /// runs (OrdinaryCreateFromConstructor): of `new_target`'s own data `prototype`, named by
     /// `constructor` as the general path names it (`capture_constructed_name`).
-    pub fn inline_construct_template_by(&mut self, new_target: Value, constructor: Value) -> Option<Object> {
+    pub fn inline_construct_template_by(
+        &mut self,
+        new_target: Value,
+        constructor: Value,
+    ) -> Option<Object> {
         let prototype_atom = self.prototype_atom();
         let prototype = self.own_function_prototype_data(new_target, prototype_atom)?;
         self.object_data(prototype)?;

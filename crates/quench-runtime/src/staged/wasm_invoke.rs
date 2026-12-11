@@ -13,12 +13,17 @@
 //! A call the step leaves (`Step::Unresolved`) goes where the frame recorded: the general frame
 //! push where the lane had no room (`push_frame`), else out of the lane.
 
-use super::invoke::{invoke, CallFrame, Room};
-use super::plan::{CalleeKind, CallEntry, DirectPlan, Identity};
-use super::wasm_activation::{call_import, enter_native, push_frame, CallTarget, NativeEntry, WasmActivation};
+use super::invoke::{CallFrame, Room, invoke};
+use super::plan::{CallEntry, CalleeKind, DirectPlan, Identity};
 use super::region::Region;
 use super::stage::Stage;
-use super::{word_offset, Arguments, Callee, Concrete, Constant, Frame, FunctionId, Invocation, NoPlans, PropertyFrame, Receiver, Step};
+use super::wasm_activation::{
+    CallTarget, NativeEntry, WasmActivation, call_import, enter_native, push_frame,
+};
+use super::{
+    Arguments, Callee, Concrete, Constant, Frame, FunctionId, Invocation, NoPlans, PropertyFrame,
+    Receiver, Step, word_offset,
+};
 use crate::bytecode::Register;
 
 /// Where the frame admitted a call (`WasmCallFrame::call_room`).
@@ -115,7 +120,12 @@ impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
     /// the call, having recorded where it goes.
     #[inline(always)]
     fn call_room(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
-        let room = Room { cell: 0, top: 0, next: 0, shadow: 0 };
+        let room = Room {
+            cell: 0,
+            top: 0,
+            next: 0,
+            shadow: 0,
+        };
         if !self.call.inline_calls() {
             self.admitted = Admitted::Exit;
             return None;
@@ -135,7 +145,12 @@ impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
 
     /// The native run's resumption, or the activation pushed and entered.
     #[inline(always)]
-    fn call_hand_over(&mut self, _stage: &mut Concrete, _this: u64, _room: Room<u64>) -> Option<A::Resume> {
+    fn call_hand_over(
+        &mut self,
+        _stage: &mut Concrete,
+        _this: u64,
+        _room: Room<u64>,
+    ) -> Option<A::Resume> {
         if let Some(resumed) = self.ran.take() {
             return Some(resumed);
         }
@@ -158,7 +173,11 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
             && self.call.frame_room()
             && self.call.storage_room(registers)
             && self.call.values_room(registers);
-        self.admitted = if room { Admitted::Activation } else { Admitted::NoRoom };
+        self.admitted = if room {
+            Admitted::Activation
+        } else {
+            Admitted::NoRoom
+        };
         self.shape = room.then_some(shape);
         room
     }
@@ -168,8 +187,12 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
 /// at any stage: the interpreter's lane (`step_call_known_of`) and the native tier's lowering run
 /// this one site, a return call (`returns`) the frame's activation where it replaces the caller.
 #[inline(always)]
-pub fn step_known_call_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, frame: &mut F, miss: S::Miss,
-    (function, (first, count), result, returns): (FunctionId, (Register, u16), Register, bool)) -> Step<S::Word, F::Control> {
+pub fn step_known_call_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    miss: S::Miss,
+    (function, (first, count), result, returns): (FunctionId, (Register, u16), Register, bool),
+) -> Step<S::Word, F::Control> {
     let site = Invocation {
         callee: Callee::Known(function),
         receiver: Receiver::Undefined,
@@ -184,10 +207,25 @@ pub fn step_known_call_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &
 /// The call of `function` with the window `window` and result `result` through the one call step:
 /// where the caller resumes, else where the frame admitted the call.
 #[inline(always)]
-fn invoke_function<A: WasmActivation>(call: &mut A, function: FunctionId, window: (Register, u16), result: Register)
-    -> Result<A::Resume, Admitted> {
-    let mut frame = WasmCallFrame { call, function: u32::from(function), shape: None, admitted: Admitted::Pending, ran: None };
-    match step_known_call_of(&mut Concrete::new(std::ptr::null()), &mut frame, (), (function, window, result, false)) {
+fn invoke_function<A: WasmActivation>(
+    call: &mut A,
+    function: FunctionId,
+    window: (Register, u16),
+    result: Register,
+) -> Result<A::Resume, Admitted> {
+    let mut frame = WasmCallFrame {
+        call,
+        function: u32::from(function),
+        shape: None,
+        admitted: Admitted::Pending,
+        ran: None,
+    };
+    match step_known_call_of(
+        &mut Concrete::new(std::ptr::null()),
+        &mut frame,
+        (),
+        (function, window, result, false),
+    ) {
         Step::Control(resumed) => Ok(resumed),
         _ => Err(frame.admitted),
     }
@@ -196,8 +234,12 @@ fn invoke_function<A: WasmActivation>(call: &mut A, function: FunctionId, window
 /// A known call of `function`, the record's callee: an activation of the callee or its native run,
 /// else the call's frame where the lane has no room. `None` leaves the lane.
 #[inline(always)]
-pub fn step_call_known_of<A: WasmActivation>(call: &mut A, function: FunctionId, window: (Register, u16), result: Register)
-    -> Option<A::Resume> {
+pub fn step_call_known_of<A: WasmActivation>(
+    call: &mut A,
+    function: FunctionId,
+    window: (Register, u16),
+    result: Register,
+) -> Option<A::Resume> {
     match invoke_function(call, function, window, result) {
         Ok(resumed) => Some(resumed),
         Err(Admitted::NoRoom) => Some(push_frame(call)),
@@ -209,9 +251,15 @@ pub fn step_call_known_of<A: WasmActivation>(call: &mut A, function: FunctionId,
 /// an import), then a function's call made as a known call's is. Any other callee, or no room,
 /// leaves the lane.
 #[inline(always)]
-pub fn step_call_reference_of<A: WasmActivation>(call: &mut A, window: (Register, u16), result: Register) -> Option<A::Resume> {
+pub fn step_call_reference_of<A: WasmActivation>(
+    call: &mut A,
+    window: (Register, u16),
+    result: Register,
+) -> Option<A::Resume> {
     match call.reference() {
-        CallTarget::Function(function) => invoke_function(call, FunctionId::try_from(function).ok()?, window, result).ok(),
+        CallTarget::Function(function) => {
+            invoke_function(call, FunctionId::try_from(function).ok()?, window, result).ok()
+        }
         CallTarget::Import => call_import(call),
         CallTarget::Other => None,
     }

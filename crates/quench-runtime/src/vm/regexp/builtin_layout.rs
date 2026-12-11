@@ -33,6 +33,31 @@ impl Vm {
         Some((Self::regexp_matcher(meta).ok()?, flags))
     }
 
+    /// The method a recorded proof of `symbol` reads from `proto`, the prototype of `realm`'s
+    /// RegExp, when the proof's shapes still hold: `Some` of that read, `None` when no recorded
+    /// proof applies.
+    fn recorded_symbol_method(
+        &self,
+        symbol: Value,
+        realm: Value,
+        proto: Value,
+        receiver_shape: u32,
+    ) -> Option<Option<Value>> {
+        let layout = self.regexp.symbol_layouts.iter().find(|layout| {
+            layout.symbol == symbol
+                && layout.realm == realm
+                && layout.prototype_object == proto
+                && layout.receiver == receiver_shape
+        })?;
+        let (slot, Some(prototype_data)) = (layout.slot as usize, self.object_data(proto)) else {
+            return None;
+        };
+        if prototype_data.shape() != layout.prototype {
+            return None;
+        }
+        Some(self.heap.property_get(prototype_data, slot))
+    }
+
     /// `GetMethod(receiver, symbol)` for a RegExp `receiver` whose shape and prototype's
     /// shape prove the method an ordinary data property of `RegExp.prototype`
     /// (`RegExpSymbolLayout`); `None` leaves the lookup to the general path.
@@ -48,25 +73,47 @@ impl Vm {
         let (proto, receiver_shape) = (receiver_data.proto(), receiver_data.shape());
         let realm = self.realm.globals;
         // A recorded proof names its realm's prototype, so a match needs no intrinsics lookup.
-        if let Some(layout) = self.regexp_symbol_layouts.iter().find(|layout| {
-            layout.symbol == symbol && layout.realm == realm && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
-        }) && let (slot, Some(prototype_data)) = (layout.slot as usize, self.object_data(proto))
-            && prototype_data.shape() == layout.prototype
-        {
-            return self.heap.property_get(prototype_data, slot);
+        if let Some(method) = self.recorded_symbol_method(symbol, realm, proto, receiver_shape) {
+            return method;
         }
-        let prototype = self.realm.intrinsics.regexp_intrinsics.get(&realm)?.prototype;
+        let prototype = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get(&realm)?
+            .prototype;
         if proto != prototype {
             return None;
         }
         let prototype_shape = self.object_data(prototype)?.shape();
         let slot = self.verify_regexp_symbol_layout(receiver, prototype, symbol)?;
-        // A changed prototype shape invalidates every proof this realm made against the old one.
-        self.regexp_symbol_layouts
+        self.remember_symbol_proof(
+            realm,
+            prototype,
+            symbol,
+            (receiver_shape, prototype_shape),
+            slot,
+        );
+        self.heap.property_get(self.object_data(prototype)?, slot)
+    }
+
+    /// Records that `symbol` at `slot` of `prototype` is the method of `realm`'s receivers of
+    /// `shapes` (receiver, prototype). A changed prototype shape invalidates every proof this
+    /// realm made against the old one.
+    fn remember_symbol_proof(
+        &mut self,
+        realm: Value,
+        prototype: Value,
+        symbol: Value,
+        shapes: (u32, u32),
+        slot: usize,
+    ) {
+        let (receiver_shape, prototype_shape) = shapes;
+        self.regexp
+            .symbol_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
-            &mut self.regexp_symbol_layouts,
+            &mut self.regexp.symbol_layouts,
             REGEXP_SYMBOL_LAYOUTS * REGEXP_RECEIVER_SHAPES,
             RegExpSymbolLayout {
                 realm,
@@ -74,10 +121,10 @@ impl Vm {
                 symbol,
                 receiver: receiver_shape,
                 prototype: prototype_shape,
-                slot: slot as u32, steady: None,
+                slot: slot as u32,
+                steady: None,
             },
         );
-        self.heap.property_get(self.object_data(prototype)?, slot)
     }
 
     /// Checks `regexp_proven_symbol_method`'s proof for the current shapes and returns the
@@ -94,27 +141,33 @@ impl Vm {
             self.object_data(object)
                 .is_some_and(|data| !self.shape_is_dictionary(data.shape()))
         };
-        if !shared(receiver) || !shared(prototype) || self.property_attributes(receiver, key).is_some()
+        if !shared(receiver)
+            || !shared(prototype)
+            || self.property_attributes(receiver, key).is_some()
         {
             return None;
         }
         if self.property_attributes(prototype, key)?.accessor {
             return None;
         }
-        self.object_property_slot(prototype, key).map(|(_, slot)| slot)
+        self.object_property_slot(prototype, key)
+            .map(|(_, slot)| slot)
     }
 
     /// The shape-determined half of `regexp_builtin_receiver_matcher`'s proof for the RegExp
     /// `receiver`: its prototype is `RegExp.prototype`, neither shadows `exec`, `flags` or a
     /// flag accessor, and the prototype's accessors are the builtins. Returns the prototype
     /// and the slot of its `exec`, whose value the caller still reads.
-    pub(super) fn regexp_builtin_layout_proof(&mut self, receiver: Value) -> Option<(Value, usize)> {
+    pub(super) fn regexp_builtin_layout_proof(
+        &mut self,
+        receiver: Value,
+    ) -> Option<(Value, usize)> {
         let receiver_data = self.object_data(receiver)?;
         let (proto, receiver_shape) = (receiver_data.proto(), receiver_data.shape());
         let realm = self.realm.globals;
         // A recorded proof names its realm's prototype, so a match needs no intrinsics lookup.
         let proto_shape = self.object_data(proto).map(|data| data.shape());
-        if let Some(layout) = self.regexp_builtin_layouts.iter().find(|layout| {
+        if let Some(layout) = self.regexp.builtin_layouts.iter().find(|layout| {
             layout.realm == realm
                 && layout.prototype_object == proto
                 && layout.receiver == receiver_shape
@@ -122,17 +175,42 @@ impl Vm {
         }) {
             return Some((proto, layout.exec_slot as usize));
         }
-        let prototype = self.realm.intrinsics.regexp_intrinsics.get(&realm)?.prototype;
+        let prototype = self
+            .realm
+            .intrinsics
+            .regexp_intrinsics
+            .get(&realm)?
+            .prototype;
         if proto != prototype {
             return None;
         }
         let prototype_shape = self.object_data(prototype)?.shape();
         let exec_slot = self.verify_regexp_builtin_layout(receiver, prototype)?;
-        // A changed prototype shape invalidates every proof this realm made against the old one.
-        self.regexp_builtin_layouts
+        self.remember_builtin_layout(
+            realm,
+            prototype,
+            (receiver_shape, prototype_shape),
+            exec_slot,
+        );
+        Some((prototype, exec_slot))
+    }
+
+    /// Records the proof of `regexp_builtin_layout_proof` for `realm`'s prototype and the receiver
+    /// and prototype shapes (receiver, prototype). A changed prototype shape invalidates every proof
+    /// this realm made against the old one.
+    fn remember_builtin_layout(
+        &mut self,
+        realm: Value,
+        prototype: Value,
+        shapes: (u32, u32),
+        exec_slot: usize,
+    ) {
+        let (receiver_shape, prototype_shape) = shapes;
+        self.regexp
+            .builtin_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
-            &mut self.regexp_builtin_layouts,
+            &mut self.regexp.builtin_layouts,
             REGEXP_RECEIVER_SHAPES,
             RegExpBuiltinLayout {
                 realm,
@@ -142,19 +220,22 @@ impl Vm {
                 exec_slot: exec_slot as u32,
             },
         );
-        Some((prototype, exec_slot))
     }
 
     /// Checks the shape-determined half of `regexp_builtin_receiver_matcher`'s proof and returns
     /// the slot of `RegExp.prototype.exec`.
     #[cold]
-    pub(super) fn verify_regexp_builtin_layout(&mut self, receiver: Value, prototype: Value) -> Option<usize> {
+    pub(super) fn verify_regexp_builtin_layout(
+        &mut self,
+        receiver: Value,
+        prototype: Value,
+    ) -> Option<usize> {
         let RuntimeAtoms {
             regexp_exec: exec,
             regexp_flags: flags_atom,
             regexp_flag_accessors,
             ..
-        } = self.runtime_atoms;
+        } = self.atom.runtime;
         if self
             .property_attributes(receiver, PropertyKey::string(exec))
             .is_some()
@@ -169,20 +250,30 @@ impl Vm {
                 Native::RegExpFlags,
                 true,
             )
+            || !self.regexp_flag_accessors_builtin(receiver, prototype, regexp_flag_accessors)
         {
             return None;
         }
-        for ((_, native, _), atom) in REGEXP_FLAG_ACCESSORS.iter().zip(regexp_flag_accessors) {
-            if self
-                .property_attributes(receiver, PropertyKey::string(atom))
-                .is_some()
-                || !self.regexp_prototype_native_property(prototype, atom, *native, true)
-            {
-                return None;
-            }
-        }
         self.object_property_slot(prototype, PropertyKey::string(exec))
             .map(|(_, slot)| slot)
+    }
+
+    /// Whether no flag accessor name is an own property of `receiver` and each is the builtin
+    /// accessor of `prototype` (`REGEXP_FLAG_ACCESSORS`).
+    fn regexp_flag_accessors_builtin(
+        &mut self,
+        receiver: Value,
+        prototype: Value,
+        accessors: impl IntoIterator<Item = Atom>,
+    ) -> bool {
+        REGEXP_FLAG_ACCESSORS
+            .iter()
+            .zip(accessors)
+            .all(|((_, native, _), atom)| {
+                self.property_attributes(receiver, PropertyKey::string(atom))
+                    .is_none()
+                    && self.regexp_prototype_native_property(prototype, atom, *native, true)
+            })
     }
 
     /// `regexp_builtin_exec_matcher`'s lookups past its proof, recording where they found
@@ -190,8 +281,12 @@ impl Vm {
     /// change to its layout retires the proof.
     #[cold]
     #[inline(never)]
-    pub(super) fn prove_regexp_exec(&self, intrinsics: &RegExpIntrinsics, shape: u32) -> Option<usize> {
-        let exec = PropertyKey::string(self.runtime_atoms.regexp_exec);
+    pub(super) fn prove_regexp_exec(
+        &self,
+        intrinsics: &RegExpIntrinsics,
+        shape: u32,
+    ) -> Option<usize> {
+        let exec = PropertyKey::string(self.atom.runtime.regexp_exec);
         if self.property_shape_slot(shape, exec).is_some() {
             return None;
         }
@@ -203,7 +298,11 @@ impl Vm {
         // Allocating a RegExp marks its prototype, so the proof is recorded from the first; an
         // unwatched prototype's slot answers this call alone.
         if let Some(cell) = self.watched_chain_cell(intrinsics.prototype, 1) {
-            intrinsics.exec_proof.record(RegExpExecProof { shape, cell, exec_slot });
+            intrinsics.exec_proof.record(RegExpExecProof {
+                shape,
+                cell,
+                exec_slot,
+            });
         }
         Some(exec_slot)
     }

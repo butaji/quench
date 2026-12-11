@@ -21,7 +21,6 @@ const MMAP_THRESHOLD_VARIABLE: &str = "MALLOC_MMAP_THRESHOLD_";
 /// faulted in with their neighbours are released.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub extern "C" fn fault_only_touched_pages() {
-    super::resident_pages::phase_peak("load");
     super::resident_pages::map_touched_pages_only();
     super::resident_pages::release_read_only_pages_at_start();
     super::start_text::populate();
@@ -29,20 +28,11 @@ pub extern "C" fn fault_only_touched_pages() {
     quench_runtime::set_record_read(super::resident_pages::release_read_record);
 }
 
-/// Reports the last phase's peak at exit (`resident_pages::phase_peak`).
-extern "C" fn report_exit_peak() {
-    super::resident_pages::phase_peak("run to exit");
-}
-
-/// The start of `main`: the exit report, the CLI's signal dispositions and the allocator's
+/// The start of `main`: the CLI's signal dispositions and the allocator's
 /// mapping threshold.
 pub fn begin_main() -> Result<(), String> {
     #[cfg(unix)]
     open_standard_streams();
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    quench_runtime::clock::set_run_pace_boundary(super::resident_pages::at_run_pace);
-    // SAFETY: registers a handler that only reads and writes this process's proc files.
-    unsafe { libc::atexit(report_exit_peak) };
     #[cfg(target_os = "linux")]
     crate::shared_run::initialize_cli_process_signals()
         .map_err(|error| format!("initialize CLI process signals: {error}"))?;
@@ -51,7 +41,6 @@ pub fn begin_main() -> Result<(), String> {
         // SAFETY: mallopt only adjusts allocator parameters; no allocation is in flight.
         unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD_BYTES) };
     }
-    super::resident_pages::phase_peak("begin main");
     Ok(())
 }
 
@@ -65,12 +54,19 @@ const STANDARD_STREAMS: libc::c_int = 3;
 #[cfg(unix)]
 fn open_standard_streams() {
     let mut streams: [libc::pollfd; STANDARD_STREAMS as usize] =
-        std::array::from_fn(|fd| libc::pollfd { fd: fd as libc::c_int, events: 0, revents: 0 });
+        std::array::from_fn(|fd| libc::pollfd {
+            fd: fd as libc::c_int,
+            events: 0,
+            revents: 0,
+        });
     // SAFETY: polls the three descriptors with no timeout; `streams` outlives the call.
     if unsafe { libc::poll(streams.as_mut_ptr(), streams.len() as libc::nfds_t, 0) } < 0 {
         return;
     }
-    for _ in streams.iter().filter(|stream| stream.revents & libc::POLLNVAL != 0) {
+    for _ in streams
+        .iter()
+        .filter(|stream| stream.revents & libc::POLLNVAL != 0)
+    {
         // SAFETY: opens a path; the lowest free descriptor is the closed standard one.
         unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDWR) };
     }

@@ -103,20 +103,25 @@ impl Vm {
         Ok(match ty {
             WasmType::I32 | WasmType::F32 | WasmType::F64 => {
                 let number = self.to_number(p, value)?;
-                crate::staged::wasm_activation::import_result(ty, number).expect("a scalar of a Number")
+                crate::staged::wasm_activation::import_result(ty, number)
+                    .expect("a scalar of a Number")
             }
-            WasmType::I64 => {
-                let value = self.to_bigint(p, value)?;
-                let mut bytes = [if value.sign() == num_bigint::Sign::Minus {
-                    u8::MAX
-                } else {
-                    0
-                }; size_of::<i64>()];
-                for (target, source) in bytes.iter_mut().zip(value.to_signed_bytes_le()) {
-                    *target = source;
-                }
-                WasmValue::I64(i64::from_le_bytes(bytes))
-            }
+            WasmType::I64 => self.js_to_wasm_i64(p, value)?,
+            WasmType::Reference { .. } => self.js_to_wasm_reference(p, value, ty, declarations)?,
+            _ => return Err(self.no_javascript_conversion_error(p)),
+        })
+    }
+
+    /// ToWebAssemblyValue of `value` for the reference type `ty`; a type without a JavaScript
+    /// conversion is an error.
+    fn js_to_wasm_reference(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        ty: WasmType,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<WasmValue, JsError> {
+        match ty {
             // A function reference is null or an exported Wasm function's closure, of the type.
             WasmType::Reference {
                 kind:
@@ -124,62 +129,103 @@ impl Vm {
                     | crate::WasmReferenceKind::DeclaredFunction { .. }
                     | crate::WasmReferenceKind::BottomFunction,
                 ..
-            } => {
-                let closure = if value.is_null() {
-                    Some(Value::NULL)
-                } else {
-                    self.wasm_exported_closure(value)
-                };
-                match closure {
-                    Some(closure) if self.wasm_reference_valid_in(closure, ty, declarations) => {
-                        WasmValue::FuncRef(closure)
-                    }
-                    _ => {
-                        return Err(self.type_error(
-                            p,
-                            "value must be null or an exported WebAssembly function of the type"
-                                .into(),
-                        ));
-                    }
-                }
-            }
+            } => self.js_to_wasm_function_reference(p, value, ty, declarations),
             WasmType::Reference {
                 kind: crate::WasmReferenceKind::External | crate::WasmReferenceKind::BottomExternal,
                 ..
-            } => {
-                if !self.wasm_reference_valid_in(value, ty, declarations) {
-                    return Err(self.type_error(
-                        p,
-                        "value does not have the Wasm reference type".into(),
-                    ));
-                }
-                WasmValue::ExternRef(value)
-            }
+            } => self.js_to_wasm_external_reference(p, value, ty, declarations),
             // An internal reference enters as `any.convert_extern` would take it (null, an
             // i31-range integer, a Wasm GC object as itself, any other value boxed), and
             // must then have the type.
             WasmType::Reference {
-                kind: crate::WasmReferenceKind::Internal(_) | crate::WasmReferenceKind::DeclaredGc { .. },
+                kind:
+                    crate::WasmReferenceKind::Internal(_) | crate::WasmReferenceKind::DeclaredGc { .. },
                 ..
             } if !ty.is_exception_reference() => {
-                let internal = self.wasm_external_conversion(
-                    crate::wasm::reference::ExternalConversion::Internalize,
-                    value,
-                );
-                if !self.wasm_reference_valid_in(internal, ty, declarations) {
-                    return Err(self.type_error(
-                        p,
-                        "value does not have the Wasm reference type".into(),
-                    ));
-                }
-                WasmValue::GcRef(internal)
+                self.js_to_wasm_internal_reference(p, value, ty, declarations)
             }
-            _ => {
-                return Err(self.type_error(
-                    p,
-                    "this Wasm value type has no JavaScript conversion".into(),
-                ));
+            _ => Err(self.no_javascript_conversion_error(p)),
+        }
+    }
+
+    /// The TypeError of a Wasm value type that has no JavaScript conversion.
+    fn no_javascript_conversion_error(&mut self, p: &ResidualProgram) -> JsError {
+        self.type_error(
+            p,
+            "this Wasm value type has no JavaScript conversion".into(),
+        )
+    }
+
+    /// ToWebAssemblyValue of a BigInt for an `i64`: its two's-complement low 64 bits.
+    fn js_to_wasm_i64(&mut self, p: &ResidualProgram, value: Value) -> Result<WasmValue, JsError> {
+        let value = self.to_bigint(p, value)?;
+        let mut bytes = [if value.sign() == num_bigint::Sign::Minus {
+            u8::MAX
+        } else {
+            0
+        }; size_of::<i64>()];
+        for (target, source) in bytes.iter_mut().zip(value.to_signed_bytes_le()) {
+            *target = source;
+        }
+        Ok(WasmValue::I64(i64::from_le_bytes(bytes)))
+    }
+
+    /// ToWebAssemblyValue of a function reference of type `ty`: null, or an exported Wasm function
+    /// whose closure is of the type.
+    fn js_to_wasm_function_reference(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        ty: WasmType,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<WasmValue, JsError> {
+        let closure = if value.is_null() {
+            Some(Value::NULL)
+        } else {
+            self.wasm_exported_closure(value)
+        };
+        match closure {
+            Some(closure) if self.wasm_reference_valid_in(closure, ty, declarations) => {
+                Ok(WasmValue::FuncRef(closure))
             }
-        })
+            _ => Err(self.type_error(
+                p,
+                "value must be null or an exported WebAssembly function of the type".into(),
+            )),
+        }
+    }
+
+    /// ToWebAssemblyValue of an external reference of type `ty`: the value itself, which must have
+    /// the type.
+    fn js_to_wasm_external_reference(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        ty: WasmType,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<WasmValue, JsError> {
+        if !self.wasm_reference_valid_in(value, ty, declarations) {
+            return Err(self.type_error(p, "value does not have the Wasm reference type".into()));
+        }
+        Ok(WasmValue::ExternRef(value))
+    }
+
+    /// ToWebAssemblyValue of an internal reference of type `ty`: the value as `any.convert_extern`
+    /// internalizes it, which must have the type.
+    fn js_to_wasm_internal_reference(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+        ty: WasmType,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<WasmValue, JsError> {
+        let internal = self.wasm_external_conversion(
+            crate::wasm::reference::ExternalConversion::Internalize,
+            value,
+        );
+        if !self.wasm_reference_valid_in(internal, ty, declarations) {
+            return Err(self.type_error(p, "value does not have the Wasm reference type".into()));
+        }
+        Ok(WasmValue::GcRef(internal))
     }
 }

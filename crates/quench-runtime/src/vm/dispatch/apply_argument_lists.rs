@@ -2,6 +2,11 @@
 
 use super::*;
 
+use crate::vm::call_arguments::INLINE_ARGUMENTS;
+
+/// The list an `apply` copies out of its array-like argument (`dense_apply_arguments`).
+pub(in crate::vm) type ApplyValues = smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>;
+
 impl Vm {
     /// `CallForwardingArguments` whose argument is the caller's unmaterialized `arguments`:
     /// the intrinsic `apply` of an in-loop user function is pushed with the kept values;
@@ -35,9 +40,9 @@ impl Vm {
     /// plain array without holes, or an arguments object whose data `length` covers a
     /// hole-free prefix, neither carrying indexed descriptors or sparse elements. `None`
     /// leaves the list to the generic algorithm, whose reads may run guest code.
-    pub(in crate::vm) fn dense_apply_arguments(&self, list: Value) -> Option<Vec<Value>> {
+    pub(in crate::vm) fn dense_apply_arguments(&self, list: Value) -> Option<ApplyValues> {
         if list.is_null() || list.is_undefined() {
-            return Some(Vec::new());
+            return Some(ApplyValues::new());
         }
         let object = self.heap.array(list)?;
         if object.has_indexed_descriptors() || self.heap.sparse_length(list).is_some() {
@@ -46,16 +51,26 @@ impl Vm {
         let elements = object.elements();
         let length = if object.is_arguments_object() {
             let attributes =
-                self.property_attributes(list, PropertyKey::string(self.length_atom))?;
+                self.property_attributes(list, PropertyKey::string(self.atom.length))?;
             if attributes.accessor {
                 return None;
             }
-            usize::try_from(self.own_property(list, self.length_atom)?.as_int()?).ok()?
+            usize::try_from(self.own_property(list, self.atom.length)?.as_int()?).ok()?
         } else {
             elements.len()
         };
-        let values = elements.range(0..length.min(elements.len()));
-        (length <= elements.len() && !elements.range(0..length.min(elements.len())).any(|value| value.is_deleted())).then(|| values.collect())
+        if length > elements.len() {
+            return None;
+        }
+        // One pass copies the prefix and refuses a hole on the way, not a check and then a copy.
+        let mut values = ApplyValues::new();
+        for value in elements.range(0..length) {
+            if value.is_deleted() {
+                return None;
+            }
+            values.push(value);
+        }
+        Some(values)
     }
 
     /// The length of `list` where CreateListFromArrayLike reads its first elements as they
@@ -77,6 +92,7 @@ impl Vm {
         } else {
             elements.len()
         };
-        (length <= elements.len() && !elements.range(0..length).any(|value| value.is_deleted())).then_some(length)
+        (length <= elements.len() && !elements.range(0..length).any(|value| value.is_deleted()))
+            .then_some(length)
     }
 }

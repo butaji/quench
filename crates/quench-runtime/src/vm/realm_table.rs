@@ -5,6 +5,7 @@
 use crate::snapshot::{Reader, Snap, SnapshotResult, Writer};
 use crate::value::Value;
 
+#[quench_macros::test_visible]
 pub(crate) struct RealmTable<T>(Vec<(Value, T)>);
 
 impl<T> Default for RealmTable<T> {
@@ -14,17 +15,25 @@ impl<T> Default for RealmTable<T> {
 }
 
 impl<T> RealmTable<T> {
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn get(&self, realm: &Value) -> Option<&T> {
-        self.0.iter().find(|(key, _)| key == realm).map(|(_, value)| value)
+        self.0
+            .iter()
+            .find(|(key, _)| key == realm)
+            .map(|(_, value)| value)
     }
 
     #[inline(always)]
     pub(crate) fn get_mut(&mut self, realm: &Value) -> Option<&mut T> {
-        self.0.iter_mut().find(|(key, _)| key == realm).map(|(_, value)| value)
+        self.0
+            .iter_mut()
+            .find(|(key, _)| key == realm)
+            .map(|(_, value)| value)
     }
 
     /// Sets `realm`'s entry, returning the one it replaces.
+    #[quench_macros::test_visible]
     pub(crate) fn insert(&mut self, realm: Value, value: T) -> Option<T> {
         match self.get_mut(&realm) {
             Some(slot) => Some(std::mem::replace(slot, value)),

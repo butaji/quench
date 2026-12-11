@@ -7,7 +7,6 @@ exclude = ["vendor/oxc-parser", "vendor/oxc-regular-expression", "vendor/iana-ti
 members = [
     "quench-bench",
     "crates/quench-gate",
-    "crates/quench-js-check",
     "crates/quench-lint",
     "crates/quench-macros",
     "crates/quench",
@@ -28,6 +27,7 @@ members = [
     "crates/quench-wasm",
     "crates/quench-wasm-test",
     "crates/quench-symbols",
+    "crates/quench-fuzz",
 ]
 
 # Function arity and type size are not review caps here; every other clippy lint stays at
@@ -74,15 +74,14 @@ codegen-units = 256
 # The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
 # (JetStream 3, 2 interleaved rounds, 2026-11-07: thin -3.7% no-JIT, -1.0% JIT, RSS +1-2%),
 # and target-cpu=x86-64-v3 measured within noise (-0.4% no-JIT, +1.8% JIT), so the binary
-# stays baseline x86-64 (Linear TOD-1467). The shipped binary strips its symbol table: it is
-# not read at run time, and on Darwin the unstripped __LINKEDIT costs about 1 MiB of resident
-# pages in every process. A trained link order is a link-time input; the tail-call audit runs
-# on the separate kept-symbol artifact.
+# stays baseline x86-64 (Linear TOD-1467). The symbol table stays: a trained link order
+# names symbols (crates/quench/build.rs), and tools/check-lane-tail-calls.sh reads
+# them. It is not loaded at run time.
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-strip = "symbols"
+strip = "debuginfo"
 panic = "abort"
 
 # Fast optimized execution for iterative conformance work, without whole-
@@ -179,5 +178,5 @@ iana-time-zone = { path = "vendor/iana-time-zone" }
 oxc_parser = { path = "vendor/oxc-parser" }
 oxc_regular_expression = { path = "vendor/oxc-regular-expression" }
 cranelift-codegen = { path = "vendor/cranelift-codegen" }
-cranelift-object = { path = "vendor/cranelift-object" }
 cranelift-frontend = { path = "vendor/cranelift-frontend" }
+

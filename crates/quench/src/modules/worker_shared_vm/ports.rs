@@ -24,14 +24,16 @@ struct EndpointState {
     /// This end was closed; it accepts no further messages.
     closed: bool,
     /// The other end was closed or dropped; this port's 'close' is due.
-    peer_closed: bool,
+    peer_closed: bool, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with the same half-close enum used by http2 connection; delete this bool.
     /// Wake the owning VM's event loop when this endpoint receives work.
     wake: Option<Arc<WakeSignal>>,
 }
 
 impl Endpoint {
     fn lock(&self) -> MutexGuard<'_, EndpointState> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Two entangled endpoints.
@@ -49,7 +51,9 @@ impl Endpoint {
 
     /// An endpoint with no peer: a broadcast channel's, delivered to by `deliver`.
     pub(crate) fn lone() -> Arc<Self> {
-        Arc::new(Self { state: Mutex::default() })
+        Arc::new(Self {
+            state: Mutex::default(),
+        })
     }
 
     /// Queue `message` for this endpoint's own port, unless it was closed.

@@ -42,9 +42,14 @@ pub(super) fn set(table: &mut Vec<u32>, index: u32, entry: u32, vacant: u32) {
 }
 
 impl StringAtoms {
-    #[inline] pub(super) fn forget(&mut self, record_id: u32) {
+    #[inline]
+    pub(super) fn forget(&mut self, record_id: u32) {
         self.hashes.forget(record_id);
-        let Some(atom) = self.atoms.get_mut().get_mut(record_id as usize).map(|atom| std::mem::replace(atom, UNKNOWN))
+        let Some(atom) = self
+            .atoms
+            .get_mut()
+            .get_mut(record_id as usize)
+            .map(|atom| std::mem::replace(atom, UNKNOWN))
         else {
             return;
         };
@@ -71,7 +76,9 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn atom_string(&self, atom: u32, keep: bool) -> Option<Value> {
         let mut records = self.string_atoms.records.borrow_mut();
-        let record = records.get_mut(atom as usize).filter(|record| **record != UNKNOWN)?;
+        let record = records
+            .get_mut(atom as usize)
+            .filter(|record| **record != UNKNOWN)?;
         if keep && *record & KEPT == 0 {
             *record |= KEPT;
             self.string_atoms.young_kept.borrow_mut().push(atom);
@@ -92,16 +99,29 @@ impl Heap {
         let Some(HeapReference::StringRecord(record_id)) = string.heap_reference() else {
             return;
         };
-        debug_assert!(record_id & KEPT == 0, "string record ids leave the kept bit free");
+        debug_assert!(
+            record_id & KEPT == 0,
+            "string record ids leave the kept bit free"
+        );
         // A small string keeps no atom: its id would size these tables past the string records.
         if super::is_small_string(record_id) {
             return;
         }
-        set(&mut self.string_atoms.atoms.borrow_mut(), record_id, atom, UNKNOWN);
+        set(
+            &mut self.string_atoms.atoms.borrow_mut(),
+            record_id,
+            atom,
+            UNKNOWN,
+        );
         let mut records = self.string_atoms.records.borrow_mut();
         let current = records.get(atom as usize).copied().unwrap_or(UNKNOWN);
         if current == UNKNOWN || (kept && current & KEPT == 0) {
-            set(&mut records, atom, record_id | if kept { KEPT } else { 0 }, UNKNOWN);
+            set(
+                &mut records,
+                atom,
+                record_id | if kept { KEPT } else { 0 },
+                UNKNOWN,
+            );
             if kept {
                 self.string_atoms.young_kept.borrow_mut().push(atom);
             }
@@ -113,7 +133,8 @@ impl Heap {
         let records = self.string_atoms.records.borrow();
         (0..records.len() as u32).filter_map(move |atom| {
             let record = records[atom as usize];
-            (record != UNKNOWN && record & KEPT != 0).then(|| (atom, Value::direct_string(record & !KEPT)))
+            (record != UNKNOWN && record & KEPT != 0)
+                .then(|| (atom, Value::direct_string(record & !KEPT)))
         })
     }
 

@@ -66,9 +66,13 @@
 //! construction makes. A wrong count costs only memory (unused reserved words) or the moves it
 //! would have saved.
 use super::*;
-use crate::bytecode::FieldConstant;
 use crate::heap::InlineObjectHeader;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
+
+#[path = "preshaped_receiver/allocation_edge.rs"]
+mod allocation_edge;
+#[path = "preshaped_receiver/layout.rs"]
+mod layout;
 
 /// Entries in the direct-mapped `Vm::preshaped_receivers` memo; a power of two.
 pub(super) const PRESHAPED_RECEIVER_ENTRIES: usize = 64;
@@ -112,7 +116,12 @@ impl PreshapedReceiver {
 
     /// An entry that gives the receiver nothing.
     fn none(constructor: Value, start: u32) -> Self {
-        Self { constructor, start, shape: start, ..Self::EMPTY }
+        Self {
+            constructor,
+            start,
+            shape: start,
+            ..Self::EMPTY
+        }
     }
 }
 
@@ -121,9 +130,6 @@ pub(super) const LEARNED_RECEIVER_ENTRIES: usize = 64;
 /// The most values a learned receiver's run is reserved for; a constructor that adds more grows
 /// past it as before.
 const LEARNED_SLOTS_MAX: usize = 32;
-/// The receivers each young cycle samples per `new.target` before its count holds for the rest
-/// of the cycle.
-const LEARNED_SAMPLES: u8 = 4;
 
 /// What the receivers of constructions with `new_target` reached (the module's slack tracking):
 /// the storage length `slots` they reach, sampled `samples` times this young cycle from the
@@ -131,7 +137,8 @@ const LEARNED_SAMPLES: u8 = 4;
 /// `template` (inline storage, no properties, no extras) with `header`, its prototype and shape
 /// over arena storage, which a reserved receiver takes. Kept across collections, which only
 /// forget `last` and restart the sampling (`forget_learned_receiver_samples`): `new_target` and
-/// the layouts only key a hint, and any count is sound.
+/// the layouts only key a hint, and any count is sound. Its allocation edge (`allocation_edge`)
+/// is `template` and `header`, under the watch `CallState::receiver_edges` holds at its index.
 #[derive(Clone, Copy)]
 pub(super) struct LearnedReceiver {
     new_target: Value,
@@ -165,10 +172,7 @@ impl Vm {
     /// with its learned storage (`preshape_receiver`).
     #[inline]
     pub(super) fn alloc_construct_receiver(&mut self, object: Object, constructor: Value) -> Value {
-        let start = object.shape();
-        let this = self.heap.alloc_object(object);
-        self.preshape_receiver(this, start, constructor, constructor);
-        this
+        self.allocate_construct_receiver(object, constructor, constructor)
     }
 
     /// Gives `this`, a just-allocated empty receiver of template shape `start` that no code has
@@ -177,27 +181,35 @@ impl Vm {
     /// learned to reach (`reserve_learned_receiver`); a constructor with no layout leaves its
     /// shape as it is.
     #[inline]
-    pub(super) fn preshape_receiver(&mut self, this: Value, start: u32, constructor: Value, new_target: Value) {
+    pub(super) fn preshape_receiver(
+        &mut self,
+        this: Value,
+        start: u32,
+        constructor: Value,
+        new_target: Value,
+    ) {
         let index = PreshapedReceiver::index(constructor, start);
-        let entry = &self.preshaped_receivers[index];
+        let entry = &self.call.preshaped_receivers[index];
         if entry.constructor != constructor || entry.start != start {
-            self.preshaped_receivers[index] = self.derive_preshaped_receiver(constructor, start);
+            self.call.preshaped_receivers[index] =
+                self.derive_preshaped_receiver(constructor, start);
         }
-        let len = usize::from(self.preshaped_receivers[index].len);
-        let reserved = self.reserve_learned_receiver(this, new_target, len);
+        let len = usize::from(self.call.preshaped_receivers[index].len);
+        let reserved = self.reserve_learned_receiver(this, (constructor, new_target), len);
         if len == 0 {
             return;
         }
         if !(reserved && self.append_preshaped_fields(this, index)) {
             // Storage sized for the whole layout at once: no inline-to-arena move or regrowth
             // as the fields arrive.
-            let entry = &self.preshaped_receivers[index];
-            self.heap.initialize_object_properties(this, entry.shape, &entry.values[..len]);
+            let entry = &self.call.preshaped_receivers[index];
+            self.heap
+                .initialize_object_properties(this, entry.shape, &entry.values[..len]);
         }
         // As each add would (`create_shape_data_property`), though a fresh receiver is no
         // prototype any cached method was found on.
         for slot in 0..len {
-            let atom = self.preshaped_receivers[index].atoms[slot];
+            let atom = self.call.preshaped_receivers[index].atoms[slot];
             if self.method_caches_may_name(atom) {
                 self.invalidate_method_caches_for_prototype_add(this, atom);
             }
@@ -234,29 +246,52 @@ impl Vm {
         let Some(record_id) = this.direct_object_index() else {
             return false;
         };
-        let entry = &self.preshaped_receivers[index];
+        let entry = &self.call.preshaped_receivers[index];
         let heap = &mut self.heap;
-        (0..usize::from(entry.len)).all(|slot| heap.record_property_append_reserved(record_id, slot, entry.values[slot], entry.shapes[slot]))
+        (0..usize::from(entry.len)).all(|slot| {
+            heap.record_property_append_reserved(
+                record_id,
+                slot,
+                entry.values[slot],
+                entry.shapes[slot],
+            )
+        })
     }
 
     /// Gives `this`, a just-allocated receiver of a construction with `new_target` that no code
     /// has seen, a young run reserved for the values `new_target`'s receivers reach, where they
     /// reach more than its inline slots hold and than the `preshaped` values its layout gives
     /// it (`Heap::reserve_receiver_run`; the module's slack tracking); while the cycle samples,
-    /// first learns from the previous receiver. Its shape and properties stay as they are (still
-    /// none: the layout is given after); whether the run was reserved.
+    /// first learns from the previous receiver, and a construction by `constructor` of itself
+    /// learns the entry's allocation edge (`allocation_edge`) where it has none this cycle. Its
+    /// shape and properties stay as they are (still none: the layout is given after); whether
+    /// the run was reserved.
     #[inline]
-    fn reserve_learned_receiver(&mut self, this: Value, new_target: Value, preshaped: usize) -> bool {
+    fn reserve_learned_receiver(
+        &mut self,
+        this: Value,
+        (constructor, new_target): (Value, Value),
+        preshaped: usize,
+    ) -> bool {
         let index = LearnedReceiver::index(new_target);
-        let mut entry = self.learned_receivers[index];
-        if entry.new_target != new_target || entry.samples < LEARNED_SAMPLES {
+        let mut entry = self.call.learned_receivers[index];
+        if entry.new_target != new_target
+            || entry.samples < super::tier_policy::LEARNED_RECEIVER_SAMPLES
+        {
             entry = self.sample_learned_receiver(index, this, new_target);
+        }
+        if preshaped == 0 && constructor == new_target && self.call.receiver_edges[index].is_none()
+        {
+            entry = self.learn_receiver_edge(index, new_target, this);
         }
         let slots = usize::from(entry.slots);
         if slots <= INLINE_PROPERTY_COUNT.max(preshaped) {
             return false;
         }
-        if self.heap.reserve_receiver_run(this, entry.template, entry.header, slots) {
+        if self
+            .heap
+            .reserve_receiver_run(this, entry.template, entry.header, slots)
+        {
             return true;
         }
         self.reserve_learned_template(index, this, slots)
@@ -268,22 +303,19 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn reserve_learned_template(&mut self, index: usize, this: Value, slots: usize) -> bool {
-        let Some(data) = self.object_data(this) else { return false };
-        let (layout, prototype, shape) = (data.layout_id(), data.proto(), data.shape());
-        if layout == self.learned_receivers[index].template
-            || data.inline_properties().is_none()
-            || data.has_extras()
-            || data.has_exotic_access()
-            || self.shape_is_dictionary(shape)
-            || self.shapes[shape as usize].storage_len() != 0
-        {
-            // A nursery without the room, or no template.
+        let held = self.call.learned_receivers[index].template;
+        // A nursery without the room, or no template.
+        let Some((layout, header)) = self
+            .template_headers(this)
+            .filter(|&(layout, _)| layout != held)
+        else {
             return false;
-        }
-        let header = InlineObjectHeader::of_run(prototype, shape);
-        let entry = &mut self.learned_receivers[index];
+        };
+        let entry = &mut self.call.learned_receivers[index];
         entry.template = layout;
         entry.header = header;
+        // An edge holds the template it learned (`allocation_edge`); this one learns again.
+        self.call.receiver_edges[index] = None;
         self.heap.reserve_receiver_run(this, layout, header, slots)
     }
 
@@ -293,18 +325,35 @@ impl Vm {
     /// count and the next ones raise it, so the count follows what the constructor builds now.
     #[cold]
     #[inline(never)]
-    fn sample_learned_receiver(&mut self, index: usize, this: Value, new_target: Value) -> LearnedReceiver {
-        let mut entry = self.learned_receivers[index];
+    fn sample_learned_receiver(
+        &mut self,
+        index: usize,
+        this: Value,
+        new_target: Value,
+    ) -> LearnedReceiver {
+        let mut entry = self.call.learned_receivers[index];
         if entry.new_target != new_target {
-            entry = LearnedReceiver { new_target, ..LearnedReceiver::EMPTY };
+            entry = LearnedReceiver {
+                new_target,
+                ..LearnedReceiver::EMPTY
+            };
+            self.call.receiver_edges[index] = None;
         }
         let last = std::mem::replace(&mut entry.last, this);
-        if let Some(observed) = self.receiver_storage_len(last) {
+        // A receiver that holds no values tells nothing of what the constructor builds: one a
+        // constructor returned past (`if (v instanceof SemVer) return v`), whose sample as the
+        // cycle's first pinned the count at none for the cycle (semver-ranges: 4 moves each for
+        // the receivers of that cycle).
+        if let Some(observed) = self.receiver_storage_len(last).filter(|&len| len > 0) {
             let observed = observed.min(LEARNED_SLOTS_MAX) as u8;
-            entry.slots = if entry.samples == 0 { observed } else { entry.slots.max(observed) };
+            entry.slots = if entry.samples == 0 {
+                observed
+            } else {
+                entry.slots.max(observed)
+            };
             entry.samples += 1;
         }
-        self.learned_receivers[index] = entry;
+        self.call.learned_receivers[index] = entry;
         entry
     }
 
@@ -320,9 +369,10 @@ impl Vm {
     }
 
     /// The count `new_target`'s receivers were learned to reach, while its entry holds.
-    #[cfg(test)]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn learned_receiver_slots(&self, new_target: Value) -> Option<u8> {
-        let entry = &self.learned_receivers[LearnedReceiver::index(new_target)];
+        let entry = &self.call.learned_receivers[LearnedReceiver::index(new_target)];
         (entry.new_target == new_target).then_some(entry.slots)
     }
 
@@ -330,124 +380,20 @@ impl Vm {
     /// or a restored snapshot), so a sampled receiver's record or a layout's string may now be
     /// free.
     pub(super) fn forget_learned_receivers(&mut self) {
-        self.learned_receivers.clear();
-        self.preshaped_receivers.clear();
+        self.call.learned_receivers.clear();
+        self.call.preshaped_receivers.clear();
+        self.forget_receiver_edges();
     }
 
     /// Restarts every learned receiver's sampling for the next young cycle: the receivers
     /// `last` names may be gone. Counts and templates stay as hints until resampled.
     pub(super) fn forget_learned_receiver_samples(&mut self) {
-        if let Some(entries) = self.learned_receivers.filled_mut() {
+        self.forget_receiver_edges();
+        if let Some(entries) = self.call.learned_receivers.filled_mut() {
             for entry in entries {
                 entry.last = Value::UNDEFINED;
                 entry.samples = 0;
             }
         }
     }
-
-    /// The memo entry of a construction by `constructor` from shape `start`: the constant
-    /// layout of the base class whose constructor it is (`Function::constant_fields`, at most
-    /// `PRESHAPED_FIELDS` of them: a prefix of the leading run is one too), else its program's
-    /// declared layout, the shapes its names step through created (as its defines would create
-    /// them) and each new slot seeded from the field's declared type, as the define that creates
-    /// it seeds it (`define_field_cached`).
-    #[cold]
-    #[inline(never)]
-    fn derive_preshaped_receiver(&mut self, constructor: Value, start: u32) -> PreshapedReceiver {
-        let none = PreshapedReceiver::none(constructor, start);
-        let Some(FunctionRecord { kind: FunctionKind::User(program_id, id), .. }) = self.heap.function(constructor) else {
-            return none;
-        };
-        let (program_id, id) = (*program_id, *id);
-        if self.shape_is_dictionary(start) || self.shapes[start as usize].storage_len() != 0 {
-            return none;
-        }
-        let fields = {
-            let Some(program) = self.programs.residual(program_id) else { return none };
-            let Some(body) = program.function_get(id as usize) else { return none };
-            // A derived constructor binds no receiver of its own; its base's construction makes it.
-            if !body.is_class_constructor || body.derived_constructor {
-                return none;
-            }
-            let declared = program.declared_types.as_deref();
-            let class_start = body.source_span.map(|span| span.start);
-            let seed = |name: &str| declared_slot_seed(declared.zip(class_start).and_then(|(declared, class)| declared.declared_field(class, name)));
-            if !body.constant_fields.is_empty() {
-                let mut fields = Vec::with_capacity(body.constant_fields.len().min(PRESHAPED_FIELDS));
-                for field in body.constant_fields.iter().take(PRESHAPED_FIELDS) {
-                    // A program's atom ids are the VM's: the defines name these very atoms.
-                    let Some(name) = program.atoms.get(field.atom as usize) else { return none };
-                    if let FieldConstant::String(text) = field.value
-                        && program.atoms.get(text as usize).is_none()
-                    {
-                        return none;
-                    }
-                    fields.push((LayoutName::Atom(field.atom), field.value, seed(name)));
-                }
-                fields
-            } else {
-                let Some(names) = declared.zip(class_start).and_then(|(declared, class)| declared.declared_layout(class)) else { return none };
-                if names.is_empty() || names.len() > PRESHAPED_FIELDS {
-                    return none;
-                }
-                names.iter().map(|name| (LayoutName::Text(name.clone()), FieldConstant::Undefined, seed(&**name))).collect::<Vec<_>>()
-            }
-        };
-        let mut entry = none;
-        let mut shape = start;
-        for (slot, (name, value, seed)) in fields.into_iter().enumerate() {
-            let atom = match name {
-                LayoutName::Atom(atom) => atom,
-                LayoutName::Text(name) => self.intern_atom(&name),
-            };
-            if entry.atoms[..slot].contains(&atom) || self.is_private_name(atom) {
-                return none;
-            }
-            shape = self.transition_shape(shape, atom);
-            if self.shape_is_dictionary(shape) || self.shapes[shape as usize].storage_len() != slot + 1 {
-                return none;
-            }
-            let initial = self.field_constant_value(value);
-            if let Some(ty) = seed {
-                self.heap.seed_declared_slot(shape, slot, ty, initial);
-            }
-            entry.atoms[slot] = atom;
-            entry.shapes[slot] = shape;
-            entry.values[slot] = initial;
-            entry.len = slot as u8 + 1;
-        }
-        entry.shape = shape;
-        entry
-    }
-
-    /// The value constant field value `value` stands for; a string's is its atom's string, which
-    /// the VM keeps for a program atom (`atom_string`).
-    fn field_constant_value(&mut self, value: FieldConstant) -> Value {
-        match value {
-            FieldConstant::Undefined => Value::UNDEFINED,
-            FieldConstant::Null => Value::NULL,
-            FieldConstant::Boolean(true) => Value::TRUE,
-            FieldConstant::Boolean(false) => Value::FALSE,
-            FieldConstant::Number(number) => Value::number(number),
-            FieldConstant::String(atom) => self.atom_string(atom),
-        }
-    }
-}
-
-/// How a layout names a field: by the atom its defines name, or (a declared layout) by its text.
-enum LayoutName {
-    Atom(Atom),
-    Text(Box<str>),
-}
-
-/// The slot type seed of a field declared with language bits `bits`, as `declared_field_type`
-/// derives it: `None` for no declaration, an open or empty set, or a set whose slot class is
-/// `SlotType::Tagged`.
-fn declared_slot_seed(bits: Option<u16>) -> Option<crate::typed_ir::Type> {
-    let bits = bits?;
-    if bits == crate::typed_ir::ANY_LANGUAGES || bits == crate::typed_ir::Languages::EMPTY.bits() {
-        return None;
-    }
-    let ty = crate::typed_ir::Type::languages(bits);
-    (crate::typed_ir::SlotType::from_type(ty) != crate::typed_ir::SlotType::Tagged).then_some(ty)
 }

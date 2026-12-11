@@ -1,11 +1,14 @@
 mod analysis;
 mod contention;
+#[path = "main/fixed_work.rs"]
+mod fixed_work;
 mod jetstream;
 mod residuals;
 mod sub_scores;
 mod subcommand;
 mod tier_differential;
 mod tier_invariant;
+use fixed_work::*;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -221,15 +224,25 @@ impl Suite {
             Self::V8V7 => {
                 let source = materialize(file);
                 let arguments = vec![source.clone().into_os_string()];
-                Materialized { temporaries: vec![source], arguments, quickjs_arguments: None }
+                Materialized {
+                    temporaries: vec![source],
+                    arguments,
+                    quickjs_arguments: None,
+                }
             }
             Self::JetStream3 => {
                 let prelude = write_temporary("jetstream3-prelude.js", jetstream::prelude());
-                let quickjs_prelude =
-                    write_temporary("jetstream3-quickjs-prelude.js", jetstream::quickjs_prelude());
+                let quickjs_prelude = write_temporary(
+                    "jetstream3-quickjs-prelude.js",
+                    jetstream::quickjs_prelude(),
+                );
                 let arguments = jetstream::arguments(file, &prelude);
                 let quickjs_arguments = Some(jetstream::arguments(file, &quickjs_prelude));
-                Materialized { temporaries: vec![prelude, quickjs_prelude], arguments, quickjs_arguments }
+                Materialized {
+                    temporaries: vec![prelude, quickjs_prelude],
+                    arguments,
+                    quickjs_arguments,
+                }
             }
         }
     }
@@ -595,6 +608,36 @@ struct Options {
     resume: Option<PathBuf>,
 }
 
+/// Runs the fixed-work measurement, writing its report to the output or printing it, and exits 1
+/// when the measurement is incomplete.
+fn run_fixed_work_main(
+    options: &Options,
+    files: &[PathBuf],
+    engines: &[EngineSpec],
+    engine_records: Vec<EngineRecord>,
+    source_revision: String,
+    source_dirty: bool,
+) {
+    let report = run_fixed_work_report(
+        options,
+        files,
+        engines,
+        engine_records,
+        source_revision,
+        source_dirty,
+    );
+    let bytes = serde_json::to_vec_pretty(&report).unwrap();
+    if let Some(path) = &options.output {
+        write_new_report(path, &bytes);
+        println!("wrote {}", path.display());
+    } else {
+        println!("{}", String::from_utf8(bytes).unwrap());
+    }
+    if !report.complete {
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if let Some(status) = subcommand::run(&args) {
@@ -616,7 +659,7 @@ fn main() {
     let files = selected_fixtures(&options);
     let (source_revision, source_dirty) = source_identity();
     if options.fixed_work {
-        let report = run_fixed_work_report(
+        run_fixed_work_main(
             &options,
             &files,
             &engines,
@@ -624,16 +667,6 @@ fn main() {
             source_revision,
             source_dirty,
         );
-        let bytes = serde_json::to_vec_pretty(&report).unwrap();
-        if let Some(path) = options.output {
-            write_new_report(&path, &bytes);
-            println!("wrote {}", path.display());
-        } else {
-            println!("{}", String::from_utf8(bytes).unwrap());
-        }
-        if !report.complete {
-            std::process::exit(1);
-        }
         return;
     }
 
@@ -1346,7 +1379,12 @@ fn bun_engine(options: &Options) -> EngineSpec {
 
 fn quickjs_engine(options: &Options) -> EngineSpec {
     // `--std` exposes the `std` and `os` modules the JetStream prelude reads files through.
-    let mut qjs = spec("quickjs", &options.qjs, vec!["--std".into()], BTreeMap::new());
+    let mut qjs = spec(
+        "quickjs",
+        &options.qjs,
+        vec!["--std".into()],
+        BTreeMap::new(),
+    );
     qjs.version = version(&qjs.executable, &["--version"], &qjs.env);
     qjs.jit_proof_command = vec![qjs.executable.display().to_string(), "--version".into()];
     qjs.jit_proof =
@@ -1367,10 +1405,16 @@ fn quench_engine(options: &Options) -> EngineSpec {
         environment.insert("QUENCH_TRACE".into(), "wasm-jit,js-jit".into());
     }
     let experiments: Vec<String> = [
-        options.jit_wasm_selective.then(|| SELECTIVE_HANDOFF_CONFIG.on_value.into()),
+        options
+            .jit_wasm_selective
+            .then(|| SELECTIVE_HANDOFF_CONFIG.on_value.into()),
         options.jit_wasm_root_only.then(|| "wasm-root-only".into()),
-        options.jit_wasm_root_first.then(|| "wasm-root-first".into()),
-        options.jit_wasm_root.map(|root| format!("wasm-root={root}")),
+        options
+            .jit_wasm_root_first
+            .then(|| "wasm-root-first".into()),
+        options
+            .jit_wasm_root
+            .map(|root| format!("wasm-root={root}")),
     ]
     .into_iter()
     .flatten()
@@ -1392,36 +1436,43 @@ fn quench_engine(options: &Options) -> EngineSpec {
         } else {
             "the measured Quench process is launched with the default JIT".into()
         };
-        if let Some(root) = options.jit_wasm_root {
-            quench.jit_proof = format!(
-                "{}; bounded experimental root compilation selected residual function {root} via QUENCH_DEV=wasm-root; not qualification mode",
-                quench.jit_proof
-            );
-        }
-        if options.jit_wasm_root_only {
-            quench.jit_proof = format!(
-                "{}; strict experimental single-root compilation enabled with QUENCH_DEV=wasm-root-only; hot callees remain interpreted; not qualification mode",
-                quench.jit_proof
-            );
-        }
-        if options.jit_wasm_root_first {
-            quench.jit_proof = format!(
-                "{}; experimental root-first tiering enabled with QUENCH_DEV=wasm-root-first; starts with the selected root and promotes hot fallback callees; not qualification mode",
-                quench.jit_proof
-            );
-        }
-        if options.jit_wasm_selective {
-            quench.jit_proof = format!(
-                "{}; opt-in selective Wasm hot-root tiering enabled with QUENCH_DEV=wasm-selective; not qualification mode",
-                quench.jit_proof
-            );
-        }
+        quench.jit_proof = with_experiment_notes(options, quench.jit_proof);
     } else {
         quench.jit_proof =
             "the measured shared VM executes interpreter bytecode; no guest JIT path is enabled"
                 .into();
     }
     quench
+}
+
+/// The JIT proof of a Quench run with the experiment `options` selects, noted after `proof`.
+fn with_experiment_notes(options: &Options, proof: String) -> String {
+    let mut proof = proof;
+    if let Some(root) = options.jit_wasm_root {
+        proof = format!(
+            "{}; bounded experimental root compilation selected residual function {root} via QUENCH_DEV=wasm-root; not qualification mode",
+            proof
+        );
+    }
+    if options.jit_wasm_root_only {
+        proof = format!(
+            "{}; strict experimental single-root compilation enabled with QUENCH_DEV=wasm-root-only; hot callees remain interpreted; not qualification mode",
+            proof
+        );
+    }
+    if options.jit_wasm_root_first {
+        proof = format!(
+            "{}; experimental root-first tiering enabled with QUENCH_DEV=wasm-root-first; starts with the selected root and promotes hot fallback callees; not qualification mode",
+            proof
+        );
+    }
+    if options.jit_wasm_selective {
+        proof = format!(
+            "{}; opt-in selective Wasm hot-root tiering enabled with QUENCH_DEV=wasm-selective; not qualification mode",
+            proof
+        );
+    }
+    proof
 }
 
 fn prepare_quench_pair(options: &Options) -> Vec<EngineSpec> {
@@ -1600,469 +1651,6 @@ fn selected_fixtures(options: &Options) -> Vec<PathBuf> {
     vec![options.suite.fixture(options.fixture.as_deref().unwrap())]
 }
 
-fn fixed_work_plan(file: &Path) -> FixedWorkPlan {
-    let Some(plan) = file
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| FIXED_WORK_PLANS.iter().find(|plan| plan.fixture == name))
-        .copied()
-    else {
-        fail(&format!("no fixed-work plan for {}", file.display()));
-    };
-    let expected = Path::new(SUITE_DIR).join(plan.fixture);
-    let selected_path = file.canonicalize().unwrap_or_else(|error| {
-        fail(&format!(
-            "cannot resolve fixed-work fixture {}: {error}",
-            file.display()
-        ))
-    });
-    let expected_path = expected.canonicalize().unwrap_or_else(|error| {
-        fail(&format!(
-            "cannot resolve fixed-work corpus input {}: {error}",
-            expected.display()
-        ))
-    });
-    if selected_path != expected_path {
-        fail("fixed-work plans are restricted to the pinned V8-v7 fixtures");
-    }
-    plan
-}
-
-fn fixed_work_runner(plan: FixedWorkPlan, iterations: usize) -> String {
-    format!(
-        r#"
-var __quenchFixedSuites = BenchmarkSuite.suites;
-var __quenchFixedPrint = typeof console !== "undefined" && typeof console.log === "function"
-  ? console.log.bind(console)
-  : print;
-if (__quenchFixedSuites.length !== {suite_count}) throw new Error("fixed-work suite count mismatch");
-var __quenchFixedSuite = __quenchFixedSuites[0];
-if (__quenchFixedSuite.name !== "{suite}") throw new Error("fixed-work suite name mismatch");
-if (__quenchFixedSuite.benchmarks.length !== {benchmark_count}) throw new Error("fixed-work benchmark count mismatch");
-for (var __quenchFixedIndex = 0; __quenchFixedIndex < __quenchFixedSuite.benchmarks.length; __quenchFixedIndex++) {{
-  var __quenchFixedBenchmark = __quenchFixedSuite.benchmarks[__quenchFixedIndex];
-  __quenchFixedBenchmark.Setup();
-  try {{
-    for (var __quenchFixedRun = 0; __quenchFixedRun < {iterations}; __quenchFixedRun++) {{
-      __quenchFixedBenchmark.run();
-    }}
-  }} finally {{
-    __quenchFixedBenchmark.TearDown();
-  }}
-}}
-__quenchFixedPrint("{marker_prefix}{suite}:{benchmark_count}:{iterations}");
-"#,
-        suite = plan.suite,
-        suite_count = FIXED_WORK_SUITE_COUNT,
-        marker_prefix = FIXED_WORK_MARKER_PREFIX,
-        benchmark_count = plan.benchmark_count,
-        iterations = iterations,
-    )
-}
-
-fn fixed_work_marker(plan: FixedWorkPlan, iterations: usize) -> String {
-    format!(
-        "{}{}:{}:{}",
-        FIXED_WORK_MARKER_PREFIX, plan.suite, plan.benchmark_count, iterations
-    )
-}
-
-fn run_fixed_work_report(
-    options: &Options,
-    files: &[PathBuf],
-    engines: &[EngineSpec],
-    engine_records: Vec<EngineRecord>,
-    source_revision: String,
-    source_dirty: bool,
-) -> FixedWorkReport {
-    let host = host_identity();
-    let mut fixtures = BTreeMap::new();
-    for file in files {
-        let key = file.display().to_string();
-        let plan = fixed_work_plan(file);
-        let record = run_fixed_work_fixture(
-            file,
-            plan,
-            engines,
-            options.rounds,
-            options.timeout_ms,
-            &host,
-        );
-        eprintln!(
-            "{}: fixed work {} ({}/{} valid rounds, {}/{} clean rounds, {} iterations per benchmark)",
-            file.display(),
-            if record.valid && record.output_equal {
-                "valid"
-            } else {
-                "invalid"
-            },
-            record
-                .rounds
-                .iter()
-                .filter(|round| { fixed_work_round_is_valid(round, plan) })
-                .count(),
-            options.rounds,
-            record.clean_rounds,
-            options.rounds,
-            plan.iterations_per_benchmark,
-        );
-        fixtures.insert(key, record);
-    }
-    let complete = !fixtures.is_empty()
-        && fixtures
-            .values()
-            .all(|fixture| fixture.valid && fixture.output_equal);
-    FixedWorkReport {
-        schema: FIXED_WORK_REPORT_SCHEMA,
-        measurement_mode: FIXED_WORK_MEASUREMENT_MODE.into(),
-        created_unix_ns: now_ns(),
-        rounds_requested: options.rounds,
-        timeout_ms: options.timeout_ms,
-        source_revision,
-        source_dirty,
-        corpus: corpus_record(Suite::V8V7, files),
-        host,
-        contention_policy: contention::POLICY,
-        measurement_runner: artifact(&env::current_exe().expect("current benchmark executable")),
-        engines: engine_records,
-        suite_inputs: Suite::V8V7.inputs(),
-        fixtures,
-        complete,
-        qualification_ready: false,
-    }
-}
-
-fn run_fixed_work_fixture(
-    file: &Path,
-    plan: FixedWorkPlan,
-    engines: &[EngineSpec],
-    rounds: usize,
-    timeout_ms: u64,
-    host: &HostRecord,
-) -> FixedWorkFixtureRecord {
-    let runner = fixed_work_runner(plan, plan.iterations_per_benchmark);
-    let setup_only_runner = fixed_work_runner(plan, 0);
-    let temporary = materialize_with_runner(file, runner.as_bytes());
-    let setup_only_temporary = materialize_with_runner(file, setup_only_runner.as_bytes());
-    let materialized_source = artifact(&temporary);
-    let setup_only_source = artifact(&setup_only_temporary);
-    let mut results = Vec::with_capacity(rounds);
-    for round in 0..rounds {
-        let attempt = run_fixed_work_attempt(
-            &temporary,
-            &setup_only_temporary,
-            engines,
-            round,
-            0,
-            timeout_ms,
-        );
-        results.push(FixedWorkRound {
-            round,
-            execution_order: attempt.execution_order,
-            rejected_attempts: Vec::new(),
-            selected_attempt: 0,
-            samples: attempt.samples,
-            setup_only_samples: attempt.setup_only_samples,
-        });
-        if !fixed_work_round_is_valid(results.last().unwrap(), plan) {
-            break;
-        }
-    }
-    let references = contention::assess_rounds(&mut results, engines, plan, host);
-    retry_contended_rounds(
-        &mut results,
-        &temporary,
-        &setup_only_temporary,
-        engines,
-        plan,
-        timeout_ms,
-        host,
-        &references,
-    );
-    let _ = fs::remove_file(temporary);
-    let _ = fs::remove_file(setup_only_temporary);
-    let valid = results.len() == rounds
-        && results
-            .iter()
-            .all(|round| fixed_work_round_is_valid(round, plan));
-    let output_equal = fixed_work_outputs_equal(&results, engines);
-    let clean_rounds = results
-        .iter()
-        .filter(|round| contention::round_is_clean(round))
-        .count();
-    let summaries = engines
-        .iter()
-        .map(|engine| {
-            (
-                engine.name.to_string(),
-                fixed_work_summary(&results, engine.name, plan),
-            )
-        })
-        .collect();
-    FixedWorkFixtureRecord {
-        source: artifact(file),
-        materialized_source,
-        setup_only_source,
-        plan,
-        valid,
-        output_equal,
-        clean_rounds,
-        summaries,
-        rounds: results,
-    }
-}
-
-fn fixed_work_outputs_equal(rounds: &[FixedWorkRound], engines: &[EngineSpec]) -> bool {
-    rounds.iter().all(|round| {
-        fixed_work_sample_outputs_equal(&round.samples, engines)
-            && fixed_work_sample_outputs_equal(&round.setup_only_samples, engines)
-    })
-}
-
-fn fixed_work_round_is_valid(round: &FixedWorkRound, plan: FixedWorkPlan) -> bool {
-    !round.samples.is_empty()
-        && round.samples.len() == round.setup_only_samples.len()
-        && round
-            .samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, plan.iterations_per_benchmark))
-        && round
-            .setup_only_samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, 0))
-}
-
-fn run_fixed_work_attempt(
-    work_source: &Path,
-    setup_only_source: &Path,
-    engines: &[EngineSpec],
-    round: usize,
-    attempt: usize,
-    timeout_ms: u64,
-) -> FixedWorkRoundAttempt {
-    let order = rotated_order(engines, round + attempt);
-    let mut samples = BTreeMap::new();
-    let mut setup_only_samples = BTreeMap::new();
-    let mut execution_order = Vec::with_capacity(engines.len() * 2);
-    for engine in &order {
-        let work_first = (round + attempt).is_multiple_of(FIXED_WORK_SAMPLE_ORDER_PERIOD);
-        let sample_order = if work_first {
-            [FixedWorkSampleKind::Work, FixedWorkSampleKind::SetupOnly]
-        } else {
-            [FixedWorkSampleKind::SetupOnly, FixedWorkSampleKind::Work]
-        };
-        for kind in sample_order {
-            let source = match kind {
-                FixedWorkSampleKind::Work => work_source,
-                FixedWorkSampleKind::SetupOnly => setup_only_source,
-            };
-            let mut sample = run(engine, &[source.as_os_str().to_owned()], timeout_ms);
-            sample.score = v8_v7_score(&sample.stdout);
-            execution_order.push(FixedWorkExecution {
-                engine: engine.name.to_string(),
-                sample: kind,
-            });
-            match kind {
-                FixedWorkSampleKind::Work => {
-                    samples.insert(engine.name.to_string(), sample);
-                }
-                FixedWorkSampleKind::SetupOnly => {
-                    setup_only_samples.insert(engine.name.to_string(), sample);
-                }
-            }
-        }
-    }
-    FixedWorkRoundAttempt {
-        attempt,
-        execution_order,
-        samples,
-        setup_only_samples,
-    }
-}
-
-fn retry_contended_rounds(
-    rounds: &mut [FixedWorkRound],
-    work_source: &Path,
-    setup_only_source: &Path,
-    engines: &[EngineSpec],
-    plan: FixedWorkPlan,
-    timeout_ms: u64,
-    host: &HostRecord,
-    references: &contention::References,
-) {
-    for round in rounds {
-        for attempt_index in 1..=contention::MAX_RETRIES {
-            if !contention::round_needs_retry(round) {
-                break;
-            }
-            let mut attempt = run_fixed_work_attempt(
-                work_source,
-                setup_only_source,
-                engines,
-                round.round,
-                attempt_index,
-                timeout_ms,
-            );
-            contention::assess_attempt(&mut attempt, engines, references, host);
-            if !fixed_work_attempt_is_valid(&attempt, engines, plan) {
-                round.rejected_attempts.push(attempt);
-                continue;
-            }
-            if contention::attempt_is_clean(&attempt) {
-                if round.selected_attempt == 0 {
-                    round.rejected_attempts.push(FixedWorkRoundAttempt {
-                        attempt: 0,
-                        execution_order: round.execution_order.clone(),
-                        samples: round.samples.clone(),
-                        setup_only_samples: round.setup_only_samples.clone(),
-                    });
-                }
-                round.selected_attempt = attempt_index;
-                round.execution_order = attempt.execution_order.clone();
-                round.samples = attempt.samples;
-                round.setup_only_samples = attempt.setup_only_samples;
-                break;
-            }
-            round.rejected_attempts.push(attempt);
-        }
-        round
-            .rejected_attempts
-            .sort_by_key(|attempt| attempt.attempt);
-    }
-}
-
-fn fixed_work_attempt_is_valid(
-    attempt: &FixedWorkRoundAttempt,
-    engines: &[EngineSpec],
-    plan: FixedWorkPlan,
-) -> bool {
-    !attempt.samples.is_empty()
-        && attempt.samples.len() == attempt.setup_only_samples.len()
-        && attempt
-            .samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, plan.iterations_per_benchmark))
-        && attempt
-            .setup_only_samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, 0))
-        && fixed_work_sample_outputs_equal(&attempt.samples, engines)
-        && fixed_work_sample_outputs_equal(&attempt.setup_only_samples, engines)
-}
-
-fn fixed_work_sample_outputs_equal(
-    samples: &BTreeMap<String, Sample>,
-    engines: &[EngineSpec],
-) -> bool {
-    let Some(first) = engines.first().and_then(|engine| samples.get(engine.name)) else {
-        return false;
-    };
-    engines.iter().all(|engine| {
-        samples.get(engine.name).is_some_and(|sample| {
-            sample.status == first.status
-                && semantic_output(&sample.stdout) == semantic_output(&first.stdout)
-        })
-    })
-}
-
-fn fixed_work_summary(
-    rounds: &[FixedWorkRound],
-    engine: &str,
-    plan: FixedWorkPlan,
-) -> FixedWorkSummary {
-    let work_samples = rounds
-        .iter()
-        .filter_map(|round| round.samples.get(engine))
-        .filter(|sample| sample.valid_fixed_work(plan, plan.iterations_per_benchmark))
-        .collect::<Vec<_>>();
-    let setup_only_samples = rounds
-        .iter()
-        .filter_map(|round| round.setup_only_samples.get(engine))
-        .filter(|sample| sample.valid_fixed_work(plan, 0))
-        .collect::<Vec<_>>();
-    let marginal_per_run = fixed_work_marginal_summary(rounds, engine, plan);
-    FixedWorkSummary {
-        work: fixed_work_process_summary(&work_samples),
-        setup_only: fixed_work_process_summary(&setup_only_samples),
-        marginal_per_run,
-    }
-}
-
-fn fixed_work_process_summary(samples: &[&Sample]) -> FixedWorkProcessSummary {
-    let clean_samples = samples
-        .iter()
-        .copied()
-        .filter(|sample| contention::sample_is_clean(sample))
-        .collect::<Vec<_>>();
-    FixedWorkProcessSummary {
-        median_wall_ns: median_u128(clean_samples.iter().map(|sample| sample.wall_ns).collect()),
-        median_cycles: median_u64(
-            clean_samples
-                .iter()
-                .filter_map(|sample| sample.cycles)
-                .collect(),
-        ),
-        median_instructions: median_u64(
-            clean_samples
-                .iter()
-                .filter_map(|sample| sample.instructions)
-                .collect(),
-        ),
-        median_max_rss_bytes: median_u64(
-            samples
-                .iter()
-                .filter_map(|sample| sample.peak_rss_bytes)
-                .collect(),
-        ),
-        valid_samples: samples.len(),
-        clean_samples: clean_samples.len(),
-    }
-}
-
-fn fixed_work_marginal_summary(
-    rounds: &[FixedWorkRound],
-    engine: &str,
-    plan: FixedWorkPlan,
-) -> FixedWorkPerRunSummary {
-    let work_calls = plan.total_run_calls() as f64;
-    let mut wall_deltas = Vec::new();
-    let mut cycle_deltas = Vec::new();
-    let mut instruction_deltas = Vec::new();
-    let mut paired_samples = 0;
-    for round in rounds {
-        let (Some(work), Some(setup_only)) = (
-            round.samples.get(engine),
-            round.setup_only_samples.get(engine),
-        ) else {
-            continue;
-        };
-        if !work.valid_fixed_work(plan, plan.iterations_per_benchmark)
-            || !setup_only.valid_fixed_work(plan, 0)
-        {
-            continue;
-        }
-        paired_samples += 1;
-        if !contention::sample_is_clean(work) || !contention::sample_is_clean(setup_only) {
-            continue;
-        }
-        wall_deltas.push((work.wall_ns as f64 - setup_only.wall_ns as f64) / work_calls);
-        if let (Some(work), Some(setup)) = (work.cycles, setup_only.cycles) {
-            cycle_deltas.push((work as f64 - setup as f64) / work_calls);
-        }
-        if let (Some(work), Some(setup)) = (work.instructions, setup_only.instructions) {
-            instruction_deltas.push((work as f64 - setup as f64) / work_calls);
-        }
-    }
-    let clean_paired_samples = wall_deltas.len();
-    FixedWorkPerRunSummary {
-        median_wall_ns: median_f64(wall_deltas),
-        median_cycles: median_f64(cycle_deltas),
-        median_instructions: median_f64(instruction_deltas),
-        paired_samples,
-        clean_paired_samples,
-    }
-}
-
 fn run_fixture(
     suite: Suite,
     file: &Path,
@@ -2070,21 +1658,8 @@ fn run_fixture(
     rounds: usize,
     timeout_ms: u64,
 ) -> FixtureRecord {
-    let (supported, unsupported): (Vec<_>, Vec<_>) = engines
-        .iter()
-        .map(|engine| (engine, suite.unsupported_reason(file, engine)))
-        .partition(|(_, reason)| reason.is_none());
-    let unsupported_engines = unsupported
-        .into_iter()
-        .filter_map(|(engine, reason)| Some((engine.name.to_string(), reason?)))
-        .collect::<BTreeMap<_, _>>();
-    let engines = &supported
-        .into_iter()
-        .map(|(engine, _)| engine.clone())
-        .collect::<Vec<_>>()[..];
+    let (mut engines, mut unsupported_engines) = split_supported(suite, file, engines);
     let materialized = suite.materialize(file);
-    let mut unsupported_engines: BTreeMap<String, String> = unsupported_engines;
-    let mut engines = engines.to_vec();
     let mut results = Vec::with_capacity(rounds);
     for round in 0..rounds {
         let order = rotated_order(&engines, round);
@@ -2101,7 +1676,9 @@ fn run_fixture(
         engines.retain(|engine| !unsupported_engines.contains_key(engine.name));
         for round in &mut results {
             let round: &mut RoundRecord = round;
-            round.samples.retain(|name, _| !unsupported_engines.contains_key(name));
+            round
+                .samples
+                .retain(|name, _| !unsupported_engines.contains_key(name));
         }
         results.push(RoundRecord {
             round,
@@ -2131,6 +1708,28 @@ fn run_fixture(
         unsupported_engines,
         rounds: results,
     }
+}
+
+/// The engines that support `file` in `suite`, and the reasons, by engine name, that the others
+/// do not.
+fn split_supported(
+    suite: Suite,
+    file: &Path,
+    engines: &[EngineSpec],
+) -> (Vec<EngineSpec>, BTreeMap<String, String>) {
+    let (supported, unsupported): (Vec<_>, Vec<_>) = engines
+        .iter()
+        .map(|engine| (engine, suite.unsupported_reason(file, engine)))
+        .partition(|(_, reason)| reason.is_none());
+    let unsupported_engines = unsupported
+        .into_iter()
+        .filter_map(|(engine, reason)| Some((engine.name.to_string(), reason?)))
+        .collect::<BTreeMap<_, _>>();
+    let engines = supported
+        .into_iter()
+        .map(|(engine, _)| engine.clone())
+        .collect();
+    (engines, unsupported_engines)
 }
 
 /// A suite's runnable sources and the arguments that run them, per engine.
@@ -2167,7 +1766,8 @@ const UNSUPPORTED_STDERR_TAIL: usize = 240;
 
 fn unsupported_failure(sample: &Sample) -> String {
     let stderr = sample.stderr.trim_end();
-    let tail_start = stderr.floor_char_boundary(stderr.len().saturating_sub(UNSUPPORTED_STDERR_TAIL));
+    let tail_start =
+        stderr.floor_char_boundary(stderr.len().saturating_sub(UNSUPPORTED_STDERR_TAIL));
     format!(
         "the engine exited with status {} without a score{}: {}",
         sample.status,
@@ -2919,293 +2519,22 @@ fn fail(message: &str) -> ! {
 }
 
 #[cfg(test)]
-mod fixture_selection_tests {
-    use super::{Suite, fixture_selection_is_valid};
-
-    #[test]
-    fn jetstream_subset_accepts_only_unique_pinned_lane_fixtures() {
-        let selected = [
-            "HashSet-wasm",
-            "gcc-loops-wasm",
-            "quicksort-wasm",
-            "tsf-wasm",
-            "zlib-wasm",
-        ]
-        .map(|name| Suite::JetStream3.fixture(name))
-        .to_vec();
-        assert!(fixture_selection_is_valid(Suite::JetStream3, &selected));
-
-        let unknown = [Suite::JetStream3.fixture("unknown-wasm")];
-        assert!(!fixture_selection_is_valid(Suite::JetStream3, &unknown));
-        let duplicate = [
-            Suite::JetStream3.fixture("zlib-wasm"),
-            Suite::JetStream3.fixture("zlib-wasm"),
-        ];
-        assert!(!fixture_selection_is_valid(Suite::JetStream3, &duplicate));
-    }
-
-    #[test]
-    fn v8_qualification_still_requires_the_complete_fixture_set() {
-        let all = Suite::V8V7.fixtures();
-        assert!(fixture_selection_is_valid(Suite::V8V7, &all));
-        assert!(!fixture_selection_is_valid(Suite::V8V7, &all[..1]));
-    }
-}
+#[path = "main/fixture_selection_tests.rs"]
+mod fixture_selection_tests;
 
 #[cfg(test)]
-mod jit_wasm_root_only_tests {
-    use super::{
-        JitMode, Options, Suite, jit_wasm_root_first_error, jit_wasm_root_only_error,
-        jit_wasm_selective_error, parse_options_from, quench_engine, QUENCH_DEV,
-    };
-
-    #[test]
-    fn root_only_cli_switch_parses_with_its_required_root_configuration() {
-        let options = parse_options_from(
-            [
-                "--fixtures",
-                "HashSet-wasm",
-                "--suite",
-                "jetstream3",
-                "--jit-wasm-root",
-                "19",
-                "--jit-wasm-root-only",
-            ]
-            .map(str::to_string),
-        );
-
-        assert_eq!(options.suite, Suite::JetStream3);
-        assert_eq!(options.jit_mode, JitMode::Jit);
-        assert_eq!(options.jit_wasm_root, Some(19));
-        assert!(options.jit_wasm_root_only);
-    }
-
-    #[test]
-    fn root_first_cli_switch_parses_with_distinct_tiered_mode() {
-        let options = parse_options_from(
-            [
-                "--fixtures",
-                "gcc-loops-wasm",
-                "--suite",
-                "jetstream3",
-                "--jit-wasm-root",
-                "19",
-                "--jit-wasm-root-first",
-            ]
-            .map(str::to_string),
-        );
-
-        assert_eq!(options.suite, Suite::JetStream3);
-        assert_eq!(options.jit_mode, JitMode::Jit);
-        assert_eq!(options.jit_wasm_root, Some(19));
-        assert!(options.jit_wasm_root_first);
-        assert!(!options.jit_wasm_root_only);
-    }
-
-    #[test]
-    fn root_only_requires_the_jetstream_jit_root_configuration() {
-        assert!(
-            jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, Some(19), true).is_none()
-        );
-        assert!(jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, None, true).is_some());
-        assert!(jit_wasm_root_only_error(Suite::V8V7, JitMode::Jit, Some(19), true).is_some());
-        assert!(
-            jit_wasm_root_only_error(Suite::JetStream3, JitMode::NoJit, Some(19), true).is_some()
-        );
-        assert!(
-            jit_wasm_root_only_error(Suite::JetStream3, JitMode::Jit, Some(19), false).is_none()
-        );
-    }
-
-    #[test]
-    fn root_first_requires_a_root_and_is_mutually_exclusive_with_strict_root_only() {
-        assert!(
-            jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, Some(19), true, false)
-                .is_none()
-        );
-        assert!(
-            jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, None, true, false).is_some()
-        );
-        assert!(
-            jit_wasm_root_first_error(Suite::V8V7, JitMode::Jit, Some(19), true, false).is_some()
-        );
-        assert!(
-            jit_wasm_root_first_error(Suite::JetStream3, JitMode::NoJit, Some(19), true, false)
-                .is_some()
-        );
-        assert!(
-            jit_wasm_root_first_error(Suite::JetStream3, JitMode::Jit, Some(19), true, true)
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn selective_and_root_only_modes_cannot_be_combined() {
-        assert!(
-            jit_wasm_selective_error(Suite::JetStream3, JitMode::Jit, Some(19), true, true)
-                .is_some()
-        );
-        assert!(
-            jit_wasm_selective_error(Suite::JetStream3, JitMode::Jit, None, false, true).is_none()
-        );
-    }
-
-    #[test]
-    fn root_only_is_injected_and_recorded_as_experimental_provenance() {
-        let executable = std::env::current_exe().expect("test executable path");
-        let options = Options {
-            suite: Suite::JetStream3,
-            jit_mode: JitMode::Jit,
-            jit_diagnostics: false,
-            jit_wasm_root: Some(19),
-            jit_wasm_root_only: true,
-            jit_wasm_root_first: false,
-            jit_wasm_selective: false,
-            jit_wasm_selective_ab: false,
-            fixture: None,
-            fixtures: Some(vec!["HashSet-wasm".into()]),
-            all: false,
-            preflight_only: false,
-            node: executable.clone(),
-            bun: executable.clone(),
-            qjs: executable.clone(),
-            quench: executable,
-            quench_peer: None,
-            rounds: 1,
-            fixed_work: false,
-            timeout_ms: 1000,
-            output: None,
-            checkpoint: None,
-            resume: None,
-        };
-        let engine = quench_engine(&options);
-
-        assert!(engine.env.get(QUENCH_DEV).is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-only")));
-        assert!(engine.jit_proof.contains("single-root compilation"));
-        assert!(engine.jit_proof.contains("not qualification mode"));
-    }
-
-    #[test]
-    fn root_first_is_injected_and_reported_as_tiered_experimental_mode() {
-        let executable = std::env::current_exe().expect("test executable path");
-        let options = Options {
-            suite: Suite::JetStream3,
-            jit_mode: JitMode::Jit,
-            jit_diagnostics: false,
-            jit_wasm_root: Some(19),
-            jit_wasm_root_only: false,
-            jit_wasm_root_first: true,
-            jit_wasm_selective: false,
-            jit_wasm_selective_ab: false,
-            fixture: None,
-            fixtures: Some(vec!["gcc-loops-wasm".into()]),
-            all: false,
-            preflight_only: false,
-            node: executable.clone(),
-            bun: executable.clone(),
-            qjs: executable.clone(),
-            quench: executable,
-            quench_peer: None,
-            rounds: 1,
-            fixed_work: false,
-            timeout_ms: 1000,
-            output: None,
-            checkpoint: None,
-            resume: None,
-        };
-        let engine = quench_engine(&options);
-
-        assert!(engine.env.get(QUENCH_DEV).is_some_and(|dev| dev.split(',').any(|name| name == "wasm-root-first")));
-        assert!(engine.jit_proof.contains("root-first tiering"));
-        assert!(engine.jit_proof.contains("promotes hot fallback callees"));
-        assert!(engine.jit_proof.contains("not qualification mode"));
-    }
-}
+#[path = "main/jit_wasm_root_only_tests.rs"]
+mod jit_wasm_root_only_tests;
 
 #[cfg(test)]
-mod jit_wasm_selective_ab_tests {
-    use super::{
-        JitMode, SELECTIVE_HANDOFF_CONFIG, Suite, jit_wasm_selective_ab_error, parse_options_from,
-        quench_selective_ab_pair,
-    };
-
-    fn gcc_selective_options() -> super::Options {
-        parse_options_from(
-            [
-                "gcc-loops-wasm",
-                "--suite",
-                "jetstream3",
-                "--jit-wasm-selective-ab",
-                "--runs",
-                "3",
-            ]
-            .map(str::to_string),
-        )
-    }
-
-    #[test]
-    fn diagnostic_mode_is_pinned_to_gcc_and_allows_three_rounds() {
-        let options = gcc_selective_options();
-        assert_eq!(options.suite, Suite::JetStream3);
-        assert_eq!(options.jit_mode, JitMode::Jit);
-        assert!(options.jit_wasm_selective_ab);
-        assert_eq!(options.rounds, 3);
-        assert_eq!(options.fixture.as_deref(), Some("gcc-loops-wasm"));
-        assert!(jit_wasm_selective_ab_error(&options).is_none());
-
-        let mut wrong_fixture = options;
-        wrong_fixture.fixture = Some("quicksort-wasm".into());
-        assert!(jit_wasm_selective_ab_error(&wrong_fixture).is_some());
-
-        let mut too_few_rounds = gcc_selective_options();
-        too_few_rounds.rounds = 2;
-        assert!(jit_wasm_selective_ab_error(&too_few_rounds).is_some());
-
-        let mut no_jit = gcc_selective_options();
-        no_jit.jit_mode = JitMode::NoJit;
-        assert!(jit_wasm_selective_ab_error(&no_jit).is_some());
-    }
-
-    #[test]
-    fn quench_arms_share_binary_and_differ_only_by_selective_handoff_switch() {
-        let mut options = gcc_selective_options();
-        options.quench = std::env::current_exe().expect("test executable path");
-        let [selective_off, selective_on] = quench_selective_ab_pair(&options);
-
-        assert_eq!(selective_off.name, "quench_selective_handoff_off");
-        assert_eq!(selective_on.name, "quench_selective_handoff_on");
-        assert_eq!(selective_off.argv, Vec::<String>::new());
-        assert_eq!(selective_on.argv, selective_off.argv);
-        assert_eq!(selective_off.executable, selective_on.executable);
-        assert_eq!(
-            selective_off.executable_sha256,
-            selective_on.executable_sha256
-        );
-        let mut off_environment = selective_off.env.clone();
-        let mut on_environment = selective_on.env.clone();
-        assert_eq!(
-            off_environment.remove(SELECTIVE_HANDOFF_CONFIG.switch_env).as_deref(),
-            Some(SELECTIVE_HANDOFF_CONFIG.off_value)
-        );
-        assert_eq!(
-            on_environment.remove(SELECTIVE_HANDOFF_CONFIG.switch_env).as_deref(),
-            Some(SELECTIVE_HANDOFF_CONFIG.on_value)
-        );
-        assert_eq!(off_environment, on_environment);
-        assert!(
-            selective_off
-                .jit_proof
-                .contains("selective CallKnown handoff A/B arm")
-        );
-        assert!(selective_on.jit_proof.contains("not for qualification"));
-    }
-}
+#[path = "main/jit_wasm_selective_ab_tests.rs"]
+mod jit_wasm_selective_ab_tests;
 
 #[cfg(test)]
 mod fixed_work_tests {
     use super::{
-        FIXED_WORK_PLANS, FIXTURES, FixedWorkPlan, HostSnapshot, LoadAverage, Sample, contention,
-        fixed_work_marker, fixed_work_runner, parse_cpu_consumers, parse_load_average,
+        contention, fixed_work_marker, fixed_work_runner, parse_cpu_consumers, parse_load_average,
+        FixedWorkPlan, HostSnapshot, LoadAverage, Sample, FIXED_WORK_PLANS, FIXTURES,
     };
     use std::collections::BTreeMap;
 
@@ -3417,9 +2746,9 @@ mod fixed_work_tests {
 #[cfg(all(test, unix, not(target_os = "macos")))]
 mod tests {
     use super::{
-        CorpusRecord, FixtureRecord, HostRecord, SuiteRecord, artifact, fixture_artifact,
-        is_release_build, measurement_environment_from, now_ns, peak_rss_bytes, read_checkpoint,
-        resume_metadata_matches, validate_resume, wait_child, write_checkpoint,
+        artifact, fixture_artifact, is_release_build, measurement_environment_from, now_ns,
+        peak_rss_bytes, read_checkpoint, resume_metadata_matches, validate_resume, wait_child,
+        write_checkpoint, CorpusRecord, FixtureRecord, HostRecord, SuiteRecord,
     };
     use std::process::Command;
     use std::{
@@ -3500,18 +2829,23 @@ mod tests {
         assert!(timed_out);
     }
 
-    #[test]
-    fn checkpoint_round_trips_and_validates_fixture_inputs() {
-        let directory = std::env::temp_dir().join(format!(
-            "quench-bench-checkpoint-{}-{}",
-            std::process::id(),
-            now_ns()
-        ));
-        fs::create_dir(&directory).expect("create checkpoint test directory");
-        let fixture_path = directory.join("fixture.js");
-        fs::write(&fixture_path, "// pinned fixture\n").expect("write fixture");
-        let report_path = directory.join("report.json");
-        let expected = SuiteRecord {
+    /// The host record of the checkpoint fixture: fixed strings and counts, so resume metadata compares equal.
+    fn checkpoint_test_host() -> HostRecord {
+        HostRecord {
+            uname: "test host".into(),
+            rustc: "rustc test".into(),
+            model: Some("test model".into()),
+            memory_bytes: Some(1),
+            memory_limit_bytes: Some(1),
+            cpu_quota: Some("400000 100000".into()),
+            logical_cpus: Some(4),
+            process_metrics_backend: "wait4 test".into(),
+        }
+    }
+
+    /// The checkpoint record a fresh run of one fixture writes; `fixture_path` is its only selected fixture.
+    fn checkpoint_expected_record(fixture_path: &std::path::Path) -> SuiteRecord {
+        SuiteRecord {
             schema: super::SUITE_REPORT_SCHEMA,
             suite: super::Suite::JetStream3,
             jit_mode: super::JitMode::Jit,
@@ -3532,16 +2866,7 @@ mod tests {
                 checkout_clean: true,
                 fixture_set_matches: true,
             },
-            host: HostRecord {
-                uname: "test host".into(),
-                rustc: "rustc test".into(),
-                model: Some("test model".into()),
-                memory_bytes: Some(1),
-                memory_limit_bytes: Some(1),
-                cpu_quota: Some("400000 100000".into()),
-                logical_cpus: Some(4),
-                process_metrics_backend: "wait4 test".into(),
-            },
+            host: checkpoint_test_host(),
             quench_release_build: true,
             engines: Vec::new(),
             suite_inputs: Vec::new(),
@@ -3549,7 +2874,21 @@ mod tests {
             fixtures: BTreeMap::new(),
             complete: false,
             qualification_ready: false,
-        };
+        }
+    }
+
+    #[test]
+    fn checkpoint_round_trips_and_validates_fixture_inputs() {
+        let directory = std::env::temp_dir().join(format!(
+            "quench-bench-checkpoint-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        fs::create_dir(&directory).expect("create checkpoint test directory");
+        let fixture_path = directory.join("fixture.js");
+        fs::write(&fixture_path, "// pinned fixture\n").expect("write fixture");
+        let report_path = directory.join("report.json");
+        let expected = checkpoint_expected_record(&fixture_path);
         let mut saved = expected.clone();
         saved.fixtures.insert(
             fixture_path.display().to_string(),

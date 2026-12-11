@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The generator slots kept by `LaneStack::last_generator`.
+const LAST_GENERATOR_SLOTS: usize = 2;
+
 /// Activations a lane runs without VM frames, innermost last, over the
 /// bottom VM frame of the lane run. They exist only while the lane runs:
 /// every exit makes them VM frames with pending calls, exactly as frame
@@ -14,7 +17,9 @@ pub struct LaneStack {
     /// inlines as a guarded switch (`lane_unit::unit`). A link's slot may hold another site's
     /// callee since; this record alone names the site's own. A collection drops the callees it
     /// swept (`forget_dead_callees`).
-    pub call_sites: std::cell::RefCell<rustc_hash::FxHashMap<usize, smallvec::SmallVec<[CallTarget; INLINE_SITE_TARGETS]>>>,
+    pub call_sites: std::cell::RefCell<
+        rustc_hash::FxHashMap<usize, smallvec::SmallVec<[CallTarget; INLINE_SITE_TARGETS]>>,
+    >, // AUDIT(TOD-2538 #48) open work order (do it, then delete this comment; never delete it unfixed): replace this address-keyed map and the noted/linked memos with flat inline targets indexed by a slot assigned at link time.
     /// Pairs of a call record's link address and a callee its `call_sites` record holds, direct-mapped
     /// (`noted_slot`): a polymorphic site's steady state re-notes the callees it alternates between, and
     /// a hit here skips the map. Any callee leaving a record empties it.
@@ -64,36 +69,19 @@ pub struct LaneStack {
     pub callback_return: Box<CallbackTrampoline>,
     /// Wasm activation payload represented by `values` before lane materialization.
     pub wasm_storage_bytes: usize,
-    /// Resolved targets of lane `Call` records (`Vm::script_call_entry`) of callees of the
-    /// running program.
-    pub script_targets: ScriptTargets,
-    /// Resolved targets of callees of another program than the calling one, which those
-    /// calls only activate (`Vm::resolve_script_call_target`): one per callee serves every
-    /// other program, apart from the target its own program's calls use.
-    pub cross_targets: ScriptTargets,
-    /// The last target resolved for a closure of each function (`FUNCTION_TARGETS`), under
-    /// its generation and program: every field but the closure's own (`callee`, `env`,
-    /// `capture`, an arrow's `lexical_this`) depends on the function alone.
-    pub function_targets: Box<[ScriptCallTarget; FUNCTION_TARGETS]>,
-    /// `function_targets` of other programs' callees (`cross_targets`), whose closures a
-    /// program's code makes afresh as often as its own.
-    pub cross_function_targets: Box<[ScriptCallTarget; FUNCTION_TARGETS]>,
+    /// The call targets and memos resolved once and read at each later call (`ResolvedCalls`).
+    pub resolved: ResolvedCalls,
     /// Constructors' plans (`initialize_fields_in_lane`, `planned_receiver_in_lane`).
     pub construct_plans: Box<[ConstructPlan; CONSTRUCT_PLANS]>,
     /// Per plan, the one dependency its proof is (`watch_construct_plan`): published while
     /// every object the plan read keeps its values and layout, and the chains above them their
     /// layouts.
     pub construct_watches: Box<[Option<crate::heap::PrototypeValueWatch>; CONSTRUCT_PLANS]>,
-    /// The reads call sites answered (`ReadMemo`), each in the slot its record names
-    /// (`CallOperand::memo`).
-    pub read_memos: Vec<ReadMemo>,
     /// The store sites a general store called a setter at (`setters::met_setter`), one bit per
     /// cache index modulo `SETTER_SITE_BITS`; empty until the first such call, so a
     /// VM that never meets a setter holds none of it. Only a filter: a clear bit sends the
     /// store to the general path, which calls the setter and sets it.
     pub setter_sites: Vec<u64>,
-    /// The callee each in-place native row admits in this generation (`NativeIdentities`).
-    pub native_identities: NativeIdentities,
     /// The stack bounds the lane's native calls are checked against (`Vm::call_native_from_lane`),
     /// read at each lane entry (`enter_generation`), under the guard that entry holds.
     pub native_stack: crate::stack::StackLimit,
@@ -108,15 +96,8 @@ pub struct LaneStack {
     /// frame's `active_iterators`, which the activation's frame takes when it materializes.
     /// A completion drops its activation's entries, as a frame's pop drops its list.
     pub iterators: Vec<(usize, crate::vm::ActiveIterator)>,
-    /// The JavaScript-backed import a Wasm call last activated (`WasmActivation::activate_import` in `wasm_calls`),
-    /// read off its wrapper once; a collection forgets it (`forget_dead_callees`).
-    pub js_import: Option<JsImportPlan>,
-    /// The bound function of a user function a `function_call_miss` last forwarded through,
-    /// with its target, bound receiver and list of bound arguments (`undefined` for none), which
-    /// never change (`Vm::bound_function_words`): the next call of it reads no parts. Not roots:
-    /// the bound function in the call's callee register keeps them, and a collection forgets
-    /// them (`forget_dead_callees`) before any id is reused.
-    pub bound_call: Option<(Value, Value, Value, Value)>,
+    /// The callees the lane last looked up and a collection forgets (`CalleeLookups`).
+    pub callees: CalleeLookups,
     /// The `with` objects of the activations' scope chains (`with_scopes`), each with the index of
     /// the activation that owns it, innermost last: a frame's `with_objects`, which the
     /// activation's frame takes when it materializes. A completion drops its activation's
@@ -149,14 +130,8 @@ pub struct LaneStack {
     pub generation_key: (u64, Value),
     /// The boundary below a deferred native's callback while it runs (`NativeBoundary`).
     pub native_boundary: Option<NativeBoundary>,
-    /// The frame the innermost activation a body's call runs in the lane became, once a
-    /// materialization made it one (`body_calls::finish`): its return leaves the lane.
-    pub body_boundary: Option<usize>,
     /// The frames the boundary's caller activations became, once a materialization made them.
     pub boundary_frames: Option<usize>,
-    /// The exported Wasm function a JavaScript call last entered (`Vm::wasm_export_frame_call`),
-    /// so the next call of it reads its closure and signature once. A collection forgets it.
-    pub wasm_export: Option<crate::vm::wasm_js::WasmExportCall>,
     /// The window plans last derived for frames that made no environment of their own
     /// (`generator_windows::cached_window_plan`), one slot per function index modulo
     /// `SHARED_PLANS`: every new activation of the same function under the same environment,
@@ -166,7 +141,8 @@ pub struct LaneStack {
     /// collection epoch it was found in (`Vm::generator_record_mut`): a step, and a delegate's
     /// step alternating with its delegating generator's, finds them without a heap lookup. A
     /// collection, the only way a generator's cell is freed and its index reused, retires them.
-    pub last_generator: [(Value, u64, *mut crate::vm::activation::GeneratorRecord); 2],
+    pub last_generator:
+        [(Value, u64, *mut crate::vm::activation::GeneratorRecord); LAST_GENERATOR_SLOTS],
 }
 
 /// A lane stack a nested run parked (`Vm::nested_lane_run`) with the receiver and environment of
@@ -188,17 +164,81 @@ pub struct DeferredLaneCall {
     pub frames: usize,
 }
 
+/// The call targets a lane resolves once and reads at each later call, and the memos and
+/// callee identities its reads and native rows keep (`LaneStack::resolved`).
+pub struct ResolvedCalls {
+    /// Resolved targets of lane `Call` records (`Vm::script_call_entry`) of callees of the
+    /// running program.
+    pub script_targets: ScriptTargets,
+    /// Resolved targets of callees of another program than the calling one, which those
+    /// calls only activate (`Vm::resolve_script_call_target`): one per callee serves every
+    /// other program, apart from the target its own program's calls use.
+    pub cross_targets: ScriptTargets,
+    /// The last target resolved for a closure of each function (`FUNCTION_TARGETS`), under
+    /// its generation and program: every field but the closure's own (`callee`, `env`,
+    /// `capture`, an arrow's `lexical_this`) depends on the function alone.
+    pub function_targets: Box<[ScriptCallTarget; FUNCTION_TARGETS]>,
+    /// `function_targets` of other programs' callees (`cross_targets`), whose closures a
+    /// program's code makes afresh as often as its own.
+    pub cross_function_targets: Box<[ScriptCallTarget; FUNCTION_TARGETS]>,
+    /// The reads call sites answered (`ReadMemo`), each in the slot its record names
+    /// (`CallOperand::memo`).
+    pub read_memos: Vec<ReadMemo>,
+    /// The callee each in-place native row admits in this generation (`NativeIdentities`).
+    pub native_identities: NativeIdentities,
+}
+
+impl Default for ResolvedCalls {
+    fn default() -> Self {
+        Self {
+            script_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
+            cross_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
+            function_targets: Box::new([EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS]),
+            cross_function_targets: Box::new([EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS]),
+            read_memos: Vec::new(),
+            native_identities: NativeIdentities::new(),
+        }
+    }
+}
+
+/// The callees a lane last looked up, which a collection forgets (`LaneStack::forget_dead_callees`).
+#[derive(Default)]
+pub struct CalleeLookups {
+    /// The JavaScript-backed import a Wasm call last activated (`WasmActivation::activate_import` in `wasm_calls`),
+    /// read off its wrapper once.
+    pub js_import: Option<JsImportPlan>,
+    /// The bound function of a user function a `function_call_miss` last forwarded through,
+    /// with its target, bound receiver and list of bound arguments (`undefined` for none), which
+    /// never change (`Vm::bound_function_words`): the next call of it reads no parts. Not roots:
+    /// the bound function in the call's callee register keeps them, and a collection forgets
+    /// them before any id is reused.
+    pub bound_call: Option<(Value, Value, Value, Value)>,
+    /// The exported Wasm function a JavaScript call last entered (`Vm::wasm_export_frame_call`),
+    /// so the next call of it reads its closure and signature once.
+    pub wasm_export: Option<crate::vm::wasm_js::WasmExportCall>,
+}
+
+/// `LaneStack::last_generator` of a fresh lane: no generator record under any epoch.
+const NO_GENERATOR_MEMOS: [(Value, u64, *mut crate::vm::activation::GeneratorRecord);
+    LAST_GENERATOR_SLOTS] =
+    [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut()); LAST_GENERATOR_SLOTS];
+
+/// The activation records of a fresh lane, reserved once with room for `LANE_STACK_ACTIVATIONS`.
+fn initial_activation_records() -> std::cell::UnsafeCell<LaneActivations> {
+    std::cell::UnsafeCell::new(LaneActivations::with_capacity(LANE_STACK_ACTIVATIONS))
+}
+
+/// The `linked` table of a fresh lane: no link holds a callee.
+fn unlinked_site_callees() -> Box<[std::cell::Cell<(usize, Value)>; NOTED_SITE_CALLEES]> {
+    Box::new([const { std::cell::Cell::new((0, Value::UNDEFINED)) }; NOTED_SITE_CALLEES])
+}
+
 impl Default for LaneStack {
     fn default() -> Self {
         Self {
             values: LaneValues::with_capacity(LANE_STACK_VALUES),
-            activation_records: std::cell::UnsafeCell::new(LaneActivations::with_capacity(LANE_STACK_ACTIVATIONS)),
-            plain: PlainFrames {
-                depth: std::cell::Cell::new(0),
-                registers: std::cell::Cell::new(std::ptr::null_mut()),
-                program: std::cell::Cell::new(ProgramId::MAIN),
-                bound: std::cell::Cell::new(0),
-            },
+            activation_records: initial_activation_records(),
+            plain: PlainFrames::default(),
             sides: std::cell::UnsafeCell::new(Vec::new()),
             segments: std::cell::UnsafeCell::new(Vec::new()),
             sealed: std::cell::Cell::new(0),
@@ -211,21 +251,15 @@ impl Default for LaneStack {
             wasm_storage_bytes: 0,
             call_sites: std::cell::RefCell::default(),
             noted: Box::new([const { std::cell::Cell::new(None) }; NOTED_SITE_CALLEES]),
-            linked: Box::new([const { std::cell::Cell::new((0, Value::UNDEFINED)) }; NOTED_SITE_CALLEES]),
-            script_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
-            cross_targets: ScriptTargets::with_len(SCRIPT_CALL_TARGETS_INITIAL),
-            function_targets: Box::new([EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS]),
-            cross_function_targets: Box::new([EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS]),
+            linked: unlinked_site_callees(),
+            resolved: ResolvedCalls::default(),
             construct_plans: Box::new([EMPTY_CONSTRUCT_PLAN; CONSTRUCT_PLANS]),
             construct_watches: Box::new([const { None }; CONSTRUCT_PLANS]),
-            read_memos: Vec::new(),
             setter_sites: Vec::new(),
-            native_identities: NativeIdentities::new(),
             native_stack: crate::stack::StackLimit::CLOSED,
             steps: Vec::new(),
             iterators: Vec::new(),
-            js_import: None,
-            bound_call: None,
+            callees: CalleeLookups::default(),
             with_objects: Vec::new(),
             records: Vec::new(),
             forwarded_methods: Vec::new(),
@@ -235,11 +269,9 @@ impl Default for LaneStack {
             refused: 0,
             generation_key: (0, Value::UNDEFINED),
             native_boundary: None,
-            body_boundary: None,
             boundary_frames: None,
-            wasm_export: None,
             last_window_plan: [None; SHARED_PLANS],
-            last_generator: [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut()); 2],
+            last_generator: NO_GENERATOR_MEMOS,
         }
     }
 }
@@ -251,26 +283,26 @@ pub const LANE_STACK_ACTIVATIONS: usize = 1 << 16;
 pub const LANE_STACK_VALUES: usize = 1 << 20;
 
 impl LaneStack {
-
     /// Forget resolved call targets, as the general loop's call target cache is reset.
     #[inline]
     pub fn clear_script_targets(&mut self) {
-        self.script_targets.clear();
-        self.cross_targets.clear();
-        *self.function_targets = [EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS];
-        *self.cross_function_targets = [EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS];
-        self.read_memos.clear();
+        self.resolved.script_targets.clear();
+        self.resolved.cross_targets.clear();
+        *self.resolved.function_targets = [EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS];
+        *self.resolved.cross_function_targets = [EMPTY_SCRIPT_CALL_TARGET; FUNCTION_TARGETS];
+        self.resolved.read_memos.clear();
     }
 
     /// Drops the callees a collection swept from the sites' records before any allocation
     /// reuses their records: a body inlining one would take another function for it.
     #[inline]
     pub fn forget_dead_callees(&mut self, live: impl Fn(Value) -> bool) {
-        self.wasm_export = None;
-        self.js_import = None;
-        self.bound_call = None;
+        self.callees = CalleeLookups::default();
         self.forget_noted();
-        self.call_sites.get_mut().retain(|_, targets| { targets.retain(|target| target.identity().is_none_or(&live)); !targets.is_empty() });
+        self.call_sites.get_mut().retain(|_, targets| {
+            targets.retain(|target| target.identity().is_none_or(&live));
+            !targets.is_empty()
+        });
     }
 
     /// Retires everything this stack resolved before the collection that ended under `key`
@@ -308,15 +340,29 @@ impl LaneStack {
 
     /// Every activation, records and plain headers alike (`activation_count`): whether any is.
     #[inline(always)]
-    pub fn has_frames(&self) -> bool { self.activation_count() != 0 }
+    pub fn has_frames(&self) -> bool {
+        self.activation_count() != 0
+    }
 
     /// The chain of the activation at `depth`, the innermost, moved off the stack to the end
     /// of `record`'s, the suspending frame's (`FrameRecord::with_objects`); usually none.
     #[inline(always)]
-    pub fn take_with_objects(&mut self, depth: usize, record: &mut crate::vm::activation::FrameRecord) {
-        if self.with_objects.last().is_some_and(|(owner, _)| *owner >= depth) {
-            let first = self.with_objects.partition_point(|(owner, _)| *owner < depth);
-            record.with_objects_mut().extend(self.with_objects.drain(first..).map(|(_, object)| object));
+    pub fn take_with_objects(
+        &mut self,
+        depth: usize,
+        record: &mut crate::vm::activation::FrameRecord,
+    ) {
+        if self
+            .with_objects
+            .last()
+            .is_some_and(|(owner, _)| *owner >= depth)
+        {
+            let first = self
+                .with_objects
+                .partition_point(|(owner, _)| *owner < depth);
+            record
+                .with_objects_mut()
+                .extend(self.with_objects.drain(first..).map(|(_, object)| object));
         }
     }
 
@@ -324,7 +370,9 @@ impl LaneStack {
     /// `entered` of its chain: what a handler's entry unwinds (`Vm::unwind_handler_scopes`).
     #[inline]
     pub fn unwind_with_objects(&mut self, depth: usize, entered: usize) {
-        let first = self.with_objects.partition_point(|(owner, _)| *owner < depth);
+        let first = self
+            .with_objects
+            .partition_point(|(owner, _)| *owner < depth);
         self.with_objects.truncate(first + entered);
     }
 
@@ -332,7 +380,11 @@ impl LaneStack {
     /// moved to the end of `open`, the suspending frame's (`FrameRecord::active_iterators`).
     #[inline(always)]
     pub fn take_iterators(&mut self, depth: usize, open: &mut Vec<crate::vm::ActiveIterator>) {
-        if self.iterators.last().is_some_and(|(owner, _)| *owner >= depth) {
+        if self
+            .iterators
+            .last()
+            .is_some_and(|(owner, _)| *owner >= depth)
+        {
             let first = self.iterators.partition_point(|(owner, _)| *owner < depth);
             open.extend(self.iterators.drain(first..).map(|(_, iterator)| iterator));
         }
@@ -353,7 +405,9 @@ impl LaneStack {
     ) -> Option<ParameterHome> {
         let (body, entries) = self.window_at(code, heap.object(object)?.window_depth()?)?;
         // SAFETY: an environment activation's window holds a local for each slot the function binds.
-        let arguments = unsafe { ParameterHome::of(entries, body, usize::from(body.arguments_slot?)) }.read(crate::vm::tier_queries::HeapReads::of(heap));
+        let arguments =
+            unsafe { ParameterHome::of(entries, body, usize::from(body.arguments_slot?)) }
+                .read(crate::vm::tier_queries::HeapReads::of(heap));
         (arguments == object).then(|| unsafe { ParameterHome::of(entries, body, slot) })
     }
 
@@ -362,7 +416,11 @@ impl LaneStack {
     #[inline]
     pub fn extend_roots(&self, programs: &ProgramStore, out: &mut Vec<Value>) {
         self.extend_window_roots(programs, out);
-        out.extend(self.frames().filter_map(|frame| frame.script()).map(|script| script.callee));
+        out.extend(
+            self.frames()
+                .filter_map(|frame| frame.script())
+                .map(|script| script.callee),
+        );
         out.extend(self.with_object_roots());
         out.extend(self.side_roots());
         out.extend(self.steps.iter().flat_map(LaneArrayStep::roots));
@@ -373,10 +431,13 @@ impl LaneStack {
 }
 
 impl ParkedLane {
-
     /// Appends to `out` every value the parked run holds.
     #[inline]
-    pub fn extend_roots(&self, programs: &crate::vm::program_store::ProgramStore, out: &mut Vec<Value>) {
+    pub fn extend_roots(
+        &self,
+        programs: &crate::vm::program_store::ProgramStore,
+        out: &mut Vec<Value>,
+    ) {
         self.stack.extend_roots(programs, out);
         let [this, env] = self.innermost;
         crate::vm::activation::extend_this_env_roots(out, this, env);

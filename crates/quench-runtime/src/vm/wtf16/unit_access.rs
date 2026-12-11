@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Bytes a reference-counted allocation adds before its payload: its strong and weak counts.
+const RC_HEADER_BYTES: usize = 2 * std::mem::size_of::<usize>();
+
 impl JsString {
     #[quench_macros::test_visible]
     /// The units `range` of this string (`String.prototype.slice` and its kin). A long ASCII
@@ -21,7 +24,9 @@ impl JsString {
     /// (`Units::cmp`), never flattening a rope; only a rope not yet flat is flattened first.
     #[inline(always)]
     pub(crate) fn order(&self, other: &Self) -> std::cmp::Ordering {
-        if let (Repr::Flat(FlatUnits::Short(left)), Repr::Flat(FlatUnits::Short(right))) = (&self.repr, &other.repr) {
+        if let (Repr::Flat(FlatUnits::Short(left)), Repr::Flat(FlatUnits::Short(right))) =
+            (&self.repr, &other.repr)
+        {
             return left.order(right);
         }
         if let (Some(left), Some(right)) = (self.existing_units(), other.existing_units()) {
@@ -79,20 +84,34 @@ impl JsString {
         if let Some(host) = self.unflattened_host() {
             return host.len();
         }
-        match self.flat() {
+        if let Some(bytes) = Self::ascii_capacity(self.flat()) {
+            return bytes;
+        }
+        self.wide_capacity(self.flat())
+    }
+
+    /// The storage of an ASCII flat string, or `None` for the other kinds.
+    fn ascii_capacity(flat: &FlatUnits) -> Option<usize> {
+        Some(match flat {
             FlatUnits::Short(_) => 0,
             FlatUnits::Ascii(text) => text.len(),
             // The storage belongs to the string sliced; the slice owns its record.
             FlatUnits::AsciiSlice(_) => std::mem::size_of::<AsciiSlice>(),
+            FlatUnits::AsciiPrefix(buffer, length) => buffer.charge(*length),
+            _ => return None,
+        })
+    }
+
+    /// The storage and host text of a flat string that is not ASCII.
+    fn wide_capacity(&self, flat: &FlatUnits) -> usize {
+        match flat {
             FlatUnits::Wide(units) => {
-                std::mem::size_of_val(&**units)
-                    + self.existing_host().map_or(0, |host| host.len())
+                std::mem::size_of_val(&**units) + self.existing_host().map_or(0, |host| host.len())
             }
             // As an ASCII slice: the storage belongs to the string sliced.
             FlatUnits::WideSlice(_) => {
                 std::mem::size_of::<WideSlice>() + self.existing_host().map_or(0, |host| host.len())
             }
-            FlatUnits::AsciiPrefix(buffer, length) => buffer.charge(*length),
             FlatUnits::WidePrefix(buffer, length) => {
                 buffer.charge(*length) + self.existing_host().map_or(0, |host| host.len())
             }
@@ -103,6 +122,12 @@ impl JsString {
                 buffer.charge(*length) + self.existing_host().map_or(0, |host| host.len())
             }
             FlatUnits::Parts(_) => parts::not_written_out(),
+            FlatUnits::Short(_)
+            | FlatUnits::Ascii(_)
+            | FlatUnits::AsciiSlice(_)
+            | FlatUnits::AsciiPrefix(..) => {
+                unreachable!("ASCII storage is counted by `ascii_capacity`")
+            }
         }
     }
 
@@ -111,19 +136,8 @@ impl JsString {
     /// whose halves are strings of their own, and is not flattened to be measured (that
     /// kept a flat copy for the string's life, so a report inflated the memory it reported).
     pub(crate) fn memory_parts(&self) -> ((usize, usize), Option<(usize, usize)>) {
-        const RC_HEADER_BYTES: usize = 2 * std::mem::size_of::<usize>();
         let Some(flat) = self.existing_flat() else {
-            let Repr::Shared(inner) = &self.repr else {
-                unreachable!("a flat representation always has flat units");
-            };
-            let node = (
-                Rc::as_ptr(inner) as usize,
-                RC_HEADER_BYTES + std::mem::size_of::<JsStringInner>(),
-            );
-            let host = self.existing_host().map(|host| {
-                (Rc::as_ptr(host) as *const u8 as usize, RC_HEADER_BYTES + host.len())
-            });
-            return (node, host);
+            return (self.shared_node_parts(), self.host_part());
         };
         let unit_storage = match flat {
             // Inline units live in the string's own allocation.
@@ -154,7 +168,27 @@ impl JsString {
             FlatUnits::Latin1Prefix(buffer, _) => buffer.storage(),
             FlatUnits::Parts(_) => parts::not_written_out(),
         };
-        let host_storage = self.existing_host().map(|host| (Rc::as_ptr(host) as *const u8 as usize, RC_HEADER_BYTES + host.len()));
-        (unit_storage, host_storage)
+        (unit_storage, self.host_part())
+    }
+
+    /// The node of a shared string: its allocation's address and size.
+    fn shared_node_parts(&self) -> (usize, usize) {
+        let Repr::Shared(inner) = &self.repr else {
+            unreachable!("a flat representation always has flat units");
+        };
+        (
+            Rc::as_ptr(inner) as usize,
+            RC_HEADER_BYTES + std::mem::size_of::<JsStringInner>(),
+        )
+    }
+
+    /// The host storage of a string that has one, by address and size.
+    fn host_part(&self) -> Option<(usize, usize)> {
+        self.existing_host().map(|host| {
+            (
+                Rc::as_ptr(host) as *const u8 as usize,
+                RC_HEADER_BYTES + host.len(),
+            )
+        })
     }
 }

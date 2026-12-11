@@ -2,16 +2,17 @@
 //! a `Flow` step (`staged::wasm_flow`), the select as the stage's primitive, and the analysis
 //! of each step's operands.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_instance_stage::value_kind;
 use super::{Analysis, AnalysisState, Emitter, Kind, Slot, eager_unreachable_admitted};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineFlow, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_flow::{Flow, Leave};
-use cranelift_codegen::ir;
+use std::ops::RangeInclusive;
 
 impl Emitter<'_, '_> {
     /// Lowers a flow step; whether control continues to the next instruction.
@@ -25,13 +26,10 @@ impl Emitter<'_, '_> {
         if flow == Flow::Select {
             self.select_register(pc, instruction);
         }
-        let leave = flow.leave(pc, instruction, |entry| {
-            function.widened(function.code[entry])
-        });
-        match leave {
+        match flow.leave(pc, instruction) {
             Leave::Next => return true,
             Leave::Jump(target) => self.jump(target, self.polls(pc, target)),
-            Leave::Table(targets) => self.table(pc, instruction.a(), &targets),
+            Leave::Table(entries) => self.table(function, pc, instruction.a(), entries),
             Leave::Trap(trap) => {
                 let block = self.trap_block(trap);
                 self.goto(block, &[]);
@@ -53,7 +51,16 @@ impl Emitter<'_, '_> {
 
     /// A branch table on the i32 `selector`, a loop that repeats through the table alone
     /// polling like a jump.
-    fn table(&mut self, pc: usize, selector: u16, targets: &[usize]) {
+    fn table(
+        &mut self,
+        function: &Function,
+        pc: usize,
+        selector: u16,
+        entries: RangeInclusive<usize>,
+    ) {
+        let targets: Vec<usize> = entries
+            .map(|entry| function.widened(function.code[entry]).jump_target() as usize)
+            .collect();
         let selector = self.read(selector, Kind::I32);
         if targets.iter().any(|&target| target <= pc) {
             self.interrupt_safepoint();

@@ -8,17 +8,24 @@ use crate::staged::machine::MachineStage;
 use crate::staged::wasm::Width;
 use crate::staged::wasm_concrete::{ConcreteWasm, delegated, scalar_stage};
 use crate::staged::wasm_float::{
-    Float, Truncation, copysign_bits, saturated, truncation_limits, unsigned_to_f32, unsigned_to_f64, widen,
+    Float, Truncation, copysign_bits, saturated, truncation_limits, unsigned_to_f32,
+    unsigned_to_f64, widen,
 };
 use crate::staged::wasm_instance::{Storage, WasmInstance};
 use crate::staged::wasm_memory::{Access, WasmMemory, WasmMemoryGrow, WasmMemoryWrite};
 use crate::staged::wasm_simd_lanes::SimdOperator;
-use crate::staged::wasm_simd_rules::{Native, SELECTOR_LANE_BITS, WasmSimd, native_bits, shuffle_bits};
+use crate::staged::wasm_simd_rules::{
+    Native, SELECTOR_LANE_BITS, WasmSimd, native_bits, shuffle_bits,
+};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 use crate::wasm::{V128_BYTES, WasmTrap};
-use crate::words::{HOLE_B, S, hole64, slot};
+use crate::words::{HOLE_B, MEMORY_LENGTH_SLOT, S, hole64, slot};
+
+/// The byte widths of the narrow and word accesses (`Access::bytes`).
+const HALF_ACCESS_BYTES: usize = 2;
+const WORD_ACCESS_BYTES: usize = 4;
 
 /// The stencil's vector stage: the shared bodies of `wasm_simd_rules` on the row words (vectors `u128`,
 /// scalars `u64`), the native rows, kernels and shuffle the interpreter runs too.
@@ -81,7 +88,10 @@ impl StencilMemory {
     /// bulk rows read them: the entry loads them and `reload_memory` keeps them current after a call.
     #[inline(always)]
     pub(crate) fn of(s: &S) -> Self {
-        Self { base: s.p[1] as *mut u8, length: s.p[2] as u64 }
+        Self {
+            base: s.p[1] as *mut u8,
+            length: s.p[MEMORY_LENGTH_SLOT] as u64,
+        }
     }
 
     #[inline(always)]
@@ -115,8 +125,8 @@ impl WasmMemory for StencilMemory {
         let raw = unsafe {
             match access.bytes {
                 1 => u64::from(*at),
-                2 => u64::from((at as *const u16).read_unaligned()),
-                4 => u64::from((at as *const u32).read_unaligned()),
+                HALF_ACCESS_BYTES => u64::from((at as *const u16).read_unaligned()),
+                WORD_ACCESS_BYTES => u64::from((at as *const u32).read_unaligned()),
                 _ => (at as *const u64).read_unaligned(),
             }
         };
@@ -145,8 +155,8 @@ impl WasmMemoryWrite for StencilMemory {
         unsafe {
             match access.bytes {
                 1 => *at = value as u8,
-                2 => (at as *mut u16).write_unaligned(value as u16),
-                4 => (at as *mut u32).write_unaligned(value as u32),
+                HALF_ACCESS_BYTES => (at as *mut u16).write_unaligned(value as u16),
+                WORD_ACCESS_BYTES => (at as *mut u32).write_unaligned(value as u32),
                 _ => (at as *mut u64).write_unaligned(value),
             }
         }
@@ -207,11 +217,17 @@ unsafe fn copy_bytes(source: *const u8, destination: *mut u8, length: usize) {
         }
         if overlapping_after {
             for at in (0..length).rev() {
-                core::ptr::write_volatile(destination.add(at), core::ptr::read_volatile(source.add(at)));
+                core::ptr::write_volatile(
+                    destination.add(at),
+                    core::ptr::read_volatile(source.add(at)),
+                );
             }
         } else {
             for at in 0..length {
-                core::ptr::write_volatile(destination.add(at), core::ptr::read_volatile(source.add(at)));
+                core::ptr::write_volatile(
+                    destination.add(at),
+                    core::ptr::read_volatile(source.add(at)),
+                );
             }
         }
     }
@@ -235,8 +251,13 @@ impl GrowStage {
     #[inline(always)]
     pub(crate) unsafe fn of(s: &S) -> Self {
         // SAFETY: the stitcher writes hole B as the offset of a `Grow` slot in the context.
-        let grow: Grow = unsafe { core::mem::transmute(*((s.ctx + hole64::<HOLE_B>() as usize) as *const usize)) };
-        Self { context: s.ctx, grow }
+        let grow: Grow = unsafe {
+            core::mem::transmute(*((s.ctx + hole64::<HOLE_B>() as usize) as *const usize))
+        };
+        Self {
+            context: s.ctx,
+            grow,
+        }
     }
 }
 
@@ -335,10 +356,16 @@ impl MachineStage for ConstantFree {
     #[inline(always)]
     fn convert(&mut self, operator: ScalarConversionOperator, value: u64) -> u64 {
         if let Some((truncation, _)) = operator.float_to_integer() {
-            return saturated(widen(truncation.float, value), truncation.width.bits(), truncation.signed);
+            return saturated(
+                widen(truncation.float, value),
+                truncation.width.bits(),
+                truncation.signed,
+            );
         }
         match operator {
-            ScalarConversionOperator::ConvertI64UnsignedF32 => u64::from(unsigned_to_f32(value).to_bits()),
+            ScalarConversionOperator::ConvertI64UnsignedF32 => {
+                u64::from(unsigned_to_f32(value).to_bits())
+            }
             ScalarConversionOperator::ConvertI64UnsignedF64 => unsigned_to_f64(value).to_bits(),
             _ => ConcreteWasm.convert(operator, value),
         }

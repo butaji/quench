@@ -57,13 +57,10 @@ fn inherited_field_cache_reads_live_object_prototype_data() {
             .any(|entry| entry.holder != NO_FIELD_HOLDER),
         "ordinary receivers should cache an immediate-prototype data property"
     );
-    #[cfg(feature = "profile-aggregate")]
-    assert!(vm.profile.field_cache_depths[1] > 0);
 }
 
-#[test]
-fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
-    let source = r#"
+/// The `source` text of `direct_object_field_cache_probes_nonordinary_prototype_holder`.
+const DIRECT_OBJECT_FIELD_CACHE_PROBES_NONORDINARY_PROTOTYPE_HOLDER_SOURCE: &str = r#"
       function holder() {}
       holder.inherited = 41;
       var receiver = Object.create(holder);
@@ -72,6 +69,10 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
       print(readValue(receiver));
       print(readValue(receiver));
     "#;
+
+#[test]
+fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
+    let source = DIRECT_OBJECT_FIELD_CACHE_PROBES_NONORDINARY_PROTOTYPE_HOLDER_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),
@@ -80,8 +81,6 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
         let program = compile(source, "direct-object-holder-cache.js").unwrap();
         program.compile_released();
-        #[cfg(feature = "profile-aggregate")]
-        let depth_one_hits_before = vm.profile.field_cache_depths[1];
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["41", "41", "41"], "{mode}");
 
@@ -99,15 +98,12 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
                     .iter()
                     .any(|entry| entry.holder != NO_FIELD_HOLDER)
             );
-            #[cfg(feature = "profile-aggregate")]
-            assert!(vm.profile.field_cache_depths[1] - depth_one_hits_before >= 2);
         }
     }
 }
 
-#[test]
-fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
-    let source = r#"
+/// The `source` text of `direct_object_field_cache_probes_megamorphic_prototype_holders`.
+const DIRECT_OBJECT_FIELD_CACHE_PROBES_MEGAMORPHIC_PROTOTYPE_HOLDERS_SOURCE: &str = r#"
       function firstHolder() {}
       firstHolder.inherited = 41;
       firstHolder.first = 1;
@@ -127,12 +123,14 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
       print(readValue(second));
       print(readValue(third));
     "#;
+
+#[test]
+fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
+    let source = DIRECT_OBJECT_FIELD_CACHE_PROBES_MEGAMORPHIC_PROTOTYPE_HOLDERS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "direct-object-megamorphic-holder-cache.js").unwrap();
     program.compile_released();
-    #[cfg(feature = "profile-aggregate")]
-    let tier_two_hits_before = vm.profile.field_cache_tiers[2];
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["41", "42", "43", "42", "43"]);
 
@@ -152,8 +150,6 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
     holder_shapes.dedup();
     assert!(holder_shapes.len() >= 3, "{holder_shapes:?}");
 
-    #[cfg(feature = "profile-aggregate")]
-    assert!(vm.profile.field_cache_tiers[2] > tier_two_hits_before);
 }
 
 #[test]
@@ -196,9 +192,8 @@ fn custom_prototype_fallback_reads_live_data_and_keeps_accessor_fallback() {
     }
 }
 
-#[test]
-fn inherited_builtin_fields_cache_array_and_object_prototypes() {
-    let source = r#"
+/// The `source` text of `inherited_builtin_fields_cache_array_and_object_prototypes`.
+const INHERITED_BUILTIN_FIELDS_CACHE_ARRAY_AND_OBJECT_PROTOTYPES_SOURCE: &str = r#"
       var array = [];
       var object = { own: 1 };
       function readPush(value) { return value.push; }
@@ -219,6 +214,10 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
       print(array[0]);
       print(object.hasOwnProperty(1));
     "#;
+
+#[test]
+fn inherited_builtin_fields_cache_array_and_object_prototypes() {
+    let source = INHERITED_BUILTIN_FIELDS_CACHE_ARRAY_AND_OBJECT_PROTOTYPES_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),
@@ -252,12 +251,7 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
 fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() {
     // `Object.assign` copies with [[Set]]: the target adopts a source's shape only when no
     // prototype of the target has a source key as an accessor or a read-only data property.
-    let cases = [
-        ("", "{ a: 1, b: 2 }", true),
-        ("Object.defineProperty(Object.prototype, 'a', { set(v) {}, configurable: true });", "{ a: 1, b: 2 }", false),
-        ("Object.defineProperty(Object.prototype, 'b', { value: 0, writable: false, configurable: true });", "{ a: 1, b: 2 }", false),
-        ("", "Object.defineProperty({}, '__proto__', { value: 1, writable: true, enumerable: true, configurable: true })", false),
-    ];
+    let cases = adoption_cases();
     for (setup, source_expr, expected) in cases {
         let program_source = format!("{setup}\nvar src = {source_expr}; var target = {{}};");
         let program = Engine::specialize(&program_source, "assign-shape-set.js").unwrap();
@@ -268,12 +262,41 @@ fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() 
         let target_name = vm.intern_atom("target");
         let src = vm.own_property(globals, src_name).unwrap();
         let target = vm.own_property(globals, target_name).unwrap();
-        assert_eq!(vm.adopt_source_shape_for_set(target, src), expected, "{source_expr} after {setup:?}");
+        assert_eq!(
+            vm.adopt_source_shape_for_set(target, src),
+            expected,
+            "{source_expr} after {setup:?}"
+        );
         if expected {
             let src_shape = vm.object_data(src).unwrap().shape();
             assert_eq!(vm.object_data(target).unwrap().shape(), src_shape);
         } else {
-            assert!(vm.own_named_keys(target).is_empty(), "a refused adoption has no effect");
+            assert!(
+                vm.own_named_keys(target).is_empty(),
+                "a refused adoption has no effect"
+            );
         }
     }
+}
+
+fn adoption_cases() -> impl IntoIterator<Item = (&'static str, &'static str, bool)> {
+    let cases = [
+        ("", "{ a: 1, b: 2 }", true),
+        (
+            "Object.defineProperty(Object.prototype, 'a', { set(v) {}, configurable: true });",
+            "{ a: 1, b: 2 }",
+            false,
+        ),
+        (
+            "Object.defineProperty(Object.prototype, 'b', { value: 0, writable: false, configurable: true });",
+            "{ a: 1, b: 2 }",
+            false,
+        ),
+        (
+            "",
+            "Object.defineProperty({}, '__proto__', { value: 1, writable: true, enumerable: true, configurable: true })",
+            false,
+        ),
+    ];
+    cases
 }

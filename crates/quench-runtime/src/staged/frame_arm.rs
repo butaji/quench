@@ -59,7 +59,17 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::LoadCapture => FrameArm::LoadCapture,
         Op::JumpFalse | Op::JumpTrue => FrameArm::JumpIf,
         Op::JumpBinaryFalse => FrameArm::CompareJump,
-        Op::SetField | Op::SetFieldStrict | Op::SetThisField | Op::SetThisFieldStrict => FrameArm::FieldStore,
+        Op::SetField | Op::SetFieldStrict | Op::SetThisField | Op::SetThisFieldStrict => {
+            FrameArm::FieldStore
+        }
+        _ => frame_arm_past_fields(op),
+    }
+}
+
+/// `frame_arm` past its local, jump and field rows: the arithmetic and index rows, then the
+/// control and call rows.
+const fn frame_arm_past_fields(op: Op) -> FrameArm {
+    match op {
         Op::Binary => FrameArm::Binary,
         Op::NumericAdd | Op::NumericMultiply => FrameArm::NumericArith,
         Op::GetField => FrameArm::GetField,
@@ -67,6 +77,13 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::SetIndex => FrameArm::SetIndex,
         Op::IncDec => FrameArm::IncDec,
         Op::ToNumeric => FrameArm::ToNumeric,
+        _ => frame_arm_control(op),
+    }
+}
+
+/// `frame_arm` of the jump, return and call rows; every other opcode is `Other`.
+const fn frame_arm_control(op: Op) -> FrameArm {
+    match op {
         Op::Jump => FrameArm::Jump,
         Op::Return => FrameArm::Return,
         Op::Call => FrameArm::Call,
@@ -96,5 +113,8 @@ pub(crate) fn arm(op: Op) -> FrameArm {
 /// Whether a `JumpFalse`/`JumpTrue` record branches on a truthy operand (`JumpTrue`).
 #[inline(always)]
 pub(crate) fn jump_taken(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::JumpTrue
+    matches!(
+        super::Operation::<(), ()>::decode_flow(instruction, super::DecodeContext::EMPTY),
+        Some(super::Operation::JumpIf { taken: true, .. })
+    )
 }

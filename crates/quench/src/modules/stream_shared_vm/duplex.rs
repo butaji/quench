@@ -4,9 +4,14 @@ use super::errors::{self, StreamError};
 use super::readable::{adopt_options, needs_new, shape_events, READABLE_EVENTS};
 use super::state::{self, change};
 use super::writable::{WRITABLE_EVENTS, WRITABLE_OPTIONS};
-use super::{define_methods, get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Key, Slot};
-use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, methods, put, Context, Outcome};
+use super::{
+    define_methods, get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Key,
+    Slot,
+};
 use crate::host::shared_vm::marked_operation;
+use crate::modules::js::{
+    arg, call_method, captures, closure, get, is_nullish, methods, put, Context, Outcome,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// `new Duplex(options)`.
@@ -19,45 +24,76 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     Ok(c.undefined())
 }
 
-fn initialize(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
-    let events: Vec<&str> = ["close", "error"]
+/// The events a Duplex listens for: `close` and `error` first, then each half's, once.
+fn duplex_events() -> Vec<&'static str> {
+    ["close", "error"]
         .into_iter()
-        .chain(WRITABLE_EVENTS.iter().copied().filter(|event| !matches!(*event, "close" | "error")))
-        .chain(READABLE_EVENTS.iter().copied().filter(|event| !matches!(*event, "close" | "error")))
-        .collect();
-    shape_events(c, this, &events)?;
+        .chain(
+            WRITABLE_EVENTS
+                .iter()
+                .copied()
+                .filter(|event| !matches!(*event, "close" | "error")),
+        )
+        .chain(
+            READABLE_EVENTS
+                .iter()
+                .copied()
+                .filter(|event| !matches!(*event, "close" | "error")),
+        )
+        .collect()
+}
+
+fn initialize(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
+    shape_events(c, this, &duplex_events())?;
     let readable = state::create(c, Class::ReadableState, options, this, true)?;
     put(c, this, "_readableState", readable)?;
     let writable = state::create(c, Class::WritableState, options, this, true)?;
     put(c, this, "_writableState", writable)?;
-    let no = c.boolean(false);
     if c.truthy_rooted(options)? {
-        let half_open = get(c, options, "allowHalfOpen")?;
-        let allow = !c.strict_equal_rooted(half_open, no)?;
-        put_bool(c, this, "allowHalfOpen", allow)?;
-        let readable_option = get(c, options, "readable")?;
-        if c.strict_equal_rooted(readable_option, no)? {
-            put(c, readable, "readable", no)?;
-            change(c, readable, state::readable::ENDED | state::readable::END_EMITTED, 0)?;
-        }
-        let writable_option = get(c, options, "writable")?;
-        if c.strict_equal_rooted(writable_option, no)? {
-            put(c, writable, "writable", no)?;
-            let closed = state::writable::ENDING | state::writable::ENDED | state::writable::FINISHED;
-            change(c, writable, closed, 0)?;
-        }
-        adopt_options(c, this, options, &[("read", "_read")])?;
-        adopt_options(c, this, options, WRITABLE_OPTIONS)?;
-        let signal = get(c, options, "signal")?;
-        if c.truthy_rooted(signal)? {
-            super::utils::add_abort_signal(c, signal, this)?;
-        }
+        apply_options(c, this, (readable, writable), options)?;
     } else {
         put_bool(c, this, "allowHalfOpen", true)?;
     }
     let stream = intrinsic(c, |i| i.class(Class::Stream))?;
     c.call_rooted(stream, this, &[options])?;
     super::destroy::construct_if_defined(c, this)
+}
+
+/// Applies the Duplex options: `allowHalfOpen`, the `readable`/`writable` opt-outs, the adopted
+/// `read`/`write` methods and the `signal`.
+fn apply_options(
+    c: &mut Context<'_>,
+    this: RootId,
+    (readable, writable): (RootId, RootId),
+    options: RootId,
+) -> Result<(), RootedError> {
+    let no = c.boolean(false);
+    let half_open = get(c, options, "allowHalfOpen")?;
+    let allow = !c.strict_equal_rooted(half_open, no)?;
+    put_bool(c, this, "allowHalfOpen", allow)?;
+    let readable_option = get(c, options, "readable")?;
+    if c.strict_equal_rooted(readable_option, no)? {
+        put(c, readable, "readable", no)?;
+        change(
+            c,
+            readable,
+            state::readable::ENDED | state::readable::END_EMITTED,
+            0,
+        )?;
+    }
+    let writable_option = get(c, options, "writable")?;
+    if c.strict_equal_rooted(writable_option, no)? {
+        put(c, writable, "writable", no)?;
+        let closed = state::writable::ENDING | state::writable::ENDED | state::writable::FINISHED;
+        change(c, writable, closed, 0)?;
+    }
+    adopt_options(c, this, options, &[("read", "_read")])?;
+    adopt_options(c, this, options, WRITABLE_OPTIONS)?;
+    let signal = get(c, options, "signal")?;
+    if c.truthy_rooted(signal)? {
+        super::utils::add_abort_signal(c, signal, this)?;
+    }
+    Ok(())
 }
 
 /// The Writable accessors a Duplex shares, by the same functions.
@@ -74,7 +110,8 @@ const SHARED_WRITABLE_ACCESSORS: &[&str] = &[
 ];
 
 pub(crate) fn build_duplex(c: &mut Context<'_>, readable: RootId, writable: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamDuplex"), "Duplex")?;
+    let constructor =
+        c.host_constructor_named(crate::host::shared_vm::operation!("streamDuplex"), "Duplex")?;
     let prototype = get(c, constructor, "prototype")?;
     let readable_prototype = get(c, readable, "prototype")?;
     c.set_prototype_rooted(prototype, readable_prototype)?;
@@ -110,34 +147,58 @@ pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     Ok(c.undefined())
 }
 
-fn initialize_transform(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(), RootedError> {
-    let mut options = options;
-    if c.truthy_rooted(options)? {
-        let mark = state::high_water_mark(c, false, options, "readableHighWaterMark", true)?;
-        if mark == 0.0 {
-            let global = c.global_root()?;
-            let object = get(c, global, "Object")?;
-            let copy = c.object_rooted()?;
-            let copy = call_method(c, object, "assign", &[copy, options])?;
-            let null = c.null();
-            put(c, copy, "highWaterMark", null)?;
-            let zero = c.number(0.0);
-            put(c, copy, "readableHighWaterMark", zero)?;
-            let writable_mark = get(c, options, "writableHighWaterMark")?;
-            let writable_mark = if c.truthy_rooted(writable_mark)? { writable_mark } else { zero };
-            put(c, copy, "writableHighWaterMark", writable_mark)?;
-            options = copy;
-        }
+/// A Transform whose `readableHighWaterMark` is zero: a copy of the options with no
+/// `highWaterMark`, a zero readable mark and the writable mark (zero when absent); else `options`.
+fn zero_mark_options(c: &mut Context<'_>, options: RootId) -> Result<RootId, RootedError> {
+    let mark = state::high_water_mark(c, false, options, "readableHighWaterMark", true)?;
+    if mark != 0.0 {
+        return Ok(options);
     }
+    let global = c.global_root()?;
+    let object = get(c, global, "Object")?;
+    let copy = c.object_rooted()?;
+    let copy = call_method(c, object, "assign", &[copy, options])?;
+    let null = c.null();
+    put(c, copy, "highWaterMark", null)?;
+    let zero = c.number(0.0);
+    put(c, copy, "readableHighWaterMark", zero)?;
+    let writable_mark = get(c, options, "writableHighWaterMark")?;
+    let writable_mark = if c.truthy_rooted(writable_mark)? {
+        writable_mark
+    } else {
+        zero
+    };
+    put(c, copy, "writableHighWaterMark", writable_mark)?;
+    Ok(copy)
+}
+
+fn initialize_transform(
+    c: &mut Context<'_>,
+    this: RootId,
+    options: RootId,
+) -> Result<(), RootedError> {
+    let options = if c.truthy_rooted(options)? {
+        zero_mark_options(c, options)?
+    } else {
+        options
+    };
     initialize(c, this, options)?;
     let readable = get(c, this, "_readableState")?;
     change(c, readable, 0, state::readable::SYNC)?;
     let null = c.null();
     put_slot(c, this, Slot::Callback, null)?;
     if c.truthy_rooted(options)? {
-        adopt_options(c, this, options, &[("transform", "_transform"), ("flush", "_flush")])?;
+        adopt_options(
+            c,
+            this,
+            options,
+            &[("transform", "_transform"), ("flush", "_flush")],
+        )?;
     }
-    let prefinish = c.host_function_named(crate::host::shared_vm::operation!("streamTransformPrefinish"), "prefinish")?;
+    let prefinish = c.host_function_named(
+        crate::host::shared_vm::operation!("streamTransformPrefinish"),
+        "prefinish",
+    )?;
     on(c, this, "prefinish", prefinish)
 }
 
@@ -160,7 +221,12 @@ pub(crate) fn transform_final(c: &mut Context<'_>, this: RootId, args: &[RootId]
     let flush = get(c, this, "_flush")?;
     let destroyed = get(c, this, "destroyed")?;
     if c.is_callable_rooted(flush)? && !c.truthy_rooted(destroyed)? {
-        let done = closure(c, crate::host::shared_vm::operation!("streamTransformFlushed"), "", &[this, callback])?;
+        let done = closure(
+            c,
+            crate::host::shared_vm::operation!("streamTransformFlushed"),
+            "",
+            &[this, callback],
+        )?;
         c.call_rooted(flush, this, &[done])?;
     } else {
         end_readable_half(c, this, callback)?;
@@ -168,7 +234,11 @@ pub(crate) fn transform_final(c: &mut Context<'_>, this: RootId, args: &[RootId]
     Ok(c.undefined())
 }
 
-fn end_readable_half(c: &mut Context<'_>, stream: RootId, callback: RootId) -> Result<(), RootedError> {
+fn end_readable_half(
+    c: &mut Context<'_>,
+    stream: RootId,
+    callback: RootId,
+) -> Result<(), RootedError> {
     let null = c.null();
     call_method(c, stream, "push", &[null])?;
     if c.truthy_rooted(callback)? {
@@ -199,7 +269,10 @@ pub(crate) fn transform_flushed(c: &mut Context<'_>, _: RootId, args: &[RootId])
 }
 
 pub(crate) fn default_transform(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    Err(errors::throw(c, StreamError::MethodNotImplemented("_transform()")))
+    Err(errors::throw(
+        c,
+        StreamError::MethodNotImplemented("_transform()"),
+    ))
 }
 
 /// `Transform.prototype._write(chunk, encoding, callback)`.
@@ -207,7 +280,12 @@ pub(crate) fn transform_write(c: &mut Context<'_>, this: RootId, args: &[RootId]
     let (chunk, encoding, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     let readable = get(c, this, "_readableState")?;
     let length = get(c, readable, "length")?;
-    let done = closure(c, crate::host::shared_vm::operation!("streamTransformDone"), "", &[this, callback, length])?;
+    let done = closure(
+        c,
+        crate::host::shared_vm::operation!("streamTransformDone"),
+        "",
+        &[this, callback, length],
+    )?;
     call_method(c, this, "_transform", &[chunk, encoding, done])?;
     Ok(c.undefined())
 }
@@ -255,7 +333,10 @@ pub(crate) fn transform_read(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
 }
 
 pub(crate) fn build_transform(c: &mut Context<'_>, duplex: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamTransform"), "Transform")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("streamTransform"),
+        "Transform",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let duplex_prototype = get(c, duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
@@ -264,10 +345,26 @@ pub(crate) fn build_transform(c: &mut Context<'_>, duplex: RootId) -> Outcome {
         c,
         prototype,
         &[
-            (Key::Name("_final"), crate::host::shared_vm::marked_operation!("streamTransformFinal"), "final"),
-            (Key::Name("_transform"), crate::host::shared_vm::marked_operation!("streamTransformDefault"), ""),
-            (Key::Name("_write"), crate::host::shared_vm::marked_operation!("streamTransformWrite"), ""),
-            (Key::Name("_read"), crate::host::shared_vm::marked_operation!("streamTransformRead"), ""),
+            (
+                Key::Name("_final"),
+                crate::host::shared_vm::marked_operation!("streamTransformFinal"),
+                "final",
+            ),
+            (
+                Key::Name("_transform"),
+                crate::host::shared_vm::marked_operation!("streamTransformDefault"),
+                "",
+            ),
+            (
+                Key::Name("_write"),
+                crate::host::shared_vm::marked_operation!("streamTransformWrite"),
+                "",
+            ),
+            (
+                Key::Name("_read"),
+                crate::host::shared_vm::marked_operation!("streamTransformRead"),
+                "",
+            ),
         ],
     )?;
     Ok(constructor)
@@ -293,12 +390,23 @@ pub(crate) fn pass_through_transform(c: &mut Context<'_>, _: RootId, args: &[Roo
 }
 
 pub(crate) fn build_pass_through(c: &mut Context<'_>, transform: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamPassThrough"), "PassThrough")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("streamPassThrough"),
+        "PassThrough",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let transform_prototype = get(c, transform, "prototype")?;
     c.set_prototype_rooted(prototype, transform_prototype)?;
     c.set_prototype_rooted(constructor, transform)?;
-    define_methods(c, prototype, &[(Key::Name("_transform"), crate::host::shared_vm::marked_operation!("streamPassThroughTransform"), "")])?;
+    define_methods(
+        c,
+        prototype,
+        &[(
+            Key::Name("_transform"),
+            crate::host::shared_vm::marked_operation!("streamPassThroughTransform"),
+            "",
+        )],
+    )?;
     Ok(constructor)
 }
 
@@ -349,12 +457,23 @@ pub(crate) fn side_final(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 }
 
 pub(crate) fn build_duplex_side(c: &mut Context<'_>, duplex: RootId) -> Outcome {
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("streamDuplexSide"), "DuplexSide")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("streamDuplexSide"),
+        "DuplexSide",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let duplex_prototype = get(c, duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(constructor, duplex)?;
-    methods(c, prototype, &[("_read", marked_operation!("streamDuplexSideRead")), ("_write", marked_operation!("streamDuplexSideWrite")), ("_final", marked_operation!("streamDuplexSideFinal"))])?;
+    methods(
+        c,
+        prototype,
+        &[
+            ("_read", marked_operation!("streamDuplexSideRead")),
+            ("_write", marked_operation!("streamDuplexSideWrite")),
+            ("_final", marked_operation!("streamDuplexSideFinal")),
+        ],
+    )?;
     Ok(constructor)
 }
 

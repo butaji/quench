@@ -92,6 +92,9 @@ static LIMIT_THREAD_CACHE: extern "C" fn(
 
 quench::install_process_start!();
 
+/// The status of a run whose result file could not be written.
+const RESULT_WRITE_FAILURE_STATUS: u8 = 2;
+
 /// The C runtime's entry, in place of the Rust runtime's start, which reads `/proc/self/maps`
 /// for the main thread's stack guard (115K instructions and ten system calls of a P0 start's
 /// 1.7M, 2026-11-29). The rest of that start the CLI does itself: the standard descriptors
@@ -107,31 +110,34 @@ extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int
 }
 
 fn run() -> std::process::ExitCode {
-    // A run that dumps the startup image allocates from the dump arena from its first allocation.
-    quench::host::startup_image::begin();
     if let Err(error) = quench::host::process_start::begin_main() {
         eprintln!("{error}");
         return std::process::ExitCode::FAILURE;
     }
     let arguments: Vec<_> = std::env::args().skip(1).collect();
-    // `compile` is the AOT compile command; `--build-aot` is an alias of it.
-    let result = if let Some(result) = quench::qimg::route(&arguments) {
-        result
-    } else if arguments.first().is_some_and(|argument| argument == "compile" || argument == "--build-aot") {
-        // `-o <x>.qimg` records the images into a file the VM loads (`qimg`); any other output is an
-        // executable the object linker builds (`aot::cli`). Both lower through the one image driver (`aot_image::lower`).
-        let qimg = arguments.windows(2).any(|pair| pair[0] == "-o" && pair[1].ends_with(quench::qimg::EXTENSION));
-        if qimg { quench::qimg::compile(arguments.into_iter().skip(1).collect()) } else { quench::aot::cli::run(arguments.into_iter().skip(1).collect()) }
-    } else {
-        quench::shared_run::run_shared_cli(arguments)
-    };
-    let status = match result {
+    let status = match dispatch(arguments) {
         Ok(status) => status,
         Err(error) => {
             eprintln!("{error}");
             std::process::ExitCode::FAILURE
         }
     };
+    record_test_case_result(status)
+}
+
+/// Runs the command the arguments name: the AOT compile command, or the CLI.
+fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "compile" || argument == "--build-aot")
+    {
+        return quench::aot::cli::run(arguments.into_iter().skip(1).collect());
+    }
+    quench::shared_run::run_shared_cli(arguments)
+}
+
+/// Records a run's outcome in the private result file a harness names, when it names one.
+fn record_test_case_result(status: std::process::ExitCode) -> std::process::ExitCode {
     // A parallel fixture may replace itself with process.execve(process.execPath).
     // Preserve the harness's private result channel across that replacement.
     if let Some(result_path) = std::env::var_os("QUENCH_NODE_TEST_CASE_RESULT") {
@@ -142,7 +148,7 @@ fn run() -> std::process::ExitCode {
         };
         if let Err(error) = std::fs::write(result_path, result) {
             eprintln!("write replaced Node worker result: {error}");
-            return std::process::ExitCode::from(2);
+            return std::process::ExitCode::from(RESULT_WRITE_FAILURE_STATUS);
         }
     }
     status
@@ -158,7 +164,8 @@ fn run() -> std::process::ExitCode {
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 mod crypto_capabilities {
     /// Whether `main` has begun: calls before it come from `.init`.
-    pub(super) static MAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    pub(super) static MAIN: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
 
     unsafe extern "C" {
         /// OpenSSL's probe, under the name the link's `--wrap` gives it.
@@ -179,9 +186,13 @@ mod crypto_capabilities {
 /// of every start (an empty C program with and without it, 2026-11-29), and a run that computes
 /// none of them, P0's among them, never loads it. The first call of any opens the library and
 /// each function finds its body there once, so every value is the C library's as before.
-#[cfg(all(target_os = "linux", target_env = "gnu", not(target_feature = "crt-static")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    not(target_feature = "crt-static")
+))]
 mod math_library {
-    use std::ffi::{CStr, c_void};
+    use std::ffi::{c_void, CStr};
     use std::sync::atomic::{AtomicPtr, Ordering};
 
     /// The math library, opened at the first call of one of its functions.
@@ -194,11 +205,16 @@ mod math_library {
         let mut library = LIBRARY.load(Ordering::Acquire);
         if library.is_null() {
             // SAFETY: opens a system library by its soname; a second opening returns the same handle.
-            library = unsafe { libc::dlopen(c"libm.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+            library =
+                unsafe { libc::dlopen(c"libm.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
             LIBRARY.store(library, Ordering::Release);
         }
         // SAFETY: looks a function up in the handle's own scope, which this executable is not in.
-        let found = if library.is_null() { std::ptr::null_mut() } else { unsafe { libc::dlsym(library, name.as_ptr()) } };
+        let found = if library.is_null() {
+            std::ptr::null_mut()
+        } else {
+            unsafe { libc::dlsym(library, name.as_ptr()) }
+        };
         let body = if found.is_null() { fallback } else { found };
         slot.store(body, Ordering::Release);
         body

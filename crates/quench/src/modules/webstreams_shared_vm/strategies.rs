@@ -3,42 +3,57 @@
 
 use super::readable::field::HIGH_WATER_MARK;
 use super::{
-    arg, attach, class, custom_inspect, get, install, is_undefined, literal, put, put_num, record, throw,
+    arg, attach, custom_inspect, get, is_undefined, literal, put, put_num, record, throw,
     validate_dictionary, Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError,
 };
 use crate::modules::host_members::{current, function, members};
+use crate::modules::webstreams_shared_vm::publish_class;
 use quench_runtime::RootId;
 
-members!(Member, "webStrategy", [
-    ByteLengthConstruct,
-    CountConstruct,
-    HighWaterMark,
-    Size,
-    ByteLengthInspect,
-    CountInspect,
-    ByteSize,
-    CountSize,
-]);
-
-/// What reading a strategy's `#state` from another object throws.
-const FOREIGN_RECEIVER: &str = "Cannot read private member #state from an object whose class did not declare it";
+members!(
+    Member,
+    "webStrategy",
+    [
+        ByteLengthConstruct,
+        CountConstruct,
+        HighWaterMark,
+        Size,
+        ByteLengthInspect,
+        CountInspect,
+        ByteSize,
+        CountSize,
+    ]
+);
 
 /// The table members holding the shared `size` functions.
 const BYTE_SIZE: &str = "byteSize";
 const COUNT_SIZE: &str = "countSize";
 
-const MEMBERS: [ClassMember<Member>; 2] =
-    [ClassMember::Getter("highWaterMark", Member::HighWaterMark), ClassMember::Getter("size", Member::Size)];
+const MEMBERS: [ClassMember<Member>; 2] = [
+    ClassMember::Getter("highWaterMark", Member::HighWaterMark),
+    ClassMember::Getter("size", Member::Size),
+];
 
 pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
     for (brand, construct, inspect, size, size_member, length) in [
-        (Brand::ByteLengthStrategy, Member::ByteLengthConstruct, Member::ByteLengthInspect, BYTE_SIZE, Member::ByteSize, 1),
-        (Brand::CountStrategy, Member::CountConstruct, Member::CountInspect, COUNT_SIZE, Member::CountSize, 0),
+        (
+            Brand::ByteLengthStrategy,
+            Member::ByteLengthConstruct,
+            Member::ByteLengthInspect,
+            BYTE_SIZE,
+            Member::ByteSize,
+            1,
+        ),
+        (
+            Brand::CountStrategy,
+            Member::CountConstruct,
+            Member::CountInspect,
+            COUNT_SIZE,
+            Member::CountSize,
+            0,
+        ),
     ] {
-        let constructor = class(c, brand, construct, 1, inspect)?;
-        let prototype = get(c, constructor, "prototype")?;
-        install(c, prototype, &MEMBERS)?;
-        put(c, table, brand.name(), constructor)?;
+        publish_class(c, table, brand, (construct, 1, inspect), &MEMBERS)?;
         let function = function(c, size_member, "size", &[])?;
         super::set_length(c, function, length)?;
         put(c, table, size, function)?;
@@ -47,6 +62,7 @@ pub(super) fn build(c: &mut Context<'_>, table: RootId) -> Done {
 }
 
 fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], brand: Brand) -> Outcome {
+    super::require_new(c, brand.name())?;
     let init = arg(c, args, 0);
     validate_dictionary(c, init, "init", Dictionary::Plain)?;
     let high_water_mark = get(c, init, HIGH_WATER_MARK)?;
@@ -61,14 +77,19 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], brand: Brand) -
 }
 
 /// The strategy's brand and slots, for either class.
-fn strategy(c: &mut Context<'_>, this: RootId) -> Result<(Brand, RootId), quench_runtime::RootedError> {
+fn strategy(
+    c: &mut Context<'_>,
+    this: RootId,
+) -> Result<(Brand, RootId), quench_runtime::RootedError> {
     if let Some(state) = super::state_of(c, this, Brand::ByteLengthStrategy)? {
         return Ok((Brand::ByteLengthStrategy, state));
     }
     match super::state_of(c, this, Brand::CountStrategy)? {
         Some(state) => Ok((Brand::CountStrategy, state)),
         None => {
-            let error = c.type_error_rooted(FOREIGN_RECEIVER)?;
+            let error = c.type_error_rooted(
+                &quench_runtime::private_refusals::undeclared_private_read_message("#state"),
+            )?;
             Err(c.throw(error))
         }
     }
@@ -77,22 +98,21 @@ fn strategy(c: &mut Context<'_>, this: RootId) -> Result<(Brand, RootId), quench
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let member: Member = current(c)?;
     match member {
-        Member::ByteLengthConstruct => {
-            super::require_new(c, Brand::ByteLengthStrategy.name())?;
-            construct(c, this, args, Brand::ByteLengthStrategy)
-        }
-        Member::CountConstruct => {
-            super::require_new(c, Brand::CountStrategy.name())?;
-            construct(c, this, args, Brand::CountStrategy)
-        }
+        Member::ByteLengthConstruct => construct(c, this, args, Brand::ByteLengthStrategy),
+        Member::CountConstruct => construct(c, this, args, Brand::CountStrategy),
         Member::HighWaterMark => {
             let (_, state) = strategy(c, this)?;
             get(c, state, HIGH_WATER_MARK)
         }
         Member::Size => {
             let (brand, _) = strategy(c, this)?;
+            let name = if brand == Brand::ByteLengthStrategy {
+                BYTE_SIZE
+            } else {
+                COUNT_SIZE
+            };
             let table = super::classes(c)?;
-            get(c, table, if brand == Brand::ByteLengthStrategy { BYTE_SIZE } else { COUNT_SIZE })
+            get(c, table, name)
         }
         Member::ByteLengthInspect | Member::CountInspect => {
             let (brand, state) = strategy(c, this)?;

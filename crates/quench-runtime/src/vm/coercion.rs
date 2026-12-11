@@ -2,10 +2,12 @@ use super::wtf16::JsString;
 use super::*;
 use oxc_ast::ast::UnaryOperator;
 
-#[path = "switch_selection.rs"]
-mod switch_selection;
 #[path = "strict_equality.rs"]
 mod strict_equality;
+#[path = "switch_selection.rs"]
+mod switch_selection;
+#[path = "coercion/unary_operators.rs"]
+mod unary_operators;
 
 /// V8's TypeError for ToNumber of a BigInt, unary plus included.
 const BIGINT_TO_NUMBER: &str = "Cannot convert a BigInt value to a number";
@@ -18,15 +20,17 @@ const VOID: u32 = UnaryOperator::Void as u32;
 
 /// The unary operators that convert their operand to a numeric value; on a Number they
 /// run no guest code.
-#[inline] pub fn numeric_unary(op: u32) -> bool {
+#[inline]
+pub fn numeric_unary(op: u32) -> bool {
     matches!(op, UNARY_PLUS | UNARY_NEGATION | BITWISE_NOT)
 }
 
 impl Vm {
     pub fn typeof_value(&mut self, value: Value) -> Value {
         let mut stage = crate::staged::Concrete::new(std::ptr::null());
-        let names = self.typeof_names.as_ptr() as u64;
-        match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ()) {
+        let names = self.atom.typeof_names.as_ptr() as u64;
+        match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ())
+        {
             Some(name) => Value::from_bits(name),
             None => self.typeof_name(self.typeof_kind(value)),
         }
@@ -36,14 +40,19 @@ impl Vm {
     /// undefined (ECMA-262 B.3.6.3).
     #[inline]
     pub fn typeof_kind(&self, value: Value) -> crate::ValueType {
-        if self.is_html_dda(value) { crate::ValueType::Undefined } else { self.value_type(value) }
+        if self.is_html_dda(value) {
+            crate::ValueType::Undefined
+        } else {
+            self.value_type(value)
+        }
     }
 
     /// The integer a `UNARY_TYPEOF_INDEX` operator yields for `value`: the index in
     /// `bytecode::TYPEOF_NAMES` of the name `typeof value` is.
     #[inline]
     pub fn typeof_index_value(&self, value: Value) -> Value {
-        let index = immediate_typeof_index(value).unwrap_or_else(|| typeof_name_index(self.typeof_kind(value)));
+        let index = immediate_typeof_index(value)
+            .unwrap_or_else(|| typeof_name_index(self.typeof_kind(value)));
         Value::integer(index as i32)
     }
 
@@ -51,28 +60,37 @@ impl Vm {
     /// `bytecode::TYPEOF_NAMES` yields for `value`.
     #[inline]
     pub fn typeof_test_value(&self, value: Value, index: usize, negated: bool) -> Value {
-        let named = immediate_typeof_index(value).unwrap_or_else(|| typeof_name_index(self.typeof_kind(value)));
-        if (named == index) != negated { Value::TRUE } else { Value::FALSE }
+        let named = immediate_typeof_index(value)
+            .unwrap_or_else(|| typeof_name_index(self.typeof_kind(value)));
+        if (named == index) != negated {
+            Value::TRUE
+        } else {
+            Value::FALSE
+        }
     }
 
     /// The one string `typeof` yields for values of `kind`: every result and every string
     /// constant spelling one (`Vm::materialize_constant`) is this value, so `===` between two
     /// of them is identity. `null` and objects share the object's.
     fn typeof_name(&self, kind: crate::ValueType) -> Value {
-        self.typeof_names[typeof_name_index(kind)]
+        self.atom.typeof_names[typeof_name_index(kind)]
     }
 
     /// Interns the eight `typeof` result strings of a fresh heap, in the order of `bytecode::TYPEOF_NAMES`.
     pub(super) fn intern_typeof_names(&mut self) {
-        self.typeof_names = crate::bytecode::TYPEOF_NAMES.map(|text| self.intern_dynamic_ascii(text));
+        self.atom.typeof_names =
+            crate::bytecode::TYPEOF_NAMES.map(|text| self.intern_dynamic_ascii(text));
     }
 
     /// The `typeof` name spelled by `text`, if it spells one (`Vm::typeof_name`).
     pub(super) fn typeof_constant(&self, text: &str) -> Option<Value> {
-        crate::bytecode::typeof_name_index(text).map(|index| self.typeof_names[index])
+        crate::bytecode::typeof_name_index(text).map(|index| self.atom.typeof_names[index])
     }
 
-    #[expect(clippy::wrong_self_convention, reason = "named for the spec abstract operation, which may run guest code")]
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for the spec abstract operation, which may run guest code"
+    )]
     pub(super) fn to_numeric(
         &mut self,
         p: &ResidualProgram,
@@ -94,7 +112,10 @@ impl Vm {
         }
     }
 
-    #[expect(clippy::wrong_self_convention, reason = "named for the spec abstract operation, which may run guest code")]
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for the spec abstract operation, which may run guest code"
+    )]
     pub fn to_bigint(
         &mut self,
         p: &ResidualProgram,
@@ -107,7 +128,7 @@ impl Vm {
         };
         match self.heap.get(primitive) {
             Some(Cell::BigInt(value)) => Ok(value.to_num()),
-            _ if let Some(value) = self.heap.string(primitive)  => {
+            _ if let Some(value) = self.heap.string(primitive) => {
                 let Some(value) = crate::bigint::parse_string(value.host_string()) else {
                     let message = self.bigint_conversion_message(primitive);
                     return self
@@ -126,10 +147,16 @@ impl Vm {
     /// V8's text for a primitive that does not convert to a BigInt (ToBigInt and the
     /// `BigInt` constructor): the value as V8 details it (`detail_string`).
     pub(super) fn bigint_conversion_message(&self, primitive: Value) -> String {
-        format!("Cannot convert {} to a BigInt", self.detail_string(primitive))
+        format!(
+            "Cannot convert {} to a BigInt",
+            self.detail_string(primitive)
+        )
     }
 
-    #[expect(clippy::wrong_self_convention, reason = "named for the spec abstract operation, which may run guest code")]
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for the spec abstract operation, which may run guest code"
+    )]
     pub fn to_property_key(
         &mut self,
         program: &ResidualProgram,
@@ -146,7 +173,10 @@ impl Vm {
         // An array index's key, as a native's loop over a proxy or an array-like makes one per
         // element: the string its atom keeps, which a later ToPropertyKey of it reads back as
         // that atom (`string_key_atom`) instead of parsing it.
-        if let Some(index) = primitive.as_int().and_then(|index| usize::try_from(index).ok()) {
+        if let Some(index) = primitive
+            .as_int()
+            .and_then(|index| usize::try_from(index).ok())
+        {
             let atom = self.index_key_atom(index);
             return Ok(self.atom_string(atom));
         }
@@ -193,72 +223,22 @@ impl Vm {
         }
     }
 
-    pub fn unary(
-        &mut self,
-        p: &ResidualProgram,
-        op: u32,
-        value: Value,
-    ) -> Result<Value, JsError> {
-        let numeric = numeric_unary(op);
-        let value = if numeric && self.is_object_like(value) {
-            self.to_primitive(p, value, "number")?
-        } else {
-            value
-        };
-        if numeric && let Some(Cell::BigInt(value)) = self.heap.get(value) {
-            if op == UNARY_PLUS {
-                return Err(self.type_error(p, BIGINT_TO_NUMBER.into()));
-            }
-            if op == UNARY_NEGATION {
-                let negated = value.negate();
-                return Ok(self.heap.alloc_bigint(negated));
-            }
-            if op == BITWISE_NOT {
-                let complement = value.not();
-                return Ok(self.heap.alloc_bigint(complement));
-            }
-        }
-        Ok(match op {
-            op if super::operations::NumberUnary::from_operator(op).is_some() => {
-                let number = self.to_number(p, value)?;
-                Value::number(
-                    super::operations::number_unary_result(op, number)
-                        .expect("selected Number unary operation"),
-                )
-            }
-            LOGICAL_NOT => self.logical_not(value),
-            BITWISE_NOT => {
-                Value::number((!(number_to_u32(self.to_number(p, value)?) as i32)) as f64)
-            }
-            TYPEOF => return Ok(self.typeof_value(value)),
-            VOID => Value::UNDEFINED,
-            op if let Some((index, negated)) = crate::bytecode::typeof_test(op) => {
-                self.typeof_test_value(value, index, negated)
-            }
-            crate::bytecode::UNARY_TYPEOF_INDEX => self.typeof_index_value(value),
-            op if let Some(elements) = crate::bytecode::array_pattern_test(op) => {
-                Value::boolean(self.array_pattern_fits(value, elements))
-            }
-            crate::bytecode::UNARY_FRESH_ARRAY_PATTERN => Value::boolean(self.fresh_array_pattern_fits()),
-            op @ (crate::bytecode::UNARY_TO_STRING_PRIMITIVE | crate::bytecode::UNARY_ADD_OPERAND_STRING) => return self.string_primitive(p, op, value),
-            _ => return Err(JsError("unsupported unary operator".into())),
+    /// ToNumber of `value` where it runs no guest code and raises nothing: an immediate
+    /// primitive or a string. `None` for any other value.
+    #[inline]
+    pub fn primitive_to_number(&self, value: Value) -> Option<f64> {
+        value.immediate_number().or_else(|| {
+            self.heap
+                .string(value)
+                .map(|text| text.read_units(super::number::string_to_number_units))
         })
     }
 
-    /// ToNumber of `value` where it runs no guest code and raises nothing: an immediate
-    /// primitive or a string. `None` for any other value.
-    #[inline] pub fn primitive_to_number(&self, value: Value) -> Option<f64> {
-        value
-            .immediate_number()
-            .or_else(|| self.heap.string(value).map(|text| text.read_units(super::number::string_to_number_units)))
-    }
-
-    #[expect(clippy::wrong_self_convention, reason = "named for the spec abstract operation, which may run guest code")]
-    pub fn to_number(
-        &mut self,
-        program: &ResidualProgram,
-        value: Value,
-    ) -> Result<f64, JsError> {
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for the spec abstract operation, which may run guest code"
+    )]
+    pub fn to_number(&mut self, program: &ResidualProgram, value: Value) -> Result<f64, JsError> {
         if let Some(number) = self.primitive_to_number(value) {
             return Ok(number);
         }
@@ -274,18 +254,37 @@ impl Vm {
                 );
             }
             Some(Cell::BigInt(_)) => {
-                return Err(
-                    self.type_error(program, BIGINT_TO_NUMBER.into())
-                );
+                return Err(self.type_error(program, BIGINT_TO_NUMBER.into()));
             }
             _ => {}
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom.runtime.value_of)?;
         if !function.is_undefined() {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_number(program, result);
         }
         Ok(f64::NAN)
+    }
+
+    /// The string of a heap value that has its own string form, or `None` for the values that need `ToPrimitive`.
+    fn heap_value_to_string(
+        &mut self,
+        program: &ResidualProgram,
+        value: Value,
+    ) -> Option<Result<String, JsError>> {
+        match self.heap.get(value) {
+            _ if self.heap.is_function_value(value) => {
+                Some(Ok("function () { [native code] }".into()))
+            }
+            _ if let Some(value) = self.heap.string(value) => Some(Ok(value.to_host_owned())),
+            Some(Cell::Error(value)) => Some(Ok(value.clone())),
+            Some(Cell::BigInt(value)) => Some(Ok(value.to_string())),
+            _ if self.heap.is_symbol(value) => Some(Err(
+                self.type_error(program, "Cannot convert a Symbol value to a string".into())
+            )),
+            Some(Cell::Date { milliseconds, .. }) => Some(Ok(milliseconds.to_string())),
+            _ => None,
+        }
     }
 
     #[expect(clippy::wrong_self_convention)]
@@ -301,25 +300,15 @@ impl Vm {
             let primitive = self.to_primitive(program, value, "string")?;
             return self.to_string(program, primitive);
         }
-        match self.heap.get(value) {
-            _ if self.heap.is_function_value(value) => return Ok("function () { [native code] }".into()),
-            _ if let Some(value) = self.heap.string(value)  => return Ok(value.to_host_owned()),
-            Some(Cell::Error(value)) => return Ok(value.clone()),
-            Some(Cell::BigInt(value)) => return Ok(value.to_string()),
-            _ if self.heap.is_symbol(value) => {
-                return Err(
-                    self.type_error(program, "Cannot convert a Symbol value to a string".into())
-                );
-            }
-            Some(Cell::Date { milliseconds, .. }) => return Ok(milliseconds.to_string()),
-            _ => {}
+        if let Some(result) = self.heap_value_to_string(program, value) {
+            return result;
         }
-        let function = self.get_property(program, value, self.runtime_atoms.to_string)?;
+        let function = self.get_property(program, value, self.atom.runtime.to_string)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
             return self.to_string(program, result);
         }
-        let function = self.get_property(program, value, self.runtime_atoms.value_of)?;
+        let function = self.get_property(program, value, self.atom.runtime.value_of)?;
         if self.is_function(function) {
             let result = self.call_value(program, function, value, &[])?;
             if !result.is_heap() || self.heap.is_string(result) {
@@ -329,7 +318,10 @@ impl Vm {
         Ok("[object Object]".into())
     }
 
-    #[expect(clippy::wrong_self_convention, reason = "named for the spec abstract operation, which may run guest code")]
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "named for the spec abstract operation, which may run guest code"
+    )]
     pub fn to_primitive(
         &mut self,
         program: &ResidualProgram,
@@ -416,7 +408,8 @@ impl Vm {
 }
 
 /// The index in `bytecode::TYPEOF_NAMES` of the name `typeof` yields for a value of `kind`.
-#[inline] pub fn typeof_name_index(kind: crate::ValueType) -> usize {
+#[inline]
+pub fn typeof_name_index(kind: crate::ValueType) -> usize {
     use crate::ValueType as T;
     match kind {
         T::Undefined => 0,
@@ -460,7 +453,10 @@ pub fn immediate_typeof_index(value: Value) -> Option<usize> {
 /// zero, the IsHTMLDDA object, and every other cell truthy.
 #[inline(never)]
 pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
-    if let Some(length) = heap.string_record_base().and_then(|records| crate::staged::string_length::concrete_string_length(records, v)) {
+    if let Some(length) = heap
+        .string_record_base()
+        .and_then(|records| crate::staged::string_length::concrete_string_length(records, v))
+    {
         return length != Value::integer(0);
     }
     if let Some(text) = heap.string(v) {
@@ -468,6 +464,12 @@ pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
     }
     match heap.get(v) {
         Some(Cell::BigInt(value)) => !value.is_zero(),
-        _ => !matches!(heap.function(v), Some(FunctionRecord { kind: FunctionKind::Native(Native::IsHTMLDDA), .. })),
+        _ => !matches!(
+            heap.function(v),
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(Native::IsHTMLDDA),
+                ..
+            })
+        ),
     }
 }

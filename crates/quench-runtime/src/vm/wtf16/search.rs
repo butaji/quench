@@ -30,13 +30,17 @@ impl<'a> Units<'a> {
         }
         let found = match (self, search) {
             (Self::Ascii(haystack), Units::Ascii(needle)) => find_ascii(&haystack[start..], needle),
-            (Self::Ascii(haystack), Units::Wide(needle)) | (Self::Latin1(haystack), Units::Wide(needle)) => {
+            (Self::Ascii(haystack), Units::Wide(needle))
+            | (Self::Latin1(haystack), Units::Wide(needle)) => {
                 find_units(&haystack[start..], needle)
             }
-            (Self::Ascii(haystack), Units::Latin1(needle)) | (Self::Latin1(haystack), Units::Ascii(needle) | Units::Latin1(needle)) => {
+            (Self::Ascii(haystack), Units::Latin1(needle))
+            | (Self::Latin1(haystack), Units::Ascii(needle) | Units::Latin1(needle)) => {
                 find_units(&haystack[start..], needle)
             }
-            (Self::Wide(haystack), Units::Ascii(needle) | Units::Latin1(needle)) => find_units(&haystack[start..], needle),
+            (Self::Wide(haystack), Units::Ascii(needle) | Units::Latin1(needle)) => {
+                find_units(&haystack[start..], needle)
+            }
             (Self::Wide(haystack), Units::Wide(needle)) => find_units(&haystack[start..], needle),
         };
         found.map(|offset| start + offset)
@@ -61,7 +65,9 @@ impl<'a> Units<'a> {
             };
         }
         let first = search.at(0);
-        (0..=from).rev().find(|&at| self.at(at) == first && self.slice(at..at + search.len()) == search)
+        (0..=from)
+            .rev()
+            .find(|&at| self.at(at) == first && self.slice(at..at + search.len()) == search)
     }
 
     /// Whether ASCII text cannot hold `search`, because it has a unit that ASCII text never has.
@@ -86,12 +92,18 @@ pub(crate) fn find_ascii(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// The first offset of `needle`, which is not empty, in `haystack`, comparing units of either
 /// width as `u16`s: each unit is widened as it is read, so neither side is converted or copied.
-fn find_units<H: Copy + Into<u16>, N: Copy + Into<u16>>(haystack: &[H], needle: &[N]) -> Option<usize> {
+fn find_units<H: Copy + Into<u16>, N: Copy + Into<u16>>(
+    haystack: &[H],
+    needle: &[N],
+) -> Option<usize> {
     let (first, rest) = needle.split_first()?;
     let starts = haystack.len().checked_sub(needle.len())? + 1;
     (0..starts).find(|&at| {
         same_unit(haystack[at], *first)
-            && haystack[at + 1..at + needle.len()].iter().zip(rest).all(|(unit, expected)| same_unit(*unit, *expected))
+            && haystack[at + 1..at + needle.len()]
+                .iter()
+                .zip(rest)
+                .all(|(unit, expected)| same_unit(*unit, *expected))
     })
 }
 
@@ -165,6 +177,8 @@ fn filter_block(haystack: &[u8], needle: &[u8], start: usize) -> u32 {
 fn filter_block(haystack: &[u8], needle: &[u8], start: usize) -> u32 {
     let tail = start + needle.len() - 1;
     (0..FILTER_LANES)
-        .filter(|&lane| haystack[start + lane] == needle[0] && haystack[tail + lane] == needle[needle.len() - 1])
+        .filter(|&lane| {
+            haystack[start + lane] == needle[0] && haystack[tail + lane] == needle[needle.len() - 1]
+        })
         .fold(0u32, |bits, lane| bits | (1 << lane))
 }

@@ -17,11 +17,15 @@ pub enum HostRow {
     PlainText { bound: u8, plain: u32 },
 }
 
-/// Admits `HostRow::PlainText`: every argument word past the first `bound` is a direct string
-/// reference (the one encoding of a string), else leaves at `miss`.
+/// Admits `HostRow::PlainText`: every argument word is a direct string reference (the one
+/// encoding of a string), else leaves at `miss`.
 #[inline(always)]
-pub fn admit_plain_text<S: Stage>(stage: &mut S, arguments: &[S::Word], bound: usize, miss: S::Miss) -> Option<()> {
-    for &argument in arguments.iter().skip(bound) {
+pub fn admit_plain_text<S: Stage>(
+    stage: &mut S,
+    arguments: impl Iterator<Item = S::Word>,
+    miss: S::Miss,
+) -> Option<()> {
+    for argument in arguments {
         let string = is_direct_string(stage, argument);
         stage.guard(string, miss)?;
     }
@@ -32,7 +36,12 @@ pub fn admit_plain_text<S: Stage>(stage: &mut S, arguments: &[S::Word], bound: u
 /// them: it answers `false` for a call it leaves to the declaring operation's own steps.
 #[inline]
 pub fn concrete_plain(row: Option<HostRow>, arguments: &[Value]) -> Option<u32> {
-    let Some(HostRow::PlainText { bound, plain }) = row else { return None };
-    let words: smallvec::SmallVec<[u64; 8]> = arguments.iter().map(|value| value.to_bits()).collect();
-    admit_plain_text(&mut super::Concrete::new(std::ptr::null()), &words, usize::from(bound), ()).map(|()| plain)
+    let Some(HostRow::PlainText { bound, plain }) = row else {
+        return None;
+    };
+    let words = arguments
+        .iter()
+        .skip(usize::from(bound))
+        .map(|value| value.to_bits());
+    admit_plain_text(&mut super::Concrete::new(std::ptr::null()), words, ()).map(|()| plain)
 }

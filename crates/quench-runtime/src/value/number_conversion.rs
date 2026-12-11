@@ -10,6 +10,9 @@ mod float_layout;
 #[cfg(stencil_build)]
 use float_layout::binary64_parts;
 
+/// The bits of a binary64 below its sign bit: its magnitude.
+const BINARY64_MAGNITUDE_MASK: u64 = !(1 << 63);
+
 /// `value` truncated toward zero when it fits `i32`; any other result is some `i32` whose
 /// conversion back differs from `value`. x86-64 truncates directly (out-of-range and NaN
 /// inputs give `i32::MIN`), skipping the saturation a Rust cast adds.
@@ -58,7 +61,9 @@ fn truncate_to_i64(value: f64) -> i64 {
 fn truncate_to_i64(value: f64) -> i64 {
     let out: i64;
     // SAFETY: one scalar conversion, no memory or flags touched.
-    unsafe { core::arch::asm!("fcvtzs {out:x}, {input:d}", out = out(reg) out, input = in(vreg) value) };
+    unsafe {
+        core::arch::asm!("fcvtzs {out:x}, {input:d}", out = out(reg) out, input = in(vreg) value)
+    };
     out
 }
 
@@ -84,7 +89,7 @@ pub(crate) fn exact_int32(value: f64) -> Option<i32> {
 /// the bits, so it is one integer compare and needs no float constant.
 #[inline(always)]
 pub(crate) fn exact_uint32(value: f64) -> Option<u32> {
-    let magnitude = value.to_bits() & !(1 << 63);
+    let magnitude = value.to_bits() & BINARY64_MAGNITUDE_MASK;
     (magnitude < EXACT_I64_TRUNCATION_LIMIT_BITS).then(|| truncate_to_i64(value) as u32)
 }
 
@@ -121,6 +126,14 @@ fn number_to_u32_wide(value: f64) -> u32 {
     // At or above 2^63 the value is an integer: its significand times a power of two of
     // at least 2^11, whose low 32 bits are the significand's shifted, or none past 2^32.
     let (significand, exponent) = binary64_parts(value);
-    let low = if exponent.unsigned_abs() >= u32::BITS { 0 } else { (significand << exponent) as u32 };
-    if value.is_sign_negative() { low.wrapping_neg() } else { low }
+    let low = if exponent.unsigned_abs() >= u32::BITS {
+        0
+    } else {
+        (significand << exponent) as u32
+    };
+    if value.is_sign_negative() {
+        low.wrapping_neg()
+    } else {
+        low
+    }
 }

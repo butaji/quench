@@ -1,8 +1,10 @@
 //! error objects: error throwing.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn error_is_error(&self, value: Value) -> bool {
         self.heap
             .object_record(value)
@@ -26,20 +28,7 @@ impl Vm {
                 "Error.prototype.toString called on non-object value".into(),
             ));
         }
-        let name_atom = self.intern_atom("name");
-        let message_atom = self.intern_atom("message");
-        let name = self.get_property(program, receiver, name_atom)?;
-        let name = if name.is_undefined() {
-            JsString::from_str("Error")
-        } else {
-            self.coerce_js_string(program, name)?
-        };
-        let message = self.get_property(program, receiver, message_atom)?;
-        let message = if message.is_undefined() {
-            JsString::from_str("")
-        } else {
-            self.coerce_js_string(program, message)?
-        };
+        let (name, message) = self.error_name_and_message(program, receiver)?;
         let text = if name.len() == 0 {
             message
         } else if message.len() == 0 {
@@ -54,6 +43,31 @@ impl Vm {
         Ok(self.heap.alloc_string(text))
     }
 
+    /// The `name` and `message` of an error-like object, as strings: `Error` and the empty string
+    /// for a property that is undefined.
+    fn error_name_and_message(
+        &mut self,
+        program: &ResidualProgram,
+        receiver: Value,
+    ) -> Result<(JsString, JsString), JsError> {
+        let name_atom = self.atom.runtime.name;
+        let message_atom = self.intern_atom("message");
+        let name = self.get_property(program, receiver, name_atom)?;
+        let name = if name.is_undefined() {
+            JsString::from_str("Error")
+        } else {
+            self.coerce_js_string(program, name)?
+        };
+        let message = self.get_property(program, receiver, message_atom)?;
+        let message = if message.is_undefined() {
+            JsString::from_str("")
+        } else {
+            self.coerce_js_string(program, message)?
+        };
+        Ok((name, message))
+    }
+
+    #[quench_macros::test_visible]
     pub(crate) fn format_error(&mut self, program: &ResidualProgram, error: &JsError) -> String {
         let Some(value) = error.thrown_value() else {
             return error.to_string();
@@ -64,7 +78,7 @@ impl Vm {
         if display != "[object Object]" {
             return display;
         }
-        let name_atom = self.intern_atom("name");
+        let name_atom = self.atom.runtime.name;
         let message_atom = self.intern_atom("message");
         let name = self
             .get_property(program, value, name_atom)
@@ -100,12 +114,19 @@ impl Vm {
         atom: Atom,
     ) -> JsError {
         let name = crate::bytecode::source_binding_name(self.atom_name(atom)).to_owned();
-        self.reference_error(program, format!("Cannot access '{name}' before initialization"))
+        self.reference_error(
+            program,
+            format!("Cannot access '{name}' before initialization"),
+        )
     }
 
     /// A host's module-load failure as its error object, with the host's `code` as an
     /// ordinary data property.
-    pub(in crate::vm) fn module_load_error(&mut self, program: &ResidualProgram, error: crate::ModuleLoadError) -> JsError {
+    pub(in crate::vm) fn module_load_error(
+        &mut self,
+        program: &ResidualProgram,
+        error: crate::ModuleLoadError,
+    ) -> JsError {
         let native = match error.kind {
             crate::ModuleLoadErrorKind::Error => Native::Error,
             crate::ModuleLoadErrorKind::TypeError => Native::TypeError,
@@ -120,7 +141,7 @@ impl Vm {
             let name = self.heap.alloc_string(JsString::from_str(name));
             let value = self.heap.alloc_string(JsString::from_str(&value));
             let defined = self.to_property_key(program, name).and_then(|key| {
-                let record = super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+                let record = DescriptorFields::<Value>::data(value);
                 self.define_own_property_record(program, object, key, record)
             });
             if let Err(failure) = defined {
@@ -130,7 +151,11 @@ impl Vm {
         JsError::thrown(object, error.message)
     }
 
-    pub(in crate::vm) fn reference_error(&mut self, program: &ResidualProgram, text: String) -> JsError {
+    pub(in crate::vm) fn reference_error(
+        &mut self,
+        program: &ResidualProgram,
+        text: String,
+    ) -> JsError {
         let message = self.heap.alloc_string(JsString::from_str(&text));
         let object = self
             .construct_error_native(program, Native::ReferenceError, &[message])
@@ -139,12 +164,16 @@ impl Vm {
     }
 
     pub(in crate::vm) fn enter_stack(&mut self) -> Result<crate::stack::StackGuard, JsError> {
-        crate::stack::StackGuard::enter().map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())
+        crate::stack::StackGuard::enter()
+            .map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())
     }
 
     /// The error a call into a guest of `kind` raises when the guest call budget is spent:
     /// a Wasm callee traps, a JavaScript one throws `stack_exhaustion_error`.
-    pub(in crate::vm) fn guest_exhaustion_error(&mut self, kind: crate::bytecode::ProgramKind) -> JsError {
+    pub(in crate::vm) fn guest_exhaustion_error(
+        &mut self,
+        kind: crate::bytecode::ProgramKind,
+    ) -> JsError {
         if kind == crate::bytecode::ProgramKind::Wasm {
             JsError::wasm_trap_error(crate::WasmTrap::CallStackExhausted)
         } else {
@@ -152,6 +181,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn stack_exhaustion_error(&mut self) -> JsError {
         // Exhaustion must not invoke guest accessors or constructors.
         let prototype =
@@ -171,7 +201,10 @@ impl Vm {
             static CAPTURING_EXHAUSTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
         if !CAPTURING_EXHAUSTION.with(std::cell::Cell::get)
-            && let Some(program) = self.frames.last().and_then(|frame| self.programs.get(frame.program))
+            && let Some(program) = self
+                .frames
+                .last()
+                .and_then(|frame| self.programs.get(frame.program))
         {
             CAPTURING_EXHAUSTION.with(|capturing| capturing.set(true));
             let _ = self.error_capture_stack_trace(&program, &[object]);
@@ -200,49 +233,61 @@ impl Vm {
         if let Some(value) = error.thrown_value() {
             return value;
         }
-        // Traps and link failures surface as the `WebAssembly` namespace's errors.
-        let wasm_error = if error.wasm_trap().is_some() {
-            Some(Native::WasmRuntimeError)
-        } else if error.wasm_link_error().is_some() {
-            Some(Native::WasmLinkError)
-        } else {
-            None
-        };
-        if let Some(native) = wasm_error {
+        if let Some(native) = wasm_error_native(&error) {
             return self
                 .wasm_js_error(program, native, error.into_message())
                 .thrown_value()
                 .unwrap_or(Value::UNDEFINED);
         }
         let text = error.into_message();
-        let normalized = text.to_ascii_lowercase();
-        let native = if normalized.contains("typeerror")
-            || normalized.contains("cannot ")
-            || normalized.contains("not callable")
-            || normalized.contains("not a constructor")
-            || normalized.contains("not an object")
-            || normalized.contains("must be ")
-            || normalized.contains("requires ")
-            || normalized.contains("not iterable")
-        {
-            Native::TypeError
-        } else if normalized.contains("referenceerror")
-            || normalized.contains("not defined")
-            || normalized.contains("before initialization")
-        {
-            Native::ReferenceError
-        } else if normalized.contains("rangeerror")
-            || normalized.contains("out of range")
-            || normalized.contains("invalid array length")
-        {
-            Native::RangeError
-        } else if normalized.contains("syntaxerror") {
-            Native::SyntaxError
-        } else {
-            Native::Error
-        };
+        let native = native_for_error_text(&text);
         let message = self.heap.alloc_string(JsString::from_str(&text));
         self.construct_error_native(program, native, &[message])
             .unwrap_or(Value::UNDEFINED)
+    }
+}
+
+/// The `WebAssembly` namespace's error an error that is a Wasm trap or link failure surfaces as.
+fn wasm_error_native(error: &JsError) -> Option<Native> {
+    // Traps and link failures surface as the `WebAssembly` namespace's errors.
+    if error.wasm_trap().is_some() {
+        Some(Native::WasmRuntimeError)
+    } else if error.wasm_link_error().is_some() {
+        Some(Native::WasmLinkError)
+    } else {
+        None
+    }
+}
+
+/// The text fragments that name each error kind in a thrown message, lowercased.
+const TYPE_ERROR_MARKERS: &[&str] = &[
+    "typeerror",
+    "cannot ",
+    "not callable",
+    "not a constructor",
+    "not an object",
+    "must be ",
+    "requires ",
+    "not iterable",
+];
+const REFERENCE_ERROR_MARKERS: &[&str] =
+    &["referenceerror", "not defined", "before initialization"];
+const RANGE_ERROR_MARKERS: &[&str] = &["rangeerror", "out of range", "invalid array length"];
+
+/// The error constructor a thrown message names: the kind its text spells, or `Error` when none
+/// does.
+fn native_for_error_text(text: &str) -> Native {
+    let normalized = text.to_ascii_lowercase();
+    let mentions = |markers: &[&str]| markers.iter().any(|marker| normalized.contains(marker));
+    if mentions(TYPE_ERROR_MARKERS) {
+        Native::TypeError
+    } else if mentions(REFERENCE_ERROR_MARKERS) {
+        Native::ReferenceError
+    } else if mentions(RANGE_ERROR_MARKERS) {
+        Native::RangeError
+    } else if normalized.contains("syntaxerror") {
+        Native::SyntaxError
+    } else {
+        Native::Error
     }
 }

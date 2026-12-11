@@ -39,7 +39,8 @@ impl Vm {
         }
         if value.as_number().is_some() {
             let number = self.to_number(p, value)?.floor();
-            if !number.is_finite() || !(0.0..=MAX_FRACTIONAL_SECOND_DIGITS as f64).contains(&number) {
+            if !number.is_finite() || !(0.0..=MAX_FRACTIONAL_SECOND_DIGITS as f64).contains(&number)
+            {
                 return Err(self.range_error(p, "Invalid fractionalSecondDigits".into()));
             }
             return Ok(Some(number as usize));
@@ -95,10 +96,8 @@ const DATE_UNIT_SUFFIXES: [(usize, &str); 4] = [
     (DURATION_WEEKS_FIELD, "W"),
     (DURATION_DAYS_FIELD, "D"),
 ];
-const TIME_UNIT_SUFFIXES: [(usize, &str); 2] = [
-    (DURATION_HOURS_FIELD, "H"),
-    (DURATION_MINUTES_FIELD, "M"),
-];
+const TIME_UNIT_SUFFIXES: [(usize, &str); 2] =
+    [(DURATION_HOURS_FIELD, "H"), (DURATION_MINUTES_FIELD, "M")];
 const MILLISECOND_FRACTION_DIGITS: usize = 3;
 const MICROSECOND_FRACTION_DIGITS: usize = 6;
 const NANOSECOND_FRACTION_DIGITS: usize = MAX_FRACTIONAL_SECOND_DIGITS;
@@ -193,7 +192,11 @@ pub(super) fn round_duration_for_string(
     };
     let total = fields[DURATION_HOURS_FIELD..]
         .iter()
-        .zip(DURATION_TIME_NANOSECOND_SCALES[DURATION_HOURS_FIELD - DURATION_DAYS_FIELD..].iter().copied())
+        .zip(
+            DURATION_TIME_NANOSECOND_SCALES[DURATION_HOURS_FIELD - DURATION_DAYS_FIELD..]
+                .iter()
+                .copied(),
+        )
         .map(|(value, scale)| *value as i128 * scale)
         .sum::<i128>();
     let quantum = DECIMAL_RADIX.pow((MAX_FRACTIONAL_SECOND_DIGITS - digits) as u32);

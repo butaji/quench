@@ -149,13 +149,20 @@ fn prelude(analogue: &Analogue, jetstream: &Path) -> String {
     let preload = driver
         .preload
         .iter()
-        .map(|(name, path)| format!("{name}: {}", js_string(&jetstream.join(path).display().to_string())))
+        .map(|(name, path)| {
+            format!(
+                "{name}: {}",
+                js_string(&jetstream.join(path).display().to_string())
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ");
     let mut text = String::from(HOST_SURFACE);
     text.push_str(REGEXP_ESCAPE);
     text.push_str(READ_BYTES);
-    text.push_str(&format!("globalThis.JetStream = {{ preload: {{ {preload} }}, resources: {{ {preload} }} }};\n"));
+    text.push_str(&format!(
+        "globalThis.JetStream = {{ preload: {{ {preload} }}, resources: {{ {preload} }} }};\n"
+    ));
     if driver.class != Class::Default {
         text.push_str(ASYNC_HELPERS);
     }
@@ -179,7 +186,11 @@ fn file_text(driver: &Driver, jetstream: &Path, file: &str) -> Result<String, St
         let location = path.display();
         return fs::read_to_string(&path).map_err(|error| format!("{location}: {error}"));
     }
-    let exports: String = driver.exports.iter().map(|name| format!("globalThis.{name} = {name};")).collect();
+    let exports: String = driver
+        .exports
+        .iter()
+        .map(|name| format!("globalThis.{name} = {name};"))
+        .collect();
     Ok(format!(
         "(0, eval)(__jsRowBytes({}).toString(\"utf8\") + \"\\n;{exports}\");\n",
         js_string(&path.display().to_string())
@@ -204,19 +215,43 @@ fn expose_text(driver: &Driver, file: &str) -> String {
     if file.ends_with(".z") {
         return String::new();
     }
-    driver.exports.iter().map(|name| format!("if (typeof {name} !== \"undefined\") globalThis.{name} = {name};\n")).collect()
+    driver
+        .exports
+        .iter()
+        .map(|name| format!("if (typeof {name} !== \"undefined\") globalThis.{name} = {name};\n"))
+        .collect()
 }
 
 /// The driver loop for `count` iterations of the row's `Benchmark`, reporting the row's line when
 /// `report` is set.
 fn run_body(driver: &Driver, row: &str, count: u64, report: bool) -> String {
-    let reset = if driver.deterministic { "Math.random.__resetSeed();" } else { "" };
-    let done = if report { format!("__jsRowLog({});", js_string(&format!("{row} {count} iterations"))) } else { String::new() };
+    let reset = if driver.deterministic {
+        "Math.random.__resetSeed();"
+    } else {
+        ""
+    };
+    let done = if report {
+        format!(
+            "__jsRowLog({});",
+            js_string(&format!("{row} {count} iterations"))
+        )
+    } else {
+        String::new()
+    };
     if driver.runner == "wsl" {
-        return WSL_LOOP.replace("{count}", &count.to_string()).replace("{done}", &done);
+        return WSL_LOOP
+            .replace("{count}", &count.to_string())
+            .replace("{done}", &done);
     }
-    let template = if driver.class == Class::Default { DEFAULT_LOOP } else { ASYNC_LOOP };
-    template.replace("{count}", &count.to_string()).replace("{reset}", reset).replace("{done}", &done)
+    let template = if driver.class == Class::Default {
+        DEFAULT_LOOP
+    } else {
+        ASYNC_LOOP
+    };
+    template
+        .replace("{count}", &count.to_string())
+        .replace("{reset}", reset)
+        .replace("{done}", &done)
 }
 
 /// The program's text: the host surface and preloads, every file of the row, then the driver. A
@@ -226,13 +261,19 @@ pub fn compose(analogue: &Analogue, jetstream: &Path) -> Result<String, String> 
     let (row, count) = (analogue.row.as_str(), analogue.iterations);
     let mut program = format!("// composed for {row}\n{}", prelude(analogue, jetstream));
     if driver.per_file {
-        let subtest = Driver { deterministic: driver.deterministic, ..Driver::default() };
+        let subtest = Driver {
+            deterministic: driver.deterministic,
+            ..Driver::default()
+        };
         for file in &analogue.files {
             program.push_str(&format!("{{\n{}", file_text(driver, jetstream, file)?));
             program.push_str(&run_body(&subtest, row, count, false));
             program.push_str("}\n");
         }
-        program.push_str(&format!("__jsRowLog({});\n", js_string(&format!("{row} {count} iterations"))));
+        program.push_str(&format!(
+            "__jsRowLog({});\n",
+            js_string(&format!("{row} {count} iterations"))
+        ));
         return Ok(program);
     }
     for file in &analogue.files {

@@ -1,5 +1,8 @@
 //! Cipher discovery follows the active OpenSSL provider and Node TLS policy.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::{
+    modules::js::node_state,
+    modules::node_errors_shared_vm::{throw_plain_coded, Plain},
+};
 use foreign_types::ForeignType;
 use openssl::ssl::{Ssl, SslContextBuilder, SslMethod};
 use std::collections::BTreeSet;
@@ -42,7 +45,7 @@ pub(crate) fn ciphers(
     _: quench_runtime::RootId,
     _: &[quench_runtime::RootId],
 ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if shared.borrow().tls_contexts.ciphers.is_none() {
         let names = discover()
             .map_err(|errors| super::super::crypto_error_shared_vm::decorated(context, errors))?;
@@ -92,7 +95,7 @@ pub(crate) fn ca_certificates(
         super::super::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?;
         return Err(context.throw(error));
     };
@@ -103,7 +106,7 @@ pub(crate) fn ca_certificates(
         super::super::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?;
         return Err(context.throw(error));
     }
@@ -114,9 +117,7 @@ pub(crate) fn ca_certificates(
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
     if kind == "default" {
-        let defaults = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let defaults = node_state(context)
             .borrow()
             .tls_contexts
             .default_ca_certificates
@@ -181,13 +182,31 @@ fn set_default_ca_certificates(
             "missing tls.setDefaultCACertificates argument",
         ));
     };
+    let length = default_ca_array_length(context, certs)?;
+    let mut certificates = Vec::<String>::new();
+    for index in 0..length {
+        let bytes = default_ca_entry_bytes(context, certs, index)?;
+        push_default_ca_pems(context, &bytes, &mut certificates)?;
+    }
+    node_state(context)
+        .borrow_mut()
+        .tls_contexts
+        .default_ca_certificates = Some(certificates);
+    Ok(context.undefined())
+}
+
+/// The `length` of the `certs` array, which Node requires to be an Array.
+fn default_ca_array_length(
+    context: &mut quench_runtime::NativeContext<'_>,
+    certs: quench_runtime::RootId,
+) -> Result<usize, quench_runtime::RootedError> {
     if !context.is_array_rooted(certs)? {
         let error =
             context.type_error_rooted("The \"certs\" argument must be an instance of Array")?;
         super::super::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?;
         return Err(context.throw(error));
     }
@@ -198,54 +217,67 @@ fn set_default_ca_certificates(
         .and_then(|value| value.as_number())
         .unwrap_or(0.0)
         .max(0.0) as usize;
-    let mut certificates = Vec::<String>::new();
-    for index in 0..length {
-        let key = context.string_rooted(&index.to_string());
-        let value = context.get_property_rooted(certs, key)?;
-        let bytes = if let Some(text) = context.string_text(value)? {
-            text.into_bytes()
-        } else if let Some(bytes) = context.view_bytes_rooted(value) {
-            bytes
-        } else {
-            let error = context.type_error_rooted(&format!(
-                "The \"certs[{index}]\" argument must be of type string or an instance of ArrayBufferView"
-            ))?;
-            super::super::node_errors_shared_vm::decorate_type_error(
+    Ok(length)
+}
+
+/// The bytes of `certs[index]`: a string, or an ArrayBufferView.
+fn default_ca_entry_bytes(
+    context: &mut quench_runtime::NativeContext<'_>,
+    certs: quench_runtime::RootId,
+    index: usize,
+) -> Result<Vec<u8>, quench_runtime::RootedError> {
+    let key = context.string_rooted(&index.to_string());
+    let value = context.get_property_rooted(certs, key)?;
+    if let Some(text) = context.string_text(value)? {
+        Ok(text.into_bytes())
+    } else if let Some(bytes) = context.view_bytes_rooted(value) {
+        Ok(bytes)
+    } else {
+        let error = context.type_error_rooted(&format!(
+            "The \"certs[{index}]\" argument must be of type string or an instance of ArrayBufferView"
+        ))?;
+        super::super::node_errors_shared_vm::decorate_type_error(
+            context,
+            error,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
+        Err(context.throw(error))
+    }
+}
+
+/// Adds the distinct PEM certificates of one entry; an entry with no valid certificate fails
+/// unless an earlier entry supplied one.
+fn push_default_ca_pems(
+    context: &mut quench_runtime::NativeContext<'_>,
+    bytes: &[u8],
+    certificates: &mut Vec<String>,
+) -> Result<(), quench_runtime::RootedError> {
+    use quench_runtime::RootedError;
+    let parsed = match openssl::x509::X509::stack_from_pem(bytes) {
+        Ok(parsed) if !parsed.is_empty() => parsed,
+        Ok(_) | Err(_) if certificates.is_empty() => {
+            return Err(throw_plain_coded(
                 context,
-                error,
-                "ERR_INVALID_ARG_TYPE",
-            )?;
-            return Err(context.throw(error));
-        };
-        let parsed = match openssl::x509::X509::stack_from_pem(&bytes) {
-            Ok(parsed) if !parsed.is_empty() => parsed,
-            Ok(_) | Err(_) if certificates.is_empty() => {
-                return Err(throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "No valid certificates found in the provided array",
-                ));
-            }
-            Err(error) => {
-                return Err(super::super::crypto_error_shared_vm::decorated(
-                    context, error,
-                ));
-            }
-            Ok(_) => continue,
-        };
-        for certificate in parsed {
-            let pem = certificate
-                .to_pem()
-                .map_err(|error| super::super::crypto_error_shared_vm::decorated(context, error))?;
-            let pem =
-                String::from_utf8(pem).map_err(|error| RootedError::host(error.to_string()))?;
-            if !certificates.contains(&pem) {
-                certificates.push(pem);
-            }
+                Plain::Error,
+                crate::modules::codes::CRYPTO_OPERATION_FAILED,
+                "No valid certificates found in the provided array",
+            ));
+        }
+        Err(error) => {
+            return Err(super::super::crypto_error_shared_vm::decorated(
+                context, error,
+            ));
+        }
+        Ok(_) => return Ok(()),
+    };
+    for certificate in parsed {
+        let pem = certificate
+            .to_pem()
+            .map_err(|error| super::super::crypto_error_shared_vm::decorated(context, error))?;
+        let pem = String::from_utf8(pem).map_err(|error| RootedError::host(error.to_string()))?;
+        if !certificates.contains(&pem) {
+            certificates.push(pem);
         }
     }
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow_mut()
-        .tls_contexts
-        .default_ca_certificates = Some(certificates);
-    Ok(context.undefined())
+    Ok(())
 }

@@ -35,8 +35,14 @@ impl EnumerableSlots {
     /// when the entries are exactly slots `0..storage_len`, in order.
     pub(super) fn new(entries: Rc<[(Atom, u32)]>, storage_len: usize) -> Self {
         let contiguous = entries.len() == storage_len
-            && entries.iter().enumerate().all(|(index, &(_, slot))| slot as usize == index);
-        Self { entries, contiguous }
+            && entries
+                .iter()
+                .enumerate()
+                .all(|(index, &(_, slot))| slot as usize == index);
+        Self {
+            entries,
+            contiguous,
+        }
     }
 
     /// Whether the entries are the shape's first storage slots in order (`new`).
@@ -68,7 +74,9 @@ pub(super) struct EnumerableKeyMemo {
 /// enumerates a shape costs no entries.
 impl Default for EnumerableKeyMemo {
     fn default() -> Self {
-        Self { entries: RefCell::default() }
+        Self {
+            entries: RefCell::default(),
+        }
     }
 }
 
@@ -81,7 +89,12 @@ impl EnumerableKeyMemo {
 
     pub(super) fn get(&self, shape: u32) -> Option<EnumerableSlots> {
         let entries = self.entries.borrow();
-        entries.get(Self::set(shape))?.iter().flatten().find(|entry| entry.shape == shape).map(|entry| entry.slots.clone())
+        entries
+            .get(Self::set(shape))?
+            .iter()
+            .flatten()
+            .find(|entry| entry.shape == shape)
+            .map(|entry| entry.slots.clone())
     }
 
     /// Records `shape` first in its set; the entries before it move one way along and the
@@ -89,7 +102,9 @@ impl EnumerableKeyMemo {
     pub(super) fn record(&self, shape: u32, slots: EnumerableSlots) {
         let mut entries = self.entries.borrow_mut();
         if entries.is_empty() {
-            *entries = (0..ENUMERABLE_KEY_MEMO_SETS * ENUMERABLE_KEY_MEMO_WAYS).map(|_| None).collect();
+            *entries = (0..ENUMERABLE_KEY_MEMO_SETS * ENUMERABLE_KEY_MEMO_WAYS)
+                .map(|_| None)
+                .collect();
         }
         let set = &mut entries[Self::set(shape)];
         set.rotate_right(1);
@@ -97,6 +112,9 @@ impl EnumerableKeyMemo {
     }
 
     pub(super) fn clear(&self) {
-        self.entries.borrow_mut().iter_mut().for_each(|entry| *entry = None);
+        self.entries
+            .borrow_mut()
+            .iter_mut()
+            .for_each(|entry| *entry = None);
     }
 }

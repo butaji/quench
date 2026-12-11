@@ -1,11 +1,11 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use crate::modules::js::{get, Context};
+use crate::modules::js::{get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Value};
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
-        .process_module
+        .process
+        .module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
@@ -28,7 +28,7 @@ fn discard(c: &mut Context<'_>, error: RootedError) -> Result<(), RootedError> {
     Ok(())
 }
 pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let name = if c.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.is_worker() {
+    let name = if node_state(c).borrow().messaging.is_worker() {
         "workerOnGlobalUncaughtException"
     } else {
         ""
@@ -58,7 +58,7 @@ pub(crate) fn dispatch(
             return Ok(c.boolean(true));
         }
     };
-    let control = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.clone();
+    let control = node_state(c).borrow().process_control.clone();
     if !c.is_callable_rooted(hook)? {
         control.request_fatal_uncaught(
             super::node_protocol_constants::ExitCode::InvalidFatalExceptionMonkeyPatching as i32,
@@ -86,7 +86,11 @@ pub(crate) fn dispatch(
 /// Node's default `process._fatalException`: route to the exception listeners, else mark
 /// the process exiting and emit 'exit'. A worker's fatal exception then reaches its parent
 /// through the uncaught-error report (`worker_shared_vm::capture_fatal`).
-pub(crate) fn default_handler(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn default_handler(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let exception = args.first().copied().unwrap_or_else(|| c.undefined());
     let from_promise = args.get(1).copied().unwrap_or_else(|| c.boolean(false));
     let origin = if c.truthy_rooted(from_promise)? {
@@ -119,4 +123,3 @@ pub(crate) fn default_handler(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     }
     Ok(c.boolean(false))
 }
-

@@ -3,13 +3,13 @@
 //! signature and refuses the Intl and Temporal behaviours with a `TypeError`; installing `Intl`
 //! on a realm is a no-op, so a program that never names it sees no difference.
 
+use quench_runtime::Value;
 use quench_runtime::bytecode::ResidualProgram;
 use quench_runtime::library_surface::Native;
+use quench_runtime::vm::Vm;
 use quench_runtime::vm::error::JsError;
 use quench_runtime::vm::intl_core::Collation;
 use quench_runtime::vm::layer_hooks::intl_signatures as signatures;
-use quench_runtime::vm::Vm;
-use quench_runtime::Value;
 use std::rc::Rc;
 
 fn unavailable(vm: &mut Vm, p: &ResidualProgram) -> JsError {
@@ -77,7 +77,10 @@ pub fn quench_layer_date_to_locale_string(
 const _: signatures::date_to_locale_string = quench_layer_date_to_locale_string;
 
 #[unsafe(no_mangle)]
-pub fn quench_layer_temporal_instant_constructor(vm: &mut Vm, p: &ResidualProgram) -> Result<Value, JsError> {
+pub fn quench_layer_temporal_instant_constructor(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+) -> Result<Value, JsError> {
     Err(unavailable(vm, p))
 }
 const _: signatures::temporal_instant_constructor = quench_layer_temporal_instant_constructor;

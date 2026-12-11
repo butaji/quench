@@ -29,19 +29,23 @@
 //! Jump targets of the rows are local to the site (`0 ..= rows.len()`, where `rows.len()` is the
 //! continuation); the stitcher adds the row index the first is placed at.
 
+use super::super::super::base_rows::Heap;
+use super::super::super::lane_unit::{CallRecovery, CallTarget, CalleeBinding, InlinedCall};
+use super::super::super::tier_policy::Stitch;
+use super::super::decode::{
+    Decoded, Numbers, Source, numeric_row, register_of, site_read_row, site_store_row,
+};
+use super::{CallShape, Choice, DirectFacts, choose};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{choose, CallShape, Choice, DirectFacts};
-use quench_runtime::bytecode::{Class, FieldBase, FieldLookup, Register, WideInstruction, REGISTER_MASK};
+use quench_bjit::numeric::Kind;
+use quench_runtime::bytecode::unfold;
+use quench_runtime::bytecode::{
+    Class, FieldBase, FieldLookup, REGISTER_MASK, Register, WideInstruction,
+};
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::value::Value;
-use super::super::super::lane_unit::{CallRecovery, CallTarget, CalleeBinding, InlinedCall};
-use quench_runtime::bytecode::unfold;
-use super::super::super::tier_policy::Stitch;
-use super::super::decode::{numeric_row, register_of, site_read_row, site_store_row, Decoded, Numbers, Source};
-use super::super::super::base_rows::Heap;
-use quench_bjit::numeric::Kind;
 
 /// A callee the stitcher may inline, as its function and the call site's records show it.
 pub(crate) struct Callee<'f> {
@@ -54,7 +58,7 @@ pub(crate) struct Callee<'f> {
     /// The callee's constant table's Numbers.
     pub(crate) numbers: Numbers<'f>,
     /// The callee's other immediate constants its loads name, by pool index (`InlineBody::values`).
-    pub(crate) values: &'f std::collections::BTreeMap<usize, Value>,
+    pub(crate) values: &'f [Option<Value>],
     /// The callee's live registers before each instruction (`compile::liveness`).
     pub(crate) live: &'f RegisterMasks,
     /// The Stable fact the callee register's by-name read took: the global cell holding `identity`.
@@ -78,11 +82,24 @@ pub(crate) struct Context {
     policy: &'static Stitch,
 }
 
+#[path = "inline/copies.rs"]
+mod copies;
+#[path = "inline/emit.rs"]
+mod emit;
+use emit::Emitter;
+
 impl Context {
     /// The context of `caller`, which has `registers` registers.
     pub(crate) fn root(caller: u32, registers: u16, policy: &'static Stitch) -> Self {
-        let limit = (u32::from(registers) + policy.window_registers).min(u32::from(REGISTER_MASK) + 1);
-        Self { chain: vec![caller], top: u32::from(registers), limit, budget: policy.max_total_instructions, policy }
+        let limit =
+            (u32::from(registers) + policy.window_registers).min(u32::from(REGISTER_MASK) + 1);
+        Self {
+            chain: vec![caller],
+            top: u32::from(registers),
+            limit,
+            budget: policy.max_total_instructions,
+            policy,
+        }
     }
 
     /// Keeps the windows planned from now on above `register`, which the site holds across its callee's rows.
@@ -160,231 +177,159 @@ pub(crate) struct InlineSite {
     pub(crate) frame: InlinedCall,
 }
 
-/// The first reason `callee` does not inline at `shape`.
-fn admit(shape: &CallShape, facts: &DirectFacts, callee: &Callee, context: &Context) -> Result<(), Refused> {
+/// The first reason `callee` does not inline at `shape`: the call site's, then the callee's own, then its opcodes'.
+fn admit(
+    shape: &CallShape,
+    facts: &DirectFacts,
+    callee: &Callee,
+    context: &Context,
+) -> Result<(), Refused> {
+    if let Some(why) =
+        site_refusal(shape, facts, callee, context).or_else(|| callee_refusal(shape, facts, callee))
+    {
+        return Err(why);
+    }
+    // The opcode a callee body may hold: the numeric rows of the stencil library, its jumps (the
+    // site's own rows), and the `Return` that becomes a move and a jump to the continuation.
+    // A receiver read is a move of the call's `this` or a site read on it (`Emitter::receiver_row`).
+    match callee.code.iter().find(|instruction| {
+        !crate::compiled::meaning_compiled::stitchable(**instruction)
+            && !reads_plain_receiver(**instruction)
+            && !stores_plain_receiver(**instruction)
+            && !reads_plain_field(**instruction)
+            && !reads_plain_element(**instruction)
+    }) {
+        Some(instruction) => Err(Refused::Opcode(instruction.op().class())),
+        None => Ok(()),
+    }
+}
+
+/// The first refusal of the call site and the callee's size against the context's budget and limits.
+fn site_refusal(
+    shape: &CallShape,
+    facts: &DirectFacts,
+    callee: &Callee,
+    context: &Context,
+) -> Option<Refused> {
     let policy = context.policy;
     let window = context.top + u32::from(callee.registers);
-    let refusals = [
+    [
         // A returning call grows no stack where it inlines, so it is direct as the call that does not return is.
-        (choose(&CallShape { returning: false, ..*shape }, Some(facts)) != Choice::Direct, Refused::NotDirect),
+        (
+            choose(
+                &CallShape {
+                    returning: false,
+                    ..*shape
+                },
+                Some(facts),
+            ) != Choice::Direct,
+            Refused::NotDirect,
+        ),
         (facts.callee != callee.identity.to_bits(), Refused::Identity),
         (context.chain.contains(&callee.function), Refused::Recursion),
         (context.chain.len() > policy.max_depth, Refused::Depth),
         (callee.code.len() > policy.max_instructions, Refused::Size),
         (callee.code.len() > context.budget, Refused::Budget),
         (window > context.limit, Refused::Registers),
-        (callee.homes.iter().any(|(argument, _)| *argument >= shape.argc), Refused::Arguments),
-        ((0..callee.registers).any(|register| callee.live.is_live(0, register) && callee.homes.iter().all(|(_, home)| *home != register)), Refused::Uninitialized),
-        ((facts.lexical || facts.global_this.is_some()) && callee.code.iter().any(|instruction| reads_receiver(*instruction)), Refused::Receiver),
-    ];
-    if let Some((_, why)) = refusals.into_iter().find(|(refused, _)| *refused) {
-        return Err(why);
-    }
-    // The opcode a callee body may hold: the numeric rows of the stencil library, its jumps (the
-    // site's own rows), and the `Return` that becomes a move and a jump to the continuation.
-    // A receiver read is a move of the call's `this` or a site read on it (`Emitter::receiver_row`).
-    match callee.code.iter().find(|instruction| !crate::compiled::meaning_compiled::stitchable(**instruction) && !reads_plain_receiver(**instruction) && !stores_plain_receiver(**instruction) && !reads_plain_field(**instruction) && !reads_plain_element(**instruction)) {
-        Some(instruction) => Err(Refused::Opcode(instruction.op().class())),
-        None => Ok(()),
-    }
+    ]
+    .into_iter()
+    .find(|(refused, _)| *refused)
+    .map(|(_, why)| why)
+}
+
+/// The first refusal of the call's arguments, the callee's registers and its receiver.
+fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Option<Refused> {
+    [
+        (
+            callee
+                .homes
+                .iter()
+                .any(|(argument, _)| *argument >= shape.argc),
+            Refused::Arguments,
+        ),
+        (
+            (0..callee.registers).any(|register| {
+                callee.live.is_live(0, register)
+                    && callee.homes.iter().all(|(_, home)| *home != register)
+            }),
+            Refused::Uninitialized,
+        ),
+        (
+            (facts.lexical || facts.global_this.is_some())
+                && callee
+                    .code
+                    .iter()
+                    .any(|instruction| reads_receiver(*instruction)),
+            Refused::Receiver,
+        ),
+    ]
+    .into_iter()
+    .find(|(refused, _)| *refused)
+    .map(|(_, why)| why)
 }
 
 /// Whether `instruction` reads the callee's `this`: a `LoadThis`, or a field read whose base is `this`.
 fn reads_receiver(instruction: WideInstruction) -> bool {
-    crate::compiled::meaning_compiled::is_load_this(instruction) || (crate::compiled::meaning_compiled::is_get_field(instruction) && instruction.b() == FieldBase::THIS.0)
+    crate::compiled::meaning_compiled::is_load_this(instruction)
+        || (crate::compiled::meaning_compiled::is_get_field(instruction)
+            && instruction.b() == FieldBase::THIS.0)
 }
 
 /// Whether `instruction` is a plain element read of a register (`a[i]`), not returning: the emitter makes it the dense element
 /// row with no entry view (`Heap::Index`), which leaves where the base is no dense array or the index is out of its run.
 fn reads_plain_element(instruction: WideInstruction) -> bool {
-    instruction.result_flags() == 0 && !instruction.returns_from_frame()
-        && matches!(crate::compiled::decoded_completed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. }))
+    instruction.result_flags() == 0
+        && !instruction.returns_from_frame()
+        && quench_runtime::staged::meaning_facts::is_element_read_operation(
+            crate::compiled::decoded_completed(instruction).as_ref(),
+        )
         && instruction.operand_b().register_index().is_some()
 }
 
 /// Whether `instruction` is a plain named field read of a register (`next.link`), not returning: the emitter makes it the
 /// site read with no facts (`Emitter::receiver_row`), which leaves where the cache entry does not answer.
 fn reads_plain_field(instruction: WideInstruction) -> bool {
-    crate::compiled::meaning_compiled::is_get_field(instruction) && instruction.result_flags() == 0
+    crate::compiled::meaning_compiled::is_get_field(instruction)
+        && instruction.result_flags() == 0
         && matches!(instruction.field_lookup(), Some(FieldLookup::Atom { .. }))
 }
 
 /// Whether `instruction` is a named field store (`this.f = x`, `o.f = x`), not returning: the emitter makes it a site store on
 /// the call's receiver or the renamed object register.
 fn stores_plain_receiver(instruction: WideInstruction) -> bool {
-    instruction.result_flags() == 0 && !instruction.returns_from_frame()
-        && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. }))
+    instruction.result_flags() == 0
+        && !instruction.returns_from_frame()
+        && quench_runtime::staged::meaning_facts::is_set_field_operation(
+            crate::compiled::decoded(instruction).as_ref(),
+        )
 }
 
 /// Whether `instruction` is a receiver read the emitter takes as it is: a `LoadThis`, or a field read through
 /// `this` of a named atom, neither returning (`Emitter::receiver_row`).
 fn reads_plain_receiver(instruction: WideInstruction) -> bool {
-    reads_receiver(instruction) && instruction.result_flags() == 0
-        && (crate::compiled::meaning_compiled::is_load_this(instruction) || matches!(instruction.field_lookup(), Some(FieldLookup::Atom { .. })))
+    reads_receiver(instruction)
+        && instruction.result_flags() == 0
+        && (crate::compiled::meaning_compiled::is_load_this(instruction)
+            || matches!(instruction.field_lookup(), Some(FieldLookup::Atom { .. })))
 }
 
 /// The tagged word of Number `value` as a constant operand: an int32 word where it is one (not `-0`), else a double.
 fn number_word(value: f64) -> Value {
     let int = value as i32;
-    if f64::from(int) == value && !(value == 0.0 && value.is_sign_negative()) { Value::integer(int) } else { Value::number(value) }
+    if f64::from(int) == value && !(value == 0.0 && value.is_sign_negative()) {
+        Value::integer(int)
+    } else {
+        Value::number(value)
+    }
 }
 
 /// Whether `row` reads the register it writes.
 fn rereads(row: &Decoded) -> bool {
-    [row.a, row.b].into_iter().flatten().filter_map(register_of).any(|register| Some(register) == row.dst)
-}
-
-/// The callee unfolded at the site (`quench_runtime::bytecode::unfold`), its instructions laid out as the site's rows:
-/// one row per unfolded instruction, so the unfolding's local jump targets are the rows'.
-struct Emitter<'a> {
-    callee: &'a Callee<'a>,
-    base: Register,
-    /// Each parameter register the callee never writes, with the argument register it reads.
-    aliases: Vec<(Register, Register)>,
-    rows: Vec<SiteRow>,
-}
-
-impl Emitter<'_> {
-    fn register(&self, register: Register) -> Register {
-        self.aliases.iter().find(|(home, _)| *home == register).map_or(self.base + register, |(_, argument)| *argument)
-    }
-
-    /// The callee's live registers before `pc`, renamed, and `value` where a row reads one the
-    /// instruction at `pc` defines.
-    fn live_at(&self, pc: u32, value: Option<Register>) -> Vec<Register> {
-        let live = (0..self.callee.registers).filter(|register| self.callee.live.is_live(pc as usize, *register));
-        live.map(|register| self.register(register)).chain(value).collect()
-    }
-
-    /// A depth-0 capture read of the closure's own environment: the slot's address, which the closure's
-    /// identity fixes (`Heap::CalleeCapture`). A slot past the run is the interpreter's.
-    fn capture_row(&self, instruction: WideInstruction) -> Option<Decoded> {
-        let (values, len) = self.callee.captures;
-        let slot = usize::from(instruction.capture_slot());
-        let capture = matches!(crate::compiled::decoded_completed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. }));
-        (capture && instruction.capture_depth() == 0 && values != 0 && slot < len).then(|| Decoded {
-            hole: (values + slot * std::mem::size_of::<Value>()) as u64,
-            ..Decoded::heap(Heap::CalleeCapture, Some(instruction.result_register()), None, None)
-        })
-    }
-
-    /// A dense element read through a register (`reads_plain_element`), its index a register or a Number constant.
-    fn element_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !reads_plain_element(renamed) {
-            return None;
-        }
-        let base = renamed.operand_b().register_index()?;
-        let index = match renamed.operand_c().register_index() {
-            Some(register) => Source::Register(register),
-            None => {
-                let operand = renamed.operand_c();
-                let at = (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant)).then_some(operand.payload())?;
-                Source::Constant(number_word((self.callee.numbers)(usize::from(at))?).to_bits())
-            }
-        };
-        Some(Decoded::heap(Heap::Index, Some(renamed.result_register()), Some(Source::Register(base)), Some(index)))
-    }
-
-    /// A loose test of a register against `null` or `undefined` that jumps where it fails (`x == null`, `x != null`): the
-    /// nullish jump row, as a function's own does (`decode::test_row`).
-    fn nullish_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !crate::compiled::meaning_compiled::is_jump_binary_false(renamed) {
-            return None;
-        }
-        let nullish = |operand: quench_runtime::bytecode::Operand| (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-            .then(|| self.callee.values.get(&usize::from(operand.payload())).copied()).flatten().filter(|value| value.is_null() || value.is_undefined());
-        let (left, right) = (renamed.operand_b(), renamed.operand_c());
-        let source = nullish(right).and(left.register_index()).or_else(|| nullish(left).and(right.register_index()))?;
-        let (strict, negated) = quench_runtime::vm::operations::equality_operator(renamed.binary_operator_field())?;
-        let kind = if negated { Kind::NullishNe } else { Kind::NullishEq };
-        (!strict).then(|| Decoded::number(kind, None, Some(Source::Register(source)), None, Some(renamed.jump_target())))
-    }
-
-    /// A load of an immediate constant that is no Number (`null`, `undefined`, a boolean): a move of its word.
-    fn value_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        let (destination, index) = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(renamed)?;
-        let value = *self.callee.values.get(&index)?;
-        (renamed.result_flags() == 0).then(|| Decoded::number(Kind::Move, Some(destination), Some(Source::Value(value.to_bits())), None, None))
-    }
-
-    /// A relation or an equality as its value (`(s & 4) !== 0`): the staged row over a register left operand and a
-    /// register or Number-constant right one, its miss the leave at the callee's instruction (`Step::Guard`), which the
-    /// interpreter resumes in the materialized frame. No helper runs behind it, so it names no caller record.
-    fn compare_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !quench_runtime::staged::meaning::means(renamed, quench_runtime::staged::meaning::Meaning::Binary) || renamed.result_flags() != 0 {
-            return None;
-        }
-        let code = super::super::decode::staged_binary(renamed.binary_operator())?;
-        let left = renamed.operand_b().register_index()?;
-        let right = match renamed.operand_c().register_index() {
-            Some(register) => Source::Register(register),
-            None => {
-                let operand = renamed.operand_c();
-                let index = (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant)).then_some(operand.payload())?;
-                Source::Constant(number_word((self.callee.numbers)(usize::from(index))?).to_bits())
-            }
-        };
-        let fast = Heap::Staged(code);
-        Some(Decoded { a: Some(Source::Register(left)), b: Some(right), ..Decoded::step(super::super::steps::Step::Guard(fast), Some(renamed.result_register())) })
-    }
-
-    /// A plain named field read through a register (a `this` base the unfolding made the receiver register): the site
-    /// read with no facts. A nested field lookup names the program's sites, which an inlined callee does not carry.
-    fn field_row(&self, instruction: WideInstruction) -> Option<Decoded> {
-        if instruction.result_flags() != 0 || !crate::compiled::meaning_compiled::is_get_field(instruction) {
-            return None;
-        }
-        match instruction.field_lookup()? {
-            FieldLookup::Atom { base, cache_site, .. } => Some(site_read_row(base.register_index()?, cache_site, instruction.result_register())),
-            FieldLookup::Site(_) => None,
-        }
-    }
-
-    /// The row of the unfolded `instruction` from callee `pc`.
-    fn row(&self, pc: u32, instruction: WideInstruction) -> Result<Decoded, Refused> {
-        if stores_plain_receiver(instruction) {
-            let object = instruction.field_store_register().ok_or(Refused::Row(pc))?;
-            return Ok(site_store_row(object, instruction.cache_site_index(), instruction.atom_index(), instruction.register_a()));
-        }
-        let row = numeric_row(self.callee.numbers, instruction).flatten().or_else(|| self.capture_row(instruction)).or_else(|| self.field_row(instruction))
-            .or_else(|| self.compare_row(instruction)).or_else(|| self.value_row(instruction)).or_else(|| self.nullish_row(instruction)).or_else(|| self.element_row(instruction)).ok_or(Refused::Row(pc))?;
-        // A row behind which a step helper runs names its record by the running function's PC
-        // (`Layout::record`), which an inlined callee's instruction has none of: the helper would make
-        // whatever instruction of the caller sits at the row's index (a `p === 0` callee reset the
-        // caller's counter, or spun its loop). Such a callee keeps its call.
-        if row.step.is_some_and(|step| step.runs_helper()) {
-            return Err(Refused::Row(pc));
-        }
-        Ok(row)
-    }
-
-    /// Lays out `unfolded`: a parameter copy runs before the callee with only the copies so far live; a completion's move
-    /// reads the value its instruction defined, live with the rest.
-    fn lay_out(&mut self, unfolded: &unfold::Unfolded) -> Result<(), Refused> {
-        let mut copied = Vec::new();
-        for (index, (instruction, origin)) in unfolded.code.iter().zip(&unfolded.origin).enumerate() {
-            let Some(pc) = *origin else {
-                let decoded = Decoded::number(Kind::Move, Some(instruction.result_register()), Some(Source::Register(instruction.register_b())), None, None);
-                self.rows.push(SiteRow { decoded, pc: None, live: copied.clone() });
-                copied.push(instruction.result_register());
-                continue;
-            };
-            let source = self.callee.code[pc as usize];
-            let first = index == 0 || unfolded.origin[index - 1] != Some(pc);
-            let returning = unfold::returns_result(source);
-            let completes = source.op() == quench_runtime::bytecode::Op::Return || (returning && !first);
-            let decoded = self.row(pc, *instruction)?;
-            // A leave between the computation and the return resumes at the instruction, which a row
-            // reading what it wrote would apply twice.
-            if returning && first && rereads(&decoded) {
-                return Err(Refused::Row(pc));
-            }
-            let value = (completes && decoded.kind == Kind::Move).then(|| decoded.a.and_then(register_of)).flatten();
-            let live = self.live_at(pc, value);
-            self.rows.push(SiteRow { decoded, pc: Some(pc), live });
-        }
-        Ok(())
-    }
+    [row.a, row.b]
+        .into_iter()
+        .flatten()
+        .filter_map(register_of)
+        .any(|register| Some(register) == row.dst)
 }
 
 /// The call of `callee` at `shape`, its window at `base`, as the inlined frame the interpreter
@@ -394,7 +339,10 @@ fn frame(shape: &CallShape, callee: &Callee, base: Register) -> InlinedCall {
         recovery: CallRecovery::Materialize,
         parent: None,
         call: shape.call_pc,
-        target: CallTarget { callee: CalleeBinding::Identity(callee.identity), function: callee.function },
+        target: CallTarget {
+            callee: CalleeBinding::Identity(callee.identity),
+            function: callee.function,
+        },
         callee_register: shape.callee,
         callee_entry_word: None,
         receiver: shape.this,
@@ -411,18 +359,65 @@ fn frame(shape: &CallShape, callee: &Callee, base: Register) -> InlinedCall {
 impl InlineSite {
     /// `callee` spliced in at `shape` in `context`, reserving its registers and budget; the first
     /// reason it does not (`Refused`) leaves the context as it was.
-    pub(crate) fn plan(shape: &CallShape, facts: &DirectFacts, callee: &Callee, context: &mut Context) -> Result<Self, Refused> {
+    pub(crate) fn plan(
+        shape: &CallShape,
+        facts: &DirectFacts,
+        callee: &Callee,
+        context: &mut Context,
+    ) -> Result<Self, Refused> {
         admit(shape, facts, callee, context)?;
         let base = Register::try_from(context.top).map_err(|_| Refused::Registers)?;
-        let site = unfold::Site { result: shape.result, this: shape.this, window: shape.window, argc: shape.argc, base };
-        let unfolded = unfold::unfold(unfold::Body { code: callee.code, registers: callee.registers, homes: callee.homes }, site).map_err(Refused::from)?;
-        let mut emitter = Emitter { callee, base, aliases: unfolded.aliases.clone(), rows: Vec::new() };
+        let unfolded = unfold_at(callee, shape, base)?;
+        let mut emitter = Emitter {
+            callee,
+            base,
+            aliases: unfolded.aliases.clone(),
+            rows: Vec::new(),
+        };
         emitter.lay_out(&unfolded)?;
         context.reserve(callee.code.len());
-        let proof = callee.stable.map_or(Proof::Guard(shape.callee, callee.identity.to_bits()), Proof::Held);
-        let copies = emitter.aliases.iter().map(|(home, argument)| (base + *home, *argument)).collect();
-        Ok(Self { shape: *shape, proof, rows: emitter.rows, top: context.top + u32::from(callee.registers), copies, frame: frame(shape, callee, base) })
+        let proof = callee.stable.map_or(
+            Proof::Guard(shape.callee, callee.identity.to_bits()),
+            Proof::Held,
+        );
+        let copies = emitter
+            .aliases
+            .iter()
+            .map(|(home, argument)| (base + *home, *argument))
+            .collect();
+        Ok(Self {
+            shape: *shape,
+            proof,
+            rows: emitter.rows,
+            top: context.top + u32::from(callee.registers),
+            copies,
+            frame: frame(shape, callee, base),
+        })
     }
+}
+
+/// The callee's body unfolded at the call `shape`, its registers based at `base` (`unfold::unfold`).
+fn unfold_at(
+    callee: &Callee,
+    shape: &CallShape,
+    base: Register,
+) -> Result<unfold::Unfolded, Refused> {
+    let site = unfold::Site {
+        result: shape.result,
+        this: shape.this,
+        window: shape.window,
+        argc: shape.argc,
+        base,
+    };
+    unfold::unfold(
+        unfold::Body {
+            code: callee.code,
+            registers: callee.registers,
+            homes: callee.homes,
+        },
+        site,
+    )
+    .map_err(Refused::from)
 }
 
 impl From<unfold::Refused> for Refused {
@@ -437,179 +432,4 @@ impl From<unfold::Refused> for Refused {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use quench_runtime::vm::tier_policy::TierRows;
-    use quench_runtime::bytecode::{Op, Operand, RETURN_REGISTER};
-    use quench_runtime::code_dependencies::{DependentCode, PublishedCode};
-    use quench_runtime::tier_surface::{global_value_fact, note_global_write, subscribe_global_value, GlobalCell};
-    use quench_runtime::staged::call::{CellFacts, ENTRY_ACTIVATES};
-    use oxc_ast::ast::BinaryOperator;
-    use std::rc::Rc;
-
-    const SHAPE: CallShape = CallShape { call_pc: 9, callee: 1, this: 2, window: 3, argc: 2, result: 6, returning: false, form: super::super::CallForm::Plain, method: None, op: quench_runtime::bytecode::Op::Call };
-    /// The caller's registers: the callee's window starts here.
-    const BASE: Register = 8;
-    const IDENTITY: u64 = 7;
-    const CALLER: u32 = 100;
-    const CALLEE: u32 = 101;
-
-    fn facts() -> DirectFacts {
-        let cell = CellFacts { registers: 4, room: 4, params: 2, fill: quench_runtime::staged::call::FILL_ALL, entry: ENTRY_ACTIVATES as u8 };
-        DirectFacts { callee: IDENTITY, cell: 0x1000, validity: 5, facts: cell, call: 0x3000, caller_base: 0x4000, function: 0, captures: 0, env: 0, capture: 0, global_this: None, lexical: false, registers: 4, construction: false, held: false, descriptor: 0 }
-    }
-
-    fn operand(register: Register) -> u16 {
-        Operand::register(register).0
-    }
-
-    /// `function (a, b) { return a + b }` with parameters in registers 0 and 1: the add returns.
-    fn sum() -> Vec<WideInstruction> {
-        vec![WideInstruction::new(Op::Binary, RETURN_REGISTER | 2, operand(0), operand(1), BinaryOperator::Addition as u32)]
-    }
-
-    static NO_VALUES: std::collections::BTreeMap<usize, Value> = std::collections::BTreeMap::new();
-
-    fn no_numbers(_: usize) -> Option<f64> {
-        None
-    }
-
-    /// Registers 0 and 1 live before every instruction, the parameters.
-    fn parameters_live() -> RegisterMasks {
-        RegisterMasks::Narrow(vec![0b11; 16].into())
-    }
-
-    fn callee<'f>(code: &'f [WideInstruction], homes: &'f [(u16, Register)], live: &'f RegisterMasks) -> Callee<'f> {
-        Callee { function: CALLEE, identity: Value::from_bits(IDENTITY), code, registers: 4, homes, numbers: &no_numbers, values: &NO_VALUES, live, stable: None, captures: (0, 0) }
-    }
-
-    const HOMES: [(u16, Register); 2] = [(0, 0), (1, 1)];
-
-    fn rows(site: &InlineSite) -> Vec<(Kind, Option<u32>)> {
-        site.rows.iter().map(|row| (row.decoded.kind, row.decoded.target)).collect()
-    }
-
-    #[test]
-    fn a_small_arithmetic_callee_is_two_rows_over_the_argument_registers() {
-        let (code, live, mut context) = (sum(), parameters_live(), Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        let site = InlineSite::plan(&SHAPE, &facts(), &callee(&code, &HOMES, &live), &mut context).expect("inlined");
-        assert_eq!(rows(&site), [(Kind::Add, None), (Kind::Move, None)], "the add into a window register, and the move to the result");
-        let add = &site.rows[0].decoded;
-        assert_eq!(add.dst, Some(BASE + 2));
-        assert!(matches!((add.a, add.b), (Some(Source::Register(3)), Some(Source::Register(4)))), "parameters read the caller's argument registers");
-        assert_eq!((site.proof, site.top), (Proof::Guard(SHAPE.callee, IDENTITY), u32::from(BASE) + 4));
-        assert_eq!(site.rows[0].live, [3, 4], "the parameters are live before the add, renamed to the argument registers");
-    }
-
-    #[test]
-    fn a_written_parameter_is_copied_and_each_return_moves_and_jumps_past_the_rest() {
-        let code = vec![
-            WideInstruction::new(Op::JumpTrue, 1, 0, 0, 2),
-            WideInstruction::new(Op::Return, 0, 0, 0, 0),
-            WideInstruction::new(Op::Move, 0, 1, 0, 0),
-            WideInstruction::new(Op::Return, 0, 0, 0, 0),
-        ];
-        let (live, mut context) = (parameters_live(), Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        let site = InlineSite::plan(&SHAPE, &facts(), &callee(&code, &HOMES, &live), &mut context).expect("inlined");
-        let end = site.rows.len() as u32;
-        assert_eq!(rows(&site), [(Kind::Move, None), (Kind::JumpTrue, Some(4)), (Kind::Move, None), (Kind::Jump, Some(end)), (Kind::Move, None), (Kind::Move, None)]);
-        assert_eq!(site.rows[0].pc, None, "the copy of the written parameter runs before the callee");
-        assert_eq!(site.rows[0].decoded.dst, Some(BASE), "only the parameter the callee writes is copied");
-        assert_eq!(site.rows[0].live, Vec::<Register>::new());
-    }
-
-    #[test]
-    fn a_callee_with_jumps_and_two_returns_keeps_its_jumps_as_rows_of_the_site() {
-        let code = vec![
-            WideInstruction::new(Op::Jump, 0, 0, 0, 2),
-            WideInstruction::new(Op::Return, 0, 0, 0, 0),
-            WideInstruction::new(Op::Return, 1, 0, 0, 0),
-        ];
-        let (live, mut context) = (parameters_live(), Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        let site = InlineSite::plan(&SHAPE, &facts(), &callee(&code, &HOMES, &live), &mut context).expect("inlined");
-        assert_eq!(rows(&site), [(Kind::Jump, Some(1)), (Kind::Move, None)], "the return the jump skips is dead and makes no rows");
-        assert_eq!(site.rows.iter().map(|row| row.pc).collect::<Vec<_>>(), [Some(0), Some(2)]);
-    }
-
-    /// `function (x) { return x + 1 }` compiles to the returning add and an implicit `return undefined`
-    /// no path reaches: the site is the add and the move, as for a callee without the tail.
-    #[test]
-    fn the_unreachable_implicit_return_after_a_returning_instruction_makes_no_rows() {
-        let mut code = sum();
-        code.push(WideInstruction::new(Op::LoadConst, 2, 0, 0, 0));
-        code.push(WideInstruction::new(Op::Return, 2, 0, 0, 0));
-        let (live, mut context) = (parameters_live(), Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        let site = InlineSite::plan(&SHAPE, &facts(), &callee(&code, &HOMES, &live), &mut context).expect("inlined despite the dead tail");
-        assert_eq!(rows(&site), [(Kind::Add, None), (Kind::Move, None)]);
-    }
-
-    #[test]
-    fn size_budget_opcode_recursion_depth_and_window_are_bounded_by_the_policy() {
-        let (policy, live) = (&TierRows::Measured.table().stitch, parameters_live());
-        let long = vec![WideInstruction::new(Op::Move, 2, 0, 0, 0); policy.max_instructions + 1];
-        let plan = |code: &[WideInstruction], context: &mut Context| InlineSite::plan(&SHAPE, &facts(), &callee(code, &HOMES, &live), context).err();
-        assert_eq!(plan(&long, &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch)), Some(Refused::Size));
-        let mut spent = Context::root(CALLER, BASE, &TierRows::Measured.table().stitch);
-        spent.budget = 0;
-        assert_eq!(plan(&sum(), &mut spent), Some(Refused::Budget));
-        let throws = vec![WideInstruction::new(Op::Throw, 0, 0, 0, 0)];
-        assert_eq!(plan(&throws, &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch)), Some(Refused::Opcode(Class::Throw)));
-        assert_eq!(plan(&sum(), &mut Context::root(CALLEE, BASE, &TierRows::Measured.table().stitch)), Some(Refused::Recursion));
-        let mut deep = Context::root(CALLER, BASE, &TierRows::Measured.table().stitch);
-        deep.chain.extend((0..policy.max_depth as u32).map(|function| function + CALLEE + 1));
-        assert_eq!(plan(&sum(), &mut deep), Some(Refused::Depth));
-        let mut high = Context::root(CALLER, BASE, &TierRows::Measured.table().stitch);
-        high.top = high.limit;
-        assert_eq!(plan(&sum(), &mut high), Some(Refused::Registers));
-        let (few, code) = ([HOMES[0], (2, 2)], sum());
-        let missing = Callee { homes: &few, ..callee(&code, &HOMES, &live) };
-        assert_eq!(InlineSite::plan(&SHAPE, &facts(), &missing, &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch)).err(), Some(Refused::Arguments));
-        let record = DirectFacts { callee: IDENTITY + 1, ..facts() };
-        assert_eq!(InlineSite::plan(&SHAPE, &record, &callee(&code, &HOMES, &live), &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch)).err(), Some(Refused::Identity));
-    }
-
-    #[test]
-    fn a_returning_call_has_no_result_register_to_resume_into() {
-        let (code, live, mut context) = (sum(), parameters_live(), Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        let returning = CallShape { returning: true, ..SHAPE };
-        let site = InlineSite::plan(&returning, &facts(), &callee(&code, &HOMES, &live), &mut context).expect("inlined");
-        assert_eq!((site.frame.result, site.frame.call), (None, SHAPE.call_pc));
-        let site = InlineSite::plan(&SHAPE, &facts(), &callee(&code, &HOMES, &live), &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch)).expect("inlined");
-        assert_eq!(site.frame.result, Some(SHAPE.result));
-    }
-
-    #[test]
-    fn a_global_callee_is_held_by_its_fact_and_a_redefinition_retires_the_code() {
-        let table = quench_runtime::heap::new_table();
-        let first = global_value_fact(table, GlobalCell::Slot(0)).expect("a cell nothing wrote is folded");
-        let (code, live, mut context) = (sum(), parameters_live(), Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        let held = Callee { stable: Some(first), ..callee(&code, &HOMES, &live) };
-        let site = InlineSite::plan(&SHAPE, &facts(), &held, &mut context).expect("inlined");
-        assert_eq!(site.proof, Proof::Held(first));
-        let published = Rc::new(PublishedCode::new(()));
-        let reader: Rc<dyn DependentCode> = published.clone();
-        assert!(subscribe_global_value(first, &reader));
-        note_global_write(table, GlobalCell::Slot(0));
-        assert!(!published.is_published(), "the redefinition retires the code");
-        assert!(!subscribe_global_value(first, &reader), "the old identity cannot be subscribed again");
-    }
-
-    #[test]
-    fn a_register_read_before_it_is_written_keeps_the_call() {
-        let (code, live) = (sum(), RegisterMasks::Narrow(vec![0b111; 16].into()));
-        let plan = InlineSite::plan(&SHAPE, &facts(), &callee(&code, &HOMES, &live), &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        assert_eq!(plan.err(), Some(Refused::Uninitialized));
-    }
-
-    #[test]
-    fn a_refused_site_reserves_nothing_and_an_accepted_one_takes_budget() {
-        let (live, mut context) = (parameters_live(), Context::root(CALLER, BASE, &TierRows::Measured.table().stitch));
-        let budget = context.budget;
-        let throws = vec![WideInstruction::new(Op::Throw, 0, 0, 0, 0)];
-        assert!(InlineSite::plan(&SHAPE, &facts(), &callee(&throws, &HOMES, &live), &mut context).is_err());
-        assert_eq!(context.budget, budget);
-        let code = sum();
-        InlineSite::plan(&SHAPE, &facts(), &callee(&code, &HOMES, &live), &mut context).expect("inlined");
-        assert_eq!(context.budget, budget - code.len());
-    }
-}
+mod tests;

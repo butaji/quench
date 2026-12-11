@@ -3,7 +3,11 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn bind_pattern(&mut self, pattern: &BindingPattern<'_>, value: Register) {
+    pub(in crate::compile::ast) fn bind_pattern(
+        &mut self,
+        pattern: &BindingPattern<'_>,
+        value: Register,
+    ) {
         self.bind_pattern_with_reference(pattern, value, None);
     }
 
@@ -28,56 +32,8 @@ impl FunctionCompiler<'_, '_> {
                     self.initialize_atom(atom, value);
                 }
             }
-            BindingPattern::ObjectPattern(object) => {
-                self.require_object_coercible(value);
-                let mut excluded = Vec::with_capacity(object.properties.len());
-                for property in &object.properties {
-                    let dst = self.reg();
-                    let Some((key, excluded_key)) = self.pattern_key(&property.key) else {
-                        self.owner.reject(property.span, DESTRUCTURING_KEY_UNSUPPORTED);
-                        continue;
-                    };
-                    excluded.push(excluded_key);
-                    let reference = self.resolve_binding_pattern(&property.value);
-                    self.read_pattern_key(dst, value, key);
-                    self.bind_pattern_with_reference(&property.value, dst, reference);
-                }
-                if let Some(rest) = &object.rest {
-                    let rest_value = self.emit_copy_data_properties(value, &excluded);
-                    self.bind_pattern(&rest.argument, rest_value);
-                }
-            }
-            BindingPattern::ArrayPattern(array) => {
-                let targets = if array.rest.is_some() || reference.is_some() || array.elements.is_empty()
-                    || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize { None } else {
-                    array.elements.iter().map(|element| match element {
-                        None => Some(None),
-                        Some(BindingPattern::BindingIdentifier(identifier)) => {
-                            let atom = self.owner.atom(identifier.name.as_str());
-                            self.stores_locally(atom, true).then_some(Some(atom))
-                        }
-                        Some(_) => None,
-                    }).collect::<Option<Vec<_>>>()
-                };
-                let direct = targets.map(|targets| self.direct_array_pattern(value, &targets, true));
-                let iterator = self.binding_iterator(value);
-                let (protected_start, error_atom) =
-                    self.begin_binding_iterator_protection(iterator);
-                for element in &array.elements {
-                    let dst = self.binding_iterator_step(iterator);
-                    if let Some(element) = element {
-                        self.bind_pattern(element, dst);
-                    }
-                }
-                if let Some(rest) = &array.rest {
-                    let rest_value = self.binding_iterator_rest(iterator);
-                    self.bind_pattern(&rest.argument, rest_value);
-                }
-                self.end_binding_iterator_protection(iterator, protected_start, error_atom);
-                if let Some(done) = direct {
-                    self.patch(done);
-                }
-            }
+            BindingPattern::ObjectPattern(object) => self.bind_object_pattern(object, value),
+            BindingPattern::ArrayPattern(array) => self.bind_array_pattern(array, value, reference),
             BindingPattern::AssignmentPattern(assignment) => {
                 let selected = self.reg();
                 self.emit(Op::Move, selected, value, 0, 0);
@@ -99,6 +55,85 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
+    /// Binds an object pattern's properties from `value`, then its rest element.
+    fn bind_object_pattern(&mut self, object: &ObjectPattern<'_>, value: Register) {
+        self.require_object_coercible(value);
+        let mut excluded = Vec::with_capacity(object.properties.len());
+        for property in &object.properties {
+            let dst = self.reg();
+            let Some((key, excluded_key)) = self.pattern_key(&property.key) else {
+                self.owner
+                    .reject(property.span, DESTRUCTURING_KEY_UNSUPPORTED);
+                continue;
+            };
+            excluded.push(excluded_key);
+            let reference = self.resolve_binding_pattern(&property.value);
+            self.read_pattern_key(dst, value, key);
+            self.bind_pattern_with_reference(&property.value, dst, reference);
+        }
+        if let Some(rest) = &object.rest {
+            let rest_value = self.emit_copy_data_properties(value, &excluded);
+            self.bind_pattern(&rest.argument, rest_value);
+        }
+    }
+
+    /// The element targets a direct read of `array` stores to, where its elements are holes or
+    /// plain locals that stay in the frame. `None` where the pattern needs the iterator.
+    fn direct_array_targets(
+        &mut self,
+        array: &ArrayPattern<'_>,
+        reference: Option<Register>,
+    ) -> Option<Vec<Option<Atom>>> {
+        if array.rest.is_some()
+            || reference.is_some()
+            || array.elements.is_empty()
+            || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize
+        {
+            None
+        } else {
+            array
+                .elements
+                .iter()
+                .map(|element| match element {
+                    None => Some(None),
+                    Some(BindingPattern::BindingIdentifier(identifier)) => {
+                        let atom = self.owner.atom(identifier.name.as_str());
+                        self.stores_locally(atom, true).then_some(Some(atom))
+                    }
+                    Some(_) => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        }
+    }
+
+    /// Binds an array pattern's elements from `value`, through a direct read where the pattern
+    /// allows one, else through the iterator.
+    fn bind_array_pattern(
+        &mut self,
+        array: &ArrayPattern<'_>,
+        value: Register,
+        reference: Option<Register>,
+    ) {
+        let targets = self.direct_array_targets(array, reference);
+        let direct = targets.map(|targets| self.direct_array_pattern(value, &targets, true));
+        let iterator = self.binding_iterator(value);
+        let (protected_start, error_atom) = self.begin_binding_iterator_protection(iterator);
+        for element in &array.elements {
+            let dst = self.binding_iterator_step(iterator);
+            if let Some(element) = element {
+                self.bind_pattern(element, dst);
+            }
+        }
+        if let Some(rest) = &array.rest {
+            let rest_value = self.binding_iterator_rest(iterator);
+            self.bind_pattern(&rest.argument, rest_value);
+        }
+        self.end_binding_iterator_protection(iterator, protected_start, error_atom);
+        if let Some(done) = direct {
+            self.patch(done);
+        }
+    }
+
     /// Evaluates destructuring property key `key`: the read it names (`read_pattern_key`) and
     /// the property key a rest element excludes. A literal naming an array index reads its
     /// integer (`literal_index_key`), a static name its atom, and any other expression's value
@@ -106,7 +141,10 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn pattern_key(&mut self, key: &PropertyKey<'_>) -> Option<(PatternKey, Register)> {
         if let Some(index) = key.as_expression().and_then(Self::literal_index_key) {
             let excluded = self.literal(Constant::String(index.to_string().into()));
-            return Some((PatternKey::Index(self.literal(Constant::Number(f64::from(index)))), excluded));
+            return Some((
+                PatternKey::Index(self.literal(Constant::Number(f64::from(index)))),
+                excluded,
+            ));
         }
         if let Some(name) = Self::static_key(key) {
             let excluded = self.literal(Constant::String(name.into()));

@@ -38,8 +38,15 @@ impl UniqueElements {
         unsafe {
             let mut header = self.0.header.as_ptr().read();
             header.len += count as u32;
-            header.capacity = ((header.capacity & !BIASED) + count as u32) | if bias == 0 { 0 } else { BIASED };
-            let moved = self.0.header.as_ptr().cast::<Value>().sub(count).cast::<Header>();
+            header.capacity =
+                ((header.capacity & !BIASED) + count as u32) | if bias == 0 { 0 } else { BIASED };
+            let moved = self
+                .0
+                .header
+                .as_ptr()
+                .cast::<Value>()
+                .sub(count)
+                .cast::<Header>();
             moved.write(header);
             if bias != 0 {
                 moved.cast::<usize>().sub(1).write(bias);
@@ -53,7 +60,10 @@ impl UniqueElements {
     fn regrow_front(&mut self, front: usize) {
         let (len, capacity) = (self.0.len(), self.0.capacity());
         let layout = ArrayElements::layout(front + capacity);
-        assert!(u32::try_from(capacity + front).is_ok_and(|word| word & BIASED == 0), "array backing capacity overflow");
+        assert!(
+            u32::try_from(capacity + front).is_ok_and(|word| word & BIASED == 0),
+            "array backing capacity overflow"
+        );
         // SAFETY: the new allocation holds `front` values, a header and `capacity` values; the
         // old one, this array's own, is freed with the layout it was allocated with.
         unsafe {
@@ -65,7 +75,11 @@ impl UniqueElements {
             header.capacity = capacity as u32 | BIASED;
             moved.write(header);
             moved.cast::<usize>().sub(1).write(front);
-            std::ptr::copy_nonoverlapping(self.0.values(), moved.cast::<u8>().add(VALUES_OFFSET).cast(), len);
+            std::ptr::copy_nonoverlapping(
+                self.0.values(),
+                moved.cast::<u8>().add(VALUES_OFFSET).cast(),
+                len,
+            );
             let (old, old_layout) = self.0.allocation();
             super::release(old, old_layout);
             self.0.header = NonNull::new_unchecked(moved);
@@ -81,7 +95,11 @@ impl UniqueElements {
         unsafe {
             let mut header = self.0.header.as_ptr().read();
             header.capacity = (header.capacity & !BIASED) + bias as u32;
-            std::ptr::copy(self.0.values(), start.add(VALUES_OFFSET).cast::<Value>(), len);
+            std::ptr::copy(
+                self.0.values(),
+                start.add(VALUES_OFFSET).cast::<Value>(),
+                len,
+            );
             let moved = start.cast::<Header>();
             moved.write(header);
             self.0.header = NonNull::new_unchecked(moved);

@@ -25,7 +25,11 @@ impl StringHashes {
     }
 
     fn known(&self, record_id: u32) -> Option<TextHash> {
-        self.0.borrow().get(record_id as usize).copied().filter(|hash| *hash != UNSET)
+        self.0
+            .borrow()
+            .get(record_id as usize)
+            .copied()
+            .filter(|hash| *hash != UNSET)
     }
 }
 
@@ -52,7 +56,12 @@ impl Heap {
         if let Some(record_id) = value.direct_string_index()
             && !super::super::is_small_string(record_id)
         {
-            super::set(&mut self.string_atoms.hashes.0.borrow_mut(), record_id, hash, UNSET);
+            super::set(
+                &mut self.string_atoms.hashes.0.borrow_mut(),
+                record_id,
+                hash,
+                UNSET,
+            );
         }
     }
 }

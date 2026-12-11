@@ -24,7 +24,8 @@ const ORDERING_LINKER: &str = "ld.lld";
 
 /// Whether the target links the C runtime statically.
 pub fn static_runtime() -> bool {
-    env::var("CARGO_CFG_TARGET_FEATURE").is_ok_and(|features| features.split(',').any(|feature| feature == "crt-static"))
+    env::var("CARGO_CFG_TARGET_FEATURE")
+        .is_ok_and(|features| features.split(',').any(|feature| feature == "crt-static"))
 }
 
 /// The linker driver arguments of this target's executables; `ordered` is false when the build
@@ -40,13 +41,25 @@ pub fn executable_link_args(ordered: bool) -> Vec<String> {
     let static_runtime = static_runtime();
     // A static C runtime chooses its own executable kind.
     if static_runtime {
-        arguments.extend(FRAME_REGISTRATION_HOOKS.iter().map(|hook| format!("-Wl,--defsym={hook}=0")));
+        arguments.extend(
+            FRAME_REGISTRATION_HOOKS
+                .iter()
+                .map(|hook| format!("-Wl,--defsym={hook}=0")),
+        );
     } else {
         arguments.push("-no-pie".into());
     }
-    let order = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
-        .join(if static_runtime { X86_64_LINUX_STATIC_ORDER } else { X86_64_LINUX_ORDER });
-    if ordered && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") && order.is_file() && on_path(ORDERING_LINKER) {
+    let order =
+        Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(if static_runtime {
+            X86_64_LINUX_STATIC_ORDER
+        } else {
+            X86_64_LINUX_ORDER
+        });
+    if ordered
+        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+        && order.is_file()
+        && on_path(ORDERING_LINKER)
+    {
         arguments.push("-fuse-ld=lld".into());
         // The order's names carry no crate hashes: the linker driver resolves them (`tools/ordered-ld/cc`).
         arguments.push(format!("-Wl,--symbol-ordering-file={}", order.display()));
@@ -65,5 +78,6 @@ pub fn link_binaries(ordered: bool) -> Vec<String> {
 }
 
 fn on_path(program: &str) -> bool {
-    env::var_os("PATH").is_some_and(|paths| env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+    env::var_os("PATH")
+        .is_some_and(|paths| env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }

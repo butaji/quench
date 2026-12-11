@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "wasm_offers/imports.rs"]
+mod imports;
+pub use imports::CompiledVm5;
+
 #[quench_macros::ext(WasmOffersVm)]
 impl Vm {
     /// The native code a known call of function `id` from frame `caller` runs, offered as the
@@ -10,7 +14,9 @@ impl Vm {
     /// `None` where no tier runs it: the interpreter takes the call.
     pub(crate) fn offer_compiled(&mut self, caller: usize, id: u32) -> Option<Rc<CompiledProgram>> {
         #[cfg(feature = "jit")]
-        { self.offer_compiled_compiled(caller, id) }
+        {
+            self.offer_compiled_compiled(caller, id)
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (caller, id);
@@ -37,7 +43,9 @@ impl Vm {
         window: quench_runtime::bytecode::RegisterWindow,
     ) -> Option<Result<Value, JsError>> {
         #[cfg(feature = "jit")]
-        { self.run_offered_compiled(compiled, caller, id, window) }
+        {
+            self.run_offered_compiled(compiled, caller, id, window)
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (compiled, caller, id, window);
@@ -57,7 +65,11 @@ impl Vm {
             let frame = self.frames.get(caller)?;
             (frame.program, frame.env)
         };
-        let args = CompiledArgs::RegisterWindow { caller, base: usize::from(window.base), count: usize::from(window.count) };
+        let args = CompiledArgs::RegisterWindow {
+            caller,
+            base: usize::from(window.base),
+            count: usize::from(window.count),
+        };
         self.run_offered_in(compiled, program, env, id, args)
     }
 
@@ -72,7 +84,9 @@ impl Vm {
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
         #[cfg(feature = "jit")]
-        { self.run_offered_in(compiled, program, env, id, CompiledArgs::Values(args)) }
+        {
+            self.run_offered_in(compiled, program, env, id, CompiledArgs::Values(args))
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (compiled, program, env, id, args);
@@ -91,7 +105,9 @@ impl Vm {
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
         #[cfg(feature = "jit")]
-        { self.run_compiled_inner(program, env, id, CompiledArgs::Values(args)) }
+        {
+            self.run_compiled_inner(program, env, id, CompiledArgs::Values(args))
+        }
         #[cfg(not(feature = "jit"))]
         {
             let _ = (program, env, id, args);
@@ -150,8 +166,13 @@ impl Vm {
     /// program's first decision, a selective module's whole compile, a hot root's tier). `None`
     /// where no tier holds it, which is noted as the function's interpreter fallback.
     #[inline(always)]
-    fn offer_compiled_in(&mut self, program: ProgramId, env: Value, id: u32) -> Option<Rc<CompiledProgram>> {
-        if self.execution_mode != ExecutionMode::Compiled {
+    fn offer_compiled_in(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+        id: u32,
+    ) -> Option<Rc<CompiledProgram>> {
+        if !self.execution.mode.compiles() {
             return None;
         }
         // The common entry: the program's whole compile holds the function, which no counter,
@@ -167,67 +188,58 @@ impl Vm {
     /// `offer_compiled_in` of a function the program's whole compile does not hold.
     #[cold]
     #[inline(never)]
-    fn offer_compiled_cold(&mut self, program: ProgramId, env: Value, id: u32) -> Option<Rc<CompiledProgram>> {
-        if !cfg!(feature = "jit") || self.execution_mode != ExecutionMode::Compiled {
+    fn offer_compiled_cold(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+        id: u32,
+    ) -> Option<Rc<CompiledProgram>> {
+        if !cfg!(feature = "jit") || !self.execution.mode.compiles() {
             return None;
         }
-        let wasm_root_only = jit_wasm_root_only_enabled()
-            && self
-                .programs
-                .residual(program)
-                .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm);
-        let wasm_root_first = jit_wasm_root_first_enabled()
-            && self
-                .programs
-                .residual(program)
-                .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm);
-        let _decided = match self.programs.compiled(program) {
+        let wasm_root_only = jit_wasm_root_only_enabled() && self.is_wasm_residual(program);
+        let wasm_root_first = jit_wasm_root_first_enabled() && self.is_wasm_residual(program);
+        self.decide_compiled(program, env, wasm_root_only, wasm_root_first);
+        // The program's first entry decided its whole compile above; the entry's counters and the
+        // compiles they make due are the staged rule both interpreters run.
+        let mut tiers = GeneralTiers {
+            vm: self,
+            program,
+            env,
+            root_only: wasm_root_only,
+            root_first: wasm_root_first,
+        };
+        match quench_runtime::staged::wasm_activation::offer_entry(&mut tiers, id) {
+            quench_runtime::staged::wasm_activation::EntryOffer::Held(code) => Some(code),
+            _ => None,
+        }
+    }
+
+    /// Whether `program` is the residual code of a Wasm module.
+    fn is_wasm_residual(&self, program: ProgramId) -> bool {
+        self.programs
+            .residual(program)
+            .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm)
+    }
+
+    /// The compile decision of `program`, taken by its first entry: the decision already made, or
+    /// the compile the root modes or the program's entry make due.
+    fn decide_compiled(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+        root_only: bool,
+        root_first: bool,
+    ) -> Option<Rc<CompiledProgram>> {
+        match self.programs.compiled(program) {
             Some(compiled) => compiled,
             None => {
-                if self
-                    .programs
-                    .residual(program)
-                    .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm)
-                {
+                if self.is_wasm_residual(program) {
                     self.host.before_native_compilation();
                 }
-                if wasm_root_only || wasm_root_first {
-                    // This explicit diagnostic mode compiles only the
-                    // function named by QUENCH_DEV=wasm-root=N. Root-only mode
-                    // keeps its callees in the VM; root-first mode allows a
-                    // hot callee to enter the existing bounded tier below.
-                    let diagnose = jit_diagnostics_enabled();
-                    let started = diagnose.then(std::time::Instant::now);
-                    let root = jit_root_override().ok().flatten();
-                    let compiled = root
-                        .and_then(|root| {
-                            self.wasm_module_unit(program, Some(root), true).and_then(|unit| self.compile_program_with_diagnostics_and_root_mode(program, env, diagnose, Some(root), true, unit))
-                        })
-                        .map(Rc::new);
-                    if diagnose && compiled.is_none() {
-                        let mode_field = if wasm_root_first {
-                            "\"root_first\":true"
-                        } else {
-                            "\"root_only\":true"
-                        };
-                        eprintln!(
-                            "QUENCH_WASM_JIT_STATS {{\"program\":{},{},\"compile_failed\":true,\"root\":{},\"compile_ns\":{}}}",
-                            program.raw(),
-                            mode_field,
-                            root.map_or_else(|| "null".to_owned(), |root| root.to_string()),
-                            started
-                                .expect("diagnostic timer started")
-                                .elapsed()
-                                .as_nanos(),
-                        );
-                    }
-                    self.programs.set_compiled(program, compiled);
-                    self.programs.settle_wasm_module_tier(program);
-                    self.programs.compiled(program).flatten()
-                } else if self
-                    .programs
-                    .residual(program)
-                    .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm)
+                if root_only || root_first {
+                    self.compile_root_mode(program, env, root_first)
+                } else if self.is_wasm_residual(program)
                     && self.programs.wasm_module_starts_interpreted(program)
                 {
                     // A Wasm module starts in the interpreter and compiles whole once it runs
@@ -235,41 +247,90 @@ impl Vm {
                     self.programs.set_compiled(program, None);
                     None
                 } else {
-                    let diagnose = jit_diagnostics_enabled()
-                        && self
-                            .programs
-                            .get(program)
-                            .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm);
-                    let started = diagnose.then(std::time::Instant::now);
-                    let compiled = jit_root_override().ok().and_then(|root| self.wasm_module_unit(program, root, false)).and_then(|unit| self.compile_program(program, env, unit)).map(Rc::new);
-                    if diagnose && compiled.is_none() {
-                        let total_functions = self
-                            .programs
-                            .get(program)
-                            .map_or(0, |code| code.functions.len());
-                        eprintln!(
-                            "QUENCH_WASM_JIT_STATS {{\"program\":{},\"compile_attempts\":1,\"compile_failed\":true,\"total_functions\":{},\"compile_ns\":{}}}",
-                            program.raw(),
-                            total_functions,
-                            started
-                                .expect("diagnostic timer started")
-                                .elapsed()
-                                .as_nanos(),
-                        );
-                    }
-                    self.programs.set_compiled(program, compiled);
-                    self.programs.settle_wasm_module_tier(program);
-                    self.programs.compiled(program).flatten()
+                    self.compile_entry_program(program, env)
                 }
             }
-        };
-        // The program's first entry decided its whole compile above; the entry's counters and the
-        // compiles they make due are the staged rule both interpreters run.
-        let mut tiers = GeneralTiers { vm: self, program, env, root_only: wasm_root_only, root_first: wasm_root_first };
-        match quench_runtime::staged::wasm_activation::offer_entry(&mut tiers, id) {
-            quench_runtime::staged::wasm_activation::EntryOffer::Held(code) => Some(code),
-            _ => None,
         }
+    }
+
+    /// The decision of a diagnostic root mode: the root `QUENCH_DEV=wasm-root` names is compiled
+    /// alone (`root_first` keeps its callees' tiers open), else the root is none.
+    fn compile_root_mode(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+        root_first: bool,
+    ) -> Option<Rc<CompiledProgram>> {
+        let diagnose = jit_diagnostics_enabled();
+        let started = diagnose.then(std::time::Instant::now);
+        let root = jit_root_override().ok().flatten();
+        let compiled = root
+            .and_then(|root| {
+                self.wasm_module_unit(program, Some(root), true)
+                    .and_then(|unit| {
+                        self.compile_program_with_diagnostics_and_root_mode(
+                            program,
+                            env,
+                            diagnose,
+                            Some(root),
+                            true,
+                            unit,
+                        )
+                    })
+            })
+            .map(Rc::new);
+        if diagnose && compiled.is_none() {
+            report_root_compile_failure(program, root, root_first, started);
+        }
+        self.settle_compile_decision(program, compiled)
+    }
+
+    /// The decision of a program outside the diagnostic root modes: its whole compile, or the
+    /// compile of its module's entry.
+    fn compile_entry_program(
+        &mut self,
+        program: ProgramId,
+        env: Value,
+    ) -> Option<Rc<CompiledProgram>> {
+        let diagnose = jit_diagnostics_enabled()
+            && self
+                .programs
+                .get(program)
+                .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm);
+        let started = diagnose.then(std::time::Instant::now);
+        let compiled = jit_root_override()
+            .ok()
+            .and_then(|root| self.wasm_module_unit(program, root, false))
+            .and_then(|unit| self.compile_program(program, env, unit))
+            .map(Rc::new);
+        if diagnose && compiled.is_none() {
+            let total_functions = self
+                .programs
+                .get(program)
+                .map_or(0, |code| code.functions.len());
+            eprintln!(
+                "QUENCH_WASM_JIT_STATS {{\"program\":{},\"compile_attempts\":1,\"compile_failed\":true,\"total_functions\":{},\"compile_ns\":{}}}",
+                program.raw(),
+                total_functions,
+                started
+                    .expect("diagnostic timer started")
+                    .elapsed()
+                    .as_nanos(),
+            );
+        }
+        self.settle_compile_decision(program, compiled)
+    }
+
+    /// Records `compiled` as `program`'s decision, settles its Wasm module tier and gives the
+    /// program's code after the settlement.
+    fn settle_compile_decision(
+        &mut self,
+        program: ProgramId,
+        compiled: Option<Rc<CompiledProgram>>,
+    ) -> Option<Rc<CompiledProgram>> {
+        self.programs.set_compiled(program, compiled);
+        self.programs.settle_wasm_module_tier(program);
+        self.programs.compiled(program).flatten()
     }
 }
 
@@ -287,11 +348,17 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     type Code = Rc<CompiledProgram>;
 
     fn whole(&mut self, function: u32) -> Option<Rc<CompiledProgram>> {
-        self.vm.programs.compiled(self.program).flatten().filter(|compiled| compiled.has_function(function as usize))
+        self.vm
+            .programs
+            .compiled(self.program)
+            .flatten()
+            .filter(|compiled| compiled.has_function(function as usize))
     }
 
     fn note_module_work(&mut self) -> bool {
-        !self.root_only && !self.root_first && matches!(self.vm.programs.compiled(self.program), Some(None))
+        !self.root_only
+            && !self.root_first
+            && matches!(self.vm.programs.compiled(self.program), Some(None))
             && self.vm.programs.note_wasm_module_entry(self.program)
     }
 
@@ -305,7 +372,9 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     }
 
     fn root(&mut self, function: u32) -> Option<Rc<CompiledProgram>> {
-        self.vm.programs.wasm_tier_containing(self.program, function)
+        self.vm
+            .programs
+            .wasm_tier_containing(self.program, function)
     }
 
     /// Root-first mode earns further tiering only after its selected root produced an artifact:
@@ -314,117 +383,54 @@ impl quench_runtime::staged::wasm_activation::WasmEntryTiers for GeneralTiers<'_
     fn root_admissible(&mut self, function: u32) -> bool {
         !self.root_only
             && (!self.root_first || self.vm.programs.compiled(self.program).flatten().is_some())
-            && self.vm.programs.wasm_root_admissible(self.program, function)
+            && self
+                .vm
+                .programs
+                .wasm_root_admissible(self.program, function)
     }
 
     fn note_root_entry(&mut self, function: u32) -> bool {
-        self.vm.programs.note_wasm_root_entry(self.program, function, false)
+        self.vm
+            .programs
+            .note_wasm_root_entry(self.program, function, false)
     }
 
     fn compile_root(&mut self, function: u32) -> quench_runtime::staged::wasm_activation::Compile {
         use quench_runtime::staged::wasm_activation::Compile;
-        if self.vm.compile_wasm_root(self.program, self.env, function) { Compile::Made } else { Compile::Refused }
+        if self.vm.compile_wasm_root(self.program, self.env, function) {
+            Compile::Made
+        } else {
+            Compile::Refused
+        }
     }
 
     fn note_fallback(&mut self, function: u32) {
-        self.vm.programs.has_compiled_function_or_note_fallback(self.program, function as usize);
+        self.vm
+            .programs
+            .has_compiled_function_or_note_fallback(self.program, function as usize);
     }
 }
 
-#[quench_macros::ext(CompiledVm5)]
-impl Vm {
-    /// Call imported `function` of `program` in instance `env` with the Wasm
-    /// bits at `args`, storing its result's bits at `out`.
-    ///
-    /// # Safety
-    /// `args` holds a word per parameter of the import and `out` one word.
-    unsafe fn call_import(
-        &mut self,
-        program: ProgramId,
-        env: Value,
-        function: u32,
-        current_memory: Value,
-        memcpy_fast_path_hits: *mut u64,
-        args: *const u64,
-        out: *mut u64,
-    ) -> Result<(), JsError> {
-        let code = self
-            .programs
-            .get(program)
-            .ok_or_else(|| JsError::validation("missing compiled Wasm program".into()))?;
-        let (params, result_type) = {
-            let signature = self
-                .programs
-                .wasm_signatures(program)
-                .and_then(|signatures| signatures.get(function as usize))
-                .ok_or_else(|| JsError::validation("missing Wasm import signature".into()))?;
-            (
-                signature
-                    .params
-                    .iter()
-                    .copied()
-                    .collect::<smallvec::SmallVec<[quench_runtime::WasmType; 8]>>(),
-                signature.results.first().copied(),
-            )
-        };
-        let active_program = self.replace_active_program(program);
-        let callee = self.wasm_function_reference(&code, function, env);
-        self.set_active_program(active_program);
-        let callee = callee?;
-        let receiver = self
-            .programs
-            .constant(program, VOID_RESULT_CONSTANT)
-            .ok_or_else(|| JsError::validation("missing Wasm void constant".into()))?;
-        let defined = self
-            .programs
-            .wasm_signatures(program)
-            .and_then(|signatures| signatures.defined_index(function));
-        let result = {
-            // Allocation never collects, so the encoded arguments stay live
-            // until the ordinary callout roots them.
-            let mut values: smallvec::SmallVec<[Value; 8]> = smallvec::SmallVec::new();
-            for (offset, ty) in params.iter().enumerate() {
-                // SAFETY: the caller passes a word per parameter.
-                let bits = unsafe { *args.add(offset) };
-                values.push(wasm_word_value(self, *ty, bits));
-            }
-            if let Some(defined) = defined {
-                let active_program = self.replace_active_program(program);
-                let compiled = self.run_compiled(program, env, defined, &values);
-                self.set_active_program(active_program);
-                if let Some(compiled) = compiled {
-                    let result = compiled?;
-                    let bits = wasm_call_vm::result_bits(self, program, result, result_type)?;
-                    // SAFETY: the caller passes a result word.
-                    unsafe { *out = bits };
-                    return Ok(());
-                }
-            }
-            let js_import = self
-                .host_import_js_target(callee)
-                .filter(|(_, _, signature)| values.len() == signature.params.len());
-            if let Some((target, memcpy_capture, signature)) = js_import {
-                self.call_compiled_js_wasm_import(
-                    program,
-                    &code,
-                    callee,
-                    target,
-                    memcpy_capture,
-                    &signature,
-                    receiver,
-                    &values,
-                    current_memory,
-                    memcpy_fast_path_hits,
-                )?
-            } else {
-                self.call_value(&code, callee, receiver, &values)?
-            }
-        };
-        if result_type.is_some() {
-            let bits = wasm_call_vm::result_bits(self, program, result, result_type)?;
-            // SAFETY: the caller passes a result word.
-            unsafe { *out = bits };
-        }
-        Ok(())
-    }
+/// The diagnostic line of a root-mode compile that failed (`QUENCH_WASM_JIT_STATS`).
+fn report_root_compile_failure(
+    program: ProgramId,
+    root: Option<usize>,
+    root_first: bool,
+    started: Option<std::time::Instant>,
+) {
+    let mode_field = if root_first {
+        "\"root_first\":true"
+    } else {
+        "\"root_only\":true"
+    };
+    eprintln!(
+        "QUENCH_WASM_JIT_STATS {{\"program\":{},{},\"compile_failed\":true,\"root\":{},\"compile_ns\":{}}}",
+        program.raw(),
+        mode_field,
+        root.map_or_else(|| "null".to_owned(), |root| root.to_string()),
+        started
+            .expect("diagnostic timer started")
+            .elapsed()
+            .as_nanos(),
+    );
 }

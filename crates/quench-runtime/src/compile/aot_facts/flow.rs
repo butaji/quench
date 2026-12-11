@@ -3,9 +3,9 @@
 
 use super::blocks::Blocks;
 use super::effects::{Ctx, Events, step};
-use super::host::{HostOp, Hosts};
 use super::scope::Scope;
 use super::value::{Fact, Key, PrototypeBase};
+use crate::bitset::BitSet;
 use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
 use crate::dataflow::{Dataflow, solve};
 use crate::typed_ir::{Representation, Type};
@@ -31,18 +31,6 @@ pub(super) struct Call {
     pub(super) receiver: Fact,
     /// The facts of the arguments it passes (`staged::Invocation::arguments`), in order.
     pub(super) arguments: Vec<Fact>,
-    /// The builtin operation the call is, where the closed world knows its name (`Hosts::call`).
-    pub(super) host: Option<HostOp>,
-}
-
-/// The program-wide tables every function's flow reads, shared by all of them.
-pub(super) struct Shared<'a> {
-    pub(super) scope: &'a Scope,
-    pub(super) decode: crate::staged::DecodeContext<'a>,
-    pub(super) records: &'a [crate::bytecode::Register],
-    pub(super) hosts: &'a Hosts,
-    pub(super) constants: &'a std::collections::BTreeMap<Key, f64>,
-    pub(super) resolved: &'a std::collections::BTreeMap<Key, u32>,
 }
 
 /// What one function contributes to the closed-world facts.
@@ -61,9 +49,7 @@ pub(super) struct FunctionFlow {
     /// The named properties stored into a function's `prototype`, in code order.
     pub(super) prototype_writes: Vec<(PrototypeBase, u32)>,
     /// Per named field read or store, by PC, the class of the object it reads or stores (`effects::field_owner`).
-    pub(super) field_owners: std::collections::BTreeMap<u32, super::value::Class>,
-    /// Per named field read or store, by PC, the atom it reads or stores.
-    pub(super) field_atoms: std::collections::BTreeMap<u32, u32>,
+    pub(super) field_owners: crate::dense_map::DenseMap<super::value::Class>,
     /// How many parameters the function binds from its arguments one to one: `None` for a rest,
     /// generator or async function, whose parameters the calls do not type (`types::parameters`).
     pub(super) arity: Option<u16>,
@@ -77,23 +63,35 @@ struct Solver<'a> {
 }
 
 /// The facts of function `id`, whose record is `function`.
-pub(super) fn analyze_function(id: u32, function: &Function, shared: &Shared<'_>, types: Option<&super::types::Types>) -> FunctionFlow {
+pub(super) fn analyze_function(
+    id: u32,
+    function: &Function,
+    (scope, decode, records): (
+        &Scope,
+        crate::staged::DecodeContext<'_>,
+        &[crate::bytecode::Register],
+    ),
+    resolved: &std::collections::BTreeMap<Key, u32>,
+    types: Option<&super::types::Types>,
+) -> FunctionFlow {
     let successors = Successors::of_code(function);
     let blocks = Blocks::of(&successors, function.code.len());
     let ctx = Ctx {
         id,
         parameter_end: function.parameter_end_pc as usize,
         is_root: function.parent.is_none(),
-        scope: shared.scope,
-        resolved: shared.resolved,
+        scope,
+        resolved,
         registers: usize::from(function.registers),
         types,
-        decode: shared.decode,
-        records: shared.records,
-        hosts: shared.hosts,
-        constants: shared.constants,
+        decode,
+        records,
     };
-    let mut solver = Solver { ctx: &ctx, function, blocks: &blocks };
+    let mut solver = Solver {
+        ctx: &ctx,
+        function,
+        blocks: &blocks,
+    };
     let inputs = solve(&mut solver);
     let mut record = Record::new(ctx.registers);
     for (block, input) in inputs.into_iter().enumerate() {
@@ -101,8 +99,13 @@ pub(super) fn analyze_function(id: u32, function: &Function, shared: &Shared<'_>
             solver.replay(block, state, &mut record);
         }
     }
-    let arity = (!function.rest && !function.is_generator && !function.is_async).then_some(function.params);
-    record.finish(arity)
+    record.finish(arity_of(function))
+}
+
+/// The parameter count the calls type one to one: none for a rest, generator or async function, whose
+/// parameters the calls do not type (`types::parameters`).
+fn arity_of(function: &Function) -> Option<u16> {
+    (!function.rest && !function.is_generator && !function.is_async).then_some(function.params)
 }
 
 impl Dataflow for Solver<'_> {
@@ -154,14 +157,12 @@ impl Solver<'_> {
     fn entry_facts(&self) -> Vec<Fact> {
         let mut state = vec![Fact::UNKNOWN; self.ctx.registers];
         if let Some(types) = self.ctx.types {
-            // A function that makes closures keeps its leading parameters in registers in place
-            // (`parameters_promoted_in_place`), so their prologue stores carry the argument's fact.
-            let in_place = self.function.parameters_promoted_in_place();
             for index in 0..self.function.params {
-                let register = if index < in_place { Some(index) } else { self.function.promoted_register(index) };
-                if let Some(register) = register {
-                    state[usize::from(register)] = Fact::of_class(types.param(self.ctx.id, index), types.param_class(self.ctx.id, index))
-                        .with_array(types.param_array(self.ctx.id, index));
+                if let Some(register) = self.function.promoted_register(index) {
+                    state[usize::from(register)] = Fact::of_class(
+                        types.param(self.ctx.id, index),
+                        types.param_class(self.ctx.id, index),
+                    );
                 }
             }
         }
@@ -179,25 +180,6 @@ impl Solver<'_> {
     }
 }
 
-/// The fact of the `this` a call passes: a register's, the caller's own `this` or a field of it,
-/// or the object a construction allocates. A receiver the closed world does not name is unknown.
-fn receiver_fact(ctx: &Ctx<'_>, receiver: crate::staged::Receiver, callee: Fact, construct: bool, state: &[Fact]) -> Fact {
-    match receiver {
-        crate::staged::Receiver::Register(register) => state[usize::from(register)],
-        crate::staged::Receiver::This { path: None } if !ctx.is_root =>
-            Fact::of_class(ctx.types.map_or(Type::ANY, |types| types.this(ctx.id)),
-                ctx.types.map_or(super::value::Class::Many, |types| types.this_class(ctx.id))),
-        crate::staged::Receiver::This { path: Some((atom, _)) } => ctx.types.map_or(Fact::UNKNOWN,
-            |types| Fact::of_class(types.field(atom), types.class(super::value::Key::Member(atom)))),
-        // A construction's receiver is the object it allocates: an instance of the class it constructs.
-        crate::staged::Receiver::Allocated => match callee.ty.body_index() {
-            Some(class) if construct => Fact::instance(class),
-            _ => Fact::of(Type::DIRECT_OBJECT_FAMILY),
-        },
-        _ => Fact::UNKNOWN,
-    }
-}
-
 /// What a replay gathers over a function's reachable code.
 struct Record {
     calls: Vec<Call>,
@@ -208,10 +190,9 @@ struct Record {
     prototype_writes: Vec<(PrototypeBase, u32)>,
     /// Per register, the join of the facts it is defined with.
     defs: Vec<Option<Fact>>,
-    /// Per register, whether a read saw a value that is not a Number.
-    unsafe_reads: Vec<bool>,
-    field_owners: std::collections::BTreeMap<u32, super::value::Class>,
-    field_atoms: std::collections::BTreeMap<u32, u32>,
+    /// The registers a read saw a value that is not a Number of.
+    unsafe_reads: BitSet,
+    field_owners: crate::dense_map::DenseMap<super::value::Class>,
 }
 
 impl Record {
@@ -224,62 +205,67 @@ impl Record {
             wild_member: false,
             prototype_writes: Vec::new(),
             defs: vec![None; registers],
-            unsafe_reads: vec![false; registers],
-            field_owners: std::collections::BTreeMap::new(),
-            field_atoms: std::collections::BTreeMap::new(),
+            unsafe_reads: BitSet::new(registers),
+            field_owners: crate::dense_map::DenseMap::default(),
         }
     }
 
     /// Notes the reads and the calls `instruction` makes, from the facts before it.
     fn observe(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, pc: usize, state: &[Fact]) {
-        self.note_reads(instruction, state);
-        self.note_field(ctx, instruction, pc, state);
-        if let Some(invocation) = crate::staged::Invocation::of(instruction, ctx.decode) {
-            self.note_call(ctx, instruction, invocation, pc, state);
-        }
-    }
-
-    /// Marks the registers whose read sees a value that is not a Number.
-    fn note_reads(&mut self, instruction: WideInstruction, state: &[Fact]) {
         for register in used_registers(instruction) {
             if !state[usize::from(register)].is_number() {
-                self.unsafe_reads[usize::from(register)] = true;
+                self.unsafe_reads.insert(usize::from(register));
             }
+        }
+        self.note_field_owner(ctx, instruction, pc, state);
+        // Every call form the staged decoder reads (`staged::Invocation`): a register call, a known
+        // function's, a method site's, a construction; not an eval, `super(...)` or an array of arguments.
+        if let Some(invocation) = crate::staged::Invocation::of(instruction, ctx.decode) {
+            self.note_call(ctx, instruction, pc, invocation, state);
         }
     }
 
-    /// Joins the class of the object a named field read or store names, and its field atom.
-    fn note_field(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, pc: usize, state: &[Fact]) {
-        let Some(owner) = super::fields::field_owner(ctx, instruction, state) else { return };
-        let joined = self.field_owners.entry(pc as u32).or_insert(super::value::Class::Never);
-        *joined = joined.join(owner.class);
-        let atom = if instruction.op().class() == crate::bytecode::Class::GetField {
-            match instruction.field_lookup() {
-                Some(crate::bytecode::FieldLookup::Atom { atom, .. }) => Some(atom),
-                _ => None,
-            }
-        } else if instruction.op().field_store().is_some() {
-            Some(instruction.atom_index())
-        } else { None };
-        if let Some(atom) = atom { self.field_atoms.insert(pc as u32, atom); }
+    /// Notes the class of the object a named field read or store at `pc` reads or stores.
+    fn note_field_owner(
+        &mut self,
+        ctx: &Ctx<'_>,
+        instruction: WideInstruction,
+        pc: usize,
+        state: &[Fact],
+    ) {
+        if let Some(owner) = super::effects::field_owner(ctx, instruction, state) {
+            let joined = self
+                .field_owners
+                .get_or_insert_with(pc as u32, || super::value::Class::Never);
+            *joined = joined.join(owner.class);
+        }
     }
 
-    /// Notes the call or construction `invocation` is, its callee, receiver and arguments.
-    fn note_call(&mut self, ctx: &Ctx<'_>, instruction: WideInstruction, invocation: crate::staged::Invocation, pc: usize, state: &[Fact]) {
+    /// Notes the call (or `new`) `invocation` makes at `pc`, with its callee, receiver and arguments.
+    fn note_call(
+        &mut self,
+        ctx: &Ctx<'_>,
+        instruction: WideInstruction,
+        pc: usize,
+        invocation: crate::staged::Invocation,
+        state: &[Fact],
+    ) {
         let construct = instruction.op().traits().has(Traits::CONSTRUCTION);
-        let (target, callee) = match invocation.callee {
-            crate::staged::Callee::Register(register) => (Target::Register, state[usize::from(register)]),
-            crate::staged::Callee::Known(function) => (Target::Known(u32::from(function)), Fact::UNKNOWN),
-            crate::staged::Callee::Method { atom, .. } => (Target::Method(atom), Fact::UNKNOWN),
-        };
-        let arguments: Vec<Fact> = invocation.arguments.registers(ctx.records).map(|register| state[usize::from(register)]).collect();
+        let (target, callee) = call_target(invocation.callee, state);
+        let arguments = invocation
+            .arguments
+            .registers(ctx.records)
+            .map(|register| state[usize::from(register)])
+            .collect();
         let receiver = receiver_fact(ctx, invocation.receiver, callee, construct, state);
-        let host = ctx.hosts.call(callee.origin, receiver);
-        // `push` stores its first argument into the receiver's array: an element store like `a[i] = v`.
-        if host.is_some_and(HostOp::pushes) && let (Some(key), Some(argument)) = (receiver.element_key(), arguments.first()) {
-            self.writes.push((key, *argument));
-        }
-        self.calls.push(Call { pc: pc as u32, callee, target, construct, receiver, arguments, host });
+        self.calls.push(Call {
+            pc: pc as u32,
+            callee,
+            target,
+            construct,
+            receiver,
+            arguments,
+        });
     }
 
     /// Notes the writes `instruction` made and the facts it defined, from the facts after it.
@@ -291,7 +277,8 @@ impl Record {
         self.prototype_writes.extend(events.prototype_write);
         for register in instruction.written_registers() {
             let index = usize::from(register);
-            self.defs[index] = Some(self.defs[index].map_or(state[index], |def| def.join(state[index])));
+            self.defs[index] =
+                Some(self.defs[index].map_or(state[index], |def| def.join(state[index])));
         }
     }
 
@@ -299,8 +286,14 @@ impl Record {
         let numbers: Box<[Option<Representation>]> = self
             .defs
             .iter()
-            .zip(&self.unsafe_reads)
-            .map(|(def, &unsafe_read)| if unsafe_read { None } else { def.and_then(Fact::representation) })
+            .enumerate()
+            .map(|(index, def)| {
+                if self.unsafe_reads.contains(index) {
+                    None
+                } else {
+                    def.and_then(Fact::representation)
+                }
+            })
             .collect();
         FunctionFlow {
             calls: self.calls,
@@ -311,23 +304,55 @@ impl Record {
             numbers,
             prototype_writes: self.prototype_writes,
             field_owners: self.field_owners,
-            field_atoms: self.field_atoms,
             arity,
         }
     }
 }
 
-/// The bindings `flows` write exactly once with a constant Number, and that value: an array's
-/// length (`new Array(NUMBER_OF_IDS)`), a fixed loop bound.
-pub(super) fn constant_bindings(flows: &[FunctionFlow]) -> std::collections::BTreeMap<Key, f64> {
-    let mut seen: std::collections::BTreeMap<Key, (u32, Option<f64>)> = std::collections::BTreeMap::new();
-    for &(key, fact) in flows.iter().flat_map(|flow| &flow.writes) {
-        let entry = seen.entry(key).or_insert((0, fact.constant));
-        entry.0 += 1;
-        entry.1 = if entry.0 == 1 { fact.constant } else { None };
+/// The target a call names (`staged::Callee`), with the fact of its callee register: unknown unless the call
+/// names a register.
+fn call_target(callee: crate::staged::Callee, state: &[Fact]) -> (Target, Fact) {
+    match callee {
+        crate::staged::Callee::Register(register) => {
+            (Target::Register, state[usize::from(register)])
+        }
+        crate::staged::Callee::Known(function) => {
+            (Target::Known(u32::from(function)), Fact::UNKNOWN)
+        }
+        crate::staged::Callee::Method { atom, .. } => (Target::Method(atom), Fact::UNKNOWN),
     }
-    seen.into_iter().filter_map(|(key, (count, value))| match value {
-        Some(value) if count == 1 => Some((key, value)),
-        _ => None,
-    }).collect()
+}
+
+/// The fact of the `this` a call passes (`staged::Receiver`): a register's, the caller's own `this` or a field
+/// of it, an allocated object's; unknown for any other receiver.
+fn receiver_fact(
+    ctx: &Ctx<'_>,
+    receiver: crate::staged::Receiver,
+    callee: Fact,
+    construct: bool,
+    state: &[Fact],
+) -> Fact {
+    let this = || ctx.types.map_or(Type::ANY, |types| types.this(ctx.id));
+    match receiver {
+        crate::staged::Receiver::Register(register) => state[usize::from(register)],
+        crate::staged::Receiver::This { path: None } if !ctx.is_root => Fact::of_class(
+            this(),
+            ctx.types
+                .map_or(super::value::Class::Many, |types| types.this_class(ctx.id)),
+        ),
+        crate::staged::Receiver::This {
+            path: Some((atom, _)),
+        } => ctx.types.map_or(Fact::UNKNOWN, |types| {
+            Fact::of_class(
+                types.field(atom),
+                types.class(super::value::Key::Member(atom)),
+            )
+        }),
+        // A construction's receiver is the object it allocates: an instance of the class it constructs.
+        crate::staged::Receiver::Allocated => match callee.ty.body_index() {
+            Some(class) if construct => Fact::instance(class),
+            _ => Fact::of(Type::DIRECT_OBJECT_FAMILY),
+        },
+        _ => Fact::UNKNOWN,
+    }
 }

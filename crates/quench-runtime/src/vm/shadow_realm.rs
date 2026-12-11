@@ -1,3 +1,5 @@
+/// `ShadowRealm.prototype.importValue`'s length: its specifier and export name.
+const IMPORT_VALUE_LENGTH: f64 = 2.0;
 use super::*;
 
 mod imports;
@@ -9,13 +11,13 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let constructor = self.native_value(Native::ShadowRealm);
-        self.shadow_realm_proto = self.install_shadow_realm_for_realm(
+        self.proto.shadow_realm = self.install_shadow_realm_for_realm(
             program,
             self.realm.globals,
             constructor,
-            self.object_proto,
+            self.proto.object,
         )?;
-        self.install_shadow_realm_tag(self.shadow_realm_proto)?;
+        self.install_shadow_realm_tag(self.proto.shadow_realm)?;
         self.global(program, "ShadowRealm", constructor)
     }
 
@@ -26,23 +28,42 @@ impl Vm {
         constructor: Value,
         object_prototype: Value,
     ) -> Result<Value, JsError> {
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
+        self.install_shadow_realm_methods(prototype, global)?;
+        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        self.set_builtin_function_name(constructor, "ShadowRealm")?;
+        self.set_builtin_function_length(constructor, 0.0)?;
+        self.set_builtin_value_named(global, "ShadowRealm", constructor)?;
+        self.set_shadow_realm_link_attributes(prototype, constructor);
+        self.install_shadow_realm_tag(prototype)?;
+        Ok(prototype)
+    }
+
+    /// The `evaluate` and `importValue` methods of a realm's ShadowRealm prototype.
+    fn install_shadow_realm_methods(
+        &mut self,
+        prototype: Value,
+        global: Value,
+    ) -> Result<(), JsError> {
         for (name, native, length) in [
             ("evaluate", Native::ShadowRealmEvaluate, 1.0),
-            ("importValue", Native::ShadowRealmImportValue, 2.0),
+            (
+                "importValue",
+                Native::ShadowRealmImportValue,
+                IMPORT_VALUE_LENGTH,
+            ),
         ] {
             let method = self.native_with_realm(native, Value::NULL, global);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_function_length(method, length)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        self.set_builtin_function_name(constructor, "ShadowRealm")?;
-        self.set_builtin_function_length(constructor, 0.0)?;
-        self.set_builtin_value_named(global, "ShadowRealm", constructor)?;
+        Ok(())
+    }
+
+    /// The attributes of the link between ShadowRealm's `prototype` and its `constructor`.
+    fn set_shadow_realm_link_attributes(&mut self, prototype: Value, constructor: Value) {
         let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             constructor,
@@ -56,7 +77,7 @@ impl Vm {
                 setter: None,
             },
         );
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
@@ -69,8 +90,6 @@ impl Vm {
                 setter: None,
             },
         );
-        self.install_shadow_realm_tag(prototype)?;
-        Ok(prototype)
     }
 
     pub(super) fn install_shadow_realm_tag(&mut self, prototype: Value) -> Result<(), JsError> {
@@ -99,7 +118,7 @@ impl Vm {
         function: Value,
         length: f64,
     ) -> Result<(), JsError> {
-        let atom = self.length_atom;
+        let atom = self.atom.length;
         if self
             .own_property(function, atom)
             .and_then(|value| value.as_number())
@@ -108,31 +127,9 @@ impl Vm {
             return Ok(());
         }
         let key = PropertyKey::string(atom);
-        self.set_property_attributes(
-            function,
-            key,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.set_property_attributes(function, key, length_attributes(true));
         self.set_property(function, atom, Value::number(length))?;
-        self.set_property_attributes(
-            function,
-            key,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.set_property_attributes(function, key, length_attributes(false));
         Ok(())
     }
 
@@ -181,24 +178,62 @@ impl Vm {
         };
         let source = source.host_string().to_owned();
         self.require_source_compilation(p)?;
-        #[cfg(feature = "source")]
-        let source_is_invalid = crate::Engine::specialize_eval_with_context(
-            &source,
+        let source_is_invalid = self.shadow_source_is_invalid(&source);
+        let result = self.eval_in_shadow_realm(p, realm_global, &source);
+        self.settle_shadow_evaluation(
+            p,
+            result,
+            caller_global,
+            evaluation_caller,
+            source_is_invalid,
+        )
+    }
+
+    /// Evaluates `source` as a script of the realm `realm_global`.
+    fn eval_in_shadow_realm(
+        &mut self,
+        p: &ResidualProgram,
+        realm_global: Value,
+        source: &str,
+    ) -> Result<Value, JsError> {
+        let prior_global = self.switch_realm_global(realm_global);
+        let result = self.eval_global_script(p, source, false);
+        self.switch_realm_global(prior_global);
+        result
+    }
+
+    /// Whether `source` does not compile as a ShadowRealm script.
+    #[cfg(feature = "jit")]
+    fn shadow_source_is_invalid(&self, source: &str) -> bool {
+        crate::Engine::specialize_eval_with_context(
+            source,
             "<ShadowRealm>",
-            &*self,
+            self,
             false,
             crate::compile::EvalContext::default(),
             &[],
             &[],
             None,
         )
-        .is_err();
-        // An execution-only build without the source frontend compiles no source at run time.
-        #[cfg(not(feature = "source"))]
-        let source_is_invalid = false;
-        let prior_global = self.switch_realm_global(realm_global);
-        let result = self.eval_global_script(p, &source, false);
-        self.switch_realm_global(prior_global);
+        .is_err()
+    }
+
+    /// An execution-only build (no `jit`) compiles no source at run time.
+    #[cfg(not(feature = "jit"))]
+    fn shadow_source_is_invalid(&self, _source: &str) -> bool {
+        false
+    }
+
+    /// The caller's view of a ShadowRealm evaluation: a callable is wrapped, a primitive passes,
+    /// and an object or a throw becomes a TypeError (a SyntaxError for an invalid source).
+    fn settle_shadow_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        result: Result<Value, JsError>,
+        caller_global: Value,
+        evaluation_caller: Value,
+        source_is_invalid: bool,
+    ) -> Result<Value, JsError> {
         match result {
             Ok(value) if self.is_function(value) => {
                 self.wrap_shadow_callable(p, value, evaluation_caller)
@@ -224,13 +259,38 @@ impl Vm {
         }
     }
 
+    /// Installs the host formatter of the new realm `global_root` and allocates the ShadowRealm object over it.
+    fn finish_shadow_realm(
+        &mut self,
+        global_root: crate::heap::RootId,
+        prototype_root: crate::heap::RootId,
+        caller_root: crate::heap::RootId,
+    ) -> Result<Value, JsError> {
+        let formatter = self.initialize_host_shadow_realm(global_root)?;
+        let global = self.heap.root_value(global_root).unwrap();
+        self.realm
+            .intrinsics
+            .error_intrinsics
+            .get_mut(&global)
+            .expect("new realm Error intrinsics")
+            .host_formatter = formatter;
+        let prototype = self.heap.root_value(prototype_root).unwrap();
+        let caller_global = self.heap.root_value(caller_root).unwrap();
+        Ok(self.heap.alloc(Cell::ShadowRealm {
+            object: Box::new(Self::empty_object(prototype)),
+            caller_global,
+            realm_global: global,
+        }))
+    }
+
     pub(super) fn construct_shadow_realm(
         &mut self,
         p: &ResidualProgram,
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let prototype =
-            self.prototype_from_new_target(p, new_target, |vm, p, realm| vm.realm_constructor_prototype(p, realm, "ShadowRealm", None))?;
+        let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
+            vm.realm_constructor_prototype(p, realm, "ShadowRealm", None)
+        })?;
         let prototype_root = self.heap.root(prototype);
         let caller_root = self.heap.root(self.realm.globals);
         let result = (|| {
@@ -240,23 +300,7 @@ impl Vm {
             let global = self.get_property(p, realm_record, global_atom);
             self.heap.release_root(record_root);
             let global_root = self.heap.root(global?);
-            let result = (|| {
-                let formatter = self.initialize_host_shadow_realm(global_root)?;
-                let global = self.heap.root_value(global_root).unwrap();
-                self.realm
-                    .intrinsics
-                    .error_intrinsics
-                    .get_mut(&global)
-                    .expect("new realm Error intrinsics")
-                    .host_formatter = formatter;
-                let prototype = self.heap.root_value(prototype_root).unwrap();
-                let caller_global = self.heap.root_value(caller_root).unwrap();
-                Ok(self.heap.alloc(Cell::ShadowRealm {
-                    object: Box::new(Self::empty_object(prototype)),
-                    caller_global,
-                    realm_global: global,
-                }))
-            })();
+            let result = self.finish_shadow_realm(global_root, prototype_root, caller_root);
             self.heap.release_root(global_root);
             result
         })();
@@ -264,5 +308,17 @@ impl Vm {
         self.heap.release_root(prototype_root);
         result
     }
+}
 
+/// The attributes of a builtin function's `length`: non-enumerable and configurable, writable
+/// only while it is being set.
+fn length_attributes(writable: bool) -> PropertyAttributes {
+    PropertyAttributes {
+        writable,
+        enumerable: false,
+        configurable: true,
+        accessor: false,
+        getter: None,
+        setter: None,
+    }
 }

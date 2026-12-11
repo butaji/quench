@@ -108,7 +108,7 @@ macro_rules! row_catalog {
 }
 
 /// The whole catalog, handed to `$consumer` with `$args` ahead of its `heap { .. } number { .. }` body.
-#[macro_export]
+#[macro_export] // AUDIT(TOD-2539 #65) open work order (do it, then delete this comment; never delete it unfixed): Make this one Operation catalog emit the meaning arm, heap-row table and stencil dispatch; heap_rows, numeric and key_rows consume it.
 macro_rules! catalog {
     ($consumer:ident ($($args:tt)*)) => {
         $consumer! { $($args)*
@@ -217,7 +217,7 @@ macro_rules! catalog {
     /// prototype holds, and a store of a Number into the receiver's own flat slot, whose slot type is `ANY` or
     /// `NUMBER` (`IC_SET_ROW`) or `INT32` (`IC_SET_INT_ROW`).
     IC_GET_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(field_read) = Heap::IcGet,
-    IC_GET_HOLDER_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(v_proto_chain3_field),
+    IC_GET_HOLDER_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(v_proto_chain3_field) = Heap::IcGetHolder,
     IC_SET_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcSet { int: false },
     IC_SET_INT_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcSet { int: true },
     /// A read (`ENV_ROW`) and a store (`ENV_SET_ROW`) of a local slot the running activation's environment window holds
@@ -269,7 +269,7 @@ macro_rules! catalog {
     IC_KNOWN_SET_FLAT_ADMITTED_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcKnownSetFlat { int: false, admitted: true },
     IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW: uses(Unread, Src, Unread, Kept) twin: kernel(field_store) = Heap::IcKnownSetFlat { int: true, admitted: true },
     /// A declared parameter's entry test (`base_region::link::entry_rows`): the frame slot at hole 0 holds a word
-    /// whose language its tag alone decides, in the mask of hole 1 (`shared_words::language`), where the mask
+    /// whose language its tag alone decides, in the mask of hole 1 (`staged::value::language`), where the mask
     /// is the declared set. A hit continues at NEXT; a miss leaves through EXIT0 with nothing written.
     DECLARED_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::Declared,
     /// A captured declaration's entry test (`base_region::link::entry_rows`): the depth-0 capture at the slot of hole 0
@@ -323,7 +323,7 @@ macro_rules! catalog {
     /// and template (`heap_rows::empty_row`): the destination (hole 0) takes the new reference. A spent run, a missing
     /// template or a destination that cannot hold a reference leaves through EXIT0 with nothing written.
     EMPTY_OBJECT_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_obj_add),
-    EMPTY_ARRAY_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_array_push_grow),
+    EMPTY_ARRAY_ROW: uses(Dst, Unread, Unread, Never) twin: kernel(v_array_push_grow) = Heap::EmptyArray,
     ]
     }
     number {

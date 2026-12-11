@@ -1,23 +1,23 @@
-use super::*;
 use super::site_table::CacheSiteTable;
+use super::*;
 use crate::Engine;
 use crate::bytecode::ReceiverPath;
 use crate::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
+mod accessor_and_closure_slots;
 mod field_cache_sites;
 mod field_census;
-mod spread_sources;
-mod prototype_chains;
 mod optional_method_calls;
+mod prototype_chains;
 mod reentry_fallbacks;
-mod accessor_and_closure_slots;
+mod spread_sources;
 
+/// Every entry the method-cache sites recorded.
+fn method_cache_entries(vm: &Vm) -> impl Iterator<Item = &MethodCache> {
+    vm.method.caches.iter().flatten()
+}
 
-fn field_cache_entries(
-    vm: &Vm,
-    program: &ResidualProgram,
-    atom: Atom,
-) -> Vec<FieldCache> {
+fn field_cache_entries(vm: &Vm, program: &ResidualProgram, atom: Atom) -> Vec<FieldCache> {
     let mut sites = Vec::new();
     for function in &program.functions {
         for instruction in &function.code {
@@ -49,13 +49,13 @@ fn field_cache_entries(
         .into_iter()
         .flat_map(|site| {
             let index = vm.field_cache_index(site);
-            let primary = (index < vm.field_caches.len())
-                .then(|| vm.field_caches.get(index))
+            let primary = (index < vm.field.caches.len())
+                .then(|| vm.field.caches.get(index))
                 .filter(|entry| entry.receiver != NO_FIELD_RECEIVER);
-            let table = (index < vm.megamorphic_field_indices.len())
-                .then(|| vm.megamorphic_field_indices.get(index))
+            let table = (index < vm.field.megamorphic_indices.len())
+                .then(|| vm.field.megamorphic_indices.get(index))
                 .filter(|index| *index != NO_MEGAMORPHIC_FIELD)
-                .and_then(|index| vm.megamorphic_fields.get(index as usize));
+                .and_then(|index| vm.field.megamorphic.get(index as usize));
             let entries = table.into_iter().flat_map(|table| {
                 table.overflow.as_ref().map_or_else(
                     || table.entries[..usize::from(table.len)].to_vec(),
@@ -77,7 +77,9 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
         .position(|atom| atom == "method")
         .unwrap() as Atom;
     let cache = program.cache_sites.get();
-    program.cache_sites.set(program.cache_sites.get().checked_add(1).unwrap());
+    program
+        .cache_sites
+        .set(program.cache_sites.get().checked_add(1).unwrap());
     let site = program.method_sites.len() as u32;
     program.method_sites.push(crate::bytecode::MethodSite {
         atom,
@@ -105,6 +107,13 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
     function.local_registers = Default::default();
     function.parameter_end_pc = 0;
     function.source_positions = Default::default();
+    mark_method_roots(&mut program);
+    program.validate().unwrap();
+    program
+}
+
+/// Marks the register roots of `program`, with its method sites as the method caches.
+fn mark_method_roots(program: &mut ResidualProgram) {
     let methods = program
         .method_sites
         .iter()
@@ -116,6 +125,4 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
         &program.field_sites,
         &program.superinstructions,
     );
-    program.validate().unwrap();
-    program
 }

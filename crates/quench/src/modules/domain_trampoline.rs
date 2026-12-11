@@ -22,7 +22,11 @@ pub(crate) fn register(c: &mut Context<'_>, trampoline: RootId) -> Result<(), Ro
     c.assign_named_property_rooted(cell, "0", trampoline)
 }
 
-pub(crate) fn use_domain_trampoline(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn use_domain_trampoline(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let trampoline = args.first().copied().unwrap_or_else(|| c.undefined());
     register(c, trampoline)?;
     Ok(c.undefined())
@@ -30,7 +34,11 @@ pub(crate) fn use_domain_trampoline(c: &mut Context<'_>, _: RootId, args: &[Root
 
 /// `getOrSetAsyncId(object)`: the object's own async id, else a new one from a local
 /// sequence, which marks a socket before its AsyncResource scope.
-pub(crate) fn get_or_set_async_id(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn get_or_set_async_id(
+    c: &mut Context<'_>,
+    _: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let symbol = c.host_function_data()?;
     let object = args.first().copied().unwrap_or_else(|| c.undefined());
     if c.own_property_fields_rooted(object, symbol)?.is_some() {
@@ -38,7 +46,11 @@ pub(crate) fn get_or_set_async_id(c: &mut Context<'_>, _: RootId, args: &[RootId
     }
     let ids = cell(c, ASYNC_IDS)?;
     let last = c.get_named_property_rooted(ids, "0")?;
-    let next = c.rooted_value(last).and_then(|value| value.as_number()).unwrap_or(0.0) + 1.0;
+    let next = c
+        .rooted_value(last)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0)
+        + 1.0;
     let next = c.number(next);
     c.assign_named_property_rooted(ids, "0", next)?;
     c.set_property_rooted(object, symbol, next, object)?;
@@ -57,8 +69,16 @@ pub(crate) fn internal_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError>
         let symbols = c.get_named_property_rooted(public, "symbols")?;
         let async_id_symbol = c.get_named_property_rooted(symbols, "async_id_symbol")?;
         for (name, operation, data) in [
-            ("getOrSetAsyncId", crate::host::shared_vm::operation!("asyncGetOrSetAsyncId"), Some(async_id_symbol)),
-            ("useDomainTrampoline", crate::host::shared_vm::operation!("asyncUseDomainTrampoline"), None),
+            (
+                "getOrSetAsyncId",
+                crate::host::shared_vm::operation!("asyncGetOrSetAsyncId"),
+                Some(async_id_symbol),
+            ),
+            (
+                "useDomainTrampoline",
+                crate::host::shared_vm::operation!("asyncUseDomainTrampoline"),
+                None,
+            ),
         ] {
             let function = match data {
                 Some(data) => c.host_function_named_with_data(operation, name, data)?,

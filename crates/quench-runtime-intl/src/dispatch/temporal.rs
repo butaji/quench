@@ -4,7 +4,13 @@ use crate::intl_prelude::*;
 
 #[quench_macros::ext(TemporalNativeVm)]
 impl Vm {
-    fn temporal_duration_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_duration_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalDuration
             | Native::TemporalDurationFrom
@@ -37,7 +43,13 @@ impl Vm {
         }
     }
 
-    fn temporal_plain_date_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_plain_date_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalPlainDate
             | Native::TemporalPlainDateFrom
@@ -57,8 +69,22 @@ impl Vm {
             | Native::TemporalPlainDateDaysInMonthGetter
             | Native::TemporalPlainDateDaysInYearGetter
             | Native::TemporalPlainDateMonthsInYearGetter
-            | Native::TemporalPlainDateInLeapYearGetter
-            | Native::TemporalPlainDateToString
+            | Native::TemporalPlainDateInLeapYearGetter => {
+                self.temporal_plain_date_native(p, native, this, args)
+            }
+            _ => self.temporal_plain_date_conversion_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_plain_date_conversion_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalPlainDateToString
             | Native::TemporalPlainDateToJSON
             | Native::TemporalPlainDateToLocaleString
             | Native::TemporalPlainDateToPlainDateTime
@@ -73,25 +99,34 @@ impl Vm {
         }
     }
 
-    fn temporal_plain_date_more_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_plain_date_more_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
-            Native::TemporalPlainDateWithCalendar
-            | Native::TemporalPlainDateValueOf => {
+            Native::TemporalPlainDateWithCalendar | Native::TemporalPlainDateValueOf => {
                 self.temporal_plain_date_native(p, native, this, args)
             }
-            Native::TemporalPlainDateAdd
-            | Native::TemporalPlainDateSubtract => {
+            Native::TemporalPlainDateAdd | Native::TemporalPlainDateSubtract => {
                 self.temporal_plain_date_arithmetic(p, native, this, args)
             }
-            Native::TemporalPlainDateUntil
-            | Native::TemporalPlainDateSince => {
+            Native::TemporalPlainDateUntil | Native::TemporalPlainDateSince => {
                 self.temporal_plain_date_difference(p, native, this, args)
             }
             _ => self.temporal_plain_date_time_route(p, native, this, args),
         }
     }
 
-    fn temporal_plain_date_time_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_plain_date_time_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalPlainDateTime
             | Native::TemporalPlainDateTimeFrom
@@ -109,8 +144,22 @@ impl Vm {
             | Native::TemporalPlainDateTimeToZonedDateTime
             | Native::TemporalPlainDateTimeWith
             | Native::TemporalPlainDateTimeWithCalendar
-            | Native::TemporalPlainDateTimeWithPlainTime
-            | Native::TemporalPlainDateTimeCalendarIdGetter
+            | Native::TemporalPlainDateTimeWithPlainTime => {
+                self.temporal_plain_date_time_native(p, native, this, args)
+            }
+            _ => self.temporal_plain_date_time_field_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_plain_date_time_field_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalPlainDateTimeCalendarIdGetter
             | Native::TemporalPlainDateTimeYearGetter
             | Native::TemporalPlainDateTimeMonthGetter
             | Native::TemporalPlainDateTimeMonthCodeGetter
@@ -127,7 +176,13 @@ impl Vm {
         }
     }
 
-    fn temporal_plain_date_time_more_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_plain_date_time_more_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalPlainDateTimeDaysInWeekGetter
             | Native::TemporalPlainDateTimeDaysInMonthGetter
@@ -147,7 +202,13 @@ impl Vm {
         }
     }
 
-    fn temporal_plain_time_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_plain_time_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalPlainTime
             | Native::TemporalPlainTimeFrom
@@ -178,7 +239,13 @@ impl Vm {
         }
     }
 
-    fn temporal_calendar_projection_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_calendar_projection_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalPlainMonthDay
             | Native::TemporalPlainMonthDayFrom
@@ -204,8 +271,22 @@ impl Vm {
             | Native::TemporalPlainYearMonthDaysInYearGetter
             | Native::TemporalPlainYearMonthMonthsInYearGetter
             | Native::TemporalPlainYearMonthInLeapYearGetter
-            | Native::TemporalPlainYearMonthEquals
-            | Native::TemporalPlainYearMonthAdd
+            | Native::TemporalPlainYearMonthEquals => {
+                self.temporal_calendar_projection_native(p, native, this, args)
+            }
+            _ => self.temporal_calendar_projection_arithmetic_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_calendar_projection_arithmetic_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalPlainYearMonthAdd
             | Native::TemporalPlainYearMonthSubtract
             | Native::TemporalPlainYearMonthUntil => {
                 self.temporal_calendar_projection_native(p, native, this, args)
@@ -214,7 +295,13 @@ impl Vm {
         }
     }
 
-    fn temporal_calendar_projection_more_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_calendar_projection_more_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalPlainYearMonthSince
             | Native::TemporalPlainYearMonthWith
@@ -226,7 +313,13 @@ impl Vm {
         }
     }
 
-    fn temporal_zoned_date_time_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_zoned_date_time_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalZonedDateTime
             | Native::TemporalZonedDateTimeFrom
@@ -250,8 +343,22 @@ impl Vm {
             | Native::TemporalZonedDateTimeSince
             | Native::TemporalZonedDateTimeToString
             | Native::TemporalZonedDateTimeToJSON
-            | Native::TemporalZonedDateTimeToLocaleString
-            | Native::TemporalZonedDateTimeEpochNanosecondsGetter
+            | Native::TemporalZonedDateTimeToLocaleString => {
+                self.temporal_zoned_date_time_native(p, native, this, args)
+            }
+            _ => self.temporal_zoned_date_time_field_route(p, native, this, args),
+        }
+    }
+
+    fn temporal_zoned_date_time_field_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalZonedDateTimeEpochNanosecondsGetter
             | Native::TemporalZonedDateTimeTimeZoneIdGetter
             | Native::TemporalZonedDateTimeCalendarIdGetter
             | Native::TemporalZonedDateTimeYearGetter
@@ -262,7 +369,13 @@ impl Vm {
         }
     }
 
-    fn temporal_zoned_date_time_more_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_zoned_date_time_more_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalZonedDateTimeMonthCodeGetter
             | Native::TemporalZonedDateTimeDayGetter
@@ -293,7 +406,13 @@ impl Vm {
         }
     }
 
-    fn temporal_instant_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_instant_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalInstant
             | Native::TemporalInstantFrom
@@ -318,21 +437,31 @@ impl Vm {
         }
     }
 
-    fn temporal_now_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_now_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalNowInstant
             | Native::TemporalNowPlainDateISO
             | Native::TemporalNowPlainDateTimeISO
             | Native::TemporalNowPlainTimeISO
             | Native::TemporalNowTimeZoneId
-            | Native::TemporalNowZonedDateTimeISO => {
-                self.temporal_now_native(p, native, args)
-            }
+            | Native::TemporalNowZonedDateTimeISO => self.temporal_now_native(p, native, args),
             _ => self.temporal_projection_route(p, native, this, args),
         }
     }
 
-    fn temporal_projection_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn temporal_projection_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalPlainMonthDayToString
             | Native::TemporalPlainMonthDayToJSON

@@ -1,17 +1,23 @@
 //! Native RSA primitives called by unchanged internal/crypto/cipher.js policy.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::{
     crypto_asymmetric::KeyKind,
     crypto_asymmetric_operations::{RsaOperation, RsaOptions},
     crypto_digest::Digest,
 };
 use crate::modules::js::Context;
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 fn digest(c: &mut Context<'_>, arg: RootId) -> Result<Option<Digest>, RootedError> {
     let name = c.string_text(arg)?;
     name.map(|name| {
-        Digest::from_sdk_name(&name)
-            .map_err(|_| throw_plain_coded(c, Plain::Error, "ERR_OSSL_EVP_INVALID_DIGEST", "Invalid digest used"))
+        Digest::from_sdk_name(&name).map_err(|_| {
+            throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::OSSL_EVP_INVALID_DIGEST,
+                "Invalid digest used",
+            )
+        })
     })
     .transpose()
 }
@@ -46,21 +52,36 @@ pub(crate) fn operation(
         mgf1_digest: mgf1.as_ref(),
         label: label.as_deref(),
     };
-    let operation = match operation.as_str() {
-        "publicEncrypt" => RsaOperation::PublicEncrypt,
-        "privateDecrypt" => RsaOperation::PrivateDecrypt,
-        "privateEncrypt" => RsaOperation::PrivateEncrypt,
-        "publicDecrypt" => RsaOperation::PublicDecrypt,
-        _ => return Err(RootedError::host("Invalid native RSA operation")),
-    };
+    let operation = rsa_operation(operation.as_str())?;
     let bytes = super::crypto_asymmetric_operations::rsa(&key, operation, &input, &options)
-        .map_err(|error| match error {
-            super::crypto_asymmetric::KeyError::OpenSsl(stack) => {
-                super::crypto_error_shared_vm::decorated(c, stack)
-            }
-            _ => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "RSA operation failed"),
-        })?;
+        .map_err(|error| rsa_failure(c, error))?;
     super::buffer_shared_vm::from_bytes(c, &bytes)
+}
+
+/// The RSA operation an SDK operation name selects.
+fn rsa_operation(name: &str) -> Result<RsaOperation, RootedError> {
+    match name {
+        "publicEncrypt" => Ok(RsaOperation::PublicEncrypt),
+        "privateDecrypt" => Ok(RsaOperation::PrivateDecrypt),
+        "privateEncrypt" => Ok(RsaOperation::PrivateEncrypt),
+        "publicDecrypt" => Ok(RsaOperation::PublicDecrypt),
+        _ => Err(RootedError::host("Invalid native RSA operation")),
+    }
+}
+
+/// The error a failed RSA operation throws: OpenSSL's stack, or a generic failure.
+fn rsa_failure(c: &mut Context<'_>, error: super::crypto_asymmetric::KeyError) -> RootedError {
+    match error {
+        super::crypto_asymmetric::KeyError::OpenSsl(stack) => {
+            super::crypto_error_shared_vm::decorated(c, stack)
+        }
+        _ => throw_plain_coded(
+            c,
+            Plain::Error,
+            crate::modules::codes::CRYPTO_OPERATION_FAILED,
+            "RSA operation failed",
+        ),
+    }
 }
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     for name in [

@@ -5,9 +5,9 @@
 //! nothing on V8-v7 (richards, deltablue, crypto, raytrace, navier-stokes scores within run
 //! noise, x86_64, 2026-11-29), where in Nov 7's richards a lane body took 300 ms to compile.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
-use std::sync::Arc;
 use std::task::Poll;
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -53,13 +53,28 @@ mod futex {
     /// Sleeps while `word` holds `expected`; returns at once where it does not.
     pub(super) fn wait(word: &AtomicU32, expected: u32) {
         // SAFETY: a private futex wait on a live word, with no timeout.
-        unsafe { libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG, expected, std::ptr::null::<libc::timespec>()) };
+        unsafe {
+            libc::syscall(
+                libc::SYS_futex,
+                word.as_ptr(),
+                libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
+                expected,
+                std::ptr::null::<libc::timespec>(),
+            )
+        };
     }
 
     /// Wakes the thread waiting on `word`.
     pub(super) fn wake(word: &AtomicU32) {
         // SAFETY: a private futex wake on a live word.
-        unsafe { libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG, 1) };
+        unsafe {
+            libc::syscall(
+                libc::SYS_futex,
+                word.as_ptr(),
+                libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG,
+                1,
+            )
+        };
     }
 }
 
@@ -113,7 +128,9 @@ impl Drop for Done {
 
 /// Runs `work` on the code generator's thread as `run_in_background` does, with a `Done` whose
 /// drop waits for it: for work that reads data the program owns by pointer.
-pub(in crate::vm) fn run_in_background_guarded<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> (Pending<T>, Done) {
+pub(in crate::vm) fn run_in_background_guarded<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> (Pending<T>, Done) {
     let done = Arc::new(Signal::default());
     let finished = RaiseOnDrop(Arc::clone(&done));
     let pending = run_in_background(move || {
@@ -148,15 +165,29 @@ impl<T: 'static> OffThread<T> {
     /// `work` on the code generator's thread, reading nothing the program owns.
     pub fn start<W: 'static>(work: W, run: fn(W) -> T) -> Self {
         let work = AssertSend(work);
-        Self { done: None, result: run_in_background(move || { let held = work; let AssertSend(work) = held; AssertSend(run(work)) }) }
+        Self {
+            done: None,
+            result: run_in_background(move || {
+                let held = work;
+                let AssertSend(work) = held;
+                AssertSend(run(work))
+            }),
+        }
     }
 
     /// `work` on the code generator's thread, which reads data the program keeps alive until
     /// it ends: dropping the driver waits for it.
     pub fn guarded<W: 'static>(work: W, run: fn(W) -> T) -> Self {
         let work = AssertSend(work);
-        let (result, done) = run_in_background_guarded(move || { let held = work; let AssertSend(work) = held; AssertSend(run(work)) });
-        Self { done: Some(done), result }
+        let (result, done) = run_in_background_guarded(move || {
+            let held = work;
+            let AssertSend(work) = held;
+            AssertSend(run(work))
+        });
+        Self {
+            done: Some(done),
+            result,
+        }
     }
 
     /// A result already in hand (a tier that builds its code at once), polled as any other.
@@ -182,8 +213,9 @@ impl<T: 'static> OffThread<T> {
 const CODEGEN_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Runs `work` on the code generator's thread, started on the first call.
-pub fn run_in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Pending<T> {
-    static QUEUE: std::sync::OnceLock<Option<(Sender<Work>, Arc<Signal>)>> = std::sync::OnceLock::new();
+pub fn run_in_background<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Pending<T> {
     let (deliver, result) = std::sync::mpsc::sync_channel(1);
     let ended = Arc::new(Signal::default());
     let raise = RaiseOnDrop(Arc::clone(&ended));
@@ -193,13 +225,30 @@ pub fn run_in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 's
         let _ = deliver.send(work());
     });
     let pending = Pending { result, ended };
-    // Tests read what a compile published right after the entry that started it, and a
+    // Tests (and the engine's, through `test-support`) read what a compile published right after the entry that
+    // started it, and a
     // fixed-work measurement (`QUENCH_DEV=sync-compile`) sees the code a run installs.
-    if cfg!(test) || crate::trace::Dev::SyncCompile.on() {
+    if cfg!(any(test, feature = "test-support")) || crate::trace::Dev::SyncCompile.on() {
         job();
         return pending;
     }
-    let queue = QUEUE.get_or_init(|| {
+    // Without its thread, the work runs now: the caller polls a result that is ready.
+    match code_generator_queue() {
+        Some((queue, queued)) => match queue.send(job) {
+            Ok(()) => queued.raise(),
+            Err(std::sync::mpsc::SendError(job)) => job(),
+        },
+        None => job(),
+    }
+    pending
+}
+
+/// The code generator's job queue and its wake signal, its thread started on the first call; `None` where
+/// the thread could not start.
+fn code_generator_queue() -> &'static Option<(Sender<Work>, Arc<Signal>)> {
+    static QUEUE: std::sync::OnceLock<Option<(Sender<Work>, Arc<Signal>)>> =
+        std::sync::OnceLock::new();
+    QUEUE.get_or_init(|| {
         let (queue, jobs) = std::sync::mpsc::channel::<Work>();
         let queued = Arc::new(Signal::default());
         let served = Arc::clone(&queued);
@@ -209,16 +258,7 @@ pub fn run_in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 's
             .spawn(move || serve(&jobs, &served))
             .ok()
             .map(|_| (queue, queued))
-    });
-    // Without its thread, the work runs now: the caller polls a result that is ready.
-    match queue {
-        Some((queue, queued)) => match queue.send(job) {
-            Ok(()) => queued.raise(),
-            Err(std::sync::mpsc::SendError(job)) => job(),
-        },
-        None => job(),
-    }
-    pending
+    })
 }
 
 /// The code generator's loop. Its large scratch lives in its own arena (`quench_alloc::adopt_scratch_thread`),
@@ -235,7 +275,9 @@ fn serve(jobs: &Receiver<Work>, queued: &Signal) {
         taken = taken.wrapping_add(1);
         match jobs.try_recv() {
             Ok(job) => {
-                crate::compile::compile_phase_boundary(crate::compile::CompilePhase::NativeCodeBegin);
+                crate::compile::compile_phase_boundary(
+                    crate::compile::CompilePhase::NativeCodeBegin,
+                );
                 job();
                 release_compile_scratch();
             }

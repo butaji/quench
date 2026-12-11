@@ -1,55 +1,27 @@
 //! Process credentials: user and group ids, by id or by name, and the OS errors their calls raise.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_with_code, Plain};
 use super::*;
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_with_code, Plain};
 
-pub(crate) fn getuid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::getuid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
+/// `process.getuid()`, `geteuid()`, `getgid()` and `getegid()`: the libc call of the same
+/// name, `0` off Unix.
+macro_rules! id_getter {
+    ($($name:ident),*) => {$(
+        pub(crate) fn $name(
+            context: &mut NativeContext<'_>,
+            _: RootId,
+            _: &[RootId],
+        ) -> Result<RootId, RootedError> {
+            #[cfg(unix)]
+            let id = unsafe { libc::$name() };
+            #[cfg(not(unix))]
+            let id = 0u32;
+            Ok(context.number(id as f64))
+        }
+    )*};
 }
 
-pub(crate) fn geteuid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::geteuid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
-}
-
-pub(crate) fn getgid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::getgid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
-}
-
-pub(crate) fn getegid(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    #[cfg(unix)]
-    let id = unsafe { libc::getegid() };
-    #[cfg(not(unix))]
-    let id = 0u32;
-    Ok(context.number(id as f64))
-}
+id_getter!(getuid, geteuid, getgid, getegid);
 
 #[derive(Clone, Copy)]
 pub(super) enum CredentialKind {
@@ -161,7 +133,7 @@ pub(super) fn unknown_credential(
     throw_process_error(
         context,
         &format!("{kind} identifier does not exist: {name}"),
-        "ERR_UNKNOWN_CREDENTIAL",
+        crate::modules::codes::UNKNOWN_CREDENTIAL,
         false,
     )
 }
@@ -193,7 +165,11 @@ fn parse_credential_id(
                 "The value of \"id\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, "ERR_OUT_OF_RANGE"));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::OUT_OF_RANGE,
+            ));
         }
         Ok(number as u32)
     } else if let Some(name) = context.string_text(value)? {
@@ -205,7 +181,7 @@ fn parse_credential_id(
             return Err(throw_process_error(
                 context,
                 &format!("{noun} identifier does not exist: {name}"),
-                "ERR_UNKNOWN_CREDENTIAL",
+                crate::modules::codes::UNKNOWN_CREDENTIAL,
                 false,
             )?);
         };
@@ -297,7 +273,7 @@ pub(super) fn credential_type_error(
     throw_process_error(
         context,
         &format!("The \"id\" argument must be one of type number or string. Received {received}"),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -308,7 +284,16 @@ pub(super) fn throw_process_error(
     code: &str,
     type_error: bool,
 ) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, if type_error { Plain::TypeError } else { Plain::Error }, code, message))
+    Ok(throw_plain_coded(
+        context,
+        if type_error {
+            Plain::TypeError
+        } else {
+            Plain::Error
+        },
+        code,
+        message,
+    ))
 }
 
 fn errno_name(errno: i32) -> &'static str {

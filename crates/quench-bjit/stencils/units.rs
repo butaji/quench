@@ -17,7 +17,6 @@ pub(crate) struct Unpacked {
     pub(crate) negative: bool,
     pub(crate) exponent: i32,
     pub(crate) significand: u64,
-    pub(crate) infinite_or_nan: bool,
 }
 
 #[inline(always)]
@@ -27,7 +26,6 @@ pub(crate) fn unpack(bits: u64) -> Unpacked {
         negative: bits >> (u64::BITS - 1) != 0,
         exponent: biased as i32 - EXPONENT_BIAS,
         significand: (bits & (IMPLICIT_BIT - 1)) | IMPLICIT_BIT,
-        infinite_or_nan: biased == EXPONENT_MASK,
     }
 }
 
@@ -36,16 +34,29 @@ pub(crate) fn unpack(bits: u64) -> Unpacked {
 /// where the value is below 1 in magnitude).
 #[inline(always)]
 pub(crate) fn to_int32(value: f64) -> i32 {
-    let Unpacked { negative, exponent, significand, .. } = unpack(value.to_bits());
+    let Unpacked {
+        negative,
+        exponent,
+        significand,
+        ..
+    } = unpack(value.to_bits());
     let whole = if exponent < 0 {
         0
     } else if exponent >= FRACTION_BITS as i32 {
         let shift = (exponent - FRACTION_BITS as i32) as u32;
-        if shift >= u32::BITS { 0 } else { (significand << shift) as u32 }
+        if shift >= u32::BITS {
+            0
+        } else {
+            (significand << shift) as u32
+        }
     } else {
         (significand >> (FRACTION_BITS as i32 - exponent) as u32) as u32
     };
-    (if negative { whole.wrapping_neg() } else { whole }) as i32
+    (if negative {
+        whole.wrapping_neg()
+    } else {
+        whole
+    }) as i32
 }
 
 /// ToUint8Clamp of a binary64's bits: the staged body `math::clamp_u8`, which this build mounts.

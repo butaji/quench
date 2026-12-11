@@ -74,10 +74,14 @@ impl Drop for App {
 
 /// Replace a file's contents with a new modification time even within one clock tick.
 fn write_new_version(path: &Path, source: &str) {
-    let before = std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
+    let before = std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok();
     loop {
         std::fs::write(path, source).unwrap();
-        let after = std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
+        let after = std::fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .ok();
         if after != before {
             return;
         }
@@ -156,12 +160,18 @@ fn typescript_dependency_accepted_by_its_importer() {
                  console.log('start ' + area(2));\n\
                  import.meta.hot!.accept('./shape.ts', (shape: { area(side: number): number }) => console.log('accepted ' + shape.area(2)));\n",
             ),
-            ("shape.ts", "export function area(side: number): number { return side * side; }\n"),
+            (
+                "shape.ts",
+                "export function area(side: number): number { return side * side; }\n",
+            ),
         ],
         "main.ts",
     );
     app.expect("start 4");
-    app.edit("shape.ts", "export function area(side: number): number { return side * side * 10; }\n");
+    app.edit(
+        "shape.ts",
+        "export function area(side: number): number { return side * side * 10; }\n",
+    );
     app.expect("accepted 40");
 }
 
@@ -170,7 +180,10 @@ fn unaccepted_edit_restarts_the_process() {
     let app = App::start(
         "restart",
         &[
-            ("main.cjs", "console.log('start ' + require('./dep.cjs').value);\n"),
+            (
+                "main.cjs",
+                "console.log('start ' + require('./dep.cjs').value);\n",
+            ),
             ("dep.cjs", "exports.value = 1;\n"),
         ],
         "main.cjs",
@@ -179,9 +192,15 @@ fn unaccepted_edit_restarts_the_process() {
     app.edit("dep.cjs", "exports.value = 2;\n");
     app.expect("start 2");
     // A declined self-accepting module restarts too.
-    app.edit("dep.cjs", "module.hot.accept(); module.hot.decline(); exports.value = 3;\n");
+    app.edit(
+        "dep.cjs",
+        "module.hot.accept(); module.hot.decline(); exports.value = 3;\n",
+    );
     app.expect("start 3");
-    app.edit("dep.cjs", "module.hot.accept(); module.hot.decline(); exports.value = 4;\n");
+    app.edit(
+        "dep.cjs",
+        "module.hot.accept(); module.hot.decline(); exports.value = 4;\n",
+    );
     app.expect("start 4");
 }
 
@@ -191,13 +210,24 @@ fn without_the_flag_modules_have_no_hot_api_and_the_process_exits() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("main.cjs"), "console.log(typeof module.hot);\n").unwrap();
-    std::fs::write(root.join("main.mjs"), "console.log(typeof import.meta.hot);\n").unwrap();
+    std::fs::write(
+        root.join("main.mjs"),
+        "console.log(typeof import.meta.hot);\n",
+    )
+    .unwrap();
     for entry in ["main.cjs", "main.mjs"] {
-        let output = Command::new(QUENCH).arg(root.join(entry)).env_remove("NODE_OPTIONS").output().unwrap();
+        let output = Command::new(QUENCH)
+            .arg(root.join(entry))
+            .env_remove("NODE_OPTIONS")
+            .output()
+            .unwrap();
         assert!(output.status.success());
         assert_eq!(String::from_utf8_lossy(&output.stdout), "undefined\n");
     }
-    let output = Command::new(QUENCH).args(["--hmr", "-e", "1"]).output().unwrap();
+    let output = Command::new(QUENCH)
+        .args(["--hmr", "-e", "1"])
+        .output()
+        .unwrap();
     assert!(!output.status.success());
     let _ = std::fs::remove_dir_all(&root);
 }

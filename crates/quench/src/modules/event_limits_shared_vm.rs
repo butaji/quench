@@ -1,14 +1,13 @@
 //! Node's shared listener limit and its emitter/target projections.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{get, is_nullish, set};
+use crate::modules::js::{get, is_nullish, node_state, set};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;
 // AbortSignal disables leak warnings by default, independently of emitter defaults.
 pub(crate) const ABORT_SIGNAL_MAX_LISTENERS: f64 = 0.0;
-
 
 // Keep strict JavaScript assignment errors in the runtime's property semantics.
 fn assign(
@@ -23,11 +22,7 @@ fn assign(
     context.call_rooted(operation, undefined, &[object, key, value])?;
     Ok(())
 }
-fn validate(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
+fn validate(context: &mut NativeContext<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
     let Some(number) = context
         .rooted_value(value)
         .and_then(|value| value.as_number())
@@ -38,15 +33,20 @@ fn validate(
     };
     if number.is_nan() || number < 0.0 {
         let received = super::util_shared_vm::range_error_received(context, value)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
-            "The value of \"{name}\" is out of range. It must be >= 0. Received {received}"
-        )));
+        return Err(throw_plain_coded(
+            context,
+            Plain::RangeError,
+            crate::modules::codes::OUT_OF_RANGE,
+            &format!(
+                "The value of \"{name}\" is out of range. It must be >= 0. Received {received}"
+            ),
+        ));
     }
     Ok(())
 }
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let data = state
         .borrow()
         .event_targets_api
@@ -54,26 +54,8 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let global = context.global_root()?;
     let emitter = get(context, global, "__nodeEventEmitter")?;
     let prototype = get(context, emitter, "prototype")?;
-    // Node's `EventEmitter.setMaxListeners` is an anonymous function assignment.
-    for (target, name, function_name, operation) in [
-        (prototype, "getMaxListeners", "getMaxListeners", marked_operation!("emitterProtoMaxGet")),
-        (prototype, "setMaxListeners", "setMaxListeners", marked_operation!("emitterProtoMaxSet")),
-        (emitter, "getMaxListeners", "getMaxListeners", marked_operation!("eventsMaxGet")),
-        (emitter, "setMaxListeners", "", marked_operation!("eventsMaxSet")),
-    ] {
-        let key = context.string_rooted(name);
-        let value = context.host_function_named_with_data(operation.id(), function_name, data)?;
-        context.define_data_property_rooted(target, key, value, true, true, true)?;
-    }
-    let descriptor = context.null_object_rooted()?;
-    let getter = context.host_function_named_with_data(crate::host::shared_vm::operation!("eventsDefaultMaxGet"), "get", data)?;
-    let setter = context.host_function_named_with_data(crate::host::shared_vm::operation!("eventsDefaultMaxSet"), "set", data)?;
-    set(context, descriptor, "get", getter)?;
-    set(context, descriptor, "set", setter)?;
-    let yes = context.boolean(true);
-    set(context, descriptor, "enumerable", yes)?;
-    let key = context.string_rooted("defaultMaxListeners");
-    context.define_property_descriptor_rooted(emitter, key, descriptor)?;
+    define_max_listener_methods(context, data, emitter, prototype)?;
+    define_default_max_listeners(context, data, emitter)?;
     for (name, field) in [
         ("kMaxEventTargetListeners", "maxKey"),
         ("kMaxEventTargetListenersWarned", "warnedKey"),
@@ -82,6 +64,73 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         let value = get(context, data, field)?;
         context.define_data_property_rooted(emitter, key, value, false, false, false)?;
     }
+    Ok(())
+}
+
+/// Defines `getMaxListeners` and `setMaxListeners` on the EventEmitter prototype and on the
+/// emitter constructor. Node's `EventEmitter.setMaxListeners` is an anonymous function assignment.
+fn define_max_listener_methods(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    emitter: RootId,
+    prototype: RootId,
+) -> Result<(), RootedError> {
+    for (target, name, function_name, operation) in [
+        (
+            prototype,
+            "getMaxListeners",
+            "getMaxListeners",
+            marked_operation!("emitterProtoMaxGet"),
+        ),
+        (
+            prototype,
+            "setMaxListeners",
+            "setMaxListeners",
+            marked_operation!("emitterProtoMaxSet"),
+        ),
+        (
+            emitter,
+            "getMaxListeners",
+            "getMaxListeners",
+            marked_operation!("eventsMaxGet"),
+        ),
+        (
+            emitter,
+            "setMaxListeners",
+            "",
+            marked_operation!("eventsMaxSet"),
+        ),
+    ] {
+        let key = context.string_rooted(name);
+        let value = context.host_function_named_with_data(operation.id(), function_name, data)?;
+        context.define_data_property_rooted(target, key, value, true, true, true)?;
+    }
+    Ok(())
+}
+
+/// Defines the emitter's `defaultMaxListeners` accessor pair over the shared default.
+fn define_default_max_listeners(
+    context: &mut NativeContext<'_>,
+    data: RootId,
+    emitter: RootId,
+) -> Result<(), RootedError> {
+    let descriptor = context.null_object_rooted()?;
+    let getter = context.host_function_named_with_data(
+        crate::host::shared_vm::operation!("eventsDefaultMaxGet"),
+        "get",
+        data,
+    )?;
+    let setter = context.host_function_named_with_data(
+        crate::host::shared_vm::operation!("eventsDefaultMaxSet"),
+        "set",
+        data,
+    )?;
+    set(context, descriptor, "get", getter)?;
+    set(context, descriptor, "set", setter)?;
+    let yes = context.boolean(true);
+    set(context, descriptor, "enumerable", yes)?;
+    let key = context.string_rooted("defaultMaxListeners");
+    context.define_property_descriptor_rooted(emitter, key, descriptor)?;
     Ok(())
 }
 

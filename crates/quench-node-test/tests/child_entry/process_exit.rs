@@ -41,6 +41,17 @@ fn fatal_source_excerpts_use_compiler_snapshots_and_commonjs_origins() {
     assert_eq!(positions[0], positions[1]);
 }
 
+fn assert_observations_agree(
+    observations: &[quench_node_test::case_process::CaseObservation; 2],
+    value: &str,
+) {
+    assert_eq!(
+        observations[0].exit_code, observations[1].exit_code,
+        "{value}"
+    );
+    assert_eq!(observations[0].stdout, observations[1].stdout, "{value}");
+}
+
 #[test]
 fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
     for value in [
@@ -54,7 +65,9 @@ fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
         "1n",
         "({valueOf(){console.log('coerce');throw Error('marker')}})",
     ] {
-        let source = format!("process.on('exit',()=>console.log('must-not-emit'));console.log('before');process.reallyExit({value});console.log('must-not-return');");
+        let source = format!(
+            "process.on('exit',()=>console.log('must-not-emit'));console.log('before');process.reallyExit({value});console.log('must-not-return');"
+        );
         let observations = ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
             let mut command = Command::new(executable);
             command.args(["-e", &source]);
@@ -73,11 +86,7 @@ fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
                 String::from_utf8_lossy(&observation.stderr)
             );
         }
-        assert_eq!(
-            observations[0].exit_code, observations[1].exit_code,
-            "{value}"
-        );
-        assert_eq!(observations[0].stdout, observations[1].stdout, "{value}");
+        assert_observations_agree(&observations, value);
     }
 }
 

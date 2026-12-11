@@ -1,9 +1,9 @@
 //! The rows a stitch spans and the registers live at each: a stitched program (`stitch`) of a
 //! function or of a loop region spans its rows, numbered from 0, and holds the liveness it derived
 //! for them, so webs, homes and exits are keyed by the row index.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// Bits in a word of a live set.
 pub(crate) const WORD: usize = u64::BITS as usize;
@@ -14,7 +14,10 @@ pub(crate) use quench_runtime::vm::engine_types::Live;
 impl Live {
     /// An empty table over `registers` registers.
     pub(crate) fn new(registers: usize) -> Self {
-        Self { words: registers.div_ceil(WORD), bits: Vec::new() }
+        Self {
+            words: registers.div_ceil(WORD),
+            bits: Vec::new(),
+        }
     }
 
     /// Appends the next row, with the registers `live` names live.
@@ -28,7 +31,11 @@ impl Live {
 
     fn is_live(&self, row: u32, register: Register) -> bool {
         let (word, bit) = (usize::from(register) / WORD, usize::from(register) % WORD);
-        word < self.words && self.bits.get(row as usize * self.words + word).is_some_and(|bits| bits >> bit & 1 != 0)
+        word < self.words
+            && self
+                .bits
+                .get(row as usize * self.words + word)
+                .is_some_and(|bits| bits >> bit & 1 != 0)
     }
 }
 
@@ -44,7 +51,12 @@ pub(crate) struct Span<'a> {
 impl<'a> Span<'a> {
     /// The span of a stitched program of `rows` rows over the span `region` holds of its function.
     pub(crate) fn of(region: &'a LoopRegion, rows: usize, live: &'a Live) -> Self {
-        Self { region, header: 0, backedge: rows as u32 - 1, live }
+        Self {
+            region,
+            header: 0,
+            backedge: rows as u32 - 1,
+            live,
+        }
     }
 
     /// Whether the interpreter may read `register` resuming at row `pc`.

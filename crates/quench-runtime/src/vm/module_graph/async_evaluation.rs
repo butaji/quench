@@ -149,7 +149,11 @@ impl Vm {
         extends_component.then_some((dependency_root, cycle))
     }
 
-    pub(in crate::vm) fn merge_async_cycle_root(&mut self, root: &ModuleIdentity, cycle: &[ModuleIdentity]) {
+    pub(in crate::vm) fn merge_async_cycle_root(
+        &mut self,
+        root: &ModuleIdentity,
+        cycle: &[ModuleIdentity],
+    ) {
         let previous_roots = cycle
             .iter()
             .filter_map(|member| {
@@ -197,41 +201,10 @@ impl Vm {
         if state == PromiseState::Fulfilled {
             self.refresh_static_module_bindings(p, value)?;
         }
-        if state == PromiseState::Fulfilled
-            && self
-                .realm
-                .promise
-                .modules
-                .get(cache_key)
-                .and_then(ModuleRecord::evaluation_promise)
-                .is_some_and(|promise| {
-                    self.promise_record(promise)
-                        .is_some_and(|record| record.state() == PromiseState::Pending)
-                })
-        {
-            let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
-                return Err(
-                    self.type_error(p, "module record disappeared during evaluation".into())
-                );
-            };
-            record.begin_async_evaluation(value)?;
-            self.realm
-                .promise
-                .async_module_order
-                .push_back(cache_key.to_owned());
-            return Ok(());
+        if state == PromiseState::Fulfilled && self.evaluation_promise_pending(cache_key) {
+            return self.begin_async_module_evaluation(p, cache_key, value);
         }
-        let deferred_namespace = self
-            .realm
-            .promise
-            .modules
-            .get(cache_key)
-            .and_then(ModuleRecord::deferred_namespace);
-        if state == PromiseState::Fulfilled
-            && let Some(namespace) = deferred_namespace
-        {
-            self.copy_module_namespace(value, namespace, p)?;
-        }
+        self.copy_fulfilled_deferred_namespace(p, cache_key, state, value)?;
         let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
             return Err(self.type_error(p, "module record disappeared during evaluation".into()));
         };
@@ -244,6 +217,59 @@ impl Vm {
             return Err(self.type_error(p, "module record was not evaluating".into()));
         };
         self.settle_module_waiters(p, cache_key, waiters, state, value)
+    }
+
+    /// Whether the module's evaluation promise is still pending, so it settles asynchronously.
+    fn evaluation_promise_pending(&self, cache_key: &str) -> bool {
+        self.realm
+            .promise
+            .modules
+            .get(cache_key)
+            .and_then(ModuleRecord::evaluation_promise)
+            .is_some_and(|promise| {
+                self.promise_record(promise)
+                    .is_some_and(|record| record.state() == PromiseState::Pending)
+            })
+    }
+
+    /// Records a module whose evaluation is still pending as an async evaluation, in order.
+    fn begin_async_module_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        cache_key: &str,
+        value: Value,
+    ) -> Result<(), JsError> {
+        let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
+            return Err(self.type_error(p, "module record disappeared during evaluation".into()));
+        };
+        record.begin_async_evaluation(value)?;
+        self.realm
+            .promise
+            .async_module_order
+            .push_back(cache_key.to_owned());
+        Ok(())
+    }
+
+    /// A fulfilled module's deferred namespace takes the module's exports.
+    fn copy_fulfilled_deferred_namespace(
+        &mut self,
+        p: &ResidualProgram,
+        cache_key: &str,
+        state: PromiseState,
+        value: Value,
+    ) -> Result<(), JsError> {
+        let deferred_namespace = self
+            .realm
+            .promise
+            .modules
+            .get(cache_key)
+            .and_then(ModuleRecord::deferred_namespace);
+        if state == PromiseState::Fulfilled
+            && let Some(namespace) = deferred_namespace
+        {
+            self.copy_module_namespace(value, namespace, p)?;
+        }
+        Ok(())
     }
 
     pub(in crate::vm) fn settle_module_waiters(
@@ -261,7 +287,11 @@ impl Vm {
             let outcome = match state {
                 PromiseState::Fulfilled => ModuleOutcome::Evaluated(value),
                 PromiseState::Rejected => ModuleOutcome::Errored(value),
-                PromiseState::Pending => return Err(JsError::validation("pending module has no settlement".into())),
+                PromiseState::Pending => {
+                    return Err(JsError::validation(
+                        "pending module has no settlement".into(),
+                    ));
+                }
             };
             for &waiter in &waiters {
                 vm.settle_dynamic_import_waiter(p, waiter, outcome)?;
@@ -290,7 +320,8 @@ impl Vm {
                 request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
                     && request.module_type.as_deref().unwrap_or("javascript") == "javascript"
             }) {
-                let dependency = self.resolve_module_request(p, &parent.name, request)?
+                let dependency = self
+                    .resolve_module_request(p, &parent.name, request)?
                     .ok_or_else(|| {
                         self.type_error(p, "static module request was not resolved".into())
                     })?;
@@ -306,8 +337,7 @@ impl Vm {
     /// waits for the agent checkpoint after the existing microtasks have drained.
     pub(in crate::vm) fn static_module_jobs_pending(&self) -> bool {
         let promise = &self.realm.promise;
-        !promise.waiting_static_modules.is_empty()
-            || promise.async_module_settled
+        !promise.waiting_static_modules.is_empty() || promise.async_module_settled
     }
 
     /// Marks `promise` as one a module's async evaluation waits on; module advancement
@@ -323,30 +353,40 @@ impl Vm {
     /// Runs `f` as one batch of dependency evaluations: modules it evaluates leave their
     /// pending jobs to the outermost batch (`deferred_dependency_batch`). Whether this batch
     /// is the outermost comes back with `f`'s result.
-    pub(in crate::vm) fn in_dependency_batch<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, bool) {
-        let outer = std::mem::replace(&mut self.deferred_dependency_batch, true);
+    pub(in crate::vm) fn in_dependency_batch<R>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> (R, bool) {
+        let outer = std::mem::replace(&mut self.module.deferred_dependency_batch, true);
         let result = f(self);
-        self.deferred_dependency_batch = outer;
+        self.module.deferred_dependency_batch = outer;
         (result, !outer)
     }
 
     /// Async-evaluating modules whose evaluation promise has settled: the ones module
     /// advancement completes, as (key, promise, namespace).
     fn settled_async_modules(&self) -> impl Iterator<Item = (&String, Value, Value)> + '_ {
-        self.realm.promise.async_module_order.iter().filter_map(|key| {
-            let module = self.realm.promise.modules.get(key)?;
-            if module.phase() != ModulePhase::EvaluatingAsync {
-                return None;
-            }
-            let promise = module.evaluation_promise()?;
-            let settled = self
-                .promise_record(promise)
-                .is_some_and(|record| record.state() != PromiseState::Pending);
-            settled.then_some((key, promise, module.pending_namespace()?))
-        })
+        self.realm
+            .promise
+            .async_module_order
+            .iter()
+            .filter_map(|key| {
+                let module = self.realm.promise.modules.get(key)?;
+                if module.phase() != ModulePhase::EvaluatingAsync {
+                    return None;
+                }
+                let promise = module.evaluation_promise()?;
+                let settled = self
+                    .promise_record(promise)
+                    .is_some_and(|record| record.state() != PromiseState::Pending);
+                settled.then_some((key, promise, module.pending_namespace()?))
+            })
     }
 
-    pub(in crate::vm) fn settle_pending_async_modules(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn settle_pending_async_modules(
+        &mut self,
+        p: &ResidualProgram,
+    ) -> Result<(), JsError> {
         if !std::mem::take(&mut self.realm.promise.async_module_settled) {
             return Ok(());
         }
@@ -404,47 +444,56 @@ impl Vm {
             if request.module_type.as_deref().unwrap_or("javascript") != "javascript" {
                 continue;
             }
-            let dependency = self.resolve_module_request(p, &module.name, request)?
+            let dependency = self
+                .resolve_module_request(p, &module.name, request)?
                 .ok_or_else(|| {
                     self.type_error(p, "static module request was not resolved".into())
                 })?;
-            let dependency_key = module_cache_key(&dependency.name, "javascript");
-            let module_identity =
-                crate::module_identity::normalize(std::path::Path::new(&module.name));
-            let dependency_state = self
-                .realm
-                .promise
-                .modules
-                .get(&dependency_key)
-                .map(|record| (record.phase(), record.async_cycle_root().cloned()));
-            let Some((phase, cycle_root)) = dependency_state else {
-                continue;
-            };
-            if cycle_root.as_ref() == Some(&module_identity)
-                && phase == ModulePhase::WaitingForDependencies
-            {
-                continue;
-            }
-            if phase.awaits_async_evaluation() {
-                return Ok(true);
-            }
-            let cycle_root_phase = cycle_root
-                .as_ref()
-                .filter(|root| **root != module_identity)
-                .and_then(|root| {
-                    self.realm
-                        .promise
-                        .modules
-                        .get(&module_cache_key(&root.text(), "javascript"))
-                })
-                .map(ModuleRecord::phase);
-            if matches!(
-                cycle_root_phase,
-                Some(ModulePhase::EvaluatingAsync | ModulePhase::WaitingForDependencies)
-            ) {
+            if self.dependency_awaits_async_evaluation(module, &dependency) {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Whether one evaluation dependency keeps its importer waiting on an async evaluation.
+    fn dependency_awaits_async_evaluation(
+        &self,
+        module: &ModuleSource,
+        dependency: &ModuleSource,
+    ) -> bool {
+        let dependency_key = module_cache_key(&dependency.name, "javascript");
+        let module_identity = crate::module_identity::normalize(std::path::Path::new(&module.name));
+        let dependency_state = self
+            .realm
+            .promise
+            .modules
+            .get(&dependency_key)
+            .map(|record| (record.phase(), record.async_cycle_root().cloned()));
+        let Some((phase, cycle_root)) = dependency_state else {
+            return false;
+        };
+        if cycle_root.as_ref() == Some(&module_identity)
+            && phase == ModulePhase::WaitingForDependencies
+        {
+            return false;
+        }
+        if phase.awaits_async_evaluation() {
+            return true;
+        }
+        let cycle_root_phase = cycle_root
+            .as_ref()
+            .filter(|root| **root != module_identity)
+            .and_then(|root| {
+                self.realm
+                    .promise
+                    .modules
+                    .get(&module_cache_key(&root.text(), "javascript"))
+            })
+            .map(ModuleRecord::phase);
+        matches!(
+            cycle_root_phase,
+            Some(ModulePhase::EvaluatingAsync | ModulePhase::WaitingForDependencies)
+        )
     }
 }

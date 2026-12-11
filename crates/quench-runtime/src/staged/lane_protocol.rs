@@ -26,7 +26,11 @@ pub const fn return_status(pc: u32) -> u32 {
 /// The record a return status names, or `None` where `status` is not one (a named status, or no
 /// status at all). The one decoder of `return_status`; `LaneExit::read` and the linked entry use it.
 pub const fn return_status_pc(status: u32) -> Option<u32> {
-    if status >= GENERAL_RETURN_STATUS_BASE { Some(status - GENERAL_RETURN_STATUS_BASE) } else { None }
+    if status >= GENERAL_RETURN_STATUS_BASE {
+        Some(status - GENERAL_RETURN_STATUS_BASE)
+    } else {
+        None
+    }
 }
 
 /// The bits of a record's word its completion's PC is read from: the trampoline keeps their low 32
@@ -72,12 +76,57 @@ pub enum LaneStatus {
 
 impl LaneStatus {
     /// Every named status.
-    pub const ALL: [LaneStatus; 5] = [Self::NativeJsStopped, Self::Terminated, Self::Returned, Self::NotEntered, Self::Threw];
+    pub const ALL: [LaneStatus; 5] = [
+        Self::NativeJsStopped,
+        Self::Terminated,
+        Self::Returned,
+        Self::NotEntered,
+        Self::Threw,
+    ];
 
     /// The named status `status` is, or `None` where it is a return status naming a PC
     /// (`>= GENERAL_RETURN_STATUS_BASE`) or no status at all.
     pub fn of(status: u32) -> Option<Self> {
-        Self::ALL.iter().copied().find(|named| *named as u32 == status)
+        match status {
+            NATIVE_JS_STOPPED => Some(Self::NativeJsStopped),
+            TERMINATED_STATUS => Some(Self::Terminated),
+            LANE_BODY_RETURNED => Some(Self::Returned),
+            LANE_BODY_NOT_ENTERED => Some(Self::NotEntered),
+            LANE_BODY_THREW => Some(Self::Threw),
+            _ => None,
+        }
+    }
+}
+
+/// The decoded boundary outcome of a lane body or native run (`BodyStatus::decode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyStatus {
+    Returned { pc: u32, value: u64 },
+    Threw { pc: u32 },
+    Stopped { word: u64 },
+    NotEntered,
+    Terminated,
+    ReturnAt { pc: u32 },
+}
+
+impl BodyStatus {
+    /// Decodes a native run's raw `(status, word)` boundary into its payload enum;
+    /// `returned_pc` is evaluated only for `Returned` / `Threw`.
+    #[inline]
+    pub fn decode(status: u32, word: u64, returned_pc: impl FnOnce() -> u32) -> Self {
+        match LaneStatus::of(status) {
+            Some(LaneStatus::Terminated) => Self::Terminated,
+            Some(LaneStatus::Returned) => Self::Returned {
+                pc: returned_pc(),
+                value: word,
+            },
+            Some(LaneStatus::Threw) => Self::Threw { pc: returned_pc() },
+            Some(LaneStatus::NativeJsStopped) => Self::Stopped { word },
+            Some(LaneStatus::NotEntered) => Self::NotEntered,
+            None => Self::ReturnAt {
+                pc: return_status_pc(status).unwrap_or(0),
+            },
+        }
     }
 }
 
@@ -107,12 +156,30 @@ pub enum Outcome {
     Taken,
     /// Nothing ran: leaves at the call's pc.
     Missed,
-    /// Leaves with `NATIVE_JS_STOPPED` and `CALLEE_EXIT`.
-    Left,
-    /// Records the call's pc and leaves as a raise.
+    /// Leaves the lane with the leave's status (`leave_status`).
+    Leaves(Leave),
+}
+
+/// How a call row leaves the lane once its callee has run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// Stopped inside the callee's activation.
+    Callee,
+    /// The callee's body ended by an exception: the call's pc is recorded first.
     Raised,
-    /// Leaves with `TERMINATED_STATUS`.
+    /// The run terminated.
     Terminated,
+}
+
+impl Leave {
+    /// The (status, word) the lane's exit receives.
+    pub const fn status(self) -> (u32, u64) {
+        match self {
+            Leave::Callee => (NATIVE_JS_STOPPED, CALLEE_EXIT),
+            Leave::Raised => (LANE_BODY_THREW, 0),
+            Leave::Terminated => (TERMINATED_STATUS, 0),
+        }
+    }
 }
 
 /// The successor a helper's `status` selects. Any status but the four the rows continue or leave by
@@ -122,8 +189,8 @@ pub fn helper_outcome(status: u64) -> Outcome {
         LANE_CALL_COMPLETED => Outcome::Next,
         LANE_CALL_BRANCHED => Outcome::Taken,
         LANE_CALL_MISSED => Outcome::Missed,
-        LANE_CALL_LEFT => Outcome::Left,
-        LANE_CALL_RAISED => Outcome::Raised,
-        _ => Outcome::Terminated,
+        LANE_CALL_LEFT => Outcome::Leaves(Leave::Callee),
+        LANE_CALL_RAISED => Outcome::Leaves(Leave::Raised),
+        _ => Outcome::Leaves(Leave::Terminated),
     }
 }

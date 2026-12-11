@@ -1,9 +1,13 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::get;
 use crate::host::NodeHost;
+use crate::modules::js::{get, node_state};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
+
+#[path = "async_hook_registry_shared_vm/hook_setup.rs"]
+mod hook_setup;
+pub(crate) use hook_setup::initialize_hook;
 
 #[derive(Clone, Copy)]
 pub(super) enum HookKind {
@@ -79,14 +83,7 @@ impl Registry {
 }
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow()
-        .async_hooks
-        .registry
-        .api
-    {
+    if let Some(api) = node_state(context).borrow().async_hooks.registry.api {
         return Ok(api);
     }
     let api = context.null_object_rooted()?;
@@ -96,9 +93,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     )?;
     let fatal_error_key = context.string_rooted("fatalError");
     context.define_data_property_rooted(api, fatal_error_key, fatal_error, true, false, true)?;
-    let operations = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let operations = node_state(context)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
@@ -125,13 +120,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     let resource = context.object_rooted()?;
     context.assign_named_property_rooted(api, "defaultResource", resource)?;
     let retained = context.retain(api)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
-        .borrow_mut()
-        .async_hooks
-        .registry
-        .api = Some(retained);
+    node_state(context).borrow_mut().async_hooks.registry.api = Some(retained);
     Ok(api)
 }
 
@@ -142,57 +131,6 @@ fn key(
 ) -> Result<RootId, RootedError> {
     let keys = get(context, api, "keys")?;
     get(context, keys, &kind.index().to_string())
-}
-
-pub(crate) fn initialize_hook(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let undefined = context.undefined();
-    let hook = args.first().copied().unwrap_or(undefined);
-    let api = context.host_function_data()?;
-    for (index, kind) in HookKind::ALL.iter().enumerate() {
-        let value = args.get(index + 1).copied().unwrap_or(undefined);
-        if !context
-            .rooted_value(value)
-            .is_some_and(|v| v.is_undefined())
-            && !context.is_callable_rooted(value)?
-        {
-            return Err(throw_plain_coded(context, Plain::TypeError, "ERR_ASYNC_CALLBACK", &format!("hook.{} must be a function", kind.name())));
-        }
-    }
-    let track = args
-        .get(HookKind::ALL.len() + 1)
-        .copied()
-        .unwrap_or(undefined);
-    if !context
-        .rooted_value(track)
-        .is_some_and(|v| v.is_undefined() || v.as_bool().is_some())
-    {
-        return Err(super::util_shared_vm::argument_type_error(
-            context,
-            track,
-            "trackPromises",
-            "boolean",
-        )?);
-    }
-    let no_promise = context
-        .rooted_value(track)
-        .is_some_and(|v| v.as_bool() == Some(false));
-    let promise = args.get(HookKind::ALL.len()).copied().unwrap_or(undefined);
-    for (index, kind) in HookKind::ALL.iter().enumerate() {
-        let value = args.get(index + 1).copied().unwrap_or(undefined);
-        let key = key(context, api, *kind)?;
-        context.assign_property_rooted(hook, key, value)?;
-    }
-    if no_promise && context.is_callable_rooted(promise)? {
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false"));
-    }
-    let key = get(context, api, "noPromiseKey")?;
-    let value = context.boolean(no_promise);
-    context.assign_property_rooted(hook, key, value)?;
-    Ok(undefined)
 }
 
 pub(crate) fn enable(
@@ -234,7 +172,7 @@ fn transition(
     let tracks_promises = !context.truthy_rooted(no_promise)?;
     let method = get(context, api, if enable { "add" } else { "delete" })?;
     context.call_rooted(method, hooks, &[hook])?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let mut state = state.borrow_mut();
     let registry = &mut state.async_hooks.registry;
     let previous_total = registry.total();
@@ -275,7 +213,8 @@ pub(super) fn emit_runtime(
     if !runtime_has_hooks(runtime, kind) {
         return Ok(());
     }
-    let function = runtime.host_function(crate::host::shared_vm::operation!("asyncHookDispatch"))?;
+    let function =
+        runtime.host_function(crate::host::shared_vm::operation!("asyncHookDispatch"))?;
     let kind = runtime.root(quench_runtime::Value::number(kind.index() as f64));
     let id = runtime.root(quench_runtime::Value::number(id as f64));
     let result = runtime.call_rooted(function, function, &[kind, id]);
@@ -306,9 +245,7 @@ pub(crate) fn dispatch(
 }
 
 pub(super) fn has_hooks(context: &mut NativeContext<'_>, kind: HookKind) -> bool {
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .async_hooks
         .registry
@@ -319,7 +256,7 @@ pub(super) fn has_hooks(context: &mut NativeContext<'_>, kind: HookKind) -> bool
 /// Node's `enabledHooksExist()`: whether any async hook is enabled.
 pub(crate) fn hooks_exist(context: &mut NativeContext<'_>) -> Result<bool, RootedError> {
     let (api, snapshot) = {
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         let state = state.borrow();
         let registry = &state.async_hooks.registry;
         (registry.api, registry.snapshot)
@@ -358,7 +295,7 @@ pub(super) fn emit(
     if !has_hooks(context, kind) {
         return Ok(());
     }
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let (api, snapshot, nested) = {
         let state = state.borrow();
         let registry = &state.async_hooks.registry;
@@ -434,16 +371,31 @@ pub(super) fn emit(
 
 impl Registry {
     /// The hooks API a bootstrap built, with no hook installed.
-    pub(super) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(super) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { api, counts, depth, snapshot, promise_hook } = self;
+        let Self {
+            api,
+            counts,
+            depth,
+            snapshot,
+            promise_hook,
+        } = self;
         require_quiescent(
-            counts.iter().all(|count| *count == 0) && *depth == 0 && snapshot.is_none() && !promise_hook,
+            counts.iter().all(|count| *count == 0)
+                && *depth == 0
+                && snapshot.is_none()
+                && !promise_hook,
             "an async hook",
         )?;
         api.write(writer)
     }
-    pub(super) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(super) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         self.api = crate::host::startup_snapshot::HostSnap::read(reader)?;
         Ok(())
     }

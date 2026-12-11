@@ -104,7 +104,9 @@ impl StackGuard {
     pub fn enter_optional() -> Option<Self> {
         let current_stack_pointer = current_stack_pointer();
         let within = ACTIVE_TRANSITIONS.with(Cell::get) < OPTIONAL_TRANSITIONS
-            && STACK_ORIGIN.with(Cell::get).checked_sub(current_stack_pointer)
+            && STACK_ORIGIN
+                .with(Cell::get)
+                .checked_sub(current_stack_pointer)
                 .is_none_or(|distance| distance < OPTIONAL_STACK_BYTES);
         within.then(Self::enter).and_then(Result::ok)
     }
@@ -121,14 +123,22 @@ pub struct StackBudget {
 impl StackBudget {
     pub fn here() -> Self {
         let active = ACTIVE_TRANSITIONS.with(Cell::get);
-        let origin = if active == 0 { current_stack_pointer() } else { STACK_ORIGIN.with(Cell::get) };
-        Self { remaining: MAX_RECURSIVE_TRANSITIONS.saturating_sub(active), origin }
+        let origin = if active == 0 {
+            current_stack_pointer()
+        } else {
+            STACK_ORIGIN.with(Cell::get)
+        };
+        Self {
+            remaining: MAX_RECURSIVE_TRANSITIONS.saturating_sub(active),
+            origin,
+        }
     }
 
     /// Whether a transition `depth` levels below the entry fits.
     #[inline]
     pub fn admits(&self, depth: usize) -> bool {
-        depth < self.remaining && current_stack_pointer().abs_diff(self.origin) <= STACK_BUDGET_BYTES
+        depth < self.remaining
+            && current_stack_pointer().abs_diff(self.origin) <= STACK_BUDGET_BYTES
     }
 
     /// Whether a tree `depth` levels deep is admitted at every level without visiting it: the
@@ -159,7 +169,10 @@ pub struct StackLimit {
 
 impl StackLimit {
     /// Bounds that admit nothing, before any run read its own.
-    pub const CLOSED: Self = Self { floor: usize::MAX, ceiling: 0 };
+    pub const CLOSED: Self = Self {
+        floor: usize::MAX,
+        ceiling: 0,
+    };
 
     /// The bounds of the thread's current origin. They do not depend on the transition count,
     /// so bounds read by a nested run equal its caller's while the origin's transition is held.
@@ -168,7 +181,10 @@ impl StackLimit {
             0 => current_stack_pointer(),
             origin => origin,
         };
-        Self { floor: origin.saturating_sub(STACK_BUDGET_BYTES), ceiling: origin.saturating_add(STACK_BUDGET_BYTES) }
+        Self {
+            floor: origin.saturating_sub(STACK_BUDGET_BYTES),
+            ceiling: origin.saturating_add(STACK_BUDGET_BYTES),
+        }
     }
 
     /// Whether the stack pointer here is within the budget: `StackGuard::enter`'s distance
@@ -194,24 +210,28 @@ impl Drop for StackGuard {
 
 impl GuestCallGuard {
     /// How many more guest calls the thread admits before `enter` fails.
-    #[inline] pub fn remaining() -> usize {
+    #[inline]
+    pub fn remaining() -> usize {
         GUEST_CALL_LIMIT
             .with(Cell::get)
             .saturating_sub(ACTIVE_GUEST_CALLS.with(Cell::get))
     }
 
     /// How many more requested Wasm frame bytes the thread admits.
-    #[inline] pub fn remaining_storage_bytes() -> usize {
+    #[inline]
+    pub fn remaining_storage_bytes() -> usize {
         MAX_GUEST_FRAME_STORAGE_BYTES - ACTIVE_GUEST_FRAME_STORAGE_BYTES.with(Cell::get)
     }
 
-    #[inline] pub fn enter() -> Result<Self, StackExhausted> {
+    #[inline]
+    pub fn enter() -> Result<Self, StackExhausted> {
         Self::enter_with_storage(0)
     }
 
     /// Enter a guest activation and account its requested Wasm locals/registers.
     /// JavaScript activations use `enter`, which consumes depth but no Wasm storage.
-    #[inline] pub fn enter_with_storage(storage_bytes: usize) -> Result<Self, StackExhausted> {
+    #[inline]
+    pub fn enter_with_storage(storage_bytes: usize) -> Result<Self, StackExhausted> {
         ACTIVE_GUEST_CALLS.with(|depth| {
             let current = depth.get();
             let used_storage = ACTIVE_GUEST_FRAME_STORAGE_BYTES.with(Cell::get);
@@ -231,10 +251,10 @@ impl GuestCallGuard {
 }
 
 impl Drop for GuestCallGuard {
-    #[inline] fn drop(&mut self) {
+    #[inline]
+    fn drop(&mut self) {
         ACTIVE_GUEST_CALLS.with(|depth| depth.set(depth.get() - 1));
-        ACTIVE_GUEST_FRAME_STORAGE_BYTES
-            .with(|storage| storage.set(storage.get() - self.1));
+        ACTIVE_GUEST_FRAME_STORAGE_BYTES.with(|storage| storage.set(storage.get() - self.1));
     }
 }
 
@@ -312,7 +332,9 @@ mod tests {
             if !limit.admits() && limit_failed.is_none() {
                 *limit_failed = Some(depth);
             }
-            let Ok(_guard) = StackGuard::enter() else { return depth };
+            let Ok(_guard) = StackGuard::enter() else {
+                return depth;
+            };
             descend(limit, depth + 1, limit_failed)
         }
 

@@ -101,127 +101,9 @@ impl WasmConstantExpression {
             ConstantExpression::Known(value) => return Ok(*value),
             ConstantExpression::Dependent { operators } => operators,
         };
-        let error = |message: &str| Diagnostic::unsupported(name, message);
         let mut stack = Vec::new();
         for operator in operators.iter() {
-            let value = match *operator {
-                ConstantOperator::Value(value) => value,
-                ConstantOperator::Null(heap) => {
-                    // The validator checks the null heap type.
-                    let reference = wasmparser::RefType::new(true, heap)
-                        .expect("validated: null heap type");
-                    let ty = wasmparser::ValType::Ref(reference);
-                    let ty = match declarations {
-                        Some(owner) => owner.callable_value_type(ty),
-                        None => WasmType::from_wasm(ty),
-                    }
-                    .ok_or_else(|| error("Wasm null initializer requires a declaration owner"))?;
-                    ty.default_value()
-                        .ok_or_else(|| error("invalid Wasm null result contract"))?
-                }
-                ConstantOperator::Array { index, mode } => {
-                    let owner = declarations.ok_or_else(|| {
-                        error("Wasm array initializer requires a declaration owner")
-                    })?;
-                    owner
-                        .array_field(index)
-                        .ok_or_else(|| error("invalid Wasm array initializer declaration"))?;
-                    let base;
-                    let initialization = match mode {
-                        ArrayConstructor::Fixed(count) => {
-                            base = stack
-                                .len()
-                                .checked_sub(count as usize)
-                                .expect("validated: array initializer operands");
-                            WasmArrayInitializer::Fixed(&stack[base..])
-                        }
-                        ArrayConstructor::Default | ArrayConstructor::Repeated => {
-                            let Some(WasmValue::I32(count)) = stack.pop() else {
-                                unreachable!("validated: array initializer length is i32")
-                            };
-                            let initialization = if mode == ArrayConstructor::Default {
-                                WasmArrayInitializer::Default(count as u32)
-                            } else {
-                                let value = stack.pop().expect("validated: repeated array value");
-                                WasmArrayInitializer::Repeated {
-                                    count: count as u32,
-                                    value,
-                                }
-                            };
-                            base = stack.len();
-                            initialization
-                        }
-                    };
-                    let result = dependency(WasmInitializerEffect::Array {
-                        index,
-                        initialization,
-                    })?;
-                    stack.truncate(base);
-                    result
-                }
-                ConstantOperator::Struct { index, mode } => {
-                    let owner = declarations.ok_or_else(|| {
-                        error("Wasm struct initializer requires a declaration owner")
-                    })?;
-                    let fields = owner
-                        .struct_fields(index)
-                        .ok_or_else(|| error("invalid Wasm struct initializer declaration"))?;
-                    let descriptor = if mode.described() {
-                        Some(stack.pop().expect("validated: descriptor initializer operand"))
-                    } else {
-                        None
-                    };
-                    let base = stack
-                        .len()
-                        .checked_sub(if mode.defaulted() { 0 } else { fields.len() })
-                        .expect("validated: struct initializer operands");
-                    let result = dependency(WasmInitializerEffect::Struct {
-                        index,
-                        fields: if mode.defaulted() {
-                            None
-                        } else {
-                            Some(&stack[base..])
-                        },
-                        descriptor,
-                    })?;
-                    stack.truncate(base);
-                    result
-                }
-                ConstantOperator::Global(index) => {
-                    dependency(WasmInitializerEffect::Global(index))?
-                }
-                ConstantOperator::Function(index) => {
-                    dependency(WasmInitializerEffect::Function(index))?
-                }
-                ConstantOperator::ExternalConversion(conversion) => {
-                    let value = stack.pop().expect("validated: conversion initializer operand");
-                    dependency(WasmInitializerEffect::ExternalConversion { conversion, value })?
-                }
-                ConstantOperator::I31 => {
-                    let value = stack.pop().expect("validated: i31 operand");
-                    super::i31::I31Operator::New
-                        .apply(value)
-                        .map_err(|_| error("invalid Wasm i31 initializer"))?
-                }
-                ConstantOperator::I32(_) | ConstantOperator::I64(_) => {
-                    let right = stack.pop().expect("validated: binary constant operands");
-                    let left = stack.pop().expect("validated: binary constant operands");
-                    let value = match (operator, left, right) {
-                        (
-                            ConstantOperator::I32(op),
-                            WasmValue::I32(left),
-                            WasmValue::I32(right),
-                        ) => op.evaluate(left, right).map(WasmValue::I32),
-                        (
-                            ConstantOperator::I64(op),
-                            WasmValue::I64(left),
-                            WasmValue::I64(right),
-                        ) => op.evaluate(left, right),
-                        _ => unreachable!("validated: constant operands match the operator"),
-                    };
-                    value.map_err(|trap| Diagnostic::unsupported(name, trap.to_string()))?
-                }
-            };
+            let value = operator_value(operator, name, declarations, &mut stack, &mut dependency)?;
             stack.push(value);
         }
         // The validator checks that the expression leaves one value of the declared type.
@@ -229,6 +111,182 @@ impl WasmConstantExpression {
         debug_assert!(stack.is_empty() && value.fits_type(*expected));
         Ok(value)
     }
+}
+
+/// The value one operator of a constant expression produces, popping its operands off the stack.
+fn operator_value<D>(
+    operator: &ConstantOperator,
+    name: &str,
+    declarations: Option<&super::WasmTypes>,
+    stack: &mut Vec<WasmValue>,
+    dependency: &mut D,
+) -> Result<WasmValue, Diagnostic>
+where
+    D: FnMut(WasmInitializerEffect<'_>) -> Result<WasmValue, Diagnostic>,
+{
+    match *operator {
+        ConstantOperator::Value(value) => Ok(value),
+        ConstantOperator::Null(heap) => null_value(heap, name, declarations),
+        ConstantOperator::Array { index, mode } => {
+            array_value(index, mode, name, declarations, stack, dependency)
+        }
+        ConstantOperator::Struct { index, mode } => {
+            struct_value(index, mode, name, declarations, stack, dependency)
+        }
+        ConstantOperator::Global(index) => dependency(WasmInitializerEffect::Global(index)),
+        ConstantOperator::Function(index) => dependency(WasmInitializerEffect::Function(index)),
+        ConstantOperator::ExternalConversion(conversion) => {
+            let value = stack
+                .pop()
+                .expect("validated: conversion initializer operand");
+            dependency(WasmInitializerEffect::ExternalConversion { conversion, value })
+        }
+        ConstantOperator::I31 => {
+            let value = stack.pop().expect("validated: i31 operand");
+            super::i31::I31Operator::New
+                .apply(value)
+                .map_err(|_| Diagnostic::unsupported(name, "invalid Wasm i31 initializer"))
+        }
+        ConstantOperator::I32(_) | ConstantOperator::I64(_) => binary_value(operator, name, stack),
+    }
+}
+
+/// The default of a null reference's declared result type.
+fn null_value(
+    heap: wasmparser::HeapType,
+    name: &str,
+    declarations: Option<&super::WasmTypes>,
+) -> Result<WasmValue, Diagnostic> {
+    // The validator checks the null heap type.
+    let reference = wasmparser::RefType::new(true, heap).expect("validated: null heap type");
+    let ty = wasmparser::ValType::Ref(reference);
+    let ty = match declarations {
+        Some(owner) => owner.callable_value_type(ty),
+        None => WasmType::from_wasm(ty),
+    }
+    .ok_or_else(|| {
+        Diagnostic::unsupported(name, "Wasm null initializer requires a declaration owner")
+    })?;
+    ty.default_value()
+        .ok_or_else(|| Diagnostic::unsupported(name, "invalid Wasm null result contract"))
+}
+
+/// The operands an array constructor consumes, and the stack height its result replaces.
+fn array_initialization(
+    mode: ArrayConstructor,
+    stack: &mut Vec<WasmValue>,
+) -> (usize, WasmArrayInitializer<'_>) {
+    match mode {
+        ArrayConstructor::Fixed(count) => {
+            let base = stack
+                .len()
+                .checked_sub(count as usize)
+                .expect("validated: array initializer operands");
+            (base, WasmArrayInitializer::Fixed(&stack[base..]))
+        }
+        ArrayConstructor::Default => {
+            let count = pop_array_length(stack);
+            (stack.len(), WasmArrayInitializer::Default(count))
+        }
+        ArrayConstructor::Repeated => {
+            let count = pop_array_length(stack);
+            let value = stack.pop().expect("validated: repeated array value");
+            (stack.len(), WasmArrayInitializer::Repeated { count, value })
+        }
+    }
+}
+
+/// The length operand of an array constructor, popped off the stack.
+fn pop_array_length(stack: &mut Vec<WasmValue>) -> u32 {
+    let Some(WasmValue::I32(count)) = stack.pop() else {
+        unreachable!("validated: array initializer length is i32")
+    };
+    count as u32
+}
+
+fn array_value<D>(
+    index: u32,
+    mode: ArrayConstructor,
+    name: &str,
+    declarations: Option<&super::WasmTypes>,
+    stack: &mut Vec<WasmValue>,
+    dependency: &mut D,
+) -> Result<WasmValue, Diagnostic>
+where
+    D: FnMut(WasmInitializerEffect<'_>) -> Result<WasmValue, Diagnostic>,
+{
+    let owner = declarations.ok_or_else(|| {
+        Diagnostic::unsupported(name, "Wasm array initializer requires a declaration owner")
+    })?;
+    owner.array_field(index).ok_or_else(|| {
+        Diagnostic::unsupported(name, "invalid Wasm array initializer declaration")
+    })?;
+    let (base, initialization) = array_initialization(mode, stack);
+    let result = dependency(WasmInitializerEffect::Array {
+        index,
+        initialization,
+    })?;
+    stack.truncate(base);
+    Ok(result)
+}
+
+fn struct_value<D>(
+    index: u32,
+    mode: super::gc::StructConstruction,
+    name: &str,
+    declarations: Option<&super::WasmTypes>,
+    stack: &mut Vec<WasmValue>,
+    dependency: &mut D,
+) -> Result<WasmValue, Diagnostic>
+where
+    D: FnMut(WasmInitializerEffect<'_>) -> Result<WasmValue, Diagnostic>,
+{
+    let owner = declarations.ok_or_else(|| {
+        Diagnostic::unsupported(name, "Wasm struct initializer requires a declaration owner")
+    })?;
+    let fields = owner.struct_fields(index).ok_or_else(|| {
+        Diagnostic::unsupported(name, "invalid Wasm struct initializer declaration")
+    })?;
+    let descriptor = mode.described().then(|| {
+        stack
+            .pop()
+            .expect("validated: descriptor initializer operand")
+    });
+    let base = stack
+        .len()
+        .checked_sub(if mode.defaulted() { 0 } else { fields.len() })
+        .expect("validated: struct initializer operands");
+    let result = dependency(WasmInitializerEffect::Struct {
+        index,
+        fields: if mode.defaulted() {
+            None
+        } else {
+            Some(&stack[base..])
+        },
+        descriptor,
+    })?;
+    stack.truncate(base);
+    Ok(result)
+}
+
+/// The binary operator of two popped operands, applied in stack order.
+fn binary_value(
+    operator: &ConstantOperator,
+    name: &str,
+    stack: &mut Vec<WasmValue>,
+) -> Result<WasmValue, Diagnostic> {
+    let right = stack.pop().expect("validated: binary constant operands");
+    let left = stack.pop().expect("validated: binary constant operands");
+    let value = match (operator, left, right) {
+        (ConstantOperator::I32(op), WasmValue::I32(left), WasmValue::I32(right)) => {
+            op.evaluate(left, right).map(WasmValue::I32)
+        }
+        (ConstantOperator::I64(op), WasmValue::I64(left), WasmValue::I64(right)) => {
+            op.evaluate(left, right)
+        }
+        _ => unreachable!("validated: constant operands match the operator"),
+    };
+    value.map_err(|trap| Diagnostic::unsupported(name, trap.to_string()))
 }
 
 impl Engine {

@@ -14,10 +14,10 @@
 //! outside the span (the one past its last instruction first, where its last row falls), which
 //! resumes the interpreter there, so a jump out of a region is a jump to a row like any other.
 
+use super::call_plan::inline::{InlineSite, Proof};
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use super::call_plan::inline::{InlineSite, Proof};
 use quench_runtime::tier_surface::GlobalFact;
 
 /// What a caller instruction becomes: a row, or a call's inlined site.
@@ -43,7 +43,9 @@ impl What {
         match self {
             Self::Row(_) | Self::Resume(..) => 1,
             Self::Folded => 0,
-            Self::Site(site) => usize::from(matches!(site.proof, Proof::Guard(..)) || changed) + site.rows.len(),
+            Self::Site(site) => {
+                usize::from(matches!(site.proof, Proof::Guard(..)) || changed) + site.rows.len()
+            }
         }
     }
 }
@@ -92,7 +94,13 @@ fn outside(region: &LoopRegion, parts: &[Part], ending: Ending) -> Vec<u32> {
         return Vec::new();
     }
     let span = region.header..=region.backedge;
-    let targets = parts.iter().filter_map(|part| if let What::Row(row) = &part.what { row.target } else { None });
+    let targets = parts.iter().filter_map(|part| {
+        if let What::Row(row) = &part.what {
+            row.target
+        } else {
+            None
+        }
+    });
     let mut leaves = vec![region.backedge + 1];
     for target in targets.filter(|target| !span.contains(target)) {
         if !leaves.contains(&target) {
@@ -110,42 +118,137 @@ fn callers(region: &LoopRegion, pc: u32, registers: u16) -> impl Iterator<Item =
 /// The parts laid out as one program over the span `region` holds of its function, which has
 /// `registers` registers, folding facts under the invalidation word at `invalidation`; a loop
 /// region's (`ending`) is followed by its leave rows (`outside`).
-pub(crate) fn stitch(region: &LoopRegion, parts: Vec<Part>, registers: u16, invalidation: Option<usize>, ending: Ending) -> Stitched {
+pub(crate) fn stitch(
+    region: &LoopRegion,
+    parts: Vec<Part>,
+    registers: u16,
+    invalidation: Option<usize>,
+    ending: Ending,
+) -> Stitched {
     let changed = parts.iter().any(|part| part.what.changes_globals());
     let starts = starts(region, &parts, changed);
     let leaves = outside(region, &parts, ending);
-    let tops = parts.iter().filter_map(|part| if let What::Site(site) = &part.what { Some(site.top as usize) } else { None });
-    let rows = starts[starts.len() - 1] as usize;
-    let capacity = rows + leaves.len();
-    // A folded read has no first row to resume at: its PC re-enters nowhere (the interpreter takes it).
-    let folded: Vec<u32> = parts.iter().filter(|part| matches!(part.what, What::Folded)).map(|part| part.pc).collect();
-    let mut stitched = Stitched { rows: Vec::with_capacity(capacity), origins: Vec::with_capacity(capacity), live: Live::new(tops.fold(usize::from(registers), usize::max)), frames: Vec::new(), copies: Vec::new(), facts: Vec::new(),
-        entries: (region.header..).zip(&starts).take(starts.len() - 1).filter(|(pc, _)| !folded.contains(pc)).map(|(pc, row)| (pc, *row)).collect() };
-    let row_of = |target: u32| match target.checked_sub(region.header).filter(|local| (*local as usize) < starts.len() - 1) {
-        Some(local) => starts[local as usize],
-        None => (rows + leaves.iter().position(|leave| *leave == target).expect("a leave row for each target outside")) as u32,
-    };
+    let mut stitched = Stitched::new(region, &parts, &starts, registers, leaves.len());
+    let row_of = |target: u32| target_row(region, &starts, &leaves, target);
+    let invalidation = invalidation.filter(|_| changed);
     for part in parts {
-        match part.what {
-            What::Row(row) => {
-                let row = Decoded { target: row.target.map(row_of), ..row };
-                stitched.push(row, Origin::Caller(part.pc), callers(region, part.pc, registers));
-            }
-            What::Resume(row, resume) => {
-                let row = Decoded { target: row.target.map(row_of), ..row };
-                stitched.push(row, Origin::Caller(resume), callers(region, resume, registers));
-            }
-            What::Folded => {}
-            What::Site(site) => stitched.site(region, part.pc, registers, site, invalidation.filter(|_| changed)),
-        }
+        place_part(
+            &mut stitched,
+            region,
+            part,
+            registers,
+            invalidation,
+            &row_of,
+        );
     }
     for pc in leaves {
-        stitched.push(Decoded::step(Step::Leave, None), Origin::Caller(pc), callers(region, pc, registers));
+        stitched.push(
+            Decoded::step(Step::Leave, None),
+            Origin::Caller(pc),
+            callers(region, pc, registers),
+        );
     }
     stitched
 }
 
+/// The row a jump to `target` lands on: the first row of its PC in the span, else its leave row past the span's rows.
+fn target_row(region: &LoopRegion, starts: &[u32], leaves: &[u32], target: u32) -> u32 {
+    let rows = starts[starts.len() - 1] as usize;
+    match target
+        .checked_sub(region.header)
+        .filter(|local| (*local as usize) < starts.len() - 1)
+    {
+        Some(local) => starts[local as usize],
+        None => {
+            (rows
+                + leaves
+                    .iter()
+                    .position(|leave| *leave == target)
+                    .expect("a leave row for each target outside")) as u32
+        }
+    }
+}
+
+/// Lays one caller part into `stitched`: a row, a resume row, or an inlined site folding facts under `invalidation`.
+fn place_part(
+    stitched: &mut Stitched,
+    region: &LoopRegion,
+    part: Part,
+    registers: u16,
+    invalidation: Option<usize>,
+    row_of: &impl Fn(u32) -> u32,
+) {
+    match part.what {
+        What::Row(row) => {
+            let row = Decoded {
+                target: row.target.map(row_of),
+                ..row
+            };
+            stitched.push(
+                row,
+                Origin::Caller(part.pc),
+                callers(region, part.pc, registers),
+            );
+        }
+        What::Resume(row, resume) => {
+            let row = Decoded {
+                target: row.target.map(row_of),
+                ..row
+            };
+            // The row resumes the interpreter at `resume`, so the registers a leave writes back are live
+            // there. The row itself runs at its own PC, where the webs it reads (a copy into a call
+            // window, say) are also live and must clash with the webs it defines.
+            let own = callers(region, part.pc, registers);
+            stitched.push(
+                row,
+                Origin::Caller(resume),
+                callers(region, resume, registers).chain(own),
+            );
+        }
+        What::Folded => {}
+        What::Site(site) => stitched.site(region, part.pc, registers, site, invalidation),
+    }
+}
+
 impl Stitched {
+    /// The empty program of `parts` over `starts`, with room for its rows and `leaves` leave rows. Its entries are the
+    /// first row of each PC that has rows (`starts`), but a folded read's, which the interpreter takes.
+    fn new(
+        region: &LoopRegion,
+        parts: &[Part],
+        starts: &[u32],
+        registers: u16,
+        leaves: usize,
+    ) -> Self {
+        let tops = parts.iter().filter_map(|part| {
+            if let What::Site(site) = &part.what {
+                Some(site.top as usize)
+            } else {
+                None
+            }
+        });
+        let rows = starts[starts.len() - 1] as usize;
+        let folded: Vec<u32> = parts
+            .iter()
+            .filter(|part| matches!(part.what, What::Folded))
+            .map(|part| part.pc)
+            .collect();
+        Self {
+            rows: Vec::with_capacity(rows + leaves),
+            origins: Vec::with_capacity(rows + leaves),
+            live: Live::new(tops.fold(usize::from(registers), usize::max)),
+            frames: Vec::new(),
+            copies: Vec::new(),
+            facts: Vec::new(),
+            entries: (region.header..)
+                .zip(starts)
+                .take(starts.len() - 1)
+                .filter(|(pc, _)| !folded.contains(pc))
+                .map(|(pc, row)| (pc, *row))
+                .collect(),
+        }
+    }
+
     fn push(&mut self, row: Decoded, origin: Origin, live: impl Iterator<Item = Register>) {
         // A row that folds a global member holds its cell's fact: the body subscribes to it, so a reassignment retires the body.
         self.facts.extend(row.cell.map(|cell| cell.fact));
@@ -154,33 +257,61 @@ impl Stitched {
         self.live.push(live);
     }
 
+    /// The row an inlined site's proof holds at its entry: a guard's identity check, or the held fact it keeps
+    /// (`Proof::Held`) when the held address is known.
+    fn site_proof(&mut self, proof: Proof, held: Option<usize>) -> Option<Decoded> {
+        match proof {
+            Proof::Guard(callee, word) => Some(Decoded {
+                hole: word,
+                ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
+            }),
+            Proof::Held(fact) => {
+                self.facts.push(fact);
+                held.map(|address| Decoded {
+                    hole: address as u64,
+                    ..Decoded::heap(Heap::Live, None, None, None)
+                })
+            }
+        }
+    }
+
     /// The rows of `site`, the call at `pc`: the callee's proof (a row, or the read of the
     /// invalidation word at `held` where a call before it may have changed a fact it folds), then its rows, which leave inside
     /// the callee at their instruction, except the copies of the arguments, which leave at the call.
     /// Its registers are live where the callee's are, and where the caller's are live at
     /// the call or past it (the result excepted, which the callee writes; a returning call has no
     /// past).
-    fn site(&mut self, region: &LoopRegion, pc: u32, registers: u16, site: InlineSite, held: Option<usize>) {
+    fn site(
+        &mut self,
+        region: &LoopRegion,
+        pc: u32,
+        registers: u16,
+        site: InlineSite,
+        held: Option<usize>,
+    ) {
         let frame = self.frames.len();
         self.frames.push(site.frame);
         self.copies.push(site.copies);
-        let proof = match site.proof {
-            Proof::Guard(callee, word) => Some(Decoded { hole: word, ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None) }),
-            Proof::Held(fact) => {
-                self.facts.push(fact);
-                held.map(|address| Decoded { hole: address as u64, ..Decoded::heap(Heap::Live, None, None, None) })
-            }
-        };
-        if let Some(proof) = proof {
+        if let Some(proof) = self.site_proof(site.proof, held) {
             self.push(proof, Origin::Caller(pc), callers(region, pc, registers));
         }
         let (first, result) = (self.rows.len() as u32, site.shape.result);
-        let after = callers(region, pc + 1, registers).filter(|register| *register != result && !site.shape.returning);
+        let after = callers(region, pc + 1, registers)
+            .filter(|register| *register != result && !site.shape.returning);
         let around: Vec<Register> = callers(region, pc, registers).chain(after).collect();
         for row in site.rows {
-            let caller = if row.pc.is_some() { around.clone() } else { callers(region, pc, registers).collect() };
-            let decoded = Decoded { target: row.decoded.target.map(|target| first + target), ..row.decoded };
-            let origin = row.pc.map_or(Origin::Caller(pc), |pc| Origin::Inlined { frame, pc });
+            let caller = if row.pc.is_some() {
+                around.clone()
+            } else {
+                callers(region, pc, registers).collect()
+            };
+            let decoded = Decoded {
+                target: row.decoded.target.map(|target| first + target),
+                ..row.decoded
+            };
+            let origin = row
+                .pc
+                .map_or(Origin::Caller(pc), |pc| Origin::Inlined { frame, pc });
             self.push(decoded, origin, caller.into_iter().chain(row.live));
         }
     }

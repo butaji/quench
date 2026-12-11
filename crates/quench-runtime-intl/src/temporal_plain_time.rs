@@ -24,7 +24,6 @@ const PLAIN_TIME_FIELDS: [&str; 6] = [
 const PLAIN_TIME_FIELD_COUNT: usize = 6;
 const DEFAULT_DIFFERENCE_LARGEST_UNIT: &str = "hour";
 const DEFAULT_DIFFERENCE_SMALLEST_UNIT: &str = "nanosecond";
-const DEFAULT_DIFFERENCE_ROUNDING_MODE: &str = "trunc";
 const PLAIN_TIME_FRACTIONAL_SECOND_DIGITS: usize = 9;
 const PLAIN_TIME_TIME_COMPONENT_WIDTH: usize = 2;
 const PLAIN_TIME_MINIMUM: i32 = 0;
@@ -45,17 +44,6 @@ const PLAIN_TIME_SMALLEST_UNITS: [&str; 5] = [
     "millisecond",
     "microsecond",
     "nanosecond",
-];
-const PLAIN_TIME_ROUNDING_MODES: [&str; 9] = [
-    "ceil",
-    "floor",
-    "expand",
-    "trunc",
-    "halfCeil",
-    "halfFloor",
-    "halfExpand",
-    "halfTrunc",
-    "halfEven",
 ];
 const DECIMAL_BASE: i128 = 10;
 pub(crate) const MINUTES_PER_HOUR: i128 = 60;
@@ -83,7 +71,7 @@ impl Vm {
             self.native_with_realm(Native::TemporalPlainTime, temporal, self.realm.globals);
         self.set_builtin_function_name(constructor, "PlainTime")?;
         let prototype = self.object();
-        self.temporal_plain_time_proto = prototype;
+        self.proto.temporal_plain_time = prototype;
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_builtin_named(p, constructor, "compare", Native::TemporalPlainTimeCompare)?;
         let prototype_atom = self.prototype_atom();
@@ -157,16 +145,36 @@ impl Vm {
         if let Some(name) = plain_time_getter_field(native) {
             return self.temporal_plain_time_getter(p, this, name);
         }
-        if matches!(native, Native::TemporalPlainTimeAdd | Native::TemporalPlainTimeSubtract) {
+        if matches!(
+            native,
+            Native::TemporalPlainTimeAdd | Native::TemporalPlainTimeSubtract
+        ) {
             return self.temporal_plain_time_add(p, native, this, args);
         }
         if native == Native::TemporalPlainTimeEquals {
             return self.temporal_plain_time_equals(p, this, args);
         }
-        if matches!(native, Native::TemporalPlainTimeUntil | Native::TemporalPlainTimeSince) {
+        if matches!(
+            native,
+            Native::TemporalPlainTimeUntil | Native::TemporalPlainTimeSince
+        ) {
             return self.temporal_plain_time_difference(p, native, this, args);
         }
-        if matches!(native, Native::TemporalPlainTimeToString | Native::TemporalPlainTimeToJSON) {
+        self.temporal_plain_time_value_method(p, native, this, args)
+    }
+
+    /// The PlainTime methods that format this time or derive a new one from it.
+    fn temporal_plain_time_value_method(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        if matches!(
+            native,
+            Native::TemporalPlainTimeToString | Native::TemporalPlainTimeToJSON
+        ) {
             let options = if native == Native::TemporalPlainTimeToJSON {
                 Value::UNDEFINED
             } else {
@@ -233,8 +241,8 @@ impl Vm {
                 .map(|(value, scale)| *value as i128 * scale)
                 .sum::<i128>();
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
-        let total = (time_of_day_nanos(time) + duration_nanoseconds * direction)
-            .rem_euclid(NANOS_PER_DAY);
+        let total =
+            (time_of_day_nanos(time) + duration_nanoseconds * direction).rem_euclid(NANOS_PER_DAY);
         self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(total))
     }
 
@@ -277,19 +285,14 @@ impl Vm {
             scale,
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
-        let mode = crate::temporal_instant_round::validate_mode(
-            self,
-            p,
-            parsed.rounding_mode.as_deref(),
-        )?;
+        let mode =
+            crate::temporal_instant_round::validate_mode(self, p, parsed.rounding_mode.as_deref())?;
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let quantum = scale * increment;
-        let rounded = (quench_temporal::round_temporal_nanoseconds(
-            time_of_day_nanos(time),
-            quantum,
-            mode,
-        ) * quantum)
-            .rem_euclid(NANOS_PER_DAY);
+        let rounded =
+            (quench_temporal::round_temporal_nanoseconds(time_of_day_nanos(time), quantum, mode)
+                * quantum)
+                .rem_euclid(NANOS_PER_DAY);
         self.temporal_plain_time_object(plain_time_fields_from_nanoseconds(rounded))
     }
 
@@ -324,7 +327,7 @@ impl Vm {
         &mut self,
         time: [i32; PLAIN_TIME_FIELD_COUNT],
     ) -> Result<Value, JsError> {
-        let object = self.allocate_object(Self::empty_object(self.temporal_plain_time_proto));
+        let object = self.allocate_object(Self::empty_object(self.proto.temporal_plain_time));
         for (name, value) in PLAIN_TIME_FIELDS.into_iter().zip(time) {
             let atom = self.intern_atom(name);
             self.set_property(object, atom, Value::number(f64::from(value)))?;
@@ -338,7 +341,7 @@ impl Vm {
         };
         let mut prototype = object.proto();
         while !prototype.is_null() {
-            if prototype == self.temporal_plain_time_proto {
+            if prototype == self.proto.temporal_plain_time {
                 return true;
             }
             let Some(object) = self.object_data(prototype) else {
@@ -347,21 +350,6 @@ impl Vm {
             prototype = object.proto();
         }
         false
-    }
-
-    /// The string option `name`, or `None` when it is absent.
-    fn read_string_option(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        name: &str,
-    ) -> Result<Option<String>, JsError> {
-        let atom = self.intern_atom(name);
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
-            return Ok(None);
-        }
-        self.to_string(p, value).map(Some)
     }
 }
 

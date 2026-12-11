@@ -1,13 +1,19 @@
 use super::array_literal::AccumulatedElement;
 use super::*;
 
-mod typeof_and_delete;
 mod call_arguments;
 mod callee_resolution;
+mod typeof_and_delete;
 
 impl FunctionCompiler<'_, '_> {
-    pub(super) fn with_source_offset<T>(&mut self, offset: u32, emit: impl FnOnce(&mut Self) -> T) -> T {
-        let previous = self.current_source_position.replace(self.owner.source_offset(offset));
+    pub(super) fn with_source_offset<T>(
+        &mut self,
+        offset: u32,
+        emit: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous = self
+            .current_source_position
+            .replace(self.owner.source_offset(offset));
         let result = emit(self);
         self.current_source_position = previous;
         result
@@ -15,16 +21,27 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn static_access_source_offset(&self, member: &StaticMemberExpression<'_>) -> u32 {
         if member.optional {
-            self.owner.source_delimiter(member.object.span().end, member.span.end, '?')
-        } else { member.property.span.start }
+            self.owner
+                .source_delimiter(member.object.span().end, member.span.end, '?')
+        } else {
+            member.property.span.start
+        }
     }
 
-    pub(super) fn computed_access_source_offset(&self, member: &ComputedMemberExpression<'_>) -> u32 {
-        self.owner.source_delimiter(member.object.span().end, member.span.end, '[')
+    pub(super) fn computed_access_source_offset(
+        &self,
+        member: &ComputedMemberExpression<'_>,
+    ) -> u32 {
+        self.owner
+            .source_delimiter(member.object.span().end, member.span.end, '[')
     }
 
     pub(super) fn call_source_offset(&self, call: &CallExpression<'_>) -> u32 {
-        crate::compile::source_syntax::call_offset(call, self.owner.text, &self.owner.source_comments)
+        crate::compile::source_syntax::call_offset(
+            call,
+            self.owner.text,
+            &self.owner.script.source_comments,
+        )
     }
 
     pub(super) fn throw_invalid_call_assignment(&mut self, call: &Expression<'_>) -> Register {
@@ -52,7 +69,11 @@ impl FunctionCompiler<'_, '_> {
         self.function_scope.contains(&atom) || self.active_lexical_binding(atom).is_some()
     }
 
-    pub(super) fn logical(&mut self, value: &LogicalExpression<'_>, debug_name: Option<Atom>) -> Register {
+    pub(super) fn logical(
+        &mut self,
+        value: &LogicalExpression<'_>,
+        debug_name: Option<Atom>,
+    ) -> Register {
         let dst = self.reg();
         self.logical_into(value, debug_name, dst);
         dst
@@ -61,7 +82,12 @@ impl FunctionCompiler<'_, '_> {
     /// A logical expression whose value ends in `dst`, allocated by the caller: the left operand
     /// is computed into `dst` and tested there, and the right operand, when it runs, is computed
     /// into `dst` in place of the left.
-    fn logical_into(&mut self, value: &LogicalExpression<'_>, debug_name: Option<Atom>, dst: Register) {
+    fn logical_into(
+        &mut self,
+        value: &LogicalExpression<'_>,
+        debug_name: Option<Atom>,
+        dst: Register,
+    ) {
         if value.operator.is_coalesce() {
             return self.coalesce_into(value, debug_name, dst);
         }
@@ -73,16 +99,24 @@ impl FunctionCompiler<'_, '_> {
         if value.operator.is_or() {
             let skip = self.emit(Op::Jump, 0, 0, 0, 0);
             self.patch(jump);
-            self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.right, debug_name, dst));
+            self.reuse_temporaries_from(dst, |this| {
+                this.expression_into_named(&value.right, debug_name, dst)
+            });
             self.patch(skip);
         } else {
-            self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.right, debug_name, dst));
+            self.reuse_temporaries_from(dst, |this| {
+                this.expression_into_named(&value.right, debug_name, dst)
+            });
             self.patch(jump);
         }
         self.next_reg = after_result;
     }
 
-    pub(super) fn conditional(&mut self, value: &ConditionalExpression<'_>, debug_name: Option<Atom>) -> Register {
+    pub(super) fn conditional(
+        &mut self,
+        value: &ConditionalExpression<'_>,
+        debug_name: Option<Atom>,
+    ) -> Register {
         let dst = self.reg();
         let after_result = self.next_reg;
         let test = self.expression(&value.test);
@@ -90,10 +124,14 @@ impl FunctionCompiler<'_, '_> {
         // Past the test's jump only `dst` and registers allocated before the expression are
         // live, and the two arms never both run: each reuses the test's temporaries and computes
         // its value straight into `dst`.
-        self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.consequent, debug_name, dst));
+        self.reuse_temporaries_from(dst, |this| {
+            this.expression_into_named(&value.consequent, debug_name, dst)
+        });
         let end = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(other);
-        self.reuse_temporaries_from(dst, |this| this.expression_into_named(&value.alternate, debug_name, dst));
+        self.reuse_temporaries_from(dst, |this| {
+            this.expression_into_named(&value.alternate, debug_name, dst)
+        });
         self.patch(end);
         self.next_reg = after_result;
         dst
@@ -106,18 +144,7 @@ impl FunctionCompiler<'_, '_> {
                 return self.direct_eval_spread_call(value);
             }
             if matches!(&value.callee, Expression::Super(_)) {
-                let superclass = self.super_constructor();
-                let arguments = self.spread_arguments(&value.arguments);
-                let result = self.reg();
-                self.emit(
-                    Op::Construct,
-                    result,
-                    superclass,
-                    arguments,
-                    crate::bytecode::ImmediateLayout::construct_immediate(1, true, true),
-                );
-                self.after_super_call(result);
-                return result;
+                return self.spread_super_call(value);
             }
             let (callee, this) = self.callee(&value.callee);
             let result = self.spread_call(callee, this, &value.arguments);
@@ -175,22 +202,33 @@ impl FunctionCompiler<'_, '_> {
         dst
     }
 
+    /// `super(...args)`: the superclass constructs with the spread arguments as one list.
+    fn spread_super_call(&mut self, value: &CallExpression<'_>) -> Register {
+        let superclass = self.super_constructor();
+        let arguments = self.spread_arguments(&value.arguments);
+        let result = self.reg();
+        self.emit(
+            Op::Construct,
+            result,
+            superclass,
+            arguments,
+            crate::bytecode::ImmediateLayout::construct_immediate(1, true, true),
+        );
+        self.after_super_call(result);
+        result
+    }
+
     fn lexical_binding_projection(
         &self,
-        scope: &LexicalScope,
-        atom: Atom,
+        binding: &LexicalBinding,
     ) -> Option<crate::bytecode::EvalBinding> {
-        let target = scope.bindings.get(&atom)?;
-        let slot = *self.local_slots.get(target)?;
+        let slot = *self.local_slots.get(&binding.target)?;
+        let scope = &self.lexical_scopes[binding.scope as usize];
         Some(crate::bytecode::EvalBinding {
-            atom,
+            atom: binding.source,
             location: crate::bytecode::EvalBindingLocation::Local(slot),
             with_depth: scope.with_depth.saturating_sub(self.inherited_with_depth),
-            kind: scope
-                .kinds
-                .get(&atom)
-                .copied()
-                .unwrap_or(LexicalBindingKind::Mutable),
+            kind: binding.kind,
             declaration: if scope.catch_parameter {
                 crate::bytecode::EvalBindingDeclaration::CatchParameter
             } else {
@@ -200,12 +238,10 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn record_name_binding_site(&mut self, pc: usize, atom: Atom) {
-        if let Some(binding) = self
-            .lexical_scopes
-            .iter()
-            .rev()
-            .find_map(|scope| self.lexical_binding_projection(scope, atom))
-        {
+        let binding = self
+            .lexical_bindings_of(atom)
+            .find_map(|binding| self.lexical_binding_projection(binding));
+        if let Some(binding) = binding {
             self.binding_sites.push(crate::bytecode::BindingSite {
                 resume_pc: (pc + 1) as u32,
                 bindings: vec![binding],
@@ -217,15 +253,19 @@ impl FunctionCompiler<'_, '_> {
         let mut visible = rustc_hash::FxHashSet::default();
         let mut bindings = Vec::new();
         let mut private_labels = FxHashSet::default();
-        for scope in self.lexical_scopes.iter().rev() {
-            for atom in scope.bindings.keys() {
-                if scope.kinds.get(atom) == Some(&LexicalBindingKind::PrivateName)
-                    && let Some(label) = crate::bytecode::private_identity_label(&self.owner.atoms[*atom as usize])
+        for scope in (0..self.lexical_scopes.len()).rev() {
+            for binding in self.scope_bindings(scope) {
+                let atom = binding.source;
+                if binding.kind == LexicalBindingKind::PrivateName
+                    && let Some(label) =
+                        crate::bytecode::private_identity_label(&self.owner.atoms[atom as usize])
                     && !private_labels.insert(label)
-                { continue; }
-                if scope.kinds.get(atom) != Some(&LexicalBindingKind::FunctionName)
-                    && visible.insert(*atom)
-                    && let Some(binding) = self.lexical_binding_projection(scope, *atom)
+                {
+                    continue;
+                }
+                if binding.kind != LexicalBindingKind::FunctionName
+                    && visible.insert(atom)
+                    && let Some(binding) = self.lexical_binding_projection(binding)
                 {
                     bindings.push(binding);
                 }
@@ -241,50 +281,13 @@ impl FunctionCompiler<'_, '_> {
     /// The bindings a dynamic name lookup in this function resolves statically: its function-name
     /// bindings, then the captured bindings its own declarations do not hide.
     pub(crate) fn name_bindings(&mut self) -> crate::bytecode::NameBindings {
-        let mut direct = Vec::new();
-        for scope in self.lexical_scopes.iter().rev() {
-            for (atom, target) in &scope.bindings {
-                if scope.kinds.get(atom) == Some(&LexicalBindingKind::FunctionName)
-                    && !direct
-                        .iter()
-                        .any(|binding: &crate::bytecode::EvalBinding| binding.atom == *atom)
-                    && let Some(slot) = self.local_slots.get(target)
-                {
-                    direct.push(crate::bytecode::EvalBinding {
-                        atom: *atom,
-                        location: crate::bytecode::EvalBindingLocation::Local(*slot),
-                        with_depth: scope.with_depth.saturating_sub(self.inherited_with_depth),
-                        kind: LexicalBindingKind::FunctionName,
-                        declaration: crate::bytecode::EvalBindingDeclaration::Lexical,
-                    });
-                }
-            }
-        }
-        // Eval may mention private names only in its string. Its class home
-        // still needs the same lexical capture that compiled super access uses.
-        if self.dynamic_eval && let Some(atom) = self.super_home_atom {
-            let location = self.local_slots.get(&atom).copied()
-                .map(crate::bytecode::EvalBindingLocation::Local)
-                .or_else(|| {
-                    let (depth, slot) = self.scopes.find(atom)?;
-                    let depth = u16::try_from(depth).ok()?;
-                    Some(crate::bytecode::EvalBindingLocation::Capture { depth, slot })
-                });
-            if let Some(location) = location
-                && !direct.iter().any(|binding| binding.atom == atom)
-            {
-                direct.push(crate::bytecode::EvalBinding {
-                    atom, location, with_depth: 0,
-                    kind: LexicalBindingKind::Mutable,
-                    declaration: crate::bytecode::EvalBindingDeclaration::Variable,
-                });
-            }
-        }
+        let mut direct = self.function_name_bindings();
+        self.push_super_home_binding(&mut direct);
         crate::bytecode::EvalBinding::sort_by_atom(&mut direct);
         // The captured and hidden names are consulted only by lookups through dynamic name
         // resolution, which the whole program decides; `Compiler::finish` resolves them for
         // the functions that may see such a lookup (`capture_layout::dynamic_name_scopes`).
-        self.owner.deferred_name_bindings.insert(
+        self.owner.names.deferred_name_bindings.insert(
             self.function_id,
             super::super::DeferredNameBindings {
                 names_private_members: self.owner.private_name_references
@@ -295,6 +298,63 @@ impl FunctionCompiler<'_, '_> {
             },
         );
         crate::bytecode::NameBindings::new(direct, Vec::new(), None)
+    }
+
+    /// The innermost slotted function-name binding of each name, innermost scope first.
+    fn function_name_bindings(&self) -> Vec<crate::bytecode::EvalBinding> {
+        let mut direct = Vec::new();
+        for scope in (0..self.lexical_scopes.len()).rev() {
+            let with_depth = self.lexical_scopes[scope].with_depth;
+            for binding in self.scope_bindings(scope) {
+                let atom = binding.source;
+                if binding.kind == LexicalBindingKind::FunctionName
+                    && !direct
+                        .iter()
+                        .any(|binding: &crate::bytecode::EvalBinding| binding.atom == atom)
+                    && let Some(slot) = self.local_slots.get(&binding.target)
+                {
+                    direct.push(crate::bytecode::EvalBinding {
+                        atom,
+                        location: crate::bytecode::EvalBindingLocation::Local(*slot),
+                        with_depth: with_depth.saturating_sub(self.inherited_with_depth),
+                        kind: LexicalBindingKind::FunctionName,
+                        declaration: crate::bytecode::EvalBindingDeclaration::Lexical,
+                    });
+                }
+            }
+        }
+        direct
+    }
+
+    /// The class home of a direct eval's `super` access, as a direct binding when it resolves:
+    /// eval may mention private names only in its string, so its class home still needs the
+    /// same lexical capture that compiled super access uses.
+    fn push_super_home_binding(&mut self, direct: &mut Vec<crate::bytecode::EvalBinding>) {
+        if self.dynamic_eval
+            && let Some(atom) = self.super_home_atom
+        {
+            let location = self
+                .local_slots
+                .get(&atom)
+                .copied()
+                .map(crate::bytecode::EvalBindingLocation::Local)
+                .or_else(|| {
+                    let (depth, slot) = self.scopes.find(atom)?;
+                    let depth = u16::try_from(depth).ok()?;
+                    Some(crate::bytecode::EvalBindingLocation::Capture { depth, slot })
+                });
+            if let Some(location) = location
+                && !direct.iter().any(|binding| binding.atom == atom)
+            {
+                direct.push(crate::bytecode::EvalBinding {
+                    atom,
+                    location,
+                    with_depth: 0,
+                    kind: LexicalBindingKind::Mutable,
+                    declaration: crate::bytecode::EvalBindingDeclaration::Variable,
+                });
+            }
+        }
     }
 
     fn after_super_call(&mut self, result: Register) {
@@ -340,5 +400,4 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Construct, dst, callee, base, u32::from(count));
         dst
     }
-
 }

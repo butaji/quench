@@ -44,8 +44,7 @@ impl AnnotationCounts {
     }
 
     fn record_key_value(&mut self, key: &str, value: &str, critical: bool) -> bool {
-        if key.is_empty() || value.is_empty() || key.bytes().any(|byte| byte.is_ascii_uppercase())
-        {
+        if key.is_empty() || value.is_empty() || key.bytes().any(|byte| byte.is_ascii_uppercase()) {
             return false;
         }
         if key == "u-ca" {

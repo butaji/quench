@@ -19,7 +19,11 @@ pub(super) type FreeNames = FxHashMap<u32, Box<[String]>>;
 
 /// The free names of every function and arrow of `program`.
 pub(super) fn free_names<'a>(semantic: &Semantic<'a>, program: &Program<'a>) -> FreeNames {
-    let mut collector = Collector { scoping: semantic.scoping(), open: Vec::new(), found: FxHashMap::default() };
+    let mut collector = Collector {
+        scoping: semantic.scoping(),
+        open: Vec::new(),
+        found: FxHashMap::default(),
+    };
     collector.visit_program(program);
     collector
         .found
@@ -73,12 +77,18 @@ impl<'a> Visit<'a> for Collector<'_> {
         // An undeclared `arguments` is the nearest non-arrow function's own object.
         let own_arguments = declared.is_none() && identifier.name == "arguments";
         for &(start, scope, arrow) in self.open.iter().rev() {
-            if declared.is_some_and(|declared| self.scoping.scope_ancestors(declared).any(|ancestor| ancestor == scope))
-                || (own_arguments && !arrow)
+            if declared.is_some_and(|declared| {
+                self.scoping
+                    .scope_ancestors(declared)
+                    .any(|ancestor| ancestor == scope)
+            }) || (own_arguments && !arrow)
             {
                 break;
             }
-            self.found.get_mut(&start).expect("an open function has an entry").push(identifier.name.to_string());
+            self.found
+                .get_mut(&start)
+                .expect("an open function has an entry")
+                .push(identifier.name.to_string());
         }
     }
 }

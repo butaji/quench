@@ -2,16 +2,6 @@ use super::*;
 
 #[quench_macros::ext(TemporalZonedDateTimePropertyBagVm)]
 impl Vm {
-    fn get_option_property(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        name: &str,
-    ) -> Result<Value, JsError> {
-        let atom = self.intern_atom(name);
-        self.get_property(p, object, atom)
-    }
-
     fn temporal_zoned_date_time_property_bag(
         &mut self,
         p: &ResidualProgram,
@@ -55,7 +45,11 @@ impl Vm {
 
     /// The `calendar` field of a property bag: an ISO default, a calendar identifier string, or
     /// the calendar of a Temporal object.
-    fn read_zoned_bag_calendar(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    fn read_zoned_bag_calendar(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<String, JsError> {
         let calendar_atom = self.intern_atom("calendar");
         let calendar_value = self.get_property(p, value, calendar_atom)?;
         let calendar = match self.heap_reads().get(calendar_value) {

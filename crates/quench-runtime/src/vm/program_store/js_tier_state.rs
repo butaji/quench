@@ -18,7 +18,9 @@ impl ProgramStore {
         #[cfg(target_arch = "aarch64")]
         return;
         #[cfg(not(target_arch = "aarch64"))]
-        { self.js_jit_lane_methods_enabled = true; }
+        {
+            self.js_jit_lane_methods_enabled = true;
+        }
     }
 
     #[quench_macros::test_visible]
@@ -38,20 +40,15 @@ impl ProgramStore {
         self.js_jit_lane_methods_enabled
     }
 
-    /// Takes the next warming-entry tick (`body_tier_in_lane`): one per entry a warming body
-    /// counts, which a function entered rarely but for long reads to specialize early.
     #[inline]
-    pub(in crate::vm) fn warming_tick(&self) -> u32 {
-        let tick = self.warming_ticks.get().wrapping_add(1);
-        self.warming_ticks.set(tick);
-        tick
+    pub fn tiers(&self) -> &'static Tiers {
+        self.tiers
     }
 
-    #[inline]
-    pub fn tiers(&self) -> &'static Tiers { self.tiers }
-
     #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::vm) fn hold_tiers(&mut self, tiers: &'static Tiers) { (self.tiers, self.js_jit_lane_methods_enabled) = (tiers, tiers.stress); }
+    pub(in crate::vm) fn hold_tiers(&mut self, tiers: &'static Tiers) {
+        (self.tiers, self.js_jit_lane_methods_enabled) = (tiers, tiers.stress);
+    }
 
     #[inline]
     pub fn tier_events(&self) -> &super::super::tier_events::TierEvents {
@@ -67,7 +64,8 @@ impl ProgramStore {
     /// Records the counters `QUENCH_TRACE=js-jit` enables, for a test to read.
     #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
     pub(in crate::vm) fn enable_js_jit_diagnostics(&mut self) {
-        self.js_jit_diagnostics.get_or_insert_with(FxHashMap::default);
+        self.js_jit_diagnostics
+            .get_or_insert_with(FxHashMap::default);
     }
 
     pub fn install_js_tier(
@@ -83,7 +81,8 @@ impl ProgramStore {
             return false;
         }
         let compiled = compiled.filter(|compiled| {
-            self.jit_code_cache.retain(JitArtifactKind::JsFunction, compiled.mapped_bytes())
+            self.jit_code_cache
+                .retain(JitArtifactKind::JsFunction, compiled.mapped_bytes())
         });
         if let Some(entry) = self.entry_mut(id) {
             let tier = compiled.map_or(JsTierState::Unsupported, JsTierState::Compiled);
@@ -97,16 +96,20 @@ impl ProgramStore {
             .is_some_and(|tier| matches!(tier, JsTierState::Compiled(_)))
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn js_jit_tracked_function_count(&self) -> usize {
         self.js_jit_tracked_functions
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn js_jit_tracking_exhaustion_count(&self) -> u64 {
         self.js_jit_tracking_exhaustions
     }
 
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn jit_mapped_bytes(&self) -> usize {
         self.jit_code_cache.mapped_bytes + self.jit_code_cache.baseline_mapped_bytes
     }

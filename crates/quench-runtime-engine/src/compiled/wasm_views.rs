@@ -56,7 +56,10 @@ impl Kind {
 pub(super) fn wasm_word_value(vm: &mut Vm, ty: quench_runtime::WasmType, bits: u64) -> Value {
     match Kind::of(ty) {
         Some(Kind::Reference) => Value::from_bits(bits),
-        Some(Kind::I32) => vm.encode_wasm_value(quench_runtime::WasmValue::from_bits(ty, u64::from(bits as u32))),
+        Some(Kind::I32) => vm.encode_wasm_value(quench_runtime::WasmValue::from_bits(
+            ty,
+            u64::from(bits as u32),
+        )),
         _ => vm.encode_wasm_value(quench_runtime::WasmValue::from_bits(ty, bits)),
     }
 }
@@ -137,9 +140,9 @@ pub(crate) enum Slot {
 }
 
 impl Slot {
-    const DEFAULT: Self = Self::Value(Kind::I32);
+    pub(super) const DEFAULT: Self = Self::Value(Kind::I32);
 
-    fn join(self, other: Self) -> Self {
+    pub(super) fn join(self, other: Self) -> Self {
         match (self, other) {
             (a, b) if a == b => a,
             (Self::Memory32Address, Self::Value(Kind::I64))

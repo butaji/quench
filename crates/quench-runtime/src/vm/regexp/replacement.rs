@@ -28,6 +28,7 @@ impl ReplaceResult {
 
     /// The result of a replacement of `length` units that builds no string: its length or
     /// nothing. A built string is its own result, so `Value` never asks.
+    #[inline]
     pub(super) fn value(self, length: usize) -> Value {
         match self {
             Self::Value => unreachable!("a built replacement answers itself"),
@@ -45,9 +46,15 @@ pub(super) fn has_substitution(template: &JsString) -> bool {
 /// The length of the string a literal replacement of `ranges` in an input of `input` units by a
 /// template of `template` units makes, while it is within the string limit: the build's only
 /// observable outcome (`None` past it, where the build raises).
-pub(super) fn result_length(input: usize, ranges: &[Range<usize>], template: usize) -> Option<usize> {
+pub(super) fn result_length(
+    input: usize,
+    ranges: &[Range<usize>],
+    template: usize,
+) -> Option<usize> {
     ranges
         .iter()
-        .try_fold(input, |length, range| (length - range.len()).checked_add(template))
+        .try_fold(input, |length, range| {
+            (length - range.len()).checked_add(template)
+        })
         .filter(|length| *length <= super::wtf16::MAX_STRING_UNITS)
 }

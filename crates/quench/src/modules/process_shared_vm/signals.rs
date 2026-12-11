@@ -1,7 +1,7 @@
 //! Signals: `process.kill` and listening for process signals.
 
-use crate::modules::node_errors_shared_vm::throw_with_code;
 use super::*;
+use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
 pub(crate) fn kill_native(
     context: &mut NativeContext<'_>,
@@ -69,7 +69,8 @@ pub(super) fn poll_process_signals(
 ) -> Result<bool, String> {
     let pending = state
         .borrow_mut()
-        .process_signals
+        .process
+        .signals
         .take_pending()
         .map_err(|error| error.to_string())?;
     if pending.is_empty() {
@@ -80,11 +81,10 @@ pub(super) fn poll_process_signals(
     };
     for name in pending {
         let callback = get_rooted_property(runtime, program, process, "emit")?;
-        let receiver = runtime.root(
-            runtime
-                .rooted_value(process)
-                .ok_or("process root is unavailable")?,
-        );
+        let value = runtime
+            .rooted_value(process)
+            .ok_or("process root is unavailable")?;
+        let receiver = runtime.root(value);
         let event = runtime.string_rooted(&name);
         let signal = runtime.string_rooted(&name);
         // Listeners receive the signal's name and number (src/signal_wrap.cc).
@@ -128,39 +128,7 @@ pub(crate) fn kill(
         )?);
     }
     let signal = args.get(1).copied().unwrap_or(undefined);
-    let integer_signal = context.bitwise_or_rooted(signal, zero)?;
-    enum KillSignal {
-        Number(RootId),
-        Name(RootId),
-    }
-    let signal = if context.strict_equal_rooted(signal, integer_signal)? {
-        KillSignal::Number(signal)
-    } else {
-        let signal = if context.truthy_rooted(signal)? {
-            signal
-        } else {
-            context.string_rooted("SIGTERM")
-        };
-        let number = context.get_property_rooted(signals, signal)?;
-        if !context.truthy_rooted(number)? {
-            let message = if context.is_object_rooted(signal)? {
-                // `util` is built on this error path, not for every process start.
-                let util = crate::host::shared_vm::commonjs::util_module(context)?;
-                let key = context.string_rooted("inspect");
-                let inspect = context.get_property_rooted(util, key)?;
-                let options = context.null_object_rooted()?;
-                let depth = context.number(0.0);
-                install(context, options, "depth", depth)?;
-                let text = context.call_rooted(inspect, undefined, &[signal, options])?;
-                context.to_string(text)?
-            } else {
-                context.to_string(signal)?
-            };
-            let error = context.type_error_rooted(&format!("Unknown signal: {message}"))?;
-            return Err(throw_with_code(context, error, "ERR_UNKNOWN_SIGNAL"));
-        }
-        KillSignal::Name(signal)
-    };
+    let signal = resolve_kill_signal(context, signals, signal, zero)?;
     let key = context.string_rooted("_kill");
     let operation = context.get_property_rooted(process, key)?;
     let number = match signal {
@@ -169,18 +137,83 @@ pub(crate) fn kill(
     };
     let returned = context.call_rooted(operation, process, &[pid, number])?;
     if context.truthy_rooted(returned)? {
-        let errno = context
-            .rooted_value(returned)
-            .and_then(|value| value.as_number())
-            .ok_or_else(|| RootedError::host("process._kill returned a non-numeric error"))?;
-        let code = super::super::util_system_error_shared_vm::system_error_name(errno);
-        let error = context.error_rooted(&format!("kill {code}"))?;
-        let syscall = context.string_rooted("kill");
-        install(context, error, "syscall", syscall)?;
-        install(context, error, "errno", returned)?;
-        return Err(throw_with_code(context, error, &code));
+        return Err(kill_failure(context, returned)?);
     }
     Ok(context.boolean(true))
+}
+
+/// The signal argument of `kill` after Node's number-or-name resolution.
+enum KillSignal {
+    Number(RootId),
+    Name(RootId),
+}
+
+/// A numeric signal passes through; any other value is a name looked up in
+/// `os.constants.signals`, with a missing name defaulting to `SIGTERM`.
+fn resolve_kill_signal(
+    context: &mut NativeContext<'_>,
+    signals: RootId,
+    signal: RootId,
+    zero: RootId,
+) -> Result<KillSignal, RootedError> {
+    let integer_signal = context.bitwise_or_rooted(signal, zero)?;
+    if context.strict_equal_rooted(signal, integer_signal)? {
+        return Ok(KillSignal::Number(signal));
+    }
+    let signal = if context.truthy_rooted(signal)? {
+        signal
+    } else {
+        context.string_rooted("SIGTERM")
+    };
+    let number = context.get_property_rooted(signals, signal)?;
+    if !context.truthy_rooted(number)? {
+        return Err(unknown_signal_error(context, signal)?);
+    }
+    Ok(KillSignal::Name(signal))
+}
+
+/// Node's `Unknown signal` TypeError; object names are shown through `util.inspect`.
+fn unknown_signal_error(
+    context: &mut NativeContext<'_>,
+    signal: RootId,
+) -> Result<RootedError, RootedError> {
+    let undefined = context.undefined();
+    let message = if context.is_object_rooted(signal)? {
+        // `util` is built on this error path, not for every process start.
+        let util = crate::host::shared_vm::commonjs::util_module(context)?;
+        let key = context.string_rooted("inspect");
+        let inspect = context.get_property_rooted(util, key)?;
+        let options = context.null_object_rooted()?;
+        let depth = context.number(0.0);
+        install(context, options, "depth", depth)?;
+        let text = context.call_rooted(inspect, undefined, &[signal, options])?;
+        context.to_string(text)?
+    } else {
+        context.to_string(signal)?
+    };
+    let error = context.type_error_rooted(&format!("Unknown signal: {message}"))?;
+    Ok(throw_with_code(
+        context,
+        error,
+        crate::modules::codes::UNKNOWN_SIGNAL,
+    ))
+}
+
+/// Converts a non-zero return of `process._kill` into Node's `kill` system error.
+fn kill_failure(
+    context: &mut NativeContext<'_>,
+    returned: RootId,
+) -> Result<RootedError, RootedError> {
+    let errno = context
+        .rooted_value(returned)
+        .and_then(|value| value.as_number())
+        .ok_or_else(|| RootedError::host("process._kill returned a non-numeric error"))?;
+    let code = super::super::util_system_error_shared_vm::system_error_name(errno);
+    let error = context.error_rooted(&format!("kill {code}"))?;
+    let syscall = context.string_rooted("kill");
+    install(context, error, "syscall", syscall)?;
+    install(context, error, "errno", returned)?;
+    Ok(throw_with_code(context, error, &code))
 }
 
 pub(crate) fn start_listening_signal(
@@ -190,11 +223,10 @@ pub(crate) fn start_listening_signal(
 ) -> Result<RootId, RootedError> {
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(name) = context.string_text(value)? {
-        let result = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let result = node_state(context)
             .borrow_mut()
-            .process_signals
+            .process
+            .signals
             .watch(&name);
         if let Err(error) = result {
             return Err(signal_start_error(context, error)?);
@@ -210,21 +242,19 @@ pub(crate) fn stop_listening_signal(
 ) -> Result<RootId, RootedError> {
     let event = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(name) = context.string_text(event)? {
-        let process = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let process = node_state(context)
             .borrow()
-            .process_module
+            .process
+            .module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
         let count = crate::modules::js::get(context, process, "listenerCount")?;
         let count = context.call_rooted(count, process, &[event])?;
         let zero = context.number(0.0);
         if context.strict_equal_rooted(count, zero)? {
-            context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            node_state(context)
                 .borrow_mut()
-                .process_signals
+                .process
+                .signals
                 .unwatch(Some(&name));
         }
     }

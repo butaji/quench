@@ -10,10 +10,10 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::{DECLARED_ANY, declared_language_in};
 use crate::ValueType as V;
 use crate::bytecode::SavedTypeName;
 use crate::typed_ir::language_bit;
-use super::{DECLARED_ANY, declared_language_in};
 
 /// The property members an object type declares, each with the language types its annotation admits
 /// (`DECLARED_ANY` where open), in first-declaration order. A name is listed even where open, so a
@@ -23,24 +23,9 @@ pub(in crate::compile) type Members = Vec<(Box<str>, u16)>;
 /// How many named links (an alias or an interface reached by name) a member lookup may follow.
 const MAX_MEMBER_DEPTH: u8 = 8;
 
-/// What a type-level name denotes.
-#[derive(Clone, Copy)]
-pub(in crate::compile) enum Named<'a> {
-    /// A type alias, by its type annotation. An alias with type parameters is `open`: its body
-    /// depends on the arguments, so no expansion is a fact.
-    Alias { annotation: &'a TSType<'a>, open: bool },
-    /// An interface: an object or a function (a primitive satisfies it only structurally).
-    Interface,
-    /// A class, by its span start (the key `DeclaredField::class_start` uses): an object.
-    Class(u32),
-    /// An enum, by the language types its members hold.
-    Enum(u16),
-    /// A top-level name of the program resolved when it loaded (`TypeNames::resolved`), by its language
-    /// bits, whether it is an alias (open with type arguments), and the class's span start.
-    Resolved { languages: u16, alias: bool, class: Option<u32> },
-    /// Denotes nothing this pass knows.
-    Unknown,
-}
+mod named;
+
+pub(in crate::compile) use named::Named;
 
 /// The type-level names of one program, by name: those its own code declares here, and the program's
 /// saved top-level names (`saved`, sorted), which a declaration here shadows.
@@ -55,18 +40,28 @@ pub(in crate::compile) struct TypeNames<'a> {
 impl<'a> TypeNames<'a> {
     /// The saved names alone: what a body compiled later resolves against (`resolved`).
     pub(in crate::compile) fn from_saved(saved: Option<Rc<[SavedTypeName]>>) -> Self {
-        Self { names: FxHashMap::default(), interfaces: FxHashMap::default(), saved }
+        Self {
+            names: FxHashMap::default(),
+            interfaces: FxHashMap::default(),
+            saved,
+        }
     }
 
     /// The names `program` declares at its top level, over `saved`, then every other type-level binding
     /// made unknown: a nested declaration or a type parameter shadows the name it repeats.
-    pub(in crate::compile) fn of(program: &'a Program<'a>, saved: Option<Rc<[SavedTypeName]>>) -> Self {
+    pub(in crate::compile) fn of(
+        program: &'a Program<'a>,
+        saved: Option<Rc<[SavedTypeName]>>,
+    ) -> Self {
         let mut names = Self::from_saved(saved);
         let mut top = FxHashSet::default();
         for statement in &program.body {
             names.top_level(statement, &mut top);
         }
-        let mut shadowing = Shadowing { names: &mut names, top: &top };
+        let mut shadowing = Shadowing {
+            names: &mut names,
+            top: &top,
+        };
         shadowing.visit_program(program);
         names
     }
@@ -77,33 +72,71 @@ impl<'a> TypeNames<'a> {
             return Some(*named);
         }
         let saved = self.saved.as_deref()?;
-        let at = saved.binary_search_by(|entry| (*entry.name).cmp(name)).ok()?;
+        let at = saved
+            .binary_search_by(|entry| (*entry.name).cmp(name))
+            .ok()?;
         let entry = &saved[at];
-        Some(Named::Resolved { languages: entry.languages, alias: entry.alias, class: entry.class })
+        Some(Named::Resolved {
+            languages: entry.languages,
+            alias: entry.alias,
+            class: entry.class,
+        })
+    }
+
+    /// The language bits a name admits: an alias's expansion over these names, an interface's or a
+    /// class's object, or the open ones (`DECLARED_ANY`).
+    fn languages_of(&self, named: &Named<'a>) -> u16 {
+        match *named {
+            Named::Alias { annotation, open } => {
+                if open {
+                    super::DECLARED_ANY
+                } else {
+                    super::languages(annotation, self, 0)
+                }
+            }
+            Named::Interface => language_bit(V::Object) | language_bit(V::Function),
+            Named::Class(_) => language_bit(V::Object),
+            Named::Enum(bits)
+            | Named::Resolved {
+                languages: bits, ..
+            } => bits,
+            Named::Unknown => super::DECLARED_ANY,
+        }
     }
 
     /// These names, as the program saves them: each name it denotes here, resolved to its language
     /// bits with these names (an alias's expansion included), over the saved names it does not
     /// redeclare. Sorted by name.
     pub(in crate::compile) fn resolved(&self) -> Rc<[SavedTypeName]> {
-        let mut entries: Vec<SavedTypeName> = self.names.iter().map(|(name, named)| SavedTypeName {
-            name: Box::from(name.as_str()),
-            languages: match *named {
-                Named::Alias { annotation, open } => if open { super::DECLARED_ANY } else { super::languages(annotation, self, 0) },
-                Named::Interface => language_bit(V::Object) | language_bit(V::Function),
-                Named::Class(_) => language_bit(V::Object),
-                Named::Enum(bits) | Named::Resolved { languages: bits, .. } => bits,
-                Named::Unknown => super::DECLARED_ANY,
-            },
-            alias: matches!(named, Named::Alias { .. } | Named::Resolved { alias: true, .. }),
-            class: match *named {
-                Named::Class(class) | Named::Resolved { class: Some(class), .. } => Some(class),
-                _ => None,
-            },
-            members: self.named_members(name, 0, &mut Vec::new()).map(Vec::into_boxed_slice),
-        }).collect();
+        let mut entries: Vec<SavedTypeName> = self
+            .names
+            .iter()
+            .map(|(name, named)| SavedTypeName {
+                name: Box::from(name.as_str()),
+                languages: self.languages_of(named),
+                alias: matches!(
+                    named,
+                    Named::Alias { .. } | Named::Resolved { alias: true, .. }
+                ),
+                class: match *named {
+                    Named::Class(class)
+                    | Named::Resolved {
+                        class: Some(class), ..
+                    } => Some(class),
+                    _ => None,
+                },
+                members: self
+                    .named_members(name, 0, &mut Vec::new())
+                    .map(Vec::into_boxed_slice),
+            })
+            .collect();
         if let Some(saved) = &self.saved {
-            entries.extend(saved.iter().filter(|entry| !self.names.contains_key(&*entry.name)).cloned());
+            entries.extend(
+                saved
+                    .iter()
+                    .filter(|entry| !self.names.contains_key(&*entry.name))
+                    .cloned(),
+            );
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         entries.dedup_by(|a, b| a.name == b.name);
@@ -120,6 +153,25 @@ impl<'a> TypeNames<'a> {
 
     /// The members of the object type `ty` denotes, following named links at `depth`; `path` holds
     /// the names being resolved, so a cycle ends.
+    /// The members of every known part of an intersection, merged.
+    fn intersection_members(
+        &self,
+        parts: &[TSType<'_>],
+        depth: u8,
+        path: &mut Vec<String>,
+    ) -> Option<Members> {
+        let mut members: Option<Members> = None;
+        for part in parts {
+            if let Some(part) = self.type_members(part, depth, path) {
+                let accumulated = members.get_or_insert_with(Members::new);
+                for entry in part {
+                    merge(accumulated, entry);
+                }
+            }
+        }
+        members
+    }
+
     fn type_members(&self, ty: &TSType<'_>, depth: u8, path: &mut Vec<String>) -> Option<Members> {
         match ty {
             TSType::TSTypeLiteral(literal) => {
@@ -132,23 +184,18 @@ impl<'a> TypeNames<'a> {
                 Some(members)
             }
             TSType::TSTypeReference(reference) => match &reference.type_name {
-                TSTypeName::IdentifierReference(name) => self.named_members(name.name.as_str(), depth, path),
+                TSTypeName::IdentifierReference(name) => {
+                    self.named_members(name.name.as_str(), depth, path)
+                }
                 _ => None,
             },
-            TSType::TSParenthesizedType(inner) => self.type_members(&inner.type_annotation, depth, path),
+            TSType::TSParenthesizedType(inner) => {
+                self.type_members(&inner.type_annotation, depth, path)
+            }
             // A value of `A & B` has each part's members, so every known part's fact holds; parts that
             // disagree on a name are open.
             TSType::TSIntersectionType(intersection) => {
-                let mut members: Option<Members> = None;
-                for part in &intersection.types {
-                    if let Some(part) = self.type_members(part, depth, path) {
-                        let accumulated = members.get_or_insert_with(Members::new);
-                        for entry in part {
-                            merge(accumulated, entry);
-                        }
-                    }
-                }
-                members
+                self.intersection_members(&intersection.types, depth, path)
             }
             _ => None,
         }
@@ -173,7 +220,9 @@ impl<'a> TypeNames<'a> {
     /// The members the program saved for its top-level name `name` when it loaded.
     fn saved_members(&self, name: &str) -> Option<Members> {
         let saved = self.saved.as_deref()?;
-        let at = saved.binary_search_by(|entry| (*entry.name).cmp(name)).ok()?;
+        let at = saved
+            .binary_search_by(|entry| (*entry.name).cmp(name))
+            .ok()?;
         saved[at].members.as_deref().map(<[_]>::to_vec)
     }
 
@@ -190,7 +239,9 @@ impl<'a> TypeNames<'a> {
                 }
             }
             for heritage in &declaration.extends {
-                let TSTypeName::IdentifierReference(parent) = &heritage.type_name else { continue };
+                let TSTypeName::IdentifierReference(parent) = &heritage.type_name else {
+                    continue;
+                };
                 if let Some(parent) = self.named_members(parent.name.as_str(), depth + 1, path) {
                     for entry in parent {
                         merge(&mut inherited, entry);
@@ -209,16 +260,24 @@ impl<'a> TypeNames<'a> {
     fn signature_member(&self, member: &TSSignature<'_>) -> Option<(Box<str>, u16)> {
         match member {
             TSSignature::TSPropertySignature(property) => {
-                let PropertyKey::StaticIdentifier(identifier) = &property.key else { return None };
-                let mut languages = property.type_annotation.as_deref()
-                    .map_or(DECLARED_ANY, |annotation| declared_language_in(&annotation.type_annotation, self));
+                let PropertyKey::StaticIdentifier(identifier) = &property.key else {
+                    return None;
+                };
+                let mut languages = property
+                    .type_annotation
+                    .as_deref()
+                    .map_or(DECLARED_ANY, |annotation| {
+                        declared_language_in(&annotation.type_annotation, self)
+                    });
                 if property.optional {
                     languages |= language_bit(V::Undefined);
                 }
                 Some((Box::from(identifier.name.as_str()), languages))
             }
             TSSignature::TSMethodSignature(method) => {
-                let PropertyKey::StaticIdentifier(identifier) = &method.key else { return None };
+                let PropertyKey::StaticIdentifier(identifier) = &method.key else {
+                    return None;
+                };
                 Some((Box::from(identifier.name.as_str()), DECLARED_ANY))
             }
             _ => None,
@@ -238,18 +297,23 @@ impl<'a> TypeNames<'a> {
                     self.class(class, top);
                 }
             }
-            Statement::ImportDeclaration(import) => {
-                for specifier in import.specifiers.iter().flatten() {
-                    let local = match specifier {
-                        ImportDeclarationSpecifier::ImportSpecifier(specifier) => &specifier.local,
-                        ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => &specifier.local,
-                        ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => &specifier.local,
-                    };
-                    self.declare(local.name.as_str(), Named::Unknown);
-                }
+            Statement::ImportDeclaration(import) => self.import_bindings(import),
+            Statement::TSImportEqualsDeclaration(import) => {
+                self.declare(import.id.name.as_str(), Named::Unknown)
             }
-            Statement::TSImportEqualsDeclaration(import) => self.declare(import.id.name.as_str(), Named::Unknown),
             _ => {}
+        }
+    }
+
+    /// Each local an import declares, unknown: its type is another module's.
+    fn import_bindings(&mut self, import: &'a ImportDeclaration<'a>) {
+        for specifier in import.specifiers.iter().flatten() {
+            let local = match specifier {
+                ImportDeclarationSpecifier::ImportSpecifier(specifier) => &specifier.local,
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => &specifier.local,
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => &specifier.local,
+            };
+            self.declare(local.name.as_str(), Named::Unknown);
         }
     }
 
@@ -272,20 +336,30 @@ impl<'a> TypeNames<'a> {
     fn interface(&mut self, declaration: &'a TSInterfaceDeclaration<'a>, top: &mut FxHashSet<u32>) {
         top.insert(declaration.span.start);
         let name = declaration.id.name.as_str();
-        self.interfaces.entry(name.to_string()).or_default().push(declaration);
+        self.interfaces
+            .entry(name.to_string())
+            .or_default()
+            .push(declaration);
         self.declare(name, Named::Interface);
     }
 
     fn alias(&mut self, declaration: &'a TSTypeAliasDeclaration<'a>, top: &mut FxHashSet<u32>) {
         top.insert(declaration.span.start);
-        let named = Named::Alias { annotation: &declaration.type_annotation, open: declaration.type_parameters.is_some() };
+        let named = Named::Alias {
+            annotation: &declaration.type_annotation,
+            open: declaration.type_parameters.is_some(),
+        };
         self.declare(declaration.id.name.as_str(), named);
     }
 
     fn enumeration(&mut self, declaration: &'a TSEnumDeclaration<'a>, top: &mut FxHashSet<u32>) {
         top.insert(declaration.span.start);
         let languages = enum_languages(&declaration.body.members);
-        let named = if languages == DECLARED_ANY { Named::Unknown } else { Named::Enum(languages) };
+        let named = if languages == DECLARED_ANY {
+            Named::Unknown
+        } else {
+            Named::Enum(languages)
+        };
         self.declare(declaration.id.name.as_str(), named);
     }
 
@@ -319,7 +393,9 @@ impl Shadowing<'_, '_> {
 
 impl<'a> Visit<'a> for Shadowing<'_, 'a> {
     fn visit_ts_type_parameter(&mut self, parameter: &TSTypeParameter<'a>) {
-        self.names.names.insert(parameter.name.name.to_string(), Named::Unknown);
+        self.names
+            .names
+            .insert(parameter.name.name.to_string(), Named::Unknown);
         walk::walk_ts_type_parameter(self, parameter);
     }
 
@@ -375,15 +451,25 @@ fn enum_languages(members: &[TSEnumMember<'_>]) -> u16 {
     for member in members {
         match member.initializer.as_ref() {
             None | Some(Expression::NumericLiteral(_)) => numbers = true,
-            Some(Expression::UnaryExpression(unary)) if matches!(
-                unary.operator,
-                UnaryOperator::UnaryPlus | UnaryOperator::UnaryNegation | UnaryOperator::BitwiseNot
-            ) => numbers = true,
-            Some(Expression::BinaryExpression(binary)) if !matches!(binary.operator, BinaryOperator::Addition) => {
+            Some(Expression::UnaryExpression(unary))
+                if matches!(
+                    unary.operator,
+                    UnaryOperator::UnaryPlus
+                        | UnaryOperator::UnaryNegation
+                        | UnaryOperator::BitwiseNot
+                ) =>
+            {
+                numbers = true
+            }
+            Some(Expression::BinaryExpression(binary))
+                if !matches!(binary.operator, BinaryOperator::Addition) =>
+            {
                 numbers = true;
             }
             Some(Expression::StringLiteral(_)) => strings = true,
-            Some(Expression::TemplateLiteral(template)) if template.expressions.is_empty() => strings = true,
+            Some(Expression::TemplateLiteral(template)) if template.expressions.is_empty() => {
+                strings = true
+            }
             Some(_) => return DECLARED_ANY,
         }
     }

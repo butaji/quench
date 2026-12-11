@@ -38,22 +38,26 @@
 //! call's register and goes to TAKEN (the reloads); any other status leaves through EXIT0 with
 //! (status, word) in r14, r15, the callee's body frames kept for the lane to materialize.
 //!
-//! The fixed shard (`fixed_rows`) defines `leave_status`, the helper rows and `exit_here`; the direct and reload rows
-//! are the call shards' (`stencil_family = "call"`), each including its slice of them (`QUENCH_STENCIL_CALL_ROWS`).
+//! The fixed shard (`fixed_rows`) defines the helper rows; the direct and reload rows are the call shards'
+//! (`stencil_family = "call"`), each including its slice of them (`QUENCH_STENCIL_CALL_ROWS`). The leave
+//! routine `leave_status` is the entry file's (`entry.rs`), and the exit row `exit_here` is `rows.rs`'s.
 //!
 //! Exit row `exit_here`: leaves through EXIT0 with every register as it came, so the exit stub
 //! writes the live pinned registers back: the lowering of an instruction whose operation only
 //! the interpreter runs.
 
-use crate::layout::call_record::{helper_outcome, DirectHole, HelperHole, LaneStatus, Outcome, CALLEE_EXIT};
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
-use crate::heap_rows::{payload, word_at};
-use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::direct_frame::{DirectFrame, Ended, LEXICAL, SLOPPY, STRICT};
+use crate::heap_rows::{payload, word_at};
+use crate::layout::call_record::{
+    DirectHole, HelperHole, Leave, Outcome, helper_outcome,
+};
+use crate::layout::{JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, JS_STEP_VM};
 use crate::stage::StencilStage;
+use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
-use crate::staged::{protocol, value, Stage, Step};
-use crate::words::{Out, S, dead, hole64};
+use crate::staged::{Stage, Step};
+use crate::words::{Out, S, dead, hole64, leaving};
 use crate::{Row, Value};
 use core::mem::transmute;
 
@@ -64,24 +68,7 @@ unsafe extern "C" {
     static HOLE_EXIT1: u8;
 }
 
-/// `leave_status`: the leave a (status, word) in r14, r15 ends in, as every leave routine ends
-/// (`entry.rs`): the word in rax and the status in rdx, which `entry_body` swaps into the lane
-/// body ABI's (eax, rdx) and `entry_thunk` reads the word of.
-#[cfg(all(fixed_rows, target_arch = "x86_64"))]
-#[unsafe(naked)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn leave_status() {
-    core::arch::naked_asm!("mov rax, r15", "mov edx, r14d", "ret")
-}
 
-/// AArch64 `leave_status`: the first two pinned ints (x22 status, x23 word, `entry_a64.rs`) into the
-/// leave routines' (x0 word, x1 status).
-#[cfg(all(fixed_rows, target_arch = "aarch64"))]
-#[unsafe(naked)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn leave_status() {
-    core::arch::naked_asm!("mov x0, x23", "mov w1, w22", "ret")
-}
 
 /// A semantic helper (`body_call_helper`): (vm, residual, lane context, call pc) -> status.
 type Helper = unsafe extern "C" fn(u64, u64, u64, u64) -> u64;
@@ -93,32 +80,36 @@ type Helper = unsafe extern "C" fn(u64, u64, u64, u64) -> u64;
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
 unsafe extern "C" {
     #[link_name = "HOLE_V1_BRANCH"]
-    fn helper_branch(vm: u64, residual: u64, context: u64, call_pc: u64, first: u64, imm: u64) -> u64;
+    fn helper_branch(
+        vm: u64,
+        residual: u64,
+        context: u64,
+        call_pc: u64,
+        first: u64,
+        imm: u64,
+    ) -> u64;
 }
 
-/// `dead` with a (status, word) for `leave_status` in the first two pinned ints.
-#[inline(always)]
-fn leaving(s: &S, status: u32, word: u64) -> S {
-    S { p: [status as usize, word as usize, 0, 0], ..dead(s) }
-}
 
-/// The caller's own end by the exception a callee raised (`Vm::lane_raised`): the record that raised it is
-/// in the payload for the lane to unwind from (`LANE_BODY_THREW`).
+/// The lane left by `leave` at the call `pc` (`protocol::step_leave_of` records a raise's pc in the payload).
 #[inline(always)]
-unsafe fn raising(s: &S, payload: usize, pc: u64) -> S {
-    protocol::record_raised_pc(&mut StencilStage::from_hole(0), payload as u64, pc);
-    leaving(s, LaneStatus::Threw as u32, 0)
+fn leave_by(s: &S, leave: Leave, payload: usize, pc: u64) -> S {
+    let (status, word) = step_leave_of(&mut StencilStage::from_hole(0), leave, payload as u64, pc);
+    leaving(s, status, word)
 }
 
 macro_rules! go {
     ($hole:ident, $s:expr) => {{
         let s: S = $s;
         let next: Row = transmute(&raw const $hole);
-        become next(s.frame, s.ctx, s.p[0], s.p[1], s.p[2], s.p[3], s.f[0], s.f[1], s.f[2], s.f[3], s.f[4], s.f[5], s.f[6], s.f[7])
+        become next(
+            s.frame, s.ctx, s.p[0], s.p[1], s.p[2], s.p[3], s.f[0], s.f[1], s.f[2], s.f[3], s.f[4],
+            s.f[5], s.f[6], s.f[7],
+        )
     }};
 }
 
-/// A packed step helper (`lane_body_step_packed`): (vm, residual, lane context, call pc, first word, immediate) -> status.
+/// A packed step helper (`body_step_packed_in_lane`): (vm, residual, lane context, call pc, first word, immediate) -> status.
 type HelperPacked = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
 
 /// One helper row body, expanded for each entry (`PACKED`): the semantic helper at hole V1 runs the step at the
@@ -157,17 +148,9 @@ macro_rules! helper_row {
                         core::hint::cold_path();
                         go!(HOLE_EXIT0, dead(&s))
                     }
-                    Outcome::Left => {
+                    Outcome::Leaves(leave) => {
                         core::hint::cold_path();
-                        go!(HOLE_EXIT1, leaving(&s, LaneStatus::NativeJsStopped as u32, CALLEE_EXIT))
-                    }
-                    Outcome::Raised => {
-                        core::hint::cold_path();
-                        go!(HOLE_EXIT1, raising(&s, payload, hole64::<{ HelperHole::CallPc as u8 }>()))
-                    }
-                    Outcome::Terminated => {
-                        core::hint::cold_path();
-                        go!(HOLE_EXIT1, leaving(&s, LaneStatus::Terminated as u32, 0))
+                        go!(HOLE_EXIT1, leave_by(&s, leave, payload, hole64::<{ HelperHole::CallPc as u8 }>()))
                     }
                 }
             }
@@ -195,22 +178,47 @@ helper_row!(
 /// (`direct_frame::DirectFrame`), which holds the record's plan, the argument places, admission, the
 /// entry and the settle; how the call ended is the frame's after the step.
 #[inline(always)]
-unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>(s: &S) -> Ended {
+unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>(
+    s: &S,
+) -> Ended {
     let record = hole64::<{ DirectHole::Record as u8 }>() as usize;
     let mut stage = StencilStage::from_hole(0);
     let mut places = crate::places::Places::new::<0, 0, 0>(*s);
     let mut frame = DirectFrame::<ARGC, MODE, CHECKED, PLACED>::new(&mut places, record);
     let site = frame.site();
-    let returned = matches!(crate::staged::invoke::invoke(&mut stage, &mut frame, (), site), Step::Value(_));
+    let returned = matches!(
+        crate::staged::invoke::invoke(&mut stage, &mut frame, (), site),
+        Step::Value(_)
+    );
     frame.ended(returned)
 }
 
 macro_rules! direct_row {
     ($name:ident, $argc:expr, $mode:expr, $checked:expr, $placed:expr) => {
         #[unsafe(no_mangle)]
-        pub unsafe extern "rust-preserve-none" fn $name(frame: usize, ctx: usize, p0: usize, p1: usize, p2: usize, p3: usize, f0: f64, f1: f64, f2: f64, f3: f64, f4: f64, f5: f64, f6: f64, f7: f64) -> usize {
+        pub unsafe extern "rust-preserve-none" fn $name(
+            frame: usize,
+            ctx: usize,
+            p0: usize,
+            p1: usize,
+            p2: usize,
+            p3: usize,
+            f0: f64,
+            f1: f64,
+            f2: f64,
+            f3: f64,
+            f4: f64,
+            f5: f64,
+            f6: f64,
+            f7: f64,
+        ) -> usize {
             unsafe {
-                let s = S { frame, ctx, p: [p0, p1, p2, p3], f: [f0, f1, f2, f3, f4, f5, f6, f7] };
+                let s = S {
+                    frame,
+                    ctx,
+                    p: [p0, p1, p2, p3],
+                    f: [f0, f1, f2, f3, f4, f5, f6, f7],
+                };
                 match enter::<{ $argc }, { $mode }, { $checked }, { $placed }>(&s) {
                     Ended::Returned => go!(HOLE_TAKEN, dead(&s)),
                     Ended::Refused => {
@@ -219,7 +227,10 @@ macro_rules! direct_row {
                     }
                     Ended::Raised => {
                         core::hint::cold_path();
-                        go!(HOLE_EXIT0, raising(&s, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>()))
+                        go!(
+                            HOLE_EXIT0,
+                            leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
+                        )
                     }
                     Ended::Left(status, word) => {
                         core::hint::cold_path();
@@ -231,29 +242,24 @@ macro_rules! direct_row {
     };
 }
 
-/// The unconditional leave: every register is passed to the exit as it came.
-#[cfg(fixed_rows)]
-#[unsafe(no_mangle)]
-pub unsafe extern "rust-preserve-none" fn exit_here(frame: usize, ctx: usize, p0: usize, p1: usize, p2: usize, p3: usize, f0: f64, f1: f64, f2: f64, f3: f64, f4: f64, f5: f64, f6: f64, f7: f64) -> usize {
-    let s = match crate::words::exit_here(S { frame, ctx, p: [p0, p1, p2, p3], f: [f0, f1, f2, f3, f4, f5, f6, f7] }) {
-        Out::Exit(s) | Out::Next(s) | Out::Taken(s) => s,
-    };
-    unsafe { go!(HOLE_EXIT0, s) }
-}
 
-/// A pinned register back from the tagged word a `Spill` row wrote to the frame slot at hole 0:
-/// the proof (an int word, a Number) was made by the spill, so it is not made again. Backend glue:
-/// the planner's spill slots, which no protocol row names.
+/// A pinned register back from the tagged word a `Spill` row wrote to the frame slot at hole 0. The spill
+/// proved the word (an int word, a Number), so the reload proves nothing again: an int pin takes its low
+/// 32 bits, a double pin the binary64 the Number fact decodes (`Float64::of_number`). Backend glue: the
+/// planner's spill slots, which no protocol row names.
 #[inline(always)]
 unsafe fn reload<const P: u8>(s: S) -> S {
     let mut s = s;
     let mut stage = StencilStage::from_hole(0);
     let at = stage.site(0); // the spill's frame slot (first value hole), holding the word the spill wrote
     let word = stage.load_site(Region::Frame.mutable(), s.frame as u64, at);
-    let int = value::is_int(&mut stage, word);
     match P {
         PIN..=LAST_INT_PIN => s.p[(P - PIN) as usize] = word as u32 as usize,
-        _ => s.f[(P - PINF) as usize] = if int { f64::from(word as u32 as i32) } else { f64::from_bits(word) },
+        _ => {
+            let fact = crate::staged::NumberFact::float64_home();
+            let number = crate::staged::Float64::of_number(&mut stage, word, fact);
+            s.f[(P - PINF) as usize] = f64::from_bits(number.word());
+        }
     }
     s
 }
@@ -261,9 +267,29 @@ unsafe fn reload<const P: u8>(s: S) -> S {
 macro_rules! reload_row {
     ($name:ident, $place:expr) => {
         #[unsafe(no_mangle)]
-        pub unsafe extern "rust-preserve-none" fn $name(frame: usize, ctx: usize, p0: usize, p1: usize, p2: usize, p3: usize, f0: f64, f1: f64, f2: f64, f3: f64, f4: f64, f5: f64, f6: f64, f7: f64) -> usize {
+        pub unsafe extern "rust-preserve-none" fn $name(
+            frame: usize,
+            ctx: usize,
+            p0: usize,
+            p1: usize,
+            p2: usize,
+            p3: usize,
+            f0: f64,
+            f1: f64,
+            f2: f64,
+            f3: f64,
+            f4: f64,
+            f5: f64,
+            f6: f64,
+            f7: f64,
+        ) -> usize {
             unsafe {
-                let s = reload::<{ $place }>(S { frame, ctx, p: [p0, p1, p2, p3], f: [f0, f1, f2, f3, f4, f5, f6, f7] });
+                let s = reload::<{ $place }>(S {
+                    frame,
+                    ctx,
+                    p: [p0, p1, p2, p3],
+                    f: [f0, f1, f2, f3, f4, f5, f6, f7],
+                });
                 go!(HOLE_NEXT, s)
             }
         }
@@ -273,4 +299,3 @@ macro_rules! reload_row {
 // The direct-call and reload row instances, one per argc, mode, identity check and window variant, and one
 // reload per pinned place (build/call_rows.rs).
 include!(env!("QUENCH_STENCIL_CALL_ROWS"));
-

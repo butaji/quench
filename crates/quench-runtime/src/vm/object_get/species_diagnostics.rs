@@ -32,10 +32,8 @@ impl Vm {
         // The proof is of the constructor's own non-dictionary shape alone, which fixes the
         // slot: no prototype is read, so no prototype's change can stale it.
         let shape = data.shape();
-        let getter = match self.species_slot_proof.get() {
-            Some(proof) if proof.shape == shape => {
-                self.heap.property_get(data, proof.slot)
-            }
+        let getter = match self.proof.species_slot.get() {
+            Some(proof) if proof.shape == shape => self.heap.property_get(data, proof.slot),
             _ => self.prove_species_slot(constructor, shape),
         };
         getter.is_some_and(|getter| {
@@ -58,15 +56,23 @@ impl Vm {
         let key = PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?);
         if let Some(slot) = self.property_shape_slot(shape, key)
             && !self.shape_is_dictionary(shape)
-            && self.shape_slot_attributes(shape, slot).is_some_and(ShapeAttributes::slot_getter)
+            && self
+                .shape_slot_attributes(shape, slot)
+                .is_some_and(ShapeAttributes::slot_getter)
         {
-            self.species_slot_proof.set(Some(SpeciesSlotProof { shape, slot }));
+            self.proof
+                .species_slot
+                .set(Some(SpeciesSlotProof { shape, slot }));
         }
         self.property_attributes(constructor, key)
             .and_then(|attributes| attributes.getter.filter(|_| attributes.accessor))
     }
 
-    pub(in crate::vm) fn diagnostic_own_property(&self, object: Value, key: PropertyKey) -> DiagnosticProperty {
+    pub(in crate::vm) fn diagnostic_own_property(
+        &self,
+        object: Value,
+        key: PropertyKey,
+    ) -> DiagnosticProperty {
         if self.default_function_name_info(object, key)
             || self.proxy_parts(object).is_some()
             || self
@@ -153,25 +159,38 @@ impl Vm {
 
     /// Where a named read of a boolean or number receiver looks (its primitive prototype),
     /// or the builtin method it answers with directly; any other receiver is its own holder.
-    pub(super) fn primitive_read_holder(&mut self, object: Value, atom: Atom) -> ControlFlow<Value, Value> {
+    pub(super) fn primitive_read_holder(
+        &mut self,
+        object: Value,
+        atom: Atom,
+    ) -> ControlFlow<Value, Value> {
         let builtin = if object.as_bool().is_some() {
             match self.atom_name(atom) {
                 "toString" => Native::BooleanToString,
                 "valueOf" => Native::BooleanValueOf,
-                _ => return ControlFlow::Continue(self.primitive_prototype(object).unwrap_or(self.object_proto)),
+                _ => {
+                    return ControlFlow::Continue(
+                        self.primitive_prototype(object)
+                            .unwrap_or(self.proto.object),
+                    );
+                }
             }
         } else if object.as_number().is_some() {
-            let prototype = self.primitive_prototype(object).unwrap_or(self.object_proto);
+            let prototype = self
+                .primitive_prototype(object)
+                .unwrap_or(self.proto.object);
             match atom {
-                _ if atom == self.runtime_atoms.to_string => Native::NumberString,
-                _ if atom == self.to_fixed_atom => Native::NumberFixed,
-                _ if atom == self.to_precision_atom => Native::NumberPrecision,
+                _ if atom == self.atom.runtime.to_string => Native::NumberString,
+                _ if atom == self.atom.to_fixed => Native::NumberFixed,
+                _ if atom == self.atom.to_precision => Native::NumberPrecision,
                 _ => return ControlFlow::Continue(prototype),
             }
         } else {
             return ControlFlow::Continue(object);
         };
-        let prototype = self.primitive_prototype(object).unwrap_or(self.object_proto);
+        let prototype = self
+            .primitive_prototype(object)
+            .unwrap_or(self.proto.object);
         match self.own_property(prototype, atom) {
             Some(_) => ControlFlow::Continue(prototype),
             None => ControlFlow::Break(self.native_value(builtin)),

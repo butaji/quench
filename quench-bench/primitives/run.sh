@@ -1,7 +1,7 @@
 #!/bin/bash
 # Per-primitive cost across engines: Quench modes and C under callgrind (Ir), and every engine
 # (Quench modes, C, Node, Bun) under a wall-clock/peak-RSS run.
-# Usage: run.sh QUENCH_BINARY [fixture...]     (fixture = name without .js; default: all eight)
+# Usage: run.sh QUENCH_BINARY [fixture...]     (fixture = name without .js; default: all of ALL)
 # Table 1, Ir per op: (Ir(N=6) - Ir(N=2)) / 4 / OPS_PER_ITER, callgrind as tools/tier-ir.sh.
 #   p0_hello has OPS_PER_ITER=0: its cell is total Ir at N=2 (startup) instead.
 #   FAIL: a compiled mode (b-jit, u-jit, default) has more Ir per op than no-jit.
@@ -15,14 +15,17 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 1 ] || { echo "usage: $0 QUENCH_BINARY [fixture...]" >&2; exit 2; }
 Q=$(readlink -f "$1"); shift
 [ -x "$Q" ] || { echo "not executable: $Q" >&2; exit 2; }
-ALL="p0_hello p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch p5_fixed_array p6_harness_io p7_readline"
+ALL="p0_hello p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch p5_fixed_array p6_harness_io p7_ordered_collection p8_proto_chain_call p9_int32_am3 p10_bignum_shift p11_float_vector p12_small_object_alloc p13_cons_list p14_closure_call p15_string_build p16_regexp_exec p17_splay_tree p18_f64_stencil p19_field_across_join p20_receiver_across_call p21_receiver_across_dispatch p22_tail_call p23_nullable_key_compare p24_forin_extend p25_growing_store p26_cons_mixed_kinds p27_number_text p28_escaped_lifetime p29_payload_leaves p30_plan_execute p50_nullable_union_null p51_inherited_override p52_closure_or_undefined p53_union_field_nullable p54_union_field_absent p55_ctor_site_kinds p56_closure_window_locals p57_loose_nullish_identity p58_arguments_length p59_static_capture_copy p60_arguments_kind_groups p61_static_trip_unroll p62_union_table_throw_arm p63_once_global_const p64_arguments_past_params p65_nullable_walk"
 FIX=${*:-$ALL}
 ENG="C no-jit b-jit u-jit default aot"
 command -v node >/dev/null && ENG="$ENG node-jitless node"
 command -v bun >/dev/null && ENG="$ENG bun-nojit bun"
 W=$(mktemp -d)
 export XDG_CACHE_HOME=$(mktemp -d) QUENCH_STARTUP_SNAPSHOT=off
-export W Q DIR
+# Runs use a copy of the binary in the work directory, so the startup image beside it is this run's own: an image
+# another binary left beside the original passed for this one's, and its cold start was counted (`warm_start`).
+mkdir -p "$W/bin" && cp "$Q" "$W/bin/quench" && QR="$W/bin/quench"
+export W Q QR DIR PIDNS
 # Wall and peak RSS come from a tiny C launcher (fork, exec, wait4): a child forked from Python would carry
 # Python's ~13 MB high-water mark across execve as the floor of every engine's peak (see tools/bench-board.py).
 cat > "$W/rss-run.c" <<'C'
@@ -48,18 +51,27 @@ for f in $FIX; do
   [ -f "$DIR/$f.js" ] && [ -f "$DIR/$f.c" ] || { echo "no fixture $f" >&2; exit 2; }
   # Build time is an AOT bar: `quench compile` vs `cc -O2` on the twin (wall, warm toolchains on both sides: the
   # symbol-keeping image, profiled for the Jones residue check, is built first and warms the runtime library).
-  QUENCH_KEEP_SYMBOLS=1 XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aotsym" > "$W/$f.aot.log" 2>&1 || echo "aot (symbols) compile failed: $f (see $W/$f.aot.log)" >&2
+  QUENCH_KEEP_SYMBOLS=1 XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aotsym" > "$W/$f.aot.log" 2>&1 || echo "aot (symbols) compile refused or failed: $f (see $W/$f.aot.log)" >&2
   "$W/rss-run" "$W/$f.cbuild" cc -O2 -fno-tree-vectorize -fno-unroll-loops -o "$W/$f.cbin" "$DIR/$f.c" -lm || exit 2
   "$W/rss-run" "$W/$f.aotbuild" env XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aot" >> "$W/$f.aot.log" 2>&1
-  [ -x "$W/$f.aot" ] || echo "aot compile failed: $f (see $W/$f.aot.log)" >&2
+  [ -x "$W/$f.aot" ] || echo "aot compile refused or failed: $f (see $W/$f.aot.log)" >&2
 done
 
 ops_of() { grep -o 'OPS_PER_ITER=[0-9]*' "$DIR/$1.js" | head -1 | cut -d= -f2; }
 
+# Profiles run in a fixed environment: a start reads it, so the shell's would move the counts from one run to the next.
+fixed_env() { env -i PATH=/usr/bin:/bin HOME="$HOME" QUENCH_STARTUP_SNAPSHOT="$QUENCH_STARTUP_SNAPSHOT" "$@"; }
+# And in their own process-ID space where one can be made: glibc names each thread's stack mapping with its thread ID
+# (allocatestack.c name_stack_maps), so the digits of the IDs the system hands out moved a start by ~11 Ir each.
+PIDNS=; unshare --pid --fork true 2> /dev/null && PIDNS="unshare --pid --fork"
+# The startup image a profile maps is its own command's (keyed by command line and environment): settle it first.
+# A build can take minutes beside the other jobs; a profile that stops waiting counts a cold start, so it says so.
+settle_images() {
+  local _; for _ in $(seq 1 600); do ls "$W/bin/.quench-startup"/*/*.lock > /dev/null 2>&1 || return; sleep 1; done
+  echo "startup image still building after 600 s; this profile counts a cold start" >&2
+}
 job() { # fixture engine N kind(cg|time)
   local f=$1 e=$2 n=$3 k=$4 out="$W/$1.$2.$3.$4" cmd envs=()
-  # A fixture with scripted input (`p7_readline.stdin`) reads it; every other fixture reads nothing.
-  local feed=/dev/null; [ -f "$DIR/$f.stdin" ] && feed="$DIR/$f.stdin"
   case $e in
     C) cmd=("$W/$f.cbin" "$n") ;;
     aot) if [ "$k" = cg ]; then cmd=("$W/$f.aotsym" "$n"); else cmd=("$W/$f.aot" "$n"); fi ;;
@@ -71,7 +83,7 @@ job() { # fixture engine N kind(cg|time)
     # Timed runs measure as shipped: the mode's own compile cache per fixture, which the first run fills and later
     # runs reuse (best of WALL_RUNS is a warm run, as a repeated `quench script.js` is). A startup fixture
     # (OPS_PER_ITER=0) also has the startup image beside the binary, warmed before the jobs (`warm_start`).
-    *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$Q" "${flag[@]}" "$DIR/$f.js" "$n")
+    *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$QR" "${flag[@]}" "$DIR/$f.js" "$n")
        if [ "$(ops_of "$f")" = 0 ]; then envs=(XDG_CACHE_HOME="$W/xdg-$e");
        elif [ "$k" = cg ]; then envs=(XDG_CACHE_HOME="$(mktemp -d)"); else envs=(XDG_CACHE_HOME="$W/xdg-$e-$f"); fi ;;
   esac
@@ -79,24 +91,31 @@ job() { # fixture engine N kind(cg|time)
     # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped. A
     # startup fixture runs no compiled code, and its start under a development switch maps no startup image.
     local dev=(QUENCH_DEV=sync-compile); [ "$(ops_of "$f")" = 0 ] && dev=()
-    env "${envs[@]}" "${dev[@]}" setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
-      "${cmd[@]}" < "$feed" > "$out.stdout" 2> "$out.err"
+    local profile=(fixed_env "${envs[@]}" "${dev[@]}" $PIDNS setarch -R valgrind)
+    [ "$(ops_of "$f")" = 0 ] && for _ in 1 2; do
+      "${profile[@]}" --tool=callgrind --callgrind-out-file=/dev/null "${cmd[@]}" > /dev/null 2>&1; settle_images; done
+    "${profile[@]}" --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
+      "${cmd[@]}" > "$out.stdout" 2> "$out.err"
   else
-    env "${envs[@]}" "$W/rss-run" "$out.rss" "${cmd[@]}" < "$feed" > "$out.stdout" 2> "$out.err"
+    env "${envs[@]}" "$W/rss-run" "$out.rss" "${cmd[@]}" > "$out.stdout" 2> "$out.err"
   fi
 }
-export -f job ops_of
+export -f job ops_of fixed_env settle_images
 
 # A startup fixture's Quench runs start as shipped: each mode's compile cache warm and the startup image built
-# beside the binary by the first eligible run (host/startup_image.rs), which this waits for (bounded).
+# beside the binary by the first eligible run of each (host/startup_image.rs), which this waits for (bounded).
 warm_start() { # fixture
   local e flag
   for e in no-jit b-jit u-jit default; do
     flag=(); [ "$e" = default ] || flag=("--$e")
-    local feed=/dev/null; [ -f "$DIR/$1.stdin" ] && feed="$DIR/$1.stdin"
-    for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$Q" "${flag[@]}" "$DIR/$1.js" 6 < "$feed" > /dev/null 2>&1; done
+    # An image is per command line and environment: these are the timed runs' (N=6, as shipped); a profile settles its own.
+    for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$QR" "${flag[@]}" "$DIR/$1.js" 6 > /dev/null 2>&1; done
   done
-  for _ in $(seq 1 60); do ls "$(dirname "$Q")"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
+  # Every image the runs scheduled: a builder holds its image's lock until the image is written.
+  local images="$W/bin/.quench-startup"
+  for _ in $(seq 1 60); do
+    ls "$images"/*/*.qsi > /dev/null 2>&1 && ! ls "$images"/*/*.lock > /dev/null 2>&1 && break; sleep 1
+  done
 }
 # Timed runs each engine makes of a fixture: its wall and peak RSS are the best of them. They run one at a
 # time after the parallel jobs, engines interleaved, so no run shares the machine with a profile and a noisy

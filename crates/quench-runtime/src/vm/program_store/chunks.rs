@@ -10,16 +10,24 @@ impl ProgramStore {
     /// store holds, and nothing was derived from its function set that a new function would
     /// escape (compiled or linked code names every function of the program).
     pub(in crate::vm) fn accepts_chunks(&self, id: ProgramId, p: &ResidualProgram) -> bool {
-        let Some(entry) = self.entry(id) else { return false };
+        let Some(entry) = self.entry(id) else {
+            return false;
+        };
         // A loaded AOT image names every function of the program it was compiled from.
         if self.ahead_images(id, p).is_some() {
             return false;
         }
-        std::ptr::eq(&**entry.residual, p) && entry.compiled.is_none() && entry.wasm_signatures.is_none()
+        std::ptr::eq(&**entry.residual, p)
+            && entry.compiled.is_none()
+            && entry.wasm_signatures.is_none()
     }
 
     /// Adds `values`, the materialized constants a chunk appended to program `id`, to its own.
-    pub(in crate::vm) fn push_constants(&mut self, id: ProgramId, values: impl ExactSizeIterator<Item = Value>) {
+    pub(in crate::vm) fn push_constants(
+        &mut self,
+        id: ProgramId,
+        values: impl ExactSizeIterator<Item = Value>,
+    ) {
         if let Some(entry) = self.entry_mut(id) {
             entry.constants.append(values);
         }

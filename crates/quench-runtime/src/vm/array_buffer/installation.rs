@@ -8,15 +8,15 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         let (array_buffer, prototype) =
-            self.install_array_buffer_for_realm(program, self.realm.globals, self.object_proto)?;
-        self.array_buffer_proto = prototype;
+            self.install_array_buffer_for_realm(program, self.realm.globals, self.proto.object)?;
+        self.proto.array_buffer = prototype;
         self.global(program, "ArrayBuffer", array_buffer)?;
         let (shared_array_buffer, prototype) = self.install_shared_array_buffer_for_realm(
             program,
             self.realm.globals,
-            self.object_proto,
+            self.proto.object,
         )?;
-        self.shared_array_buffer_proto = prototype;
+        self.proto.shared_array_buffer = prototype;
         self.global(program, "SharedArrayBuffer", shared_array_buffer)
     }
 
@@ -28,48 +28,17 @@ impl Vm {
     ) -> Result<(Value, Value), JsError> {
         let current_realm = global == self.realm.globals;
         let array_buffer = self.realm_native_value(Native::ArrayBuffer, global, current_realm);
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::ArrayBuffer), prototype);
         self.set_named(program, array_buffer, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            array_buffer,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.hide_prototype_attribute(array_buffer, prototype_atom);
         self.set_named(program, prototype, "constructor", array_buffer)?;
         self.set_non_enumerable_property(prototype, "constructor", true);
-        for (name, native) in [
-            ("slice", Native::ArrayBufferSlice),
-            ("sliceToImmutable", Native::ArrayBufferSliceToImmutable),
-            ("transfer", Native::ArrayBufferTransfer),
-            (
-                "transferToFixedLength",
-                Native::ArrayBufferTransferToFixedLength,
-            ),
-            (
-                "transferToImmutable",
-                Native::ArrayBufferTransferToImmutable,
-            ),
-            ("resize", Native::ArrayBufferResize),
-        ] {
-            let method = self.realm_native_value(native, global, current_realm);
-            self.set_named(program, prototype, name, method)?;
-            self.set_non_enumerable_property(prototype, name, true);
-            self.set_builtin_function_name(method, name)?;
-        }
+        self.install_array_buffer_methods(program, prototype, global, current_realm)?;
         self.set_builtin_function_name(array_buffer, "ArrayBuffer")?;
         let is_view = self.realm_native_value(Native::ArrayBufferIsView, global, current_realm);
         self.set_named(program, array_buffer, "isView", is_view)?;
@@ -93,42 +62,17 @@ impl Vm {
         } else {
             self.set_builtin_function_name(constructor, "SharedArrayBuffer")?;
         }
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
             .insert((global, Native::SharedArrayBuffer), prototype);
         let prototype_atom = self.prototype_atom();
         self.set_named(program, constructor, "prototype", prototype)?;
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.hide_prototype_attribute(constructor, prototype_atom);
         self.set_named(program, prototype, "constructor", constructor)?;
         self.set_non_enumerable_property(prototype, "constructor", true);
-        for (name, native) in [
-            ("grow", Native::SharedArrayBufferGrow),
-            ("slice", Native::SharedArrayBufferSlice),
-        ] {
-            let method = self.realm_native_value(native, global, current_realm);
-            if current_realm {
-                self.set_native_name(program, native, name)?;
-            } else {
-                self.set_builtin_function_name(method, name)?;
-            }
-            self.set_builtin_value_named(prototype, name, method)?;
-            self.set_non_enumerable_property(prototype, name, true);
-        }
+        self.install_shared_array_buffer_methods(program, prototype, global, current_realm)?;
         self.install_shared_array_buffer_getters(program, prototype, global, current_realm)?;
         self.install_buffer_species(constructor, prototype, global, "SharedArrayBuffer")?;
         Ok((constructor, prototype))
@@ -231,7 +175,12 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn set_non_enumerable_property(&mut self, object: Value, name: &str, writable: bool) {
+    pub(super) fn set_non_enumerable_property(
+        &mut self,
+        object: Value,
+        name: &str,
+        writable: bool,
+    ) {
         let atom = self.intern_atom(name);
         self.set_property_attributes(
             object,
@@ -249,20 +198,15 @@ impl Vm {
 
     pub(in crate::vm) fn install_array_buffer_species(&mut self) -> Result<(), JsError> {
         for (native, prototype, tag) in [
-            (Native::ArrayBuffer, self.array_buffer_proto, "ArrayBuffer"),
+            (Native::ArrayBuffer, self.proto.array_buffer, "ArrayBuffer"),
             (
                 Native::SharedArrayBuffer,
-                self.shared_array_buffer_proto,
+                self.proto.shared_array_buffer,
                 "SharedArrayBuffer",
             ),
         ] {
             let native_function = self.native_value(native);
-            self.install_buffer_species(
-                native_function,
-                prototype,
-                self.realm.globals,
-                tag,
-            )?;
+            self.install_buffer_species(native_function, prototype, self.realm.globals, tag)?;
         }
         Ok(())
     }
@@ -274,9 +218,85 @@ impl Vm {
         global: Value,
         tag: &str,
     ) -> Result<(), JsError> {
-        if self.well_known_symbols.get(WellKnownSymbol::ToStringTag).is_some() {
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
             self.install_builtin_to_string_tag(prototype, tag)?;
         }
-        self.install_species(constructor, |vm| vm.native_with_realm(Native::ArrayBufferSpecies, Value::NULL, global))
+        self.install_species(constructor, |vm| {
+            vm.native_with_realm(Native::ArrayBufferSpecies, Value::NULL, global)
+        })
+    }
+
+    /// Makes the `prototype` property of a buffer constructor read-only, non-enumerable and non-configurable.
+    fn hide_prototype_attribute(&mut self, owner: Value, prototype_atom: Atom) {
+        self.set_property_attributes(
+            owner,
+            PropertyKey::string(prototype_atom),
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+    }
+
+    /// Defines the methods of `ArrayBuffer.prototype` in the realm of `global`.
+    fn install_array_buffer_methods(
+        &mut self,
+        program: &ResidualProgram,
+        prototype: Value,
+        global: Value,
+        current_realm: bool,
+    ) -> Result<(), JsError> {
+        for (name, native) in [
+            ("slice", Native::ArrayBufferSlice),
+            ("sliceToImmutable", Native::ArrayBufferSliceToImmutable),
+            ("transfer", Native::ArrayBufferTransfer),
+            (
+                "transferToFixedLength",
+                Native::ArrayBufferTransferToFixedLength,
+            ),
+            (
+                "transferToImmutable",
+                Native::ArrayBufferTransferToImmutable,
+            ),
+            ("resize", Native::ArrayBufferResize),
+        ] {
+            let method = self.realm_native_value(native, global, current_realm);
+            self.set_named(program, prototype, name, method)?;
+            self.set_non_enumerable_property(prototype, name, true);
+            self.set_builtin_function_name(method, name)?;
+        }
+        Ok(())
+    }
+
+    /// Defines the methods of `SharedArrayBuffer.prototype` in the realm of `global`.
+    fn install_shared_array_buffer_methods(
+        &mut self,
+        program: &ResidualProgram,
+        prototype: Value,
+        global: Value,
+        current_realm: bool,
+    ) -> Result<(), JsError> {
+        for (name, native) in [
+            ("grow", Native::SharedArrayBufferGrow),
+            ("slice", Native::SharedArrayBufferSlice),
+        ] {
+            let method = self.realm_native_value(native, global, current_realm);
+            if current_realm {
+                self.set_native_name(program, native, name)?;
+            } else {
+                self.set_builtin_function_name(method, name)?;
+            }
+            self.set_builtin_value_named(prototype, name, method)?;
+            self.set_non_enumerable_property(prototype, name, true);
+        }
+        Ok(())
     }
 }

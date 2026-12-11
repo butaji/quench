@@ -6,7 +6,8 @@ use std::{cell::RefCell, rc::Rc};
 fn run(source: &str) -> (Vm, String) {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "string-data.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "string-data.js").unwrap())
+        .unwrap();
     let printed = output.borrow().join("\n");
     (vm, printed)
 }
@@ -26,7 +27,10 @@ fn a_string_wrapper_answers_its_indices_from_the_string() {
              Reflect.defineProperty(s, "0", { value: "h" }), Reflect.defineProperty(s, "0", { value: "Q" }),
              Object.create(new String("in"))[1]].join(" "));
     "#);
-    assert_eq!(output, "h y  3 0,1,2,5,foo 0,1,2,5,foo efalsetruefalse true false false true true false true false n");
+    assert_eq!(
+        output,
+        "h y  3 0,1,2,5,foo 0,1,2,5,foo efalsetruefalse true false false true true false true false n"
+    );
 }
 
 #[test]

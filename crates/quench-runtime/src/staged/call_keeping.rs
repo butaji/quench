@@ -13,21 +13,22 @@
 //!   [registers, +argc)     every passed value, kept (keeps only; `ScriptActivation::kept`)
 //! ```
 //!
-//! The steps it shares with a plain call are the protocol's: the room it needs is one
-//! `call::fits` compare (`admit_keeping`), the window's registers are `fill_call`'s. The steps
+//! The steps it shares with a plain call are the protocol's: the room it needs is the
+//! activation's admission (`call_activation::admit_activation`), the window's registers are `fill_call`'s. The steps
 //! of its own are the kept copy (`keep_passed`), the rest register (`fill_keeping`), the size
 //! of the window and the record's words (`keeping_window_words`, `KeepingRecord`). The rest
 //! array itself is made by the tier (it allocates), before the window, and is a word here.
 
-use super::call::fits;
 use super::frame;
 use super::protocol::fill_call;
 use super::region::Region;
-use super::{word_bytes, word_offset, Passed, Stage};
+use super::{Passed, Stage, word_bytes, word_offset};
 
 /// The byte offset of context word `word` below a window's register 0.
 #[inline(always)]
-const fn context_at(word: usize) -> i32 { -((word * 8) as i32) }
+const fn context_at(word: usize) -> i32 {
+    -((word * frame::VALUE_WORD_BYTES) as i32)
+}
 
 /// The shape of a keeping window, constants of the target: its `registers` and `params`,
 /// whether it keeps the passed values past its registers (`keeps`) and whether its last
@@ -63,8 +64,16 @@ impl KeepingRecord {
     #[inline(always)]
     pub const fn of(window: KeepingWindow, argc: usize) -> Self {
         let params = window.params as usize;
-        let argc = if window.keeps || argc < params { argc } else { params };
-        Self { argc: argc as u16, forwards: window.keeps, kept: if window.keeps { window.registers } else { 0 } }
+        let argc = if window.keeps || argc < params {
+            argc
+        } else {
+            params
+        };
+        Self {
+            argc: argc as u16,
+            forwards: window.keeps,
+            kept: if window.keeps { window.registers } else { 0 },
+        }
     }
 
     /// The record of an activation whose window the tier filled itself, passed `argc`, that
@@ -72,30 +81,18 @@ impl KeepingRecord {
     #[inline(always)]
     pub const fn of_kept(argc: u16, kept: Option<u16>) -> Self {
         match kept {
-            Some(kept) => Self { argc, forwards: true, kept },
-            None => Self { argc, forwards: false, kept: 0 },
+            Some(kept) => Self {
+                argc,
+                forwards: true,
+                kept,
+            },
+            None => Self {
+                argc,
+                forwards: false,
+                kept: 0,
+            },
         }
     }
-}
-
-/// Continues where the record stack holds one more activation (`depth` below `depth_limit`,
-/// `LaneStack::activation_limit`) and the values' `room` holds `needed` words (`call::fits`);
-/// leaves at `miss` otherwise, where the tier grows the stack and takes the general path.
-/// Reads no memory: the four words are the tier's.
-#[inline(always)]
-pub(crate) fn admit_keeping<S: Stage>(stage: &mut S, depth: S::Word, depth_limit: S::Word, room: S::Word, needed: S::Word,
-    miss: S::Miss) -> Option<()> {
-    let below = stage.ult(depth, depth_limit);
-    let holds = fits(stage, room, needed);
-    let admitted = stage.all(below, holds);
-    stage.guard(admitted, miss)
-}
-
-/// `admit_keeping` on machine words, for the interpreter's own admission.
-#[inline(always)]
-pub fn concrete_admits_keeping(depth: usize, depth_limit: usize, room: usize, needed: usize) -> bool {
-    admit_keeping(&mut super::Concrete::new(core::ptr::null()), depth as u64, depth_limit as u64, room as u64, needed as u64, ())
-        .is_some()
 }
 
 /// Keep the `argc` passed values at `arguments` in the `argc` words at `kept` (the window's
@@ -118,24 +115,76 @@ pub fn keep_passed<S: Stage>(stage: &mut S, kept: S::Word, arguments: S::Word, a
 /// Writes `top[0..registers)`, `top[registers..registers + argc)` when keeping. The tier moves
 /// the values' top past the window and its context itself.
 #[inline(always)]
-pub fn fill_keeping<S: Stage>(stage: &mut S, top: S::Word, arguments: S::Word, argc: u16, window: KeepingWindow,
-    rest: S::Word) {
-    let count = if argc < window.params { argc } else { window.params };
-    fill_call(stage, top, &[], Passed::Window { arguments, count }, window.registers);
+pub fn fill_keeping<S: Stage>(
+    stage: &mut S,
+    top: S::Word,
+    arguments: S::Word,
+    argc: u16,
+    window: KeepingWindow,
+    rest: S::Word,
+) {
+    let count = if argc < window.params {
+        argc
+    } else {
+        window.params
+    };
+    fill_call(
+        stage,
+        top,
+        &[],
+        Passed::Window { arguments, count },
+        window.registers,
+    );
     if window.keeps {
         let kept = stage.add_imm(top, word_bytes(window.registers));
         keep_passed(stage, kept, arguments, argc);
     }
     if window.gathers {
-        stage.store_u64(Region::Frame.mutable(), top, word_offset(window.params - 1), rest);
+        store_rest(stage, top, window.params, rest);
     }
+}
+
+/// A keeping window's entry (`call_activation::EntersWindow`): `fill_keeping` of the `argc` values at
+/// `arguments`, with rest word `rest`.
+#[derive(Clone, Copy)]
+pub struct KeepingFill<W> {
+    pub arguments: W,
+    pub argc: u16,
+    pub shape: KeepingWindow,
+    pub rest: W,
+}
+
+impl<S: Stage> super::call_activation::EntersWindow<S> for KeepingFill<S::Word> {
+    #[inline(always)]
+    fn enter(self, stage: &mut S, registers: S::Word) {
+        fill_keeping(
+            stage,
+            registers,
+            self.arguments,
+            self.argc,
+            self.shape,
+            self.rest,
+        );
+    }
+}
+
+/// The rest parameter's register `params - 1` holds the word `rest` (`fill_keeping`).
+#[inline(always)]
+fn store_rest<S: Stage>(stage: &mut S, top: S::Word, params: u16, rest: S::Word) {
+    stage.store_u64(Region::Frame.mutable(), top, word_offset(params - 1), rest);
 }
 
 /// The context words of a window the call enters (`frame::CONTEXT_THIS`, `CONTEXT_ENV`,
 /// `CONTEXT_CAPTURE` below register 0): the bound receiver, the closure's environment and
 /// its captures. Writes those three `Region::Frame` words.
 #[inline(always)]
-pub fn enter_context<S: Stage>(stage: &mut S, window: S::Word, this: S::Word, env: S::Word, capture: S::Word) {
+pub fn enter_context<S: Stage>(
+    stage: &mut S,
+    window: S::Word,
+    this: S::Word,
+    env: S::Word,
+    capture: S::Word,
+) {
     let at = Region::Frame.mutable();
     stage.store_u64(at, window, context_at(frame::CONTEXT_ENV), env);
     stage.store_u64(at, window, context_at(frame::CONTEXT_CAPTURE), capture);
@@ -143,39 +192,4 @@ pub fn enter_context<S: Stage>(stage: &mut S, window: S::Word, this: S::Word, en
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::staged::Concrete;
-
-    const U: u64 = crate::value::TAG_UNDEFINED;
-
-    fn fill(window: KeepingWindow, passed: &[u64], rest: u64) -> [u64; 8] {
-        let mut words = [0_u64; 8];
-        fill_keeping(&mut Concrete::new(core::ptr::null()), words.as_mut_ptr() as u64, passed.as_ptr() as u64,
-            passed.len() as u16, window, rest);
-        words
-    }
-
-    #[test]
-    fn a_keeping_window_takes_its_parameters_then_keeps_every_value() {
-        let window = KeepingWindow { registers: 3, params: 1, keeps: true, gathers: false };
-        assert_eq!(fill(window, &[10, 20], U), [10, U, U, 10, 20, 0, 0, 0]);
-        assert_eq!(KeepingRecord::of(window, 2), KeepingRecord { argc: 2, forwards: true, kept: 3 });
-    }
-
-    #[test]
-    fn a_rest_body_gathers_into_its_last_parameter() {
-        let window = KeepingWindow { registers: 3, params: 2, keeps: false, gathers: true };
-        assert_eq!(fill(window, &[10, 20, 30], 99), [10, 99, U, 0, 0, 0, 0, 0]);
-        assert_eq!(KeepingRecord::of(window, 3), KeepingRecord { argc: 2, forwards: false, kept: 0 });
-        let view = KeepingWindow { keeps: true, ..window };
-        assert_eq!(fill(view, &[10, 20, 30], U), [10, U, U, 10, 20, 30, 0, 0]);
-    }
-
-    #[test]
-    fn admission_takes_one_more_record_and_the_room() {
-        assert!(concrete_admits_keeping(1, 2, 8, 8));
-        assert!(!concrete_admits_keeping(2, 2, 8, 8));
-        assert!(!concrete_admits_keeping(1, 2, 7, 8));
-    }
-}
+mod tests;

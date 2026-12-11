@@ -1,12 +1,12 @@
 //! Shared directive parsing, validation and result scoring; execution is explicit.
 
-use quench_wasm::{features_for_path, inspect_binary_with, ModuleStatus};
 use crate::legacy_try::unfold_if_legacy;
 use crate::shared_wast::Store;
 use crate::wast_protocol;
+use quench_wasm::{features_for_path, inspect_binary_with, ModuleStatus};
+use wasmparser::WasmFeatures;
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
-use wasmparser::WasmFeatures;
 use wast::{QuoteWat, Wast, WastDirective};
 
 /// One scored wast directive.

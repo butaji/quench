@@ -1,10 +1,10 @@
 //! Shared owned streaming ABI behind `internalBinding('zlib')`; policy stays in Node's
 //! lib/zlib.js. Each engine follows its node_zlib.cc context.
 use crate::modules::zlib_constants::Mode;
-#[path = "zlib_native_codec_zlib.rs"]
-mod zlib;
 #[path = "zlib_native_brotli_rust.rs"]
 mod brotli;
+#[path = "zlib_native_codec_zlib.rs"]
+mod zlib;
 pub(crate) use zlib::version;
 #[path = "zlib_native_zstd.rs"]
 mod zstd;
@@ -39,15 +39,29 @@ impl Codec {
         dictionary: Option<Vec<u8>>,
         reject_garbage_after_end: bool,
     ) -> Result<Self, Failure> {
-        zlib::Codec::new(mode, bits, level, memory, strategy, dictionary, reject_garbage_after_end).map(Self::Zlib)
+        zlib::Codec::new(
+            mode,
+            bits,
+            level,
+            memory,
+            strategy,
+            dictionary,
+            reject_garbage_after_end,
+        )
+        .map(Self::Zlib)
     }
     pub(in crate::modules) fn brotli(
         mode: Mode,
         params: &[u32],
         dictionary: Option<Vec<u8>>,
     ) -> Result<Self, Failure> {
-        let recipe = BrotliRecipe { mode, params: params.to_vec(), dictionary };
-        brotli::Codec::new(mode, params, recipe.dictionary.clone()).map(|codec| Self::Brotli(codec, recipe))
+        let recipe = BrotliRecipe {
+            mode,
+            params: params.to_vec(),
+            dictionary,
+        };
+        brotli::Codec::new(mode, params, recipe.dictionary.clone())
+            .map(|codec| Self::Brotli(codec, recipe))
     }
     pub(in crate::modules) fn zstd(
         mode: Mode,
@@ -76,7 +90,8 @@ impl Codec {
             Self::Zlib(codec) => codec.reset(),
             Self::Zstd(codec) => codec.reset(),
             Self::Brotli(codec, recipe) => {
-                *codec = brotli::Codec::new(recipe.mode, &recipe.params, recipe.dictionary.clone())?;
+                *codec =
+                    brotli::Codec::new(recipe.mode, &recipe.params, recipe.dictionary.clone())?;
                 Ok(())
             }
         }

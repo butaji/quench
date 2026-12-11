@@ -47,7 +47,9 @@ static INTERNED: Mutex<Option<HashMap<u64, u32>>> = Mutex::new(None);
 /// The overflow index naming the `Value` with bits `bits`, interned on first use; `None` when
 /// `limit` indices are taken (`limit <= OVERFLOW_ENTRIES`).
 pub(super) fn intern(bits: u64, limit: usize) -> Option<u32> {
-    let mut interned = INTERNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut interned = INTERNED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let interned = interned.get_or_insert_with(HashMap::new);
     if let Some(&index) = interned.get(&bits) {
         return Some(index);

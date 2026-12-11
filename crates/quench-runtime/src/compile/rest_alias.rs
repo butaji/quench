@@ -11,9 +11,9 @@ use super::FunctionOptions;
 use super::early::{ARGUMENTS, is_direct_eval_call};
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, BindingIdentifier, BindingPattern, CallExpression, Class,
-    Expression, ForInStatement, ForOfStatement, ForStatement, Function, IdentifierReference,
-    NewExpression, Statement, TaggedTemplateExpression, TryStatement,
-    VariableDeclaration, WhileStatement, DoWhileStatement, WithStatement,
+    DoWhileStatement, Expression, ForInStatement, ForOfStatement, ForStatement, Function,
+    IdentifierReference, NewExpression, Statement, TaggedTemplateExpression, TryStatement,
+    VariableDeclaration, WhileStatement, WithStatement,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
@@ -22,10 +22,16 @@ use oxc_syntax::scope::ScopeFlags;
 /// as its `arguments` binding: an ordinary function or method, not a constructor, arrow,
 /// initializer or suspending body, outside `with`. `unseen` states whether the function is a
 /// program's root, streams its body or has an expression body, which `body` does not hold.
-pub(super) fn rest_alias<'a>(options: &FunctionOptions<'_>, unseen: (bool, bool, bool), body: &[Statement<'a>]) -> Option<String> {
+pub(super) fn rest_alias<'a>(
+    options: &FunctionOptions<'_>,
+    unseen: (bool, bool, bool),
+    body: &[Statement<'a>],
+) -> Option<String> {
     let (root, streamed, expression_body) = unseen;
     let admitted = !(root || streamed || expression_body || excluded(options));
-    let params = options.defaults.filter(|params| admitted && params.items.is_empty())?;
+    let params = options
+        .defaults
+        .filter(|params| admitted && params.items.is_empty())?;
     let BindingPattern::BindingIdentifier(name) = &params.rest.as_ref()?.rest.argument else {
         return None;
     };
@@ -71,7 +77,16 @@ struct RestUses<'s> {
 
 impl<'s> RestUses<'s> {
     fn new(alias: &'s str) -> Self {
-        Self { alias, references: Vec::new(), reads: 0, spreads: Vec::new(), loops: 0, spread_in_loop: false, handlers: false, safe: true }
+        Self {
+            alias,
+            references: Vec::new(),
+            reads: 0,
+            spreads: Vec::new(),
+            loops: 0,
+            spread_in_loop: false,
+            handlers: false,
+            safe: true,
+        }
     }
 
     /// Whether every reference is one of the reads, and a spread, if any, is the only one and
@@ -79,7 +94,11 @@ impl<'s> RestUses<'s> {
     fn admits(&self) -> bool {
         let spread_last = match self.spreads.as_slice() {
             [] => true,
-            [spread] => !self.spread_in_loop && !self.handlers && self.references.iter().all(|start| start <= spread),
+            [spread] => {
+                !self.spread_in_loop
+                    && !self.handlers
+                    && self.references.iter().all(|start| start <= spread)
+            }
             _ => false,
         };
         self.safe && self.references.len() == self.reads && spread_last
@@ -92,8 +111,12 @@ impl<'s> RestUses<'s> {
     /// Whether `expression` is `alias.length`, `alias.key` or `alias[key]`, outside an optional chain.
     fn alias_read(&self, expression: &Expression<'_>) -> bool {
         match expression {
-            Expression::StaticMemberExpression(member) if !member.optional => self.names_alias(&member.object),
-            Expression::ComputedMemberExpression(member) if !member.optional => self.names_alias(&member.object),
+            Expression::StaticMemberExpression(member) if !member.optional => {
+                self.names_alias(&member.object)
+            }
+            Expression::ComputedMemberExpression(member) if !member.optional => {
+                self.names_alias(&member.object)
+            }
             _ => false,
         }
     }
@@ -111,7 +134,10 @@ impl<'s> RestUses<'s> {
                 self.spread_in_loop |= self.loops != 0;
             }
         }
-        if apply && let [_, Argument::Identifier(name)] = arguments && name.name == self.alias {
+        if apply
+            && let [_, Argument::Identifier(name)] = arguments
+            && name.name == self.alias
+        {
             self.reads += 1;
         }
     }

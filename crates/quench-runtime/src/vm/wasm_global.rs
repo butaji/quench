@@ -34,13 +34,20 @@ impl MachineStage for InstanceBindings<'_> {
     crate::staged::wasm_concrete::scalar_operators! {}
 
     fn trap_when(&mut self, flag: u64, trap: crate::WasmTrap) -> Result<(), JsError> {
-        if flag == 0 { Ok(()) } else { Err(JsError::wasm_trap_error(trap)) }
+        if flag == 0 {
+            Ok(())
+        } else {
+            Err(JsError::wasm_trap_error(trap))
+        }
     }
 }
 
 impl WasmBindings for InstanceBindings<'_> {
     fn binding_word(&mut self, slot: u32) -> Option<u64> {
-        self.vm.heap.environment_slot(self.env, slot as usize).map(|value| value.to_bits())
+        self.vm
+            .heap
+            .environment_slot(self.env, slot as usize)
+            .map(|value| value.to_bits())
     }
 }
 
@@ -67,7 +74,11 @@ impl Vm {
             Instance::GlobalSet => {
                 self.wasm_global_store(self.read(f, i.register_b()), self.read(f, i.register_a()))?;
             }
-            Instance::Move | Instance::Constant | Instance::Fill | Instance::LoadLocal | Instance::StoreLocal => {
+            Instance::Move
+            | Instance::Constant
+            | Instance::Fill
+            | Instance::LoadLocal
+            | Instance::StoreLocal => {
                 unreachable!("step_wasm routes the other instance steps")
             }
         }
@@ -112,14 +123,20 @@ impl Vm {
             return Err(JsError::validation("invalid Wasm global binding".into()));
         };
         let (mut bits, storage) = (*bits, Storage::of(*ty));
-        let mut instance = ConcreteInstance { globals: std::slice::from_mut(&mut bits), memory: &mut [] };
+        let mut instance = ConcreteInstance {
+            globals: std::slice::from_mut(&mut bits),
+            memory: &mut [],
+        };
         let word = global_get(&mut instance, CELL, storage);
         Ok(self.wasm_slot_value(storage, word))
     }
 
     /// The value of the global bound to `binding`.
     pub(super) fn wasm_global_read(&self, binding: Value) -> Result<crate::WasmValue, JsError> {
-        let Some(Cell::WasmGlobal { bits, ty, header, .. }) = self.heap.get(binding) else {
+        let Some(Cell::WasmGlobal {
+            bits, ty, header, ..
+        }) = self.heap.get(binding)
+        else {
             return Err(JsError::validation("invalid Wasm global binding".into()));
         };
         match Storage::of(*ty) {
@@ -132,15 +149,9 @@ impl Vm {
 
     /// Stores `value`, a register encoding, in the mutable global bound to `binding`, as its
     /// type's storage holds it.
-    pub fn wasm_global_store(
-        &mut self,
-        binding: Value,
-        value: Value,
-    ) -> Result<(), JsError> {
+    pub fn wasm_global_store(&mut self, binding: Value, value: Value) -> Result<(), JsError> {
         let Some(Cell::WasmGlobal {
-            ty,
-            mutable: true,
-            ..
+            ty, mutable: true, ..
         }) = self.heap.get(binding)
         else {
             return Err(JsError::validation(
@@ -154,7 +165,10 @@ impl Vm {
         let Some(Cell::WasmGlobal { bits, .. }) = self.heap.get_mut(binding) else {
             unreachable!("the binding was a global");
         };
-        let mut instance = ConcreteInstance { globals: std::slice::from_mut(bits), memory: &mut [] };
+        let mut instance = ConcreteInstance {
+            globals: std::slice::from_mut(bits),
+            memory: &mut [],
+        };
         global_set(&mut instance, CELL, storage, word);
         Ok(())
     }

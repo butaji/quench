@@ -23,13 +23,20 @@ impl JsError {
     /// The throw of `value` when it is a primitive whose text needs no VM
     /// (`primitive_detail`), with that text made only when read; `None` for any other value.
     pub fn thrown_primitive(value: Value) -> Option<Self> {
-        let plain = value.as_number().is_some() || value.as_bool().is_some() || value.is_null() || value.is_undefined();
+        let plain = value.as_number().is_some()
+            || value.as_bool().is_some()
+            || value.is_null()
+            || value.is_undefined();
         plain.then(|| Self::described(ErrorDescription::ThrownPrimitive, Some(value)))
     }
 
     /// The message of a `ThrownPrimitive` throw.
     pub(super) fn primitive_message(&self) -> String {
-        self.0.payload.thrown.and_then(primitive_detail).unwrap_or_default()
+        self.0
+            .payload
+            .thrown
+            .and_then(primitive_detail)
+            .unwrap_or_default()
     }
 
     /// Whether a `ThrownPrimitive` throw's message is `text`. A primitive's text holds no

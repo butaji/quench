@@ -12,8 +12,11 @@ impl Vm {
         }
         let shape = object.shape();
         [true, false].into_iter().find_map(|expose_callee| {
-            let template =
-                self.realm.intrinsics.arguments_objects.get(&(self.realm.globals, expose_callee))?;
+            let template = self
+                .realm
+                .intrinsics
+                .arguments_objects
+                .get(&(self.realm.globals, expose_callee))?;
             (self.heap.object(template.anchor)?.shape() == shape)
                 .then(|| self.heap.property_get(object, template.length_slot))
                 .flatten()

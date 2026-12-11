@@ -71,6 +71,14 @@ pub struct EntryCell {
     /// The address of the body `proven_entry` belongs to (`Rc::as_ptr`), so a call takes it only for the body whose
     /// parameter types its caller proved (`DirectCallee::body`).
     pub proven_body: std::cell::Cell<usize>,
+    /// Tracks whether this cell is still alive so retired publications never dereference a dropped cell.
+    pub alive: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl Drop for EntryCell {
+    fn drop(&mut self) {
+        self.alive.set(false);
+    }
 }
 
 /// A lane body's entry: (context, receiver, capture word, registers) -> (status, result word).
@@ -114,7 +122,10 @@ pub struct NativeBoundary {
 
 /// The verified Number result's machine view in the common native result word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeNumberResult { Int32, Float64 }
+pub enum NativeNumberResult {
+    Int32,
+    Float64,
+}
 
 /// What a lane body returns in two registers: its status and its result word.
 #[repr(C)]
@@ -219,7 +230,6 @@ pub struct PreparedLaneCallback {
 pub struct OperandKinds(pub u8);
 
 impl CallbackTrampoline {
-
     /// A trampoline no handler is bound to yet (`bind`), which no header names.
     pub fn new() -> Self {
         let record = || LaneInstruction {
@@ -247,13 +257,16 @@ impl CallbackTrampoline {
 pub const CALLBACK_RESULT: u16 = 0;
 
 impl JsEntryFacts {
-
     #[inline]
 
     pub fn of(program: &ResidualProgram, function: &Function, priced: bool) -> Self {
-        let has_calls = function.instructions().any(|instruction|
-            instruction.op().control_flow_layout() == crate::bytecode::ControlFlowLayout::Call);
-        Self { candidate: function_candidate(function, program) && (!priced || has_calls || pays_native_entry(function)) }
+        let has_calls = function.instructions().any(|instruction| {
+            instruction.op().control_flow_layout() == crate::bytecode::ControlFlowLayout::Call
+        });
+        Self {
+            candidate: function_candidate(function, program)
+                && (!priced || has_calls || pays_native_entry(function)),
+        }
     }
 }
 
@@ -265,7 +278,6 @@ impl OperandKinds {
 }
 
 impl JsEntryFacts {
-
     /// Whether every fact is unset (`Self::default`).
     #[inline]
     pub const fn is_unset(&self) -> bool {
@@ -274,7 +286,6 @@ impl JsEntryFacts {
 }
 
 impl EntryCell {
-
     /// The body's completions and leaves since it specialized: the tier model's one reader.
     #[inline]
     pub fn evidence(&self) -> (u64, u64) {
@@ -286,12 +297,16 @@ impl EntryCell {
 pub const JIT_NATIVE_ENTRY_SAMPLE_INTERVAL: u64 = 256;
 
 impl EntryCell {
-
-    #[inline(always)] pub fn stub() -> usize { entry_stub_in_lane as BodyEntry as usize }
+    #[inline(always)]
+    pub fn stub() -> usize {
+        entry_stub_in_lane as BodyEntry as usize
+    }
 
     #[inline]
 
-    pub fn scalar_stub() -> usize { scalar_entry_stub as ScalarEntry as usize }
+    pub fn scalar_stub() -> usize {
+        scalar_entry_stub as ScalarEntry as usize
+    }
 
     /// Writes the unpublished state: the stub entry and scalar entry, no rows or proofs, and no
     /// recovery space or body. A new cell and a withdrawn one are both in this state.
@@ -320,11 +335,12 @@ impl EntryCell {
     /// entry to the stub and the body word, which says whether the cell is published, to none.
     pub fn publish(&self, method: &PublishedLaneMethod) {
         let Some(body) = method.lease() else { return };
-        self.recovery.set(std::ptr::addr_of!(body.recovery_space).addr());
+        self.recovery
+            .set(std::ptr::addr_of!(body.recovery_space).addr());
         self.body.set(Rc::as_ptr(&body).addr());
-        method.on_retire(&self.body, Rc::as_ptr(&body).addr(), 0);
+        method.on_retire(&self.alive, &self.body, Rc::as_ptr(&body).addr(), 0);
         self.entry.set(body.entry_address());
-        method.on_retire(&self.entry, body.entry_address(), Self::stub());
+        method.on_retire(&self.alive, &self.entry, body.entry_address(), Self::stub());
         self.rows.set(0);
         self.proven.set(0);
         self.numbers.set(0);
@@ -333,25 +349,25 @@ impl EntryCell {
         self.uses_this.set(1);
         if let Some(entries) = body.row_entries() {
             self.rows.set(entries.rows);
-            method.on_retire(&self.rows, entries.rows, 0);
+            method.on_retire(&self.alive, &self.rows, entries.rows, 0);
             self.proven.set(entries.proven);
-            method.on_retire(&self.proven, entries.proven, 0);
+            method.on_retire(&self.alive, &self.proven, entries.proven, 0);
             self.numbers.set(entries.numbers);
             self.uses_this.set(u64::from(entries.uses_this));
         }
         self.scalar.set(Self::scalar_stub());
         if let Some(scalar) = body.scalar_address() {
             self.scalar.set(scalar);
-            method.on_retire(&self.scalar, scalar, Self::scalar_stub());
+            method.on_retire(&self.alive, &self.scalar, scalar, Self::scalar_stub());
         }
         self.proven_entry.set(0);
         self.proven_body.set(0);
         if let Some(proven) = body.proven_address() {
             let owner = Rc::as_ptr(&body).addr();
             self.proven_body.set(owner);
-            method.on_retire(&self.proven_body, owner, 0);
+            method.on_retire(&self.alive, &self.proven_body, owner, 0);
             self.proven_entry.set(proven);
-            method.on_retire(&self.proven_entry, proven, 0);
+            method.on_retire(&self.alive, &self.proven_entry, proven, 0);
         }
     }
 
@@ -366,12 +382,12 @@ impl EntryCell {
 pub type ScalarEntry = unsafe extern "C" fn(*mut CallContext) -> BodyReturn;
 
 impl CallbackTrampoline {
-
     /// The callback's own call record and caller registers where `call`, a plain header's, is
     /// the trampoline's call record; `None` for any other plain activation.
     #[inline(always)]
     pub fn returns(&self, call: Ip) -> Option<(Ip, Registers)> {
-        std::ptr::eq(call, self.records.as_ptr()).then(|| (self.call.get(), self.caller_registers.get()))
+        std::ptr::eq(call, self.records.as_ptr())
+            .then(|| (self.call.get(), self.caller_registers.get()))
     }
 
     /// Whether `call`, a plain header's, is the array steps' call record: the header is an
@@ -386,13 +402,24 @@ impl CallbackTrampoline {
 /// (`EntryCell::stub`), so it has exactly one instance: a tiny function is otherwise inlinable and
 /// each codegen unit may get its own copy at its own address.
 #[inline(never)]
-pub unsafe extern "C" fn entry_stub_in_lane(_: *mut CallContext, _: u64, _: u64, _: *const u64) -> BodyReturn {
-    BodyReturn { status: LANE_BODY_NOT_ENTERED, value: 0 }
+pub unsafe extern "C" fn entry_stub_in_lane(
+    _: *mut CallContext,
+    _: u64,
+    _: u64,
+    _: *const u64,
+) -> BodyReturn {
+    BodyReturn {
+        status: LANE_BODY_NOT_ENTERED,
+        value: 0,
+    }
 }
 
 /// The scalar entry no body backs: it enters nothing, so its caller restarts the call. One
 /// instance, as `entry_stub_in_lane`.
 #[inline(never)]
 pub unsafe extern "C" fn scalar_entry_stub(_: *mut CallContext) -> BodyReturn {
-    BodyReturn { status: LANE_BODY_NOT_ENTERED, value: 0 }
+    BodyReturn {
+        status: LANE_BODY_NOT_ENTERED,
+        value: 0,
+    }
 }

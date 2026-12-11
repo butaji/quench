@@ -8,10 +8,10 @@ impl Vm {
         program: &ResidualProgram,
         constructor: Value,
     ) -> Result<(), JsError> {
-        self.string_proto = self.install_string_prototype(
+        self.proto.string = self.install_string_prototype(
             program,
             constructor,
-            self.object_proto,
+            self.proto.object,
             self.realm.globals,
         )?;
         let iterator = self.native_value(Native::StringValues);
@@ -54,9 +54,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.set_builtin_function_name(constructor, "String")?;
         let empty = self.heap.alloc_string(JsString::from_str(""));
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_proto));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_proto));
         self.object_data_mut(prototype)
             .expect("primitive prototype")
             .set_boxed_primitive(empty);
@@ -80,6 +78,19 @@ impl Vm {
                 setter: None,
             },
         );
+        self.install_string_methods(program, prototype, realm)?;
+        self.install_string_iterator(prototype, realm)?;
+        Ok(prototype)
+    }
+
+    /// The `String.prototype` method table in installation order: the named methods, the HTML
+    /// methods, then the aliases of installed targets.
+    fn install_string_methods(
+        &mut self,
+        program: &ResidualProgram,
+        prototype: Value,
+        realm: Value,
+    ) -> Result<(), JsError> {
         for (name, native, _) in STRING_METHODS {
             self.set_builtin_named_for_realm(program, prototype, name, *native, realm)?;
         }
@@ -99,6 +110,11 @@ impl Vm {
                 .expect("String method aliases have installed targets");
             self.set_builtin_value_named(prototype, alias, function)?;
         }
+        Ok(())
+    }
+
+    /// `String.prototype[@@iterator]`: the `StringValues` iterator under its well-known symbol.
+    fn install_string_iterator(&mut self, prototype: Value, realm: Value) -> Result<(), JsError> {
         let iterator = self.native_with_realm(Native::StringValues, realm, realm);
         self.set_builtin_function_name(iterator, "[Symbol.iterator]")?;
         let symbol = self.well_known_symbols[WellKnownSymbol::Iterator];
@@ -115,7 +131,7 @@ impl Vm {
                 setter: None,
             },
         );
-        Ok(prototype)
+        Ok(())
     }
 
     pub(super) fn set_builtin_named_for_realm(

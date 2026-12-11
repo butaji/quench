@@ -27,11 +27,10 @@
 //! register allocator never gives a pin to two webs live together), and the rows read disjoint
 //! hole roles (`roles`). A tile with no variant is planned as single rows.
 
-
 /// The library mounted beside the rules: the build script's own, the lib's `numeric::library` (through `supernodes.rs`).
 use super::library;
-pub use library::{Code, HeapCode};
 use library::*;
+pub use library::{Code, HeapCode};
 use std::collections::BTreeSet;
 
 /// The runtime's Number operator tables (`vm/operations/number_rows.rs`): each relation, arithmetic and bitwise row names
@@ -39,7 +38,10 @@ use std::collections::BTreeSet;
 #[allow(unused_imports, dead_code)] // The build reads the operator tables alone.
 #[path = "../../quench-runtime/src/vm/operations/number_rows.rs"]
 mod number_rows;
-use number_rows::{number_arithmetic_rows, number_bitwise_rows, number_relation_rows, NumberArithmetic, NumberBitwise, NumberRelation};
+use number_rows::{
+    NumberArithmetic, NumberBitwise, NumberRelation, number_arithmetic_rows, number_bitwise_rows,
+    number_relation_rows, number_row_kinds,
+};
 
 /// Rows a supernode fuses (a chain: each row feeds the next).
 pub const NODES: usize = 2;
@@ -56,8 +58,9 @@ const DESTINATION_ROLE: u8 = 1 << 0;
 const FIRST_ROLE: u8 = 1 << 1;
 const SECOND_ROLE: u8 = 1 << 2;
 const ALL_ROLES: u8 = DESTINATION_ROLE | FIRST_ROLE | SECOND_ROLE;
-const LABEL_SEPARATOR: &str = " ; ";
-const LINKS_OPEN: &str = " [";
+/// The separator of a pattern's labels, and the mark before its links.
+pub(crate) const LABEL_SEPARATOR: &str = " ; ";
+pub(crate) const LINKS_OPEN: &str = " [";
 const LINKS_CLOSE: char = ']';
 const LINK_SEPARATOR: char = ',';
 const LINK_ARROW: char = '>';
@@ -86,20 +89,20 @@ impl Family {
 macro_rules! relation_operator_kinds {
     ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {{
         let mut kinds: Vec<(&'static str, u8)> = Vec::new();
-        $( kinds.extend([$($symbol),+].map(|symbol| (symbol, relation_kind(NumberRelation::$relation)))); )+
+        $( kinds.extend([$($symbol),+].map(|symbol| (symbol, NumberRelation::$relation.row_kind()))); )+
         kinds
     }};
 }
 
 macro_rules! arithmetic_operator_kinds {
     ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        vec![$((stringify!($symbol), arithmetic_kind(NumberArithmetic::$operation))),+]
+        vec![$((stringify!($symbol), NumberArithmetic::$operation.row_kind())),+]
     };
 }
 
 macro_rules! bitwise_operator_kinds {
     ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        vec![$(($symbol, bitwise_kind(NumberBitwise::$operation))),+]
+        vec![$(($symbol, NumberBitwise::$operation.row_kind())),+]
     };
 }
 
@@ -111,39 +114,21 @@ fn operator_kinds() -> Vec<(&'static str, u8)> {
     kinds
 }
 
-/// The kind a relation's Number row computes.
-fn relation_kind(relation: NumberRelation) -> u8 {
-    match relation {
-        NumberRelation::Equal => EQ,
-        NumberRelation::NotEqual => NE,
-        NumberRelation::LessThan => LT,
-        NumberRelation::LessEqual => LE,
-        NumberRelation::GreaterThan => GT,
-        NumberRelation::GreaterEqual => GE,
-    }
+/// The library code of the row a Number operation computes (`number_row_kinds!`).
+trait RowKind {
+    fn row_kind(self) -> u8;
 }
 
-/// The kind an arithmetic row computes.
-fn arithmetic_kind(operation: NumberArithmetic) -> u8 {
-    match operation {
-        NumberArithmetic::Add => ADD,
-        NumberArithmetic::Subtract => SUB,
-        NumberArithmetic::Multiply => MUL,
-        NumberArithmetic::Divide => DIV,
-    }
+macro_rules! row_kinds {
+    ($($operation:ident { $($variant:ident $code:ident),+ })+) => {
+        $(impl RowKind for $operation {
+            fn row_kind(self) -> u8 {
+                match self { $(Self::$variant => $code),+ }
+            }
+        })+
+    };
 }
-
-/// The kind a bitwise row computes.
-fn bitwise_kind(operation: NumberBitwise) -> u8 {
-    match operation {
-        NumberBitwise::And => AND,
-        NumberBitwise::Or => OR,
-        NumberBitwise::Xor => XOR,
-        NumberBitwise::ShiftLeft => SHL,
-        NumberBitwise::ShiftRight => SHR,
-        NumberBitwise::ShiftRightUnsigned => USHR,
-    }
-}
+number_row_kinds!(row_kinds);
 
 /// The kinds whose two operands may be exchanged without changing the result (`tile::oriented`).
 pub const fn commutative(kind: u8) -> bool {
@@ -228,12 +213,32 @@ const NO_ENTRY: u8 = entry_bit(false);
 const BOTH_ENTRIES: u8 = entry_bit(false) | entry_bit(true);
 
 /// An int32 arithmetic or bitwise row over pins, its second operand maybe an immediate.
-pub const VALUE_FIRST: NodePlaces = NodePlaces { dst: &PINS, a: &PINS, b: &PINS_OR_IMM, entry: NO_ENTRY };
+pub const VALUE_FIRST: NodePlaces = NodePlaces {
+    dst: &PINS,
+    a: &PINS,
+    b: &PINS_OR_IMM,
+    entry: NO_ENTRY,
+};
 /// A dense element read: the array's place is the library's, the index a pin.
-pub const INDEX_FIRST: NodePlaces = NodePlaces { dst: &PINS, a: &IGNORED, b: &PINS, entry: BOTH_ENTRIES };
-pub const VALUE_SECOND: NodePlaces = NodePlaces { dst: &PINS, a: &PINS, b: &PINS, entry: NO_ENTRY };
+pub const INDEX_FIRST: NodePlaces = NodePlaces {
+    dst: &PINS,
+    a: &IGNORED,
+    b: &PINS,
+    entry: BOTH_ENTRIES,
+};
+pub const VALUE_SECOND: NodePlaces = NodePlaces {
+    dst: &PINS,
+    a: &PINS,
+    b: &PINS,
+    entry: NO_ENTRY,
+};
 /// A compare-and-branch writes nothing.
-pub const BRANCH_SECOND: NodePlaces = NodePlaces { dst: &IGNORED, a: &PINS, b: &PINS, entry: NO_ENTRY };
+pub const BRANCH_SECOND: NodePlaces = NodePlaces {
+    dst: &IGNORED,
+    a: &PINS,
+    b: &PINS,
+    entry: NO_ENTRY,
+};
 
 /// The place set a list line names (`supernodes.txt`), or `None` for a name the rules do not define.
 pub fn place_class(name: &str) -> Option<NodePlaces> {
@@ -259,7 +264,6 @@ pub fn feeds_of(text: &str) -> Option<Vec<Operand>> {
     (!feeds.is_empty()).then_some(feeds)
 }
 
-
 /// A pattern as the stitcher matches it: the key of each node and the producer>consumer links.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shape {
@@ -268,7 +272,10 @@ pub struct Shape {
 }
 
 fn kind_of(operator: &str) -> Option<u8> {
-    operator_kinds().into_iter().find(|(symbol, _)| *symbol == operator).map(|(_, kind)| kind)
+    operator_kinds()
+        .into_iter()
+        .find(|(symbol, _)| *symbol == operator)
+        .map(|(_, kind)| kind)
 }
 
 /// The opcode name of one rendered label: `Name` or `Name(operator)`.
@@ -285,8 +292,12 @@ fn key_of_label(label: &str, families: &[(&str, Family)]) -> Option<Key> {
     let family = families.iter().find(|(opcode, _)| *opcode == name)?.1;
     match (family, operator) {
         (Family::Index, None) => Some(Key::Heap(INDEX_ROW)),
-        (Family::Branch, Some(operator)) => kind_of(operator).filter(|&kind| is_compare(kind)).map(Key::Number),
-        (Family::Value, Some(operator)) => kind_of(operator).filter(|&kind| !is_compare(kind)).map(Key::Number),
+        (Family::Branch, Some(operator)) => kind_of(operator)
+            .filter(|&kind| is_compare(kind))
+            .map(Key::Number),
+        (Family::Value, Some(operator)) => kind_of(operator)
+            .filter(|&kind| !is_compare(kind))
+            .map(Key::Number),
         _ => None,
     }
 }
@@ -302,9 +313,19 @@ fn link_of(text: &str) -> Option<(usize, usize)> {
 pub fn parse(pattern: &str, families: &[(&str, Family)]) -> Option<Shape> {
     let (labels, links) = pattern.rsplit_once(LINKS_OPEN)?;
     let links = links.strip_suffix(LINKS_CLOSE)?;
-    let keys = labels.split(LABEL_SEPARATOR).map(|label| key_of_label(label, families)).collect::<Option<Vec<_>>>()?;
-    let links = links.split(LINK_SEPARATOR).filter(|text| !text.is_empty()).map(link_of).collect::<Option<Vec<_>>>()?;
-    let chain = links.iter().enumerate().all(|(at, link)| *link == (at, at + 1));
+    let keys = labels
+        .split(LABEL_SEPARATOR)
+        .map(|label| key_of_label(label, families))
+        .collect::<Option<Vec<_>>>()?;
+    let links = links
+        .split(LINK_SEPARATOR)
+        .filter(|text| !text.is_empty())
+        .map(link_of)
+        .collect::<Option<Vec<_>>>()?;
+    let chain = links
+        .iter()
+        .enumerate()
+        .all(|(at, link)| *link == (at, at + 1));
     (chain && keys.len() == NODES && links.len() + 1 == NODES).then_some(Shape { keys, links })
 }
 
@@ -315,7 +336,9 @@ pub fn roles(node: &Node) -> u8 {
         Node::Number((kind, dst, a, b, _)) => (read_roles(kind), [dst, a, b]),
         Node::Heap((_, _, dst, a, b)) => (ALL_ROLES, [dst, a, b]),
     };
-    (0..ROLES).filter(|&role| used >> role & 1 != 0 && places[role] < PIN).fold(0, |mask, role| mask | 1 << role)
+    (0..ROLES)
+        .filter(|&role| used >> role & 1 != 0 && places[role] < PIN)
+        .fold(0, |mask, role| mask | 1 << role)
 }
 
 /// Which of (destination, first, second) a Number kind reads or writes, as a role mask.
@@ -330,32 +353,56 @@ fn read_roles(kind: u8) -> u8 {
 
 /// Every combination of one place from each set.
 fn product(sets: &[&[u8]]) -> Vec<Vec<u8>> {
-    sets.iter().fold(vec![Vec::new()], |rows, set| rows.iter().flat_map(|row| set.iter().map(move |&place| [row.as_slice(), &[place]].concat())).collect())
+    sets.iter().fold(vec![Vec::new()], |rows, set| {
+        rows.iter()
+            .flat_map(|row| {
+                set.iter()
+                    .map(move |&place| [row.as_slice(), &[place]].concat())
+            })
+            .collect()
+    })
 }
 
 /// The two rows of one choice (value between, first operands, the second row's other operand
 /// and destination), or `None` where the choice has no use: the value between the rows shares a
 /// place with another operand, or the rows read the same hole role.
 fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[Node; NODES]> {
-    let &[between, a, b, other, dst] = choice else { return None };
-    let (Key::Number(kind), false) = (*shape.keys.last()?, [a, b, other, dst].contains(&between)) else { return None };
+    let &[between, a, b, other, dst] = choice else {
+        return None;
+    };
+    let (Key::Number(kind), false) = (*shape.keys.last()?, [a, b, other, dst].contains(&between))
+    else {
+        return None;
+    };
     let first = match *shape.keys.first()? {
         Key::Number(kind) => Node::Number(canonical((kind, between, a, b, true))),
         Key::Heap(heap) => Node::Heap(heap_canonical((heap, entry, between, a, b))),
     };
-    let (x, y) = if feed == Operand::A { (between, other) } else { (other, between) };
+    let (x, y) = if feed == Operand::A {
+        (between, other)
+    } else {
+        (other, between)
+    };
     let second = Node::Number(canonical((kind, dst, x, y, true)));
     (roles(&first) & roles(&second) == 0).then_some([first, second])
 }
 
 /// Every row pair a supernode instantiates.
 pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<[Node; NODES]> {
-    let shape = parse(supernode.pattern, families).expect("a supernode pattern in the miner's format");
+    let shape =
+        parse(supernode.pattern, families).expect("a supernode pattern in the miner's format");
     let [first, second] = &supernode.places;
     let mut found = BTreeSet::new();
     for &feed in supernode.feeds {
-        let other = if feed == Operand::A { second.b } else { second.a };
-        for entry in [false, true].into_iter().filter(|&entry| first.entry & entry_bit(entry) != 0) {
+        let other = if feed == Operand::A {
+            second.b
+        } else {
+            second.a
+        };
+        for entry in [false, true]
+            .into_iter()
+            .filter(|&entry| first.entry & entry_bit(entry) != 0)
+        {
             for choice in product(&[first.dst, first.a, first.b, other, second.dst]) {
                 found.extend(rows_of(&shape, feed, entry, &choice));
             }
@@ -366,7 +413,12 @@ pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<
 
 /// Every supernode stencil the list holds, once.
 pub fn instances(supernodes: &[Supernode], families: &[(&str, Family)]) -> Vec<[Node; NODES]> {
-    supernodes.iter().flat_map(|supernode| variants(supernode, families)).collect::<BTreeSet<_>>().into_iter().collect()
+    supernodes
+        .iter()
+        .flat_map(|supernode| variants(supernode, families))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn node_name(node: &Node) -> String {
@@ -378,20 +430,29 @@ fn node_name(node: &Node) -> String {
 
 /// The name of a supernode's stencil symbol.
 pub fn name(nodes: &[Node; NODES]) -> String {
-    format!("s__{}", nodes.iter().map(node_name).collect::<Vec<_>>().join("__"))
+    format!(
+        "s__{}",
+        nodes.iter().map(node_name).collect::<Vec<_>>().join("__")
+    )
 }
 
 /// The type of one constituent row of a supernode (`supernode_rows.rs`): its kind and places as const arguments.
 fn constituent(node: Node) -> String {
     match node {
-        Node::Number((kind, dst, a, b, spec)) => format!("supernode_rows::NumberRow<{kind}, {dst}, {a}, {b}, {spec}>"),
-        Node::Heap((heap, entry, dst, a, b)) => format!("supernode_rows::HeapRow<{heap}, {entry}, {dst}, {a}, {b}>"),
+        Node::Number((kind, dst, a, b, spec)) => {
+            format!("supernode_rows::NumberRow<{kind}, {dst}, {a}, {b}, {spec}>")
+        }
+        Node::Heap((heap, entry, dst, a, b)) => {
+            format!("supernode_rows::HeapRow<{heap}, {entry}, {dst}, {a}, {b}>")
+        }
     }
 }
 
 /// The arguments of `supernode_row!` (`rows.rs`): the types of the first row, then the second, which is a Number row.
 pub fn macro_args(nodes: &[Node; NODES]) -> String {
-    assert!(matches!(nodes[1], Node::Number(_)), "the second row of a supernode is a Number row");
+    assert!(
+        matches!(nodes[1], Node::Number(_)),
+        "the second row of a supernode is a Number row"
+    );
     format!("{}, {}", constituent(nodes[0]), constituent(nodes[1]))
 }
-

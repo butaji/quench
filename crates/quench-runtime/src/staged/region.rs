@@ -43,6 +43,10 @@ pub enum Region {
     /// The dispatch's record-reservation bases: set when a native run is entered, and a
     /// reservation never moves while the run executes.
     RecordBases,
+    /// A sealed record's field word (`sealed::read`, `sealed::write`): its region is the property
+    /// the word holds where the access names one (`Access::property`), else its byte offset in the
+    /// record, so a field of one word never aliases a field of another, whatever the record.
+    Fields,
 }
 
 /// Whether any operation can change the memory an access reads while compiled code runs.
@@ -59,26 +63,58 @@ pub enum Mutability {
 pub struct Access {
     pub region: Region,
     pub mutability: Mutability,
+    /// The property atom a field word holds (`Region::Fields`): a sealed object's class is fixed at
+    /// its allocation and holds one property per word, so words of two properties never alias.
+    pub property: Option<u32>,
+}
+
+impl Access {
+    /// This access, of the word that holds `property` (`Access::property`).
+    #[inline(always)]
+    pub const fn holding(self, property: Option<u32>) -> Access {
+        Access { property, ..self }
+    }
 }
 
 impl Region {
     /// Every region, in declaration order: an index into it is the region's number.
     pub const ALL: &'static [Region] = &[
-        Self::Frame, Self::ObjectSlots, Self::ShapeWord, Self::Elements, Self::HeapMeta, Self::MissCounters,
-        Self::Records, Self::Payload, Self::Cells, Self::EntryCell, Self::LoopEntry, Self::Dispatch,
-        Self::Constants, Self::Invalidation, Self::RecordBases,
+        Self::Frame,
+        Self::ObjectSlots,
+        Self::ShapeWord,
+        Self::Elements,
+        Self::HeapMeta,
+        Self::MissCounters,
+        Self::Records,
+        Self::Payload,
+        Self::Cells,
+        Self::EntryCell,
+        Self::LoopEntry,
+        Self::Dispatch,
+        Self::Constants,
+        Self::Invalidation,
+        Self::RecordBases,
+        Self::Fields,
     ];
 
     // Inlined into every `Concrete` read: an access tag the interpreter ignores must cost nothing,
     // and a plain call would cross codegen units.
     #[inline(always)]
     pub const fn mutable(self) -> Access {
-        Access { region: self, mutability: Mutability::Mutable }
+        Access {
+            region: self,
+            mutability: Mutability::Mutable,
+            property: None,
+        }
     }
 
     #[inline(always)]
     pub const fn readonly(self) -> Access {
-        Access { region: self, mutability: Mutability::Readonly }
+        Access {
+            region: self,
+            mutability: Mutability::Readonly,
+            property: None,
+        }
     }
 }
 

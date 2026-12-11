@@ -18,7 +18,7 @@ pub(crate) use data::*;
 pub(crate) use numeric::*;
 
 use crate::bytecode::{Op, Register, WideInstruction};
-use crate::wasm::integer::{I32BinaryOperator, I32UnaryOperator, I64BinaryOperator};
+use crate::wasm::integer::{I32BinaryOperator, I64BinaryOperator};
 
 /// One instruction a lowering emits: its opcode, its three register operands and its immediate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,6 +166,11 @@ pub(crate) fn has_immediate_jump(comparison: I32BinaryOperator) -> bool {
 
 /// Whether `instruction` is the i32 `eqz` unary operator.
 pub(crate) fn is_i32_equal_zero(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::WasmI32Unary
-        && I32UnaryOperator::from_tag(instruction.imm()) == Some(I32UnaryOperator::EqualZero)
+    matches!(
+        crate::staged::wasm_operation::WasmOperation::of(instruction.op(), instruction.imm()),
+        Some(crate::staged::wasm_operation::WasmOperation::Unary {
+            operator: crate::wasm::integer::I64UnaryOperator::EqualZero,
+            width: crate::staged::wasm::Width::I32,
+        })
+    )
 }

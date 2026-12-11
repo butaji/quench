@@ -45,7 +45,11 @@ impl Vm {
         if style != "currency" {
             return format!("{first}{separator}{second}");
         }
-        let collapsed_separator = if locale.starts_with("pt") { " - " } else { "–" };
+        let collapsed_separator = if locale.starts_with("pt") {
+            " - "
+        } else {
+            "–"
+        };
         let sign_display = self
             .hidden_string(this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT)
             .unwrap_or_else(|| "auto".into());
@@ -94,10 +98,12 @@ impl Vm {
                         parts.push(literal);
                         parts.extend(vm.number_format_tag_parts(p, second, "endRange")?);
                     }
-                    Ok(vm.allocate_array(quench_runtime::library_surface::ArrayObject::new(
+                    Ok(
+                        vm.allocate_array(quench_runtime::library_surface::ArrayObject::new(
                             Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)),
                             parts,
-                        )))
+                        )),
+                    )
                 })
             })
         })

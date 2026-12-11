@@ -1,5 +1,6 @@
 //! The dependency table's and the fuses' own tests.
 use super::*;
+use crate::{Value, value_vec::ValueArena};
 use std::cell::Cell;
 
 #[test]
@@ -13,14 +14,21 @@ fn retirement_sets_the_invalidation_word_running_code_reads() {
     // SAFETY: the word is live while `invalidation` holds it.
     assert_eq!(unsafe { *(invalidation.address() as *const u64) }, 0);
     readers.retire(3);
-    assert!(invalidation.is_set(), "a run already inside the code leaves at its next invalidation point");
+    assert!(
+        invalidation.is_set(),
+        "a run already inside the code leaves at its next invalidation point"
+    );
     assert_ne!(unsafe { *(invalidation.address() as *const u64) }, 0);
 }
 
 #[test]
 fn retirement_unlinks_entry_but_preserves_execution_and_recovery_leases() {
     struct Body(Rc<Cell<usize>>);
-    impl Drop for Body { fn drop(&mut self) { self.0.set(self.0.get() + 1); } }
+    impl Drop for Body {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
     let drops = Rc::new(Cell::new(0));
     let publication = Rc::new(PublishedCode::new(Body(drops.clone())));
     let execution = publication.lease().unwrap();
@@ -34,7 +42,10 @@ fn retirement_unlinks_entry_but_preserves_execution_and_recovery_leases() {
     assert_eq!(drops.get(), 0);
     let replacement = PublishedCode::new(Body(drops.clone()));
     publication.retire();
-    assert!(replacement.is_published(), "retiring old code does not unlink a replacement");
+    assert!(
+        replacement.is_published(),
+        "retiring old code does not unlink a replacement"
+    );
     drop(execution);
     assert_eq!(drops.get(), 0, "recovery still owns the old code");
     drop(recovery);
@@ -44,8 +55,12 @@ fn retirement_unlinks_entry_but_preserves_execution_and_recovery_leases() {
 }
 struct Code(Cell<bool>);
 impl DependentCode for Code {
-    fn is_published(&self) -> bool { self.0.get() }
-    fn retire(&self) { self.0.set(false); }
+    fn is_published(&self) -> bool {
+        self.0.get()
+    }
+    fn retire(&self) {
+        self.0.set(false);
+    }
 }
 
 #[test]
@@ -68,7 +83,11 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
     drop(second);
     let fourth: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
     assert!(readers.subscribe(2, &fourth));
-    assert_eq!(readers.readers.len(), 2, "prune and reuse a dead non-head reader");
+    assert_eq!(
+        readers.readers.len(),
+        2,
+        "prune and reuse a dead non-head reader"
+    );
     assert_eq!(readers.memory_bytes(), bytes);
     readers.reset();
     assert!(!third.is_published() && !fourth.is_published());
@@ -76,28 +95,63 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
 
 #[test]
 fn slot_widening_and_census_reset_retire_owner_readers() {
-    use crate::{value_vec::ValueArena, Value};
     let mut arena = ValueArena::default();
     arena.track();
     arena.register_derived_shape(1, 1, None);
     arena.register_derived_shape(2, 2, Some((1, 1)));
     arena.note_slot_value(1, 0, Value::integer(1));
     let code: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    let dependency = SlotDependency { shape: 2, slot: 0, ty: Type::INT32 };
+    let dependency = SlotDependency {
+        shape: 2,
+        slot: 0,
+        ty: Type::INT32,
+    };
     assert!(arena.subscribe_slot(dependency, &code));
     arena.note_slot_value(1, 0, Value::integer(2));
-    assert!(code.is_published(), "compatible parent-owner writes retain code");
+    assert!(
+        code.is_published(),
+        "compatible parent-owner writes retain code"
+    );
     arena.note_slot_value(2, 0, Value::number(0.5));
     assert!(!code.is_published(), "child writes retire the shared owner");
     let newer: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    assert!(!arena.subscribe_slot(dependency, &newer), "revalidate before publication");
-    assert!(arena.subscribe_slot(SlotDependency { ty: Type::NUMBER, ..dependency }, &newer));
+    assert!(
+        !arena.subscribe_slot(dependency, &newer),
+        "revalidate before publication"
+    );
+    assert!(arena.subscribe_slot(
+        SlotDependency {
+            ty: Type::NUMBER,
+            ..dependency
+        },
+        &newer
+    ));
     arena.note_slot_type(1, 0, Type::ANY);
-    assert!(!newer.is_published(), "raw-writer admission retires before exposing storage");
+    assert!(
+        !newer.is_published(),
+        "raw-writer admission retires before exposing storage"
+    );
+    census_reset_retires_old_readers(&mut arena, dependency);
+}
+
+/// A fresh census cannot retain the readers that the previous census observed.
+fn census_reset_retires_old_readers(
+    arena: &mut crate::value_vec::ValueArena,
+    dependency: SlotDependency,
+) {
     let reset: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true)));
-    assert!(arena.subscribe_slot(SlotDependency { ty: Type::ANY, ..dependency }, &reset));
+    assert!(arena.subscribe_slot(
+        SlotDependency {
+            ty: Type::ANY,
+            ..dependency
+        },
+        &reset
+    ));
     arena.track();
-    assert!(!reset.is_published(), "a fresh census cannot retain old observations' readers");
+    assert!(
+        !reset.is_published(),
+        "a fresh census cannot retain old observations' readers"
+    );
 }
 
 #[test]
@@ -108,17 +162,99 @@ fn fuses_pop_on_their_slot_write_and_are_proved_again_after_a_layout_change() {
     assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), None);
     fuses.prove(IntactFuse::ArrayIterator, holder, 4, Some(3));
     assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), Some(true));
-    assert_eq!(fuses.intact(IntactFuse::ArrayIterator, other), None, "another realm's holder proves its own");
+    assert_eq!(
+        fuses.intact(IntactFuse::ArrayIterator, other),
+        None,
+        "another realm's holder proves its own"
+    );
+    assert_popped_after_layout_changes(&mut fuses, holder);
+}
+
+/// Slot writes pop the fuse only at its own slot, and a layout change asks for a new proof.
+fn assert_popped_after_layout_changes(fuses: &mut Fuses, holder: crate::Value) {
     fuses.note_slot_write(4, 2);
     fuses.note_slot_write(5, 3);
-    assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), Some(true), "other slots and holders leave it");
+    assert_eq!(
+        fuses.intact(IntactFuse::ArrayIterator, holder),
+        Some(true),
+        "other slots and holders leave it"
+    );
     fuses.note_layout_change(4);
-    assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), None, "a layout change asks for one proof");
+    assert_eq!(
+        fuses.intact(IntactFuse::ArrayIterator, holder),
+        None,
+        "a layout change asks for one proof"
+    );
     fuses.prove(IntactFuse::ArrayIterator, holder, 4, Some(3));
     fuses.note_slot_write(4, 3);
     assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), Some(false));
     fuses.note_layout_change(4);
-    assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), Some(false), "a popped fuse stays popped");
+    assert_eq!(
+        fuses.intact(IntactFuse::ArrayIterator, holder),
+        Some(false),
+        "a popped fuse stays popped"
+    );
     fuses.forget(4);
-    assert_eq!(fuses.intact(IntactFuse::ArrayIterator, holder), None, "a dead holder's record is reused");
+    assert_eq!(
+        fuses.intact(IntactFuse::ArrayIterator, holder),
+        None,
+        "a dead holder's record is reused"
+    );
+}
+
+#[test]
+fn retirement_and_drop_skip_dead_entry_cells_and_unlink_live_ones() {
+    const DEAD_ENTRY: usize = 10;
+    const DEAD_STUB: usize = 1;
+    const LIVE_ENTRY: usize = 20;
+    const LIVE_STUB: usize = 2;
+    const UNRETIRED_ENTRY: usize = 30;
+    const UNRETIRED_STUB: usize = 3;
+    let dead_cell = Box::new(Cell::new(DEAD_ENTRY));
+    let dead_alive = Rc::new(Cell::new(true));
+    let live_cell = Cell::new(LIVE_ENTRY);
+    let live_alive = Rc::new(Cell::new(true));
+    let publication = PublishedCode::new(());
+    publication.on_retire(&dead_alive, &dead_cell, DEAD_ENTRY, DEAD_STUB);
+    publication.on_retire(&live_alive, &live_cell, LIVE_ENTRY, LIVE_STUB);
+    dead_alive.set(false);
+    drop(dead_cell);
+    publication.retire();
+    assert_eq!(live_cell.get(), LIVE_STUB);
+
+    let unretired_cell = Cell::new(UNRETIRED_ENTRY);
+    let unretired_alive = Rc::new(Cell::new(true));
+    let unretired = PublishedCode::new(());
+    unretired.on_retire(
+        &unretired_alive,
+        &unretired_cell,
+        UNRETIRED_ENTRY,
+        UNRETIRED_STUB,
+    );
+    drop(unretired);
+    assert_eq!(unretired_cell.get(), UNRETIRED_STUB);
+}
+
+#[test]
+fn retired_and_dropped_publication_keeps_folded_roots_while_a_lease_lives() {
+    use crate::{Value, folded_roots::FoldedRegistry};
+    let mut roots = FoldedRoots::default();
+    let object = Value::heap(13);
+    roots.embed_heap_identity(object);
+    let publication = Rc::new(PublishedCode::new(()));
+    *publication.roots.borrow_mut() = roots.settled();
+    let mut registry = FoldedRegistry::default();
+    let rooted_code: Rc<dyn RootedCode> = publication.clone();
+    registry.register(&rooted_code);
+    drop(rooted_code);
+    let lease = publication.lease().unwrap();
+    publication.retire();
+    drop(publication);
+    let mut rooted = Vec::new();
+    registry.extend_roots(&mut rooted);
+    assert_eq!(rooted, [object]);
+    drop(lease);
+    rooted.clear();
+    registry.extend_roots(&mut rooted);
+    assert!(rooted.is_empty());
 }

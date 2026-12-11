@@ -19,12 +19,17 @@
 //! The values these push become the next round's work, until no work and no environment edge
 //! is left: the serial mark's ending.
 
+mod rare;
+mod round;
+mod visit;
+
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
-    ArrayObject, AwaitState, Cell, CellKind, EnvironmentTrace, FunctionRecord, GcTraceKind, Heap,
-    CollectionRecord, IteratorRecord, MarkBits, Object, ParallelObjectRootTrace, PromiseCell, SlotArena, SparseElements,
-    PARALLEL_MARK_MAX_THREADS, PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, mark_bits,
-    mark_word_if_new, weak, PushedProtos, EnvironmentRecord, SmallParts, SymbolData, WasmGcRecord,
+    ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
+    FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
+    PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
+    PromiseCell, PushedProtos, SlotArena, SmallParts, SparseElements, SymbolData, WasmGcRecord,
+    mark_bits, mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
@@ -105,7 +110,7 @@ unsafe impl Send for ParallelMarkView<'_> {}
 unsafe impl Sync for ParallelMarkView<'_> {}
 
 /// What one worker marked and what it left for the collector (see the module documentation).
-#[cfg_attr(not(feature = "profile-aggregate"), derive(Default))]
+#[derive(Default)]
 struct ParallelMarkBatch {
     /// Shape roots, as `(owner, shape, prototype)`, without a shareable trace.
     object_roots: Vec<(Value, u32, bool)>,
@@ -115,38 +120,6 @@ struct ParallelMarkBatch {
     environments: Vec<Value>,
     /// Newly marked weak maps and awaited keys.
     ephemeron_owners: Vec<Value>,
-    #[cfg(feature = "profile-aggregate")]
-    work_items: u64,
-    #[cfg(feature = "profile-aggregate")]
-    max_worklist: usize,
-    #[cfg(feature = "profile-aggregate")]
-    marked_kinds: [u64; CellKind::COUNT],
-}
-
-#[cfg(feature = "profile-aggregate")]
-impl Default for ParallelMarkBatch {
-    fn default() -> Self {
-        Self {
-            object_roots: Vec::new(),
-            closures: Vec::new(),
-            environments: Vec::new(),
-            ephemeron_owners: Vec::new(),
-            work_items: 0,
-            max_worklist: 0,
-            marked_kinds: [0; CellKind::COUNT],
-        }
-    }
-}
-
-impl ParallelMarkBatch {
-    /// Counts a value of `kind` newly marked, as the serial mark counts it.
-    #[inline(always)]
-    fn count_marked(&mut self, _kind: CellKind) {
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.marked_kinds[_kind as usize] += 1;
-        }
-    }
 }
 
 /// The process's mark pool, when it has workers: the collector thread marks too, so the
@@ -190,7 +163,8 @@ impl<'heap> ParallelMarkView<'heap> {
     }
 
     /// Pushes the elements a sparse `array` keeps beside its dense part.
-    #[inline] fn sparse_elements(&self, array: Value, work: &mut Vec<Value>) {
+    #[inline]
+    fn sparse_elements(&self, array: Value, work: &mut Vec<Value>) {
         if let Some(elements) = self.sparse_arrays.and_then(|arrays| arrays.get(&array)) {
             work.extend(elements.values.values().copied());
         }
@@ -204,6 +178,24 @@ impl<'heap> ParallelMarkView<'heap> {
         if self.ephemerons.awaits_key(value) {
             batch.ephemeron_owners.push(value);
         }
+    }
+
+    /// Whether the array `array` of `value` is not a plain leaf a parallel mark takes inline: one
+    /// with extras, values, non-int32 elements or prototype use, which its roots add to, or which
+    /// an ephemeron awaits (`mark_leaf_array_if_new`).
+    fn array_leaf_excluded(
+        &self,
+        value: Value,
+        array: &ArrayObject,
+        roots: &ParallelObjectRootTrace<'_>,
+        trace_kind: GcTraceKind,
+    ) -> bool {
+        array.has_extras()
+            || !array.properties().holds_no_values()
+            || !array.elements().holds_only_int32()
+            || array.was_used_as_prototype()
+            || !roots.adds_nothing(trace_kind, array.shape())
+            || self.ephemerons.awaits_key(value)
     }
 
     /// Visits the array `id` (`value`) where an object's property finds it, when its visit
@@ -220,19 +212,13 @@ impl<'heap> ParallelMarkView<'heap> {
         last_proto: &mut PushedProtos,
         work: &mut Vec<Value>,
     ) -> bool {
-        if cfg!(feature = "profile-aggregate") || self.sparse_arrays.is_some() {
+        if self.sparse_arrays.is_some() {
             return false;
         }
         let Some(roots) = roots else { return false };
         // SAFETY: an object holds live arrays, and no record is written while marking.
         let array = unsafe { self.arrays.get(id) };
-        if array.has_extras()
-            || !array.properties().holds_no_values()
-            || !array.elements().holds_only_int32()
-            || array.was_used_as_prototype()
-            || !roots.adds_nothing(trace_kind, array.shape())
-            || self.ephemerons.awaits_key(value)
-        {
+        if self.array_leaf_excluded(value, array, roots, trace_kind) {
             return false;
         }
         if self.arrays.mark_if_new(id) {
@@ -242,304 +228,6 @@ impl<'heap> ParallelMarkView<'heap> {
             }
         }
         true
-    }
-
-    /// `Heap::mark_value` on a worker: marks `value` if new and pushes what it keeps alive,
-    /// leaving to `batch` what the collector must apply (see the module documentation). Objects,
-    /// arrays, functions and strings are visited here; the rarer kinds by `mark_rare_value`.
-    #[inline]
-    fn mark_value(
-        &self,
-        value: Value,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-    ) {
-        let deferred_roots = &mut batch.object_roots;
-        let mut object_roots = |kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
-            match parallel_object_roots {
-                Some(trace) => trace.append(kind, owner, shape, prototype, roots),
-                None => deferred_roots.push((owner, shape, prototype)),
-            }
-        };
-        let properties = self.properties;
-        let Some(reference) = value.heap_reference() else {
-            return;
-        };
-        let kind = match reference {
-            HeapReference::ObjectRecord(id) => {
-                if !self.objects.mark_if_new(id) {
-                    return;
-                }
-                // SAFETY: this view just marked the occupied record.
-                let object = unsafe { self.objects.get(id) };
-                let (strings, small_strings) = (self.strings, self.small_strings);
-                Heap::object_children_marking(
-                    value,
-                    object,
-                    properties,
-                    |child, work, last_proto| match child.heap_reference() {
-                        Some(HeapReference::StringRecord(string)) => super::string_parts::mark_leaf_string_if_new(&strings, &small_strings, string, work),
-                        Some(HeapReference::ArrayRecord(array)) => {
-                            self.mark_leaf_array_if_new(child, array, parallel_object_roots, trace_kind, last_proto, work)
-                        }
-                        _ => false,
-                    },
-                    work,
-                    &mut object_roots,
-                    trace_kind,
-                    last_proto,
-                );
-                self.note_marked_key(value, batch);
-                CellKind::Object
-            }
-            HeapReference::ArrayRecord(id) => {
-                if !self.arrays.mark_if_new(id) {
-                    return;
-                }
-                // SAFETY: this view just marked the occupied record.
-                let array = unsafe { self.arrays.get(id) };
-                let strings = self.strings;
-                Heap::array_children(
-                    value,
-                    array,
-                    properties,
-                    |string| super::string_parts::mark_flat_if_new(&strings, string),
-                    work,
-                    &mut object_roots,
-                    trace_kind,
-                    last_proto,
-                );
-                self.sparse_elements(value, work);
-                self.note_marked_key(value, batch);
-                CellKind::Array
-            }
-            HeapReference::FunctionRecord(id) => {
-                if !self.functions.mark_if_new(id) {
-                    return;
-                }
-                // SAFETY: this view just marked the occupied record.
-                let function = unsafe { self.functions.get(id) };
-                Heap::function_children(value, function, properties, work, &mut object_roots, trace_kind, last_proto);
-                if self.reads_closures {
-                    batch.closures.push(id);
-                } else {
-                    work.push(function.env);
-                }
-                self.note_marked_key(value, batch);
-                CellKind::Function
-            }
-            // A string holds no edges but its parts': marking it and tracing them is the visit.
-            HeapReference::StringRecord(id) => {
-                if let Some(local) = super::small_strings::small_string_local(id) {
-                    if !self.small_strings.mark_if_new(local) {
-                        return;
-                    }
-                    super::small_strings::trace_small_if_new(&self.small_strings, &self.strings, local, work);
-                } else {
-                    if !self.strings.mark_if_new(id) {
-                        return;
-                    }
-                    super::string_parts::trace_parts_if_new(&self.strings, id, work);
-                }
-                CellKind::String
-            }
-            _ => {
-                self.mark_rare_value(value, reference, work, batch, parallel_object_roots, trace_kind, last_proto);
-                return;
-            }
-        };
-        batch.count_marked(kind);
-    }
-
-    /// `mark_value` for the kinds it does not visit inline (iterators, collections, promises,
-    /// awaits, vectors, environments, symbols, Wasm GC objects and legacy cells), with the same
-    /// visit. Out of line, so the common visit stays small.
-    #[inline(never)]
-    fn mark_rare_value(
-        &self,
-        value: Value,
-        reference: HeapReference,
-        work: &mut Vec<Value>,
-        batch: &mut ParallelMarkBatch,
-        parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-    ) {
-        let deferred_roots = &mut batch.object_roots;
-        let mut object_roots = |kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
-            match parallel_object_roots {
-                Some(trace) => trace.append(kind, owner, shape, prototype, roots),
-                None => deferred_roots.push((owner, shape, prototype)),
-            }
-        };
-        let properties = self.properties;
-        let kind = match reference {
-            HeapReference::IteratorRecord(id) => {
-                if !self.iterators.mark_if_new(id) {
-                    return;
-                }
-                // SAFETY: this view just marked the occupied record.
-                let iterator = unsafe { self.iterators.get(id) };
-                Heap::object_children(value, &iterator.object, properties, work, &mut object_roots, trace_kind, last_proto);
-                Heap::iterator_edges(iterator, work);
-                self.note_marked_key(value, batch);
-                CellKind::Iterator
-            }
-            HeapReference::CollectionRecord(id) => {
-                if !self.collections.mark_if_new(id) {
-                    return;
-                }
-                // SAFETY: this view just marked the occupied record.
-                let collection = unsafe { self.collections.get(id) };
-                Heap::object_children(value, &collection.object, properties, work, &mut object_roots, trace_kind, last_proto);
-                Heap::collection_edges(&collection.entries, work);
-                self.note_marked_key(value, batch);
-                collection.cell_kind()
-            }
-            HeapReference::PromiseRecord(id) => {
-                if !self.promises.mark_if_new(id) {
-                    return;
-                }
-                // SAFETY: this view just marked the occupied record.
-                let promise = unsafe { self.promises.get(id) };
-                Heap::object_children(value, &promise.object, properties, work, &mut object_roots, trace_kind, last_proto);
-                promise.record.append_roots(work);
-                self.note_marked_key(value, batch);
-                CellKind::Object
-            }
-            HeapReference::AwaitRecord(id) => {
-                if !self.awaits.mark_if_new(id) {
-                    return;
-                }
-                // SAFETY: this view just marked the occupied record.
-                unsafe { self.awaits.get(id) }.extend_roots(work);
-                CellKind::AwaitState
-            }
-            // A vector holds no heap edges: marking one is the whole visit.
-            HeapReference::V128Record(id) => {
-                if !self.v128s.mark_if_new(id) {
-                    return;
-                }
-                CellKind::WasmV128
-            }
-            HeapReference::EnvironmentRecord(id) => {
-                if !self.environments.occupied(id) {
-                    return;
-                }
-                // SAFETY: occupied, and no record is written or freed while the view lives.
-                let environment = unsafe { self.environments.get(id) };
-                // Environments read by what their readers read are traced serially after the round.
-                if self.reads_closures || self.projection_function == Some(environment.function) {
-                    batch.environments.push(value);
-                    return;
-                }
-                if !self.environments.mark_if_new(id) {
-                    return;
-                }
-                Heap::environment_children(environment, work, last_proto);
-                CellKind::Environment
-            }
-            // A symbol holds no edges: marking it is the whole visit, and a weak key may wait on it.
-            HeapReference::SymbolRecord(id) => {
-                if !self.symbols.mark_if_new(id) {
-                    return;
-                }
-                self.note_marked_key(value, batch);
-                CellKind::Symbol
-            }
-            // A Wasm GC object's payload holds the references it keeps: marking it pushes them.
-            HeapReference::WasmGcRecord(id) => {
-                if !self.wasm_gcs.occupied(id) {
-                    return;
-                }
-                // SAFETY: occupied, and no record is written or freed while the view lives.
-                let record = unsafe { self.wasm_gcs.get(id) };
-                if !self.wasm_gcs.mark_if_new(id) {
-                    return;
-                }
-                record.trace_children(work);
-                // A weak map's value may wait on the object as its key.
-                self.note_marked_key(value, batch);
-                CellKind::WasmGc
-            }
-            HeapReference::LegacySlot(index) => {
-                let index = index as usize;
-                let Some(cell) = self.cell(index) else {
-                    return;
-                };
-                if !self.mark_slot_if_new(index) {
-                    return;
-                }
-                Heap::children(value, cell, properties, work, &mut object_roots, trace_kind, last_proto);
-                if matches!(cell, Cell::WeakMap { .. }) {
-                    batch.ephemeron_owners.push(value);
-                } else {
-                    self.note_marked_key(value, batch);
-                }
-                Heap::cell_kind(cell)
-            }
-            HeapReference::ObjectRecord(_) | HeapReference::ArrayRecord(_) | HeapReference::FunctionRecord(_) | HeapReference::StringRecord(_) => {
-                unreachable!("mark_value visits objects, arrays, functions and strings inline")
-            }
-        };
-        batch.count_marked(kind);
-    }
-}
-
-/// What every marker of one parallel round shares.
-#[derive(Clone, Copy)]
-struct ParallelRound<'scope> {
-    view: ParallelMarkView<'scope>,
-    batches: &'scope Mutex<Vec<ParallelMarkBatch>>,
-    object_roots: Option<&'scope ParallelObjectRootTrace<'scope>>,
-    trace_kind: GcTraceKind,
-    /// The stacks split off for the pool that no worker has taken yet.
-    waiting: &'scope AtomicUsize,
-    /// The pool's workers: a marker splits its stack only while fewer stacks than this wait.
-    /// A waiting stack is one an idle worker can take; more would only queue. Splitting at
-    /// every crossing of `PARALLEL_MARK_SPLIT_THRESHOLD` spawned a job every few marks on a
-    /// wide record graph: bounding it cut a synthetic Throughput run's explicit full
-    /// collections from 1514 to 1283 ms with two markers and from 690 to 617 ms with four
-    /// (4-vCPU Linux x86_64).
-    workers: usize,
-}
-
-impl<'scope> ParallelRound<'scope> {
-    /// Marks from `work` until it is empty, splitting half of it off for an idle worker when
-    /// it grows past `PARALLEL_MARK_SPLIT_THRESHOLD`, and hands its batch to the collector.
-    fn visit(self, scope: &Scope<'scope>, mut work: Vec<Value>) {
-        let mut batch = ParallelMarkBatch::default();
-        #[cfg(feature = "profile-aggregate")]
-        {
-            batch.max_worklist = work.len();
-        }
-        let mut last_proto = PushedProtos::default();
-        while let Some(value) = work.pop() {
-            #[cfg(feature = "profile-aggregate")]
-            {
-                batch.work_items += 1;
-            }
-            self.view.mark_value(value, &mut work, &mut batch, self.object_roots, self.trace_kind, &mut last_proto);
-            #[cfg(feature = "profile-aggregate")]
-            {
-                batch.max_worklist = batch.max_worklist.max(work.len());
-            }
-            if work.len() > PARALLEL_MARK_SPLIT_THRESHOLD && self.waiting.load(Ordering::Relaxed) < self.workers {
-                self.waiting.fetch_add(1, Ordering::Relaxed);
-                let spawned = work.split_off(work.len() / 2);
-                scope.spawn(move |scope| {
-                    self.waiting.fetch_sub(1, Ordering::Relaxed);
-                    self.visit(scope, spawned);
-                });
-            }
-        }
-        self.batches
-            .lock()
-            .expect("parallel GC mark output mutex poisoned")
-            .push(batch);
     }
 }
 
@@ -559,29 +247,18 @@ impl Heap {
         environments: &mut EnvironmentTrace<'_>,
     ) {
         let initial_work = std::mem::take(work);
-        let batches = {
-            let batches = Mutex::new(Vec::new());
-            let waiting = AtomicUsize::new(0);
-            let round = ParallelRound {
-                view: ParallelMarkView::new(
-                    self,
-                    ephemerons,
-                    environments.reads_closures(),
-                    environments.projection_function(),
-                ),
-                batches: &batches,
-                object_roots: parallel.object_roots,
-                trace_kind,
-                waiting: &waiting,
-                workers: parallel.pool.current_num_threads(),
-            };
-            // The collector marks the round's first stack itself, then waits for the workers.
-            parallel.pool.in_place_scope(|scope| round.visit(scope, initial_work));
-            batches.into_inner().expect("parallel GC mark output mutex poisoned")
-        };
+        let batches =
+            self.run_parallel_round(parallel, initial_work, ephemerons, trace_kind, environments);
         for batch in batches {
             left_to_collector.extend_from_slice(&batch.environments);
-            self.finish_parallel_batch(batch, work, object_roots, ephemerons, trace_kind, environments);
+            self.finish_parallel_batch(
+                batch,
+                work,
+                object_roots,
+                ephemerons,
+                trace_kind,
+                environments,
+            );
         }
     }
 
@@ -596,15 +273,6 @@ impl Heap {
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,
     ) {
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile.work_items += batch.work_items;
-            self.gc_profile.max_worklist = self.gc_profile.max_worklist.max(batch.max_worklist as u64);
-            for (kind, count) in batch.marked_kinds.iter().copied().enumerate() {
-                self.gc_profile.marked += count;
-                self.gc_profile.marked_kinds[kind] += count;
-            }
-        }
         for (owner, shape, prototype) in batch.object_roots {
             object_roots(trace_kind, owner, shape, prototype, work);
         }

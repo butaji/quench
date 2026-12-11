@@ -29,9 +29,18 @@ enum Rule {
 
 /// Each rule's name and remedy, one row per rule in declaration order.
 const RULES: [(&str, &str); 3] = [
-    ("decision-twin", "decide once in a named function and call it"),
-    ("decision-column", "make one table with a row per case and derive each view from it"),
-    ("decision-classification", "name the class once (a predicate on the type, or a table column) and ask it"),
+    (
+        "decision-twin",
+        "decide once in a named function and call it",
+    ),
+    (
+        "decision-column",
+        "make one table with a row per case and derive each view from it",
+    ),
+    (
+        "decision-classification",
+        "name the class once (a predicate on the type, or a table column) and ask it",
+    ),
 ];
 
 impl Rule {
@@ -61,15 +70,27 @@ impl DecisionTrees {
         if crate::in_test_path(subject) {
             return;
         }
-        let mut matches = Matches { subject, trees: self };
+        let mut matches = Matches {
+            subject,
+            trees: self,
+        };
         matches.visit_block(body);
     }
 
     /// Prints every decision made more than once; returns how many.
     pub fn report(&self) -> usize {
-        let repeated: Vec<_> = self.0.iter().filter(|((rule, _), sites)| copies(*rule, sites) > 1).collect();
+        let repeated: Vec<_> = self
+            .0
+            .iter()
+            .filter(|((rule, _), sites)| copies(*rule, sites) > 1)
+            .collect();
         for ((rule, _), sites) in &repeated {
-            println!("{}: {} copies; {}", rule.name(), copies(*rule, sites), rule.remedy());
+            println!(
+                "{}: {} copies; {}",
+                rule.name(),
+                copies(*rule, sites),
+                rule.remedy()
+            );
             sites.iter().for_each(|site| println!("  {}", site.place));
         }
         repeated.len()
@@ -81,7 +102,11 @@ impl DecisionTrees {
 fn copies(rule: Rule, sites: &[Site]) -> usize {
     match rule {
         Rule::Twin | Rule::Classification => sites.len(),
-        Rule::Column => sites.iter().map(|site| &site.arms).collect::<BTreeSet<_>>().len(),
+        Rule::Column => sites
+            .iter()
+            .map(|site| &site.arms)
+            .collect::<BTreeSet<_>>()
+            .len(),
     }
 }
 
@@ -124,11 +149,20 @@ impl<'ast> Visit<'ast> for Matches<'_> {
     fn visit_expr_match(&mut self, decision: &'ast syn::ExprMatch) {
         if decision.arms.len() >= MIN_ARMS {
             let line = decision.match_token.span.start().line;
-            let arms = decision.arms.iter().map(tokens).collect::<Vec<_>>().join(" ; ");
+            let arms = decision
+                .arms
+                .iter()
+                .map(tokens)
+                .collect::<Vec<_>>()
+                .join(" ; ");
             self.record(Rule::Twin, arms.clone(), &arms, line);
-            let table = decision.arms.iter().all(|arm| arm.guard.is_none() && names_a_value(&arm.body));
+            let table = decision
+                .arms
+                .iter()
+                .all(|arm| arm.guard.is_none() && names_a_value(&arm.body));
             if table && decision.arms.iter().any(|arm| names_a_case(&arm.pat)) {
-                let mut patterns: Vec<String> = decision.arms.iter().map(|arm| tokens(&arm.pat)).collect();
+                let mut patterns: Vec<String> =
+                    decision.arms.iter().map(|arm| tokens(&arm.pat)).collect();
                 patterns.sort();
                 self.record(Rule::Column, patterns.join(" | "), &arms, line);
             }
@@ -178,7 +212,10 @@ impl Classification {
 
 impl Matches<'_> {
     fn record(&mut self, rule: Rule, key: String, arms: &str, line: usize) {
-        let site = Site { place: format!("{} (line {line})", self.subject), arms: arms.to_owned() };
+        let site = Site {
+            place: format!("{} (line {line})", self.subject),
+            arms: arms.to_owned(),
+        };
         self.trees.0.entry((rule, key)).or_default().push(site);
     }
 }

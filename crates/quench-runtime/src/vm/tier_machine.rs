@@ -23,9 +23,9 @@
 //! Warming, GeneralCompileDue is Compiling, Compiled is UJit, Rejected is Retired, Unsupported
 //! is Declined. BaseJIT regions are BJit.
 use super::engine_types::EntryCell;
-use crate::vm::engine_types::PublishedLaneMethod;
 use super::program_store::JsTierState;
-use crate::jit_mode::{quick_only, tiers_allowed, Tier};
+use crate::jit_mode::{Tier, tiers_allowed};
+use crate::vm::engine_types::PublishedLaneMethod;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TierState {
@@ -33,7 +33,6 @@ pub enum TierState {
     Warming,
     Compiling,
     BJit,
-    QJit,
     UJit,
     Retired,
     Declined,
@@ -56,34 +55,27 @@ use TierState::*;
 
 /// Every legal transition, as data: `(from, event, to)`.
 const TRANSITIONS: &[(TierState, TierEvent, TierState)] = &[
-    (Interpreter, Warm, Warming),
+    (Interpreter, Warm, Warming), // AUDIT(TOD-2542 #45) open work order (do it, then delete this comment; never delete it unfixed): make this the one table for JS, lane, loop and Wasm tiers; fix its doc to name only real states; drop JsTierState.
     (Warming, Compile, Compiling),
     (Compiling, Publish(Tier::Base), BJit),
-    (Compiling, Publish(Tier::Quick), QJit),
-    (Compiling, Publish(Tier::Ultra), UJit),
     (Compiling, Publish(Tier::Ahead), UJit),
     (Compiling, Abandon, Warming),
     (BJit, Demote, Warming),
-    (QJit, Demote, Warming),
     (UJit, Demote, Warming),
     (BJit, Retire, Retired),
-    (QJit, Retire, Retired),
     (UJit, Retire, Retired),
     (Retired, Rewarm, Warming),
     (Warming, Decline, Declined),
     (Compiling, Decline, Declined),
     (BJit, Decline, Declined),
-    (QJit, Decline, Declined),
     (UJit, Decline, Declined),
     (Retired, Decline, Declined),
 ];
 
-/// Whether the process's mode admits `event`: a compile or publication of a tier the mode
-/// allows, and QuickJIT only where it is the only Cranelift tier (`--q-jit`).
+/// Whether the process's mode admits `event`: a compile or publication of a tier the mode allows.
 fn admitted(event: TierEvent) -> bool {
     match event {
         Compile => tiers_allowed(Tier::ANY),
-        Publish(Tier::Quick) => quick_only(),
         Publish(tier) => tiers_allowed(&[tier]),
         _ => true,
     }
@@ -95,12 +87,20 @@ pub(super) fn transition(from: TierState, event: TierEvent) -> Option<TierState>
     if !admitted(event) {
         return None;
     }
-    TRANSITIONS.iter().find(|(state, on, _)| *state == from && *on == event).map(|row| row.2)
+    TRANSITIONS
+        .iter()
+        .find(|(state, on, _)| *state == from && *on == event)
+        .map(|row| row.2)
 }
 
 /// Publishes `method`, a body of `tier`, to `cell` as the effect of `Publish` from `from`; the new state, or
 /// `None` (nothing published) where the machine does not take the transition.
-pub fn publish(cell: &EntryCell, from: TierState, tier: Tier, method: &PublishedLaneMethod) -> Option<TierState> {
+pub fn publish(
+    cell: &EntryCell,
+    from: TierState,
+    tier: Tier,
+    method: &PublishedLaneMethod,
+) -> Option<TierState> {
     let to = transition(from, Publish(tier))?;
     cell.publish(method);
     Some(to)
@@ -119,7 +119,6 @@ pub fn withdraw(cell: &EntryCell, from: TierState, event: TierEvent) -> TierStat
 pub fn js_tier_state(state: Option<&JsTierState>) -> TierState {
     match state {
         None => Interpreter,
-        Some(JsTierState::Hot { .. } | JsTierState::PromotionPending) => Warming,
         Some(JsTierState::Compiled(_)) => UJit,
         Some(JsTierState::Rejected { .. }) => Retired,
         Some(JsTierState::Unsupported) => Declined,
@@ -131,12 +130,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_is_deterministic_and_quick_is_not_default() {
+    fn the_table_is_deterministic() {
         for (i, a) in TRANSITIONS.iter().enumerate() {
-            assert!(TRANSITIONS[i + 1..].iter().all(|b| (a.0, a.1) != (b.0, b.1)), "{a:?}");
+            assert!(
+                TRANSITIONS[i + 1..]
+                    .iter()
+                    .all(|b| (a.0, a.1) != (b.0, b.1)),
+                "{a:?}"
+            );
         }
         assert_eq!(transition(Interpreter, Warm), Some(Warming));
-        assert_eq!(transition(Compiling, Publish(Tier::Quick)).is_some(), quick_only());
         assert_eq!(transition(Declined, Warm), None);
     }
 }

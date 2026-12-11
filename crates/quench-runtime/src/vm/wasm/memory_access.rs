@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(crate) fn wasm_memory(
         &self,
         instance: &crate::WasmInstance,
@@ -17,7 +18,13 @@ impl Vm {
             .root_value(instance.environment)
             .ok_or_else(|| JsError::wasm_link("invalid Wasm instance root"))?;
         self.heap
-            .environment_slot(environment, instance.module.layout().slot(crate::WasmBinding::Memory(index as usize)))
+            .environment_slot(
+                environment,
+                instance
+                    .module
+                    .layout()
+                    .slot(crate::WasmBinding::Memory(index as usize)),
+            )
             .ok_or_else(|| JsError::wasm_link("invalid Wasm memory export binding"))
     }
 
@@ -59,26 +66,33 @@ impl Vm {
             return Err(JsError::validation("invalid Wasm memory binding".into()));
         };
         let guard = bytes.lock();
-        Ok(rule(&mut crate::staged::wasm_machine::ConcreteBytes { memory: &guard }))
+        Ok(rule(&mut crate::staged::wasm_machine::ConcreteBytes {
+            memory: &guard,
+        }))
     }
 
     /// The log2 of the page size of the Wasm memory `memory`, which `memory.size` counts in;
     /// `None` for a value that is no Wasm memory.
     pub fn wasm_memory_page_bits(&self, memory: Value) -> Option<u32> {
-        self.wasm_memory_type(memory).ok().map(|ty| ty.page_size_log2())
+        self.wasm_memory_type(memory)
+            .ok()
+            .map(|ty| ty.page_size_log2())
     }
 
-    #[inline] pub fn wasm_memory_index_type(&self, memory: Value) -> Result<crate::WasmType, JsError> {
+    #[inline]
+    pub fn wasm_memory_index_type(&self, memory: Value) -> Result<crate::WasmType, JsError> {
         let Some(Cell::WasmMemory { header, .. }) = self.heap.get(memory) else {
             return Err(JsError::validation("invalid Wasm memory binding".into()));
         };
-        crate::WasmType::from_wasm(header.ty.index_type()).ok_or_else(|| JsError::validation("invalid Wasm memory index type".into()))
+        crate::WasmType::from_wasm(header.ty.index_type())
+            .ok_or_else(|| JsError::validation("invalid Wasm memory index type".into()))
     }
 
     pub fn wasm_memory_index(&self, memory: Value, value: Value) -> Result<u64, JsError> {
         self.wasm_index_operand(value, self.wasm_memory_index_type(memory)?)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn wasm_memory_mut(
         &self,
         memory: Value,
@@ -169,6 +183,39 @@ impl Vm {
             .ok_or_else(|| JsError::validation("invalid Wasm i32 operand".into()))
     }
 
+    /// Copies between two linear memories through their own storage, or gives `None` when `source`
+    /// is not a linear memory.
+    fn copy_between_wasm_memories(
+        &self,
+        destination: Value,
+        source: Value,
+        output: u64,
+        input: u64,
+        length: u64,
+    ) -> Option<Result<(), JsError>> {
+        let (
+            Some(Cell::WasmMemory {
+                bytes: destination_bytes,
+                ..
+            }),
+            Some(Cell::WasmMemory {
+                bytes: source_bytes,
+                ..
+            }),
+        ) = (self.heap.get(destination), self.heap.get(source))
+        else {
+            return None;
+        };
+        let mut stage = crate::staged::wasm_machine::ConcretePair {
+            destination: destination_bytes,
+            source: source_bytes,
+        };
+        Some(
+            crate::staged::wasm_memory::copy_across(&mut stage, output, input, length)
+                .map_err(JsError::wasm_trap_error),
+        )
+    }
+
     /// Copy memory or immutable data bytes; None is the dropped segment state.
     /// Check both ranges before mutation, including zero-length boundary cases.
     pub fn wasm_copy_bytes(
@@ -180,15 +227,10 @@ impl Vm {
         length: u64,
     ) -> Result<(), JsError> {
         if let Some(source) = source
-            && let (Some(Cell::WasmMemory { bytes: destination_bytes, .. }), Some(Cell::WasmMemory { bytes: source_bytes, .. })) =
-                (self.heap.get(destination), self.heap.get(source))
+            && let Some(copied) =
+                self.copy_between_wasm_memories(destination, source, output, input, length)
         {
-            let mut stage = crate::staged::wasm_machine::ConcretePair {
-                destination: destination_bytes,
-                source: source_bytes,
-            };
-            return crate::staged::wasm_memory::copy_across(&mut stage, output, input, length)
-                .map_err(JsError::wasm_trap_error);
+            return copied;
         }
         let length = usize::try_from(length)
             .map_err(|_| JsError::wasm_trap_error(crate::WasmTrap::OutOfBoundsMemory))?;
@@ -207,7 +249,23 @@ impl Vm {
         if output.is_empty() {
             return Ok(());
         }
-        let source = source.expect("nonempty source range");
+        self.copy_wasm_memory_buffer(
+            destination,
+            source.expect("nonempty source range"),
+            input,
+            output,
+        )
+    }
+
+    /// Copies the checked `input` range of the array buffer `source` into the `output` range of the
+    /// linear memory `destination`, through the memory's own storage where the two share it.
+    fn copy_wasm_memory_buffer(
+        &mut self,
+        destination: Value,
+        source: Value,
+        input: std::ops::Range<usize>,
+        output: std::ops::Range<usize>,
+    ) -> Result<(), JsError> {
         let Some(Cell::WasmMemory {
             bytes: destination, ..
         }) = self.heap.get(destination)
@@ -218,7 +276,11 @@ impl Vm {
             Some(Cell::ArrayBuffer { bytes: source, .. }) => {
                 if source.is_wasm_view_of(destination) {
                     destination.lock().copy_within(input, output.start);
-                } else if let (crate::wasm::memory::MemoryStorage::Shared(destination), Some(source)) = (&**destination, source.shared_backing()) {
+                } else if let (
+                    crate::wasm::memory::MemoryStorage::Shared(destination),
+                    Some(source),
+                ) = (&**destination, source.shared_backing())
+                {
                     destination.0.copy_from(&source, input, output);
                 } else {
                     destination.lock()[output].copy_from_slice(&source.read()[input]);
@@ -229,14 +291,13 @@ impl Vm {
         Ok(())
     }
 
-    pub fn wasm_memory_grow(
-        &mut self,
-        memory: Value,
-        delta: u64,
-    ) -> Result<Option<u64>, JsError> {
+    pub fn wasm_memory_grow(&mut self, memory: Value, delta: u64) -> Result<Option<u64>, JsError> {
         let _order = crate::shared_backing::memory_order();
         let ty = self.wasm_memory_type(memory)?;
-        let (page_size, max_byte_length) = (ty.page_size() as usize, crate::wasm::memory::maximum_bytes(&ty));
+        let (page_size, max_byte_length) = (
+            ty.page_size() as usize,
+            crate::wasm::memory::maximum_bytes(&ty),
+        );
         let mut bytes = self.wasm_memory_mut(memory)?;
         let before = bytes.capacity();
         let Some(old_pages) = bytes.grow_pages(delta, page_size, max_byte_length) else {
@@ -256,14 +317,21 @@ impl Vm {
             return None;
         };
         let shared = matches!(&**bytes, crate::wasm::memory::MemoryStorage::Shared(_));
-        if !buffer.is_undefined() && (!shared || matches!(self.heap.get(*buffer),
-            Some(Cell::ArrayBuffer { bytes: view, .. }) if view.len() == bytes.len())) {
+        if !buffer.is_undefined()
+            && (!shared
+                || matches!(self.heap.get(*buffer),
+            Some(Cell::ArrayBuffer { bytes: view, .. }) if view.len() == bytes.len()))
+        {
             return Some(*buffer);
         }
         let view = crate::heap::BufferBytes::wasm_view(bytes)?;
         let byte_length = view.len();
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
-            object: Box::new(Self::empty_object(if shared { self.shared_array_buffer_proto } else { self.array_buffer_proto })),
+            object: Box::new(Self::empty_object(if shared {
+                self.proto.shared_array_buffer
+            } else {
+                self.proto.array_buffer
+            })),
             bytes: view,
             shared,
             detached: false,
@@ -287,7 +355,10 @@ impl Vm {
             return;
         };
         let previous = std::mem::replace(buffer, Value::UNDEFINED);
-        if matches!(self.heap.get(previous), Some(Cell::ArrayBuffer { shared: false, .. })) {
+        if matches!(
+            self.heap.get(previous),
+            Some(Cell::ArrayBuffer { shared: false, .. })
+        ) {
             self.detach_array_buffer(previous);
         }
     }

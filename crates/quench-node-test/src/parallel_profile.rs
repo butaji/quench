@@ -181,8 +181,7 @@ mod tests {
 
     #[test]
     fn manifest_validation_rejects_duplicates_unsafe_paths_and_unknown_extensions() {
-        let root =
-            std::env::temp_dir().join(format!("quench-manifest-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("quench-manifest-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("test-a.js"), "").unwrap();
         fs::write(root.join("test-b.txt"), "").unwrap();

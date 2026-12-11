@@ -15,8 +15,8 @@ include!(env!("QUENCH_SUPERNODES"));
 
 #[cfg(test)]
 mod tests {
-    use crate::numeric::library::*;
     use super::*;
+    use crate::numeric::library::*;
     use std::collections::BTreeSet;
 
     #[test]
@@ -24,18 +24,42 @@ mod tests {
         assert!(SUPERNODES.len() <= MAX_SUPERNODES);
         for supernode in SUPERNODES {
             let shape = parse(supernode.pattern, FAMILIES).expect(supernode.pattern);
-            assert!(matches!(shape.keys[1], Key::Number(_)), "{}", supernode.pattern);
+            assert!(
+                matches!(shape.keys[1], Key::Number(_)),
+                "{}",
+                supernode.pattern
+            );
             assert!(!supernode.feeds.is_empty() && !supernode.evidence.is_empty());
         }
-        assert!(instances(SUPERNODES, FAMILIES).len() <= MAX_VARIANTS, "{}", instances(SUPERNODES, FAMILIES).len());
+        assert!(
+            instances(SUPERNODES, FAMILIES).len() <= MAX_VARIANTS,
+            "{}",
+            instances(SUPERNODES, FAMILIES).len()
+        );
     }
 
     #[test]
     fn miner_patterns_parse_to_keys_and_links() {
         let shape = parse("Binary(>>) ; Binary(&) [0>1]", FAMILIES).unwrap();
-        assert_eq!(shape, Shape { keys: vec![Key::Number(SHR), Key::Number(AND)], links: vec![(0, 1)] });
-        assert_eq!(parse("GetIndex ; NumericAdd(+) [0>1]", FAMILIES).unwrap().keys[0], Key::Heap(INDEX_ROW));
-        assert_eq!(parse("Binary(<<) ; JumpBinaryFalse(>=) [0>1]", FAMILIES).unwrap().keys[1], Key::Number(GE));
+        assert_eq!(
+            shape,
+            Shape {
+                keys: vec![Key::Number(SHR), Key::Number(AND)],
+                links: vec![(0, 1)]
+            }
+        );
+        assert_eq!(
+            parse("GetIndex ; NumericAdd(+) [0>1]", FAMILIES)
+                .unwrap()
+                .keys[0],
+            Key::Heap(INDEX_ROW)
+        );
+        assert_eq!(
+            parse("Binary(<<) ; JumpBinaryFalse(>=) [0>1]", FAMILIES)
+                .unwrap()
+                .keys[1],
+            Key::Number(GE)
+        );
     }
 
     #[test]
@@ -60,9 +84,15 @@ mod tests {
             let (Node::Number((_, dst, a0, b0, _)) | Node::Heap((_, _, dst, a0, b0))) = nodes[0];
             assert!((PIN..=LAST_INT_PIN).contains(&dst), "{nodes:?}");
             assert_eq!(roles(&nodes[0]) & roles(&nodes[1]), 0, "{nodes:?}");
-            let Node::Number((_, second_dst, a, b, _)) = nodes[1] else { panic!("{nodes:?}") };
+            let Node::Number((_, second_dst, a, b, _)) = nodes[1] else {
+                panic!("{nodes:?}")
+            };
             assert!(![a0, b0, second_dst].contains(&dst), "{nodes:?}");
-            assert_eq!([a, b].iter().filter(|place| **place == dst).count(), 1, "{nodes:?}");
+            assert_eq!(
+                [a, b].iter().filter(|place| **place == dst).count(),
+                1,
+                "{nodes:?}"
+            );
             assert!(names.insert(super::name(&nodes)), "{nodes:?}");
         }
     }
@@ -71,6 +101,9 @@ mod tests {
     fn roles_name_the_hole_users() {
         assert_eq!(roles(&Node::Number((ADD, PIN, PIN + 1, IMM, true))), 1 << 2);
         assert_eq!(roles(&Node::Number((LT, MEM, PIN, PIN + 1, true))), 0);
-        assert_eq!(roles(&Node::Heap((INDEX_ROW, false, PIN, MEM, PIN))), 1 << 1);
+        assert_eq!(
+            roles(&Node::Heap((INDEX_ROW, false, PIN, MEM, PIN))),
+            1 << 1
+        );
     }
 }

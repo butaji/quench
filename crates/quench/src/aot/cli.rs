@@ -1,6 +1,6 @@
-use super::{variant, NativeSupport, SourceManifest};
+use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, jones, variant};
 use quench_runtime::{NativeImageSupport, NativeTarget};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,20 +11,21 @@ use std::{
 const COMPILE_REPORT_VERSION: u64 = 1;
 pub(super) const BOOTSTRAP_WORKER_OPTION: &str = "--bootstrap-worker";
 
-/// The compile worker option that runs a native entry's residual program at build time to its
-/// first wait for input and saves the run there (`build_rest`).
-pub(super) const WAIT_WORKER_OPTION: &str = "--wait-worker";
 #[cfg(unix)]
 const PRIVATE_BUILD_DIRECTORY_MODE: u32 = 0o700;
 
-const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--strict-aot] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
+const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE] [--engine-for-dynamic-code]";
 const RETAINED_SUPPORT: &[&str] = &[
     "unpruned Wasm frontend dependencies",
     "unpruned Node host support",
 ];
 
 #[derive(Clone, Copy)]
-enum SourceSupport { Automatic, Dynamic, Static }
+enum SourceSupport {
+    Automatic,
+    Dynamic,
+    Static,
+}
 
 struct Options {
     entry: PathBuf,
@@ -32,9 +33,19 @@ struct Options {
     report: Option<PathBuf>,
     sdk_report: Option<PathBuf>,
     profile: String,
-    strict: bool,
     support: SourceSupport,
     target: NativeTarget,
+    /// `--engine-for-dynamic-code`: a program that runs dynamic code (`residual::dynamic_code`) builds its
+    /// engine image instead of being refused. Nothing else builds one.
+    engine_for_dynamic_code: bool,
+}
+
+/// Stores `value` in `slot`, or fails with `message` when the slot already holds one.
+fn set_once<T>(slot: &mut Option<T>, value: T, message: &str) -> Result<(), String> {
+    if slot.replace(value).is_some() {
+        return Err(message.into());
+    }
+    Ok(())
 }
 
 impl Options {
@@ -45,80 +56,148 @@ impl Options {
         let mut report = None;
         let mut sdk_report = None;
         let mut profile = None;
-        let mut strict = false;
         let mut support = None;
         let mut target_cpu = None;
         let mut target_triple = None;
+        let mut engine_for_dynamic_code = false;
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
-                "-o" | "--output" | "--report" | "--profile" | "--sdk-report" | "--target-cpu" | "--target" => {
-                    let value = arguments
-                        .next()
-                        .ok_or_else(|| format!("missing value for {argument}"))?;
-                    match argument.as_str() {
-                        "-o" | "--output" => {
-                            if output.replace(PathBuf::from(value)).is_some() {
-                                return Err("output specified twice".into());
-                            }
-                        }
-                        "--report" => {
-                            if report.replace(PathBuf::from(value)).is_some() {
-                                return Err("report specified twice".into());
-                            }
-                        }
-                        "--sdk-report" => {
-                            if sdk_report.replace(PathBuf::from(value)).is_some() {
-                                return Err("SDK report specified twice".into());
-                            }
-                        }
-                        "--profile" => {
-                            if profile.replace(value).is_some() {
-                                return Err("profile specified twice".into());
-                            }
-                        }
-                        "--target-cpu" => {
-                            if target_cpu.replace(value).is_some() {
-                                return Err("target CPU specified twice".into());
-                            }
-                        }
-                        "--target" => {
-                            if target_triple.replace(value).is_some() {
-                                return Err("target specified twice".into());
-                            }
-                        }
-                        _ => unreachable!(),
-                    }
+                "-o" | "--output" | "--report" | "--sdk-report" => {
+                    store_path_option(
+                        &argument,
+                        &mut arguments,
+                        (&mut output, &mut report, &mut sdk_report),
+                    )?;
                 }
-                "--strict-aot" => strict = true,
+                "--profile" | "--target-cpu" | "--target" => {
+                    store_text_option(
+                        &argument,
+                        &mut arguments,
+                        (&mut profile, &mut target_cpu, &mut target_triple),
+                    )?;
+                }
                 "--dynamic-source" | "--static-source" => {
-                    let selected = if argument == "--dynamic-source" { SourceSupport::Dynamic } else { SourceSupport::Static };
-                    if support.replace(selected).is_some() { return Err("source support specified more than once".into()); }
-                },
+                    set_once(
+                        &mut support,
+                        source_support_flag(&argument),
+                        "source support specified more than once",
+                    )?;
+                }
+                "--engine-for-dynamic-code" => engine_for_dynamic_code = true,
                 option if option.starts_with('-') => {
-                    return Err(format!("unknown compile option {option}\n{USAGE}"))
+                    return Err(format!("unknown compile option {option}\n{USAGE}"));
                 }
-                _ => {
-                    if entry.replace(PathBuf::from(argument)).is_some() {
-                        return Err(format!("multiple entry files\n{USAGE}"));
-                    }
-                }
+                _ => set_once(
+                    &mut entry,
+                    PathBuf::from(argument),
+                    &format!("multiple entry files\n{USAGE}"),
+                )?,
             }
         }
-        let profile = profile.unwrap_or_else(|| "release".to_owned());
-        if !matches!(profile.as_str(), "experiment" | "release" | "iteration" | "aot-compact") {
-            return Err("compile profile must be experiment, release, iteration or aot-compact".into());
-        }
+        let profile = checked_profile(profile)?;
         Ok(Self {
             entry: entry.ok_or(USAGE)?,
             output: output.ok_or("compile requires -o BINARY")?,
             report,
             sdk_report,
             profile,
-            strict,
             support: support.unwrap_or(SourceSupport::Automatic),
             target: NativeTarget::from_names(target_cpu.as_deref(), target_triple.as_deref())?,
+            engine_for_dynamic_code,
         })
     }
+}
+
+/// The value that follows the valued option `argument`, or the missing-value error.
+fn option_value(
+    arguments: &mut impl Iterator<Item = String>,
+    argument: &str,
+) -> Result<String, String> {
+    arguments
+        .next()
+        .ok_or_else(|| format!("missing value for {argument}"))
+}
+
+/// Stores a path option's value, one of `(output, report, sdk_report)` by its flag.
+fn store_path_option(
+    argument: &str,
+    arguments: &mut impl Iterator<Item = String>,
+    (output, report, sdk_report): (
+        &mut Option<PathBuf>,
+        &mut Option<PathBuf>,
+        &mut Option<PathBuf>,
+    ),
+) -> Result<(), String> {
+    let value = PathBuf::from(option_value(arguments, argument)?);
+    match argument {
+        "-o" | "--output" => set_once(output, value, "output specified twice"),
+        "--report" => set_once(report, value, "report specified twice"),
+        "--sdk-report" => set_once(sdk_report, value, "SDK report specified twice"),
+        _ => unreachable!(),
+    }
+}
+
+/// Stores a text option's value, one of `(profile, target_cpu, target_triple)` by its flag.
+fn store_text_option(
+    argument: &str,
+    arguments: &mut impl Iterator<Item = String>,
+    (profile, target_cpu, target_triple): (
+        &mut Option<String>,
+        &mut Option<String>,
+        &mut Option<String>,
+    ),
+) -> Result<(), String> {
+    let value = option_value(arguments, argument)?;
+    match argument {
+        "--profile" => set_once(profile, value, "profile specified twice"),
+        "--target-cpu" => set_once(target_cpu, value, "target CPU specified twice"),
+        "--target" => set_once(target_triple, value, "target specified twice"),
+        _ => unreachable!(),
+    }
+}
+
+/// The source-support choice a `--dynamic-source` or `--static-source` flag names.
+fn source_support_flag(argument: &str) -> SourceSupport {
+    if argument == "--dynamic-source" {
+        SourceSupport::Dynamic
+    } else {
+        SourceSupport::Static
+    }
+}
+
+/// The compile profile: `profile`, or `release` when none was given, if it is a known one.
+fn checked_profile(profile: Option<String>) -> Result<String, String> {
+    let profile = profile.unwrap_or_else(|| "release".to_owned());
+    if !matches!(
+        profile.as_str(),
+        "experiment" | "release" | "iteration" | "aot-compact"
+    ) {
+        return Err("compile profile must be experiment, release, iteration or aot-compact".into());
+    }
+    Ok(profile)
+}
+
+enum Work {
+    Application(Options),
+    Bootstrap {
+        program: PathBuf,
+        output: PathBuf,
+        builtins: Vec<String>,
+    },
+}
+
+/// The work `arguments` asks for: a worker's job, or the application's options.
+fn parse_work(arguments: Vec<String>) -> Result<Work, String> {
+    Ok(match arguments.as_slice() {
+        [option, program, output, builtins @ ..] if option == BOOTSTRAP_WORKER_OPTION => {
+            Work::Bootstrap {
+                program: program.into(),
+                output: output.into(),
+                builtins: builtins.to_vec(),
+            }
+        }
+        _ => Work::Application(Options::parse(arguments)?),
+    })
 }
 
 pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
@@ -126,33 +205,17 @@ pub fn run(arguments: Vec<String>) -> Result<ExitCode, String> {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     }
-    enum Work {
-        Application(Options),
-        Bootstrap { program: PathBuf, output: PathBuf, builtins: Vec<String> },
-        Wait { program: PathBuf, output: PathBuf, assumptions: Vec<String> },
-        Evaluation { entry: PathBuf, journal: PathBuf, assumptions: Vec<String> },
-        Resumption { entry: PathBuf, rest: PathBuf, arguments: Vec<String> },
-    }
-    let work = match arguments.as_slice() {
-        [option, program, output, builtins @ ..] if option == BOOTSTRAP_WORKER_OPTION =>
-            Work::Bootstrap { program: program.into(), output: output.into(), builtins: builtins.to_vec() },
-        [option, program, output, assumptions @ ..] if option == WAIT_WORKER_OPTION =>
-            Work::Wait { program: program.into(), output: output.into(), assumptions: assumptions.to_vec() },
-        [option, entry, journal, assumptions @ ..] if option == super::strict::EVALUATION_WORKER_OPTION =>
-            Work::Evaluation { entry: entry.into(), journal: journal.into(), assumptions: assumptions.to_vec() },
-        [option, entry, rest, arguments @ ..] if option == super::strict::RESUMPTION_WORKER_OPTION =>
-            Work::Resumption { entry: entry.into(), rest: rest.into(), arguments: arguments.to_vec() },
-        _ => Work::Application(Options::parse(arguments)?),
-    };
+    let work = parse_work(arguments)?;
     std::thread::Builder::new()
         .name("quench-compile".into())
         .stack_size(quench_runtime::WORKER_STACK_SIZE)
         .spawn(move || match work {
             Work::Application(options) => compile(options),
-            Work::Bootstrap { program, output, builtins } => build_bootstrap(&program, &output, builtins),
-            Work::Wait { program, output, assumptions } => super::image::build_rest(&program, &output, &assumptions),
-            Work::Evaluation { entry, journal, assumptions } => super::strict::evaluate(&entry, &journal, &assumptions),
-            Work::Resumption { entry, rest, arguments } => super::strict::resume(&entry, &rest, arguments),
+            Work::Bootstrap {
+                program,
+                output,
+                builtins,
+            } => build_bootstrap(&program, &output, builtins),
         })
         .map_err(|error| error.to_string())?
         .join()
@@ -169,31 +232,31 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     host.building_snapshot = Some(crate::host::startup_snapshot::SnapshotKind::Bootstrap);
     host.snapshot_builtins = builtins;
     let mut runtime = quench_runtime::Runtime::new(host);
-    let bytes = runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
-    // The host operations the startup heap holds, from which the image's table starts. No
-    // opcodes: the entry's functions lower as they run, to opcodes their bytecode does not name
-    // yet, so an image that runs its entry installs every lane row (`resumes_at_rest`).
-    let (operations, lazy) = runtime.held_host_operations();
-    let held: super::prefix::HeldOperations = (operations, lazy, Vec::new());
-    fs::write(output.with_extension("operations"), serde_json::to_vec(&held).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+    let bytes =
+        runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
+    // The host operations the startup heap holds, from which the image's table starts.
+    let held = runtime.held_host_operations();
+    fs::write(
+        output.with_extension("operations"),
+        serde_json::to_vec(&held).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
     let (programs, functions, instructions) = runtime.held_code_size();
-    fs::write(output.with_extension("code"), json!({"programs": programs, "functions": functions, "instructions": instructions}).to_string())
-        .map_err(|error| error.to_string())?;
+    fs::write(
+        output.with_extension("code"),
+        json!({"programs": programs, "functions": functions, "instructions": instructions})
+            .to_string(),
+    )
+    .map_err(|error| error.to_string())?;
     fs::write(output, bytes).map_err(|error| error.to_string())
 }
 
-/// The features a static image's support is built with: `native-execution`, plus the intl layer
-/// and the WebAssembly frontend only where the program reaches them. A dynamic-source support
-/// links the standard build's default features instead.
-fn support_features(graph: &super::DependencyGraph, support: NativeImageSupport) -> String {
-    if support.allows_dynamic_source() { return "default".into(); }
-    let mut features = String::from("native-execution");
-    if graph.needs_intl() { features.push_str(",intl"); }
-    if graph.needs_wasm() { features.push_str(",wasm"); }
-    features
-}
-
+/// Compiles the entry to `options.output`, as `quench` runs it. The Typed-Jones gate (`aot::jones`)
+/// decides whether the program is pure: a pure program writes its residual image. Any other
+/// program writes the engine image, which runs the residual `quench` would run first (`engine_image`).
 fn compile(options: Options) -> Result<(), String> {
+    // A compile is a throughput run: its analysis clones and frees small values by the million.
+    quench_alloc::QuenchAlloc::enable();
     let entry = options
         .entry
         .canonicalize()
@@ -213,318 +276,102 @@ fn compile(options: Options) -> Result<(), String> {
         SourceSupport::Static => Some(NativeImageSupport::Static),
         SourceSupport::Automatic => None,
     };
-    // A strict compile that reads a dynamic input falls back to full support: the resume image
-    // installs the lane rows (`quench::lane_rows`), which the static support leaves out with the
-    // JIT; the full archive also keeps the interpreter its link audit then refuses (TOD-2196).
-    let mut variant = if options.strict { variant::Variant::Full } else { variant::select(explicit, &graph) };
+    let variant = variant::select(explicit, &graph);
     let support = variant.image_support();
     let report_path = options.report.as_deref().map(absolute_output).transpose()?;
     if report_path.as_ref().is_some_and(|path| path.is_dir()) {
         return Err("report destination is a directory".into());
     }
-    for destination in std::iter::once(&output).chain(report_path.iter()) {
-        let canonical = destination
-            .canonicalize()
-            .unwrap_or_else(|_| destination.to_owned());
-        if graph.files.contains_key(&canonical) {
-            return Err("output/report cannot replace a compilation input".into());
-        }
-        if options
-            .sdk_report
-            .as_ref()
-            .and_then(|path| path.canonicalize().ok())
-            .as_ref()
-            == Some(&canonical)
-        {
-            return Err("output/report cannot replace the support artifact report".into());
-        }
-    }
-    if report_path.as_ref().is_some_and(|path| {
-        path == &output || path.canonicalize().ok() == output.canonicalize().ok() && path.exists()
-    }) {
-        return Err("report and executable must have different destinations".into());
-    }
-    let mut report = json!({
-        "schema_version": COMPILE_REPORT_VERSION, "entry": entry, "output": output,
-        "execution_mode": if support.allows_dynamic_source() { "native_with_dynamic_source" } else { "native_only" }, "requested_support_profile": options.profile, "support_variant": variant.name(),
-        "support_features": support_features(&graph, support),
-        "payload_minimal": false, "retained_support": RETAINED_SUPPORT,
-        "startup_options_binding_time": "runtime",
-        "source_compilation": support.allows_dynamic_source(),
-        "js_source_frontend": support.allows_dynamic_source(),
-        "bytecode_interpreter": support.allows_dynamic_source(),
-        "jit": support.allows_dynamic_source(),
-        "dynamic_eval_sites": graph.dynamic_eval_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
-        "dynamic_function_sites": graph.dynamic_function_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
-        "dynamic_reflective_sites": graph.dynamic_reflective_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
-        "source_support_selection": match options.support { SourceSupport::Automatic => "automatic", SourceSupport::Dynamic => "dynamic", SourceSupport::Static => "static" },
-        "automatic_dynamic_source_coverage": "quench_runtime::SourceDemands: eval, Function-family constructor flows, constructor/Function/Reflect references and nonliteral member keys; other forms require explicit support",
-        "files": graph.files.keys().collect::<Vec<_>>(),
-        "requirements": graph.requirements.iter().map(super::GraphRequirement::report).collect::<Vec<_>>(),
-    });
-    if graph.requirements.iter().any(|requirement| variant::blocks(support, requirement)) {
-        report["status"] = json!("unsupported_requirements");
-        write_report(report_path.as_deref(), &report)?;
-        return Err(format!(
-            "native compilation has unresolved requirements:\n{}",
-            report["requirements"]
-        ));
-    }
+    check_destinations(
+        &output,
+        report_path.as_deref(),
+        &graph,
+        options.sdk_report.as_deref(),
+    )?;
+    let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
-    // Every compile first evaluates the program at build time: one that reads no dynamic input
-    // folds to a strict image, which links no support. One that reads a dynamic input links its
-    // support variant, and the report names the input; under `--strict-aot`, one that waits
-    // for input resumes from the wait in an image with support.
-    let mut waits = Vec::new();
-    match super::strict::compile(&entry, &output, &work.0, &mut report)? {
-        super::strict::Outcome::Image => {
-            report["status"] = json!("compiled");
-            report["support_variant"] = json!("strict");
-            report["execution_mode"] = json!("replay");
-            write_report(report_path.as_deref(), &report)?;
-            return Ok(());
+    let staged = work.0.join("image");
+    match jones::decide(
+        &entry,
+        &staged,
+        &work.0,
+        &graph,
+        &options.target,
+        &mut report,
+    )? {
+        jones::Verdict::Residual => publish_pure(
+            &entry,
+            &staged,
+            &output,
+            report_path.as_deref(),
+            &mut report,
+        ),
+        jones::Verdict::Refused(reason) => {
+            // The engine compiles dynamic code at run time; it is linked only for a program that runs some, and only
+            // where the command asks for it. Every other program the projection declines is refused.
+            let dynamic = super::residual::dynamic_code(graph.files.keys().map(PathBuf::as_path));
+            let Some(dynamic) = dynamic.as_ref().filter(|_| options.engine_for_dynamic_code) else {
+                return refuse(&reason, dynamic.as_deref(), report_path.as_deref(), &mut report);
+            };
+            report["engine_image"] = json!({"declined": reason, "dynamic_code": dynamic});
+            let images = EngineImage {
+                entry: &entry,
+                output: &output,
+                report_path: report_path.as_deref(),
+                options: &options,
+                variant,
+                graph: &graph,
+                work: &work,
+            };
+            engine_image(&images, manifest, &mut report)
         }
-        super::strict::Outcome::Waits(runs) if options.strict => waits = runs,
-        super::strict::Outcome::Dynamic if graph.files.len() == 1 && super::residual::compile(&entry, graph.files.get(&entry).map_or(quench_runtime::SourceKind::Script, |file| file.kind), &output, &work.0, &mut report)? => {
-            report["status"] = json!("compiled");
-            report["support_variant"] = json!("residual");
-            report["execution_mode"] = json!("residual");
-            write_report(report_path.as_deref(), &report)?;
-            return Ok(());
-        }
-        super::strict::Outcome::Waits(_) | super::strict::Outcome::Dynamic => {}
     }
-    // The mini host stages its own builtin modules in place of the Node host's.
-    super::mini::stage(&mut variant, &graph, &entry, &mut manifest, &mut report)?;
-    let host = variant.image_host();
-    super::image::capture_bootstrap(host, &graph, &mut manifest)?;
-    report["source_units"] = json!(manifest.units().len());
-    report["archived_module_sources"] = json!(manifest.assets().modules.len());
-    report["static_import_resolutions"] = json!(manifest.assets().imports.len());
-    report["sdk_source_views"] = json!(manifest.assets().views.len());
-    let compiled = super::image::compile_sources(host, &graph, &entry, manifest)?;
-    let core = host == super::ImageHost::Core;
-    if super::standalone::compile(core, &compiled.entry, &output, report_path.as_deref(), &mut report)? { return Ok(()); }
-    super::standalone::report_builtin_families(core, compiled.builtin_families().bits(), &mut report);
-    report["native_code_units"] = json!(compiled.units.len());
-    report["deferred_syntax_errors"] = json!(compiled.syntax_errors.len());
-    let images = work.0.join("images");
-    let inputs = compiled.emit(&images, &options.target, host)?;
-    // A program that loads no native addon and nothing at run time needs no dynamic interface.
-    let inputs = if graph.requirements.iter().any(|requirement| requirement.is_dynamic_load() || matches!(requirement, super::GraphRequirement::NativeAddon { .. })) {
-        inputs
-    } else {
-        inputs.self_contained()
-    };
-    report["self_contained"] = json!(inputs.is_self_contained());
-    let native_entry = images.join(format!("{}.bin", super::compiler::NATIVE_ENTRY_UNIT));
-    let (inputs, held, saved_waits) = super::image::stage_image(host, options.strict, &graph, &work.0, &native_entry, inputs, &waits, &mut report)?;
-    let support_report = match &options.sdk_report {
-        Some(path) => {
-            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?
-        }
-        None => {
-            let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().map_err(|error| format!("automatic support build requires the compiler checkout: {error}; use --sdk-report with existing support artifacts"))?;
-            // The `experiment` profile takes nightly flags, as the standard build does (`RUSTC_BOOTSTRAP`).
-            // A dynamic-source image links the standard build's library (`cargo build -p quench`, default
-            // features), which that build left fresh: this cargo run only reports it. A static image's
-            // support leaves out the JIT and the bundled sources, a build of its own.
-            let mut cargo = Command::new("cargo");
-            cargo.current_dir(&workspace).env("RUSTC_BOOTSTRAP", "1").args(["build", "--locked", "--profile", &options.profile, "-p", "quench"]);
-            if !support.allows_dynamic_source() {
-                let features = support_features(&graph, support);
-                cargo.args(["--no-default-features", "--features", &features]);
-            }
-            cargo.args(["--lib", "--message-format=json"]);
-            String::from_utf8(quench_runtime::native_link::checked_output(
-                &mut cargo,
-                "native execution support build",
-            )?)
-            .map_err(|error| error.to_string())?
-        }
-    };
-    let support = NativeSupport::from_cargo_report_with_support(&support_report, support)?;
-    support.check_build()?;
-    report["support_artifacts"] = support.report();
-    let staged = work.0.join("native-image");
-    let audit = super::image::link_image(host, &support, &inputs, &work.0, &staged, &graph, held, &mut report)?;
-    report["semantic_exports"] = json!(audit.semantic_exports());
-    report["dynamic_interface"] = json!(audit.dynamic_interface);
-    report["footprint_before_symbol_removal"] = json!(audit.footprint);
-    let dumps = super::image::dump_saved_waits(&staged, &saved_waits, &work.0, &mut report);
-    // `QUENCH_KEEP_SYMBOLS` keeps the symbol table, so a profiler or debugger names the runtime's functions.
-    if std::env::var_os("QUENCH_KEEP_SYMBOLS").is_none() {
-        let payload = quench_runtime::native_link::remove_offline_symbols(&staged)?;
-        report["symbol_audit_stage"] = json!("before_symbol_removal");
-        report["binary_bytes"] = json!(payload.binary_bytes);
-        report["payload_reduction"] = json!(payload);
+}
+
+/// Refuses the program the projection declined for `reason`, with its report: the error names the reason, and
+/// the `dynamic` code it runs where it runs some (which `--engine-for-dynamic-code` builds an engine image for).
+fn refuse(
+    reason: &str,
+    dynamic: Option<&str>,
+    report_path: Option<&Path>,
+    report: &mut Value,
+) -> Result<(), String> {
+    report["status"] = json!("refused");
+    report["reason"] = json!(reason);
+    if let Some(dynamic) = dynamic {
+        report["dynamic_code"] = json!(dynamic);
     }
-    if !dumps.is_empty() {
-        super::image_dump::append(&staged, &dumps)?;
-    }
-    report["native_dependencies"] = json!(super::image::native_dependencies(&staged)?);
+    write_report(report_path, report)?;
+    Err(match dynamic {
+        Some(dynamic) => format!("refused: {reason}; it runs {dynamic}, which --engine-for-dynamic-code builds an engine image for"),
+        None => format!("refused: {reason}"),
+    })
+}
+
+/// Publishes the pure image `staged` to `output`, with its report.
+fn publish_pure(
+    entry: &Path,
+    staged: &Path,
+    output: &Path,
+    report_path: Option<&Path>,
+    report: &mut Value,
+) -> Result<(), String> {
+    fs::rename(staged, output).map_err(|error| error.to_string())?;
     report["status"] = json!("compiled");
-    // Publish only an audited executable. A failed compile leaves existing output intact.
-    let report_build = report_path
-        .as_ref()
-        .map(|path| BuildDirectory::new(path.parent().ok_or("report has no parent")?))
-        .transpose()?;
-    if let Some(directory) = &report_build {
-        write_report(Some(&directory.0.join("report.json")), &report)?;
-    }
-    fs::rename(&staged, &output).map_err(|error| error.to_string())?;
-    if let (Some(directory), Some(path)) = (&report_build, report_path) {
-        if path.canonicalize().ok().as_ref() == Some(&output) {
-            return Err(format!(
-                "native image published at {}; report aliases the executable and was not published",
-                output.display()
-            ));
-        }
-        fs::rename(directory.0.join("report.json"), &path).map_err(|error| {
-            format!(
-                "native image published at {}; report publication failed: {error}",
-                output.display()
-            )
-        })?;
-    }
+    write_report(report_path, report)?;
     eprintln!("compiled {} -> {}", entry.display(), output.display());
     Ok(())
 }
 
-fn absolute_output(path: &Path) -> Result<PathBuf, String> {
-    let path = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()
-            .map_err(|error| error.to_string())?
-            .join(path)
-    };
-    let parent = path.parent().ok_or("output has no parent")?;
-    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    Ok(parent
-        .canonicalize()
-        .map_err(|error| error.to_string())?
-        .join(path.file_name().ok_or("output has no filename")?))
-}
-
-pub(super) fn write_report(path: Option<&Path>, report: &Value) -> Result<(), String> {
-    if let Some(path) = path {
-        fs::write(
-            path,
-            serde_json::to_vec_pretty(report).map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    }
-    Ok(())
-}
-
-struct BuildDirectory(PathBuf);
-impl BuildDirectory {
-    fn new(parent: &Path) -> Result<Self, String> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        loop {
-            let path = parent.join(format!(
-                ".quench-compile-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            #[cfg(unix)]
-            let created = {
-                use std::os::unix::fs::DirBuilderExt;
-                fs::DirBuilder::new()
-                    .mode(PRIVATE_BUILD_DIRECTORY_MODE)
-                    .create(&path)
-            };
-            #[cfg(not(unix))]
-            let created = fs::create_dir(&path);
-            match created {
-                Ok(()) => return Ok(Self(path)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.to_string()),
-            }
-        }
-    }
-}
-impl Drop for BuildDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
+mod engine;
+use engine::*;
+mod image_output;
+use image_output::*;
+mod build;
+use build::*;
+mod build_directory;
+use build_directory::*;
+mod reports;
+use reports::*;
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ambiguous_or_incomplete_compile_commands_are_rejected() {
-        for args in [
-            vec![],
-            vec!["entry.js"],
-            vec!["entry.js", "-o"],
-            vec!["entry.js", "-o", "a", "-o", "b"],
-            vec!["entry.js", "other.js", "-o", "a"],
-            vec!["entry.js", "-o", "a", "--profile", "unknown"],
-            vec!["entry.js", "-o", "a", "--static-source", "--dynamic-source"],
-        ] {
-            assert!(Options::parse(args.into_iter().map(str::to_owned).collect()).is_err());
-        }
-    }
-
-    #[test]
-    fn unresolved_graphs_do_not_execute_the_entry_or_replace_output() {
-        let directory = BuildDirectory::new(&std::env::temp_dir()).unwrap();
-        let entry = directory.0.join("entry.cjs");
-        let output = directory.0.join("program");
-        let report = directory.0.join("report.json");
-        let effect = directory.0.join("effect");
-        fs::write(&entry, format!("require('node:fs').writeFileSync({:?}, 'executed'); const loader = require; loader(process.argv[2]);", effect.to_string_lossy())).unwrap();
-        fs::write(&output, "previous artifact").unwrap();
-        let result = compile(Options {
-            entry,
-            output: output.clone(),
-            report: Some(report.clone()),
-            sdk_report: None,
-            profile: "iteration".into(),
-            strict: false,
-            support: SourceSupport::Static,
-            target: NativeTarget::default(),
-        });
-        assert!(result.is_err());
-        assert!(!effect.exists());
-        assert_eq!(fs::read_to_string(output).unwrap(), "previous artifact");
-        let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-        assert_eq!(report["status"], "unsupported_requirements");
-        assert_eq!(report["requirements"][0]["kind"], "dynamic_require");
-    }
-
-    #[test]
-    fn report_and_output_aliases_cannot_replace_source_or_each_other() {
-        let directory = BuildDirectory::new(&std::env::temp_dir()).unwrap();
-        let entry = directory.0.join("entry.cjs");
-        let output = directory.0.join("program");
-        fs::write(&entry, "throw 'must not execute';").unwrap();
-        fs::write(&output, "previous artifact").unwrap();
-        for (destination, report) in [
-            (entry.clone(), None),
-            (output.clone(), Some(entry.clone())),
-            (output.clone(), Some(output.clone())),
-        ] {
-            assert!(compile(Options {
-                entry: entry.clone(),
-                output: destination,
-                report,
-                sdk_report: None,
-                    profile: "iteration".into(),
-                strict: false,
-                support: SourceSupport::Static,
-                target: NativeTarget::default(),
-            })
-            .is_err());
-        }
-        assert_eq!(
-            fs::read_to_string(entry).unwrap(),
-            "throw 'must not execute';"
-        );
-        assert_eq!(fs::read_to_string(output).unwrap(), "previous artifact");
-    }
-}
+mod tests;

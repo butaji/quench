@@ -6,16 +6,17 @@
 //! frame's place for the run, and the dispatch of the run it interrupts (an enclosing body's or
 //! region's, which reads it again when this one returns) is put back after it.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 /// Binds `payload`'s lane stack words to the room the lane has now (`Vm::stack_words_in_lane`): the tops
 /// the callees' windows and frames are pushed through, and, where the lane may make their
 /// activations (`direct_calls`), the end of the frames they may nest; none is pushed. A call the
 /// region made that ran lane code (`region_call_in_lane`) may have moved the stacks' storage.
 pub(crate) fn bind_stacks(vm: &mut Vm, payload: &mut JsStepDispatch, direct_calls: bool) {
-    vm.stack_words_in_lane(if direct_calls { SHADOW_FRAMES } else { 0 }).bind(payload);
+    vm.stack_words_in_lane(if direct_calls { SHADOW_FRAMES } else { 0 })
+        .bind(payload);
 }
 
 /// Gives the lane frame's place to `payload`, a region's, with the room a lane body's direct calls
@@ -25,7 +26,11 @@ pub(crate) fn bind_stacks(vm: &mut Vm, payload: &mut JsStepDispatch, direct_call
 /// # Safety
 /// As `Vm::run_lane_method`: the region runs on the lane's activation at the lane stack's top, and
 /// `reclaim` follows the run.
-pub(crate) unsafe fn lend(vm: &mut Vm, payload: &mut JsStepDispatch, direct_calls: bool) -> *mut JsStepDispatch {
+pub(crate) unsafe fn lend(
+    vm: &mut Vm,
+    payload: &mut JsStepDispatch,
+    direct_calls: bool,
+) -> *mut JsStepDispatch {
     bind_stacks(vm, payload, direct_calls);
     let lane = unsafe { &raw mut (*frame_in_lane()).dispatch };
     // A callee's leave inside a frame it inlined writes that frame's registers to the lane frame's

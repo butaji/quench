@@ -1,5 +1,5 @@
 //! V8-style Promise hook subscriptions backed by the VM's Promise lifecycle.
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[derive(Clone, Copy)]
@@ -35,14 +35,9 @@ pub(crate) fn set_registry(
 
 /// Retain the guest registry so host Promise callbacks can reach subscriptions
 /// without creating a dependency on the v8 module loader.
-fn bind_registry(
-    context: &mut NativeContext<'_>,
-    registry: RootId,
-) -> Result<(), RootedError> {
+fn bind_registry(context: &mut NativeContext<'_>, registry: RootId) -> Result<(), RootedError> {
     let retained = context.retain(registry)?;
-    let previous = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let previous = node_state(context)
         .borrow_mut()
         .async_hooks
         .promise_hook_registry
@@ -55,7 +50,11 @@ fn bind_registry(
 
 /// No hook is subscribed: promises are no longer observed.
 pub(crate) fn clear_registry(context: &mut NativeContext<'_>) {
-    let previous = context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().async_hooks.promise_hook_registry.take();
+    let previous = node_state(context)
+        .borrow_mut()
+        .async_hooks
+        .promise_hook_registry
+        .take();
     if let Some(previous) = previous {
         context.release_root(previous);
     }
@@ -66,9 +65,7 @@ pub(crate) fn emit(
     kind: Kind,
     args: &[RootId],
 ) -> Result<(), RootedError> {
-    let registry = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let registry = node_state(context)
         .borrow()
         .async_hooks
         .promise_hook_registry;

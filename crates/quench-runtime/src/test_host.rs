@@ -23,8 +23,14 @@ pub type Resolve = Rc<dyn Fn(&str) -> Result<Option<ModuleSource>, ModuleLoadErr
 
 /// The `$262` global as the Test262 host provides it: realms and the IsHTMLDDA object.
 const TEST262_GLOBALS: &[HostGlobal] = &[
-    HostGlobal { name: "$262", capability: CapabilityId::CreateRealm },
-    HostGlobal { name: "$262", capability: CapabilityId::IsHTMLDDA },
+    HostGlobal {
+        name: "$262",
+        capability: CapabilityId::CreateRealm,
+    },
+    HostGlobal {
+        name: "$262",
+        capability: CapabilityId::IsHTMLDDA,
+    },
 ];
 
 /// A unit test's host. Clones share what it wrote and its state, so a test keeps a clone
@@ -44,7 +50,8 @@ pub struct TestHost {
 }
 
 #[cfg(feature = "native-execution")]
-type NativeLookup = dyn Fn(&str, &[&str]) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError>;
+type NativeLookup =
+    dyn Fn(&str, &[&str]) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError>;
 
 impl Default for TestHost {
     fn default() -> Self {
@@ -64,23 +71,42 @@ impl Default for TestHost {
 }
 
 impl TestHost {
-    pub fn with_native_programs(self, lookup: impl Fn(&str, &[&str]) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError> + 'static) -> Self {
-        Self { native_lookup: Some(Rc::new(lookup)), ..self }
+    pub fn with_native_programs(
+        self,
+        lookup: impl Fn(
+            &str,
+            &[&str],
+        ) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError>
+        + 'static,
+    ) -> Self {
+        Self {
+            native_lookup: Some(Rc::new(lookup)),
+            ..self
+        }
     }
 
     /// A host that writes into `lines`.
     pub fn writing_to(lines: Rc<RefCell<Vec<String>>>) -> Self {
-        Self { lines, ..Self::default() }
+        Self {
+            lines,
+            ..Self::default()
+        }
     }
 
     /// Also provide `$262`, through which the Test262 harness creates realms.
     pub fn with_test262(self) -> Self {
-        Self { globals: TEST262_GLOBALS, ..self }
+        Self {
+            globals: TEST262_GLOBALS,
+            ..self
+        }
     }
 
     /// Provide no host globals.
     pub fn without_globals(self) -> Self {
-        Self { globals: &[], ..self }
+        Self {
+            globals: &[],
+            ..self
+        }
     }
 
     /// Install `functions` as the host's natives (`Host::functions`).
@@ -90,7 +116,10 @@ impl TestHost {
 
     /// Run `install` when the runtime initializes the host (`Host::initialize`).
     pub fn with_install(self, install: Install) -> Self {
-        Self { install: Some(install), ..self }
+        Self {
+            install: Some(install),
+            ..self
+        }
     }
 
     /// Resolve dynamic imports by specifier through `resolve`.
@@ -98,16 +127,28 @@ impl TestHost {
         self,
         resolve: impl Fn(&str) -> Result<Option<ModuleSource>, ModuleLoadError> + 'static,
     ) -> Self {
-        Self { resolve: Some(Rc::new(resolve)), ..self }
+        Self {
+            resolve: Some(Rc::new(resolve)),
+            ..self
+        }
     }
 
     /// Answer `Host::has_module_source` through `module_source`.
     pub fn with_module_sources(self, module_source: fn(&ModuleSource) -> bool) -> Self {
-        Self { module_source: Some(module_source), ..self }
+        Self {
+            module_source: Some(module_source),
+            ..self
+        }
     }
 
-    pub fn with_wasm_validation(self, validate: fn(&mut Self, &[u8], crate::ExecutionMode) -> bool) -> Self {
-        Self { wasm_validation: Some(validate), ..self }
+    pub fn with_wasm_validation(
+        self,
+        validate: fn(&mut Self, &[u8], crate::ExecutionMode) -> bool,
+    ) -> Self {
+        Self {
+            wasm_validation: Some(validate),
+            ..self
+        }
     }
 
     /// Share `state` with the host's natives (`state`).
@@ -117,7 +158,9 @@ impl TestHost {
 
     /// The state `with_state` shared, as the type it was given.
     pub fn state<T: 'static>(&self) -> Rc<T> {
-        Rc::clone(&self.state).downcast::<T>().expect("test host state of the type its natives read")
+        Rc::clone(&self.state)
+            .downcast::<T>()
+            .expect("test host state of the type its natives read")
     }
 
     /// The lines the host has written.
@@ -128,10 +171,15 @@ impl TestHost {
 
 impl Host for TestHost {
     fn validate_wasm(&mut self, bytes: &[u8], mode: crate::ExecutionMode) -> bool {
-        self.wasm_validation.is_some_and(|validate| validate(self, bytes, mode))
+        self.wasm_validation
+            .is_some_and(|validate| validate(self, bytes, mode))
     }
     #[cfg(feature = "native-execution")]
-    fn kept_native_program(&mut self, name: &str, parts: &[&str]) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError> {
+    fn kept_native_program(
+        &mut self,
+        name: &str,
+        parts: &[&str],
+    ) -> Result<Option<crate::NativeJsProgram>, crate::NativeSourceError> {
         match &self.native_lookup {
             Some(lookup) => lookup(name, parts),
             None => Ok(None),
@@ -173,7 +221,8 @@ impl Host for TestHost {
     }
 
     fn has_module_source(&self, module: &ModuleSource) -> bool {
-        self.module_source.is_some_and(|module_source| module_source(module))
+        self.module_source
+            .is_some_and(|module_source| module_source(module))
     }
 }
 
@@ -182,7 +231,11 @@ impl Host for TestHost {
 pub fn on_worker_stack<R: Send>(run: impl FnOnce() -> R + Send) -> R {
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new().stack_size(crate::WORKER_STACK_SIZE);
-        worker.spawn_scoped(scope, run).unwrap().join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        worker
+            .spawn_scoped(scope, run)
+            .unwrap()
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
 }
 

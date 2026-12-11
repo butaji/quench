@@ -6,10 +6,12 @@ use quench_runtime::{
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
-mod kernel;
 pub(crate) mod facade;
+mod filters;
+mod kernel;
 pub(crate) mod promise;
 pub(crate) mod recursive;
+pub(crate) use filters::{ignore, ignore_pattern, ignore_regexp};
 use kernel::{EventKind, WatchDescriptor};
 
 const FIRST_WATCH_ID: u64 = 1;
@@ -83,11 +85,11 @@ impl Default for State {
     }
 }
 
-use crate::modules::js::{define, get, is_nullish};
+use crate::modules::js::{define, get, is_nullish, node_state};
 
 /// The watch API (`facade::watch_api`), built when `fs` first needs it.
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = context.host_as::<crate::host::NodeHost>().shared_state().borrow().fs_watch.api {
+    if let Some(api) = node_state(context).borrow().fs_watch.api {
         return Ok(api);
     }
     let api = facade::watch_api(context)?;
@@ -95,12 +97,12 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let regexp = get(context, global, "RegExp")?;
     let prototype = get(context, regexp, "prototype")?;
     let exec = get(context, prototype, "exec")?;
-    define(context,api, "regexpExec", exec)?;
-    define(context,api, "regexpConstructor", regexp)?;
+    define(context, api, "regexpExec", exec)?;
+    define(context, api, "regexpConstructor", regexp)?;
     let api = context.retain(api)?;
     let dispatch = context.host_function(crate::host::shared_vm::operation!("fsWatchDispatch"))?;
     let dispatch = context.retain(dispatch)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let mut state = state.borrow_mut();
     state.fs_watch.api = Some(api);
     state.fs_watch.dispatch = Some(dispatch);
@@ -114,25 +116,27 @@ pub(crate) fn watch_function(context: &mut NativeContext<'_>) -> Result<RootId, 
 }
 
 /// `fs.promises.watch`.
-pub(crate) fn promise_watch_function(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+pub(crate) fn promise_watch_function(
+    context: &mut NativeContext<'_>,
+) -> Result<RootId, RootedError> {
     api(context)?;
-    let watch = context.host_function_named(crate::host::shared_vm::operation!("fsRecursivePromiseWatch"), "_watch")?;
+    let watch = context.host_function_named(
+        crate::host::shared_vm::operation!("fsRecursivePromiseWatch"),
+        "_watch",
+    )?;
     let key = context.string_rooted("length");
     let length = context.number(1.0);
     context.define_data_property_rooted(watch, key, length, false, false, true)?;
     Ok(watch)
 }
 
-fn clone_options(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<RootId, RootedError> {
+fn clone_options(context: &mut NativeContext<'_>, value: RootId) -> Result<RootId, RootedError> {
     let options = context.object_rooted()?;
-    if is_nullish(context,value) || context.is_callable_rooted(value)? {
+    if is_nullish(context, value) || context.is_callable_rooted(value)? {
         return Ok(options);
     }
     if context.string_text(value)?.is_some() {
-        define(context,options, "encoding", value)?;
+        define(context, options, "encoding", value)?;
         return Ok(options);
     }
     if !context.is_object_rooted(value)? {
@@ -161,7 +165,7 @@ fn clone_options(
     let mut current = value;
     let mut seen = HashSet::new();
     let mut keys = Vec::new();
-    while context.is_object_rooted(current)? && !is_nullish(context,current) {
+    while context.is_object_rooted(current)? && !is_nullish(context, current) {
         for key in context.own_keys_rooted(current)? {
             let Some(name) = context.string_text(key)? else {
                 continue;
@@ -170,7 +174,7 @@ fn clone_options(
                 continue;
             }
             let descriptor = context.own_property_descriptor_rooted(current, key)?;
-            if context.is_object_rooted(descriptor)? && !is_nullish(context,descriptor) {
+            if context.is_object_rooted(descriptor)? && !is_nullish(context, descriptor) {
                 let enumerable = get(context, descriptor, "enumerable")?;
                 if context.truthy_rooted(enumerable)? {
                     keys.push(key);
@@ -186,16 +190,14 @@ fn clone_options(
     Ok(options)
 }
 
-pub(crate) fn event_binding(
-    context: &mut NativeContext<'_>,
-) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+pub(crate) fn event_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    let shared = node_state(context);
     let Some(api) = shared.borrow().fs_watch.api else {
         return Ok(context.undefined());
     };
     let constructor = get(context, api, "FSEvent")?;
     let binding = context.object_rooted()?;
-    define(context,binding, "FSEvent", constructor)?;
+    define(context, binding, "FSEvent", constructor)?;
     Ok(binding)
 }
 fn validate_encoding(
@@ -220,14 +222,15 @@ fn validate_encoding(
     let error = context.type_error_rooted(&format!(
         "The argument 'encoding' is invalid encoding. Received {detail}"
     ))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_INVALID_ARG_VALUE")?;
+    super::node_errors_shared_vm::decorate_type_error(
+        context,
+        error,
+        crate::modules::codes::INVALID_ARG_VALUE,
+    )?;
     Err(context.throw(error))
 }
-fn ignore_matcher(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<RootId, RootedError> {
-    if is_nullish(context,value) {
+fn ignore_matcher(context: &mut NativeContext<'_>, value: RootId) -> Result<RootId, RootedError> {
+    if is_nullish(context, value) {
         return Ok(context.null());
     }
     let is_array = context.is_array_rooted(value)?;
@@ -261,16 +264,16 @@ fn ignore_matcher(
                 super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_INVALID_ARG_VALUE",
+                    crate::modules::codes::INVALID_ARG_VALUE,
                 )?;
                 super::node_errors_shared_vm::hide_type_error(
                     context,
                     error,
-                    "ERR_INVALID_ARG_VALUE",
+                    crate::modules::codes::INVALID_ARG_VALUE,
                 )?;
                 return Err(context.throw(error));
             }
-            let state = context.host_as::<crate::host::NodeHost>().shared_state();
+            let state = node_state(context);
             let api = state
                 .borrow()
                 .fs_watch
@@ -282,11 +285,11 @@ fn ignore_matcher(
             let flags = context.string_rooted("u");
             let regexp = context.construct_rooted(constructor, constructor, &[source, flags])?;
             let data = context.object_rooted()?;
-            define(context,data, "regexp", regexp)?;
+            define(context, data, "regexp", regexp)?;
             let basename = context.boolean(!pattern.contains('/'));
-            define(context,data, "basename", basename)?;
+            define(context, data, "basename", basename)?;
             let dot = context.boolean(pattern.starts_with('.'));
-            define(context,data, "dot", dot)?;
+            define(context, data, "dot", dot)?;
             let native = context.host_function_with_data(
                 crate::host::shared_vm::operation!("fsWatchIgnorePattern"),
                 data,
@@ -310,7 +313,7 @@ fn ignore_matcher(
             return Err(super::net_options_shared_vm::validator_error(
                 context,
                 error,
-                "ERR_INVALID_ARG_TYPE",
+                crate::modules::codes::INVALID_ARG_TYPE,
             )?);
         }
     }
@@ -319,81 +322,6 @@ fn ignore_matcher(
         .host_function_with_data(crate::host::shared_vm::operation!("fsWatchIgnore"), array)?;
     Ok(native)
 }
-pub(crate) fn ignore(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let array = context.host_function_data()?;
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let mut index = 0;
-    loop {
-        let length = get(context, array, "length")?;
-        let length = context
-            .rooted_value(length)
-            .and_then(Value::as_number)
-            .unwrap_or(0.0) as usize;
-        if index >= length {
-            return Ok(context.boolean(false));
-        }
-        let key = context.string_rooted(&index.to_string());
-        let callback = context.get_property_rooted(array, key)?;
-        let matched = context.call_rooted(callback, array, &[filename])?;
-        if context.truthy_rooted(matched)? {
-            return Ok(context.boolean(true));
-        }
-        index += 1;
-    }
-}
-pub(crate) fn ignore_pattern(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let data = context.host_function_data()?;
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let filename = context.to_string(filename)?;
-    let basename = get(context, data, "basename")?;
-    let candidate = if context.truthy_rooted(basename)? {
-        filename.rsplit('/').next().unwrap_or(&filename)
-    } else {
-        &filename
-    };
-    let dot = get(context, data, "dot")?;
-    if candidate.starts_with('.') && !context.truthy_rooted(dot)? {
-        return Ok(context.boolean(false));
-    }
-    let regexp = get(context, data, "regexp")?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
-    let api = state
-        .borrow()
-        .fs_watch
-        .api
-        .ok_or_else(|| RootedError::host("watch API missing"))?;
-    let exec = get(context, api, "regexpExec")?;
-    let candidate = context.string_rooted(candidate);
-    let result = context.call_rooted(exec, regexp, &[candidate])?;
-    Ok(context.boolean(!is_nullish(context,result)))
-}
-
-pub(crate) fn ignore_regexp(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let regexp = context.host_function_data()?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
-    let api = state
-        .borrow()
-        .fs_watch
-        .api
-        .ok_or_else(|| RootedError::host("watch API missing"))?;
-    let exec = get(context, api, "regexpExec")?;
-    let filename = args.first().copied().unwrap_or_else(|| context.undefined());
-    let result = context.call_rooted(exec, regexp, &[filename])?;
-    Ok(context.boolean(!is_nullish(context,result)))
-}
-
 pub(super) fn path(
     context: &mut NativeContext<'_>,
     value: RootId,
@@ -412,7 +340,7 @@ pub(super) fn path_argument(
     let pathname = if pathname.is_absolute() {
         pathname
     } else {
-        let cwd = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+        let cwd = node_state(context).borrow().cwd.clone();
         cwd.current_path()
             .map_err(|error| RootedError::host(error.to_string()))?
             .join(pathname)
@@ -434,14 +362,14 @@ fn watch_error(
     let exception = context.error_rooted(&format!("{code}: {message}, watch '{display}'"))?;
     if let Some(errno) = errno {
         let errno = context.number(errno);
-        define(context,exception, "errno", errno)?;
+        define(context, exception, "errno", errno)?;
     }
     let syscall = context.string_rooted("watch");
-    define(context,exception, "syscall", syscall)?;
+    define(context, exception, "syscall", syscall)?;
     let code = context.string_rooted(&code);
-    define(context,exception, "code", code)?;
-    define(context,exception, "path", filename)?;
-    define(context,exception, "filename", filename)?;
+    define(context, exception, "code", code)?;
+    define(context, exception, "path", filename)?;
+    define(context, exception, "filename", filename)?;
     Ok(context.throw(exception))
 }
 
@@ -469,7 +397,7 @@ pub(crate) fn watch(
             .is_some_and(|value| value.is_undefined())
         {
             let value = context.boolean(default);
-            define(context,options, name, value)?;
+            define(context, options, name, value)?;
         }
     }
     let persistent = get(context, options, "persistent")?;
@@ -493,7 +421,7 @@ pub(crate) fn watch(
     let (pathname, filename) = path(context, filename)?;
     let ignore = get(context, options, "ignore")?;
     let matcher = ignore_matcher(context, ignore)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let api = state
         .borrow()
         .fs_watch
@@ -501,12 +429,12 @@ pub(crate) fn watch(
         .ok_or_else(|| RootedError::host("filesystem watcher API missing"))?;
     let constructor = get(context, api, "FSWatcher")?;
     let watcher = context.construct_rooted(constructor, constructor, &[])?;
-    define(context,watcher, "_ignoreMatcher", matcher)?;
+    define(context, watcher, "_ignoreMatcher", matcher)?;
     let constructor = get(context, api, "FSEvent")?;
     let handle = context.construct_rooted(constructor, constructor, &[])?;
     let undefined = context.undefined();
-    define(context,handle, "onchange", undefined)?;
-    define(context,watcher, "_handle", handle)?;
+    define(context, handle, "onchange", undefined)?;
+    define(context, watcher, "_handle", handle)?;
     register(
         context,
         handle,
@@ -536,7 +464,7 @@ fn register(
     encoding: String,
     options: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let weak = context.host_weak_root(handle)?;
     let id = {
         let mut state = state.borrow_mut();
@@ -617,7 +545,7 @@ pub(super) fn raw_watch(
     callback: RootId,
 ) -> Result<RootId, RootedError> {
     let (pathname, filename) = path_argument(context, filename, "path")?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let api = state
         .borrow()
         .fs_watch
@@ -625,7 +553,7 @@ pub(super) fn raw_watch(
         .ok_or_else(|| RootedError::host("watch API missing"))?;
     let constructor = get(context, api, "FSEvent")?;
     let handle = context.construct_rooted(constructor, constructor, &[])?;
-    define(context,handle, "onchange", callback)?;
+    define(context, handle, "onchange", callback)?;
     register(
         context,
         handle,
@@ -645,7 +573,7 @@ fn attach_signal(
     signal: RootId,
 ) -> Result<(), RootedError> {
     let undefined = context.undefined();
-    if !is_nullish(context,signal) && context.truthy_rooted(signal)? {
+    if !is_nullish(context, signal) && context.truthy_rooted(signal)? {
         let aborted = get(context, signal, "aborted")?;
         let abort = context
             .host_function_with_data(crate::host::shared_vm::operation!("fsWatchAbort"), watcher)?;
@@ -654,7 +582,7 @@ fn attach_signal(
         } else {
             let add = get(context, signal, "addEventListener")?;
             let event = context.string_rooted("abort");
-            let state = context.host_as::<crate::host::NodeHost>().shared_state();
+            let state = node_state(context);
             let events = state
                 .borrow()
                 .event_targets_api
@@ -665,8 +593,8 @@ fn attach_signal(
             context.define_data_property_rooted(options, resist, yes, true, true, true)?;
             context.call_rooted(add, signal, &[event, abort, options])?;
             let data = context.object_rooted()?;
-            define(context,data, "signal", signal)?;
-            define(context,data, "listener", abort)?;
+            define(context, data, "signal", signal)?;
+            define(context, data, "listener", abort)?;
             let detach = context.host_function_with_data(
                 crate::host::shared_vm::operation!("fsWatchDetachAbort"),
                 data,
@@ -679,11 +607,8 @@ fn attach_signal(
     Ok(())
 }
 
-fn handle_id(
-    context: &mut NativeContext<'_>,
-    handle: RootId,
-) -> Result<u64, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+fn handle_id(context: &mut NativeContext<'_>, handle: RootId) -> Result<u64, RootedError> {
+    let state = node_state(context);
     for (id, entry) in &state.borrow().fs_watch.handles {
         if let Some(candidate) = context.resolve_host_weak_root(entry.weak) {
             if context.strict_equal_rooted(candidate, handle)? {
@@ -718,7 +643,7 @@ pub(crate) fn handle_close(
 ) -> Result<RootId, RootedError> {
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let root = stop(&mut state.borrow_mut().fs_watch, id);
     if let Some(root) = root {
         context.release_root(root);
@@ -738,9 +663,7 @@ pub(crate) fn handle_ref(
         .map(|value| context.truthy_rooted(value))
         .transpose()?
         .unwrap_or(false);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .fs_watch
         .handles
@@ -756,9 +679,7 @@ pub(crate) fn handle_has_ref(
 ) -> Result<RootId, RootedError> {
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
-    let referenced = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let referenced = node_state(context)
         .borrow()
         .fs_watch
         .handles
@@ -775,9 +696,7 @@ pub(crate) fn handle_initialized(
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
     let initialized = !matches!(
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow()
             .fs_watch
             .handles
@@ -802,7 +721,7 @@ pub(crate) fn close(
         return Ok(context.undefined());
     }
     let id = handle_id(context, handle)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if matches!(
         state
             .borrow()
@@ -817,7 +736,7 @@ pub(crate) fn close(
     }
     handle_close(context, handle, &[handle])?;
     let null = context.null();
-    define(context,watcher, "_handle", null)?;
+    define(context, watcher, "_handle", null)?;
     let callback = context.host_function(crate::host::shared_vm::operation!("fsWatchCloseNT"))?;
     let undefined = context.undefined();
     super::shared_event_loop::queue_next_tick(context, callback, undefined, &[watcher])?;
@@ -884,7 +803,7 @@ pub(crate) fn dispatch(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let Some(delivery) = state.borrow_mut().fs_watch.deliveries.pop_front() else {
         return Ok(context.undefined());
     };
@@ -923,7 +842,7 @@ pub(crate) fn dispatch(
             }
             WatchTarget::Watcher(_) => {
                 let matcher = get(context, receiver, "_ignoreMatcher")?;
-                if !is_nullish(context,matcher) {
+                if !is_nullish(context, matcher) {
                     let ignored = context.call_rooted(matcher, receiver, &[filename])?;
                     if context.truthy_rooted(ignored)? {
                         return Ok(context.undefined());
@@ -1031,7 +950,10 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             next_id,
@@ -1043,14 +965,20 @@ impl State {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             kernel,
         } = self;
-        require_quiescent(handles.is_empty() && groups.is_empty() && deliveries.is_empty(), "a file watcher")?;
+        require_quiescent(
+            handles.is_empty() && groups.is_empty() && deliveries.is_empty(),
+            "a file watcher",
+        )?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         require_quiescent(kernel.snapshot_quiescent(), "a filesystem-event transport")?;
         next_id.write(writer)?;
         api.write(writer)?;
         dispatch.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.next_id = HostSnap::read(reader)?;
         self.api = HostSnap::read(reader)?;

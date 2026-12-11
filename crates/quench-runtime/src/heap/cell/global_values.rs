@@ -21,7 +21,6 @@
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
 use crate::code_dependencies::{CodeReaders, DependentCode};
-use crate::fact_stats::{self, FactKind};
 use std::rc::Rc;
 
 /// How often a global cell was written since it was created: written at most once, its value
@@ -36,7 +35,10 @@ pub(crate) enum Constancy {
 
 impl Constancy {
     fn rise(self) -> Self {
-        match self { Self::Unwritten => Self::WrittenOnce, _ => Self::Mutable }
+        match self {
+            Self::Unwritten => Self::WrittenOnce,
+            _ => Self::Mutable,
+        }
     }
 }
 
@@ -80,7 +82,10 @@ struct Cells {
 
 impl Cells {
     fn constancy(&self, index: u32) -> Constancy {
-        self.constancy.get(index as usize).copied().unwrap_or_default()
+        self.constancy
+            .get(index as usize)
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Whether the write retired code that held the cell.
@@ -122,7 +127,12 @@ thread_local! {
 
 fn with_table<T>(table: u32, work: impl FnOnce(&mut Table) -> T) -> Option<T> {
     // Retiring drops code, which never writes a global cell, so the tables are not reentered.
-    TABLES.with(|tables| tables.borrow_mut().get_mut(table.checked_sub(1)? as usize).map(work))
+    TABLES.with(|tables| {
+        tables
+            .borrow_mut()
+            .get_mut(table.checked_sub(1)? as usize)
+            .map(work)
+    })
 }
 
 /// A new table's id, never zero.
@@ -141,8 +151,14 @@ pub fn global_value_fact(table: u32, cell: GlobalCell) -> Option<GlobalFact> {
         let epoch = held.epoch;
         let (cells, index) = held.cells(cell);
         let constancy = cells.constancy(index);
-        (constancy != Constancy::Mutable).then_some(GlobalFact { table, cell, constancy, epoch })
-    }).flatten()
+        (constancy != Constancy::Mutable).then_some(GlobalFact {
+            table,
+            cell,
+            constancy,
+            epoch,
+        })
+    })
+    .flatten()
 }
 
 /// Makes `code` retire when `fact`'s cell is written or a declaration shadows its slot; `false`
@@ -151,23 +167,19 @@ pub fn subscribe_global_value(fact: GlobalFact, code: &Rc<dyn DependentCode>) ->
     with_table(fact.table, |held| {
         let epoch = held.epoch;
         let (cells, index) = held.cells(fact.cell);
-        epoch == fact.epoch && cells.constancy(index) == fact.constancy && cells.readers.subscribe(index, code)
-    }).unwrap_or(false)
+        epoch == fact.epoch
+            && cells.constancy(index) == fact.constancy
+            && cells.readers.subscribe(index, code)
+    })
+    .unwrap_or(false)
 }
 
 /// `cell` of `table` was written: its constancy rises and the code holding it retires.
 pub fn note_global_write(table: u32, cell: GlobalCell) {
     with_table(table, |held| {
         let (cells, index) = held.cells(cell);
-        if cells.note_write(index) {
-            fact_stats::retired(FactKind::Global, global_fact_id(table, index));
-        }
+        cells.note_write(index);
     });
-}
-
-/// The fact-stats id of a global cell of `table`, or (`u32::MAX`) of its global object's layout.
-fn global_fact_id(table: u32, slot: u32) -> u64 {
-    u64::from(table) << u32::BITS | u64::from(slot)
 }
 
 /// A global lexical declaration may shadow a property of the global object of `table`: every
@@ -183,66 +195,120 @@ pub fn note_global_shadowed(table: u32) {
 
 /// The fact code takes by holding the layout of `table`'s global object now.
 pub fn global_layout_fact(table: u32) -> Option<GlobalLayoutFact> {
-    with_table(table, |held| GlobalLayoutFact { table, epoch: held.layout_epoch })
+    with_table(table, |held| GlobalLayoutFact {
+        table,
+        epoch: held.layout_epoch,
+    })
 }
 
 /// Makes `code` retire when the layout `fact` names changes or a declaration shadows a name;
 /// `false` where it changed since the fact was taken or the reader table is full.
 pub fn subscribe_global_layout(fact: GlobalLayoutFact, code: &Rc<dyn DependentCode>) -> bool {
-    with_table(fact.table, |held| held.layout_epoch == fact.epoch && held.layout.subscribe(LAYOUT_OWNER, code))
-        .unwrap_or(false)
+    with_table(fact.table, |held| {
+        held.layout_epoch == fact.epoch && held.layout.subscribe(LAYOUT_OWNER, code)
+    })
+    .unwrap_or(false)
 }
 
 /// The layout of the global object of `table` changed: its holders retire.
 fn note_global_layout(table: u32) {
     with_table(table, |held| {
         held.layout_epoch = held.layout_epoch.wrapping_add(1);
-        if held.layout.retire(LAYOUT_OWNER) {
-            fact_stats::retired(FactKind::Global, global_fact_id(table, u32::MAX));
-        }
+        held.layout.retire(LAYOUT_OWNER);
     });
 }
 
-/// What a global object's extras keep of its table: its id, and the slots known `Mutable`,
-/// which hold no fact, so their writes notify nothing (a cell's constancy never falls).
+/// What a global object's extras keep of its table: its id, and the slots and lexical bindings
+/// known `Mutable`, which hold no fact, so their writes notify nothing (a cell's constancy never falls).
 #[derive(Clone, Debug, Default)]
 pub(super) struct GlobalValues {
     table: u32,
     mutable: Vec<u64>,
+    mutable_bindings: Vec<u64>,
 }
 
 impl GlobalValues {
+    fn new() -> Box<Self> {
+        Box::new(Self {
+            table: new_table(),
+            ..Self::default()
+        })
+    }
+
     /// Notes a write to slot `slot`, skipped for a slot known `Mutable`.
     #[inline(always)]
     fn note_slot_write(&mut self, slot: usize) {
-        let (word, bit) = (slot / u64::BITS as usize, 1 << (slot % u64::BITS as usize));
-        if self.mutable.get(word).is_some_and(|bits| bits & bit != 0) {
-            return;
+        if !known_mutable(&self.mutable, slot) {
+            note_new_write(self.table, GlobalCell::Slot(slot as u32), &mut self.mutable);
         }
-        self.note_new_slot_write(word, bit, slot);
     }
 
-    #[inline(never)]
-    fn note_new_slot_write(&mut self, word: usize, bit: u64, slot: usize) {
-        let cell = GlobalCell::Slot(slot as u32);
-        note_global_write(self.table, cell);
-        if global_value_fact(self.table, cell).is_none() {
-            self.mutable.resize(self.mutable.len().max(word + 1), 0);
-            self.mutable[word] |= bit;
+    /// Notes a write to the lexical binding at `index`, skipped for a binding known `Mutable`.
+    #[inline(always)]
+    fn note_binding_write(&mut self, index: u32) {
+        if !known_mutable(&self.mutable_bindings, index as usize) {
+            note_new_write(
+                self.table,
+                GlobalCell::Binding(index),
+                &mut self.mutable_bindings,
+            );
         }
+    }
+}
+
+#[inline(always)]
+fn known_mutable(bits: &[u64], index: usize) -> bool {
+    let (word, bit) = (
+        index / u64::BITS as usize,
+        1 << (index % u64::BITS as usize),
+    );
+    bits.get(word).is_some_and(|bits| bits & bit != 0)
+}
+
+/// Notes a write to `cell` of `table`, marking it in `mutable` once it holds no fact.
+#[inline(never)]
+fn note_new_write(table: u32, cell: GlobalCell, mutable: &mut Vec<u64>) {
+    note_global_write(table, cell);
+    if global_value_fact(table, cell).is_none() {
+        let (GlobalCell::Slot(index) | GlobalCell::Binding(index)) = cell;
+        let index = index as usize;
+        let word = index / u64::BITS as usize;
+        mutable.resize(mutable.len().max(word + 1), 0);
+        mutable[word] |= 1 << (index % u64::BITS as usize);
     }
 }
 
 impl super::Object {
     /// This global object's table (`global_values`), made on first use.
     pub(crate) fn global_values_table(&mut self) -> u32 {
-        self.extras_mut().rare_mut().global_values.get_or_insert_with(|| Box::new(GlobalValues { table: new_table(), mutable: Vec::new() })).table
+        self.extras_mut()
+            .rare_mut()
+            .global_values
+            .get_or_insert_with(GlobalValues::new)
+            .table
+    }
+
+    /// A write to the global lexical binding at `index` of the realm whose global object this is.
+    /// The first write makes the table, so a binding's constancy counts every write from its
+    /// declaration whenever code first reads it (`global_value_fact`); a binding known `Mutable`
+    /// notes nothing.
+    #[inline]
+    pub(crate) fn note_global_binding_write(&mut self, index: u32) {
+        self.extras_mut()
+            .rare_mut()
+            .global_values
+            .get_or_insert_with(GlobalValues::new)
+            .note_binding_write(index);
     }
 
     /// The table code that read this global object's values made, if any.
     #[inline]
     pub(crate) fn global_values(&self) -> Option<u32> {
-        self.extras()?.rare()?.global_values.as_ref().map(|values| values.table)
+        self.extras()?
+            .rare()?
+            .global_values
+            .as_ref()
+            .map(|values| values.table)
     }
 
     /// A change of this object's shape, integrity or prototype use: where it is a global object
@@ -271,7 +337,11 @@ impl super::Object {
                 extras.watch.note_slot_write(slot);
             }
         }
-        if let Some(values) = self.extras_mut_existing().and_then(|extras| extras.rare_mut_existing()).and_then(|rare| rare.global_values.as_mut()) {
+        if let Some(values) = self
+            .extras_mut_existing()
+            .and_then(|extras| extras.rare_mut_existing())
+            .and_then(|rare| rare.global_values.as_mut())
+        {
             values.note_slot_write(slot);
         }
     }
@@ -296,14 +366,26 @@ mod tests {
         let (code, reader) = published();
         assert!(subscribe_global_value(fact, &reader));
         let (other, other_reader) = published();
-        assert!(subscribe_global_value(global_value_fact(table, GlobalCell::Binding(3)).unwrap(), &other_reader));
+        assert!(subscribe_global_value(
+            global_value_fact(table, GlobalCell::Binding(3)).unwrap(),
+            &other_reader
+        ));
         note_global_write(table, slot);
         assert!(!code.is_published(), "a write retires the cell's holders");
-        assert!(other.is_published(), "a binding of the same index is another cell");
-        assert!(!subscribe_global_value(fact, &published().1), "a fact taken before the write is stale");
+        assert!(
+            other.is_published(),
+            "a binding of the same index is another cell"
+        );
+        assert!(
+            !subscribe_global_value(fact, &published().1),
+            "a fact taken before the write is stale"
+        );
         let once = global_value_fact(table, slot).expect("written once, still folded");
         note_global_write(table, slot);
-        assert!(global_value_fact(table, slot).is_none(), "written twice, read at run time");
+        assert!(
+            global_value_fact(table, slot).is_none(),
+            "written twice, read at run time"
+        );
         assert!(!subscribe_global_value(once, &published().1));
     }
 
@@ -315,12 +397,18 @@ mod tests {
         assert!(subscribe_global_layout(fact, &reader));
         note_global_layout(table);
         assert!(!code.is_published(), "a layout change retires its holders");
-        assert!(!subscribe_global_layout(fact, &published().1), "a fact taken before the change is stale");
+        assert!(
+            !subscribe_global_layout(fact, &published().1),
+            "a fact taken before the change is stale"
+        );
         let fact = global_layout_fact(table).unwrap();
         let (shadowed, shadowed_reader) = published();
         assert!(subscribe_global_layout(fact, &shadowed_reader));
         note_global_shadowed(table);
-        assert!(!shadowed.is_published(), "a declaration that may shadow a name retires the layout holders");
+        assert!(
+            !shadowed.is_published(),
+            "a declaration that may shadow a name retires the layout holders"
+        );
         assert!(global_layout_fact(table).is_some_and(|taken| taken != fact));
     }
 
@@ -331,11 +419,20 @@ mod tests {
         let (binding_code, binding_reader) = published();
         let slot_fact = global_value_fact(table, GlobalCell::Slot(0)).unwrap();
         assert!(subscribe_global_value(slot_fact, &slot_reader));
-        assert!(subscribe_global_value(global_value_fact(table, GlobalCell::Binding(0)).unwrap(), &binding_reader));
+        assert!(subscribe_global_value(
+            global_value_fact(table, GlobalCell::Binding(0)).unwrap(),
+            &binding_reader
+        ));
         note_global_shadowed(table);
         assert!(!slot_code.is_published());
         assert!(binding_code.is_published());
-        assert!(!subscribe_global_value(slot_fact, &published().1), "the declaration shadows what the slot holds");
-        assert!(global_value_fact(table, GlobalCell::Slot(0)).is_some(), "a declaration writes no slot value");
+        assert!(
+            !subscribe_global_value(slot_fact, &published().1),
+            "the declaration shadows what the slot holds"
+        );
+        assert!(
+            global_value_fact(table, GlobalCell::Slot(0)).is_some(),
+            "a declaration writes no slot value"
+        );
     }
 }

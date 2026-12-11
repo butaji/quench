@@ -12,7 +12,10 @@ fn numeric_pair_compositions_match_general_execution() {
         let output = host.lines();
         output.clone()
     };
-    let specialized = quench_runtime::Engine::specialize(source, "constant-numeric-pairs.js").unwrap();
-    let general = quench_runtime::Engine::specialize_unspecialized(source, "constant-numeric-pairs.js").unwrap();
+    let specialized =
+        quench_runtime::Engine::specialize(source, "constant-numeric-pairs.js").unwrap();
+    let general =
+        quench_runtime::Engine::specialize_unspecialized(source, "constant-numeric-pairs.js")
+            .unwrap();
     assert_eq!(run(specialized), run(general));
 }

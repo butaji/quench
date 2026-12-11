@@ -5,8 +5,13 @@
 //! an instruction is (to pick a path, to scan a loop for effects) asks here instead of naming
 //! opcodes: the semantics own the mapping from records to meanings, every tier reads it.
 
-use super::frame_arm::{frame_arm, FrameArm};
-use crate::bytecode::{Class, Op, WideInstruction};
+use super::frame_arm::{FrameArm, frame_arm};
+use super::{DecodeContext, Operation};
+use crate::bytecode::{Class, FieldLayout, InstructionField, Op, REGISTER_MASK, WideInstruction};
+
+#[path = "meaning/families.rs"]
+mod families;
+pub use families::*;
 
 /// A family of staged operations. One record can mean more than one (a compare-jump is also a
 /// conditional jump), so a tier asks `means(instruction, meaning)` for each it cares about.
@@ -42,6 +47,8 @@ pub enum Meaning {
     InitializeTdz,
     /// An `arguments[i]` read.
     ArgumentGet,
+    /// An `arguments.length` read: the count the function's calls pass.
+    ArgumentsLength,
     /// `SetFunctionName`.
     SetFunctionName,
     /// A register-to-register move.
@@ -70,38 +77,102 @@ pub enum Meaning {
     StringCaseIndex,
 }
 
-/// Whether `instruction` denotes an operation of `meaning`.
+/// Whether `instruction` denotes an operation of `meaning`. Each meaning belongs to one group of
+/// `Meaning`'s variants (operators, invocations, slots, flow), and the group answers it.
 #[inline(always)]
 pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Meaning) -> bool {
     let op = instruction.borrow().op();
     match meaning {
-        Meaning::LoadConst => op.is_load_const(),
-        Meaning::Call => op.is_call(),
-        Meaning::Construct => op.class() == Class::Construct,
+        Meaning::IncDec
+        | Meaning::Unary
+        | Meaning::Binary
+        | Meaning::NumericBinary
+        | Meaning::NumericUnary
+        | Meaning::NumericArithmetic
+        | Meaning::StringCaseIndex => operator_means(op, meaning),
+        Meaning::LoadConst
+        | Meaning::Call
+        | Meaning::Construct
+        | Meaning::Throw
+        | Meaning::ThrowingNameLoad
+        | Meaning::SetFunctionName
+        | Meaning::MethodCall => invocation_means(op, meaning),
+        Meaning::NamedFieldAccess
+        | Meaning::LoadLocal
+        | Meaning::StoreLocal
+        | Meaning::StoreVarBinding
+        | Meaning::InitializeTdz
+        | Meaning::ArgumentGet
+        | Meaning::ArgumentsLength => slot_means(op, meaning),
+        Meaning::ConditionalJump
+        | Meaning::Move
+        | Meaning::Nop
+        | Meaning::Jump
+        | Meaning::TruthJump
+        | Meaning::CompareJump
+        | Meaning::BranchTable => flow_means(op, meaning),
+    }
+}
+
+/// The operator meanings of `means`: unary, binary and increment forms and their Number lowerings, and string case indexes.
+#[inline(always)]
+fn operator_means(op: Op, meaning: Meaning) -> bool {
+    match meaning {
         Meaning::IncDec => op.is_inc_dec(),
         Meaning::Unary => op.is_unary(),
         Meaning::Binary => op.is_binary(),
+        Meaning::NumericBinary => {
+            op.js_denotation() == crate::bytecode::JsDenotation::NumericBinary
+        }
+        Meaning::NumericUnary => op.js_denotation() == crate::bytecode::JsDenotation::NumericUnary,
+        Meaning::NumericArithmetic => matches!(frame_arm(op), FrameArm::NumericArith),
+        Meaning::StringCaseIndex => op.is_string_case_index(),
+        _ => unreachable!("`means` routes each meaning to its group"),
+    }
+}
+
+/// The invocation meanings of `means`: calls, constructions and their method forms, function naming, constant loads and throws.
+#[inline(always)]
+fn invocation_means(op: Op, meaning: Meaning) -> bool {
+    match meaning {
+        Meaning::LoadConst => op.is_load_const(),
+        Meaning::Call => op.is_call(),
+        Meaning::Construct => op.class() == Class::Construct,
         Meaning::Throw => op.is_throw(),
         Meaning::ThrowingNameLoad => op.is_throwing_name_load(),
-        Meaning::ConditionalJump => op.is_js_conditional_jump(),
+        Meaning::SetFunctionName => op.class() == Class::SetFunctionName,
+        Meaning::MethodCall => op.class() == Class::CallMethod,
+        _ => unreachable!("`means` routes each meaning to its group"),
+    }
+}
+
+/// The slot meanings of `means`: local and binding reads and stores, arguments and named fields.
+#[inline(always)]
+fn slot_means(op: Op, meaning: Meaning) -> bool {
+    match meaning {
         Meaning::NamedFieldAccess => op.is_named_field_access(),
         Meaning::LoadLocal => op.class() == Class::LoadLocal,
         Meaning::StoreLocal => op.class() == Class::StoreLocal,
         Meaning::StoreVarBinding => op.class() == Class::StoreVarBinding,
         Meaning::InitializeTdz => op.class() == Class::InitializeTdz,
         Meaning::ArgumentGet => op.class() == Class::ArgumentGet,
-        Meaning::SetFunctionName => op.class() == Class::SetFunctionName,
+        Meaning::ArgumentsLength => op.class() == Class::ArgumentsLength,
+        _ => unreachable!("`means` routes each meaning to its group"),
+    }
+}
+
+/// The flow meanings of `means`: jumps, truth and comparison branches, register moves and nops.
+#[inline(always)]
+fn flow_means(op: Op, meaning: Meaning) -> bool {
+    match meaning {
+        Meaning::ConditionalJump => op.is_js_conditional_jump(),
         Meaning::Move => op.class() == Class::Move,
         Meaning::Nop => op.class() == Class::Nop,
         Meaning::Jump => op.class() == Class::Jump,
         Meaning::TruthJump => matches!(op.class(), Class::JumpTrue | Class::JumpFalse),
         Meaning::CompareJump => op.class() == Class::JumpBinaryFalse,
-        Meaning::NumericBinary => op.js_denotation() == crate::bytecode::JsDenotation::NumericBinary,
-        Meaning::NumericUnary => op.js_denotation() == crate::bytecode::JsDenotation::NumericUnary,
         Meaning::BranchTable => op.class() == Class::WasmBranchTable,
-        Meaning::MethodCall => op.class() == Class::CallMethod,
-        Meaning::NumericArithmetic => matches!(frame_arm(op), FrameArm::NumericArith),
-        Meaning::StringCaseIndex => op.is_string_case_index(),
+        _ => unreachable!("`means` routes each meaning to its group"),
     }
 }
 
@@ -109,5 +180,57 @@ pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Me
 /// one (`frame_arm`, the one opcode-to-arm map): the generic and numeric arithmetic and the element accesses.
 #[inline(always)]
 pub const fn records_operand_feedback(op: Op) -> bool {
-    matches!(frame_arm(op), FrameArm::Binary | FrameArm::NumericArith | FrameArm::GetIndex | FrameArm::SetIndex)
+    matches!(
+        frame_arm(op),
+        FrameArm::Binary | FrameArm::NumericArith | FrameArm::GetIndex | FrameArm::SetIndex
+    )
+}
+
+/// Whether the rows of `op` complete Number steps past int32 themselves (a double, an int32 overflow, a `% 0`), so its
+/// feedback byte notes their operands where they complete (`operand_feedback::note_unless_int32`): the arithmetic arms of
+/// `records_operand_feedback`, whose element arms note element kinds instead.
+#[inline(always)]
+pub const fn records_number_operands(op: Op) -> bool {
+    matches!(frame_arm(op), FrameArm::Binary | FrameArm::NumericArith)
+}
+
+/// The staged operation a record decodes to, with no constants or sites resolved: what a tier's
+/// analysis asks of a record instead of naming its opcode (`Operation::decode`).
+#[inline]
+pub fn decoded(
+    instruction: impl std::borrow::Borrow<WideInstruction>,
+) -> Option<Operation<(), ()>> {
+    Operation::decode(*instruction.borrow(), DecodeContext::EMPTY)
+}
+
+/// The staged operation a record performs, whatever completion its result flags ask (a result
+/// that also returns from the frame or writes `this`): what an analysis asks of a record when the
+/// question is the operation, not how the frame completes. `decoded` declines a flagged record,
+/// whose row a tier makes through its completion.
+#[inline]
+pub fn performed(
+    instruction: impl std::borrow::Borrow<WideInstruction>,
+) -> Option<Operation<(), ()>> {
+    let instruction = *instruction.borrow();
+    let plain = if instruction.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister
+    {
+        WideInstruction::new(
+            instruction.op(),
+            instruction.a() & REGISTER_MASK,
+            instruction.b(),
+            instruction.c(),
+            instruction.imm(),
+        )
+    } else {
+        instruction
+    };
+    decoded(plain)
+}
+
+/// An instruction that runs another function's body: a call of any form, a method call, or a construction. A
+/// compiled unit that holds one may cross into another body where it does not inline it.
+pub fn enters_body(instruction: WideInstruction) -> bool {
+    means(instruction, Meaning::Call)
+        || means(instruction, Meaning::MethodCall)
+        || means(instruction, Meaning::Construct)
 }

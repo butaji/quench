@@ -9,19 +9,24 @@
 //! callouts below. Each callout reads the row's holes through `stage.site(..)` in the order the
 //! hand row read them, so the hole order of every row is unchanged.
 
-use crate::bytecode::{FieldBase, FieldLookup, Operand, Register};
-use crate::codes::CHAIN_SECOND_AT;
+use crate::bytecode::{FieldLookup, Operand, Register};
+use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
 use crate::heap_rows::{context_word, payload, stage_site, word_at};
-use crate::layout::{CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY, JS_STEP_OBJECT_RECORD_BASE};
-use crate::typed_ir::Representation;
-use crate::places::{DEST, LEFT, Places};
+use crate::layout::{
+    CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY, JS_STEP_OBJECT_RECORD_BASE,
+};
+use crate::places::{LEFT, Places, site_object};
 use crate::staged::ic::IcOp;
 use crate::staged::object::direct_object_record;
 use crate::staged::property::{FieldPlan, PlanSource, PrototypeProof, StorePlan};
 use crate::staged::region::Region;
 use crate::staged::slot_store::{own_flat_store, store_admitted};
-use crate::staged::{CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalBinding, GlobalFrame, NumericFrame, Operation, PropertyFrame, Stage, Step, entry, lexical_read, step_names_of};
-use crate::words::{HOLE_B, S, hole64, is_double, is_int};
+use crate::staged::{
+    CallFrame, Concrete, Constant, ElementFrame, Frame, GlobalBinding, GlobalFrame, ArithFrame, NumericFrame,
+    Operation, PropertyFrame, Stage, Step, entry, lexical_read, step_names_of,
+};
+use crate::typed_ir::Representation;
+use crate::words::{HOLE_A, HOLE_B, S, hole64, is_double, is_int};
 
 /// Bits in a method-cache bitset word, as a shift.
 
@@ -54,6 +59,27 @@ pub(crate) struct HeldRead {
     pub(crate) constant: [(u32, u64); 1],
 }
 
+impl HeldRead {
+    /// The held read of a `HELD_ROW`: the object (the activation's receiver for an `ENTRY` row, else
+    /// the site's), with its shape and prototype link (hole 1) and the link's constant (hole 2).
+    #[inline(always)]
+    pub(crate) fn of<const ENTRY: bool>(s: &S) -> Self {
+        let object = if ENTRY {
+            context_word(s.frame, CONTEXT_THIS)
+        } else {
+            site_object(s)
+        };
+        let receiver = hole64::<HOLE_A>();
+        let link = (receiver >> HELD_LINK_AT) as u32;
+        Self {
+            object,
+            shape: receiver as u32,
+            link,
+            constant: [(link, hole64::<HOLE_B>())],
+        }
+    }
+}
+
 /// The plan a row's holes name, copied out of the frame for one staged read or store.
 #[derive(Clone, Copy)]
 pub(crate) struct RowPlans<const N: usize> {
@@ -65,8 +91,13 @@ impl<const N: usize> PlanSource for RowPlans<N> {
     #[inline(always)]
     fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {
         Some(match &self.held {
-            Some(held) => FieldPlan::Inherited { shape: held.shape, constants: &held.constant[..],
-                proof: PrototypeProof::Linked { expected_link: held.link } },
+            Some(held) => FieldPlan::Inherited {
+                shape: held.shape,
+                constants: &held.constant[..],
+                proof: PrototypeProof::Linked {
+                    expected_link: held.link,
+                },
+            },
             None => FieldPlan::Ops(&self.ops[..]),
         })
     }
@@ -100,7 +131,9 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
     type Control = ();
 
     #[inline(always)]
-    fn fact(&self, register: Register) -> Representation { self.places.fact(register) }
+    fn fact(&self, register: Register) -> Representation {
+        self.places.fact(register)
+    }
 
     #[inline(always)]
     fn read(&mut self, stage: &mut Concrete, register: Register) -> u64 {
@@ -119,12 +152,20 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
     }
 
     #[inline(always)]
-    fn write(&mut self, stage: &mut Concrete, register: Register, value: u64, fact: Representation) {
+    fn write(
+        &mut self,
+        stage: &mut Concrete,
+        register: Register,
+        value: u64,
+        fact: Representation,
+    ) {
         self.places.write(stage, register, value, fact)
     }
 
     #[inline(always)]
-    fn this(&mut self, stage: &mut Concrete) -> u64 { self.places.this(stage) }
+    fn this(&mut self, stage: &mut Concrete) -> u64 {
+        self.places.this(stage)
+    }
 
     #[inline(always)]
     fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
@@ -132,42 +173,87 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
     }
 
     #[inline(always)]
-    fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Representation) { self.places.constant(stage, constant) }
+    fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Representation) {
+        self.places.constant(stage, constant)
+    }
 
     #[inline(always)]
-    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> { self.places.truthiness(stage, register) }
+    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
+        self.places.truthiness(stage, register)
+    }
 
     #[inline(always)]
-    fn branch(&mut self, stage: &mut Concrete, condition: bool) { self.places.branch(stage, condition) }
+    fn branch(&mut self, stage: &mut Concrete, condition: bool) {
+        self.places.branch(stage, condition)
+    }
 
     #[inline(always)]
-    fn jump(&mut self, stage: &mut Concrete) { self.places.jump(stage) }
+    fn jump(&mut self, stage: &mut Concrete) {
+        self.places.jump(stage)
+    }
 
     #[inline(always)]
-    fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Representation) { self.places.boolean(stage, condition) }
+    fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Representation) {
+        self.places.boolean(stage, condition)
+    }
 
     #[inline(always)]
-    fn load_local(&mut self, stage: &mut Concrete, slot: u16, miss: Option<()>) -> Option<(u64, Representation)> {
+    fn load_local(
+        &mut self,
+        stage: &mut Concrete,
+        slot: u16,
+        miss: Option<()>,
+    ) -> Option<(u64, Representation)> {
         self.places.load_local(stage, slot, miss)
     }
 
     #[inline(always)]
-    fn store_local(&mut self, stage: &mut Concrete, slot: u16, value: u64, miss: Option<()>) -> bool {
+    fn store_local(
+        &mut self,
+        stage: &mut Concrete,
+        slot: u16,
+        value: u64,
+        miss: Option<()>,
+    ) -> bool {
         self.places.store_local(stage, slot, value, miss)
     }
 
     #[inline(always)]
-    fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> { self.places.heap_records(stage) }
+    fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> {
+        self.places.heap_records(stage)
+    }
+
+    /// The object record table, which a row's receiver and prototype reads address; a table the
+    /// process has not reserved leaves.
+    #[inline(always)]
+    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
+        let records = word_at(payload(&self.places.s), JS_STEP_OBJECT_RECORD_BASE);
+        let present = stage.ne_imm(records, 0u32);
+        stage.guard(present, ())?;
+        Some(records)
+    }
 }
 
-impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {
+impl<'a, const N: usize> crate::staged::AllocationFrame<Concrete> for PlannedPlaces<'a, N> {}
+
+impl<'a, const N: usize> ArithFrame<Concrete> for PlannedPlaces<'a, N> {
     #[inline(always)]
-    fn int_operand(&mut self, stage: &mut Concrete, operand: Operand, miss: ()) -> Option<crate::staged::Int32<u64>> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
         self.places.int_operand(stage, operand, miss)
     }
 
     #[inline(always)]
-    fn number_operand(&mut self, stage: &mut Concrete, operand: Operand, miss: ()) -> Option<crate::staged::Float64<u64>> {
+    fn number_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        miss: (),
+    ) -> Option<crate::staged::Float64<u64>> {
         self.places.number_operand(stage, operand, miss)
     }
 
@@ -180,11 +266,17 @@ impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {
     fn miss(&self) {}
 
     #[inline(always)]
-    fn int_fact(&self) -> Representation { self.places.int_fact() }
+    fn int_fact(&self) -> Representation {
+        self.places.int_fact()
+    }
 
     #[inline(always)]
-    fn number_fact(&self) -> Representation { self.places.number_fact() }
+    fn number_fact(&self) -> Representation {
+        self.places.number_fact()
+    }
 }
+
+impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {}
 
 impl<'a, const N: usize> GlobalFrame<Concrete> for PlannedPlaces<'a, N> {
     /// The lexical binding the row names (`lexical`), else the dynamic global the row's read answers.
@@ -199,7 +291,13 @@ impl<'a, const N: usize> GlobalFrame<Concrete> for PlannedPlaces<'a, N> {
     /// The word of the lexical binding at `address`, read live and defined into `destination`; `None`
     /// where the binding is in its dead zone (the VM raises).
     #[inline(always)]
-    fn global_lexical(&mut self, stage: &mut Concrete, destination: Register, address: u64, _proof: ()) -> Option<()> {
+    fn global_lexical(
+        &mut self,
+        stage: &mut Concrete,
+        destination: Register,
+        address: u64,
+        _proof: (),
+    ) -> Option<()> {
         let word = lexical_read(stage, address, ())?;
         Frame::write(self, stage, destination, word, Representation::Tagged);
         Some(())
@@ -208,7 +306,15 @@ impl<'a, const N: usize> GlobalFrame<Concrete> for PlannedPlaces<'a, N> {
     /// The store of `value` to the lexical binding the row names: the binding must be initialized
     /// (`lexical_read`), and its cell is one write (the record is a root the collector scans whole).
     #[inline(always)]
-    fn global_write(&mut self, stage: &mut Concrete, _source: Register, _atom: u32, _site: u16, value: u64, _initialize: bool) -> Option<()> {
+    fn global_write(
+        &mut self,
+        stage: &mut Concrete,
+        _source: Register,
+        _atom: u32,
+        _site: u16,
+        value: u64,
+        _initialize: bool,
+    ) -> Option<()> {
         let address = self.lexical?;
         lexical_read(stage, address, ())?;
         stage.store_u64(Region::Cells.mutable(), address, 0, value);
@@ -223,22 +329,18 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
 
     #[inline(always)]
     fn plans(&self) -> RowPlans<N> {
-        RowPlans { ops: self.ops, held: self.held }
-    }
-
-    /// The object record table, which a row's receiver and prototype reads address; a table the
-    /// process has not reserved leaves.
-    #[inline(always)]
-    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
-        let records = word_at(payload(&self.places.s), JS_STEP_OBJECT_RECORD_BASE);
-        let present = stage.ne_imm(records, 0u32);
-        stage.guard(present, ())?;
-        Some(records)
+        RowPlans {
+            ops: self.ops,
+            held: self.held,
+        }
     }
 
     /// The activation's bound receiver, from the payload (the `THIS_*` rows); a held read's receiver.
     #[inline(always)]
-    fn field_this(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<u64> where Self: Sized {
+    fn field_this(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<u64>
+    where
+        Self: Sized,
+    {
         match self.held {
             Some(held) => Some(held.object),
             None => Some(context_word(self.places.s.frame, CONTEXT_THIS)),
@@ -260,8 +362,17 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
 
     /// The VM's cached read of the site (`FieldGetHost`), through the site's cache entry.
     #[inline(always)]
-    fn field_get_host(&mut self, stage: &mut Concrete, object: u64, _atom: u32, _site: u16, miss: ()) -> Option<u64> {
-        let Callout::SiteRead { chained } = self.callout else { return None };
+    fn field_get_host(
+        &mut self,
+        stage: &mut Concrete,
+        object: u64,
+        _atom: u32,
+        _site: u16,
+        miss: (),
+    ) -> Option<u64> {
+        let Callout::SiteRead { chained } = self.callout else {
+            return None;
+        };
         let (entries, records) = field_tables(&self.places.s);
         // No function record table (`entry::readable_record`): a read of a function's own field misses, so
         // the call that follows runs the interpreter's builtin row (265 Ir) and not a body's native call
@@ -269,7 +380,13 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
         let tables = (entries, records, 0);
         if chained {
             let offsets = hole64::<HOLE_B>();
-            entry::site_chain(stage, tables, object, (offsets & u64::from(u32::MAX), offsets >> CHAIN_SECOND_AT), miss)
+            entry::site_chain(
+                stage,
+                tables,
+                object,
+                (offsets & u64::from(u32::MAX), offsets >> CHAIN_SECOND_AT),
+                miss,
+            )
         } else {
             let offset = stage_site(stage);
             entry::site_read(stage, tables, object, offset, miss)
@@ -279,7 +396,15 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
     /// The VM's own-field store of `value` (the store plan's host join): the site's cache entry
     /// store, or the flat own-slot store of a cache row.
     #[inline(always)]
-    fn field_store_host(&mut self, stage: &mut Concrete, object: u64, _atom: u32, _site: u16, value: u64, miss: ()) -> Option<()> {
+    fn field_store_host(
+        &mut self,
+        stage: &mut Concrete,
+        object: u64,
+        _atom: u32,
+        _site: u16,
+        value: u64,
+        miss: (),
+    ) -> Option<()> {
         match self.callout {
             Callout::SiteStore { gated } => {
                 let tables = field_tables(&self.places.s);
@@ -295,37 +420,49 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
 /// The planned frame for a row: `places` wrapped with the plan `ops` and the callout, the frame the rows that
 /// run the staged step themselves build (`site_rows`, `ic_rows`), so the row names the `Operation` it runs.
 #[inline(always)]
-pub(crate) fn planned_frame<'a, const N: usize>(places: &'a mut Places,
-    ops: [IcOp<'static>; N], callout: Callout) -> PlannedPlaces<'a, N> {
-    PlannedPlaces { places, ops, callout, lexical: None, held: None, receiver: None }
+pub(crate) fn planned_frame<'a, const N: usize>(
+    places: &'a mut Places,
+    ops: [IcOp<'static>; N],
+    callout: Callout,
+) -> PlannedPlaces<'a, N> {
+    PlannedPlaces {
+        places,
+        ops,
+        callout,
+        lexical: None,
+        held: None,
+        receiver: None,
+    }
 }
 
 /// The staged global-name operation `operation` (`LoadName` or `GlobalWrite`) run over `places` where
 /// the name is the global lexical binding at `address` (`GlobalBinding::Lexical`): the step it made.
 #[inline(always)]
-pub(crate) fn run_lexical<const KIND: u16>(stage: &mut Concrete,
-    places: &mut Places, address: u64, operation: Operation<u64, ()>) -> Step<u64, ()> {
-    let mut frame = PlannedPlaces { places, ops: [], callout: Callout::Plan, lexical: Some(address), held: None, receiver: None };
+pub(crate) fn run_lexical<const KIND: u16>(
+    stage: &mut Concrete,
+    places: &mut Places,
+    address: u64,
+    operation: Operation<u64, ()>,
+) -> Step<u64, ()> {
+    let mut frame = PlannedPlaces {
+        places,
+        ops: [],
+        callout: Callout::Plan,
+        lexical: Some(address),
+        held: None,
+        receiver: None,
+    };
     step_names_of::<KIND, _, _>(stage, &mut frame, operation)
-}
-
-/// `GetField` of the receiver in register `LEFT` (hole 1), the plan deciding how it reads.
-#[inline(always)]
-pub(crate) fn receiver_read() -> Operation<u64, ()> {
-    Operation::GetField { base: FieldBase::register(LEFT), lookup: FieldLookup::Site(0), destination: DEST }
-}
-
-/// `SetField` of the value in register `LEFT` into the object in register `DEST` (hole 0).
-#[inline(always)]
-pub(crate) fn receiver_set() -> Operation<u64, ()> {
-    Operation::SetField { value: LEFT, base: Some(DEST), atom: 0, site: 0, strict: false }
 }
 
 /// The cache entry tables of the activation: the field entries and the object record table.
 #[inline(always)]
 fn field_tables(s: &S) -> (u64, u64) {
     let base = payload(s);
-    (word_at(base, JS_STEP_FIELD_ENTRIES), word_at(base, JS_STEP_OBJECT_RECORD_BASE))
+    (
+        word_at(base, JS_STEP_FIELD_ENTRIES),
+        word_at(base, JS_STEP_OBJECT_RECORD_BASE),
+    )
 }
 
 /// The flat own-slot store of `value` into the object `object` names (the cache row's store):
@@ -342,6 +479,18 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
     store_admitted(stage, specialized, ())?;
     let records = word_at(base, JS_STEP_OBJECT_RECORD_BASE);
     let (id, record) = direct_object_record(stage, object, records, ())?;
-    let rep = if int { Representation::Int32 } else { Representation::Tagged };
-    own_flat_store(stage, record, id, 0, 0, (value, rep, crate::typed_ir::Type::ANY), ())
+    let rep = if int {
+        Representation::Int32
+    } else {
+        Representation::Tagged
+    };
+    own_flat_store(
+        stage,
+        record,
+        id,
+        0,
+        0,
+        (value, rep, crate::typed_ir::Type::ANY),
+        (),
+    )
 }

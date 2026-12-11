@@ -13,12 +13,37 @@ use quench_runtime::staged::region::{Access, Mutability, Region};
 /// reorders it past accesses to other regions, and where nothing changes the memory while code
 /// runs, readonly and movable so it hoists and merges freely.
 pub(crate) fn flags(access: Access) -> MemFlagsData {
-    let tagged = MemFlagsData::new().with_notrap().with_aligned()
+    let tagged = MemFlagsData::new()
+        .with_notrap()
+        .with_aligned()
         .with_alias_region(Some(AliasRegion::from_u32(access.region as u32)));
     match access.mutability {
         Mutability::Mutable => tagged,
         Mutability::Readonly => tagged.with_readonly().with_can_move(),
     }
+}
+
+/// The first user id of a field word's region by its offset (`Region::Fields`): past every `Region`'s number.
+const FIELD_REGIONS: u32 = 1 << 16;
+/// The first user id of a field word's region by its property (`Access::property`): past every offset's.
+const PROPERTY_REGIONS: u32 = FIELD_REGIONS << 1;
+
+/// The flags of `access` at byte `offset` of its base: a field word's region is its property, else its
+/// offset (`Region::Fields`), declared in `function` where first used; any other access is `flags`.
+pub(crate) fn flags_at(function: &mut ir::Function, access: Access, offset: i32) -> MemFlagsData {
+    if access.region != Region::Fields {
+        return flags(access);
+    }
+    declare_regions(function);
+    let (user_id, description) = match access.property {
+        Some(atom) => (PROPERTY_REGIONS + atom, format!("Property{atom}")),
+        None => (FIELD_REGIONS + offset as u32, format!("Field{offset}")),
+    };
+    let region = function.dfg.alias_regions.insert(AliasRegionData {
+        user_id,
+        description: description.into(),
+    });
+    flags(access).with_alias_region(Some(region))
 }
 
 /// Declares every region in `function` unless it already names its own (the Wasm tier numbers
@@ -32,29 +57,12 @@ pub(crate) fn declare_regions(function: &mut ir::Function) {
             user_id: *region as u32,
             description: format!("{region:?}").into(),
         });
-        debug_assert_eq!(handle.as_u32(), *region as u32, "regions are declared in order");
+        debug_assert_eq!(
+            handle.as_u32(),
+            *region as u32,
+            "regions are declared in order"
+        );
     }
-}
-
-macro_rules! region_flags {
-    ($($(#[$doc:meta])* $name:ident => $region:ident . $mutability:ident),* $(,)?) => {
-        $($(#[$doc])* pub(crate) fn $name() -> MemFlagsData { flags(Region::$region.$mutability()) })*
-    };
-}
-
-region_flags! {
-    /// An activation's register or local slot, or a call record.
-    frame => Frame.mutable,
-    /// An object record's exact shape word.
-    shape_word => ShapeWord.mutable,
-    /// A word of the step dispatch, call context or result.
-    dispatch => Dispatch.mutable,
-    /// Heap bookkeeping (`Region::HeapMeta`): a cache entry, the property arena's header.
-    heap_meta => HeapMeta.mutable,
-    /// A per-site feedback counter.
-    miss_counter => MissCounters.mutable,
-    /// A word of the frozen constant pool.
-    constant => Constants.readonly,
 }
 
 #[cfg(test)]
@@ -67,7 +75,10 @@ mod tests {
             for access in [region.mutable(), region.readonly()] {
                 let data = flags(access);
                 assert!(data.notrap() && data.aligned());
-                assert_eq!(data.alias_region(), Some(AliasRegion::from_u32(*region as u32)));
+                assert_eq!(
+                    data.alias_region(),
+                    Some(AliasRegion::from_u32(*region as u32))
+                );
             }
         }
     }

@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "lane_methods/leaves.rs"]
+mod leaves;
+pub use leaves::LaneLeaves;
+
 /// An array callback method's iteration a lane runs (`begin_array_iteration_in_lane`), one
 /// entry per `Completion::ArrayStep` activation, innermost last: the loop's state and what
 /// entering its callback's activation again for the next element reads.
@@ -29,10 +33,6 @@ pub struct LaneArrayStep {
 }
 
 pub struct LaneMethod {
-    /// The function this body was compiled for (`LaneMethodFacts::function`): the id its entry
-    /// cell and its tier state are keyed by, which a run's report names instead of the lane's
-    /// activation (`fallback_sites::body_ended`).
-    pub function: u32,
     /// The slot observations and holder shapes its code relies on (`LaneDependencies`).
     pub dependencies: LaneDependencies,
     /// The Stable facts its code folded, each a dependency its publication takes.
@@ -150,14 +150,12 @@ pub enum LaneBody {
     /// Counting its entries toward specialization; `recompiles` bodies before it left too
     /// often for their feedback (`LaneView::note_lane_body_end`), the last of them, where
     /// `stuck`, at those few leaves only.
-    Unspecialized { entries: u32, recompiles: u8, stuck: LaneLeaves },
-    /// Its body's code compiling on the code generator's thread; the function runs in the
-    /// lane meanwhile, and looks for the code (`Vm::body_work_in_lane`) at entries spaced twice
-    /// as far apart after each of its `looks`, up to `TIERS.lane_body.compile_poll_interval`:
-    /// a function entered seldom (a hot loop's) finds its code at its next entries, and a hot
-    /// one pays few looks. `wait` counts the entries left before the next.
-    Compiling { pending: Box<dyn std::any::Any>, wait: std::cell::Cell<u16>, looks: u8, recompiles: u8, stuck: LaneLeaves },
-    /// The body its prologue record enters directly (`body_entry_in_lane`); `tier_prologue` is
+    Unspecialized {
+        entries: u32,
+        recompiles: u8,
+        stuck: LaneLeaves,
+    },
+    /// The body its prologue record enters directly (the body entry row (`PrologueFrame::body_entry`)); `tier_prologue` is
     /// the handler that record had, which it takes back when the body retires. Its
     /// publication may retire at a lifecycle edge (`ProgramStore::retire_dead_native_calls`),
     /// which the next entry settles (`LaneView::settle_retired_body`).
@@ -185,8 +183,6 @@ pub enum LaneBody {
 #[derive(Clone, Copy, Default)]
 pub struct LaneBodyHistory {
     pub lifetimes: u8,
-    /// The inlining budget halvings its last plan needed to fit (`PendingLaneMethod::shrinks`).
-    pub shrinks: u8,
     /// The bodies it specialized past because a callee published one (`respecialize_callers`).
     pub callee_recompiles: u8,
     pub late_calls: u32,
@@ -208,15 +204,6 @@ pub struct LaneBodyHistory {
     /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
-    /// Whether a u-jit body of it gave up (no run completed, or its leaves outweighed its runs) where
-    /// the stencil tier also runs: the tier below serves it from then on (`tier_model::Pick::Base`), so
-    /// the default mode never runs it costlier than `--b-jit` would.
-    pub base_fallback: bool,
-    /// Whether its current body is the b-jit body the default mode starts every function with (the tier
-    /// below u-jit, by construction): its completions weigh the u-jit compile (`tier_model::promotes`).
-    pub base_first: bool,
-    /// Whether its b-jit body's completions repaid the u-jit compile over it: the next compile is u-jit.
-    pub promoted: bool,
 }
 
 /// A view's lane-body counters, which only a diagnostics run keeps
@@ -245,14 +232,7 @@ pub struct LaneBodyStats {
     pub declined: std::cell::Cell<&'static str>,
 }
 
-/// Where a specialized body's leaves went: at few exits, each once named, or scattered.
-#[derive(Clone, Copy, PartialEq)]
-pub enum LaneLeaves {
-    Few([Option<LaneExit>; LANE_LEAVE_SITES]),
-    Scattered,
-}
-
-/// The frames a stack capture reads beside a lane's activations (`Vm::lane_stack_sites`).
+/// The frames a stack capture reads beside a lane's activations (`Vm::stack_sites_in_lane`).
 pub struct LaneSites {
     /// The source pc of the lane's root frame, the innermost VM frame: its call of the outermost
     /// activation, or the deferred call where no activation is (`Vm::resume_caller_frame`,
@@ -264,14 +244,22 @@ pub struct LaneSites {
 }
 
 impl LaneDependencies {
-
     /// Makes `code` retire when a fact it took changes: a slot's observation, a holder
     /// shape's departure, or one of its Stable facts or its direct callees'; `false` where a reader table is full.
     #[inline]
-    pub fn subscribe(&self, stable: &StableFacts, code: &Rc<dyn crate::code_dependencies::DependentCode>,
-        facts: &mut crate::vm::tier_queries::FactWatch<'_>) -> bool {
-        self.slots.iter().all(|dependency| facts.subscribe_slot_observation(*dependency, code))
-            && self.departure_shapes.iter().all(|shape| facts.subscribe_shape(*shape, code))
+    pub fn subscribe(
+        &self,
+        stable: &StableFacts,
+        code: &Rc<dyn crate::code_dependencies::DependentCode>,
+        facts: &mut crate::vm::tier_queries::FactWatch<'_>,
+    ) -> bool {
+        self.slots
+            .iter()
+            .all(|dependency| facts.subscribe_slot_observation(*dependency, code))
+            && self
+                .departure_shapes
+                .iter()
+                .all(|shape| facts.subscribe_shape(*shape, code))
             && subscribe_stable(stable, code, facts)
             && self.subscribe_callees(code, facts)
     }
@@ -284,7 +272,9 @@ impl LaneDependencies {
         programs.extend(stable.root_program);
         for callee in &self.callees {
             for program in callee.dependencies.root_programs(&callee.stable) {
-                if !programs.contains(&program) { programs.push(program); }
+                if !programs.contains(&program) {
+                    programs.push(program);
+                }
             }
         }
         programs
@@ -292,7 +282,6 @@ impl LaneDependencies {
 }
 
 impl LaneMethod {
-
     /// Sizes this thread's scratch window for it (`BodyRunContext::scratch`): the one event that
     /// grows the window, so a run never checks it. Its publication does it
     /// (`ProgramStore::publish_lane_method`), on the thread that runs it.
@@ -312,16 +301,17 @@ impl LaneMethod {
 }
 
 impl LaneArrayStep {
-
     /// The values the step keeps alive: its iteration's and the entry's environment and receiver.
     #[inline]
     pub fn roots(&self) -> impl Iterator<Item = Value> {
-        self.iteration.values(self.element).into_iter().chain([self.entry.env, self.entry.this])
+        self.iteration
+            .values(self.element)
+            .into_iter()
+            .chain([self.entry.env, self.entry.this])
     }
 }
 
 impl LaneBodyStats {
-
     /// Runs of the body, however they ended (`ends`): the tier census's entries.
     #[inline]
     pub fn runs(&self) -> u64 {
@@ -330,7 +320,12 @@ impl LaneBodyStats {
 
     /// The report line of a view that compiled a body, `QUENCH_LANE_BODY {...}`, with the
     /// state its body ended the run in.
-    pub fn report(&self, program: usize, state: &str, op_at: &dyn Fn(u32, u32) -> Option<String>) -> Option<String> {
+    pub fn report(
+        &self,
+        program: usize,
+        state: &str,
+        op_at: &dyn Fn(u32, u32) -> Option<String>,
+    ) -> Option<String> {
         (self.compiles.get() != 0).then(|| {
             let function = self.function.get();
             let [completed, at, inlined, callee, terminated] = self.ends.each_ref().map(std::cell::Cell::get);
@@ -355,7 +350,6 @@ impl LaneBodyStats {
 }
 
 impl LaneDependencies {
-
     /// Releases the capacity a publication's vectors hold past their length: they are built by
     /// `collect` and `dedup`, and kept for as long as the body is, its callers' too.
     #[inline]
@@ -367,17 +361,26 @@ impl LaneDependencies {
 
     /// Subscribes `code` to the Stable facts of its direct callees' bodies, and theirs in turn.
     #[inline]
-    pub fn subscribe_callees(&self, code: &Rc<dyn crate::code_dependencies::DependentCode>,
-        facts: &mut crate::vm::tier_queries::FactWatch<'_>) -> bool {
-        self.callees.iter().all(|callee| subscribe_stable(&callee.stable, code, facts)
-            && callee.dependencies.subscribe_callees(code, facts))
+    pub fn subscribe_callees(
+        &self,
+        code: &Rc<dyn crate::code_dependencies::DependentCode>,
+        facts: &mut crate::vm::tier_queries::FactWatch<'_>,
+    ) -> bool {
+        self.callees.iter().all(|callee| {
+            subscribe_stable(&callee.stable, code, facts)
+                && callee.dependencies.subscribe_callees(code, facts)
+        })
     }
 }
 
 impl Default for LaneTier {
     fn default() -> Self {
         Self {
-            tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized { entries: 0, recompiles: 0, stuck: LaneLeaves::NONE }),
+            tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized {
+                entries: 0,
+                recompiles: 0,
+                stuck: LaneLeaves::NONE,
+            }),
             warm_since: std::cell::Cell::new(0),
             body_epoch: std::cell::Cell::new(0),
             weigh_at: std::cell::Cell::new((0, 0, 0)),
@@ -391,54 +394,18 @@ impl Default for LaneTier {
 }
 
 impl LaneBody {
-
     /// Its place in the per-function tier machine (`tier_machine`).
     #[inline]
     pub fn tier_state(&self) -> TierState {
         match self {
             Self::Unspecialized { .. } => TierState::Warming,
-            Self::Compiling { .. } => TierState::Compiling,
-            Self::Specialized { .. } if crate::jit_mode::quick_only() => TierState::QJit,
             Self::Specialized { .. } => TierState::UJit,
             Self::Declined => TierState::Declined,
         }
     }
 }
 
-impl LaneLeaves {
-
-    pub const NONE: Self = Self::Few([None; LANE_LEAVE_SITES]);
-
-    /// These and `other`'s exits together.
-    #[inline]
-    pub fn union(self, other: Self) -> Self {
-        other.exits().fold(self, Self::with)
-    }
-}
-
-impl LaneLeaves {
-
-    #[inline]
-
-    pub fn with(self, exit: LaneExit) -> Self {
-        let Self::Few(mut exits) = self else { return self };
-        if exits.contains(&Some(exit)) { return self; }
-        match exits.iter_mut().find(|slot| slot.is_none()) {
-            Some(slot) => { *slot = Some(exit); Self::Few(exits) }
-            None => Self::Scattered,
-        }
-    }
-
-    /// The exits these name: none where scattered.
-    #[inline]
-    pub fn exits(&self) -> impl Iterator<Item = LaneExit> + '_ {
-        let exits: &[_] = match self { Self::Few(exits) => exits, Self::Scattered => &[] };
-        exits.iter().flatten().copied()
-    }
-}
-
 impl LaneMethod {
-
     /// The address of its compiled entry, which a direct caller calls (`DirectCallee`).
     #[inline]
     pub fn entry_address(&self) -> usize {
@@ -447,7 +414,9 @@ impl LaneMethod {
 
     /// Ends its summary, as its entry cell withdraws it (`EntryCell::withdraw`).
     #[inline]
-    pub fn withdraw(&self) { self.withdrawn.set(true) }
+    pub fn withdraw(&self) {
+        self.withdrawn.set(true)
+    }
 
     /// The address of its scalar entry, if it has one (`EntryCell::scalar`).
     #[inline]

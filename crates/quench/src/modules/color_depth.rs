@@ -1,7 +1,5 @@
-//! `getColorDepth(env)` and `shouldColorize(stream)` (internal/tty.js, internal/util/colors.js)
-//! on a Unix platform, over any environment. It uses `core` alone: the runtime's `tty` module
-//! reads a JavaScript object through it, and a strict image (`aot::strict`) links the same
-//! source to answer, as it starts, the color question its build-time run asked.
+//! `getColorDepth(env)` (internal/tty.js) on a Unix platform, over any environment. It uses
+//! `core` alone: the runtime's `tty` module reads a JavaScript object through it.
 
 /// The color depths `getColorDepth` reports: bits per color.
 pub(crate) const COLORS_2: f64 = 1.0;
@@ -68,19 +66,21 @@ const SIXTEEN_COLOR_TERMS: &[Pattern] = &[
 /// name here is ASCII; the one non-ASCII character JavaScript lowercases to an ASCII letter,
 /// U+212A KELVIN SIGN, is the one `TERM` this reads apart from `toLowerCase`.
 fn starts_lower(text: &[u8], prefix: &str) -> bool {
-    text.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    text.get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
 impl Pattern {
     fn matches(&self, term: &[u8]) -> bool {
         match self {
-            Self::Contains(part) => (0..term.len()).any(|at| term.get(at..).is_some_and(|rest| starts_lower(rest, part))),
+            Self::Contains(part) => (0..term.len())
+                .any(|at| term.get(at..).is_some_and(|rest| starts_lower(rest, part))),
             Self::Prefix(prefix) => starts_lower(term, prefix),
             Self::ConsoleSize => {
                 if !starts_lower(term, "con") {
                     return false;
                 }
-                let (_, rest) = after_digits(term.get(3..).unwrap_or_default());
+                let (_, rest) = after_digits(term.get("con".len()..).unwrap_or_default());
                 matches!(rest, [b'x' | b'X', next, ..] if next.is_ascii_digit())
             }
         }
@@ -98,77 +98,125 @@ pub(crate) trait Environment {
 
 /// Whether `env` sets `name` to a nonempty value.
 fn nonempty(env: &impl Environment, name: &str) -> bool {
-    env.variable(name).is_some_and(|value| !value.as_ref().is_empty())
+    env.variable(name)
+        .is_some_and(|value| !value.as_ref().is_empty())
 }
 
 /// `getColorDepth(env)` (internal/tty.js) on a Unix platform.
 pub(crate) fn color_depth(env: &impl Environment) -> f64 {
     if let Some(force) = env.variable("FORCE_COLOR") {
-        return match force.as_ref() {
-            b"" | b"1" | b"true" => COLORS_16,
-            b"2" => COLORS_256,
-            b"3" => COLORS_16M,
-            _ => COLORS_2,
-        };
+        return forced_depth(force.as_ref());
     }
-    if env.variable("NODE_DISABLE_COLORS").is_some()
-        || env.variable("NO_COLOR").is_some()
-        || env.variable("TERM").is_some_and(|term| term.as_ref() == b"dumb")
-    {
+    if disables_color(env) {
         return COLORS_2;
     }
+    marked_depth(env)
+        .or_else(|| term_depth(env))
+        .or_else(|| nonempty(env, "COLORTERM").then_some(COLORS_16))
+        .unwrap_or(COLORS_2)
+}
+
+/// The depth a set `FORCE_COLOR` names.
+fn forced_depth(force: &[u8]) -> f64 {
+    match force {
+        b"" | b"1" | b"true" => COLORS_16,
+        b"2" => COLORS_256,
+        b"3" => COLORS_16M,
+        _ => COLORS_2,
+    }
+}
+
+/// Whether `env` turns color off: `NODE_DISABLE_COLORS`, `NO_COLOR`, or `TERM=dumb`.
+fn disables_color(env: &impl Environment) -> bool {
+    env.variable("NODE_DISABLE_COLORS").is_some()
+        || env.variable("NO_COLOR").is_some()
+        || env
+            .variable("TERM")
+            .is_some_and(|term| term.as_ref() == b"dumb")
+}
+
+/// The depth a variable that names the host (multiplexer, agent, CI service, TeamCity,
+/// terminal program or `COLORTERM`) declares, checked in `getColorDepth`'s order.
+fn marked_depth(env: &impl Environment) -> Option<f64> {
     if nonempty(env, "TMUX") {
-        return COLORS_16M;
+        return Some(COLORS_16M);
     }
     if env.has("TF_BUILD") && env.has("AGENT_NAME") {
-        return COLORS_16;
+        return Some(COLORS_16);
     }
     if env.has("CI") {
-        if let Some((_, depth)) = CI_DEPTHS.iter().find(|(name, _)| env.has(name)) {
-            return *depth;
-        }
-        return if env.variable("CI_NAME").is_some_and(|name| name.as_ref() == b"codeship") { COLORS_256 } else { COLORS_2 };
+        return Some(ci_depth(env));
     }
     if let Some(version) = env.variable("TEAMCITY_VERSION") {
-        return if teamcity_supports_color(version.as_ref()) { COLORS_16 } else { COLORS_2 };
+        return Some(if teamcity_supports_color(version.as_ref()) {
+            COLORS_16
+        } else {
+            COLORS_2
+        });
     }
-    if let Some(program) = env.variable("TERM_PROGRAM") {
-        match program.as_ref() {
-            b"iTerm.app" => {
-                let version = env.variable("TERM_PROGRAM_VERSION");
-                let version: &[u8] = version.as_ref().map_or(b"", AsRef::as_ref);
-                let old = version.is_empty() || matches!(version, [b'0' | b'1' | b'2', b'.', ..]);
-                return if old { COLORS_256 } else { COLORS_16M };
-            }
-            b"HyperTerm" | b"MacTerm" => return COLORS_16M,
-            b"Apple_Terminal" => return COLORS_256,
-            _ => {}
+    env.variable("TERM_PROGRAM")
+        .and_then(|program| term_program_depth(env, program.as_ref()))
+        .or_else(|| {
+            env.variable("COLORTERM")
+                .is_some_and(|value| matches!(value.as_ref(), b"truecolor" | b"24bit"))
+                .then_some(COLORS_16M)
+        })
+}
+
+/// The depth of a CI run: the named service's, else `codeship` alone reads as 256 colors.
+fn ci_depth(env: &impl Environment) -> f64 {
+    if let Some((_, depth)) = CI_DEPTHS.iter().find(|(name, _)| env.has(name)) {
+        return *depth;
+    }
+    if env
+        .variable("CI_NAME")
+        .is_some_and(|name| name.as_ref() == b"codeship")
+    {
+        COLORS_256
+    } else {
+        COLORS_2
+    }
+}
+
+/// The depth a `TERM_PROGRAM` names; `iTerm.app` reads its version, which may be old.
+fn term_program_depth(env: &impl Environment, program: &[u8]) -> Option<f64> {
+    match program {
+        b"iTerm.app" => {
+            let version = env.variable("TERM_PROGRAM_VERSION");
+            let version: &[u8] = version.as_ref().map_or(b"", AsRef::as_ref);
+            let old = version.is_empty() || matches!(version, [b'0' | b'1' | b'2', b'.', ..]);
+            Some(if old { COLORS_256 } else { COLORS_16M })
         }
+        b"HyperTerm" | b"MacTerm" => Some(COLORS_16M),
+        b"Apple_Terminal" => Some(COLORS_256),
+        _ => None,
     }
-    if env.variable("COLORTERM").is_some_and(|value| matches!(value.as_ref(), b"truecolor" | b"24bit")) {
-        return COLORS_16M;
+}
+
+/// The depth a `TERM` names, by its own text or by one of the 16-color patterns; `None`
+/// when `TERM` is unset, empty or names nothing known.
+fn term_depth(env: &impl Environment) -> Option<f64> {
+    let term = env.variable("TERM")?;
+    let bytes = term.as_ref();
+    if bytes.is_empty() {
+        return None;
     }
-    if let Some(term) = env.variable("TERM") {
-        let bytes = term.as_ref();
-        if !bytes.is_empty() {
-            if contains(bytes, b"truecolor") {
-                return COLORS_16M;
-            }
-            if bytes.starts_with(b"xterm-256") {
-                return COLORS_256;
-            }
-            if let Some((_, depth)) = TERM_DEPTHS.iter().find(|(name, _)| bytes.eq_ignore_ascii_case(name.as_bytes())) {
-                return *depth;
-            }
-            if SIXTEEN_COLOR_TERMS.iter().any(|pattern| pattern.matches(bytes)) {
-                return COLORS_16;
-            }
-        }
+    if contains(bytes, b"truecolor") {
+        return Some(COLORS_16M);
     }
-    if nonempty(env, "COLORTERM") {
-        return COLORS_16;
+    if bytes.starts_with(b"xterm-256") {
+        return Some(COLORS_256);
     }
-    COLORS_2
+    TERM_DEPTHS
+        .iter()
+        .find(|(name, _)| bytes.eq_ignore_ascii_case(name.as_bytes()))
+        .map(|(_, depth)| *depth)
+        .or_else(|| {
+            SIXTEEN_COLOR_TERMS
+                .iter()
+                .any(|pattern| pattern.matches(bytes))
+                .then_some(COLORS_16)
+        })
 }
 
 /// Whether `text` holds `part` (case-sensitive).
@@ -182,11 +230,17 @@ fn after_digits(text: &[u8]) -> (usize, &[u8]) {
     (digits, text.get(digits..).unwrap_or_default())
 }
 
+/// The fewest leading digits of a TeamCity version that alone name a major version of 10 or
+/// more (`\d{2,}`).
+const TEAMCITY_MULTI_DIGIT: usize = 2;
+
 /// `/^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/`.
 fn teamcity_supports_color(version: &[u8]) -> bool {
     let (digits, after) = after_digits(version);
-    let Some(minor) = after.strip_prefix(b".") else { return false };
-    if digits >= 2 {
+    let Some(minor) = after.strip_prefix(b".") else {
+        return false;
+    };
+    if digits >= TEAMCITY_MULTI_DIGIT {
         return true;
     }
     if digits != 1 || version.first() != Some(&b'9') {
@@ -195,14 +249,4 @@ fn teamcity_supports_color(version: &[u8]) -> bool {
     let zeros = minor.iter().take_while(|byte| **byte == b'0').count();
     let (significant, rest) = after_digits(minor.get(zeros..).unwrap_or_default());
     significant > 0 && rest.first() == Some(&b'.')
-}
-
-/// `shouldColorize(stream)` (internal/util/colors.js) for a Node stream over a descriptor
-/// that is a terminal or not (`terminal`), whose `getColorDepth` is `WriteStream`'s: a set
-/// `FORCE_COLOR` decides alone; otherwise a terminal with more than two colors.
-pub(crate) fn should_colorize(env: &impl Environment, terminal: bool) -> bool {
-    if let Some(force) = env.variable("FORCE_COLOR") {
-        return matches!(force.as_ref(), b"" | b"1" | b"true" | b"2" | b"3");
-    }
-    terminal && color_depth(env) > COLORS_2
 }

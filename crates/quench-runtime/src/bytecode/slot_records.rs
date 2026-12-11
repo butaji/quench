@@ -15,7 +15,10 @@ pub(crate) struct ReceiverPath {
 }
 
 impl ReceiverPath {
-    pub(crate) const NONE: Self = Self { atom: NO_WORD, cache: 0 };
+    pub(crate) const NONE: Self = Self {
+        atom: NO_WORD,
+        cache: 0,
+    };
 
     pub(crate) const fn at(atom: Atom, cache: u16) -> Self {
         assert!(atom != NO_WORD, "a receiver path's atom reaches u32::MAX");
@@ -56,14 +59,26 @@ impl DeferredRecord {
     pub(crate) const MAX_LENGTH: u32 = u32::MAX >> Self::LENGTH_SHIFT;
 
     /// A record of `length` bytes (at most `MAX_LENGTH`) at `start`, or `None` when it is longer.
-    pub(crate) fn new(start: u32, length: u32, checksum: u64, unlowered: bool, rewrites_pending: bool) -> Option<Self> {
+    pub(crate) fn new(
+        start: u32,
+        length: u32,
+        checksum: u64,
+        unlowered: bool,
+        rewrites_pending: bool,
+    ) -> Option<Self> {
         if length > Self::MAX_LENGTH {
             return None;
         }
         let flag = |set: bool, bit: u32| if set { bit } else { 0 };
-        let flags = flag(unlowered, Self::UNLOWERED) | flag(rewrites_pending, Self::REWRITES_PENDING) | Self::PRESENT;
+        let flags = flag(unlowered, Self::UNLOWERED)
+            | flag(rewrites_pending, Self::REWRITES_PENDING)
+            | Self::PRESENT;
         let word = std::num::NonZeroU32::new(flags | length << Self::LENGTH_SHIFT)?;
-        Some(Self { start, word, checksum })
+        Some(Self {
+            start,
+            word,
+            checksum,
+        })
     }
 
     pub(crate) fn length(self) -> usize {

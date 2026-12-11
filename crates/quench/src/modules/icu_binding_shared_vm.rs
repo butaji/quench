@@ -1,8 +1,9 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
-use crate::modules::js::{define, Context};
-use quench_runtime::{BuiltinData, HostWeakRoot, RootId, RootedError, Runtime};
+use crate::modules::js::weak_position;
+use crate::modules::js::{define, node_state, Context};
+use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
 const IGNORE_BOM: u32 = 4;
@@ -14,28 +15,52 @@ struct Entry {
     identity: HostWeakRoot,
     converter: Converter,
 }
+
+/// Defines the binding's host function `op` on `target` as `name`, with a `length` of zero.
+fn define_host_function(
+    c: &mut Context<'_>,
+    target: RootId,
+    name: &str,
+    op: HostFunctionId,
+) -> Result<(), RootedError> {
+    let f = c.host_function(op)?;
+    let key = c.string_rooted("name");
+    let value = c.string_rooted(name);
+    c.define_data_property_rooted(f, key, value, false, false, true)?;
+    let key = c.string_rooted("length");
+    let zero = c.number(0.0);
+    c.define_data_property_rooted(f, key, zero, false, false, true)?;
+    define(c, target, name, f)?;
+    Ok(())
+}
+
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0binding:icu";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(value) = shared.borrow().builtin_cache.get(CACHE).copied() {
         return Ok(value);
     }
     let result = c.object_rooted()?;
     for (name, op) in [
-        ("getConverter", crate::host::shared_vm::operation!("icuGetConverter")),
+        (
+            "getConverter",
+            crate::host::shared_vm::operation!("icuGetConverter"),
+        ),
         ("decode", crate::host::shared_vm::operation!("icuDecode")),
-        ("getStringWidth", crate::host::shared_vm::operation!("icuStringWidth")),
-        ("transcode", crate::host::shared_vm::operation!("icuTranscode")),
-        ("icuErrName", crate::host::shared_vm::operation!("icuErrorName")),
+        (
+            "getStringWidth",
+            crate::host::shared_vm::operation!("icuStringWidth"),
+        ),
+        (
+            "transcode",
+            crate::host::shared_vm::operation!("icuTranscode"),
+        ),
+        (
+            "icuErrName",
+            crate::host::shared_vm::operation!("icuErrorName"),
+        ),
     ] {
-        let f = c.host_function(op)?;
-        let key = c.string_rooted("name");
-        let value = c.string_rooted(name);
-        c.define_data_property_rooted(f, key, value, false, false, true)?;
-        let key = c.string_rooted("length");
-        let zero = c.number(0.0);
-        c.define_data_property_rooted(f, key, zero, false, false, true)?;
-        define(c, result, name, f)?;
+        define_host_function(c, result, name, op)?;
     }
     let retained = c.retain(result)?;
     shared
@@ -76,7 +101,7 @@ pub(crate) fn get_converter(
     let Ok(converter) = Converter::new(&name, flags & FATAL != 0, flags & IGNORE_BOM != 0) else {
         return Ok(c.undefined());
     };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .icu_converters
@@ -109,11 +134,15 @@ pub(crate) fn decode(
     let handle = args[0];
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[1])? else {
         let e = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(c, e, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::decorate_type_error(
+            c,
+            e,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?;
         return Err(c.throw(e));
     };
     let flags = c.to_number(args[2])? as u32;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .icu_converters
@@ -121,15 +150,7 @@ pub(crate) fn decode(
         .iter()
         .map(|e| e.identity)
         .collect::<Vec<_>>();
-    let mut owner = None;
-    for (i, id) in identities.into_iter().enumerate() {
-        if let Some(value) = c.resolve_host_weak_root(id) {
-            if c.strict_equal_rooted(value, handle)? {
-                owner = Some(i);
-                break;
-            }
-        }
-    }
+    let owner = weak_position(c, identities, handle)?;
     let i = owner.ok_or_else(|| RootedError::host("ICU converter handle is not live"))?;
     let result = shared.borrow_mut().icu_converters.entries[i]
         .converter
@@ -144,7 +165,7 @@ pub(crate) fn decode(
             super::node_errors_shared_vm::decorate_type_error(
                 c,
                 e,
-                "ERR_ENCODING_INVALID_ENCODED_DATA",
+                crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
             )?;
             Err(c.throw(e))
         }

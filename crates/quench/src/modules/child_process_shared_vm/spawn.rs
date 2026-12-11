@@ -3,8 +3,9 @@
 //! last: JS reads and writes stay at the two edges, the operating system's effects between.
 
 use super::{
-    child_cwd, poll, poll_interval, property, property_cwd, property_string, send_exit, set, set_command_arg0,
-    set_string, spawn_error_code, string_array, unreaped_exit_status, Cancellation, NEXT_CHILD_PROCESS_ID,
+    child_cwd, poll, poll_interval, property, property_cwd, property_string, send_exit,
+    set_command_arg0, spawn_error_code, string_array, unreaped_exit_status, Cancellation,
+    CHILD_RESULT_OWNER, NEXT_CHILD_PROCESS_ID,
 };
 use crate::host::node_host::{ChildHandlePhase, ChildProcessEvent, PollSlot, SharedChildProcess};
 use crate::modules::child_process_class_shared_vm::{STDERR, STDOUT};
@@ -12,7 +13,10 @@ use crate::modules::child_process_input_shared_vm::Input;
 use crate::modules::child_process_ipc_shared_vm::Serialization;
 use crate::modules::child_process_options_shared_vm::Identity;
 use crate::modules::child_process_output_shared_vm::Output;
-use crate::modules::child_process_stdio_shared_vm::{self as stdio_shared, Configured, Specification};
+use crate::modules::child_process_stdio_shared_vm::{
+    self as stdio_shared, Configured, Specification,
+};
+use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::{Child, Command};
 use std::sync::{atomic::Ordering, mpsc, Arc, Mutex};
@@ -36,8 +40,15 @@ struct Request {
 /// What starting a child came to: a running child, or the failure Node reports
 /// asynchronously (`errorCode`, `errorMessage`, `errorNumber`).
 enum Start {
-    Running { id: u64, pid: u32 },
-    Failed { code: String, message: String, errno: Option<i32> },
+    Running {
+        id: u64,
+        pid: u32,
+    },
+    Failed {
+        code: String,
+        message: String,
+        errno: Option<i32>,
+    },
 }
 
 /// `spawn(file, args, options)` with its normalized `stdio`: the start record
@@ -52,38 +63,75 @@ pub(super) fn spawn_child_with_stdio(
     let configured = child_cwd(context, &mut command, request.cwd.as_deref())
         .and_then(|_| stdio_shared::configure(&mut command, &request.stdio, request.serialization));
     request.identity.configure(&mut command);
-    let start = match configured.and_then(|configured| command.spawn().map(|child| (child, configured))) {
-        Ok((child, configured)) => run(context, &request.stdio, child, configured)?,
-        Err(error) => failed(context, &request.file, &error)?,
-    };
+    let start =
+        match configured.and_then(|configured| command.spawn().map(|child| (child, configured))) {
+            Ok((child, configured)) => run(context, &request.stdio, child, configured)?,
+            Err(error) => failed(context, &request.file, &error)?,
+        };
     start_record(context, &request.stdio, start)
 }
 
-/// Reads the request from its JS values (the edge in).
-fn request(context: &mut NativeContext<'_>, args: &[RootId], stdio: Vec<Specification>) -> Result<Request, RootedError> {
+/// The argument at `index` when it is present and not nullish.
+fn present_arg(context: &NativeContext<'_>, args: &[RootId], index: usize) -> Option<RootId> {
+    args.get(index)
+        .copied()
+        .filter(|root| !crate::modules::js::is_nullish(context, *root))
+}
+
+/// The file and argument list `spawn` names, read from its JS values.
+fn requested_command(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+) -> Result<(String, Vec<String>), RootedError> {
     let Some(command_arg) = args.first().copied() else {
         let error = context.type_error_rooted("The \"file\" argument must be of type string")?;
         return Err(context.throw(error));
     };
-    let file = context.string_text(command_arg)?.ok_or_else(|| RootedError::host("validated child file missing"))?;
-    let present = |context: &NativeContext<'_>, index: usize| {
-        args.get(index).copied().filter(|root| !crate::modules::js::is_nullish(context, *root))
-    };
-    let arguments = present(context, ARGUMENTS).map(|root| string_array(context, root)).transpose()?.unwrap_or_default();
-    let options = present(context, OPTIONS);
+    let file = context
+        .string_text(command_arg)?
+        .ok_or_else(|| RootedError::host("validated child file missing"))?;
+    let arguments = present_arg(context, args, ARGUMENTS)
+        .map(|root| string_array(context, root))
+        .transpose()?
+        .unwrap_or_default();
+    Ok((file, arguments))
+}
+
+/// Reads the request from its JS values (the edge in).
+fn request(
+    context: &mut NativeContext<'_>,
+    args: &[RootId],
+    stdio: Vec<Specification>,
+) -> Result<Request, RootedError> {
+    let (file, arguments) = requested_command(context, args)?;
+    let options = present_arg(context, args, OPTIONS);
     let text = |context: &mut NativeContext<'_>, name| match options {
         Some(root) => property_string(context, root, name),
         None => Ok(None),
     };
     let argv0 = text(context, "argv0")?;
-    let cwd = options.map(|root| property_cwd(context, root)).transpose()?.flatten();
+    let cwd = options
+        .map(|root| property_cwd(context, root))
+        .transpose()?
+        .flatten();
     let env = options
         .map(|root| property(context, root, "env"))
         .transpose()?
         .filter(|root| context.is_object_rooted(*root).unwrap_or(false));
-    let serialization = text(context, "serialization")?.and_then(|mode| Serialization::from_mode(&mode)).unwrap_or_default();
+    let serialization = text(context, "serialization")?
+        .and_then(|mode| Serialization::from_mode(&mode))
+        .unwrap_or_default();
     let identity = Identity::from_options(context, options)?;
-    Ok(Request { file, arguments, argv0, cwd, env, serialization, identity, stdio })
+    Ok(Request {
+        file,
+        arguments,
+        argv0,
+        cwd,
+        env,
+        serialization,
+        identity,
+        stdio,
+    })
 }
 
 /// The command the request names, its environment applied.
@@ -123,7 +171,7 @@ fn run(
         }
     }
     let (cancel, reap) = waiter(child, pid, sender)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut shared = shared.borrow_mut();
     shared.poll_on(PollSlot::ChildIpc, |runtime, program, _| {
         crate::modules::child_process_ipc_shared_vm::poll(runtime, program)
@@ -148,7 +196,13 @@ struct Streams {
 }
 
 impl Streams {
-    fn take(child: &mut Child, configured: Configured) -> (Self, Option<crate::modules::child_process_ipc_shared_vm::IpcChannel>) {
+    fn take(
+        child: &mut Child,
+        configured: Configured,
+    ) -> (
+        Self,
+        Option<crate::modules::child_process_ipc_shared_vm::IpcChannel>,
+    ) {
         #[cfg(unix)]
         {
             let _ = child;
@@ -156,7 +210,12 @@ impl Streams {
             let (extra_inputs, extra_outputs) = configured
                 .extra_pipes
                 .into_iter()
-                .map(|(index, input, output)| ((index, Input::new(Some(std::fs::File::from(input)))), (index, Output::new(Some(output)))))
+                .map(|(index, input, output)| {
+                    (
+                        (index, Input::new(Some(std::fs::File::from(input)))),
+                        (index, Output::new(Some(output))),
+                    )
+                })
                 .unzip();
             let streams = Self {
                 stdin: Input::new(stdin.map(std::fs::File::from)),
@@ -168,7 +227,12 @@ impl Streams {
             (streams, configured.ipc)
         }
         #[cfg(not(unix))]
-        (Self { stdin: Input::new(child.stdin.take()) }, configured.ipc)
+        (
+            Self {
+                stdin: Input::new(child.stdin.take()),
+            },
+            configured.ipc,
+        )
     }
 
     fn record(
@@ -223,7 +287,9 @@ fn waiter(
     // The loop's wake signal belongs to the spawning thread.
     let signal = crate::modules::napi::thread_wake().ok();
     let wake = move || {
-        if let Some(signal) = &signal { crate::modules::napi::notify_wake(signal); }
+        if let Some(signal) = &signal {
+            crate::modules::napi::notify_wake(signal);
+        }
     };
     let spawned = std::thread::Builder::new()
         .name("quench-child-wait".into())
@@ -251,7 +317,11 @@ fn wait_and_report(
         send_exit(sender, status);
         wake();
     };
-    let mut child = owner.lock().expect("child ownership poisoned").take().expect("child waiter owns process");
+    let mut child = owner
+        .lock()
+        .expect("child ownership poisoned")
+        .take()
+        .expect("child waiter owns process");
     let status = match cancellation {
         Some(cancellation) => wait_cancellable(&mut child, &cancellation),
         None => match unreaped_exit_status(pid) {
@@ -272,7 +342,10 @@ fn wait_and_report(
 
 /// Waits for the child, killing it on cancellation. Linux pidfd cancellation preserves
 /// identity while wait blocks; the fallback serializes cancellation with the sole owner.
-fn wait_cancellable(child: &mut Child, cancellation: &mpsc::Receiver<()>) -> Option<std::process::ExitStatus> {
+fn wait_cancellable(
+    child: &mut Child,
+    cancellation: &mpsc::Receiver<()>,
+) -> Option<std::process::ExitStatus> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Some(status),
@@ -296,7 +369,10 @@ fn wait_cancellable(child: &mut Child, cancellation: &mpsc::Receiver<()>) -> Opt
 fn reported_later(errno: Option<i32>) -> bool {
     #[cfg(unix)]
     return errno.is_some_and(|number| {
-        matches!(number, libc::EACCES | libc::EAGAIN | libc::EMFILE | libc::ENFILE | libc::ENOENT)
+        matches!(
+            number,
+            libc::EACCES | libc::EAGAIN | libc::EMFILE | libc::ENFILE | libc::ENOENT
+        )
     });
     #[cfg(not(unix))]
     {
@@ -307,46 +383,84 @@ fn reported_later(errno: Option<i32>) -> bool {
 
 /// A failed spawn: thrown at once (`spawn CODE` with `errno`, `code`, `syscall`), or the
 /// failure the start record reports.
-fn failed(context: &mut NativeContext<'_>, file: &str, error: &std::io::Error) -> Result<Start, RootedError> {
+fn failed(
+    context: &mut NativeContext<'_>,
+    file: &str,
+    error: &std::io::Error,
+) -> Result<Start, RootedError> {
     let errno = error.raw_os_error();
     let code = spawn_error_code(errno);
     if !reported_later(errno) {
         let exception = context.error_rooted(&format!("spawn {code}"))?;
         if let Some(errno) = errno {
             let errno = context.number(-f64::from(errno));
-            set(context, exception, "errno", errno)?;
+            set_checked(context, exception, "errno", errno, CHILD_RESULT_OWNER)?;
         }
-        set_string(context, exception, "code", &code)?;
-        set_string(context, exception, "syscall", "spawn")?;
+        set_checked_string(context, exception, "code", &code, CHILD_RESULT_OWNER)?;
+        set_checked_string(context, exception, "syscall", "spawn", CHILD_RESULT_OWNER)?;
         return Err(context.throw(exception));
     }
     let message = format!("spawn {file} {code}");
-    Ok(Start::Failed { code, message, errno: errno.map(|number| -number) })
+    Ok(Start::Failed {
+        code,
+        message,
+        errno: errno.map(|number| -number),
+    })
 }
 
 /// Writes what starting came to as the start record (the edge out).
-fn start_record(context: &mut NativeContext<'_>, stdio: &[Specification], start: Start) -> Result<RootId, RootedError> {
+fn start_record(
+    context: &mut NativeContext<'_>,
+    stdio: &[Specification],
+    start: Start,
+) -> Result<RootId, RootedError> {
     let result = context.object_rooted()?;
-    let flags = stdio.iter().map(|specification| context.boolean(specification.piped())).collect::<Vec<_>>();
+    let flags = stdio
+        .iter()
+        .map(|specification| context.boolean(specification.piped()))
+        .collect::<Vec<_>>();
     let flags = context.array_rooted(&flags)?;
-    set(context, result, "piped", flags)?;
+    set_checked(context, result, "piped", flags, CHILD_RESULT_OWNER)?;
     let (id, pid, failure) = match start {
         Start::Running { id, pid } => (id, Some(pid), None),
-        Start::Failed { code, message, errno } => (0, None, Some((code, message, errno))),
+        Start::Failed {
+            code,
+            message,
+            errno,
+        } => (0, None, Some((code, message, errno))),
     };
     let id = context.number(id as f64);
-    set(context, result, "id", id)?;
-    let pid = match pid { Some(pid) => context.number(f64::from(pid)), None => context.null() };
-    set(context, result, "pid", pid)?;
-    let (code, message, errno) = match &failure {
+    set_checked(context, result, "id", id, CHILD_RESULT_OWNER)?;
+    let pid = match pid {
+        Some(pid) => context.number(f64::from(pid)),
+        None => context.null(),
+    };
+    set_checked(context, result, "pid", pid, CHILD_RESULT_OWNER)?;
+    write_failure(context, result, failure.as_ref())?;
+    Ok(result)
+}
+
+/// The start record's failure fields: `errorCode`, `errorMessage` and `errorNumber`, each
+/// `null` for a child that started.
+fn write_failure(
+    context: &mut NativeContext<'_>,
+    result: RootId,
+    failure: Option<&(String, String, Option<i32>)>,
+) -> Result<(), RootedError> {
+    let (code, message, errno) = match failure {
         Some((code, message, errno)) => (Some(code.as_str()), Some(message.as_str()), *errno),
         None => (None, None, None),
     };
     for (name, text) in [("errorCode", code), ("errorMessage", message)] {
-        let value = match text { Some(text) => context.string_rooted(text), None => context.null() };
-        set(context, result, name, value)?;
+        let value = match text {
+            Some(text) => context.string_rooted(text),
+            None => context.null(),
+        };
+        set_checked(context, result, name, value, CHILD_RESULT_OWNER)?;
     }
-    let errno = match errno { Some(number) => context.number(f64::from(number)), None => context.null() };
-    set(context, result, "errorNumber", errno)?;
-    Ok(result)
+    let errno = match errno {
+        Some(number) => context.number(f64::from(number)),
+        None => context.null(),
+    };
+    set_checked(context, result, "errorNumber", errno, CHILD_RESULT_OWNER)
 }

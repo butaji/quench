@@ -31,18 +31,33 @@ pub struct FieldCacheWords {
 }
 
 /// The empty entry: no receiver, no holder, slot zero, no holder layout.
-pub(crate) const EMPTY: FieldCacheWords = FieldCacheWords { receiver: NO_RECEIVER, holder: NO_HOLDER, slot: 0, holder_id: NO_HOLDER_LAYOUT };
+pub(crate) const EMPTY: FieldCacheWords = FieldCacheWords {
+    receiver: NO_RECEIVER,
+    holder: NO_HOLDER,
+    slot: 0,
+    holder_id: NO_HOLDER_LAYOUT,
+};
 
 impl FieldCacheWords {
     /// The stored words of an entry with the values `receiver`, `holder`, `slot` and `holder_id`.
     #[inline(always)]
     pub(crate) const fn encode(receiver: u32, holder: u32, slot: u32, holder_id: u32) -> Self {
-        Self { receiver: receiver ^ EMPTY.receiver, holder: holder ^ EMPTY.holder, slot: slot ^ EMPTY.slot, holder_id: holder_id ^ EMPTY.holder_id }
+        Self {
+            receiver: receiver ^ EMPTY.receiver,
+            holder: holder ^ EMPTY.holder,
+            slot: slot ^ EMPTY.slot,
+            holder_id: holder_id ^ EMPTY.holder_id,
+        }
     }
 
     /// The values a stored entry holds (`receiver`, `holder`, `slot`, `holder_id`), the inverse of `encode`.
     #[inline(always)]
     pub(crate) const fn decode(self) -> (u32, u32, u32, u32) {
-        (self.receiver ^ EMPTY.receiver, self.holder ^ EMPTY.holder, self.slot ^ EMPTY.slot, self.holder_id ^ EMPTY.holder_id)
+        (
+            self.receiver ^ EMPTY.receiver,
+            self.holder ^ EMPTY.holder,
+            self.slot ^ EMPTY.slot,
+            self.holder_id ^ EMPTY.holder_id,
+        )
     }
 }

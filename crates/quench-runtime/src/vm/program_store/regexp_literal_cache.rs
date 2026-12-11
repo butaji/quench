@@ -2,14 +2,28 @@
 
 use super::*;
 
+/// The one object a callee-argument RegExp literal site shares (`Vm::regexp_literal_argument_of`),
+/// and what keeps it unobservable: it is answered again only in `frame`, the frame of the
+/// evaluation that made it (`lane_allocations::regexp_argument_key`), while the current realm is
+/// `realm`, `watch` (on the values of `RegExp.prototype`) is published and the `@@species` fuse of
+/// `constructor` holds.
+pub(crate) struct RegExpArgumentShare {
+    pub(crate) object: Value,
+    /// The layout `object` was proved under: its shape and prototype.
+    pub(crate) receiver: (u32, Value),
+    pub(crate) frame: usize,
+    pub(crate) realm: Value,
+    pub(crate) constructor: Value,
+    pub(crate) watch: crate::heap::PrototypeValueWatch,
+}
+
 impl ProgramStore {
     pub fn constant(&self, id: ProgramId, index: usize) -> Option<Value> {
         self.constants(id).get(index).copied()
     }
 
     pub fn constants(&self, id: ProgramId) -> &[Value] {
-        self.entry(id)
-            .map_or(&[], |entry| &entry.constants[..])
+        self.entry(id).map_or(&[], |entry| &entry.constants[..])
     }
 
     pub fn const_array(
@@ -30,7 +44,11 @@ impl ProgramStore {
     }
 
     pub(crate) fn function_source(&self, id: ProgramId, function: u32) -> Option<Value> {
-        self.entry(id)?.function_sources.get(&function).copied()
+        self.entry(id)?
+            .function_sources
+            .get(function as usize)
+            .copied()
+            .flatten()
     }
 
     pub(crate) fn cache_function_source(
@@ -41,7 +59,7 @@ impl ProgramStore {
     ) -> Option<Value> {
         let entry = self.entry_mut(id)?;
         (function < entry.residual.functions.capacity() as u32).then_some(())?;
-        Some(*entry.function_sources.entry(function).or_insert(source))
+        Some(*grown_slot(&mut entry.function_sources, function as usize).get_or_insert(source))
     }
 
     pub(crate) fn regexp_literal_meta(
@@ -54,37 +72,55 @@ impl ProgramStore {
 
     /// The object receiver-only literal `site` of program `id` shares, once one was made.
     pub(crate) fn regexp_literal_receiver(&self, id: ProgramId, site: usize) -> Option<Value> {
-        self.entry(id)?.regexp_receivers.get(&u32::try_from(site).ok()?).copied()
+        self.entry(id)?
+            .regexp_receivers
+            .get(site)
+            .copied()
+            .flatten()
     }
 
     /// Keeps `object` as the one object receiver-only literal `site` evaluates to.
-    pub(crate) fn cache_regexp_literal_receiver(&mut self, id: ProgramId, site: usize, object: Value) {
-        if let (Some(entry), Ok(site)) = (self.entry_mut(id), u32::try_from(site)) {
-            entry.regexp_receivers.insert(site, object);
+    pub(crate) fn cache_regexp_literal_receiver(
+        &mut self,
+        id: ProgramId,
+        site: usize,
+        object: Value,
+    ) {
+        if let Some(entry) = self.entry_mut(id) {
+            *grown_slot(&mut entry.regexp_receivers, site) = Some(object);
         }
     }
 
     /// The object callee-argument literal `site` of program `id` shares, with what its sharing
     /// was proved under (`Vm::regexp_literal_argument_of`).
-    pub(crate) fn regexp_literal_argument(&self, id: ProgramId, site: usize) -> Option<&RegExpArgumentShare> {
-        self.entry(id)?.regexp_arguments.get(&u32::try_from(site).ok()?)
+    pub(crate) fn regexp_literal_argument(
+        &self,
+        id: ProgramId,
+        site: usize,
+    ) -> Option<&RegExpArgumentShare> {
+        self.entry(id)?.regexp_arguments.get(site)?.as_ref()
     }
 
     /// Keeps `share` as callee-argument literal `site`'s shared object, in place of any
     /// object it shared before, which it never answers again.
-    pub(crate) fn cache_regexp_literal_argument(&mut self, id: ProgramId, site: usize, share: RegExpArgumentShare) {
-        if let (Some(entry), Ok(site)) = (self.entry_mut(id), u32::try_from(site)) {
-            entry.regexp_arguments.insert(site, share);
+    pub(crate) fn cache_regexp_literal_argument(
+        &mut self,
+        id: ProgramId,
+        site: usize,
+        share: RegExpArgumentShare,
+    ) {
+        if let Some(entry) = self.entry_mut(id) {
+            *grown_slot(&mut entry.regexp_arguments, site) = Some(share);
         }
     }
 
     /// Drops callee-argument literal `site`'s shared object, which it never answers again.
     pub(crate) fn forget_regexp_literal_argument(&mut self, id: ProgramId, site: usize) {
-        let Ok(site) = u32::try_from(site) else { return };
-        if self.entry(id).is_some_and(|entry| entry.regexp_arguments.contains_key(&site))
-            && let Some(entry) = self.entry_mut(id)
+        if let Some(slot) = self
+            .entry_mut(id)
+            .and_then(|entry| entry.regexp_arguments.get_mut(site))
         {
-            entry.regexp_arguments.remove(&site);
+            *slot = None;
         }
     }
 
@@ -97,7 +133,9 @@ impl ProgramStore {
         let Some(entry) = self.entry_mut(id) else {
             return false;
         };
-        if site >= entry.regexp_literals.len() && site < entry.residual.regexp_literal_sites.capacity() {
+        if site >= entry.regexp_literals.len()
+            && site < entry.residual.regexp_literal_sites.capacity()
+        {
             entry.regexp_literals.resize(site + 1, None);
         }
         let Some(cached) = entry.regexp_literals.get_mut(site) else {
@@ -109,6 +147,7 @@ impl ProgramStore {
         true
     }
 
+    #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn regexp_literal_record_count(&self, id: ProgramId) -> usize {
         self.entry(id).map_or(0, |entry| {
@@ -134,9 +173,15 @@ impl ProgramStore {
                 entry.minor_root_traces = entry.minor_root_traces.min(age.minors()) - 1;
             }
             roots.extend_from_slice(&entry.constants);
-            roots.extend(entry.function_sources.values().copied());
-            roots.extend(entry.regexp_receivers.values().copied());
-            roots.extend(entry.regexp_arguments.values().flat_map(|share| [share.object, share.realm, share.constructor]));
+            roots.extend(entry.function_sources.iter().flatten().copied());
+            roots.extend(entry.regexp_receivers.iter().flatten().copied());
+            roots.extend(
+                entry
+                    .regexp_arguments
+                    .iter()
+                    .flatten()
+                    .flat_map(|share| [share.object, share.realm, share.constructor]),
+            );
             roots.extend(entry.module_environment);
             roots.extend(entry.root_constants.environment.get());
             roots.extend(entry.import_meta);

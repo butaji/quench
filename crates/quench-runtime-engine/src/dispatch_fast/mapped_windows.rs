@@ -7,15 +7,11 @@
 //! (`LaneStack::window_parameter`). A captured parameter rides the window's locals until a
 //! closure makes the environment, and its slot there after (`ParameterHome`), as a captured
 //! `arguments` object does.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 pub(crate) use quench_runtime::vm::engine_types::ParameterHome;
-
-
-
-
 
 #[quench_macros::ext(DispatchFastMappedWindowsVm)]
 impl Vm {
@@ -30,7 +26,8 @@ impl Vm {
             return;
         };
         // SAFETY: an environment activation's window holds a local for each slot the function binds.
-        let arguments = unsafe { ParameterHome::of(entries, body, usize::from(slot)) }.read(self.heap_reads());
+        let arguments =
+            unsafe { ParameterHome::of(entries, body, usize::from(slot)) }.read(self.heap_reads());
         if let Some(object) = self.object_mut(arguments) {
             object.set_window_depth(depth);
         }

@@ -45,23 +45,37 @@ pub struct Hot {
 
 /// The leading digits of `text`, read as a number.
 fn number<T: FromStr>(text: &str) -> Option<T> {
-    text.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()
+    text.chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
 }
 
 /// The value of the field `prefix` among `fields`.
 fn field<T: FromStr>(fields: &[&str], prefix: &str) -> Option<T> {
-    fields.iter().find_map(|field| number(field.strip_prefix(prefix)?))
+    fields
+        .iter()
+        .find_map(|field| number(field.strip_prefix(prefix)?))
 }
 
 fn dump(line: &str) -> Option<Dump> {
     let fields: Vec<&str> = line.strip_prefix(DUMP_PREFIX)?.split_whitespace().collect();
     let (&name, &kind) = (fields.first()?, fields.get(1)?);
     let site = match kind {
-        LOOP_KIND => Site::Loop { header: field(&fields, HEADER_FIELD)? },
-        BODY_KIND => Site::Body { function: field(&fields, FUNCTION_FIELD)?, scalar: field(&fields, SCALAR_FIELD) },
+        LOOP_KIND => Site::Loop {
+            header: field(&fields, HEADER_FIELD)?,
+        },
+        BODY_KIND => Site::Body {
+            function: field(&fields, FUNCTION_FIELD)?,
+            scalar: field(&fields, SCALAR_FIELD),
+        },
         _ => return None,
     };
-    Some(Dump { name: name.to_owned(), site })
+    Some(Dump {
+        name: name.to_owned(),
+        site,
+    })
 }
 
 /// The regions a run dumped, in compilation order.
@@ -74,13 +88,19 @@ fn sites(stats: &str) -> impl Iterator<Item = (u32, u64)> {
     stats
         .split(SITE_HEADER_KEY)
         .skip(1)
-        .filter(|site| site.split_once(SITE_STATUS_KEY).is_some_and(|(_, status)| status.starts_with(ADMITTED)))
+        .filter(|site| {
+            site.split_once(SITE_STATUS_KEY)
+                .is_some_and(|(_, status)| status.starts_with(ADMITTED))
+        })
         .filter_map(|site| Some((number(site)?, number(site.split_once(SITE_COUNT_KEY)?.1)?)))
 }
 
 /// One function's statistics: its id and its admitted sites.
 fn function_sites(stats: &str) -> impl Iterator<Item = (Hot, u64)> + '_ {
-    let function = stats.split_once(STATS_FUNCTION_KEY).and_then(|(_, rest)| number(rest)).unwrap_or_default();
+    let function = stats
+        .split_once(STATS_FUNCTION_KEY)
+        .and_then(|(_, rest)| number(rest))
+        .unwrap_or_default();
     sites(stats).map(move |(header, count)| (Hot { function, header }, count))
 }
 
@@ -88,7 +108,10 @@ fn function_sites(stats: &str) -> impl Iterator<Item = (Hot, u64)> + '_ {
 pub fn kernel_runs(stderr: &str, header: u32) -> bool {
     stderr
         .lines()
-        .filter_map(|line| line.strip_prefix(KERNEL_PREFIX)?.strip_suffix(KERNEL_SUFFIX))
+        .filter_map(|line| {
+            line.strip_prefix(KERNEL_PREFIX)?
+                .strip_suffix(KERNEL_SUFFIX)
+        })
         .any(|span| number::<u32>(span) == Some(header))
 }
 
@@ -121,16 +144,34 @@ mod tests {
         assert_eq!(
             found,
             [
-                Dump { name: "code-000".into(), site: Site::Loop { header: 7 } },
-                Dump { name: "code-001".into(), site: Site::Loop { header: 4 } },
-                Dump { name: "code-002".into(), site: Site::Body { function: 3, scalar: Some(64) } },
+                Dump {
+                    name: "code-000".into(),
+                    site: Site::Loop { header: 7 }
+                },
+                Dump {
+                    name: "code-001".into(),
+                    site: Site::Loop { header: 4 }
+                },
+                Dump {
+                    name: "code-002".into(),
+                    site: Site::Body {
+                        function: 3,
+                        scalar: Some(64)
+                    }
+                },
             ]
         );
     }
 
     #[test]
     fn the_hot_loop_is_the_admitted_site_with_the_most_back_edges() {
-        assert_eq!(hot_loop(STDERR), Some(Hot { function: 3, header: 4 }));
+        assert_eq!(
+            hot_loop(STDERR),
+            Some(Hot {
+                function: 3,
+                header: 4
+            })
+        );
         assert_eq!(hot_loop("nothing\n"), None);
     }
 

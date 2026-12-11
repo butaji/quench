@@ -20,8 +20,17 @@ use std::{
 /// module, and small hot callees storing fields past their caches by default (cdjs,
 /// gbemu, Box2D: lane leaf calls into views the JS tier claims) and through getters
 /// (chai-wtb, jsdom-d3-startup).
-const DEFAULT_TESTS: &[&str] =
-    &["typescript-lib", "lazy-collections", "chai-wtb", "doxbee-async", "zlib-wasm", "cdjs", "gbemu", "Box2D", "jsdom-d3-startup"];
+const DEFAULT_TESTS: &[&str] = &[
+    "typescript-lib",
+    "lazy-collections",
+    "chai-wtb",
+    "doxbee-async",
+    "zlib-wasm",
+    "cdjs",
+    "gbemu",
+    "Box2D",
+    "jsdom-d3-startup",
+];
 /// Driver arguments that make each test one short run: a score needs a worst case, which
 /// needs more than the one iteration it is the worst of.
 const SMOKE_DRIVER_ARGUMENTS: &[&str] = &["--iteration-count=2", "--worst-case-count=1"];
@@ -39,23 +48,33 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let (no_jit, tests): (Vec<String>, Vec<String>) = args.partition(|arg| arg == "--no-jit");
-    let tests: Vec<String> =
-        if tests.is_empty() { DEFAULT_TESTS.iter().map(|test| test.to_string()).collect() } else { tests };
+    let tests: Vec<String> = if tests.is_empty() {
+        DEFAULT_TESTS.iter().map(|test| test.to_string()).collect()
+    } else {
+        tests
+    };
     if let Some(unknown) = tests.iter().find(|test| !known(test)) {
         eprintln!("jetstream-smoke: unknown JetStream test {unknown}");
         return ExitCode::from(2);
     }
-    let prelude = env::temp_dir().join(format!("jetstream-smoke-prelude-{}.js", std::process::id()));
+    let prelude =
+        env::temp_dir().join(format!("jetstream-smoke-prelude-{}.js", std::process::id()));
     if let Err(error) = fs::write(&prelude, jetstream::prelude()) {
         eprintln!("jetstream-smoke: cannot write the prelude: {error}");
         return ExitCode::from(2);
     }
-    let failures = tests.iter().filter(|test| !passes(&quench, &prelude, no_jit.is_empty(), test)).count();
+    let failures = tests
+        .iter()
+        .filter(|test| !passes(&quench, &prelude, no_jit.is_empty(), test))
+        .count();
     let _ = fs::remove_file(&prelude);
     if failures == 0 {
         ExitCode::SUCCESS
     } else {
-        eprintln!("jetstream-smoke: {failures} of {} tests failed", tests.len());
+        eprintln!(
+            "jetstream-smoke: {failures} of {} tests failed",
+            tests.len()
+        );
         ExitCode::FAILURE
     }
 }
@@ -66,6 +85,9 @@ fn known(test: &str) -> bool {
         || fs::read_to_string(Path::new(jetstream::SUITE_DIR).join("JetStreamDriver.js"))
             .is_ok_and(|driver| driver.contains(&format!("name: \"{test}\"")))
 }
+
+/// The last lines of a failed test's stderr that its report repeats.
+const STDERR_TAIL_LINES: usize = 5;
 
 /// Whether `test` exits successfully and prints its score, reporting the outcome either way.
 fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
@@ -111,20 +133,33 @@ fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
             println!("ok   {test}: score {score} in {seconds:.1}s");
             true
         }
-        (succeeded, _) => {
-            let reason = if started.elapsed() > TEST_TIMEOUT {
-                format!("timed out after {}s", TEST_TIMEOUT.as_secs())
-            } else if !succeeded {
-                format!("exited with {}", output.status)
-            } else {
-                "printed no score".into()
-            };
-            println!("FAIL {test}: {reason}");
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            for line in stderr.lines().rev().take(5).collect::<Vec<_>>().into_iter().rev() {
-                println!("     {line}");
-            }
+        _ => {
+            report_failure(test, &output, started);
             false
         }
+    }
+}
+
+/// Prints why `test` failed (its timeout, its exit status, or its missing score), then the last
+/// lines of its stderr.
+fn report_failure(test: &str, output: &std::process::Output, started: Instant) {
+    let reason = if started.elapsed() > TEST_TIMEOUT {
+        format!("timed out after {}s", TEST_TIMEOUT.as_secs())
+    } else if !output.status.success() {
+        format!("exited with {}", output.status)
+    } else {
+        "printed no score".into()
+    };
+    println!("FAIL {test}: {reason}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for line in stderr
+        .lines()
+        .rev()
+        .take(STDERR_TAIL_LINES)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        println!("     {line}");
     }
 }

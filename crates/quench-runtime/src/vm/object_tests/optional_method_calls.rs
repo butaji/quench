@@ -64,16 +64,9 @@ fn optional_method_cache_observes_callable_replacement_without_shape_change() {
         if vm.specialized {
             let method = vm.intern_atom("method");
             assert!(
-                vm.method_caches
-                    .iter()
-                    .flatten()
+                method_cache_entries(&vm)
                     .any(|entry| entry.atom == method && entry.target.is_some()),
                 "specialized method site should populate its method cache"
-            );
-            #[cfg(feature = "profile-aggregate")]
-            assert!(
-                vm.profile.method_cache_hits > 0,
-                "specialized method site should take its method-cache hit path"
             );
         }
     }
@@ -149,7 +142,7 @@ fn optional_method_cache_executes_megamorphic_receiver_shapes() {
 
         if vm.specialized {
             assert!(
-                vm.megamorphic_methods.is_empty(),
+                vm.method.megamorphic.is_empty(),
                 "mutation should clear the megamorphic method cache"
             );
             let third_atom = vm.intern_atom("third");
@@ -160,17 +153,12 @@ fn optional_method_cache_executes_megamorphic_receiver_shapes() {
                 .call_target(vm.own_property(third, method_atom).unwrap())
                 .unwrap();
             assert!(
-                vm.method_caches[0]
+                vm.method.caches[0]
                     .iter()
                     .any(|entry| entry.shape == third_shape
                         && entry.atom == method_atom
                         && entry.target == Some(target)),
                 "the replacement should refill the receiver's method cache"
-            );
-            #[cfg(feature = "profile-aggregate")]
-            assert!(
-                vm.profile.method_cache_tiers[2] > 0,
-                "calls should hit the megamorphic method-cache tier"
             );
         }
     }

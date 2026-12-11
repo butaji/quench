@@ -87,7 +87,8 @@ impl Vm {
         let year = self.plain_date_optional_integer(p, year_value)?;
         let constrain = self.plain_date_overflow(p, options)?;
         let year = self.resolve_calendar_year(p, &calendar, year, era.as_deref(), era_year)?;
-        let month = self.bag_year_month_month(p, (month, month_code), (&calendar, year, constrain))?;
+        let month =
+            self.bag_year_month_month(p, (month, month_code), (&calendar, year, constrain))?;
         let iso = quench_intl::calendar_year_month_reference_date(
             year,
             month as u32,

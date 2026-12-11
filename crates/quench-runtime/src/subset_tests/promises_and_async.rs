@@ -7,7 +7,9 @@ use super::*;
 #[test]
 fn awaited_rejections_reach_handlers_with_their_registers() {
     assert_eq!(
-        output("async function f() { var err = {}; try { await Promise.reject(err); } catch (e) { print(e === err); } } f();"),
+        output(
+            "async function f() { var err = {}; try { await Promise.reject(err); } catch (e) { print(e === err); } } f();"
+        ),
         ["true"]
     );
 }
@@ -16,7 +18,9 @@ fn awaited_rejections_reach_handlers_with_their_registers() {
 #[test]
 fn proxy_iterators_close_through_their_get_trap() {
     assert_eq!(
-        output("const log = []; const it = new Proxy({ next() { return { done: false, value: 1 }; } }, { get(t, k) { log.push(String(k)); return t[k]; } }); const [a] = { [Symbol.iterator]() { return it; } }; print(log.join());"),
+        output(
+            "const log = []; const it = new Proxy({ next() { return { done: false, value: 1 }; } }, { get(t, k) { log.push(String(k)); return t[k]; } }); const [a] = { [Symbol.iterator]() { return it; } }; print(log.join());"
+        ),
         ["next,return"]
     );
 }
@@ -51,16 +55,14 @@ function chain(n) { let p = Promise.resolve(0); for (let i = 0; i < n; i++) p = 
   print(log.join(" "));
 })();
 "#;
-    assert_eq!(output(source), ["50 ctor true false species ctor true false ctor true ctor ctor true 10"]);
+    assert_eq!(
+        output(source),
+        ["50 ctor true false species ctor true false ctor true ctor ctor true 10"]
+    );
 }
 
-#[test]
-fn generators_resumed_in_place_keep_iteration_semantics() {
-    // A generator's `next()` from a frame or a lane iteration step resumes over its record or
-    // as the native `next` (`Vm::resume_generator_step`), its `yield` and return completing the call: for-of,
-    // explicit steps, nesting, delegation, throws, `finally` on an early exit, a re-entrant
-    // step, closures over its locals, `arguments`, `with` and a resumed value.
-    let source = r#"
+/// The `source` text of `generators_resumed_in_place_keep_iteration_semantics`.
+const GENERATORS_RESUMED_IN_PLACE_KEEP_ITERATION_SEMANTICS_SOURCE: &str = r#"
 const out = [];
 function* range(n) { for (let i = 0; i < n; i++) yield i; }
 let s = 0; for (const v of range(1000)) s += v; out.push(s);
@@ -87,22 +89,35 @@ let deep = 0; function* rec(n) { if (n > 0) yield* rec(n - 1); yield n; } for (c
 const objGen = { *[Symbol.iterator]() { yield* [5, 6]; } }; out.push([...objGen].join());
 print(out.join(" "));
 "#;
+
+#[test]
+fn generators_resumed_in_place_keep_iteration_semantics() {
+    // A generator's `next()` from a frame or a lane iteration step resumes over its record or
+    // as the native `next` (`Vm::resume_generator_step`), its `yield` and return completing the call: for-of,
+    // explicit steps, nesting, delegation, throws, `finally` on an early exit, a re-entrant
+    // step, closures over its locals, `arguments`, `with` and a resumed value.
+    let source = GENERATORS_RESUMED_IN_PLACE_KEEP_ITERATION_SEMANTICS_SOURCE;
     assert_eq!(
         output(source),
-        ["499500 [{\"value\":0,\"done\":false},{\"value\":1,\"done\":false},{\"value\":2,\"done\":false},{\"done\":true},{\"done\":true}] 0,1,10,11,20,21 1,2,3,4 t1 boom caught boom {\"done\":true} f1 finally TypeError 1,2 3 {\"value\":3,\"done\":true} 3,true 7,8 55 5,6"]
+        [
+            "499500 [{\"value\":0,\"done\":false},{\"value\":1,\"done\":false},{\"value\":2,\"done\":false},{\"done\":true},{\"done\":true}] 0,1,10,11,20,21 1,2,3,4 t1 boom caught boom {\"done\":true} f1 finally TypeError 1,2 3 {\"value\":3,\"done\":true} 3,true 7,8 55 5,6"
+        ]
     );
     let resumed = r#"
 "use strict";
 function* g(){ const x = yield 1; yield x * 2; }
 const it = g(); const a = it.next(); const b = it.next(21); const c = it.next(); print(JSON.stringify([a, b, c]));
 "#;
-    assert_eq!(output(resumed), ["[{\"value\":1,\"done\":false},{\"value\":42,\"done\":false},{\"done\":true}]"]);
+    assert_eq!(
+        output(resumed),
+        ["[{\"value\":1,\"done\":false},{\"value\":42,\"done\":false},{\"done\":true}]"]
+    );
 }
 
 #[test]
 fn for_of_steps_that_read_done_and_value_in_place_keep_iteration_semantics() {
     // A for-of step over a plain array writes its `done` and `value` registers itself
-    // (`iterator_step_reads_miss`): arrays with holes, growing and shrinking under the loop,
+    // (the general step): arrays with holes, growing and shrinking under the loop,
     // `break` and `continue`, destructuring, typed arrays and strings, generators, a patched
     // `%ArrayIteratorPrototype%.next`, an own `Symbol.iterator`, a throw out of the body and
     // a binding that outlives the loop. Node 26 prints the same.
@@ -127,7 +142,10 @@ let last; for (last of [5, 6]) {} out.push(last);
 print(out.join(" "));
 })();
 "#;
-    assert_eq!(output(source), ["6 304 0 9 012 333 1,2,10,20,100,200 3 2 a1b2 0x1y 15 3 3 40 t1 6"]);
+    assert_eq!(
+        output(source),
+        ["6 304 0 9 012 333 1,2,10,20,100,200 3 2 a1b2 0x1y 15 3 3 40 t1 6"]
+    );
 }
 
 #[test]
@@ -157,7 +175,9 @@ Promise.all(runs).then((values) => { print(values.join(" ") + " | " + log.join("
 "#;
     assert_eq!(
         output(source),
-        ["3 15 caught late1 caught e2 25 210 6 | m1,l1,m7,l7,sync after mid,m0,l0,L1,L7,f2,L0,t1,M2,M14,f1,M0,t2,t3,m1,l1,t4,L1,M2,m2,l2,L2,M4,m3,l3,L3,M6,m4,l4,L4,M8"]
+        [
+            "3 15 caught late1 caught e2 25 210 6 | m1,l1,m7,l7,sync after mid,m0,l0,L1,L7,f2,L0,t1,M2,M14,f1,M0,t2,t3,m1,l1,t4,L1,M2,m2,l2,L2,M4,m3,l3,L3,M6,m4,l4,L4,M8"
+        ]
     );
 }
 
@@ -189,6 +209,8 @@ Promise.all(runs).then((values) => { print(values.map(String).join(" ") + " | " 
 "#;
     assert_eq!(
         output(source),
-        ["1 2 T [object Object] sub pc c:r g:boom 2450 1,2 | p0,q0,t0,g0,s0,c0,ctor,p1:1,q1:2,then,g1:[object Object],c1:pc,tick1,p2,q2,t1:T,g2,c2,tick2,t2,s1:sub,tick3,s2 | 3"]
+        [
+            "1 2 T [object Object] sub pc c:r g:boom 2450 1,2 | p0,q0,t0,g0,s0,c0,ctor,p1:1,q1:2,then,g1:[object Object],c1:pc,tick1,p2,q2,t1:T,g2,c2,tick2,t2,s1:sub,tick3,s2 | 3"
+        ]
     );
 }

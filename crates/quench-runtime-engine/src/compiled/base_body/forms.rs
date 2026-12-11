@@ -1,12 +1,12 @@
 //! The forms a whole-function body makes in place: each has its row (or its helper step), and a body
 //! that holds it runs as the interpreter does, with the interpreter's step behind a fast arm.
+use super::tests::{run_after, run_both, run_in};
+use crate::compiled::base_region::fast_rows;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::tests::{run_after, run_both, run_in};
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use quench_runtime::JitMode;
 use quench_runtime::bytecode::Op as Opcode;
-use crate::compiled::base_region::fast_rows;
-use crate::test_oracle::{assert_tier_agrees, Expect, Tier};
 
 /// A read of a binding in its temporal dead zone, and an assignment that is no initialization, leave a fast row
 /// into the interpreter's step, which raises; an initialized binding is read and written by the row.
@@ -44,7 +44,10 @@ fn typeof_strings_are_the_interned_table_entries() {
     );
     assert_eq!(interpreted, compiled);
     assert!(runs > 100, "the bodies ran {runs} times");
-    assert!(fast_rows(Opcode::Unary) > before, "no typeof string fast row");
+    assert!(
+        fast_rows(Opcode::Unary) > before,
+        "no typeof string fast row"
+    );
 }
 
 /// `super()` binds the derived constructor's `this` and the rows after it read the receiver it bound: the helper
@@ -65,21 +68,29 @@ fn initialize_this_publishes_the_receiver_to_the_rows_after_it() {
 /// `in`, a `typeof` string, a binary operator of a constant and a register): each runs as a native callee, where
 /// the step helper links the frames and makes the step from the activation's registers, so no callee's body is
 /// left at a step: every run of a body completes its activation (a leave, a helper's miss in a callee included, ends a
-/// run without it), so the leaves the b-jit counted are zero.
+/// run without it), so the leaves the b-jit counted are zero. A receiver of another layout (`{}`) is the `in` jump's
+/// leave, where the interpreter decides (`instanceof_and_in_jumps_are_rows_followed_by_the_branch`): it prints what the
+/// interpreter prints, in a run of its own.
 #[test]
 fn a_ten_deep_call_chain_makes_its_steps_in_the_callees() {
     let links: String = (1..=10).map(|depth| {
         let inner = if depth == 10 { "0".to_string() } else { format!("link{}(o, n)", depth + 1) };
         format!("function link{depth}(o, n) {{ const k = typeof o; return {inner} + (o instanceof Object ? 1 : 0) + ('p' in o ? 2 : 0) + k.length + (n % {depth}) + n * 3; }}\n")
     }).collect();
-    let (interpreted, compiled, [runs, returns]) = run_both(&format!(
-        "{links}let t = 0; const o = {{ p: 1 }};
+    let driver = "let t = 0; const o = { p: 1 };
          for (let k = 0; k < 400; k++) t = (t + link1(o, k)) | 0;
-         print(t); print(link1(o, 7)); print(link1({{}}, 3));"
-    ));
+         print(t); print(link1(o, 7));";
+    let (interpreted, compiled, _) = run_both(&format!("{links}{driver} print(link1({{}}, 3));"));
+    assert_eq!(interpreted, compiled);
+    let (interpreted, compiled, [runs, returns]) = run_both(&format!("{links}{driver}"));
     assert_eq!(interpreted, compiled);
     assert!(runs > 1000, "the bodies ran {runs} times");
-    assert_eq!(runs - returns, 0, "{} of {runs} body runs left for the interpreter", runs - returns);
+    assert_eq!(
+        runs - returns,
+        0,
+        "{} of {runs} body runs left for the interpreter",
+        runs - returns
+    );
 }
 
 /// A call that binds `this` (`super(...)` with an argument that is a call) and a direct `eval` are the helper's own
@@ -110,7 +121,12 @@ fn a_numeric_operator_with_a_local_target_is_a_helper_step() {
     );
     assert_eq!(interpreted, compiled);
     assert!(runs > 100, "the bodies ran {runs} times");
-    assert_eq!(runs, returns, "{} of {runs} body runs left for the interpreter", runs - returns);
+    assert_eq!(
+        runs,
+        returns,
+        "{} of {runs} body runs left for the interpreter",
+        runs - returns
+    );
 }
 
 /// `v instanceof C` of a constructor the VM proved steady is the fast row over the value's chain (the constructor a
@@ -207,7 +223,14 @@ fn environment_declarations_and_reads_run_in_a_body_without_leaving() {
          let t = 0; for (let k = 0; k < 300; k++) t = (t + tally(8 + k % 5)) | 0;
          print(t); print(tally(3));";
     for tier in [Tier::BJit, Tier::UJit] {
-        assert_tier_agrees(source, tier, Expect { completed: 101, leaves: 0 });
+        assert_tier_agrees(
+            source,
+            tier,
+            Expect {
+                completed: 101,
+                leaves: 0,
+            },
+        );
     }
 }
 
@@ -260,7 +283,10 @@ fn instanceof_and_in_jumps_are_rows_followed_by_the_branch() {
     );
     assert_eq!(interpreted, compiled);
     assert!(runs > 100, "the bodies ran {runs} times");
-    assert!(fast_rows(Opcode::JumpBinaryFalse) > before, "no instanceof or `in` jump row");
+    assert!(
+        fast_rows(Opcode::JumpBinaryFalse) > before,
+        "no instanceof or `in` jump row"
+    );
 }
 
 /// `o.m(x)` and `this.m(x)` are a load of the method (`GetField`) followed by a plain call of the register that holds it, which is a direct
@@ -282,7 +308,10 @@ fn a_method_call_of_a_cached_callee_is_a_direct_call_after_its_load() {
          print(drive(a, 6));",
     );
     assert_eq!(interpreted, compiled);
-    assert!(runs > 100 && returns > 100, "the bodies ran {runs} times and completed {returns}");
+    assert!(
+        runs > 100 && returns > 100,
+        "the bodies ran {runs} times and completed {returns}"
+    );
     assert!(fast_rows(Opcode::Call) > before, "no direct call row");
 }
 
@@ -306,7 +335,10 @@ fn global_lexical_bindings_are_read_and_written_live_by_rows() {
          print(t); print(counter);",
     );
     assert_eq!(interpreted, compiled);
-    assert!(runs > 100 && returns > 100, "the bodies ran {runs} times and completed {returns}");
+    assert!(
+        runs > 100 && returns > 100,
+        "the bodies ran {runs} times and completed {returns}"
+    );
     for (op, before) in ops.into_iter().zip(before) {
         assert!(fast_rows(op) > before, "{op:?} has no lexical binding row");
     }

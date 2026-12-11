@@ -6,9 +6,9 @@
 //! must be told apart (a union of classes) holds its class in its first word, read and written as a
 //! field. Every tier that keeps an object in this layout lowers through these rows.
 
+use super::Stage;
 use super::machine::{Lane, MachineScalar, Unary};
 use super::region::Region;
-use super::Stage;
 
 /// The bytes of one field word: every field takes a word, whatever it holds.
 pub const FIELD_BYTES: usize = 8;
@@ -20,48 +20,104 @@ pub enum Held {
     Int32,
     Float64,
     Word,
+    /// A boolean: one byte, 0 or 1.
+    Byte,
 }
 
-/// A field's place: its byte offset in the record and the representation it holds.
+/// A field's place: its byte offset in the record, the representation it holds, and the property atom
+/// it holds where it is an object's named field (its alias region, `Access::property`); a record's own
+/// words (a class word, a length, a slot) name none.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Place {
     pub offset: i32,
     pub held: Held,
+    pub property: Option<u32>,
 }
 
 impl Place {
     /// The place of the word `index` past a record's start (its fields after any header words).
     pub fn word(index: usize, held: Held) -> Self {
-        Place { offset: (index * FIELD_BYTES) as i32, held }
+        Place {
+            offset: (index * FIELD_BYTES) as i32,
+            held,
+            property: None,
+        }
     }
 }
 
-/// The field at `place` of `record`.
+/// The field at `place` of `record`: a field word's region is its property, else its offset (`Region::Fields`).
 #[inline(always)]
 pub fn read<S: Stage>(stage: &mut S, record: S::Word, place: Place) -> S::Word {
-    let at = Region::ObjectSlots.mutable();
-    match place.held {
-        Held::Int32 => stage.load_i32(at, record, place.offset),
-        Held::Float64 => stage.load_f64(at, record, place.offset),
-        Held::Word => stage.load_u64(at, record, place.offset),
-    }
+    load(stage, Region::Fields, record, place)
 }
 
 /// Writes `value` to the field at `place` of `record`.
 #[inline(always)]
 pub fn write<S: Stage>(stage: &mut S, record: S::Word, place: Place, value: S::Word) {
-    let at = Region::ObjectSlots.mutable();
+    store(stage, Region::Fields, record, place, value)
+}
+
+/// The element at `place` past `address` (an array's word, by a computed index or by its constant
+/// one): every element word is in one region, apart from field words, since an index can reach any.
+#[inline(always)]
+pub fn read_element<S: Stage>(stage: &mut S, address: S::Word, place: Place) -> S::Word {
+    load(stage, Region::ObjectSlots, address, place)
+}
+
+/// Writes `value` to the element at `place` past `address` (`read_element`).
+#[inline(always)]
+pub fn write_element<S: Stage>(stage: &mut S, address: S::Word, place: Place, value: S::Word) {
+    store(stage, Region::ObjectSlots, address, place, value)
+}
+
+#[inline(always)]
+fn load<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place) -> S::Word {
+    let at = region.mutable().holding(place.property);
     match place.held {
-        Held::Int32 => stage.store_u32(at, record, place.offset, value),
-        Held::Float64 => stage.store_f64(at, record, place.offset, value),
-        Held::Word => stage.store_u64(at, record, place.offset, value),
+        Held::Int32 => stage.load_i32(at, base, place.offset),
+        Held::Float64 => stage.load_f64(at, base, place.offset),
+        Held::Word => stage.load_u64(at, base, place.offset),
+        Held::Byte => stage.load_u8(at, base, place.offset),
+    }
+}
+
+#[inline(always)]
+fn store<S: Stage>(stage: &mut S, region: Region, base: S::Word, place: Place, value: S::Word) {
+    let at = region.mutable().holding(place.property);
+    match place.held {
+        Held::Int32 => stage.store_u32(at, base, place.offset, value),
+        Held::Float64 => stage.store_f64(at, base, place.offset, value),
+        Held::Word => stage.store_u64(at, base, place.offset, value),
+        Held::Byte => stage.store_u8(at, base, place.offset, value),
     }
 }
 
 /// The address of the word at the int32 `index` (non-negative by its fact) of the words at `base`.
 #[inline(always)]
-pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(stage: &mut S, base: <S as Stage>::Word, index: <S as Stage>::Word) -> <S as Stage>::Word {
+pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+    stage: &mut S,
+    base: <S as Stage>::Word,
+    index: <S as Stage>::Word,
+) -> <S as Stage>::Word {
     let wide = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
+    scaled_address(stage, base, wide)
+}
+
+/// The address of the word at the int32 `index` of any sign, of the words at `base`: the int32 sign-extended, so a
+/// negative index steps back from `base`.
+#[inline(always)]
+pub fn element_signed<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
+    stage: &mut S,
+    base: <S as Stage>::Word,
+    index: <S as Stage>::Word,
+) -> <S as Stage>::Word {
+    let wide = stage.raw_unary(Unary::SignExtend(Lane::I64), index);
+    scaled_address(stage, base, wide)
+}
+
+/// `base` plus the int64 word index `wide` in words.
+#[inline(always)]
+fn scaled_address<S: Stage>(stage: &mut S, base: S::Word, wide: S::Word) -> S::Word {
     let offset = Stage::mul_imm(stage, wide, FIELD_BYTES as u64);
     Stage::add(stage, base, offset)
 }

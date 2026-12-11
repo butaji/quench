@@ -3,7 +3,11 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn static_get(&mut self, object: &Expression<'_>, key: &str) -> Register {
+    pub(in crate::compile::ast) fn static_get(
+        &mut self,
+        object: &Expression<'_>,
+        key: &str,
+    ) -> Register {
         if key == LENGTH
             && let Some(slot) = self.arguments_binding_slot(object)
         {
@@ -19,28 +23,40 @@ impl FunctionCompiler<'_, '_> {
             && matches!(&inner.object, Expression::ThisExpression(_))
             && self.this_override.is_none()
         {
-            let dst = self.reg();
-            let first = self.owner.atom(inner.property.name.as_str());
-            let second = self.owner.atom(key);
-            let site = self.owner.cache_site();
-            let second_site = self.owner.cache_site();
-            let access = self.field_site(FieldBase::THIS, (first, site), Some((second, second_site)));
-            let first_offset = self.owner.source_offset(inner.property.span.start);
-            self.owner.field_sites[access as usize].sources[0] = FieldSite::source_word(Some(first_offset));
-            self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
-            return dst;
+            return self.this_nested_field_get(inner, key);
         }
         let dst = self.reg();
         let atom = self.owner.atom(key);
         let cache = self.owner.cache_site();
         let base = if matches!(object, Expression::ThisExpression(_)) {
-            self.this_override
-                .map(FieldBase::register)
-                .unwrap_or(FieldBase::THIS)
+            self.this_field_base()
         } else {
             FieldBase::register(self.expression(object))
         };
         self.emit(Op::GetField, dst, base.0, cache, atom);
+        dst
+    }
+
+    /// The base a field of `this` is read through: the frame's own `this`, or the register an override holds it in.
+    pub(in crate::compile::ast) fn this_field_base(&self) -> FieldBase {
+        self.this_override
+            .map(FieldBase::register)
+            .unwrap_or(FieldBase::THIS)
+    }
+
+    /// `this.first.key`: one read of `key` from the object `this.first` (a nested field site
+    /// that keeps `first`'s source offset).
+    fn this_nested_field_get(&mut self, inner: &StaticMemberExpression<'_>, key: &str) -> Register {
+        let dst = self.reg();
+        let first = self.owner.atom(inner.property.name.as_str());
+        let second = self.owner.atom(key);
+        let site = self.owner.cache_site();
+        let second_site = self.owner.cache_site();
+        let access = self.field_site(FieldBase::THIS, (first, site), Some((second, second_site)));
+        let first_offset = self.owner.source_offset(inner.property.span.start);
+        self.owner.sites.field_sites[access as usize].sources[0] =
+            FieldSite::source_word(Some(first_offset));
+        self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
         dst
     }
 
@@ -50,8 +66,8 @@ impl FunctionCompiler<'_, '_> {
         first: (Atom, u16),
         second: Option<(Atom, u16)>,
     ) -> u32 {
-        let site = self.owner.field_sites.len() as u32;
-        self.owner.field_sites.push(FieldSite {
+        let site = self.owner.sites.field_sites.len() as u32;
+        self.owner.sites.field_sites.push(FieldSite {
             base,
             first,
             second,
@@ -104,23 +120,7 @@ impl FunctionCompiler<'_, '_> {
             let receiver = self.reg();
             self.emit(Op::LoadThis, receiver, 0, 0, 0);
         }
-        let object =
-            if matches!(object, Expression::Super(_)) && !self.super_static && !self.super_home {
-                let base = self.expression(object);
-                let prototype = self.reg();
-                let atom = self.owner.atom("prototype");
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    prototype,
-                    FieldBase::register(base).0,
-                    cache,
-                    atom,
-                );
-                prototype
-            } else {
-                self.expression(object)
-            };
+        let object = self.computed_object(object);
         match self.static_property_key(key) {
             Some(StaticKey::Index(index)) => {
                 let (dst, index) = (self.reg(), self.literal(Constant::Number(f64::from(index))));
@@ -148,12 +148,43 @@ impl FunctionCompiler<'_, '_> {
         dst
     }
 
+    /// The object a computed read addresses: a `super` base's prototype when the read has no
+    /// static or home object of its own, else the object's value.
+    fn computed_object(&mut self, object: &Expression<'_>) -> Register {
+        if matches!(object, Expression::Super(_)) && !self.super_static && !self.super_home {
+            let base = self.expression(object);
+            let prototype = self.reg();
+            let atom = self.owner.atom("prototype");
+            let cache = self.owner.cache_site();
+            self.emit(
+                Op::GetField,
+                prototype,
+                FieldBase::register(base).0,
+                cache,
+                atom,
+            );
+            prototype
+        } else {
+            self.expression(object)
+        }
+    }
+
     /// The state's hidden local of the innermost for-in whose body this read `o[k]` is in, where
     /// `o` and `k` are the identifiers it lists and binds; the row guards they still are.
-    pub(super) fn enumerated_state(&self, object: &Expression<'_>, key: &Expression<'_>) -> Option<Atom> {
-        let (Expression::Identifier(object), Expression::Identifier(key)) = (object, key) else { return None };
-        self.enumerations.iter().rev()
-            .find(|enumeration| enumeration.object == object.name.as_str() && enumeration.key == key.name.as_str())
+    pub(super) fn enumerated_state(
+        &self,
+        object: &Expression<'_>,
+        key: &Expression<'_>,
+    ) -> Option<Atom> {
+        let (Expression::Identifier(object), Expression::Identifier(key)) = (object, key) else {
+            return None;
+        };
+        self.enumerations
+            .iter()
+            .rev()
+            .find(|enumeration| {
+                enumeration.object == object.name.as_str() && enumeration.key == key.name.as_str()
+            })
             .map(|enumeration| enumeration.state)
     }
 
@@ -172,7 +203,12 @@ impl FunctionCompiler<'_, '_> {
         self.emit(op, value, object, site, atom);
     }
 
-    pub(in crate::compile::ast) fn emit_set_this_field(&mut self, value: Register, site: u16, atom: Atom) {
+    pub(in crate::compile::ast) fn emit_set_this_field(
+        &mut self,
+        value: Register,
+        site: u16,
+        atom: Atom,
+    ) {
         let op = if self.strict {
             Op::SetThisFieldStrict
         } else {
@@ -183,26 +219,55 @@ impl FunctionCompiler<'_, '_> {
 
     /// Compiles an expression whose value is discarded. A postfix update then needs no
     /// separate ToNumeric of the old value: `IncDec` performs the conversion itself.
-    pub(in crate::compile) fn effect_expression(&mut self, expression: &Expression<'_>) -> Register {
+    pub(in crate::compile) fn effect_expression(
+        &mut self,
+        expression: &Expression<'_>,
+    ) -> Register {
         match expression {
             Expression::UpdateExpression(value) => self.update(value, false),
-            Expression::AssignmentExpression(value) if let Some(register) = self.literal_array_pattern(value) => register,
+            Expression::AssignmentExpression(value)
+                if let Some(register) = self.literal_array_pattern(value) =>
+            {
+                register
+            }
             _ => self.expression(expression),
         }
     }
 
-    pub(in crate::compile::ast) fn update(&mut self, value: &UpdateExpression<'_>, result_used: bool) -> Register {
-        let write_source = if value.prefix {
+    /// The source offset an update's store is attributed to: the target for a prefix, else the
+    /// operator's delimiter.
+    fn update_write_source(&mut self, value: &UpdateExpression<'_>) -> u32 {
+        if value.prefix {
             match &value.argument {
-                SimpleAssignmentTarget::StaticMemberExpression(member) => self.static_access_source_offset(member),
-                SimpleAssignmentTarget::ComputedMemberExpression(member) => self.computed_access_source_offset(member),
+                SimpleAssignmentTarget::StaticMemberExpression(member) => {
+                    self.static_access_source_offset(member)
+                }
+                SimpleAssignmentTarget::ComputedMemberExpression(member) => {
+                    self.computed_access_source_offset(member)
+                }
                 SimpleAssignmentTarget::PrivateFieldExpression(member) => member.field.span.start,
                 _ => value.argument.span().start,
             }
         } else {
-            self.owner.source_delimiter(value.argument.span().end, value.span.end,
-                value.operator.as_str().chars().next().expect("update operator"))
-        };
+            self.owner.source_delimiter(
+                value.argument.span().end,
+                value.span.end,
+                value
+                    .operator
+                    .as_str()
+                    .chars()
+                    .next()
+                    .expect("update operator"),
+            )
+        }
+    }
+
+    pub(in crate::compile::ast) fn update(
+        &mut self,
+        value: &UpdateExpression<'_>,
+        result_used: bool,
+    ) -> Register {
+        let write_source = self.update_write_source(value);
         let last_operand = std::mem::take(&mut self.last_operand);
         // An update reads the name at once, so its reference is settled.
         let reference = self.prepare_assignment_reference_settled(&value.argument, true);
@@ -218,7 +283,9 @@ impl FunctionCompiler<'_, '_> {
         // whose value is unused, increments the register in place.
         if value.prefix && (last_operand || !result_used) && self.is_promoted_register(old) {
             self.emit(Op::IncDec, old, old, 0, u32::from(value.operator as u8));
-            self.with_source_offset(write_source, |compiler| compiler.store_assignment_reference(reference, old));
+            self.with_source_offset(write_source, |compiler| {
+                compiler.store_assignment_reference(reference, old)
+            });
             return old;
         }
         // A postfix update whose value is used yields the old value after ToNumeric.
@@ -229,6 +296,19 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::ToNumeric, numeric_old, old, 0, 0);
             numeric_old
         };
+        self.store_incremented(value, numeric_old, write_source, reference, result_used)
+    }
+
+    /// Increments `numeric_old` into a fresh register, stores it to the update's reference at its
+    /// source position, and yields the new value for a prefix or unused update, else `numeric_old`.
+    fn store_incremented(
+        &mut self,
+        value: &UpdateExpression<'_>,
+        numeric_old: Register,
+        write_source: u32,
+        reference: AssignmentReference,
+        result_used: bool,
+    ) -> Register {
         let next = self.reg();
         self.emit(
             Op::IncDec,
@@ -237,7 +317,9 @@ impl FunctionCompiler<'_, '_> {
             0,
             u32::from(value.operator as u8),
         );
-        self.with_source_offset(write_source, |compiler| compiler.store_assignment_reference(reference, next));
+        self.with_source_offset(write_source, |compiler| {
+            compiler.store_assignment_reference(reference, next)
+        });
         if value.prefix || !result_used {
             next
         } else {
@@ -258,11 +340,15 @@ impl FunctionCompiler<'_, '_> {
 
     /// The operands of `value`: a static one as a constant, a register local as itself.
     pub(super) fn binary_operands(&mut self, value: &BinaryExpression<'_>) -> (Operand, Operand) {
+        // A static right operand evaluates nothing, so the left one is the last the operator takes
+        // (`--n >= 0` decrements `n` in place and compares it).
+        let right_static = self.static_value(&value.right);
         let left = match self.static_value(&value.left) {
             Some(constant) => self.constant_operand(constant),
+            None if right_static.is_some() => Operand::register(self.last_operand(&value.left)),
             None => Operand::register(self.expression(&value.left)),
         };
-        let right = if let Some(constant) = self.static_value(&value.right) {
+        let right = if let Some(constant) = right_static {
             self.constant_operand(constant)
         } else if let Expression::Identifier(identifier) = &value.right
             && let Some(operand) = self.local_operand(identifier.name.as_str())

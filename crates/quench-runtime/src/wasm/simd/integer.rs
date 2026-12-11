@@ -1,7 +1,22 @@
 //! Integer lane projections and SIMD-specific saturation/grouping rules.
 
-use super::{WasmValue, lane, width_mask, map_lanes, replace};
+use super::{WasmValue, lane, map_lanes, replace, width_mask};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
+
+/// The i16 lanes of a dot product's operand, eight of them.
+const DOT_I16_LANES: usize = 8;
+
+/// Bytes in an i16 lane of a dot product's operand.
+const DOT_I16_BYTES: usize = 2;
+
+/// The i32 lanes of a dot product's result, four of them.
+const DOT_I32_LANES: usize = 4;
+
+/// Bytes in an i32 lane of a dot product's result.
+const DOT_I32_BYTES: usize = 4;
+
+/// Bytes in a v128 vector: a dot product's result.
+const DOT_V128_BYTES: usize = 16;
 
 const PAIR_LANES: u32 = 2;
 const Q15_FRACTION_BITS: u32 = i16::BITS - 1;
@@ -123,7 +138,9 @@ impl<const WIDTH: u32> Lanes<WIDTH> {
         Some(match op {
             Binary::ShiftLeft => self.map(value, 0, |a, _| a << count),
             Binary::ShiftRightUnsigned => self.map(value, 0, |a, _| a >> count),
-            Binary::ShiftRightSigned => self.map(value, 0, |a, _| (signed(a, WIDTH) >> count) as u64),
+            Binary::ShiftRightSigned => {
+                self.map(value, 0, |a, _| (signed(a, WIDTH) >> count) as u64)
+            }
             _ => return None,
         })
     }
@@ -134,10 +151,22 @@ impl<const WIDTH: u32> Lanes<WIDTH> {
 macro_rules! by_width {
     ($width:expr, |$lanes:ident| $operation:expr) => {
         match $width {
-            8 => { let $lanes = Lanes::<8>; $operation }
-            16 => { let $lanes = Lanes::<16>; $operation }
-            32 => { let $lanes = Lanes::<32>; $operation }
-            64 => { let $lanes = Lanes::<64>; $operation }
+            8 => {
+                let $lanes = Lanes::<8>;
+                $operation
+            }
+            16 => {
+                let $lanes = Lanes::<16>;
+                $operation
+            }
+            32 => {
+                let $lanes = Lanes::<32>;
+                $operation
+            }
+            64 => {
+                let $lanes = Lanes::<64>;
+                $operation
+            }
             _ => None,
         }
     };
@@ -324,6 +353,7 @@ pub(super) fn pairwise_add(value: u128, width: u32, sign: Signedness) -> WasmVal
 /// computed in i32 as the operator is defined, so the kernel stays a few instructions where
 /// the vector region inlines it.
 #[inline(always)]
+#[allow(unreachable_code)]
 pub(super) fn dot(left: u128, right: u128) -> WasmValue {
     // x86-64 always has SSE2, whose `pmaddwd` is exactly this operation: each i32 lane the
     // wrapping sum of two i16 products (only -32768 * -32768 twice wraps, as here).
@@ -338,20 +368,32 @@ pub(super) fn dot(left: u128, right: u128) -> WasmValue {
             ))
         });
     }
-    #[allow(unreachable_code)]
+    dot_by_lanes(left, right)
+}
+
+/// `dot` by lane arithmetic, for targets whose `dot` does not take the SSE2 instruction.
+#[cold]
+#[inline(never)]
+fn dot_by_lanes(left: u128, right: u128) -> WasmValue {
     // The i16 lanes as arrays, so each sum of two products is plain lane arithmetic.
     let lanes = |bits: u128| {
         let bytes = bits.to_le_bytes();
-        std::array::from_fn::<i32, 8, _>(|index| i32::from(i16::from_le_bytes([bytes[2 * index], bytes[2 * index + 1]])))
+        std::array::from_fn::<i32, DOT_I16_LANES, _>(|index| {
+            i32::from(i16::from_le_bytes([
+                bytes[DOT_I16_BYTES * index],
+                bytes[DOT_I16_BYTES * index + 1],
+            ]))
+        })
     };
     let (a, b) = (lanes(left), lanes(right));
-    let sums: [u32; 4] = std::array::from_fn(|index| {
+    let sums: [u32; DOT_I32_LANES] = std::array::from_fn(|index| {
         let (low, high) = (PAIR_LANES as usize * index, PAIR_LANES as usize * index + 1);
         (a[low] * b[low]).wrapping_add(a[high] * b[high]) as u32
     });
-    let mut bytes = [0u8; 16];
+    let mut bytes = [0u8; DOT_V128_BYTES];
     for (index, sum) in sums.into_iter().enumerate() {
-        bytes[4 * index..4 * index + 4].copy_from_slice(&sum.to_le_bytes());
+        bytes[DOT_I32_BYTES * index..DOT_I32_BYTES * index + DOT_I32_BYTES]
+            .copy_from_slice(&sum.to_le_bytes());
     }
     WasmValue::V128(u128::from_le_bytes(bytes))
 }
@@ -395,37 +437,5 @@ pub(super) fn relaxed_dot(left: u128, right: u128) -> WasmValue {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The lanewise fast paths (`Lanes`) agree with the per-lane scalar rule (`binary_lane`)
-    /// for every width and operator they admit.
-    #[test]
-    fn lanewise_operators_match_the_scalar_lane_rule() {
-        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut next = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        let binaries = [Binary::Add, Binary::Subtract, Binary::Multiply, Binary::And, Binary::Or, Binary::Xor];
-        let shifts = [Binary::ShiftLeft, Binary::ShiftRightUnsigned, Binary::ShiftRightSigned];
-        for _ in 0..200 {
-            let left = u128::from(next()) << 64 | u128::from(next());
-            let right = u128::from(next()) << 64 | u128::from(next());
-            let count = (next() % 200) as u32;
-            for width in [8, 16, 32, 64] {
-                for op in binaries {
-                    let expected = map_lanes(left, Some(right), width, |a, b| binary_lane(a, b.unwrap(), width, op));
-                    assert_eq!(binary(left, right, width, op), expected, "{op:?} width {width}");
-                }
-                for op in shifts {
-                    let total_lanes = u64::from(count % width);
-                    let expected = map_lanes(left, None, width, |bits, _| binary_lane(bits, total_lanes, width, op));
-                    assert_eq!(shift(left, count, width, op), expected, "{op:?} width {width}");
-                }
-            }
-        }
-    }
-}
+#[path = "integer/tests.rs"]
+mod tests;

@@ -5,17 +5,28 @@ pub(super) fn table_range(
     length: u64,
     available: usize,
 ) -> Result<std::ops::Range<usize>, JsError> {
-    crate::wasm::memory::checked_range(start, usize::try_from(length).map_err(|_| out_of_bounds_table())?, available)
-        .map_err(|_| out_of_bounds_table())
+    crate::wasm::memory::checked_range(
+        start,
+        usize::try_from(length).map_err(|_| out_of_bounds_table())?,
+        available,
+    )
+    .map_err(|_| out_of_bounds_table())
 }
 
 /// The index type of a table, from its `table64` flag.
 pub(super) fn table_index_type(table64: bool) -> crate::WasmType {
-    if table64 { crate::WasmType::I64 } else { crate::WasmType::I32 }
+    if table64 {
+        crate::WasmType::I64
+    } else {
+        crate::WasmType::I32
+    }
 }
 
 /// The type of a copy's length: i64 only when both the destination and the source are i64.
-pub(super) fn copy_length_type(destination: crate::WasmType, source: crate::WasmType) -> crate::WasmType {
+pub(super) fn copy_length_type(
+    destination: crate::WasmType,
+    source: crate::WasmType,
+) -> crate::WasmType {
     match (destination, source) {
         (crate::WasmType::I64, crate::WasmType::I64) => crate::WasmType::I64,
         _ => crate::WasmType::I32,
@@ -56,6 +67,12 @@ impl Vm {
                 ty,
             );
         }
+        self.wasm_builtin_reference_valid(value, ty)
+    }
+
+    /// Whether `value` is a reference of one of the built-in heap types: an i31, an `eq`, an
+    /// `any`, an exception or a function.
+    fn wasm_builtin_reference_valid(&self, value: Value, ty: wasmparser::RefType) -> bool {
         match ty.heap_type() {
             wasmparser::HeapType::Abstract {
                 shared: false,
@@ -98,13 +115,14 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let signatures = self
             .programs
-            .wasm_signatures(self.active_program)
+            .wasm_signatures(self.active.program)
             .ok_or_else(|| JsError::validation("missing Wasm function facts".into()))?;
         signatures
             .get(function as usize)
             .ok_or_else(|| JsError::validation("Wasm function index out of bounds".into()))?;
         let Some(function) = signatures.defined_index(function) else {
-            let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(env) else {
+            let Some(crate::heap::EnvironmentRecord { slots, .. }) = self.heap.environment(env)
+            else {
                 return Err(JsError::validation(
                     "invalid Wasm import environment".into(),
                 ));
@@ -120,7 +138,7 @@ impl Vm {
                 .ok_or_else(|| JsError::validation("invalid Wasm function import binding".into()));
         };
         let cached = self
-            .cached_functions_in_environment(self.active_program, function, env)
+            .cached_functions_in_environment(self.active.program, function, env)
             .next();
         match cached {
             Some(value) => Ok(value),
@@ -141,11 +159,7 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub fn wasm_index_operand(
-        &self,
-        value: Value,
-        ty: crate::WasmType,
-    ) -> Result<u64, JsError> {
+    pub fn wasm_index_operand(&self, value: Value, ty: crate::WasmType) -> Result<u64, JsError> {
         match (ty, value.as_int(), value.bits64()) {
             (crate::WasmType::I32, Some(bits), _) => return Ok(u64::from(bits as u32)),
             (crate::WasmType::I64, _, Some(bits)) => return Ok(bits),
@@ -292,6 +306,19 @@ impl Vm {
         // Both ranges are checked before writes, including empty copies.
         let output = table_range(output, length, self.wasm_table_elements(destination)?.len())?;
         let input = table_range(input, length, self.wasm_table_elements(source)?.len())?;
+        self.wasm_table_elements_copy(destination, source, output, input);
+        Ok(())
+    }
+
+    /// Copies the checked `input` range of the table `source` into the `output` range of the table
+    /// `destination`; within one table the copy is an overlapping move.
+    fn wasm_table_elements_copy(
+        &mut self,
+        destination: Value,
+        source: Value,
+        output: std::ops::Range<usize>,
+        input: std::ops::Range<usize>,
+    ) {
         if destination == source {
             let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(destination) else {
                 unreachable!()
@@ -313,7 +340,6 @@ impl Vm {
             };
             destination_elements.copy_from(output, source_elements, input);
         }
-        Ok(())
     }
 }
 

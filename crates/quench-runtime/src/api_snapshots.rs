@@ -12,12 +12,16 @@ impl<H: Host> Runtime<H> {
         write_host: impl FnOnce(&H, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
     ) -> Result<Vec<u8>, String> {
         program.validate_unless_proven()?;
-        self.vm.initialize_for_snapshot(program).map_err(|error| error.to_string())?;
+        self.vm
+            .initialize_for_snapshot(program)
+            .map_err(|error| error.to_string())?;
         // A restored heap starts as a full collection leaves it, every cell old: garbage the
         // snapshot kept would stay until the next full collection.
         self.vm.forget_spare_await_state();
         self.vm.collect_now(program);
-        self.vm.write_snapshot(|host, writer| write_host(crate::host::host_ref_as::<H>(host), writer)).map_err(|error| error.0)
+        self.vm
+            .write_snapshot(|host, writer| write_host(crate::host::host_ref_as::<H>(host), writer))
+            .map_err(|error| error.0)
     }
 
     /// The running runtime as a snapshot, where nothing runs and nothing waits but host
@@ -29,9 +33,13 @@ impl<H: Host> Runtime<H> {
         write_host: impl FnOnce(&H, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
     ) -> Result<Vec<u8>, String> {
         self.vm.forget_spare_await_state();
-        self.vm.materialize_named_lazy_globals(program).map_err(|error| error.to_string())?;
+        self.vm
+            .materialize_named_lazy_globals(program)
+            .map_err(|error| error.to_string())?;
         self.vm.collect_now(program);
-        self.vm.write_snapshot(|host, writer| write_host(crate::host::host_ref_as::<H>(host), writer)).map_err(|error| error.0)
+        self.vm
+            .write_snapshot(|host, writer| write_host(crate::host::host_ref_as::<H>(host), writer))
+            .map_err(|error| error.0)
     }
 
     /// The host operations the heap's host functions run, ascending, and apart, per set of
@@ -44,11 +52,16 @@ impl<H: Host> Runtime<H> {
     /// How much code the programs this runtime holds carry: programs, functions and
     /// instructions, which an image that runs them natively lowers.
     pub fn held_code_size(&self) -> (usize, usize, usize) {
-        self.vm.programs.residuals().fold((0, 0, 0), |(programs, functions, instructions), program| {
-            let count = program.function_count();
-            let code: usize = (0..count).map(|index| program.function(index).code.len()).sum();
-            (programs + 1, functions + count, instructions + code)
-        })
+        self.vm.programs.residuals().fold(
+            (0, 0, 0),
+            |(programs, functions, instructions), program| {
+                let count = program.function_count();
+                let code: usize = (0..count)
+                    .map(|index| program.function(index).code.len())
+                    .sum();
+                (programs + 1, functions + count, instructions + code)
+            },
+        )
     }
 
     /// The opcodes the programs this runtime holds run, lowered: a saved runtime's image
@@ -68,7 +81,12 @@ impl<H: Host> Runtime<H> {
     ) -> Result<ResidualProgram, String> {
         entry.validate_unless_proven()?;
         let mode = self.execution_mode();
-        let restored = self.vm.restore_snapshot(snapshot, entry, |host, reader| read_host(crate::host::host_as::<H>(host), reader)).map_err(|error| error.0)?;
+        let restored = self
+            .vm
+            .restore_snapshot(snapshot, entry, |host, reader| {
+                read_host(crate::host::host_as::<H>(host), reader)
+            })
+            .map_err(|error| error.0)?;
         // A snapshot carries the realm, not the process's tier enrollment: the restored
         // program store starts from the store defaults, which enable no lane body. The mode
         // this runtime was put in is the process's, so it is adopted again here.
@@ -82,7 +100,8 @@ impl<H: Host> Runtime<H> {
     pub fn adopt_main(&mut self, entry: &ResidualProgram) -> Result<ResidualProgram, String> {
         entry.validate_unless_proven()?;
         let main = self.vm.rebased_entry(entry).map_err(|error| error.0)?;
-        self.vm.install_restored_main(std::rc::Rc::new(main.clone()));
+        self.vm
+            .install_restored_main(std::rc::Rc::new(main.clone()));
         Ok(main)
     }
 
@@ -102,7 +121,10 @@ impl<H: Host> Runtime<H> {
         program: &crate::NativeJsProgram,
         read_host: impl FnOnce(&mut H, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
     ) -> Result<(), JsError> {
-        self.vm.restore_native_snapshot(snapshot, program, |host, reader| read_host(crate::host::host_as::<H>(host), reader))
+        self.vm
+            .restore_native_snapshot(snapshot, program, |host, reader| {
+                read_host(crate::host::host_as::<H>(host), reader)
+            })
     }
 
     /// `execute_deferred_jobs` for a restored runtime (`restore_snapshot`).

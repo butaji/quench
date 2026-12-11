@@ -14,17 +14,43 @@ use syn::visit::Visit;
 
 use crate::shape::Measures;
 
-const HASHED: &[&str] = &["HashMap", "HashSet", "BTreeMap", "BTreeSet", "FxHashMap", "FxHashSet", "IndexMap", "IndexSet"];
+const HASHED: &[&str] = &[
+    "HashMap",
+    "HashSet",
+    "BTreeMap",
+    "BTreeSet",
+    "FxHashMap",
+    "FxHashSet",
+    "IndexMap",
+    "IndexSet",
+];
 /// Key types that are dense indices: integers and the engine's interned ids.
-const DENSE_KEYS: &[&str] = &["u8", "u16", "u32", "u64", "usize", "Atom", "ProgramId", "ShapeId", "FunctionId"];
+const DENSE_KEYS: &[&str] = &[
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "usize",
+    "Atom",
+    "ProgramId",
+    "ShapeId",
+    "FunctionId",
+];
 /// Words of a snake_case name that make it a cache.
 const CACHE_WORDS: &[&str] = &["cache", "caches", "cached", "memo", "memos", "memoized"];
+/// Words that, after a cache word, name an inline-cache site (its index or its count): the
+/// address of the engine's inline cache, a domain term, not a memoized value.
+const INLINE_CACHE_SITE_WORDS: &[&str] = &["site", "sites"];
 const BOOL_CONTAINERS: &[&str] = &["Vec", "SmallVec", "Box", "Rc", "Arc"];
 
 pub fn scan(file: &str, syntax: &syn::File, measures: &mut Measures) {
     let mut layout = Layout::default();
     layout.visit_file(syntax);
-    for (rule, count) in [("dod-bool-array", layout.bools), ("dod-dense-hash", layout.dense), ("dod-cache", layout.caches)] {
+    for (rule, count) in [
+        ("dod-bool-array", layout.bools),
+        ("dod-dense-hash", layout.dense),
+        ("dod-cache", layout.caches),
+    ] {
         if count > 0 {
             measures.insert(format!("{rule} {file}"), count);
         }
@@ -71,7 +97,14 @@ fn names_cache(ident: &syn::Ident) -> bool {
 }
 
 fn word_is_cache(name: &str) -> bool {
-    name.to_lowercase().split('_').any(|word| CACHE_WORDS.contains(&word))
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower.split('_').collect();
+    words.iter().enumerate().any(|(index, word)| {
+        CACHE_WORDS.contains(word)
+            && !words
+                .get(index + 1)
+                .is_some_and(|next| INLINE_CACHE_SITE_WORDS.contains(next))
+    })
 }
 
 impl<'ast> Visit<'ast> for Layout {
@@ -82,9 +115,12 @@ impl<'ast> Visit<'ast> for Layout {
                 if let Some(last) = path.path.segments.last()
                     && let Some(argument) = first_type_argument(last)
                 {
-                    let containers_bools = BOOL_CONTAINERS.iter().any(|name| last.ident == name) && holds_bools(argument);
+                    let containers_bools = BOOL_CONTAINERS.iter().any(|name| last.ident == name)
+                        && holds_bools(argument);
                     self.bools += usize::from(containers_bools);
-                    self.dense += usize::from(HASHED.iter().any(|name| last.ident == name) && is_dense_key(argument));
+                    self.dense += usize::from(
+                        HASHED.iter().any(|name| last.ident == name) && is_dense_key(argument),
+                    );
                 }
             }
             _ => {}
@@ -124,10 +160,25 @@ impl<'ast> Visit<'ast> for Layout {
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
         // `thread_local!` and other item macros declare statics in their tokens.
         let tokens = format!(" {}", item.mac.tokens.to_token_stream()).to_lowercase();
-        let declares = tokens.split(" static ").skip(1).filter(|rest| {
-            rest.split([':', ' ']).next().is_some_and(word_is_cache)
-        });
+        let declares = tokens
+            .split(" static ")
+            .skip(1)
+            .filter(|rest| rest.split([':', ' ']).next().is_some_and(word_is_cache));
         self.caches += declares.count();
         syn::visit::visit_item_macro(self, item);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::word_is_cache;
+
+    #[test]
+    fn inline_cache_sites_are_not_caches() {
+        assert!(word_is_cache("method_cache"));
+        assert!(word_is_cache("memo"));
+        assert!(!word_is_cache("cache_site"));
+        assert!(!word_is_cache("cache_sites"));
+        assert!(!word_is_cache("field_cache_site_index"));
     }
 }

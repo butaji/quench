@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// The shift and bitwise BigInt operations of `bigint_operation`; `None` for any other operator.
+fn bigint_shift_or_bitwise(
+    left: &crate::bigint::JsBigInt,
+    right: &crate::bigint::JsBigInt,
+    op: u32,
+) -> Option<Result<crate::bigint::JsBigInt, crate::bigint::Error>> {
+    use crate::bigint::Bitwise;
+    Some(match op {
+        SHIFT_LEFT => left.shift(right, true),
+        SHIFT_RIGHT => left.shift(right, false),
+        BITWISE_OR => Ok(left.bitwise(right, Bitwise::Or)),
+        BITWISE_XOR => Ok(left.bitwise(right, Bitwise::Xor)),
+        BITWISE_AND => Ok(left.bitwise(right, Bitwise::And)),
+        _ => return None,
+    })
+}
+
 impl Vm {
     pub(super) fn binary_bigint(
         &mut self,
@@ -51,7 +68,6 @@ impl Vm {
         right: Value,
     ) -> Option<Result<crate::bigint::JsBigInt, crate::bigint::Error>> {
         const EXPONENTIAL: u32 = BinaryOperator::Exponential as u32;
-        use crate::bigint::Bitwise;
         let (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) =
             (self.heap.get(left), self.heap.get(right))
         else {
@@ -69,12 +85,7 @@ impl Vm {
             DIVISION => left.div_rem(right, true),
             REMAINDER => left.div_rem(right, false),
             EXPONENTIAL => left.pow(right),
-            SHIFT_LEFT => left.shift(right, true),
-            SHIFT_RIGHT => left.shift(right, false),
-            BITWISE_OR => Ok(left.bitwise(right, Bitwise::Or)),
-            BITWISE_XOR => Ok(left.bitwise(right, Bitwise::Xor)),
-            BITWISE_AND => Ok(left.bitwise(right, Bitwise::And)),
-            _ => return None,
+            _ => return bigint_shift_or_bitwise(left, right, op),
         })
     }
 
@@ -88,25 +99,41 @@ impl Vm {
     /// `Date.now()`: the host clock's milliseconds, truncated. It runs no guest code, so the
     /// lane answers it in place (`steady_native_value`) as the native call does.
     pub fn date_now(&mut self) -> Value {
-        Value::number(HostContext::new(&mut *self.host).invoke(CapabilityId::ClockMillis, None).trunc())
+        Value::number(
+            HostContext::new(&mut *self.host)
+                .invoke(CapabilityId::ClockMillis, None)
+                .trunc(),
+        )
     }
 
     /// A relational operator (`<`, `<=`, `>`, `>=`) of two BigInt values.
     #[inline]
     pub fn bigint_relation(&self, op: u32, left: Value, right: Value) -> Option<bool> {
         // One cell read per operand: the pair's own digits order it (`JsBigInt::cmp`).
-        let (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) = (self.heap.get(left), self.heap.get(right)) else { return None };
+        let (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) =
+            (self.heap.get(left), self.heap.get(right))
+        else {
+            return None;
+        };
         NumberRelation::from_operator(op)?.of_ordering(left.cmp(right))
     }
 
     /// BigInt::add or BigInt::subtract of one to a BigInt `input`, which runs no guest code
     /// and allocates the result; `None` for any other value.
-    pub(in crate::vm) fn bigint_increment(&mut self, input: Value, decrement: bool) -> Option<Value> {
+    pub(in crate::vm) fn bigint_increment(
+        &mut self,
+        input: Value,
+        decrement: bool,
+    ) -> Option<Value> {
         let Some(Cell::BigInt(integer)) = self.heap.get(input) else {
             return None;
         };
         let one = crate::bigint::JsBigInt::from(1_u8);
-        let next = if decrement { integer.sub(&one) } else { integer.add(&one) };
+        let next = if decrement {
+            integer.sub(&one)
+        } else {
+            integer.add(&one)
+        };
         Some(self.heap.alloc_bigint(next))
     }
 }

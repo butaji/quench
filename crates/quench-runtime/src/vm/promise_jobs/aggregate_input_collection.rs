@@ -26,7 +26,7 @@ impl Vm {
         }
         let iterator = self.get_iterator(p, input)?;
         let iterator = self.heap.root(iterator);
-        let next_atom = self.runtime_atoms.next;
+        let next_atom = self.atom.runtime.next;
         let next = self.get_property(p, self.heap.root_value(iterator).unwrap(), next_atom);
         match next {
             Ok(next) => Ok(AggregateInput::Iterable {
@@ -56,7 +56,8 @@ impl Vm {
                     let object = self.heap.root_value(source).unwrap();
                     let name = self.heap.root_value(key).unwrap();
                     let descriptor = self.object_get_own_property_descriptor(p, &[object, name])?;
-                    if descriptor.is_undefined() || !self.descriptor_flag(descriptor, self.runtime_atoms.enumerable)
+                    if descriptor.is_undefined()
+                        || !self.descriptor_flag(descriptor, self.atom.runtime.enumerable)
                     {
                         continue;
                     }

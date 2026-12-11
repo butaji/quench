@@ -50,8 +50,10 @@ const SSL_AD_REASON_OFFSET: i32 = 1000;
 const SSL_AD_NO_APPLICATION_PROTOCOL: i32 = 120;
 /// SSL reasons a linked OpenSSL may leave unnamed (3.0 lacks the no_application_protocol
 /// alert's string) but Node's bundled OpenSSL names, by reason code.
-const SSL_REASON_STRINGS: [(i32, &std::ffi::CStr); 1] =
-    [(SSL_AD_REASON_OFFSET + SSL_AD_NO_APPLICATION_PROTOCOL, c"tlsv1 alert no application protocol")];
+const SSL_REASON_STRINGS: [(i32, &std::ffi::CStr); 1] = [(
+    SSL_AD_REASON_OFFSET + SSL_AD_NO_APPLICATION_PROTOCOL,
+    c"tlsv1 alert no application protocol",
+)];
 
 /// Give OpenSSL the reason strings it lacks, once, before any error is presented.
 fn register_reason_strings() {
@@ -61,8 +63,14 @@ fn register_reason_strings() {
         // the zero entry that terminates it.
         let table = SSL_REASON_STRINGS
             .iter()
-            .map(|(reason, text)| openssl_sys::ERR_STRING_DATA { error: *reason as std::ffi::c_ulong, string: text.as_ptr() })
-            .chain(std::iter::once(openssl_sys::ERR_STRING_DATA { error: 0, string: std::ptr::null() }))
+            .map(|(reason, text)| openssl_sys::ERR_STRING_DATA {
+                error: *reason as std::ffi::c_ulong,
+                string: text.as_ptr(),
+            })
+            .chain(std::iter::once(openssl_sys::ERR_STRING_DATA {
+                error: 0,
+                string: std::ptr::null(),
+            }))
             .collect::<Vec<_>>();
         let table = Box::leak(table.into_boxed_slice());
         unsafe {
@@ -163,9 +171,9 @@ fn create_message(
                     .find(|(code, _)| *code == first.library_code())
                     .map(|(_, name)| *name);
                 let prefix = match library {
-                    Some("SSL") => "ERR_SSL_".to_owned(),
+                    Some("SSL") => crate::modules::codes::SSL_.to_owned(),
                     Some(library) => format!("ERR_OSSL_{library}_"),
-                    None => "ERR_OSSL_".to_owned(),
+                    None => crate::modules::codes::OSSL_.to_owned(),
                 };
                 let value = context.string_rooted(&format!(
                     "{prefix}{}",

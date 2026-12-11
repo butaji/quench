@@ -12,10 +12,15 @@
 //! carry crate hashes, which change with the exact compiler release: `rust-toolchain.toml`
 //! names one, and an order is trained with it.
 
-use std::{env, path::{Path, PathBuf}};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 #[path = "../link_layout.rs"]
 mod link_layout;
+#[path = "build/unwind_tables.rs"]
+mod unwind_tables;
 
 /// The Node-API functions `process.dlopen`ed addons import from the executable.
 const NODE_API_DYNAMIC_LIST: &str = "link/node-api.dynamic-list";
@@ -25,6 +30,10 @@ const OPENSSL_MAJOR_SHIFT: u32 = 28;
 const OPENSSL_MINOR_SHIFT: u32 = 20;
 const OPENSSL_PATCH_SHIFT: u32 = 4;
 const OPENSSL_FIELD_MASK: u64 = 0xff;
+/// The radix of `DEP_OPENSSL_VERSION_NUMBER`, which the `openssl` build script writes in hexadecimal.
+const OPENSSL_VERSION_RADIX: u32 = 16;
+/// The first OpenSSL version number with the provider interface (OpenSSL 3.0.0).
+const OPENSSL_PROVIDER_VERSION_NUMBER: u64 = 0x3000_0000;
 
 /// Set to `off` to link without the trained symbol order: a build whose code layout owes
 /// nothing to a recorded profile (no PGO, BOLT or ordering), for measurements of source
@@ -33,18 +42,7 @@ const LINK_ORDER_ENV: &str = "QUENCH_LINK_ORDER";
 const LINK_ORDER_OFF: &str = "off";
 
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(quench_openssl_provider)");
-    println!("cargo:rerun-if-env-changed=DEP_OPENSSL_VERSION_NUMBER");
-    let version_number = std::env::var("DEP_OPENSSL_VERSION_NUMBER").ok()
-        .and_then(|v| u64::from_str_radix(&v,16).ok());
-    let provider = version_number.is_some_and(|v|v>=0x3000_0000);
-    if provider { println!("cargo:rustc-cfg=quench_openssl_provider"); }
-    // `process.versions.openssl`: the linked library's MAJOR.MINOR.PATCH, from its
-    // OPENSSL_VERSION_NUMBER (0xMNN00PP0 since OpenSSL 3).
-    let version = version_number.map_or_else(String::new, |number| {
-        format!("{}.{}.{}", number >> OPENSSL_MAJOR_SHIFT, (number >> OPENSSL_MINOR_SHIFT) & OPENSSL_FIELD_MASK, (number >> OPENSSL_PATCH_SHIFT) & OPENSSL_FIELD_MASK)
-    });
-    println!("cargo:rustc-env=QUENCH_OPENSSL_VERSION={version}");
+    configure_openssl_version();
     configure_icu();
     build_replay_support();
     discover_strict_link();
@@ -52,6 +50,36 @@ fn main() {
     println!("cargo:rerun-if-changed=../link_layout.rs");
     println!("cargo:rerun-if-changed={NODE_API_DYNAMIC_LIST}");
     println!("cargo:rerun-if-env-changed={LINK_ORDER_ENV}");
+    configure_openssl_engine();
+    link_binaries_for_target();
+}
+
+/// The linked OpenSSL's provider interface and its version, as `process.versions.openssl`.
+fn configure_openssl_version() {
+    println!("cargo:rustc-check-cfg=cfg(quench_openssl_provider)");
+    println!("cargo:rerun-if-env-changed=DEP_OPENSSL_VERSION_NUMBER");
+    let version_number = std::env::var("DEP_OPENSSL_VERSION_NUMBER")
+        .ok()
+        .and_then(|v| u64::from_str_radix(&v, OPENSSL_VERSION_RADIX).ok());
+    let provider = version_number.is_some_and(|v| v >= OPENSSL_PROVIDER_VERSION_NUMBER);
+    if provider {
+        println!("cargo:rustc-cfg=quench_openssl_provider");
+    }
+    // `process.versions.openssl`: the linked library's MAJOR.MINOR.PATCH, from its
+    // OPENSSL_VERSION_NUMBER (0xMNN00PP0 since OpenSSL 3).
+    let version = version_number.map_or_else(String::new, |number| {
+        format!(
+            "{}.{}.{}",
+            number >> OPENSSL_MAJOR_SHIFT,
+            (number >> OPENSSL_MINOR_SHIFT) & OPENSSL_FIELD_MASK,
+            (number >> OPENSSL_PATCH_SHIFT) & OPENSSL_FIELD_MASK
+        )
+    });
+    println!("cargo:rustc-env=QUENCH_OPENSSL_VERSION={version}");
+}
+
+/// Whether the linked OpenSSL has an engine interface (`quench_openssl_engine`).
+fn configure_openssl_engine() {
     println!("cargo:rustc-check-cfg=cfg(quench_openssl_engine)");
     println!("cargo:rerun-if-env-changed=DEP_OPENSSL_CONF");
     let configuration = std::env::var("DEP_OPENSSL_CONF").unwrap_or_default();
@@ -64,38 +92,51 @@ fn main() {
     {
         println!("cargo:rustc-cfg=quench_openssl_engine");
     }
+}
+
+/// The link arguments of the binaries for the target, then the link order's export.
+fn link_binaries_for_target() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let static_runtime = link_layout::static_runtime();
-    if os == "linux" && !static_runtime {
-        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(NODE_API_DYNAMIC_LIST);
-        println!("cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}", list.display());
+    if os == "linux" {
+        link_linux_binaries(static_runtime);
+    }
+    let arguments = link_layout::link_binaries(
+        env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF),
+    );
+    if arguments
+        .iter()
+        .any(|argument| argument.starts_with(ORDER_OPTION))
+    {
+        align_code_to_huge_pages();
+    }
+    export_link_arguments(&arguments);
+}
+
+/// The Linux link arguments: the dynamic list and the unwinder of a dynamic runtime, the
+/// deferred crypto probe, and the relocations of a static one.
+fn link_linux_binaries(static_runtime: bool) {
+    if !static_runtime {
+        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
+            .join(NODE_API_DYNAMIC_LIST);
+        println!(
+            "cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}",
+            list.display()
+        );
         if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
             link_static_unwinder();
         }
     }
-    if os == "linux" && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
         defer_crypto_capabilities();
     }
-    if os == "linux" && static_runtime {
+    if static_runtime {
         // The link's relocations stay in the file (never loaded), so `llvm-bolt` can move
         // basic blocks: the qualification build's block layout (`bolt-profile`).
         println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
     }
-    // Darwin takes the same idea as a symbol order (`link/<arch>-apple-darwin.order`): a run
-    // touches whole pages, so the functions it executes must not share pages with cold code.
-    if os == "macos" {
-        let order = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
-            .join(format!("link/{}-apple-darwin.order", env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default()));
-        println!("cargo:rerun-if-changed={}", order.display());
-        if order.exists() {
-            println!("cargo:rustc-link-arg-bins=-Wl,-order_file,{}", order.display());
-        }
-    }
-    let arguments = link_layout::link_binaries(env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF));
-    if arguments.iter().any(|argument| argument.starts_with(ORDER_OPTION)) {
-        align_code_to_huge_pages();
-    }
-    export_link_arguments(&arguments);
 }
 
 /// The x86_64 huge page, 2 MiB (`host::start_text::HUGE_PAGE_BYTES`).
@@ -119,9 +160,19 @@ const STATIC_UNWINDER: &str = "libgcc_eh.a";
 /// takes each symbol from the first definition it meets, this archive, and drops the shared
 /// library as unneeded. Without the archive the link keeps `libgcc_s`.
 fn link_static_unwinder() {
-    let Ok(output) = std::process::Command::new("cc").arg(format!("-print-file-name={STATIC_UNWINDER}")).output() else { return };
+    let Ok(output) = std::process::Command::new("cc")
+        .arg(format!("-print-file-name={STATIC_UNWINDER}"))
+        .output()
+    else {
+        return;
+    };
     let path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    let Some(directory) = path.parent().filter(|_| path.is_absolute() && path.is_file()) else { return };
+    let Some(directory) = path
+        .parent()
+        .filter(|_| path.is_absolute() && path.is_file())
+    else {
+        return;
+    };
     println!("cargo:rustc-link-search=native={}", directory.display());
     println!("cargo:rustc-link-lib=static:+verbatim={STATIC_UNWINDER}");
 }
@@ -145,19 +196,35 @@ const ORDER_OPTION: &str = "-Wl,--symbol-ordering-file=";
 fn export_link_arguments(arguments: &[String]) {
     println!("cargo::rerun-if-changed={IMAGE_ORDER}");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    let image_order = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(IMAGE_ORDER);
-    let arguments: Vec<String> = arguments.iter().map(|argument| {
-        let (Some(run_order), Ok(start)) = (argument.strip_prefix(ORDER_OPTION), std::fs::read_to_string(&image_order)) else {
-            return argument.clone();
-        };
-        let run = std::fs::read_to_string(run_order).expect("read the run link order");
-        let mut seen = std::collections::HashSet::new();
-        let combined: String = start.lines().chain(run.lines()).filter(|symbol| seen.insert(*symbol)).map(|symbol| format!("{symbol}\n")).collect();
-        let path = out.join("image.order");
-        std::fs::write(&path, combined).expect("write the image link order");
-        format!("{ORDER_OPTION}{}", path.display())
-    }).collect();
-    std::fs::write(out.join("executable_link_args.rs"), format!("&{arguments:?}")).expect("write executable link arguments");
+    let image_order =
+        Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(IMAGE_ORDER);
+    let arguments: Vec<String> = arguments
+        .iter()
+        .map(|argument| {
+            let (Some(run_order), Ok(start)) = (
+                argument.strip_prefix(ORDER_OPTION),
+                std::fs::read_to_string(&image_order),
+            ) else {
+                return argument.clone();
+            };
+            let run = std::fs::read_to_string(run_order).expect("read the run link order");
+            let mut seen = std::collections::HashSet::new();
+            let combined: String = start
+                .lines()
+                .chain(run.lines())
+                .filter(|symbol| seen.insert(*symbol))
+                .map(|symbol| format!("{symbol}\n"))
+                .collect();
+            let path = out.join("image.order");
+            std::fs::write(&path, combined).expect("write the image link order");
+            format!("{ORDER_OPTION}{}", path.display())
+        })
+        .collect();
+    std::fs::write(
+        out.join("executable_link_args.rs"),
+        format!("&{arguments:?}"),
+    )
+    .expect("write executable link arguments");
 }
 
 /// Legacy TextDecoder mappings follow ICU, as Node does. Hosts without ICU
@@ -189,123 +256,171 @@ fn configure_icu() {
     }
 }
 
-/// The source a strict image links beside its emitted code (`src/aot/replay_support.rs`).
+/// The source an image links beside its emitted code (`src/aot/replay_support.rs`).
 const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 
-/// Compiles the strict images' support for this build's target to `OUT_DIR/replay_support.o`,
-/// which `quench compile` carries (`aot::replay`): an object of `core` and C library calls
+/// Compiles the images' support for this build's target to `OUT_DIR/replay_support.o`,
+/// which `quench compile` carries (`aot::image_link`): an object of `core` and C library calls
 /// alone, so an image links it with the C library and nothing else, in the time a link takes.
 fn build_replay_support() {
     println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
+    println!("cargo:rerun-if-changed=build/unwind_tables.rs");
     println!("cargo:rerun-if-changed=src/aot/replay_support");
-    println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
+    println!("cargo:rerun-if-changed=src/aot/residual/unwind.rs");
+    println!("cargo:rerun-if-changed=src/modules/readline_rules.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/number_format.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/number_radix.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/number_shortest.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/line_terminators.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let status = compile_replay_support(&out);
+    assert!(
+        status.success(),
+        "the strict image support failed to compile"
+    );
+    unwind_tables::drop_unwind_tables(&out.join("replay_support.o"));
+}
+
+/// The `rustc` run that compiles the support object to `out/replay_support.o` for this target.
+fn compile_replay_support(out: &Path) -> std::process::ExitStatus {
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let status = std::process::Command::new(rustc)
-        .args(["--edition", "2024", "--crate-type", "lib", "--emit", "obj", "--crate-name", "quench_replay"])
-        .args(["-C", "panic=abort", "-C", "opt-level=s", "-C", "codegen-units=1", "-C", "debuginfo=0", "-C", "relocation-model=pic"])
-        .arg("--target").arg(env::var("TARGET").expect("Cargo sets TARGET"))
-        .arg("-o").arg(out.join("replay_support.o"))
+    std::process::Command::new(rustc)
+        .args([
+            "--edition",
+            "2024",
+            "--crate-type",
+            "lib",
+            "--emit",
+            "obj",
+            "--crate-name",
+            "quench_replay",
+        ])
+        .args([
+            "-C",
+            "panic=abort",
+            // panic=abort never unwinds, so the unwind tables are dead weight in the image.
+            "-C",
+            "force-unwind-tables=no",
+            "-C",
+            "opt-level=s",
+            "-C",
+            "codegen-units=1",
+            "-C",
+            "debuginfo=0",
+        ])
+        .args(["-C", support_relocation_model()])
+        .arg("--target")
+        .arg(env::var("TARGET").expect("Cargo sets TARGET"))
+        .arg("-o")
+        .arg(out.join("replay_support.o"))
         .arg(Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(REPLAY_SUPPORT))
-        .env_remove("CARGO_ENCODED_RUSTFLAGS").env_remove("RUSTFLAGS")
-        .status().expect("run rustc for the strict image support");
-    assert!(status.success(), "the strict image support failed to compile");
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("RUSTFLAGS")
+        .status()
+        .expect("run rustc for the strict image support")
 }
 
-/// Whether `replay_support` is the whole run time on this target's link, so the image links no
-/// C library and starts at a fixed address.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LinkTarget {
-    /// Linux x86-64 and AArch64: the support starts the process and makes the kernel's calls.
-    Bare,
-    /// Linux elsewhere: the support calls the C library, which the image links.
-    Linux,
-    /// Darwin: `ld64`, whose options are its own (`-dead_strip`, not `--gc-sections`).
-    MacOs,
-    /// A target no image link has been qualified on: the fewest options every linker takes.
-    Other,
+/// Whether the support is the whole run time of an image (`src/aot/replay_support.rs`):
+/// the x86_64 and aarch64 Linux targets, which link the image static and C-library free.
+fn bare_target() -> bool {
+    env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
+        && env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "x86_64" || arch == "aarch64")
 }
 
-/// The link target `cargo` builds for.
-fn link_target() -> LinkTarget {
-    match (env::var("CARGO_CFG_TARGET_OS").as_deref(), env::var("CARGO_CFG_TARGET_ARCH").as_deref()) {
-        (Ok("linux"), Ok("x86_64" | "aarch64")) => LinkTarget::Bare,
-        (Ok("linux"), _) => LinkTarget::Linux,
-        (Ok("macos"), _) => LinkTarget::MacOs,
-        _ => LinkTarget::Other,
+/// The support object's relocation model: a bare image is non-PIE, so its code and data
+/// need no GOT or PIC pointer tables (`.got` and `.data.rel.ro` shrink, replay_support,
+/// x86_64, 2026-12-02: image 27.5 -> 27.1 KB).
+fn support_relocation_model() -> &'static str {
+    if bare_target() {
+        "relocation-model=static"
+    } else {
+        "relocation-model=pic"
     }
 }
 
-/// One `cc` link option and the link targets whose linker takes it. Each option is named once,
-/// in the target's own dialect: a flag the linker does not know fails the whole link.
-struct LinkOption {
-    option: &'static str,
-    targets: &'static [LinkTarget],
-}
-
-/// The `cc` options of a strict image link: stripped, without the sections no call reaches, and
-/// where the support is the whole run time static, which leaves the loader nothing to relocate
-/// (peak RSS 1384 -> 1256 KB for `console.log(1)`, x86_64, 2026-11-29; start-up 0.85 -> 0.2 ms,
-/// peak RSS 1384 -> 648 KB, against the C twin's dynamic glibc). `aot::strict` passes the same.
-const LINK_OPTIONS: &[LinkOption] = &[
-    LinkOption { option: "-s", targets: &[LinkTarget::Bare, LinkTarget::Linux] },
-    LinkOption { option: "-Wl,-x", targets: &[LinkTarget::MacOs] },
-    LinkOption { option: "-Wl,--gc-sections", targets: &[LinkTarget::Bare, LinkTarget::Linux] },
-    LinkOption { option: "-Wl,-dead_strip", targets: &[LinkTarget::MacOs] },
-    LinkOption { option: "-no-pie", targets: &[LinkTarget::Bare, LinkTarget::Linux] },
-    LinkOption { option: "-static", targets: &[LinkTarget::Bare] },
-    LinkOption { option: "-nostdlib", targets: &[LinkTarget::Bare] },
-];
-
-/// The `cc` options of a strict image link on the target `cargo` builds for.
-fn strict_link_options() -> Vec<&'static str> {
-    let target = link_target();
-    LINK_OPTIONS.iter().filter(|option| option.targets.contains(&target)).map(|option| option.option).collect()
+/// The `cc` options of an image link, without the sections no call reaches; `aot::image_link`
+/// adds the strip flag unless `QUENCH_KEEP_SYMBOLS` keeps the symbol table,
+/// and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
+/// KB for `console.log(1)`, x86_64, 2026-11-29). Where the support is the whole run time
+/// (`bare_target`), the image is static and links no C library: no loader runs
+/// (start-up 0.85 -> 0.2 ms, peak RSS 1384 -> 648 KB, against the C twin's dynamic glibc).
+/// Its RELRO segment is dropped (no dynamic relocation remains for it to protect), which pads
+/// the file to a page boundary where RELRO would pad it past the code, and its build id note
+/// is left out: 30.1 -> 27.1 KB with the static support (x86_64, 2026-12-02).
+/// Its data follows its code in the file within a cache line rather than at the next page (the
+/// common page size gold pads the file to): the data's pages still map apart from the code's, at
+/// addresses congruent with their offsets, so only the file's padding goes (splay 35.6 -> 33.7 KB
+/// before the section table is dropped, x86_64, 2026-12-05).
+/// `aot::image_link` passes the same.
+fn strict_link_options() -> &'static [&'static str] {
+    if bare_target() {
+        &[
+            "-Wl,--gc-sections",
+            "-no-pie",
+            "-static",
+            "-nostdlib",
+            "-Wl,-z,norelro",
+            "-Wl,--build-id=none",
+            "-Wl,-z,common-page-size=64",
+        ]
+    } else {
+        &["-Wl,--gc-sections", "-no-pie"]
+    }
 }
 
 /// The placeholders of the strict image link `discover_strict_link` records.
 const LINK_OUTPUT: &str = "QUENCH_LINK_OUTPUT";
 const LINK_INPUT: &str = "QUENCH_LINK_INPUT.o";
 
-/// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o` and the
-/// target's `LINK_OPTIONS`), with the LTO plugin left out and `ld.gold` for `collect2` where it
-/// is on the path, in `OUT_DIR/strict_link.rs`: a strict image links in the time its linker
+/// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o
+/// -Wl,--gc-sections`), with the LTO plugin left out and `ld.gold` for `collect2` where it
+/// is on the path, in `OUT_DIR/strict_link.rs`: an image links in the time its linker
 /// takes, without the driver's two processes (16 -> 7 ms, x86_64, 2026-11-29). The C
-/// toolchain is a fact of this machine, checked here once; `aot::strict` falls back to `cc`
+/// toolchain is a fact of this machine, checked here once; `aot::image_link` falls back to `cc`
 /// where a recorded file is gone.
 fn discover_strict_link() {
     println!("cargo:rerun-if-env-changed=CC");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let cc = env::var_os("CC").unwrap_or_else(|| "cc".into());
-    let text = std::process::Command::new(cc)
-        .args(["-###", "-o", LINK_OUTPUT, LINK_INPUT]).args(strict_link_options())
-        .output().ok()
-        .map(|output| String::from_utf8_lossy(&output.stderr).into_owned())
-        .and_then(|text| text.lines().rev().find(|line| line.contains(LINK_INPUT)).map(split_command))
-        .and_then(|words| recorded_link(&words));
-    let link = match text {
+    let recorded = std::process::Command::new(cc)
+        .args(["-###", "-o", LINK_OUTPUT, LINK_INPUT])
+        .args(strict_link_options())
+        .output()
+        .ok()
+        .and_then(|output| {
+            let text = String::from_utf8_lossy(&output.stderr).into_owned();
+            text.lines()
+                .rev()
+                .find(|line| line.contains(LINK_INPUT))
+                .map(split_command)
+        })
+        .and_then(recorded_linker);
+    let link = match recorded {
         Some((program, arguments)) => format!("Some(({program:?}, &{arguments:?}))"),
         None => "None".to_owned(),
     };
-    let source = format!("StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}", strict_link_options());
+    let source = format!(
+        "StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}",
+        strict_link_options()
+    );
     std::fs::write(out.join("strict_link.rs"), source).expect("write the strict image link");
 }
 
-/// The linker command `words`, the words of the last line `cc -###` printed for the link: its
-/// program and its arguments without the LTO plugin's. `None` where the line is not a command
-/// this machine runs: a driver that stopped before linking prints its error there, with the
-/// input's name (`clang: error: no such file or directory: 'QUENCH_LINK_INPUT.o'`).
-fn recorded_link(words: &[String]) -> Option<(String, Vec<String>)> {
+/// The linker a recorded command runs and the arguments it keeps: `collect2` runs the gold
+/// linker where it is on the path, and the LTO plugin's arguments are left out.
+fn recorded_linker(words: Vec<String>) -> Option<(String, Vec<String>)> {
     let (program, arguments) = words.split_first()?;
-    let program = if Path::new(program).file_name()?.to_str()?.starts_with("collect2") {
+    let program = if Path::new(program)
+        .file_name()?
+        .to_str()?
+        .starts_with("collect2")
+    {
         on_path("ld.gold").or_else(|| on_path("ld"))?
     } else {
         PathBuf::from(program)
     };
-    let found = if program.is_absolute() { program.is_file() } else { on_path(program.to_str()?).is_some() };
-    if !found {
-        return None;
-    }
     let mut kept = Vec::new();
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
@@ -343,5 +458,7 @@ fn split_command(line: &str) -> Vec<String> {
 
 /// The program `name` on this machine's path.
 fn on_path(name: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?).map(|directory| directory.join(name)).find(|path| path.is_file())
+    env::split_paths(&env::var_os("PATH")?)
+        .map(|directory| directory.join(name))
+        .find(|path| path.is_file())
 }

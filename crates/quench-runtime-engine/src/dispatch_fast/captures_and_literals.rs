@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The wide record of a superinstruction's second and fourth parts (`literal_value_in_lane`).
+const WIDE_SECOND: usize = 2;
+const WIDE_OBJECT: usize = 3;
+
 /// A capture of a root environment's global var or global lexical
 /// (`Vm::plain_projected_root_binding`), which a script's functions read for its top-level
 /// `var`s, and in an eval script's context its `let`s and `const`s: the capture's environment
@@ -57,10 +61,17 @@ pub(super) fn capture_read_value(cx: *mut LaneContext, depth: u16, slot: u16) ->
 pub(super) fn capture_settles_on_root(cx: *mut LaneContext, depth: u16) -> bool {
     let vm = unsafe { vm(cx) };
     let env = unsafe { (*cx).registers }.env();
-    !env.is_deleted() && vm.walked_capture_slots(env, false, depth).is_some_and(|(_, root)| root.is_some())
+    !env.is_deleted()
+        && vm
+            .walked_capture_slots(env, false, depth)
+            .is_some_and(|(_, root)| root.is_some())
 }
 
-pub(super) fn read_capture_value<const PLAIN: bool>(cx: *mut LaneContext, depth: u16, slot: u16) -> Option<Value> {
+pub(super) fn read_capture_value<const PLAIN: bool>(
+    cx: *mut LaneContext,
+    depth: u16,
+    slot: u16,
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     let env = unsafe { (*cx).registers }.env();
 
@@ -86,37 +97,39 @@ pub(super) fn read_capture_value<const PLAIN: bool>(cx: *mut LaneContext, depth:
         {
             unsafe { (*cx).registers.set_capture(dense) };
         }
-        if PLAIN { vm.plain_capture(slots, root, slot) } else { vm.owned_capture(slots, root, slot) }
+        if PLAIN {
+            vm.plain_capture(slots, root, slot)
+        } else {
+            vm.owned_capture(slots, root, slot)
+        }
     }
-}
-
-/// The direct write of `value` to the running function's own capture `slot` through its dense
-/// slots, where they admit every store (`CAPTURE_STORES`) and the slot holds an initialized
-/// binding: whether it wrote.
-#[inline(always)]
-pub(super) fn store_own_capture(cx: *mut LaneContext, slot: u16, value: Value) -> bool {
-    capture_stores(unsafe { (*cx).registers }.capture())
-        // SAFETY: the running function's dense capture slots, which admit this write
-        // (`CAPTURE_STORES`); no collection runs in the lane.
-        .and_then(|slots| unsafe { quench_runtime::tier_surface::EnvironmentSlots::write_storage(slots, usize::from(slot), value) })
-        .is_some()
 }
 
 /// The running lane activation's dense capture slots, the view a lane body's reads take
 /// (`EnvironmentSlots::native_storage_view`), and whether they admit every direct store
 /// (`capture_stores`): a frame run finds them as its first store does (`store_to_capture`).
+/// Where `stores` (the caller stores a capture), a frame run whose reads found the slots
+/// untagged (`frame_capture_at_root`, which tags none: most runs store nothing) finds them
+/// again as that store does, so slots that admit every store come back tagged.
 ///
 /// # Safety
 /// `context` is the running lane's context.
-pub(crate) unsafe fn context_captures(context: usize) -> Option<((*const Value, usize), bool)> {
+pub(crate) unsafe fn context_captures(
+    context: usize,
+    stores: bool,
+) -> Option<((*const Value, usize), bool)> {
     let cx = context as *mut LaneContext;
     unsafe {
-        if capture_reads((*cx).registers.capture()).is_null() && (*cx).registers.env().is_deleted() {
-            (*cx).registers.set_capture(frame_capture_in_lane(cx)?);
+        let capture = (*cx).registers.capture();
+        if (capture_reads(capture).is_null() || (stores && capture_stores(capture).is_none()))
+            && (*cx).registers.env().is_deleted()
+            && let Some(found) = frame_capture_in_lane(cx)
+        {
+            (*cx).registers.set_capture(found);
         }
         // SAFETY: the context's slots stay live while the lane runs, which collects nothing.
-        let (view, stores) = capture_view((*cx).registers.capture());
-        Some((view?, stores))
+        let (view, admits) = capture_view((*cx).registers.capture());
+        Some((view?, admits))
     }
 }
 
@@ -137,7 +150,11 @@ pub(crate) unsafe fn context_this_in_lane(context: usize) -> Value {
 /// which the general path makes it for, and where the site raises, which `Vm::lane_raised`
 /// reports at the record.
 #[inline(never)]
-pub(super) fn lane_regexp_argument_value(cx: *mut LaneContext, callee: Value, site: u32) -> Option<Value> {
+pub(super) fn regexp_argument_value_in_lane(
+    cx: *mut LaneContext,
+    callee: Value,
+    site: u32,
+) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     if vm.lane_stack.has_frames() || !unsafe { (*cx).has_frame() } {
         return None;
@@ -149,7 +166,7 @@ pub(super) fn lane_regexp_argument_value(cx: *mut LaneContext, callee: Value, si
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            vm.lane_completion.raise(error);
+            vm.lane.completion.raise(error);
             None
         }
     }
@@ -169,7 +186,10 @@ pub(super) fn closure_value_of_in_lane(cx: *mut LaneContext, id: u32) -> Option<
     let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
     let function = vm.frames[frame].function;
     if function == quench_runtime::vm::ROOT_FUNCTION_ID
-        || !code.function_get(function as usize)?.binding_sites.is_empty()
+        || !code
+            .function_get(function as usize)?
+            .binding_sites
+            .is_empty()
     {
         return None;
     }
@@ -182,24 +202,9 @@ pub(super) fn closure_value_of_in_lane(cx: *mut LaneContext, id: u32) -> Option<
         unsafe { (*cx).registers.set_capture(std::ptr::null()) };
         env
     };
-    let value = closure_in_lane(vm, code, id, env);
+    let value = vm.closure_value(code, id, env).ok();
     note_allocation(vm);
     value
-}
-
-/// The closure of `function` over `env` that a lane `MakeClosure` makes: a call-only one
-/// (`Function::prototype_unobservable`) as a `Value::known_closure`, with no function object,
-/// while no `with` was ever entered (a `with` object could take the binding's store);
-/// any other through `Vm::closure`.
-#[inline(always)]
-pub(super) fn closure_in_lane(vm: &mut Vm, code: &ResidualProgram, function: u32, env: Value) -> Option<Value> {
-    if !vm.with_scope_entered
-        && code.functions.get(function as usize).is_some_and(|slot| slot.header().prototype_unobservable)
-        && let Some(known) = Value::known_closure(function, env)
-    {
-        return Some(known);
-    }
-    vm.closure(code, function, env).ok()
 }
 
 /// The object a `CreateRegExpLiteral` record makes in the lane: its site belongs to the
@@ -218,7 +223,7 @@ pub(super) fn regexp_literal_value_in_lane(cx: *mut LaneContext, site: u32) -> O
         Ok(value) => Some(value),
         Err(error) => {
             if !vm.lane_stack.has_frames() {
-                vm.lane_completion.raise(error);
+                vm.lane.completion.raise(error);
             }
             None
         }
@@ -227,29 +232,44 @@ pub(super) fn regexp_literal_value_in_lane(cx: *mut LaneContext, site: u32) -> O
 
 /// The window of property values a `MakeObjectLiteral` record reads.
 #[inline(always)]
-pub(super) fn literal_window_in_lane(i: &LaneInstruction) -> quench_runtime::bytecode::RegisterWindow {
-    quench_runtime::bytecode::RegisterWindow { base: i.b, count: i.c }
+pub(super) fn literal_window_in_lane(
+    i: &LaneInstruction,
+) -> quench_runtime::bytecode::RegisterWindow {
+    quench_runtime::bytecode::RegisterWindow {
+        base: i.b,
+        count: i.c,
+    }
 }
 
 /// The object a staged object literal row makes: its site's shape over the window of property
 /// values (`Vm::object_site_shape`).
 #[inline(always)]
-pub(super) fn object_literal_value_in_lane(cx: *mut LaneContext, r: Registers, site: u32,
-    window: quench_runtime::bytecode::RegisterWindow) -> Value {
+pub(super) fn object_literal_value_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: u32,
+    window: quench_runtime::bytecode::RegisterWindow,
+) -> Value {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
-    let shape = vm.object_site_shape(unsafe { &*(*cx).code }, site as usize);
+    let header = vm.object_site_header(unsafe { &*(*cx).code }, site as usize);
     // SAFETY: `fields_fit_in_lane` admitted the window inside the register file, and no
     // other reference into it is live while the object is allocated.
-    let properties = unsafe { std::slice::from_raw_parts(r.0.add(usize::from(window.base)), usize::from(window.count)) };
-    let value = vm.allocate_object_with_properties(vm.object_proto, shape, properties);
+    let properties = unsafe {
+        std::slice::from_raw_parts(r.0.add(usize::from(window.base)), usize::from(window.count))
+    };
+    let value = vm.allocate_literal_object(header, properties);
     note_allocation(vm);
     value
 }
 
 /// The array of the values in `elements` (`Vm::literal_array`), out of line as `compiled_new_object`.
 #[inline(never)]
-pub(super) fn literal_array_value_in_lane(vm: &mut Vm, r: Registers, elements: RegisterList) -> Value {
+pub(super) fn literal_array_value_in_lane(
+    vm: &mut Vm,
+    r: Registers,
+    elements: RegisterList,
+) -> Value {
     let registers = elements.registers();
     let value = vm.literal_array(registers.len(), |index| r.get(registers[index]));
     note_allocation(vm);
@@ -277,10 +297,20 @@ pub(super) fn new_hole_array_in_lane(vm: &mut Vm, length: usize, numbers: bool) 
 
 /// The object of literal `site`'s shape holding registers `first` and `second` (`Vm::object_pair`).
 #[inline(always)]
-pub(super) fn object_pair_in_lane(cx: *mut LaneContext, r: Registers, site: u32, [first, second]: [u16; 2]) -> Value {
+pub(super) fn object_pair_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: u32,
+    [first, second]: [u16; 2],
+) -> Value {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
-    let value = vm.object_pair(unsafe { &*(*cx).code }, site as usize, r.get(first), r.get(second));
+    let value = vm.object_pair(
+        unsafe { &*(*cx).code },
+        site as usize,
+        r.get(first),
+        r.get(second),
+    );
     note_allocation(vm);
     value
 }
@@ -291,7 +321,10 @@ pub(super) fn object_pair_in_lane(cx: *mut LaneContext, r: Registers, site: u32,
 /// # Safety
 /// `cx` is the running lane's context.
 #[inline(always)]
-pub(crate) unsafe fn super_parts_in_lane(cx: *mut LaneContext, index: usize) -> Option<[WideInstruction; 4]> {
+pub(crate) unsafe fn super_parts_in_lane(
+    cx: *mut LaneContext,
+    index: usize,
+) -> Option<[WideInstruction; 4]> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     code.superinstructions.get(index).map(|site| site.wide)
@@ -318,24 +351,10 @@ pub(super) unsafe fn literal_value_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let parts = &code.superinstructions.get(i.imm() as usize)?.wide;
-    let [array, first, second, object] = [parts[0], parts[1], parts[2], parts[3]];
-    let start = array.constant_index();
-    let elements = vm.programs.const_array(
-        unsafe { (*cx).program },
-        start,
-        usize::from(array.element_count()),
-    )?;
-    let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(Vm::empty_object(vm.array_proto), elements));
-    r.set(array.result_register(), array_value);
-    for part in [first, second] {
-        let left = operand_value_in_lane(cx, r, part.operand_b().0)?;
-        let right = operand_value_in_lane(cx, r, part.operand_c().0)?;
-        if vm.is_object_like(left) || vm.is_object_like(right) {
-            return None;
-        }
-        let value = vm.binary(code, part.binary_operator(), left, right).ok()?;
-        r.set(part.result_register(), value);
-    }
+    let [array, first, second, object] =
+        [parts[0], parts[1], parts[WIDE_SECOND], parts[WIDE_OBJECT]];
+    const_array_in_lane(cx, vm, r, array)?;
+    fused_binary_parts_in_lane(cx, vm, r, code, [first, second])?;
     let value = vm.object_pair(
         code,
         object.object_site_index(),
@@ -344,4 +363,47 @@ pub(super) unsafe fn literal_value_in_lane(
     );
     note_allocation(vm);
     Some(value)
+}
+
+/// The array of the constant elements `array` names, set in its result register
+/// (`literal_value_in_lane`); `None` where the program has no such constant run.
+fn const_array_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    array: WideInstruction,
+) -> Option<()> {
+    let start = array.constant_index();
+    let elements = vm.programs.const_array(
+        unsafe { (*cx).program },
+        start,
+        usize::from(array.element_count()),
+    )?;
+    let array_value = vm.allocate_array(quench_runtime::tier_surface::ArrayObject::new(
+        Vm::empty_object(vm.proto.array),
+        elements,
+    ));
+    r.set(array.result_register(), array_value);
+    Some(())
+}
+
+/// The two fused `Binary` parts of a `SuperConstArrayObject2` record, each result in its register
+/// (`literal_value_in_lane`); `None` where an operand is an object or the operation throws.
+fn fused_binary_parts_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    code: &ResidualProgram,
+    parts: [WideInstruction; 2],
+) -> Option<()> {
+    for part in parts {
+        let left = operand_value_in_lane(cx, r, part.operand_b().0)?;
+        let right = operand_value_in_lane(cx, r, part.operand_c().0)?;
+        if vm.is_object_like(left) || vm.is_object_like(right) {
+            return None;
+        }
+        let value = vm.binary(code, part.binary_operator(), left, right).ok()?;
+        r.set(part.result_register(), value);
+    }
+    Some(())
 }

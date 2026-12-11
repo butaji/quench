@@ -62,7 +62,6 @@ pub(super) enum SymbolWriteStep {
     Add { prototype: Value, target: u32 },
 }
 
-
 impl SymbolWriteProofs {
     fn index(prototype: Value, key: Value) -> usize {
         super::shape_memo::direct_mapped_index((prototype, key), SYMBOL_WRITE_PROOF_ENTRIES)
@@ -70,7 +69,11 @@ impl SymbolWriteProofs {
 
     /// The cell of a proof for `key` through the chain from `prototype`, where one holds.
     #[inline(always)]
-    pub(super) fn proof_cell(&self, prototype: Value, key: Value) -> Option<crate::heap::ChainCell> {
+    pub(super) fn proof_cell(
+        &self,
+        prototype: Value,
+        key: Value,
+    ) -> Option<crate::heap::ChainCell> {
         self.entries
             .get(Self::index(prototype, key))
             .filter(|proof| proof.prototype == prototype && proof.key == key && proof.cell.holds())
@@ -78,7 +81,14 @@ impl SymbolWriteProofs {
     }
 
     pub(super) fn record(&self, prototype: Value, key: Value, cell: crate::heap::ChainCell) {
-        self.entries.set(Self::index(prototype, key), SymbolWriteProof { prototype, key, cell });
+        self.entries.set(
+            Self::index(prototype, key),
+            SymbolWriteProof {
+                prototype,
+                key,
+                cell,
+            },
+        );
     }
 
     /// The step site `site` last made writing `key` to a receiver of `shape`, while its cell
@@ -88,17 +98,35 @@ impl SymbolWriteProofs {
         let first = Self::site_entry(site);
         (first..first + SITE_WRITE_WAYS)
             .filter_map(|index| self.sites.get(index))
-            .find(|write| write.site == site && write.shape == shape && write.key == key && write.cell.holds())
+            .find(|write| {
+                write.site == site && write.shape == shape && write.key == key && write.cell.holds()
+            })
             .map(|write| write.step)
     }
 
     /// Records the step as the site's most recent write, keeping the one before it.
-    pub(super) fn record_site_step(&self, site: usize, shape: u32, key: Value, cell: crate::heap::ChainCell, step: SymbolWriteStep) {
+    pub(super) fn record_site_step(
+        &self,
+        site: usize,
+        shape: u32,
+        key: Value,
+        cell: crate::heap::ChainCell,
+        step: SymbolWriteStep,
+    ) {
         let first = Self::site_entry(site);
         if let Some(previous) = self.sites.get(first) {
             self.sites.set(first + 1, previous);
         }
-        self.sites.set(first, SiteSymbolWrite { site, shape, key, cell, step });
+        self.sites.set(
+            first,
+            SiteSymbolWrite {
+                site,
+                shape,
+                key,
+                cell,
+                step,
+            },
+        );
     }
 
     /// The first of the `SITE_WRITE_WAYS` entries of lane site `site`.

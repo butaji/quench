@@ -4,35 +4,18 @@ use super::*;
 
 impl Vm {
     pub(in crate::vm) fn is_collection_native(native: Native) -> bool {
+        Self::is_keyed_collection_native(native)
+            || Self::is_iterator_protocol_native(native)
+            || Self::is_iterator_step_native(native)
+            || Self::is_weak_collection_native(native)
+    }
+
+    /// The Map and Set constructors and their methods, accessors and iterators.
+    fn is_keyed_collection_native(native: Native) -> bool {
         matches!(
             native,
             Native::Map
                 | Native::Set
-                | Native::Iterator
-                | Native::IteratorFrom
-                | Native::IteratorDispose
-                | Native::IteratorProtocolNext
-                | Native::IteratorProtocolReturn
-                | Native::IteratorHelperNext
-                | Native::IteratorHelperReturn
-                | Native::IteratorConcat
-                | Native::IteratorZip
-                | Native::IteratorZipKeyed
-                | Native::IteratorMap
-                | Native::IteratorFilter
-                | Native::IteratorTake
-                | Native::IteratorDrop
-                | Native::IteratorFlatMap
-                | Native::IteratorReduce
-                | Native::IteratorToArray
-                | Native::IteratorForEach
-                | Native::IteratorEvery
-                | Native::IteratorFind
-                | Native::IteratorSome
-                | Native::IteratorPrototypeConstructorGetter
-                | Native::IteratorPrototypeConstructorSetter
-                | Native::IteratorPrototypeToStringTagGetter
-                | Native::IteratorPrototypeToStringTagSetter
                 | Native::MapGet
                 | Native::MapSet
                 | Native::MapHas
@@ -63,7 +46,46 @@ impl Vm {
                 | Native::SetIsSubsetOf
                 | Native::SetIsSupersetOf
                 | Native::SetSpeciesGetter
-                | Native::IteratorNext
+        )
+    }
+
+    /// The Iterator constructor, its helpers and the Iterator prototype's accessors.
+    fn is_iterator_protocol_native(native: Native) -> bool {
+        matches!(
+            native,
+            Native::Iterator
+                | Native::IteratorFrom
+                | Native::IteratorDispose
+                | Native::IteratorProtocolNext
+                | Native::IteratorProtocolReturn
+                | Native::IteratorHelperNext
+                | Native::IteratorHelperReturn
+                | Native::IteratorConcat
+                | Native::IteratorZip
+                | Native::IteratorZipKeyed
+                | Native::IteratorMap
+                | Native::IteratorFilter
+                | Native::IteratorTake
+                | Native::IteratorDrop
+                | Native::IteratorFlatMap
+                | Native::IteratorReduce
+                | Native::IteratorToArray
+                | Native::IteratorForEach
+                | Native::IteratorEvery
+                | Native::IteratorFind
+                | Native::IteratorSome
+                | Native::IteratorPrototypeConstructorGetter
+                | Native::IteratorPrototypeConstructorSetter
+                | Native::IteratorPrototypeToStringTagGetter
+                | Native::IteratorPrototypeToStringTagSetter
+        )
+    }
+
+    /// The `next`, `return` and `throw` natives of iterators and generators.
+    fn is_iterator_step_native(native: Native) -> bool {
+        matches!(
+            native,
+            Native::IteratorNext
                 | Native::StringIteratorNext
                 | Native::RegExpStringIteratorNext
                 | Native::ArrayIteratorNext
@@ -78,7 +100,14 @@ impl Vm {
                 | Native::AsyncGeneratorNext
                 | Native::AsyncGeneratorReturn
                 | Native::AsyncGeneratorThrow
-                | Native::WeakMapGet
+        )
+    }
+
+    /// The WeakMap, WeakSet and WeakRef natives.
+    fn is_weak_collection_native(native: Native) -> bool {
+        matches!(
+            native,
+            Native::WeakMapGet
                 | Native::WeakMapSet
                 | Native::WeakMapHas
                 | Native::WeakMapDelete
@@ -89,6 +118,33 @@ impl Vm {
                 | Native::WeakSetDelete
                 | Native::WeakRefDeref
         )
+    }
+
+    /// The entry shape, adder method name and not-callable message of a keyed collection constructor.
+    fn collection_adder(native: Native) -> (CollectionEntries, &'static str, &'static str) {
+        match native {
+            Native::Map => (
+                CollectionEntries::Pairs,
+                "set",
+                "Map.prototype.set is not callable",
+            ),
+            Native::WeakMap => (
+                CollectionEntries::Pairs,
+                "set",
+                "WeakMap.prototype.set is not callable",
+            ),
+            Native::Set => (
+                CollectionEntries::Values,
+                "add",
+                "Set.prototype.add is not callable",
+            ),
+            Native::WeakSet => (
+                CollectionEntries::Values,
+                "add",
+                "WeakSet.prototype.add is not callable",
+            ),
+            _ => unreachable!("collection initialization requires a keyed collection"),
+        }
     }
 
     /// AddEntriesFromIterable invokes arbitrary getters, iterators and adders.
@@ -109,29 +165,7 @@ impl Vm {
             else {
                 return Ok(collection);
             };
-            let (entries, name, error) = match native {
-                Native::Map => (
-                    CollectionEntries::Pairs,
-                    "set",
-                    "Map.prototype.set is not callable",
-                ),
-                Native::WeakMap => (
-                    CollectionEntries::Pairs,
-                    "set",
-                    "WeakMap.prototype.set is not callable",
-                ),
-                Native::Set => (
-                    CollectionEntries::Values,
-                    "add",
-                    "Set.prototype.add is not callable",
-                ),
-                Native::WeakSet => (
-                    CollectionEntries::Values,
-                    "add",
-                    "WeakSet.prototype.add is not callable",
-                ),
-                _ => unreachable!("collection initialization requires a keyed collection"),
-            };
+            let (entries, name, error) = Self::collection_adder(native);
             let atom = vm.intern_atom(name);
             let adder = vm.get_property(p, collection, atom)?;
             if !vm.is_function(adder) {
@@ -141,51 +175,79 @@ impl Vm {
                 return Ok(collection);
             }
             vm.with_call_roots([adder], |vm| {
-                let iterator = vm.get_iterator(p, iterable)?;
-                let iterator_root = vm.heap.root(iterator);
-                let next = match vm.get_property(p, iterator, vm.runtime_atoms.next) {
-                    Ok(next) => vm.heap.root(next),
-                    Err(error) => {
-                        vm.heap.release_root(iterator_root);
-                        return Err(error);
-                    }
-                };
-                let outcome = (|| loop {
-                    let Some(entry) = vm.rooted_iterator_step_value(p, iterator_root, next)? else {
-                        return Ok(collection);
-                    };
-                    let result = vm.with_call_roots([entry], |vm| match entries {
-                        CollectionEntries::Pairs => {
-                            if !vm.is_object_like(entry) {
-                                return Err(vm.type_error(
-                                    p,
-                                    "Iterator value is not an entry object".into(),
-                                ));
-                            }
-                            let key =
-                                vm.get_index(p, entry, Value::number(MAP_ENTRY_KEY_INDEX as f64))?;
-                            vm.with_call_roots([key], |vm| {
-                                let value = vm.get_index(
-                                    p,
-                                    entry,
-                                    Value::number(MAP_ENTRY_VALUE_INDEX as f64),
-                                )?;
-                                vm.call_value(p, adder, collection, &[key, value])
-                            })
-                        }
-                        CollectionEntries::Values => vm.call_value(p, adder, collection, &[entry]),
-                    });
-                    if let Err(error) = result {
-                        vm.with_call_roots(error.thrown_value(), |vm| {
-                            let _ = vm.iterator_close(p, iterator);
-                        });
-                        return Err(error);
-                    }
-                })();
-                vm.heap.release_root(next);
-                vm.heap.release_root(iterator_root);
-                outcome
+                vm.add_iterable_entries(p, collection, adder, entries, iterable)
             })
+        })
+    }
+
+    /// Adds every entry of `iterable` to `collection` through `adder`; an adder that throws
+    /// closes the iterator.
+    fn add_iterable_entries(
+        &mut self,
+        p: &ResidualProgram,
+        collection: Value,
+        adder: Value,
+        entries: CollectionEntries,
+        iterable: Value,
+    ) -> Result<Value, JsError> {
+        let iterator = self.get_iterator(p, iterable)?;
+        let iterator_root = self.heap.root(iterator);
+        let next = match self.get_property(p, iterator, self.atom.runtime.next) {
+            Ok(next) => self.heap.root(next),
+            Err(error) => {
+                self.heap.release_root(iterator_root);
+                return Err(error);
+            }
+        };
+        let outcome = (|| loop {
+            let Some(entry) = self.rooted_iterator_step_value(p, iterator_root, next)? else {
+                return Ok(collection);
+            };
+            let result = self.with_call_roots([entry], |vm| {
+                vm.add_entry(p, collection, adder, entries, entry)
+            });
+            if let Err(error) = result {
+                self.with_call_roots(error.thrown_value(), |vm| {
+                    let _ = vm.iterator_close(p, iterator);
+                });
+                return Err(error);
+            }
+        })();
+        self.heap.release_root(next);
+        self.heap.release_root(iterator_root);
+        outcome
+    }
+
+    /// Adds one iterated value through `adder`: a bare value, or a `[key, value]` entry pair.
+    fn add_entry(
+        &mut self,
+        p: &ResidualProgram,
+        collection: Value,
+        adder: Value,
+        entries: CollectionEntries,
+        entry: Value,
+    ) -> Result<Value, JsError> {
+        match entries {
+            CollectionEntries::Pairs => self.add_pair_entry(p, collection, adder, entry),
+            CollectionEntries::Values => self.call_value(p, adder, collection, &[entry]),
+        }
+    }
+
+    /// Adds the entry object `entry`, reading its key and value at the entry indices.
+    fn add_pair_entry(
+        &mut self,
+        p: &ResidualProgram,
+        collection: Value,
+        adder: Value,
+        entry: Value,
+    ) -> Result<Value, JsError> {
+        if !self.is_object_like(entry) {
+            return Err(self.type_error(p, "Iterator value is not an entry object".into()));
+        }
+        let key = self.get_index(p, entry, Value::number(MAP_ENTRY_KEY_INDEX as f64))?;
+        self.with_call_roots([key], |vm| {
+            let value = vm.get_index(p, entry, Value::number(MAP_ENTRY_VALUE_INDEX as f64))?;
+            vm.call_value(p, adder, collection, &[key, value])
         })
     }
 
@@ -197,12 +259,20 @@ impl Vm {
         new_target: Value,
     ) -> Result<Value, JsError> {
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
-            let (name, intrinsic) = if native == Native::Map { ("Map", vm.map_proto) } else { ("Set", vm.set_proto) };
+            let (name, intrinsic) = if native == Native::Map {
+                ("Map", vm.proto.map)
+            } else {
+                ("Set", vm.proto.set)
+            };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;
         let collection = match native {
-            Native::Map => self.heap.alloc_map(Self::empty_object(prototype), Default::default()),
-            Native::Set => self.heap.alloc_set(Self::empty_object(prototype), Default::default()),
+            Native::Map => self
+                .heap
+                .alloc_map(Self::empty_object(prototype), Default::default()),
+            Native::Set => self
+                .heap
+                .alloc_set(Self::empty_object(prototype), Default::default()),
             _ => return Err(JsError("invalid collection constructor".into())),
         };
         self.initialize_collection_iterable(p, native, collection, args)

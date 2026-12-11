@@ -32,9 +32,17 @@ pub trait MatchStage: crate::projection::Sealed {
     fn not(&mut self, flag: Self::Flag) -> Self::Flag;
     fn differ(&mut self, left: Self::Flag, right: Self::Flag) -> Self::Flag;
     /// `condition && then`, where `then` is computed only if `condition` holds.
-    fn guarded(&mut self, condition: Self::Flag, then: impl FnOnce(&mut Self) -> Self::Flag) -> Self::Flag;
+    fn guarded(
+        &mut self,
+        condition: Self::Flag,
+        then: impl FnOnce(&mut Self) -> Self::Flag,
+    ) -> Self::Flag;
     /// `first || otherwise`, where `otherwise` is computed only if `first` does not hold.
-    fn or_else(&mut self, first: Self::Flag, otherwise: impl FnOnce(&mut Self) -> Self::Flag) -> Self::Flag;
+    fn or_else(
+        &mut self,
+        first: Self::Flag,
+        otherwise: impl FnOnce(&mut Self) -> Self::Flag,
+    ) -> Self::Flag;
 }
 
 /// An assertion with the flags that decide it.
@@ -68,8 +76,16 @@ pub fn takes_unit<S: MatchStage>(stage: &mut S, test: S::Test, at: S::Pos) -> S:
 
 /// Whether a body guarded by `guard` can start at `position`.
 #[inline(always)]
-pub fn admits<S: MatchStage>(stage: &mut S, guard: Admission<S::Test>, position: S::Pos) -> S::Flag {
-    let Admission { at_start, at_end, units } = guard;
+pub fn admits<S: MatchStage>(
+    stage: &mut S,
+    guard: Admission<S::Test>,
+    position: S::Pos,
+) -> S::Flag {
+    let Admission {
+        at_start,
+        at_end,
+        units,
+    } = guard;
     let body = move |stage: &mut S| {
         let length = stage.length();
         let inside = stage.before(position, length);
@@ -92,7 +108,11 @@ pub fn admits<S: MatchStage>(stage: &mut S, guard: Admission<S::Test>, position:
 
 /// Whether `assertion` holds at `position`.
 #[inline(always)]
-pub fn assertion_holds<S: MatchStage>(stage: &mut S, test: AssertionTest, position: S::Pos) -> S::Flag {
+pub fn assertion_holds<S: MatchStage>(
+    stage: &mut S,
+    test: AssertionTest,
+    position: S::Pos,
+) -> S::Flag {
     match test.assertion {
         Assertion::Start => start_of_line(stage, position, test.multiline),
         Assertion::End => end_of_line(stage, position, test.multiline),
@@ -183,7 +203,12 @@ fn word_at<S: MatchStage>(stage: &mut S, index: S::Pos, ignore_case: bool) -> S:
 /// `assertion_holds` of `\b` or `\B` at `position` where the unit there is known to be a
 /// word unit (`word`) inside the subject, or known not to be one (or the subject's end): only
 /// the unit before it is read. `None` for any other assertion.
-pub fn word_assertion_given<S: MatchStage>(stage: &mut S, test: AssertionTest, position: S::Pos, word: bool) -> Option<S::Flag> {
+pub fn word_assertion_given<S: MatchStage>(
+    stage: &mut S,
+    test: AssertionTest,
+    position: S::Pos,
+    word: bool,
+) -> Option<S::Flag> {
     let boundary = match test.assertion {
         Assertion::Boundary => true,
         Assertion::NonBoundary => false,
@@ -196,16 +221,23 @@ pub fn word_assertion_given<S: MatchStage>(stage: &mut S, test: AssertionTest, p
         word_at(stage, before, test.word_ignore_case)
     });
     // `\b` holds where the left unit differs from the known right one, `\B` where it agrees.
-    Some(if boundary == word { stage.not(left) } else { left })
+    Some(if boundary == word {
+        stage.not(left)
+    } else {
+        left
+    })
 }
 
 /// Whether the ASCII units of `mask` (bit `n` of the low word first) are all word units
 /// (`Some(true)`) or none is (`Some(false)`); `None` where some are.
 pub fn ascii_units_are_words(mask: [u64; 2]) -> Option<bool> {
-    let units = (0..super::ASCII_UNITS).filter(|unit| mask[(unit / u64::BITS) as usize] >> (unit % u64::BITS) & 1 != 0);
+    let units = (0..super::ASCII_UNITS)
+        .filter(|unit| mask[(unit / u64::BITS) as usize] >> (unit % u64::BITS) & 1 != 0);
     let (mut words, mut others) = (false, false);
     for unit in units {
-        let word = WORD_UNITS.iter().any(|&(first, last)| (first..=last).contains(&unit));
+        let word = WORD_UNITS
+            .iter()
+            .any(|&(first, last)| (first..=last).contains(&unit));
         words |= word;
         others |= !word;
     }

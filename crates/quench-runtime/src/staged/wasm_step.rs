@@ -56,6 +56,11 @@ impl Step {
         if let Some(step) = Call::of(op) {
             return Some(Self::Call(step));
         }
+        Self::of_rest(op, tag)
+    }
+
+    /// `of` past its numeric, instance, memory, flow and call steps: the table, SIMD, GC, exception and atomic steps.
+    const fn of_rest(op: Op, tag: u32) -> Option<Self> {
         if let Some(step) = TableOp::of(op) {
             return Some(Self::Table(step));
         }
@@ -154,25 +159,6 @@ impl Family {
     }
 }
 
-/// The opcodes the lane fusions match by name, where no operator or predicate already gives
-/// them (`I32BinaryOperator`, `Op::is_wasm_*`).
-pub(crate) mod opcodes {
-    use crate::bytecode::Op;
-
-    pub(crate) const I32_ADD: Op = Op::WasmI32Add;
-    pub(crate) const I32_ADD_IMMEDIATE: Op = Op::WasmI32AddImmediate;
-    pub(crate) const I32_ADD_IMMEDIATE_JUMP_NON_ZERO: Op = Op::WasmI32AddImmediateJumpNonZero;
-    pub(crate) const I32_AND_IMMEDIATE: Op = Op::WasmI32AndImmediate;
-    pub(crate) const I32_LOAD: Op = Op::WasmI32Load;
-    pub(crate) const I32_STORE: Op = Op::WasmI32Store;
-    pub(crate) const F64_LOAD: Op = Op::WasmF64Load;
-    pub(crate) const F64_STORE: Op = Op::WasmF64Store;
-    pub(crate) const SELECT: Op = Op::WasmSelect;
-    pub(crate) const BRANCH_TABLE: Op = Op::WasmBranchTable;
-    pub(crate) const SHIFT_LEFT_IMMEDIATE: Op = Op::WasmI32ShiftLeftImmediate;
-    pub(crate) const SHIFT_RIGHT_UNSIGNED_AND_IMMEDIATE: Op = Op::WasmI32ShiftRightUnsignedAndImmediate;
-}
-
 /// The opcode lists the lane fusions in `vm::dispatch_fast` match by name, each keyed by what it
 /// is for. `wasm_lane_list!($m => $key)` applies `$m!` to the list's opcodes;
 /// `wasm_lane_list!($m ($pre) ($post) => $key)` applies it to `$pre`, the opcodes, then `$post`,
@@ -256,7 +242,12 @@ pub(crate) use wasm_lane_list;
 /// match over the families.
 pub trait WasmTier {
     type Out;
-    fn numeric(&mut self, pc: usize, instruction: WideInstruction, operation: WasmOperation) -> Self::Out;
+    fn numeric(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        operation: WasmOperation,
+    ) -> Self::Out;
     fn instance(&mut self, pc: usize, instruction: WideInstruction, step: Instance) -> Self::Out;
     fn memory(&mut self, pc: usize, instruction: WideInstruction, step: Memory) -> Self::Out;
     fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: Flow) -> Self::Out;
@@ -270,7 +261,12 @@ pub trait WasmTier {
 
 /// The tier's answer for `step`, the step of `instruction` at `pc`.
 #[inline(always)]
-pub fn dispatch<T: WasmTier>(tier: &mut T, pc: usize, instruction: WideInstruction, step: Step) -> T::Out {
+pub fn dispatch<T: WasmTier>(
+    tier: &mut T,
+    pc: usize,
+    instruction: WideInstruction,
+    step: Step,
+) -> T::Out {
     match step {
         Step::Numeric(operation) => tier.numeric(pc, instruction, operation),
         Step::Instance(step) => tier.instance(pc, instruction, step),

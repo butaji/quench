@@ -16,7 +16,6 @@ thread_local! {
 /// The zone `TZ` names, or without `TZ` the system's, if either names one.
 #[cfg(feature = "tzdb")]
 pub(super) fn local_timezone() -> Option<chrono_tz::Tz> {
-    crate::clock::note_input("the local time zone");
     let generation = GENERATION.load(Ordering::Acquire);
     ZONE.with(|zone| match zone.get() {
         Some((seen, parsed)) if seen == generation => parsed,
@@ -37,7 +36,11 @@ pub(super) fn local_timezone() -> Option<chrono_tz::Tz> {
 fn system_timezone() -> Option<chrono_tz::Tz> {
     let target = std::fs::read_link("/etc/localtime").ok()?;
     let target = target.to_str()?;
-    target.rsplit_once("zoneinfo/").map_or(target, |(_, name)| name).parse().ok()
+    target
+        .rsplit_once("zoneinfo/")
+        .map_or(target, |(_, name)| name)
+        .parse()
+        .ok()
 }
 
 /// Tells every thread to read `TZ` again: the host changed it (`process.env.TZ`).
@@ -83,13 +86,19 @@ pub(super) fn cached_offset(timestamp: i64, lookup: fn(i64) -> Option<i32>) -> O
         return Some(found);
     }
     let extends = current && found == offset;
-    let (first, last) = if extends && timestamp > last && timestamp - last <= OFFSET_SPAN_STEP_MS {
+    let (first, last) = widen_offset_span((first, last), timestamp, extends);
+    OFFSET_SPAN.set((generation, first, last, found));
+    Some(found)
+}
+
+/// The span an offset holds over after a lookup at `timestamp` found it: a lookup of the span's offset (`extends`)
+/// within `OFFSET_SPAN_STEP_MS` past either end widens the span to it; any other lookup starts a span of its own.
+fn widen_offset_span((first, last): (i64, i64), timestamp: i64, extends: bool) -> (i64, i64) {
+    if extends && timestamp > last && timestamp - last <= OFFSET_SPAN_STEP_MS {
         (first, timestamp)
     } else if extends && timestamp < first && first - timestamp <= OFFSET_SPAN_STEP_MS {
         (timestamp, last)
     } else {
         (timestamp, timestamp)
-    };
-    OFFSET_SPAN.set((generation, first, last, found));
-    Some(found)
+    }
 }

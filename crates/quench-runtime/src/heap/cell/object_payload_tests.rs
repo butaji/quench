@@ -1,9 +1,8 @@
 //! Payload-word tests of the object record.
 
-
 use super::Object;
 use crate::value::Value;
-use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueVec, ValueArena};
+use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueArena, ValueVec};
 
 #[test]
 fn out_of_line_extras_preserve_inline_values_and_clone_state() {
@@ -51,8 +50,11 @@ fn prototype_references_round_trip_through_every_family() {
 fn out_of_line_extras_keep_arena_storage_mode_and_integrity() {
     let mut properties = ValueVec::new();
     properties.set_extensible(false);
-    let mut object =
-        Object::with_property_storage(Value::NULL, properties, [Value::UNDEFINED; INLINE_PROPERTY_COUNT]);
+    let mut object = Object::with_property_storage(
+        Value::NULL,
+        properties,
+        [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+    );
     object.set_module_namespace();
     assert!(object.is_module_namespace());
     assert!(!object.properties().has_inline_property_storage());

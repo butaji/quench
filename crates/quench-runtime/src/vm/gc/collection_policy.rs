@@ -6,7 +6,7 @@ impl Vm {
     #[quench_macros::test_visible]
     pub(crate) fn set_memory_policy(&mut self, policy: crate::MemoryPolicy) {
         self.heap.set_memory_policy(policy);
-        self.lane_tiers_run = None;
+        self.lane.tiers_run = None;
     }
 
     pub fn memory_policy(&self) -> crate::MemoryPolicy {
@@ -41,10 +41,15 @@ impl Vm {
     /// Recursion leaves one pooled frame per level it reached; a full collection keeps the few that
     /// ordinary call depth reuses, and later deeper calls allocate their own.
     pub(super) fn trim_frame_pool(&mut self) {
-        self.frame_pool.truncate(POOLED_FRAMES_KEPT_BY_FULL_COLLECTIONS);
-        self.frame_pool.shrink_to(POOLED_FRAMES_KEPT_BY_FULL_COLLECTIONS);
+        self.reuse
+            .frames
+            .truncate(POOLED_FRAMES_KEPT_BY_FULL_COLLECTIONS);
+        self.reuse
+            .frames
+            .shrink_to(POOLED_FRAMES_KEPT_BY_FULL_COLLECTIONS);
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn collect_slow(&mut self, program: &ResidualProgram, full: bool) {
         self.collect_inner(program, full);
     }

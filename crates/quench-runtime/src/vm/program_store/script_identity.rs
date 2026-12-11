@@ -3,19 +3,36 @@
 use super::*;
 
 impl ProgramStore {
-    pub(in crate::vm) fn register_owned_script(&mut self, script: &Rc<crate::api::CompiledScriptState>) {
-        self.owned_scripts.insert(
-            script.source,
-            OwnedScript {
-                owner: Rc::downgrade(script),
-                instances: Vec::new(),
-            },
-        );
+    pub(in crate::vm) fn register_owned_script(
+        &mut self,
+        script: &Rc<crate::api::CompiledScriptState>,
+    ) {
+        *grown_slot(&mut self.owned_scripts, script.source.index()) = Some(OwnedScript {
+            owner: Rc::downgrade(script),
+            instances: Vec::new(),
+        });
+    }
+
+    /// The owned script a source program holds, if it is registered.
+    fn owned_script(&self, source: ProgramId) -> Option<&OwnedScript> {
+        self.owned_scripts.get(source.index())?.as_ref()
+    }
+
+    /// The owned script a source program holds, for its instances to change.
+    fn owned_script_mut(&mut self, source: ProgramId) -> Option<&mut OwnedScript> {
+        self.owned_scripts.get_mut(source.index())?.as_mut()
+    }
+
+    /// Every registered owned script, with its source program.
+    pub(super) fn owned_scripts(&self) -> impl Iterator<Item = (ProgramId, &OwnedScript)> + '_ {
+        self.owned_scripts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| Some((ProgramId::from_index(index)?, slot.as_ref()?)))
     }
 
     pub(in crate::vm) fn owns_script(&self, script: &Rc<crate::api::CompiledScriptState>) -> bool {
-        self.owned_scripts
-            .get(&script.source)
+        self.owned_script(script.source)
             .is_some_and(|entry| std::ptr::eq(entry.owner.as_ptr(), Rc::as_ptr(script)))
     }
 
@@ -24,8 +41,7 @@ impl ProgramStore {
         source: ProgramId,
         realm: WeakHandle,
     ) -> Option<ProgramId> {
-        self.owned_scripts
-            .get(&source)?
+        self.owned_script(source)?
             .instances
             .iter()
             .find_map(|(owner, id)| (*owner == realm).then_some(*id))
@@ -38,8 +54,7 @@ impl ProgramStore {
         id: ProgramId,
     ) {
         self.set_origin(id, CompilationOrigin::SharedScript { source });
-        self.owned_scripts
-            .get_mut(&source)
+        self.owned_script_mut(source)
             .expect("registered Script source")
             .instances
             .push((realm, id));
@@ -54,8 +69,11 @@ impl ProgramStore {
 
     /// Prune realm identities before swept heap slots can be reused. Compiled
     /// Script ownership must never keep a realm global alive through this cache.
-    pub(in crate::vm) fn prune_owned_script_realms(&mut self, mut live: impl FnMut(WeakHandle) -> bool) {
-        for script in self.owned_scripts.values_mut() {
+    pub(in crate::vm) fn prune_owned_script_realms(
+        &mut self,
+        mut live: impl FnMut(WeakHandle) -> bool,
+    ) {
+        for script in self.owned_scripts.iter_mut().flatten() {
             let before = script.instances.len();
             script.instances.retain(|(realm, _)| live(*realm));
             self.unchecked_reclaimable += before - script.instances.len();
@@ -83,8 +101,13 @@ impl ProgramStore {
     pub(in crate::vm) fn is_function_constructor_body(&self, id: ProgramId, function: u32) -> bool {
         self.entry(id).is_some_and(|entry| {
             matches!(entry.origin, CompilationOrigin::FunctionConstructor { .. })
-                && entry.residual.functions.get(function as usize)
-                    .is_some_and(|function| function.header().parent == Some(super::super::ROOT_FUNCTION_ID))
+                && entry
+                    .residual
+                    .functions
+                    .get(function as usize)
+                    .is_some_and(|function| {
+                        function.header().parent == Some(super::super::ROOT_FUNCTION_ID)
+                    })
         })
     }
 
@@ -134,7 +157,9 @@ impl ProgramStore {
     /// resolve statically: a module's environment holds only bindings the compiler resolved;
     /// a global-scope program reaches even its root's vars by name (`frame_var`), and declares
     /// them on the global object before its body runs (`general_global_get` asks the same).
-    pub fn names_are_global(&self, id: ProgramId) -> bool { self.module_kind(id) || self.runs_in_global_scope(id) }
+    pub fn names_are_global(&self, id: ProgramId) -> bool {
+        self.module_kind(id) || self.runs_in_global_scope(id)
+    }
 
     /// Whether the program's root body evaluates in the global environment.
     pub(crate) fn runs_in_global_scope(&self, id: ProgramId) -> bool {

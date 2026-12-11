@@ -1,5 +1,6 @@
 //! Stat polling owns its resource lifetime separately from the public path cache.
 use crate::host::NodeHost;
+use crate::modules::js::weak_position;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -35,13 +36,16 @@ pub(crate) struct State {
     watchers: Vec<Watcher>,
 }
 
-use crate::modules::js::{define, get};
+use crate::modules::js::{define, get, node_state};
+
+#[path = "fs_stat_watch_shared_vm/change.rs"]
+mod change;
+pub(crate) use change::dispatch;
+use change::due_watcher;
+
 /// `fs.watchFile` or `fs.unwatchFile` (`name`), over the stat-watcher API built on first use.
-pub(crate) fn function(
-    context: &mut NativeContext<'_>,
-    name: &str,
-) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<RootId, RootedError> {
+    let shared = node_state(context);
     let existing = shared.borrow().fs_stat_watch.api;
     let api = match existing {
         Some(api) => api,
@@ -80,11 +84,8 @@ fn resolved_path(
     }
     Ok(result)
 }
-fn find(
-    context: &mut NativeContext<'_>,
-    watcher: RootId,
-) -> Result<Option<usize>, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+fn find(context: &mut NativeContext<'_>, watcher: RootId) -> Result<Option<usize>, RootedError> {
+    let shared = node_state(context);
     let identities = shared
         .borrow()
         .fs_stat_watch
@@ -92,14 +93,7 @@ fn find(
         .iter()
         .map(|entry| entry.identity)
         .collect::<Vec<_>>();
-    for (index, identity) in identities.into_iter().enumerate() {
-        if let Some(value) = context.resolve_host_weak_root(identity) {
-            if context.strict_equal_rooted(value, watcher)? {
-                return Ok(Some(index));
-            }
-        }
-    }
-    Ok(None)
+    weak_position(context, identities, watcher)
 }
 fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, RootedError> {
     let Some(number) = context
@@ -111,7 +105,7 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         return Err(super::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
     if number.fract() != 0.0 || !number.is_finite() || number < 0.0 || number > f64::from(u32::MAX)
@@ -125,8 +119,16 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         let error = context.range_error_rooted(&format!(
             "The value of \"interval\" is out of range. It must be {requirement}. Received {detail}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(context, error, "ERR_OUT_OF_RANGE")?;
-        super::node_errors_shared_vm::hide_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+        super::node_errors_shared_vm::decorate_range_error(
+            context,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
+        super::node_errors_shared_vm::hide_range_error(
+            context,
+            error,
+            crate::modules::codes::OUT_OF_RANGE,
+        )?;
         return Err(context.throw(error));
     }
     Ok((number as u32).max(MIN_POLL_INTERVAL_MS))
@@ -160,10 +162,10 @@ pub(crate) fn watch(
         return Err(super::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     }
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let cached = shared.borrow().fs_stat_watch.cache.get(&path).copied();
     let watcher = if let Some(watcher) = cached {
         let index = find(context, watcher)?
@@ -229,7 +231,7 @@ pub(crate) fn reference(
         .unwrap_or_else(|| context.boolean(false));
     let reference = context.truthy_rooted(reference)?;
     if let Some(index) = find(context, watcher)? {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let mut state = shared.borrow_mut();
         let entry = &mut state.fs_stat_watch.watchers[index];
         if entry.active.is_some() {
@@ -249,7 +251,7 @@ pub(crate) fn stop(
 ) -> Result<RootId, RootedError> {
     let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(index) = find(context, watcher)? {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let active = shared.borrow_mut().fs_stat_watch.watchers[index]
             .active
             .take();
@@ -282,7 +284,7 @@ pub(crate) fn unwatch(
 ) -> Result<RootId, RootedError> {
     let filename = args.first().copied().unwrap_or_else(|| context.undefined());
     let path = resolved_path(context, filename)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let Some(watcher) = shared.borrow().fs_stat_watch.cache.get(&path).copied() else {
         return Ok(context.undefined());
     };
@@ -348,12 +350,7 @@ pub(crate) fn poll(
     program: &quench_runtime::ResidualProgram,
 ) -> Result<bool, String> {
     let shared = runtime.host_mut().shared_state();
-    let due = shared.borrow().fs_stat_watch.watchers.iter().any(|entry| {
-        entry
-            .active
-            .as_ref()
-            .is_some_and(|active| active.due <= Instant::now())
-    });
+    let due = due_watcher(&shared.borrow().fs_stat_watch, Instant::now()).is_some();
     if !due {
         return Ok(false);
     }
@@ -377,107 +374,6 @@ pub(crate) fn poll(
     }
 }
 
-pub(crate) fn dispatch(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    _: &[RootId],
-) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
-    let now = Instant::now();
-    let ready = shared
-        .borrow()
-        .fs_stat_watch
-        .watchers
-        .iter()
-        .position(|entry| {
-            entry
-                .active
-                .as_ref()
-                .is_some_and(|active| active.due <= now)
-        });
-    let Some(index) = ready else {
-        return Ok(context.undefined());
-    };
-    let notification = {
-        let mut state = shared.borrow_mut();
-        let active = state.fs_stat_watch.watchers[index]
-            .active
-            .as_mut()
-            .expect("due active watcher");
-        active.due = now + active.interval;
-        let current = std::fs::metadata(&active.path);
-        let previous = std::mem::replace(&mut active.previous, PollState::Initial);
-        let (next, change) = match current {
-            Ok(metadata) => {
-                let change = match &previous {
-                    PollState::Initial => false,
-                    PollState::Present(old) => !same_stat(old, &metadata),
-                    PollState::Missing(..) => true,
-                };
-                let old = match previous {
-                    PollState::Present(old) => Some(old),
-                    PollState::Missing(_, old) => old,
-                    _ => None,
-                };
-                let notification =
-                    change.then(|| (active.watcher, active.bigint, Some(metadata.clone()), old));
-                (PollState::Present(metadata), notification)
-            }
-            Err(error) => {
-                let errno = error.raw_os_error().unwrap_or(libc::EIO);
-                let change = !matches!(&previous, PollState::Missing(old, _) if *old == errno)
-                    && !(matches!(&previous, PollState::Initial) && errno == libc::EPERM);
-                let old = match previous {
-                    PollState::Present(old) => Some(old),
-                    PollState::Missing(_, old) => old,
-                    PollState::Initial => None,
-                };
-                let notification =
-                    change.then(|| (active.watcher, active.bigint, None, old.clone()));
-                (PollState::Missing(errno, old), notification)
-            }
-        };
-        active.previous = next;
-        change
-    };
-    if let Some((watcher, bigint, current, previous)) = notification {
-        let watcher = context.retain(watcher)?;
-        let result = (|| {
-            let current =
-                super::fs_shared_vm::stats::stats(context, &super::fs_shared_vm::stats::StatRecord::of(current.as_ref()), bigint)?;
-            let previous =
-                super::fs_shared_vm::stats::stats(context, &super::fs_shared_vm::stats::StatRecord::of(previous.as_ref()), bigint)?;
-            let emit = get(context, watcher, "emit")?;
-            let change = context.string_rooted("change");
-            context.call_rooted(emit, watcher, &[change, current, previous])
-        })();
-        context.release_root(watcher);
-        return result;
-    }
-    Ok(context.undefined())
-}
-#[cfg(unix)]
-fn same_stat(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    a.ctime() == b.ctime()
-        && a.ctime_nsec() == b.ctime_nsec()
-        && a.mtime() == b.mtime()
-        && a.mtime_nsec() == b.mtime_nsec()
-        && a.created().ok() == b.created().ok()
-        && a.len() == b.len()
-        && a.mode() == b.mode()
-        && a.uid() == b.uid()
-        && a.gid() == b.gid()
-        && a.ino() == b.ino()
-        && a.dev() == b.dev()
-}
-#[cfg(not(unix))]
-fn same_stat(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    a.modified().ok() == b.modified().ok()
-        && a.created().ok() == b.created().ok()
-        && a.len() == b.len()
-        && a.permissions() == b.permissions()
-}
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let watchers = std::mem::take(&mut shared.borrow_mut().fs_stat_watch.watchers);
@@ -516,15 +412,26 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
 }
 
 impl State {
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::{require_quiescent, HostSnap};
-        let Self { api, dispatch, cache, watchers } = self;
+        let Self {
+            api,
+            dispatch,
+            cache,
+            watchers,
+        } = self;
         require_quiescent(watchers.is_empty(), "a stat watcher")?;
         api.write(writer)?;
         dispatch.write(writer)?;
         cache.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.api = HostSnap::read(reader)?;
         self.dispatch = HostSnap::read(reader)?;

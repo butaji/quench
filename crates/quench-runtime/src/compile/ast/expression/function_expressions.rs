@@ -3,7 +3,10 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn function_expression(&mut self, value: &oxc_ast::ast::Function<'_>) -> Register {
+    pub(in crate::compile::ast) fn function_expression(
+        &mut self,
+        value: &oxc_ast::ast::Function<'_>,
+    ) -> Register {
         let context = super::super::super::replay::PlainFunctionContext {
             expression: true,
             default_export: false,
@@ -11,7 +14,10 @@ impl FunctionCompiler<'_, '_> {
             parent: self.function_id,
             with_depth: self.with_depth,
             inherited_strict: self.strict,
-            prototype_unobservable: self.owner.prototype_unobservable.contains(&value.span.start),
+            prototype_unobservable: self
+                .owner
+                .prototype_unobservable
+                .contains(&value.span.start),
         };
         let function = self.owner.compile_plain_function(value, context);
         let dst = self.reg();

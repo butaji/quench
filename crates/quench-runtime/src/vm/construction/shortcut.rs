@@ -9,8 +9,13 @@ impl Vm {
     /// construction runs no guest code (`constructs_purely`), is then the native's own
     /// construction: the proxy, constructor and realm steps cannot change its outcome.
     /// `None` leaves every other construction to them.
-    pub(super) fn construction_shortcut(&mut self, p: &ResidualProgram, callee: Value, new_target: Value,
-        args: &[Value]) -> Option<Result<Value, JsError>> {
+    pub(super) fn construction_shortcut(
+        &mut self,
+        p: &ResidualProgram,
+        callee: Value,
+        new_target: Value,
+        args: &[Value],
+    ) -> Option<Result<Value, JsError>> {
         if !self.constructs_beside_activations(callee) {
             self.materialize_deferred_lane();
             return None;
@@ -21,7 +26,9 @@ impl Vm {
         let FunctionKind::Native(native) = record.kind else {
             return None;
         };
-        if callee != new_target || self.record_realm(record) != self.realm.globals || !constructs_purely(native)
+        if callee != new_target
+            || self.record_realm(record) != self.realm.globals
+            || !constructs_purely(native)
             || args.iter().any(|argument| self.is_object_like(*argument))
         {
             return None;

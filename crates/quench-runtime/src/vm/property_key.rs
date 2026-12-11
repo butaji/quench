@@ -1,6 +1,12 @@
 use crate::bytecode::Atom;
 use crate::value::Value;
 
+/// The hash of a symbol key rotates its value's bits this far.
+const SYMBOL_HASH_ROTATE: u32 = 17;
+/// A private key's atom sits above its home's bits, and a tag keeps it apart from a symbol.
+const ATOM_HASH_SHIFT: u32 = 32;
+const PRIVATE_HASH_TAG: u64 = 2;
+
 /// The semantic identity of an object property key.
 ///
 /// Ordinary shapes currently store string keys as atoms for compact
@@ -25,14 +31,17 @@ impl std::hash::Hash for PropertyKey {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         state.write_u64(match *self {
             Self::String(atom) => u64::from(atom),
-            Self::Symbol(value) => value.to_bits().rotate_left(17) ^ 1,
-            Self::Private(home, atom) => home.to_bits() ^ (u64::from(atom) << 32) ^ 2,
+            Self::Symbol(value) => value.to_bits().rotate_left(SYMBOL_HASH_ROTATE) ^ 1,
+            Self::Private(home, atom) => {
+                home.to_bits() ^ (u64::from(atom) << ATOM_HASH_SHIFT) ^ PRIVATE_HASH_TAG
+            }
         });
     }
 }
 
 impl PropertyKey {
-    #[inline(always)] pub fn string(atom: Atom) -> Self {
+    #[inline(always)]
+    pub fn string(atom: Atom) -> Self {
         Self::String(atom)
     }
 
@@ -41,6 +50,7 @@ impl PropertyKey {
         Self::Symbol(value)
     }
 
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn private(home: Value, atom: Atom) -> Self {
         Self::Private(home, atom)
@@ -54,7 +64,10 @@ impl PropertyKey {
         const SYMBOL_CLASS: u32 = 1 << 30;
         match self {
             Self::String(atom) => (atom < SYMBOL_CLASS).then_some(atom),
-            Self::Symbol(value) => value.direct_symbol_index().filter(|index| *index < SYMBOL_CLASS).map(|index| index | SYMBOL_CLASS),
+            Self::Symbol(value) => value
+                .direct_symbol_index()
+                .filter(|index| *index < SYMBOL_CLASS)
+                .map(|index| index | SYMBOL_CLASS),
             Self::Private(..) => None,
         }
     }
@@ -68,6 +81,7 @@ impl PropertyKey {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(crate) fn symbol_value(self) -> Option<Value> {
         match self {
             Self::Symbol(value) => Some(value),
@@ -85,7 +99,10 @@ mod tests {
     #[test]
     fn namespaces_do_not_alias() {
         let atom = Atom::from(7_u8);
-        assert_ne!(PropertyKey::string(atom), PropertyKey::private(Value::NULL, atom));
+        assert_ne!(
+            PropertyKey::string(atom),
+            PropertyKey::private(Value::NULL, atom)
+        );
         assert_ne!(
             PropertyKey::symbol(Value::number(7.0)),
             PropertyKey::string(atom)

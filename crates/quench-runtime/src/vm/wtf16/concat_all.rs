@@ -52,10 +52,12 @@ impl JsStringBuilder {
             return;
         }
         if let Some(previous) = self.parts.last_mut()
-            && previous.units.same_storage(&units) && previous.range.end == range.start {
-                previous.range.end = range.end;
-                return;
-            }
+            && previous.units.same_storage(&units)
+            && previous.range.end == range.start
+        {
+            previous.range.end = range.end;
+            return;
+        }
         if self.parts.try_reserve(1).is_err() {
             self.length = Err(StringBuildError::Allocation);
             self.parts.clear();
@@ -67,23 +69,41 @@ impl JsStringBuilder {
     pub(in crate::vm) fn finish(self) -> Result<JsString, StringBuildError> {
         let length = self.length?;
         if self.parts.iter().all(|part| part.units.is_ascii()) {
-            let bytes = self.parts.iter().map(|part| match part.units.view().slice(part.range.clone()) {
-                Units::Ascii(bytes) => bytes,
-                Units::Latin1(_) | Units::Wide(_) => unreachable!("every part is ASCII"),
-            });
-            return Ok(JsString::from_ascii_parts(length, bytes));
+            return Ok(self.finish_ascii(length));
         }
         // Parts of narrow (ASCII or Latin-1) text join as one byte per unit.
         if self.parts.iter().all(|part| part.units.is_narrow()) {
-            let mut bytes = Vec::with_capacity(length);
-            for part in &self.parts {
-                match part.units.view().slice(part.range.clone()) {
-                    Units::Ascii(run) | Units::Latin1(run) => bytes.extend_from_slice(run),
-                    Units::Wide(_) => unreachable!("every part is narrow"),
-                }
-            }
-            return Ok(JsString::from_flat(latin1_units(&bytes)));
+            return Ok(self.finish_narrow(length));
         }
+        Ok(self.finish_wide(length))
+    }
+
+    /// The parts, all ASCII, joined into an ASCII string of `length` units.
+    fn finish_ascii(&self, length: usize) -> JsString {
+        let bytes =
+            self.parts
+                .iter()
+                .map(|part| match part.units.view().slice(part.range.clone()) {
+                    Units::Ascii(bytes) => bytes,
+                    Units::Latin1(_) | Units::Wide(_) => unreachable!("every part is ASCII"),
+                });
+        JsString::from_ascii_parts(length, bytes)
+    }
+
+    /// The parts, all narrow, joined one byte per unit.
+    fn finish_narrow(&self, length: usize) -> JsString {
+        let mut bytes = Vec::with_capacity(length);
+        for part in &self.parts {
+            match part.units.view().slice(part.range.clone()) {
+                Units::Ascii(run) | Units::Latin1(run) => bytes.extend_from_slice(run),
+                Units::Wide(_) => unreachable!("every part is narrow"),
+            }
+        }
+        JsString::from_flat(latin1_units(&bytes))
+    }
+
+    /// The parts joined as `length` UTF-16 units, stored narrow when every unit is Latin-1.
+    fn finish_wide(&self, length: usize) -> JsString {
         let mut storage = Rc::<[u16]>::new_uninit_slice(length);
         let output = Rc::get_mut(&mut storage).expect("a new allocation is unshared");
         let mut written = 0;
@@ -107,19 +127,20 @@ impl JsStringBuilder {
         let storage = unsafe { storage.assume_init() };
         // Wide parts can contribute only narrow units; such text is stored narrow.
         if storage.iter().all(|unit| *unit <= LATIN1_MAX_UNIT) {
-            return Ok(JsString::from_flat(flat_units(&storage)));
+            return JsString::from_flat(flat_units(&storage));
         }
-        Ok(JsString::from_flat(FlatUnits::Wide(storage)))
+        JsString::from_flat(FlatUnits::Wide(storage))
     }
 }
-
 
 impl JsString {
     /// `parts` in order as one string: copied once into storage of their total length while
     /// that is short, else joined one after another as `concat` joins two, which keeps long
     /// text shared rather than copied.
     pub(in crate::vm) fn concat_all(parts: &[Self]) -> Result<Self, StringBuildError> {
-        let length = parts.iter().try_fold(0, |length, part| checked_string_length(length, part.len()))?;
+        let length = parts
+            .iter()
+            .try_fold(0, |length, part| checked_string_length(length, part.len()))?;
         if !Self::copies_whole(length) {
             let mut joined = Self::from_str("");
             for part in parts {
@@ -136,7 +157,10 @@ impl JsString {
 
     /// ASCII `parts` in order as one string of their total `length`, written straight into
     /// its storage: inline when short, else one allocation.
-    pub(crate) fn from_ascii_parts<'a>(length: usize, parts: impl Iterator<Item = &'a [u8]>) -> Self {
+    pub(crate) fn from_ascii_parts<'a>(
+        length: usize,
+        parts: impl Iterator<Item = &'a [u8]>,
+    ) -> Self {
         Self::from_flat(FlatUnits::ascii_with(length, |output| {
             let mut written = 0;
             for part in parts {
@@ -149,13 +173,19 @@ impl JsString {
 
     /// ASCII text of `length` bytes that `fill` writes in place (`FlatUnits::ascii_with`):
     /// `fill` must write every byte it is given.
-    pub(crate) fn from_ascii_filled(length: usize, fill: impl FnOnce(&mut [MaybeUninit<u8>])) -> Self {
+    pub(crate) fn from_ascii_filled(
+        length: usize,
+        fill: impl FnOnce(&mut [MaybeUninit<u8>]),
+    ) -> Self {
         Self::from_flat(FlatUnits::ascii_with(length, fill))
     }
 
     /// Latin-1 text of `length` units that `fill` writes in place (`FlatUnits::latin1_with`):
     /// `fill` must write every byte it is given, and the text must hold a unit past U+007F.
-    pub(crate) fn from_latin1_filled(length: usize, fill: impl FnOnce(&mut [MaybeUninit<u8>])) -> Self {
+    pub(crate) fn from_latin1_filled(
+        length: usize,
+        fill: impl FnOnce(&mut [MaybeUninit<u8>]),
+    ) -> Self {
         Self::from_flat(FlatUnits::latin1_with(length, fill))
     }
 

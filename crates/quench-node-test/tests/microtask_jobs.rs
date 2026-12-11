@@ -9,7 +9,12 @@ fn assert_matches_node(source: &str) {
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "Quench failed: {:?}", quench.worker);
+    assert_eq!(
+        quench.outcome(),
+        RunResult::Pass,
+        "Quench failed: {:?}",
+        quench.worker
+    );
     assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
 }
 

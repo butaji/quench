@@ -47,7 +47,10 @@ console.log(String(read()));
 "#;
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
-    assert_eq!(String::from_utf8_lossy(&node.stdout).trim(), "ReferenceError");
+    assert_eq!(
+        String::from_utf8_lossy(&node.stdout).trim(),
+        "ReferenceError"
+    );
     let quench = observe_source(source);
     assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
@@ -70,7 +73,10 @@ console.log(sum, errors[0], errors[49], new R(marker) === marker, new R(0) insta
 "#;
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
-    assert_eq!(String::from_utf8_lossy(&node.stdout).trim(), "1275 TypeError TypeError true true");
+    assert_eq!(
+        String::from_utf8_lossy(&node.stdout).trim(),
+        "1275 TypeError TypeError true true"
+    );
     let quench = observe_source(source);
     assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
@@ -375,13 +381,7 @@ setTimeout(() => console.log(log.join(' ')), 0);
     assert_eq!(quench.stdout, node.stdout);
 }
 
-/// Promise jobs that capture no store and no resource run in a fresh, empty context: job order
-/// across `then`, `await` and `queueMicrotask`, execution ids, thrown handlers, unhandled
-/// rejections, and an `enterWith` inside a job, which reaches the job's own continuations and
-/// no later job, as Node's do.
-#[test]
-fn promise_jobs_isolate_async_local_storage_and_keep_order_like_node() {
-    let source = r#"
+const PROMISE_JOBS_ISOLATE_ASYNC_LOCAL_STORAGE_AND_KEEP_ORDER_LIKE_NODE_SOURCE: &str = r#"
 const { AsyncLocalStorage, executionAsyncId, triggerAsyncId } = require('async_hooks');
 const out = [];
 const ids = () => executionAsyncId() + '/' + triggerAsyncId();
@@ -408,10 +408,23 @@ p.then(() => als.run('R', () => p.then(() => { out.push('run ' + als.getStore())
 p.then(() => out.push('last ' + als.getStore()));
 setTimeout(() => { out.push('timer ' + als.getStore()); console.log(out.join('\n')); }, 10);
 "#;
+
+/// Promise jobs that capture no store and no resource run in a fresh, empty context: job order
+/// across `then`, `await` and `queueMicrotask`, execution ids, thrown handlers, unhandled
+/// rejections, and an `enterWith` inside a job, which reaches the job's own continuations and
+/// no later job, as Node's do.
+#[test]
+fn promise_jobs_isolate_async_local_storage_and_keep_order_like_node() {
+    let source = PROMISE_JOBS_ISOLATE_ASYNC_LOCAL_STORAGE_AND_KEEP_ORDER_LIKE_NODE_SOURCE;
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "Quench failed: {:?}", quench.worker);
+    assert_eq!(
+        quench.outcome(),
+        RunResult::Pass,
+        "Quench failed: {:?}",
+        quench.worker
+    );
     assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
 }
 

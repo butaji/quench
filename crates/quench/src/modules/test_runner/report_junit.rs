@@ -23,11 +23,22 @@ struct Node {
 
 impl Node {
     fn new(tag: Option<&'static str>, nesting: usize, parent: Option<usize>) -> Self {
-        Self { tag, attrs: Vec::new(), nesting, parent, children: Vec::new(), comment: None, text: None }
+        Self {
+            tag,
+            attrs: Vec::new(),
+            nesting,
+            parent,
+            children: Vec::new(),
+            comment: None,
+            text: None,
+        }
     }
 
     fn name(&self) -> &str {
-        self.attrs.iter().find(|(key, _)| *key == "name").map_or("", |(_, value)| value.as_str())
+        self.attrs
+            .iter()
+            .find(|(key, _)| *key == "name")
+            .map_or("", |(_, value)| value.as_str())
     }
 
     /// Sets an attribute, keeping its position when it is already set.
@@ -67,13 +78,22 @@ impl Junit {
             Some(open) => open,
             None => self.open("root", 0),
         };
-        let test = if self.nodes[open].name() == report.name && self.nodes[open].nesting == report.nesting {
+        let test = if self.nodes[open].name() == report.name
+            && self.nodes[open].nesting == report.nesting
+        {
             open
         } else {
             self.open(&report.name, report.nesting)
         };
         self.current = self.nodes[test].parent;
-        self.nodes[test].set("time", format!("{:.*}", TIME_DECIMALS, report.duration_ms / MILLISECONDS_PER_SECOND));
+        self.nodes[test].set(
+            "time",
+            format!(
+                "{:.*}",
+                TIME_DECIMALS,
+                report.duration_ms / MILLISECONDS_PER_SECOND
+            ),
+        );
         let cases = self.cases_of(test);
         if cases.is_empty() {
             self.case(test, report);
@@ -108,17 +128,29 @@ impl Junit {
     /// The children that are tests, not comments.
     fn cases_of(&self, test: usize) -> Vec<usize> {
         let children = self.nodes[test].children.iter();
-        children.copied().filter(|&child| self.nodes[child].comment.is_none()).collect()
+        children
+            .copied()
+            .filter(|&child| self.nodes[child].comment.is_none())
+            .collect()
     }
 
     fn has_child(&self, index: usize, tag: &str) -> bool {
-        self.nodes[index].children.iter().any(|&child| self.nodes[child].tag == Some(tag))
+        self.nodes[index]
+            .children
+            .iter()
+            .any(|&child| self.nodes[child].tag == Some(tag))
     }
 
     /// A suite of tests: its counts of tests, failures and skips.
     fn suite(&mut self, test: usize, cases: &[usize]) {
-        let failures = cases.iter().filter(|&&case| self.has_child(case, "failure")).count();
-        let skipped = cases.iter().filter(|&&case| self.has_child(case, "skipped")).count();
+        let failures = cases
+            .iter()
+            .filter(|&&case| self.has_child(case, "failure"))
+            .count();
+        let skipped = cases
+            .iter()
+            .filter(|&&case| self.has_child(case, "skipped"))
+            .count();
         let node = &mut self.nodes[test];
         node.tag = Some("testsuite");
         node.set("disabled", "0");
@@ -155,7 +187,11 @@ impl Junit {
     /// A `failure` child holding the inspected error; Node's `undefined` when there is none.
     fn failure(&mut self, test: usize, report: &TestReport) {
         let (kind, message, text) = match &report.failure {
-            Some(failure) => (failure.failure_type.as_str(), failure.message.as_str(), failure.inspected.as_str()),
+            Some(failure) => (
+                failure.failure_type.as_str(),
+                failure.message.as_str(),
+                failure.inspected.as_str(),
+            ),
             None => ("", "", "undefined"),
         };
         let kind = if kind.is_empty() { "undefined" } else { kind };
@@ -180,14 +216,21 @@ impl Junit {
         if let Some(comment) = &node.comment {
             return format!("{indent}<!-- {} -->\n", escape_comment(comment));
         }
-        let attrs: Vec<String> =
-            node.attrs.iter().map(|(key, value)| format!("{key}=\"{}\"", escape_attribute(value))).collect();
+        let attrs: Vec<String> = node
+            .attrs
+            .iter()
+            .map(|(key, value)| format!("{key}=\"{}\"", escape_attribute(value)))
+            .collect();
         let attrs = attrs.join(" ");
         let tag = node.tag.unwrap_or("undefined");
         if node.children.is_empty() && node.text.is_none() {
             return format!("{indent}<{tag} {attrs}/>\n");
         }
-        let mut body: String = node.children.iter().map(|&child| self.render(child)).collect();
+        let mut body: String = node
+            .children
+            .iter()
+            .map(|&child| self.render(child))
+            .collect();
         if let Some(text) = &node.text {
             body.push_str(&format!("{}\n", escape_content(text)));
         }
@@ -211,5 +254,7 @@ fn escape_comment(text: &str) -> String {
 }
 
 fn hostname() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/hostname").map(|name| name.trim().to_owned()).unwrap_or_default()
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
 }

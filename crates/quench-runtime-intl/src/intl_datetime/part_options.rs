@@ -8,7 +8,11 @@ impl Vm {
             .and_then(|value| self.string_value(value))
     }
 
-    fn date_time_part_options(&self, formatter: Value, fields: &DateTimeFields) -> DateTimePartOptions {
+    fn date_time_part_options(
+        &self,
+        formatter: Value,
+        fields: &DateTimeFields,
+    ) -> DateTimePartOptions {
         let resolved = self
             .date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT)
             .unwrap_or(Value::UNDEFINED);

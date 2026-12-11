@@ -1,26 +1,21 @@
 //! A property descriptor record (ECMA-262 PropertyDescriptor) and its field algebra:
 //! completion, compatibility and the conflicts a redefinition may raise.
 use super::*;
+use crate::api::DescriptorFields;
 
-#[derive(Clone, Copy)]
-pub struct PropertyDescriptorRecord {
-    pub(in crate::vm) value: Option<Value>,
-    pub(in crate::vm) writable: Option<bool>,
-    pub(in crate::vm) enumerable: Option<bool>,
-    pub(in crate::vm) configurable: Option<bool>,
-    pub(in crate::vm) getter: Option<Value>,
-    pub(in crate::vm) setter: Option<Value>,
-}
-
-impl PropertyDescriptorRecord {
+/// A property descriptor record over the value domain. It is the one `DescriptorFields` shape,
+/// so the descriptor fields are defined once, in the API vocabulary, and reused here and by
+/// the rooted form in `property_definition`.
+impl DescriptorFields<Value> {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn data(value: Value) -> Self {
         Self {
             value: Some(value),
             writable: Some(true),
             enumerable: Some(true),
             configurable: Some(true),
-            getter: None,
-            setter: None,
+            get: None,
+            set: None,
         }
     }
 
@@ -37,8 +32,8 @@ impl PropertyDescriptorRecord {
                 writable: None,
                 enumerable: Some(matches!(mode, EnumerableGetter | EnumerableSetter)),
                 configurable: Some(true),
-                getter: matches!(mode, Getter | EnumerableGetter).then_some(value),
-                setter: matches!(mode, Setter | EnumerableSetter).then_some(value),
+                get: matches!(mode, Getter | EnumerableGetter).then_some(value),
+                set: matches!(mode, Setter | EnumerableSetter).then_some(value),
             },
         }
     }
@@ -49,8 +44,8 @@ impl PropertyDescriptorRecord {
             writable: None,
             enumerable: None,
             configurable: None,
-            getter: None,
-            setter: None,
+            get: None,
+            set: None,
         }
     }
 
@@ -86,17 +81,17 @@ impl PropertyDescriptorRecord {
             writable: (!attributes.accessor).then_some(attributes.writable),
             enumerable: Some(attributes.enumerable),
             configurable: Some(attributes.configurable),
-            getter: attributes
+            get: attributes
                 .accessor
                 .then_some(attributes.getter.unwrap_or(Value::UNDEFINED)),
-            setter: attributes
+            set: attributes
                 .accessor
                 .then_some(attributes.setter.unwrap_or(Value::UNDEFINED)),
         }
     }
 
     pub(in crate::vm) fn has_accessor_fields(self) -> bool {
-        self.getter.is_some() || self.setter.is_some()
+        self.get.is_some() || self.set.is_some()
     }
 
     /// Whether this descriptor gives every field of its kind other than the shared
@@ -104,16 +99,27 @@ impl PropertyDescriptorRecord {
     /// the current one but those.
     pub(in crate::vm) fn replaces_kind_fields(self) -> bool {
         (self.value.is_some() && self.writable.is_some())
-            || (self.getter.is_some() && self.setter.is_some())
+            || (self.get.is_some() && self.set.is_some())
     }
 
     pub(in crate::vm) fn has_data_fields(self) -> bool {
         self.value.is_some() || self.writable.is_some()
     }
 
-    pub(in crate::vm) fn fold_attributes(self, current: PropertyAttributes, is_new: bool) -> PropertyAttributes {
+    pub(in crate::vm) fn fold_attributes(
+        self,
+        current: PropertyAttributes,
+        is_new: bool,
+    ) -> PropertyAttributes {
         let mut next = if is_new {
-            PropertyAttributes { writable: false, enumerable: false, configurable: false, accessor: false, getter: None, setter: None }
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            }
         } else {
             current
         };
@@ -123,8 +129,8 @@ impl PropertyDescriptorRecord {
         if self.has_accessor_fields() {
             next.accessor = true;
             next.writable = false;
-            next.getter = Self::folded_accessor(self.getter, current, current.getter);
-            next.setter = Self::folded_accessor(self.setter, current, current.setter);
+            next.getter = Self::folded_accessor(self.get, current, current.getter);
+            next.setter = Self::folded_accessor(self.set, current, current.setter);
         } else if self.has_data_fields() {
             next.accessor = false;
             next.getter = None;
@@ -135,8 +141,15 @@ impl PropertyDescriptorRecord {
 
     /// A getter or setter `field` folded over the current property's `held` one: `undefined`
     /// clears it, and an absent field keeps a current accessor's.
-    fn folded_accessor(field: Option<Value>, current: PropertyAttributes, held: Option<Value>) -> Option<Value> {
-        field.map(|value| (!value.is_undefined()).then_some(value)).or_else(|| current.accessor.then_some(held)).flatten()
+    fn folded_accessor(
+        field: Option<Value>,
+        current: PropertyAttributes,
+        held: Option<Value>,
+    ) -> Option<Value> {
+        field
+            .map(|value| (!value.is_undefined()).then_some(value))
+            .or_else(|| current.accessor.then_some(held))
+            .flatten()
     }
 
     pub(in crate::vm) fn non_configurable_conflict(
@@ -165,7 +178,7 @@ impl PropertyDescriptorRecord {
     ) -> bool {
         !current.configurable
             && current.accessor
-            && [(self.getter, current.getter), (self.setter, current.setter)]
+            && [(self.get, current.getter), (self.set, current.setter)]
                 .into_iter()
                 .any(|(requested, existing)| {
                     requested.is_some_and(|requested| {

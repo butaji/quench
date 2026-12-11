@@ -5,18 +5,23 @@
 //! the instance's global area (`wasm_rows_global.rs`), because a compiled program is shared by
 //! every instance of its module: a cell address is per instance, so it cannot be baked in.
 
+use super::{Planned, World, leak, slot};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{Planned, World, leak, slot};
-use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::wasm_instance::{Instance, Storage};
 use quench_bjit::padded_holes;
 use quench_bjit::wasm::{self as codes};
+use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::wasm_instance::{Instance, Storage};
 
 /// The rows of the global access `step` at `pc` (`a` is the value or the destination register,
 /// `b` the binding), or `None` where the global has no row: a reference or a vector, or an access
 /// the function's plan did not admit (`World::global` answers `None`).
-pub(crate) fn global(pc: usize, instruction: WideInstruction, step: Instance, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn global(
+    pc: usize,
+    instruction: WideInstruction,
+    step: Instance,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     let (index, storage) = (world.global)(pc)?;
     let storage = match storage {
         Storage::Bits32 => codes::STORAGE_BITS32,
@@ -34,7 +39,12 @@ pub(crate) fn global(pc: usize, instruction: WideInstruction, step: Instance, wo
         _ => return None,
     };
     Some(vec![Planned {
-        stencil: leak(codes::wasm_name((kind, storage, codes::W64, codes::REGISTER))),
+        stencil: leak(codes::wasm_name((
+            kind,
+            storage,
+            codes::W64,
+            codes::REGISTER,
+        ))),
         holes: padded_holes(holes),
         taken: None,
     }])

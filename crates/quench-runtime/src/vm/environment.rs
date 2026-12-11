@@ -33,22 +33,22 @@
 //! interleave PutValue ordering, mapped arguments and `with` side effects that a read does not
 //! have; `resolve_name` produces a reference, not a value, so its result is not a location to read.
 
-use super::name_scope::{DynamicSlot, NameLocation};
 use super::caller_view::CallerView;
+use super::name_scope::{DynamicSlot, NameLocation};
 use super::property_key::PropertyKey;
 use super::*;
 
-mod global_bindings;
-mod this_binding;
-mod binding_slots;
-mod name_resolution;
-mod name_loads;
-mod name_stores;
-mod direct_eval;
-mod with_scope;
 mod binding_access;
-mod dynamic_scope;
+mod binding_slots;
 mod capture_chain;
+mod direct_eval;
+mod dynamic_scope;
+mod global_bindings;
+mod name_loads;
+mod name_resolution;
+mod name_stores;
+mod this_binding;
+mod with_scope;
 
 // ResolveName bases are objects; this primitive preserves an unresolvable
 // Reference without allocating or rejecting it before the RHS executes.
@@ -81,7 +81,9 @@ impl<'a> NameLookup<'a> {
     }
 
     pub(super) fn named(&self, vm: &Vm) -> Option<crate::bytecode::EvalBinding> {
-        *self.named.get_or_init(|| vm.name_binding(self.caller, self.atom))
+        *self
+            .named
+            .get_or_init(|| vm.name_binding(self.caller, self.atom))
     }
 
     pub(super) fn static_owner(&self, vm: &Vm) -> Option<(Value, usize)> {
@@ -160,5 +162,8 @@ pub fn direct_store_owner<'p>(
 /// The `Vm::capture_walks` entry a walk from `env` to `depth` uses.
 #[inline(always)]
 fn capture_walk_index(env: Value, depth: u16) -> Option<usize> {
-    Some((env.heap_index()? as usize ^ (usize::from(depth) * (CAPTURE_WALKS / 2 + 1))) & (CAPTURE_WALKS - 1))
+    Some(
+        (env.heap_index()? as usize ^ (usize::from(depth) * (CAPTURE_WALKS / 2 + 1)))
+            & (CAPTURE_WALKS - 1),
+    )
 }

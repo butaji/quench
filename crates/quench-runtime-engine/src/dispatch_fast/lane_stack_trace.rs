@@ -11,9 +11,9 @@
 //! job's windowed activation as its owner's frame record, and a job's run has no root frame
 //! beneath its activations. A Wasm frame, or a lane in a state the walk does not cover,
 //! declines, and the capture materializes as before.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::vm::activation::{FrameRecord, SuspendKind};
 use quench_runtime::vm::error::FrameSite;
 
@@ -37,15 +37,16 @@ impl Vm {
     /// activations, where the lane runs a deferred native's callback (`NativeBoundary`), where
     /// frames were pushed since the call deferred, or where an activation is no script
     /// activation (Wasm) or its frame's state cannot be read: the caller then materializes.
-    pub(crate) fn lane_stack_sites(&mut self) -> Option<LaneSites> {
-        let DeferredLaneCall { cx, call_pc, frames } = self.lane_deferred?;
+    pub(crate) fn stack_sites_in_lane(&mut self) -> Option<LaneSites> {
+        let DeferredLaneCall {
+            cx,
+            call_pc,
+            frames,
+        } = self.lane.deferred?;
         let cx = cx.cast::<LaneContext>();
         // SAFETY: the deferred call's lane runs, so its context lives.
         let (root, innermost_program) = unsafe { ((*cx).root, (*cx).program) };
-        if frames != self.frames.len()
-            || root.frame().is_some_and(|root_frame| root_frame + 1 != frames)
-            || self.lane_stack.native_boundary.is_some()
-        {
+        if !self.lane_sites_admitted(root, frames) {
             return None;
         }
         self.link_natives(cx);
@@ -61,6 +62,29 @@ impl Vm {
             (LaneRoot::Frame(_), Some(outermost)) => Some(paused_at(outermost)?),
             (LaneRoot::Frame(_), None) => Some(call_pc),
         };
+        let sites = self.walked_sites(root, innermost_program, call_pc, &walked)?;
+        Some(LaneSites { root_pc, sites })
+    }
+
+    /// Whether a deferred call's stack capture may read the lane's frame walk: no frame was
+    /// pushed since the call deferred, the root frame (if any) sits directly below the frames
+    /// the call began with, and no native boundary is live.
+    fn lane_sites_admitted(&self, root: LaneRoot, frames: usize) -> bool {
+        frames == self.frames.len()
+            && root
+                .frame()
+                .is_none_or(|root_frame| root_frame + 1 == frames)
+            && self.lane_stack.native_boundary.is_none()
+    }
+
+    /// The frame sites of the walked activations, outermost first.
+    fn walked_sites(
+        &mut self,
+        root: LaneRoot,
+        innermost_program: ProgramId,
+        call_pc: usize,
+        walked: &[ActivationView],
+    ) -> Option<Vec<FrameSite>> {
         let mut sites = Vec::with_capacity(walked.len() + 1);
         for (index, activation) in walked.iter().enumerate().rev() {
             // Its own program is the caller program of the frame above it, the innermost the lane's
@@ -71,7 +95,7 @@ impl Vm {
             };
             self.push_activation_sites(root, program, activation, pc, &mut sites)?;
         }
-        Some(LaneSites { root_pc, sites })
+        Some(sites)
     }
 
     /// Appends the frames `activation` of `program`, paused at source pc `pc`, becomes where the
@@ -89,40 +113,79 @@ impl Vm {
     ) -> Option<()> {
         let script = activation.script()?;
         if script.completion.is_windowed() {
-            let record = self.windowed_record(root, &script)?;
-            let (program, function) = (record.program, record.function);
-            let site = FrameSite { program, function, context: record.context, this: record.this(), pc, source_field: None };
-            sites.push(FrameSite { source_field: self.called_field_source(program, function, pc), ..site });
-            return Some(());
+            return self.push_windowed_site(root, &script, pc, sites);
         }
         let window = Registers(activation.window_ptr());
         let (this, env) = (window.this(), window.env());
         if script.completion == Completion::Forwarder {
-            // The construction's skipped forwarding constructor, pending at its forwarding call:
-            // its descriptor's for a native frame (`NativeFrames`), else its side record's.
-            let record = activation.record();
-            // SAFETY: a native frame's callee outlives the run.
-            let forwarder = unsafe { record.callee.as_ref() }
-                .map_or_else(|| activation.payload().forwarder(), |callee| callee.forwarder)?;
-            let forwarder_pc = forwarder.method.call_pc as usize;
-            sites.push(FrameSite {
-                program,
-                function: forwarder.function,
-                context: CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
-                this: self.bound_receiver(program, forwarder.function, this, forwarder.env)?,
-                pc: forwarder_pc,
-                source_field: self.called_field_source(program, forwarder.function, forwarder_pc),
-            });
+            self.push_forwarder_site(program, activation, this, sites)?;
         }
         let function = activation.function();
         let context = CallContext::user_function(function, script.callee);
         sites.push(FrameSite {
             program,
             function,
-            context: if script.completion.constructs() { context.constructed() } else { context },
+            context: if script.completion.constructs() {
+                context.constructed()
+            } else {
+                context
+            },
             this: self.bound_receiver(program, function, this, env)?,
             pc,
             source_field: self.called_field_source(program, function, pc),
+        });
+        Some(())
+    }
+
+    /// The frame site of a windowed activation: its owner's frame record, paused at `pc`.
+    fn push_windowed_site(
+        &mut self,
+        root: LaneRoot,
+        script: &ScriptActivation,
+        pc: usize,
+        sites: &mut Vec<FrameSite>,
+    ) -> Option<()> {
+        let record = self.windowed_record(root, script)?;
+        let (program, function) = (record.program, record.function);
+        let site = FrameSite {
+            program,
+            function,
+            context: record.context,
+            this: record.this(),
+            pc,
+            source_field: None,
+        };
+        sites.push(FrameSite {
+            source_field: self.called_field_source(program, function, pc),
+            ..site
+        });
+        Some(())
+    }
+
+    /// The skipped forwarding constructor's frame of a forwarder activation, pending at its forwarding call.
+    fn push_forwarder_site(
+        &mut self,
+        program: ProgramId,
+        activation: &ActivationView,
+        this: Value,
+        sites: &mut Vec<FrameSite>,
+    ) -> Option<()> {
+        // The construction's skipped forwarding constructor, pending at its forwarding call:
+        // its descriptor's for a native frame (`NativeFrames`), else its side record's.
+        let record = activation.record();
+        // SAFETY: a native frame's callee outlives the run.
+        let forwarder = unsafe { record.callee.as_ref() }.map_or_else(
+            || activation.payload().forwarder(),
+            |callee| callee.forwarder,
+        )?;
+        let forwarder_pc = forwarder.method.call_pc as usize;
+        sites.push(FrameSite {
+            program,
+            function: forwarder.function,
+            context: CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
+            this: self.bound_receiver(program, forwarder.function, this, forwarder.env)?,
+            pc: forwarder_pc,
+            source_field: self.called_field_source(program, forwarder.function, forwarder_pc),
         });
         Some(())
     }
@@ -133,23 +196,37 @@ impl Vm {
     fn windowed_record(&self, root: LaneRoot, script: &ScriptActivation) -> Option<&FrameRecord> {
         let owner = match root {
             LaneRoot::Job(job) if script.completion == Completion::ResumesJob => match job.kind {
-                SuspendKind::AsyncFunction => return self.heap_reads().await_state(job.object)?.running_frame(),
+                SuspendKind::AsyncFunction => {
+                    return self.heap_reads().await_state(job.object)?.running_frame();
+                }
                 SuspendKind::AsyncGenerator | SuspendKind::Generator => job.object,
             },
             _ => script.callee,
         };
-        self.heap_reads().iterator(owner)?.ext.generator.as_deref()?.windowed_frame()
+        self.heap_reads()
+            .iterator(owner)?
+            .ext
+            .generator
+            .as_deref()?
+            .windowed_frame()
     }
 
     /// The receiver the frame of `function` of `program` binds from its window's `this` over
     /// `env`, as `activate_plain_frame` or `activate_general_frame` binds it: an arrow's
     /// captured `this`, `DELETED` for a derived constructor's general frame, else
     /// `call_this_value`.
-    fn bound_receiver(&mut self, program: ProgramId, function: u32, this: Value, env: Value) -> Option<Value> {
+    fn bound_receiver(
+        &mut self,
+        program: ProgramId,
+        function: u32,
+        this: Value,
+        env: Value,
+    ) -> Option<Value> {
         let (arrow, derived, strict, plain) = {
             let code = self.programs.residual(program)?;
             let body = code.function_get(function as usize)?;
-            let plain = function != quench_runtime::vm::ROOT_FUNCTION_ID && body.plain_activation(code);
+            let plain =
+                function != quench_runtime::vm::ROOT_FUNCTION_ID && body.plain_activation(code);
             (body.is_arrow, body.derived_constructor, body.strict, plain)
         };
         if arrow {
@@ -167,21 +244,8 @@ mod tests {
     use quench_runtime::{Engine, test_host::TestHost};
     use std::{cell::RefCell, rc::Rc};
 
-    /// frame-switches.md §5: every trace a warmed lane captures beside its activations (nested
-    /// calls, a getter, an array callback, a constructor, `Error` called without `new`, a method,
-    /// a direct eval, an async function before its first `await`, and `Error.captureStackTrace`
-    /// trimmed through a function on the stack, as chai's AssertionError does) is byte-identical
-    /// to the one the first, cold round captured, and the frames are Node's (v22). §5.2 adds a
-    /// skipped forwarding constructor's method (`Completion::Forwarder`: two frames), a generator
-    /// stepped by `next()` (a windowed activation), a nested read's getter (its caller's field
-    /// site, `Vm::called_field_source`), defines that raise beside activations (`lane_raise`,
-    /// caught in the lane or not), and an async function after its `await` (a job's root), whose
-    /// traces the jobs compare after the rounds. §5.3 adds operations made in place that raise
-    /// beside activations (`unwound_in_place`): `undefined.x` and a BigInt plus Number caught by
-    /// the caller, `null[0]` caught in the raising function, their messages and frames Node's.
-    #[test]
-    fn lane_stack_captures_match_materialized_traces() {
-        let source = r#"
+    /// The lane-stack program the test runs (frame-switches.md §5).
+    const SOURCE: &str = r#"
           function Assertion(message, ssf) { this.message = message; Error.captureStackTrace(this, ssf || Assertion); }
           Assertion.prototype = Object.create(Error.prototype);
           function assertOk(v) { return v ? null : new Assertion("not ok", assertOk); }
@@ -233,9 +297,10 @@ mod tests {
             return trace.split("\n").slice(1, 1 + n).map(function (l) { return l.trim().split(" ")[1]; }).join(",");
           }
           function run() {
-            var first = round();
-            for (var i = 0; i < 3000; i++) {
+            var first;
+            for (var i = -1; i < 3000; i++) {
               var got = round();
+              if (first === undefined) { first = got; continue; }
               for (var k = 0; k < got.length; k++) {
                 if (got[k] !== first[k]) return "round " + i + " case " + k + "\n" + first[k] + "\n--\n" + got[k];
               }
@@ -251,6 +316,22 @@ mod tests {
             print(jobTraces.length + " jobs|" + names(jobTraces[0], 1));
           });
         "#;
+
+    /// frame-switches.md §5: every trace a warmed lane captures beside its activations (nested
+    /// calls, a getter, an array callback, a constructor, `Error` called without `new`, a method,
+    /// a direct eval, an async function before its first `await`, and `Error.captureStackTrace`
+    /// trimmed through a function on the stack, as chai's AssertionError does) is byte-identical
+    /// to the one the first, cold round captured, and the frames are Node's (v22). §5.2 adds a
+    /// skipped forwarding constructor's method (`Completion::Forwarder`: two frames), a generator
+    /// stepped by `next()` (a windowed activation), a nested read's getter (its caller's field
+    /// site, `Vm::called_field_source`), defines that raise beside activations (`lane_raise`,
+    /// caught in the lane or not), and an async function after its `await` (a job's root), whose
+    /// traces the jobs compare after the rounds. §5.3 adds operations made in place that raise
+    /// beside activations (`unwound_in_place`): `undefined.x` and a BigInt plus Number caught by
+    /// the caller, `null[0]` caught in the raising function, their messages and frames Node's.
+    #[test]
+    fn lane_stack_captures_match_materialized_traces() {
+        let source = SOURCE;
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));
         let program = Engine::specialize(source, "lane-stack-captures.js").unwrap();

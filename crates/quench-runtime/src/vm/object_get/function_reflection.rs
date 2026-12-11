@@ -6,8 +6,14 @@ use super::super::{Atom, JsError, Value, Vm};
 impl Vm {
     /// `[[Get]]` of `caller` or `arguments` on a function without that own property, as the
     /// legacy reflection answers it; `None` for any other read.
-    pub(in crate::vm) fn restricted_function_read(&mut self, object: Value, atom: Atom) -> Option<Result<Value, JsError>> {
-        if !self.atom_class(atom).contains(AtomClass::RESTRICTED_FUNCTION_PROPERTY)
+    pub(in crate::vm) fn restricted_function_read(
+        &mut self,
+        object: Value,
+        atom: Atom,
+    ) -> Option<Result<Value, JsError>> {
+        if !self
+            .atom_class(atom)
+            .contains(AtomClass::RESTRICTED_FUNCTION_PROPERTY)
             || !self.heap.is_function_value(object)
             || self.own_property(object, atom).is_some()
             || self.function_caller_is_restricted(object)

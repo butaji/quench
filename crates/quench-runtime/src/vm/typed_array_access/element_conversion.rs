@@ -1,7 +1,7 @@
 //! Converting a run of typed-array elements to another Number kind on their bytes.
 
 use super::{TypedArrayKind, Vm};
-use crate::staged::typed_elements::{element_number, element_word, NATIVE_LITTLE_ENDIAN};
+use crate::staged::typed_elements::{NATIVE_LITTLE_ENDIAN, element_number, element_word};
 
 impl Vm {
     /// Each `source_kind` element of `source` into `target` as `target_kind`, as storing the
@@ -14,12 +14,17 @@ impl Vm {
         target_kind: TypedArrayKind,
     ) {
         let (source_width, target_width) = (source_kind.width(), target_kind.width());
-        if let (Some(signed), Some(_), false) =
-            (source_kind.integer_signed(), target_kind.integer_signed(), target_kind == TypedArrayKind::Uint8Clamped)
-        {
+        if let (Some(signed), Some(_), false) = (
+            source_kind.integer_signed(),
+            target_kind.integer_signed(),
+            target_kind == TypedArrayKind::Uint8Clamped,
+        ) {
             return convert_integers(source, source_width, signed, target, target_width);
         }
-        for (from, to) in source.chunks_exact(source_width).zip(target.chunks_exact_mut(target_width)) {
+        for (from, to) in source
+            .chunks_exact(source_width)
+            .zip(target.chunks_exact_mut(target_width))
+        {
             let number = element_number(source_kind, from, NATIVE_LITTLE_ENDIAN);
             to.copy_from_slice(&element_word(target_kind, number)[..target_width]);
         }
@@ -27,11 +32,20 @@ impl Vm {
 }
 
 /// Integer elements into a modular integer kind: each keeps its low `target_width` bytes.
-fn convert_integers(source: &[u8], source_width: usize, signed: bool, target: &mut [u8], target_width: usize) {
+fn convert_integers(
+    source: &[u8],
+    source_width: usize,
+    signed: bool,
+    target: &mut [u8],
+    target_width: usize,
+) {
     if source_width == target_width {
         return target.copy_from_slice(source);
     }
-    for (from, to) in source.chunks_exact(source_width).zip(target.chunks_exact_mut(target_width)) {
+    for (from, to) in source
+        .chunks_exact(source_width)
+        .zip(target.chunks_exact_mut(target_width))
+    {
         let integer = extended_integer(from, signed);
         match to {
             [byte] => *byte = integer as u8,

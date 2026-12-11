@@ -18,15 +18,17 @@ use crate::numeric::{self, Out, S};
 
 /// One constituent row of a supernode: its own staged step over the frame it is given.
 pub(crate) trait Constituent {
-    fn run(s: S) -> Out;
+    fn step(s: S) -> Out;
 }
 
 /// A Number constituent: the Number row of kind `K` over its places (`numeric::run`).
 pub(crate) struct NumberRow<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool>;
 
-impl<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool> Constituent for NumberRow<K, D, A, B, SPEC> {
+impl<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool> Constituent
+    for NumberRow<K, D, A, B, SPEC>
+{
     #[inline(always)]
-    fn run(s: S) -> Out {
+    fn step(s: S) -> Out {
         numeric::run::<K, D, A, B, SPEC>(s)
     }
 }
@@ -34,9 +36,11 @@ impl<const K: u8, const D: u8, const A: u8, const B: u8, const SPEC: bool> Const
 /// A heap constituent: the heap row of operation `K` with its entry variant over its places (`heap_rows::run`).
 pub(crate) struct HeapRow<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>;
 
-impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Constituent for HeapRow<K, ENTRY, D, A, B> {
+impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Constituent
+    for HeapRow<K, ENTRY, D, A, B>
+{
     #[inline(always)]
-    fn run(s: S) -> Out {
+    fn step(s: S) -> Out {
         heap_rows::run::<K, ENTRY, D, A, B>(s)
     }
 }
@@ -44,9 +48,9 @@ impl<const K: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8> Cons
 /// The supernode: the first constituent's step, then the second's where the first continues at NEXT; any other
 /// outcome of the first leaves as it is.
 #[inline(always)]
-pub(crate) fn run<First: Constituent, Second: Constituent>(s: S) -> Out {
-    match First::run(s) {
-        Out::Next(s) => Second::run(s),
+pub(crate) fn fuse<First: Constituent, Second: Constituent>(s: S) -> Out {
+    match First::step(s) {
+        Out::Next(s) => Second::step(s),
         stopped => stopped,
     }
 }

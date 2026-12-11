@@ -3,25 +3,25 @@
 //! and analysis of each `Simd` step. A vector access checks and moves through the staged memory
 //! rules (`load_vector`, `store_vector`).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::wasm_instance_stage::value_kind;
 use super::wasm_stage::infallible;
 use super::{
     Analysis, AnalysisState, Emitter, Kind, SIMD_KERNEL_LEFT, SIMD_KERNEL_RESULT,
     SIMD_KERNEL_RIGHT, SIMD_KERNEL_WORDS, Slot, VECTOR_IR,
 };
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::Variable;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineVector};
+use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_memory::effective_address;
 use quench_runtime::staged::wasm_memory_vector::{load_vector, store_vector};
-use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_simd::{Lanes, Native, Simd, WasmSimd, simd, simd_scalar};
 use quench_runtime::wasm::V128_BYTES;
 use quench_runtime::wasm::simd::SimdKernel;
-use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::Variable;
 
 impl WasmSimd for Emitter<'_, '_> {
     type Value = ir::Value;
@@ -80,7 +80,11 @@ impl Emitter<'_, '_> {
         if let Some(right) = right {
             self.spill_operand(slot, SIMD_KERNEL_RIGHT, right);
         }
-        let signature = crate::compiled::call_signature::typed_signature(self.call_conv, &[types::I64, types::I64], &[]);
+        let signature = crate::compiled::call_signature::typed_signature(
+            self.call_conv,
+            &[types::I64, types::I64],
+            &[],
+        );
         let signature = self.body.core.builder.import_signature(signature);
         let target = self.slow_path_target(crate::compiled::slow_paths::EngineSlowPath::SimdKernel);
         let selector = self.constant(Width::I64, i64::from(selector));

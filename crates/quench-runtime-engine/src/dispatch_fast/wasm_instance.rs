@@ -1,32 +1,25 @@
 //! Lane handlers of a Wasm instance's state: its memory bindings, linear memory and globals, and
 //! the heap callbacks of its vector rows. A non-memory instance binding and the SIMD operators run
 //! as their staged rows (`Decoder::WasmState`, `Decoder::WasmVector`).
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::staged::wasm_instance::binding_get;
 use quench_runtime::vm::wasm_global::InstanceBindings;
 
 lane_handler! {
-    /// Load the memory binding of the function's memory register and install its memory view:
-    /// the row answers the value, but the carried view and the lane context's memory are this
-    /// handler's to update, so the memory binding keeps its own body.
+    /// The instance-binding row of the function's memory register (`step_instance_binding_of`),
+    /// then the install of the bound memory's view: the carried view and the lane context's memory
+    /// follow the binding the row wrote.
     pub(crate) fn lane_instance_binding_memory<>(cx, r, ip, i, view) {
-        let env = instance_env_in_lane(cx);
-        let (known, storage) = unsafe { (*cx).instance_slots };
-        let slot = i.imm();
-        // SAFETY: `storage` is the dense storage of `known`, found this run, which no
-        // collection has run since (`after_nested_collection_in_lane` drops it).
-        let cached = if known == env && slot <= u32::from(u16::MAX) {
-            unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot as u16) }
-        } else {
-            None
-        };
-        let Some(value) = cached.or_else(|| lane_instance_slot_miss(cx, env, slot)) else {
+        let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
+        let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
+        let quench_runtime::staged::Step::Value(value) =
+            quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
+        else {
             return exit(ip);
         };
-        r.set(i.a, value);
-        let memory = resolve_memory(cx, value);
+        let memory = resolve_memory(cx, Value::from_bits(value));
         unsafe { (*cx).memory = memory };
         let view = Carried { memory, ..view };
         next!(cx, r, following(ip), view)
@@ -39,75 +32,76 @@ lane_handler! {
 ///
 /// # Safety
 /// `context` is the running lane's context.
-pub(crate) unsafe fn wasm_global_load(context: *mut (), binding: Value) -> Option<Value> {
-    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+pub(crate) unsafe fn wasm_global_load(cx: *mut LaneContext, binding: Value) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
     vm.wasm_global_load(binding).ok()
 }
 
 /// Store `value` to the mutable global bound in `binding` (`Vm::wasm_global_store`, the staged
-/// rule), for the lane context `context`; `false` for a binding that is no mutable global, which the
+/// rule), for the lane context `cx`; `false` for a binding that is no mutable global, which the
 /// row leaves to the general step that raises.
 ///
 /// # Safety
-/// `context` is the running lane's context.
-pub(crate) unsafe fn wasm_global_store(context: *mut (), binding: Value, value: Value) -> bool {
-    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+/// `cx` is the running lane's context.
+pub(crate) unsafe fn wasm_global_store(cx: *mut LaneContext, binding: Value, value: Value) -> bool {
+    let vm = unsafe { vm(cx) };
     vm.wasm_global_store(binding, value).is_ok()
 }
 
 /// The value of the running instance's slot `slot` (`WasmInstanceBinding`) for the instance-state
-/// row of the lane context `context`: the environment's dense storage this run holds, else the
-/// heap's read (`lane_instance_slot_miss`). `None` for a slot that holds no binding.
+/// row of the lane context `cx`: the environment's dense storage this run holds, else the
+/// heap's read (`instance_slot_miss_in_lane`). `None` for a slot that holds no binding.
 ///
 /// # Safety
-/// `context` is the running lane's context.
-pub(crate) unsafe fn wasm_instance_slot(context: *mut (), slot: u32) -> Option<Value> {
-    let cx = context.cast::<LaneContext>();
+/// `cx` is the running lane's context.
+pub(crate) unsafe fn wasm_instance_slot(cx: *mut LaneContext, slot: u32) -> Option<Value> {
     let env = instance_env_in_lane(cx);
-    let (known, storage) = unsafe { (*cx).instance_slots };
+    let (known, storage) = unsafe { (*cx).walks.instance_slots };
     // SAFETY: `storage` is the dense storage of `known`, found this run, which no collection has run
     // since (`after_nested_collection_in_lane` drops it).
     let cached = if known == env && slot <= u32::from(u16::MAX) {
-        unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot as u16) }
+        unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot as u16)
+        }
     } else {
         None
     };
-    cached.or_else(|| lane_instance_slot_miss(cx, env, slot))
+    cached.or_else(|| instance_slot_miss_in_lane(cx, env, slot))
 }
 
 /// The 16 bytes of the vector cell `value` (`Heap::v128`) for the vector rows of the lane context
-/// `context`; `None` where `value` is no vector.
+/// `cx`; `None` where `value` is no vector.
 ///
 /// # Safety
-/// `context` is the running lane's context.
-pub(crate) unsafe fn wasm_vector_read(context: *mut (), value: Value) -> Option<[u8; 16]> {
-    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+/// `cx` is the running lane's context.
+pub(crate) unsafe fn wasm_vector_read(cx: *mut LaneContext, value: Value) -> Option<[u8; 16]> {
+    let vm = unsafe { vm(cx) };
     vm.heap_reads().v128(value)
 }
 
-/// A fresh vector cell holding `bytes` for the vector rows of the lane context `context`
+/// A fresh vector cell holding `bytes` for the vector rows of the lane context `cx`
 /// (`Heap::alloc_v128`), noting the allocation as the hand handlers did.
 ///
 /// # Safety
-/// `context` is the running lane's context.
-pub(crate) unsafe fn wasm_vector_alloc(context: *mut (), bytes: [u8; 16]) -> Option<Value> {
-    let vm = unsafe { vm(context.cast::<LaneContext>()) };
+/// `cx` is the running lane's context.
+pub(crate) unsafe fn wasm_vector_alloc(cx: *mut LaneContext, bytes: [u8; 16]) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
     let value = vm.allocate_v128(bytes);
     note_allocation(vm);
     Some(value)
 }
 
-
 /// `lane_instance_binding`'s first read of `env` this run (or of a slot its storage does not
 /// hold as a plain value): the heap's read, after which the run keeps `env`'s dense storage.
 #[cold]
 #[inline(never)]
-fn lane_instance_slot_miss(cx: *mut LaneContext, env: Value, slot: u32) -> Option<Value> {
+fn instance_slot_miss_in_lane(cx: *mut LaneContext, env: Value, slot: u32) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    if let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) = vm.heap_reads().environment(env)
+    if let Some(quench_runtime::tier_surface::EnvironmentRecord { slots, .. }) =
+        vm.heap_reads().environment(env)
         && let Some(storage) = slots.dense_storage()
     {
-        unsafe { (*cx).instance_slots = (env, storage) };
+        unsafe { (*cx).walks.instance_slots = (env, storage) };
     }
     binding_get(&mut InstanceBindings { vm, env }, slot).map(Value::from_bits)
 }

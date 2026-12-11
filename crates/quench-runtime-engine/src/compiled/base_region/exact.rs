@@ -7,13 +7,13 @@
 //! int32 here. A function with exception handlers, a generator or async state, a dynamic scope or an
 //! aliasing `arguments` object proves none: the analysis does not model the states those reach.
 
+use super::super::facts::{self, Text};
+use super::super::region_facts::{leaders, writes};
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use super::super::facts::{self, Observed, Seeds, Text};
-use super::super::lane_region::{leaders, writes};
 use quench_runtime::bytecode::{Constant, Function};
-use quench_runtime::dataflow::BitSet;
+use quench_runtime::bitset::BitSet;
 
 /// The no-overflow kind of an int32 `+` or `-`: the row whose overflow test a proof removed.
 pub(crate) fn exact_kind(kind: Kind) -> Option<Kind> {
@@ -39,35 +39,68 @@ pub(crate) fn checked(kind: Kind) -> Kind {
 /// from pc 0 with every register unknown; `None` where the analysis models less than the function does: handlers,
 /// a generator or async state resumed at a saved PC, a dynamic scope (`eval`), or an `arguments` object that may alias a register.
 fn exact_pcs(function: &Function, constants: &[Constant]) -> Option<Box<[u32]>> {
-    if !function.handlers.is_empty() || function.is_generator || function.is_async || function.has_dynamic_scope_access() || function.arguments_slot.is_some() {
+    if !super::call_args::is_modelled(function) {
         return None;
     }
     let instructions: Vec<WideInstruction> = function.instructions().collect();
     let blocks = leaders(&instructions);
     let initial = vec![Type::ANY; usize::from(function.registers)];
-    let text = Text { entry: 0, instructions: &instructions, leaders: &blocks, constants, written: &writes,
-        own_shape: &|_| None, native_calls: true, raises: &[] };
-    let seeds = Seeds { contracts: &[], observed: Observed::NONE, entering: &[], model: None, signless: &[] };
-    let mut exact: BitSet = BitSet::with_capacity(instructions.len());
+    let text = Text {
+        entry: 0,
+        instructions: &instructions,
+        leaders: &blocks,
+        constants,
+        written: &writes,
+        own_shape: &|_| None,
+        native_calls: true,
+        raises: &[],
+    };
+    let seeds = super::call_args::unseeded();
+    let mut exact: BitSet = BitSet::new(instructions.len());
     facts::analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
         if point.overflow_free(constants, instructions[pc]) {
             exact.insert(pc);
         }
     });
-    Some((0..instructions.len()).filter(|&pc| exact.contains(pc)).map(|pc| pc as u32).collect())
+    Some(
+        (0..instructions.len())
+            .filter(|&pc| exact.contains(pc))
+            .map(|pc| pc as u32)
+            .collect(),
+    )
 }
 
 /// Plans the no-overflow kind on each caller row (a body's or a region's) whose instruction the analysis proved
 /// exact. The analysis runs once per function (`Function::exact_sums`): its facts are invariants of the bytecode,
 /// since the function is entered only at pc 0, so every state a region or resume stub enters with is one it covers.
 /// Inlined callees' rows keep their checked kinds.
-pub(crate) fn promote(function: &Function, constants: &[Constant], origins: &[Origin], rows: &mut [Decoded]) {
+pub(crate) fn promote(
+    function: &Function,
+    constants: &[Constant],
+    origins: &[Origin],
+    rows: &mut [Decoded],
+) {
     // A region with no row the promotion could change runs no analysis.
-    if !rows.iter().zip(origins).any(|(row, origin)| matches!(origin, Origin::Caller(_)) && exact_kind(row.kind).is_some()) { return; }
-    let Some(exact) = function.caches().exact_sums.get_or_init(|| exact_pcs(function, constants)).as_deref() else { return };
+    if !rows
+        .iter()
+        .zip(origins)
+        .any(|(row, origin)| matches!(origin, Origin::Caller(_)) && exact_kind(row.kind).is_some())
+    {
+        return;
+    }
+    let Some(exact) = function
+        .caches()
+        .exact_sums
+        .get_or_init(|| exact_pcs(function, constants))
+        .as_deref()
+    else {
+        return;
+    };
     for (row, origin) in rows.iter_mut().zip(origins) {
         let Origin::Caller(pc) = origin else { continue };
-        if exact.binary_search(pc).is_ok() && let Some(kind) = exact_kind(row.kind) {
+        if exact.binary_search(pc).is_ok()
+            && let Some(kind) = exact_kind(row.kind)
+        {
             row.kind = kind;
         }
     }

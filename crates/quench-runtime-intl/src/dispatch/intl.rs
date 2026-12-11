@@ -5,21 +5,21 @@ use crate::intl_prelude::*;
 
 #[quench_macros::ext(IntlNativeVm)]
 impl Vm {
-    fn intl_number_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn intl_number_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
-            Native::IntlNumberFormat => {
-                self.intl_number_format_call(p, this, args)
-            }
+            Native::IntlNumberFormat => self.intl_number_format_call(p, this, args),
             Native::IntlNumberFormatSupportedLocalesOf
             | Native::IntlDisplayNamesSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
-            Native::IntlNumberFormatFormatGetter => {
-                self.intl_number_format_format_getter(p, this)
-            }
-            Native::IntlNumberFormatFormat => {
-                self.intl_number_format_format(p, this, args)
-            }
+            Native::IntlNumberFormatFormatGetter => self.intl_number_format_format_getter(p, this),
+            Native::IntlNumberFormatFormat => self.intl_number_format_format(p, this, args),
             Native::IntlNumberFormatFormatToParts => {
                 self.intl_number_format_format_to_parts(p, this, args)
             }
@@ -36,7 +36,13 @@ impl Vm {
         }
     }
 
-    fn intl_text_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn intl_text_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::IntlRelativeTimeFormat => {
                 self.intl_relative_time_format_native(p, native, this, args)
@@ -47,8 +53,7 @@ impl Vm {
             Native::IntlRelativeTimeFormatSupportedLocalesOf => {
                 self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
             }
-            Native::IntlRelativeTimeFormatFormat
-            | Native::IntlRelativeTimeFormatFormatToParts => {
+            Native::IntlRelativeTimeFormatFormat | Native::IntlRelativeTimeFormatFormatToParts => {
                 self.intl_relative_time_format_native(p, native, this, args)
             }
             Native::IntlSegmenterSupportedLocalesOf
@@ -70,10 +75,15 @@ impl Vm {
         }
     }
 
-    fn intl_text_more_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn intl_text_more_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
-            Native::IntlDisplayNamesOf
-            | Native::IntlDisplayNamesResolvedOptions => {
+            Native::IntlDisplayNamesOf | Native::IntlDisplayNamesResolvedOptions => {
                 self.intl_display_names_native(p, native, this, args)
             }
             Native::IntlDurationFormatSupportedLocalesOf => {
@@ -96,7 +106,13 @@ impl Vm {
         }
     }
 
-    fn intl_locale_date_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn intl_locale_date_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::IntlPluralRulesSupportedLocalesOf
             | Native::IntlPluralRulesSelect
@@ -108,7 +124,13 @@ impl Vm {
         }
     }
 
-    fn intl_locale_date_more_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn intl_locale_date_more_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::IntlGetCanonicalLocales
             | Native::IntlSupportedValuesOf
@@ -134,17 +156,19 @@ impl Vm {
             | Native::IntlLocaleCaseFirstGetter
             | Native::IntlLocaleFirstDayOfWeekGetter
             | Native::IntlLocaleNumberingSystemGetter
-            | Native::IntlLocaleNumericGetter => {
-                self.intl_namespace_native(p, native, this, args)
-            }
-            Native::IntlDateTimeFormat => {
-                self.intl_date_time_format_call(p, this, args)
-            }
+            | Native::IntlLocaleNumericGetter => self.intl_namespace_native(p, native, this, args),
+            Native::IntlDateTimeFormat => self.intl_date_time_format_call(p, this, args),
             _ => self.intl_locale_date_more2_route(p, native, this, args),
         }
     }
 
-    fn intl_locale_date_more2_route(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    fn intl_locale_date_more2_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         match native {
             Native::IntlDateTimeFormatFormatGetter
             | Native::IntlDateTimeFormatFormat

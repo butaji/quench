@@ -3,7 +3,6 @@
 use super::*;
 
 #[test]
-#[cfg(not(feature = "profile-aggregate"))]
 fn direct_array_record_base_resolves_the_current_live_array_value() {
     let mut heap = Heap::new();
     assert!(heap.array_record_base().is_none());
@@ -18,12 +17,12 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
     // SAFETY: `array` is a live direct-array Value owned by `heap`; its ID resolves within
     // the base returned by that same heap.
     let record = unsafe { &*base.add(id as usize) };
-    assert!(std::ptr::eq(record, heap.array(array).expect("live array record")));
+    assert!(std::ptr::eq(
+        record,
+        heap.array(array).expect("live array record")
+    ));
 
-    let shared_elements = heap
-        .array_elements(array)
-        .expect("array elements")
-        .clone();
+    let shared_elements = heap.array_elements(array).expect("array elements").clone();
     let shared = heap.alloc_array(ArrayObject::new(plain_object(), shared_elements));
     heap.array_elements_mut(array)
         .expect("array elements")
@@ -32,8 +31,14 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
     // Growing the elements may move the backing or keep it (the allocator decides); the
     // record range stays put and each array sees its own elements.
     assert_eq!(heap.array_record_base(), Some(base));
-    assert_eq!(heap.array(array).unwrap().elements().as_slice(), &[Value::integer(7), Value::integer(9)][..]);
-    assert_eq!(heap.array(shared).unwrap().elements().as_slice(), &[Value::integer(7)][..]);
+    assert_eq!(
+        heap.array(array).unwrap().elements().as_slice(),
+        &[Value::integer(7), Value::integer(9)][..]
+    );
+    assert_eq!(
+        heap.array(shared).unwrap().elements().as_slice(),
+        &[Value::integer(7)][..]
+    );
 }
 
 #[test]
@@ -45,7 +50,10 @@ fn far_sparse_writes_over_a_holey_dense_prefix_stay_sparse() {
     let index = 2 * MAX_DENSE_ARRAY_HOLE_LENGTH;
     heap.sparse_set(array, index, Value::number(2.0));
     assert_eq!(heap.sparse_length(array), Some(index + 1));
-    assert_eq!(heap.array_elements(array).map(|dense| dense.len()), Some(MAX_DENSE_ARRAY_HOLE_LENGTH));
+    assert_eq!(
+        heap.array_elements(array).map(|dense| dense.len()),
+        Some(MAX_DENSE_ARRAY_HOLE_LENGTH)
+    );
     assert_eq!(heap.sparse_get(array, index), Some(Value::number(2.0)));
 }
 
@@ -129,39 +137,128 @@ fn direct_array_records_trace_and_remove_sparse_elements() {
 
 #[test]
 fn dense_storage_reads_writes_and_native_views_share_the_owner_checks() {
-    let mut slots = EnvironmentSlots::from(vec![Value::UNDEFINED, Value::DELETED, Value::integer(42)]);
+    let mut slots =
+        EnvironmentSlots::from(vec![Value::UNDEFINED, Value::DELETED, Value::integer(42)]);
     let storage = slots.dense_storage().unwrap();
-    // SAFETY: all owners below stay live; operations borrow only for their duration.
-    // Writes contain no heap references and no guest or collection can run here.
-    unsafe {
-        assert_eq!(EnvironmentSlots::read_storage(storage, 0), Some(Value::UNDEFINED));
-        assert_eq!(EnvironmentSlots::read_storage(storage, 1), None);
-        assert_eq!(EnvironmentSlots::read_storage(storage, slots.len() as u16), None);
-        assert_eq!(EnvironmentSlots::read_storage(std::ptr::null(), 0), None);
-        assert_eq!(EnvironmentSlots::write_storage(storage, 0, Value::integer(7)), Some(()));
-        assert_eq!(EnvironmentSlots::write_storage(storage, 1, Value::integer(7)), None);
-        assert_eq!(EnvironmentSlots::write_storage(storage, slots.len(), Value::integer(7)), None);
-        assert_eq!(EnvironmentSlots::write_storage(std::ptr::null(), 0, Value::integer(7)), None);
-        assert_eq!(slots.owned(0), Some(Value::integer(7)));
-        *slots.owned_mut(2).unwrap() = Value::integer(99);
-        assert_eq!(EnvironmentSlots::read_storage(storage, 2), Some(Value::integer(99)));
-        assert_eq!(EnvironmentSlots::native_storage_view(storage), slots.native_dense_view());
-        assert_eq!(EnvironmentSlots::native_storage_view(std::ptr::null()), None);
-        let empty = EnvironmentSlots::from(Vec::new());
-        let empty_storage = empty.dense_storage().unwrap();
-        assert_eq!(EnvironmentSlots::read_storage(empty_storage, 0), None);
-        assert_eq!(EnvironmentSlots::write_storage(empty_storage, 0, Value::TRUE), None);
-        assert_eq!(EnvironmentSlots::native_storage_view(empty_storage), empty.native_dense_view());
-        let mut heap = Heap::new();
-        let owner = heap.alloc_environment(Value::NULL, 1, slots.clone(), EnvironmentScopeRef::of_program(0)).0;
-        let shared = slots.iteration_copy(owner, &[], crate::bytecode::Resets::listed(&[]), |_, _| unreachable!()).unwrap();
-        let shared_storage = shared.dense_storage().unwrap();
-        assert_eq!(EnvironmentSlots::read_storage(shared_storage, 0), None);
-        assert_eq!(EnvironmentSlots::write_storage(shared_storage, 0, Value::TRUE), None);
-        assert!(matches!(shared.state(0), Some(EnvironmentSlotState::Shared(value)) if value == owner));
-    }
+    check_owned_storage_reads_and_writes(&mut slots, storage);
+    check_owned_writes_reach_storage(&mut slots, storage);
+    check_native_views_follow_the_owner(&slots, storage);
+    check_empty_storage_rejects_access();
+    check_shared_storage_rejects_access(&slots);
     // Scoped descriptors did not consume the owner or leave it marked/uninitialized.
     assert_eq!(slots.dense_plain(0), Some(Value::integer(7)));
     assert_eq!(slots.dense_plain(1), None);
     assert_eq!(slots.dense_plain(2), Some(Value::integer(99)));
+}
+
+/// Reads and writes the owner's dense storage through its pointer, and the owner's own slots
+/// see the same values.
+fn check_owned_storage_reads_and_writes(slots: &mut EnvironmentSlots, storage: *const usize) {
+    // SAFETY: the owner stays live; each operation borrows only for its duration. Writes
+    // contain no heap references and no guest or collection can run here.
+    unsafe {
+        assert_eq!(
+            EnvironmentSlots::read_storage(storage, 0),
+            Some(Value::UNDEFINED)
+        );
+        assert_eq!(EnvironmentSlots::read_storage(storage, 1), None);
+        assert_eq!(
+            EnvironmentSlots::read_storage(storage, slots.len() as u16),
+            None
+        );
+        assert_eq!(EnvironmentSlots::read_storage(std::ptr::null(), 0), None);
+        assert_eq!(
+            EnvironmentSlots::write_storage(storage, 0, Value::integer(7)),
+            Some(())
+        );
+        assert_eq!(
+            EnvironmentSlots::write_storage(storage, 1, Value::integer(7)),
+            None
+        );
+        assert_eq!(
+            EnvironmentSlots::write_storage(storage, slots.len(), Value::integer(7)),
+            None
+        );
+        assert_eq!(
+            EnvironmentSlots::write_storage(std::ptr::null(), 0, Value::integer(7)),
+            None
+        );
+    }
+}
+
+/// The owner's own slot writes are the values its storage reads.
+fn check_owned_writes_reach_storage(slots: &mut EnvironmentSlots, storage: *const usize) {
+    assert_eq!(slots.owned(0), Some(Value::integer(7)));
+    *slots.owned_mut(2).unwrap() = Value::integer(99);
+    // SAFETY: the owner stays live, and the read borrows only for its duration.
+    assert_eq!(
+        unsafe { EnvironmentSlots::read_storage(storage, 2) },
+        Some(Value::integer(99))
+    );
+}
+
+/// The native views of the owner's storage are the owner's own dense view, and none for a null
+/// pointer.
+fn check_native_views_follow_the_owner(slots: &EnvironmentSlots, storage: *const usize) {
+    // SAFETY: the owner stays live, and the views borrow only for this call.
+    unsafe {
+        assert_eq!(
+            EnvironmentSlots::native_storage_view(storage),
+            slots.native_dense_view()
+        );
+        assert_eq!(
+            EnvironmentSlots::native_storage_view(std::ptr::null()),
+            None
+        );
+    }
+}
+
+/// An owner with no slots has storage that rejects every access and views nothing.
+fn check_empty_storage_rejects_access() {
+    let empty = EnvironmentSlots::from(Vec::new());
+    let empty_storage = empty.dense_storage().unwrap();
+    // SAFETY: `empty` stays live for every operation, which borrows only for its duration.
+    unsafe {
+        assert_eq!(EnvironmentSlots::read_storage(empty_storage, 0), None);
+        assert_eq!(
+            EnvironmentSlots::write_storage(empty_storage, 0, Value::TRUE),
+            None
+        );
+        assert_eq!(
+            EnvironmentSlots::native_storage_view(empty_storage),
+            empty.native_dense_view()
+        );
+    }
+}
+
+/// A copy of the owner that shares its slot is an environment the owner still owns: its storage
+/// rejects access until the owner is read.
+fn check_shared_storage_rejects_access(slots: &EnvironmentSlots) {
+    let mut heap = Heap::new();
+    let owner = heap
+        .alloc_environment(
+            Value::NULL,
+            1,
+            slots.clone(),
+            EnvironmentScopeRef::of_program(0),
+        )
+        .0;
+    let shared = slots
+        .iteration_copy(
+            owner,
+            &[],
+            crate::bytecode::Resets::listed(&[]),
+            |_, _| unreachable!(),
+        )
+        .unwrap();
+    let shared_storage = shared.dense_storage().unwrap();
+    // SAFETY: `shared` and its owner stay live, and each operation borrows only for its duration.
+    unsafe {
+        assert_eq!(EnvironmentSlots::read_storage(shared_storage, 0), None);
+        assert_eq!(
+            EnvironmentSlots::write_storage(shared_storage, 0, Value::TRUE),
+            None
+        );
+    }
+    assert!(matches!(shared.state(0), Some(EnvironmentSlotState::Shared(value)) if value == owner));
 }

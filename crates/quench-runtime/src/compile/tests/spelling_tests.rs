@@ -42,10 +42,20 @@ pub fn instructions(source: &str) -> Vec<Vec<(Op, u16, u16, u16, u32)>> {
     (0..program.function_count())
         .map(|id| {
             let function = program.function(id);
-            function.code.iter().map(|packed| {
-                let instruction = packed.as_wide();
-                (instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm())
-            }).collect()
+            function
+                .code
+                .iter()
+                .map(|packed| {
+                    let instruction = packed.as_wide();
+                    (
+                        instruction.op(),
+                        instruction.a(),
+                        instruction.b(),
+                        instruction.c(),
+                        instruction.imm(),
+                    )
+                })
+                .collect()
         })
         .collect()
 }
@@ -55,7 +65,12 @@ fn code_depends_on_meaning_not_spelling() {
     for spellings in SPELLINGS {
         let first = instructions(spellings[0]);
         for spelling in &spellings[1..] {
-            assert_eq!(instructions(spelling), first, "{spelling:?} compiles differently from {:?}", spellings[0]);
+            assert_eq!(
+                instructions(spelling),
+                first,
+                "{spelling:?} compiles differently from {:?}",
+                spellings[0]
+            );
         }
     }
 }

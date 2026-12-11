@@ -1,5 +1,6 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
-use crate::host::NodeHost;
+use crate::modules::js::weak_position;
+use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
 
@@ -34,9 +35,7 @@ pub(crate) fn register(
     // Its first write starts its handshake (`net_shared_vm::write_operation`).
     let _ = crate::host::shared_vm::operation!("tlsStartForWrite");
     let identity = context.host_weak_root(socket)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .sessions
@@ -52,10 +51,7 @@ pub(crate) fn register(
         });
     Ok(())
 }
-pub(crate) fn owner(
-    context: &mut NativeContext<'_>,
-    socket: RootId,
-) -> Result<usize, RootedError> {
+pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<usize, RootedError> {
     if let Some(index) = find_owner(context, socket)? {
         return Ok(index);
     }
@@ -66,9 +62,7 @@ pub(crate) fn find_owner(
     context: &mut NativeContext<'_>,
     socket: RootId,
 ) -> Result<Option<usize>, RootedError> {
-    let identities = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let identities = node_state(context)
         .borrow()
         .tls_contexts
         .sessions
@@ -76,14 +70,7 @@ pub(crate) fn find_owner(
         .iter()
         .map(|entry| entry.identity)
         .collect::<Vec<_>>();
-    for (index, identity) in identities.into_iter().enumerate() {
-        if let Some(candidate) = context.resolve_host_weak_root(identity) {
-            if context.strict_equal_rooted(candidate, socket)? {
-                return Ok(Some(index));
-            }
-        }
-    }
-    Ok(None)
+    weak_position(context, identities, socket)
 }
 pub(crate) fn set_purpose(
     context: &mut NativeContext<'_>,
@@ -91,9 +78,7 @@ pub(crate) fn set_purpose(
     purpose: Purpose,
 ) -> Result<(), RootedError> {
     let index = owner(context, socket)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .sessions

@@ -2,9 +2,9 @@
 //! The contracts (registers, stack, holes, successors) are the doc of `call_rows.rs`; the
 //! record the direct rows read is `call_record::CallRecord`.
 
+use crate::Stencil;
 use crate::call_record::MAX_DIRECT_ARGC;
 use crate::numeric::Place;
-use crate::Stencil;
 use std::sync::OnceLock;
 
 /// A call row.
@@ -24,7 +24,12 @@ pub enum CallRow {
     /// change retires the body) does not read the register. `pinned` says a leading argument is passed
     /// from a pinned register (the row reads the record's places); else every argument is in the window
     /// and the `_window` row, which reads no places, is named (argc 0 has only the general row).
-    Direct { argc: u8, this: ThisRow, checked: bool, pinned: bool },
+    Direct {
+        argc: u8,
+        this: ThisRow,
+        checked: bool,
+        pinned: bool,
+    },
     /// The pinned register `Place::Pin` or `Place::PinF` back from the tagged word a spill wrote
     /// to the frame slot at hole 0; successor NEXT.
     Reload(Place),
@@ -36,7 +41,11 @@ pub enum CallRow {
 /// How a direct row binds the callee's `this`: the receiver as it is (strict), boxed or the
 /// global for nullish (sloppy), or none for an arrow, whose body reads its environment's (lexical).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ThisRow { Strict, Sloppy, Lexical }
+pub enum ThisRow {
+    Strict,
+    Sloppy,
+    Lexical,
+}
 
 /// The routine a leave through a (status, word) pair ends in (`stencils/call_rows.rs`).
 pub const LEAVE_STATUS: &str = "leave_status";
@@ -48,12 +57,26 @@ impl CallRow {
             CallRow::Helper => Ok("call_helper".to_string()),
             CallRow::HelperPacked => Ok("call_helper_packed".to_string()),
             CallRow::Here => Ok("exit_here".to_string()),
-            CallRow::Direct { argc, this, checked, pinned } if usize::from(argc) <= MAX_DIRECT_ARGC => {
-                let mode = match this { ThisRow::Strict => "strict", ThisRow::Sloppy => "sloppy", ThisRow::Lexical => "lexical" };
+            CallRow::Direct {
+                argc,
+                this,
+                checked,
+                pinned,
+            } if usize::from(argc) <= MAX_DIRECT_ARGC => {
+                let mode = match this {
+                    ThisRow::Strict => "strict",
+                    ThisRow::Sloppy => "sloppy",
+                    ThisRow::Lexical => "lexical",
+                };
                 let window = if pinned || argc == 0 { "" } else { "_window" };
-                Ok(format!("call_direct_a{argc}_{mode}{}{window}", if checked { "" } else { "_unchecked" }))
+                Ok(format!(
+                    "call_direct_a{argc}_{mode}{}{window}",
+                    if checked { "" } else { "_unchecked" }
+                ))
             }
-            CallRow::Reload(place @ (Place::Pin(_) | Place::PinF(_))) => Ok(format!("reload_{}", place.code())),
+            CallRow::Reload(place @ (Place::Pin(_) | Place::PinF(_))) => {
+                Ok(format!("reload_{}", place.code()))
+            }
             other => Err(format!("no call row {other:?}")),
         }
     }
@@ -74,10 +97,67 @@ mod tests {
     use crate::{EXIT, NEXT, TAKEN};
 
     fn rows() -> Vec<CallRow> {
-        let direct = (0..=MAX_DIRECT_ARGC as u8).flat_map(|argc| [ThisRow::Strict, ThisRow::Sloppy, ThisRow::Lexical].into_iter()
-            .flat_map(move |this| [true, false].into_iter().flat_map(move |checked| [true, false].map(move |pinned| CallRow::Direct { argc, this, checked, pinned }))));
-        let pins = (0..crate::PINNED as u8).map(Place::Pin).chain((0..crate::PINNED_F as u8).map(Place::PinF)).map(CallRow::Reload);
-        [CallRow::Helper, CallRow::HelperPacked, CallRow::Here].into_iter().chain(direct).chain(pins).collect()
+        let direct = (0..=MAX_DIRECT_ARGC as u8).flat_map(|argc| {
+            [ThisRow::Strict, ThisRow::Sloppy, ThisRow::Lexical]
+                .into_iter()
+                .flat_map(move |this| {
+                    [true, false].into_iter().flat_map(move |checked| {
+                        [true, false].map(move |pinned| CallRow::Direct {
+                            argc,
+                            this,
+                            checked,
+                            pinned,
+                        })
+                    })
+                })
+        });
+        let pins = (0..crate::PINNED as u8)
+            .map(Place::Pin)
+            .chain((0..crate::PINNED_F as u8).map(Place::PinF))
+            .map(CallRow::Reload);
+        [CallRow::Helper, CallRow::HelperPacked, CallRow::Here]
+            .into_iter()
+            .chain(direct)
+            .chain(pins)
+            .collect()
+    }
+
+    /// The successor edges and the value-hole indices of a stencil, in relocation order.
+    fn edges_and_holes(stencil: &Stencil) -> (Vec<u32>, Vec<u32>) {
+        let (successors, values): (Vec<_>, Vec<_>) = stencil
+            .relocs
+            .iter()
+            .partition(|r| crate::class::is_successor(r.class));
+        (
+            successors.iter().map(|r| r.index).collect(),
+            values.iter().map(|r| r.index).collect(),
+        )
+    }
+
+    /// The helper rows: successors NEXT, TAKEN, EXIT and EXIT + 1; holes 0 and 1, and 2 and 3 when packed.
+    fn assert_helper_contract(row: CallRow, successors: &[u32], values: &[u32]) {
+        assert!(
+            [NEXT, TAKEN, EXIT, EXIT + 1]
+                .iter()
+                .all(|s| successors.contains(s)),
+            "{successors:?}"
+        );
+        assert!(values.contains(&0) && values.contains(&1), "{values:?}");
+        if row == CallRow::HelperPacked {
+            assert!(values.contains(&2) && values.contains(&3), "{values:?}");
+        }
+    }
+
+    /// The direct rows: successors NEXT, TAKEN and EXIT; the record address and the call pc are the holes.
+    fn assert_direct_contract(successors: &[u32], values: &[u32]) {
+        assert!(
+            [NEXT, TAKEN, EXIT].iter().all(|s| successors.contains(s)),
+            "{successors:?}"
+        );
+        assert!(
+            values.contains(&0) && values.iter().all(|v| *v <= 1),
+            "the record address and the call pc are the value holes: {values:?}"
+        );
     }
 
     /// Every row the planner can name was built, and its successors and holes are the contract's.
@@ -85,33 +165,22 @@ mod tests {
     fn every_call_row_is_built_with_its_contract_holes() {
         for row in rows() {
             let stencil = stencil(row).unwrap_or_else(|e| panic!("{row:?}: {e}"));
-            let successors: Vec<u32> = stencil.relocs.iter().filter(|r| crate::class::is_successor(r.class)).map(|r| r.index).collect();
-            let values: Vec<u32> = stencil.relocs.iter().filter(|r| !crate::class::is_successor(r.class)).map(|r| r.index).collect();
+            let (successors, values) = edges_and_holes(&stencil);
             match row {
                 CallRow::Helper | CallRow::HelperPacked => {
-                    assert!([NEXT, TAKEN, EXIT, EXIT + 1].iter().all(|s| successors.contains(s)), "{successors:?}");
-                    assert!(values.contains(&0), "{values:?}");
-                    // Mach-O arm64 branches into text rather than loading an address word
-                    // (`call_rows.rs`), so V1 is a branch there and not a value hole.
-                    #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
-                    assert!(values.contains(&1), "{values:?}");
-                    if row == CallRow::HelperPacked {
-                        assert!(values.contains(&2) && values.contains(&3), "{values:?}");
-                    }
+                    assert_helper_contract(row, &successors, &values);
                 }
                 CallRow::Here => {
                     assert_eq!(successors, [EXIT]);
                     assert!(values.is_empty() && stencil.imm32.is_empty());
                 }
-                CallRow::Direct { .. } => {
-                    assert!([NEXT, TAKEN, EXIT].iter().all(|s| successors.contains(s)), "{successors:?}");
-                    assert!(values.contains(&0) && values.iter().all(|v| *v <= 1), "the record address and the call pc are the value holes: {values:?}");
-                }
+                CallRow::Direct { .. } => assert_direct_contract(&successors, &values),
                 CallRow::Reload(_) => {
                     assert!(successors.iter().all(|s| *s == NEXT), "{successors:?}");
-                    // The slot offset is hole 0: an ABS32 immediate (x86-64) or an AArch64
-                    // literal word (`class::ABS64`), both value relocations.
-                    assert_eq!(values, [0], "the spill's frame slot is hole 0");
+                    assert!(
+                        stencil.imm32.iter().any(|field| field.index == 0),
+                        "the slot offset is hole 0"
+                    );
                 }
             }
         }
@@ -120,7 +189,16 @@ mod tests {
 
     #[test]
     fn rows_beyond_the_contract_do_not_exist() {
-        assert!(CallRow::Direct { argc: MAX_DIRECT_ARGC as u8 + 1, this: ThisRow::Strict, checked: true, pinned: true }.name().is_err());
+        assert!(
+            CallRow::Direct {
+                argc: MAX_DIRECT_ARGC as u8 + 1,
+                this: ThisRow::Strict,
+                checked: true,
+                pinned: true
+            }
+            .name()
+            .is_err()
+        );
         assert!(CallRow::Reload(Place::Mem).name().is_err());
     }
 }

@@ -10,6 +10,10 @@ use super::property_key::PropertyKey;
 use super::{Atom, DataAttributes, FieldCache, ResidualProgram, Value, Vm};
 use crate::heap::PrivateBrand;
 
+/// The TypeErrors of invalid private-name access over the slots this module stores.
+#[path = "private_refusals.rs"]
+pub(crate) mod refusals;
+
 /// The bit of a private key's name that marks a brand-only entry (a private method or
 /// accessor the object carries); atoms stay below it.
 const BRAND_ONLY: u32 = 1 << 31;
@@ -50,14 +54,22 @@ impl Vm {
     /// Whether `object` carries private name `brand`, a field or a method's or accessor's.
     pub fn has_private_name(&self, object: Value, brand: PrivateBrand) -> bool {
         self.object_data(object).is_some_and(|data| {
-            self.property_shape_slot(data.shape(), private_field_key(brand)).is_some()
-                || self.property_shape_slot(data.shape(), private_brand_key(brand)).is_some()
+            self.property_shape_slot(data.shape(), private_field_key(brand))
+                .is_some()
+                || self
+                    .property_shape_slot(data.shape(), private_brand_key(brand))
+                    .is_some()
         })
     }
 
     /// Stores `value` in `object`'s existing private field `brand`: false for an object
     /// without one.
-    pub(super) fn set_private_field(&mut self, object: Value, brand: PrivateBrand, value: Value) -> bool {
+    pub(super) fn set_private_field(
+        &mut self,
+        object: Value,
+        brand: PrivateBrand,
+        value: Value,
+    ) -> bool {
         let Some(slot) = self.private_field_slot(object, brand) else {
             return false;
         };
@@ -68,14 +80,24 @@ impl Vm {
     /// Adds private field `brand` to `object` with `value`: false when it has it already.
     /// Private elements ignore extensibility and integrity levels, which the caller applies
     /// as its host asks (`Vm::private_element_addable`).
-    pub(super) fn add_private_field(&mut self, object: Value, brand: PrivateBrand, value: Value) -> bool {
+    pub(super) fn add_private_field(
+        &mut self,
+        object: Value,
+        brand: PrivateBrand,
+        value: Value,
+    ) -> bool {
         self.add_private_slot(object, private_field_key(brand), value)
     }
 
-    /// Brands `object` with private method or accessor `brand`, once.
+    /// Brands `object`, which `has_private_name` found without `brand`, with private method or accessor `brand`.
     pub(super) fn add_private_name(&mut self, object: Value, brand: PrivateBrand) {
-        if !self.has_private_name(object, brand) {
-            self.add_private_slot(object, private_brand_key(brand), Value::UNDEFINED);
+        if let Some(data) = self.object_data(object) {
+            self.append_private_slot(
+                object,
+                data.shape(),
+                private_brand_key(brand),
+                Value::UNDEFINED,
+            );
         }
     }
 
@@ -86,9 +108,14 @@ impl Vm {
         if self.property_shape_slot(shape, key).is_some() {
             return false;
         }
+        self.append_private_slot(object, shape, key, value);
+        true
+    }
+
+    /// Adds private `key` with `value` to `object` of `shape`, which lacks it.
+    fn append_private_slot(&mut self, object: Value, shape: u32, key: PropertyKey, value: Value) {
         let next = self.transition_data_property_shape(shape, key, PRIVATE_ATTRIBUTES);
         self.heap.property_add(object, value, next);
-        true
     }
 
     /// The slot of `object`'s private field `atom` at private-name site `site` of `function`,
@@ -107,12 +134,12 @@ impl Vm {
     ) -> Option<usize> {
         let shape = self.object_data(object)?.shape();
         // A site whose name belongs to a class evaluated once answers from the shape alone.
-        if self.private_classes.unique_name(atom)
-            && let Some(slot) = self.private_site_homes.unique_field_slot(site, shape)
+        if self.private.classes.unique_name(atom)
+            && let Some(slot) = self.private.site_homes.unique_field_slot(site, shape)
         {
             return Some(slot);
         }
-        if let Some(slot) = self.private_site_homes.field_slot(site, scope.0, shape) {
+        if let Some(slot) = self.private.site_homes.field_slot(site, scope.0, shape) {
             return Some(slot);
         }
         self.site_private_field_slot_miss(code, site, scope, object, shape, atom)
@@ -131,8 +158,10 @@ impl Vm {
         let brand = self.site_private_brand(code, site, environment, function, frame, atom)?;
         let slot = self.private_field_slot(object, brand)?;
         if self.private_shape_cacheable(shape) {
-            let unique = self.private_classes.register(atom, brand.home);
-            self.private_site_homes.record_field_slot(site, brand.home, shape, slot, unique);
+            let unique = self.private.classes.register(atom, brand.home);
+            self.private
+                .site_homes
+                .record_field_slot(site, brand.home, shape, slot, unique);
         }
         Some(slot)
     }
@@ -161,7 +190,7 @@ impl Vm {
     /// under the home `environment` finds: a call memo's step (`MemoLeaf`), which holds while
     /// the memo's callee, and so its environment and home, does.
     pub fn site_private_field_entry(&self, site: usize, environment: Value) -> Option<FieldCache> {
-        let (shape, slot) = self.private_site_homes.field_entry(site, environment)?;
+        let (shape, slot) = self.private.site_homes.field_entry(site, environment)?;
         Some(FieldCache::own(shape, u16::try_from(slot).ok()?))
     }
 
@@ -173,7 +202,10 @@ impl Vm {
         let mut brands = Vec::new();
         for key in self.shape_keys(data.shape()) {
             if let PropertyKey::Private(home, name) = key {
-                let brand = PrivateBrand { home, name: name & !BRAND_ONLY };
+                let brand = PrivateBrand {
+                    home,
+                    name: name & !BRAND_ONLY,
+                };
                 if !brands.contains(&brand) {
                     brands.push(brand);
                 }

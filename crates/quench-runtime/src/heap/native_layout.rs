@@ -17,8 +17,11 @@ impl Heap {
     /// snapshot restore or another heap draws a new `layout_id`, so equal values are never a different layout.
     #[inline]
     pub fn native_layout_epoch(&self) -> u64 {
-        self.collections + (self.layout_id << Self::LAYOUT_ID_SHIFT)
-            + (self.object_records.block_count() + self.function_records.block_count() + self.array_records.block_count()
+        self.collections
+            + (self.layout_id << Self::LAYOUT_ID_SHIFT)
+            + (self.object_records.block_count()
+                + self.function_records.block_count()
+                + self.array_records.block_count()
                 + self.string_records.block_count()) as u64
     }
 
@@ -50,6 +53,8 @@ impl Heap {
     /// unit with no string yet: where native code reads `charAt`'s result. A collection
     /// empties it, so a reader takes the base again after any safepoint.
     pub fn ascii_unit_strings_base(&self) -> Option<*const Value> {
-        self.ascii_unit_strings.as_ref().map(|strings| strings.as_ptr())
+        self.ascii_unit_strings
+            .as_ref()
+            .map(|strings| strings.as_ptr())
     }
 }

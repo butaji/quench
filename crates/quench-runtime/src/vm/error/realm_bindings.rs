@@ -1,6 +1,46 @@
 //! error objects: realm bindings.
 
+use super::realm_global::hidden_attributes;
 use super::*;
+#[path = "realm_bindings/function_prototype.rs"]
+mod function_prototype;
+
+/// The globals a realm shares with the realm it is created from: the intrinsic constructors,
+/// functions and values that are the same in every realm.
+const SHARED_BINDINGS: &[&str] = &[
+    "AggregateError",
+    "Array",
+    "ArrayBuffer",
+    "BigInt",
+    "BigInt64Array",
+    "BigUint64Array",
+    "Boolean",
+    "DataView",
+    "Date",
+    "EvalError",
+    "Float16Array",
+    "Float32Array",
+    "Float64Array",
+    "Int8Array",
+    "Int16Array",
+    "Int32Array",
+    "SharedArrayBuffer",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Uint16Array",
+    "Uint32Array",
+    "WeakMap",
+    "WeakRef",
+    "WeakSet",
+    "decodeURI",
+    "decodeURIComponent",
+    "encodeURI",
+    "encodeURIComponent",
+    "escape",
+    "isFinite",
+    "isNaN",
+    "unescape",
+];
 
 impl Vm {
     pub(in crate::vm) fn install_host_globals(
@@ -8,66 +48,65 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<(), JsError> {
         self.global(program, "globalThis", self.realm.globals)?;
+        self.install_function_global(program)?;
+        self.install_symbol_and_primitive_prototypes(program)?;
+        self.install_boolean(program)?;
+        self.install_host_capability_globals(program)
+    }
+
+    /// Installs the `Function` global, its prototype's `length`, `name` and `constructor` and
+    /// the global's `Function` binding.
+    fn install_function_global(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let function = self.native_value(Native::Function);
         self.realm
             .intrinsics
             .function_constructors
             .insert((self.realm.globals, Native::Function), function);
-        self.set_builtin_value_named(function, "prototype", self.function_proto)?;
+        self.set_builtin_value_named(function, "prototype", self.proto.function)?;
         let prototype = self.prototype_atom();
         self.set_property_attributes(
             function,
             PropertyKey::string(prototype),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_attributes(false),
         );
-        self.set_builtin_value_named(self.function_proto, "constructor", function)?;
+        self.set_builtin_value_named(self.proto.function, "constructor", function)?;
         self.set_builtin_value_named(
-            self.function_proto,
+            self.proto.function,
             "length",
             Value::number(FUNCTION_PROTOTYPE_LENGTH),
         )?;
-        let prototype_length = self.length_atom;
+        let prototype_length = self.atom.length;
         self.set_property_attributes(
-            self.function_proto,
+            self.proto.function,
             PropertyKey::string(prototype_length),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_attributes(true),
         );
-        self.set_builtin_function_name(self.function_proto, "")?;
-        let length = self.length_atom;
+        self.set_builtin_function_name(self.proto.function, "")?;
+        let length = self.atom.length;
         self.set_builtin_value_named(function, "length", Value::number(1.0))?;
         self.set_property_attributes(
             function,
             PropertyKey::string(length),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_attributes(true),
         );
         self.set_builtin_function_name(function, "Function")?;
-        self.global(program, "Function", function)?;
+        self.global(program, "Function", function)
+    }
+
+    /// Installs `Symbol`, the `String` and `Number` prototypes' `valueOf` methods.
+    fn install_symbol_and_primitive_prototypes(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let symbol = self.native_value(Native::Symbol);
         let symbol_prototype = self.object();
         self.set_named_constant(program, symbol, "prototype", symbol_prototype)?;
         self.set_builtin_value_named(symbol_prototype, "constructor", symbol)?;
-        self.install_native_rows(program, symbol_prototype, super::super::native_rows::Holder::SymbolPrototype)?;
+        self.install_native_rows(
+            program,
+            symbol_prototype,
+            super::super::native_rows::Holder::SymbolPrototype,
+        )?;
         let description = self.native_value(Native::SymbolDescriptionGetter);
         self.install_symbol_description(symbol_prototype, description)?;
         for native in [Native::String, Native::Number] {
@@ -83,8 +122,15 @@ impl Vm {
             let native_function = self.native_value(value_of);
             self.set_named(program, prototype, "valueOf", native_function)?;
         }
-        self.install_boolean(program)?;
-        if self.builtins.families.contains(super::super::BuiltinFamilies::BIGINT) { self.install_bigint(program)?; }
+        Ok(())
+    }
+
+    /// Installs the globals the host's capabilities provide: `$262`'s realm and agent, the
+    /// `IsHTMLDDA` marker and the plain native functions.
+    fn install_host_capability_globals(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         for global in self.host.globals() {
             let native = match global.capability {
                 CapabilityId::Done => Native::HostDone,
@@ -100,15 +146,12 @@ impl Vm {
                         .own_property(self.realm.globals, realm_atom)
                         .ok_or_else(|| JsError("IsHTMLDDA capability requires $262".into()))?;
                     let native_is_h_t_m_l_d_d_a = self.native_value(Native::IsHTMLDDA);
-                    self.set_named(
-                        program,
-                        realm,
-                        "IsHTMLDDA",
-                        native_is_h_t_m_l_d_d_a,
-                    )?;
+                    self.set_named(program, realm, "IsHTMLDDA", native_is_h_t_m_l_d_d_a)?;
                     continue;
                 }
-                CapabilityId::WriteLine | CapabilityId::WriteErr | CapabilityId::ClockMillis => continue,
+                CapabilityId::WriteLine | CapabilityId::WriteErr | CapabilityId::ClockMillis => {
+                    continue;
+                }
             };
             let native_function = self.native_value(native);
             self.global(program, global.name, native_function)?;
@@ -128,18 +171,11 @@ impl Vm {
         self.set_named(program, constructor, "name", name)?;
         let name_atom = self.intern_atom("name");
         let prototype_atom = self.prototype_atom();
-        let constructor_atom = self.runtime_atoms.constructor;
+        let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_attributes(false),
         );
         self.set_property_attributes(
             prototype,
@@ -156,15 +192,14 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(name_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_attributes(true),
         );
+        self.install_abstract_module_source_tag(prototype)
+    }
+
+    /// The `Symbol.toStringTag` accessor of the `AbstractModuleSource` prototype, which reads as
+    /// `undefined` in the realm that has no tag of its own.
+    fn install_abstract_module_source_tag(&mut self, prototype: Value) -> Result<(), JsError> {
         let to_string_tag = self
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
@@ -200,20 +235,7 @@ impl Vm {
             return Ok(primitive);
         }
         if let Some(number) = primitive.as_number() {
-            // A safe integer is one digit (`-0` is `0n`), made in place with no `num_bigint` value.
-            if let Some(integer) = self.bigint_of_safe_integer(primitive) {
-                return Ok(integer);
-            }
-            let Some(integer) = crate::bigint::number_as_bigint(number) else {
-                let detail = self.detail_string(primitive);
-                return Err(self.range_error(
-                    program,
-                    format!(
-                        "The number {detail} cannot be converted to a BigInt because it is not an integer"
-                    ),
-                ));
-            };
-            return Ok(self.heap.alloc(Cell::bigint(integer)));
+            return self.bigint_from_number(program, primitive, number);
         }
         if let Some(value) = primitive.as_bool() {
             return Ok(self.heap.alloc(Cell::bigint(u8::from(value).into())));
@@ -231,7 +253,34 @@ impl Vm {
         Err(self.type_error(program, self.bigint_conversion_message(primitive)))
     }
 
-    pub(in crate::vm) fn create_realm(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
+    /// `BigInt(number)`: the BigInt of an integral `number` (`primitive`), and a RangeError for any
+    /// other number.
+    fn bigint_from_number(
+        &mut self,
+        program: &ResidualProgram,
+        primitive: Value,
+        number: f64,
+    ) -> Result<Value, JsError> {
+        // A safe integer is one digit (`-0` is `0n`), made in place with no `num_bigint` value.
+        if let Some(integer) = self.bigint_of_safe_integer(primitive) {
+            return Ok(integer);
+        }
+        let Some(integer) = crate::bigint::number_as_bigint(number) else {
+            let detail = self.detail_string(primitive);
+            return Err(self.range_error(
+                program,
+                format!(
+                    "The number {detail} cannot be converted to a BigInt because it is not an integer"
+                ),
+            ));
+        };
+        Ok(self.heap.alloc(Cell::bigint(integer)))
+    }
+
+    pub(in crate::vm) fn create_realm(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<Value, JsError> {
         let global = self.create_realm_global(program)?;
         let realm = self.install_realm_host_api(program, global)?;
         for binding in self.host.globals() {
@@ -267,41 +316,11 @@ impl Vm {
         Ok(realm)
     }
 
-    pub(super) fn install_realm_default_bindings(&mut self, program: &ResidualProgram, global: Value) -> Result<(), JsError> {
-        const SHARED_BINDINGS: &[&str] = &[
-            "AggregateError",
-            "Array",
-            "ArrayBuffer",
-            "BigInt",
-            "BigInt64Array",
-            "BigUint64Array",
-            "Boolean",
-            "DataView",
-            "Date",
-            "EvalError",
-            "Float16Array",
-            "Float32Array",
-            "Float64Array",
-            "Int8Array",
-            "Int16Array",
-            "Int32Array",
-            "SharedArrayBuffer",
-            "Uint8Array",
-            "Uint8ClampedArray",
-            "Uint16Array",
-            "Uint32Array",
-            "WeakMap",
-            "WeakRef",
-            "WeakSet",
-            "decodeURI",
-            "decodeURIComponent",
-            "encodeURI",
-            "encodeURIComponent",
-            "escape",
-            "isFinite",
-            "isNaN",
-            "unescape",
-        ];
+    pub(super) fn install_realm_default_bindings(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+    ) -> Result<(), JsError> {
         let source_global = self.realm.globals;
         for name in SHARED_BINDINGS {
             let atom = self.intern_atom(name);
@@ -335,131 +354,6 @@ impl Vm {
                 self.set_builtin_value_named(global, name, value)?;
             }
         }
-        Ok(())
-    }
-
-    pub(super) fn install_function_prototype_for_realm(
-        &mut self,
-        global: Value,
-        object_prototype: Value,
-        constructor: Value,
-    ) -> Result<(), JsError> {
-        self.set_builtin_function_name(constructor, "Function")?;
-        self.set_builtin_value_named(constructor, "length", Value::number(1.0))?;
-        let constructor_length = self.length_atom;
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(constructor_length),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        let prototype = self.alloc_function_in(FunctionRecord {
-            object: Self::empty_object(object_prototype),
-            kind: FunctionKind::Native(Native::FunctionPrototype),
-            env: Value::NULL,
-        }, global);
-        self.realm
-            .intrinsics
-            .builtin_prototypes
-            .insert((global, Native::Function), prototype);
-        self.realm
-            .intrinsics
-            .function_constructors
-            .insert((global, Native::Function), constructor);
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.set_builtin_value_named(prototype, "length", Value::number(0.0))?;
-        let length = self.length_atom;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::string(length),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        self.set_builtin_function_name(prototype, "")?;
-        for (name, native) in [
-            ("call", Native::FunctionCall),
-            ("apply", Native::FunctionApply),
-            ("bind", Native::FunctionBind),
-            ("toString", Native::FunctionToString),
-        ] {
-            let method = self.native_with_realm(native, global, global);
-            self.set_builtin_function_name(method, name)?;
-            self.set_builtin_value_named(prototype, name, method)?;
-        }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) {
-            let method =
-                self.native_with_realm(Native::FunctionPrototypeHasInstance, global, global);
-            self.set_builtin_function_name(method, "[Symbol.hasInstance]")?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        let throw_type_error = self.throw_type_error_for_realm(global);
-        for key in ["caller", "arguments"] {
-            let atom = self.intern_atom(key);
-            self.set_property_with_attributes(
-                prototype,
-                atom,
-                Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(throw_type_error),
-                    setter: Some(throw_type_error),
-                },
-            )?;
-        }
-        let name = self.intern_atom("Function");
-        self.set_property_attributes(
-            global,
-            PropertyKey::string(name),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
         Ok(())
     }
 }

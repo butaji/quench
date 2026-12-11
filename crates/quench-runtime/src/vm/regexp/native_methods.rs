@@ -20,9 +20,9 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match (native, self.heap.get(this)) {
-            (Native::RegExpSource, Some(Cell::RegExp { meta, .. })) => Ok(self
-                .heap
-                .alloc_string(escape_regexp_source(&meta.source))),
+            (Native::RegExpSource, Some(Cell::RegExp { meta, .. })) => {
+                Ok(self.heap.alloc_string(escape_regexp_source(&meta.source)))
+            }
             (Native::RegExpSource, _)
                 if self
                     .realm
@@ -65,9 +65,14 @@ impl Vm {
             .position(|(_, accessor, _)| *accessor == native)
             .map(RegExpFlags::at)
             .ok_or_else(|| JsError("invalid RegExp flag accessor".into()))?;
-        Ok(if flags.contains(flag) { Value::TRUE } else { Value::FALSE })
+        Ok(if flags.contains(flag) {
+            Value::TRUE
+        } else {
+            Value::FALSE
+        })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_flags_native(
         &mut self,
         p: &ResidualProgram,
@@ -89,6 +94,7 @@ impl Vm {
         })
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn regexp_to_string_native(
         &mut self,
         p: &ResidualProgram,
@@ -102,7 +108,7 @@ impl Vm {
                 ));
             }
             let source_atom = vm.intern_atom("source");
-            let flags_atom = vm.intern_atom("flags");
+            let flags_atom = vm.atom.runtime.regexp_flags;
             let source = vm.get_property(p, receiver, source_atom)?;
             let source = vm.coerce_js_string(p, source)?;
             let flags = vm.get_property(p, receiver, flags_atom)?;

@@ -43,7 +43,10 @@ out.push(len(tracking)); buffer.resize(12); out.push(len(tracking));
 const detachable = new Uint8Array(4); detachable.buffer.transfer(); out.push(len(detachable));
 print(out.join("|"));
 "#;
-    assert_eq!(output(source), ["3,5,99,-1,2,4,3|3,5,99,-1,2,4,3|3,5,99,-1,2,4,3|8|12|0".to_string()]);
+    assert_eq!(
+        output(source),
+        ["3,5,99,-1,2,4,3|3,5,99,-1,2,4,3|3,5,99,-1,2,4,3|8|12|0".to_string()]
+    );
 }
 
 #[test]
@@ -105,5 +108,8 @@ try { new Uint8Array(2).set(new Uint8Array(4)); } catch (e) { out.push(e.constru
 let h = 0; for (const s of out) for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
 print(out.length + " " + h + " " + out[out.length - 3].slice(0, 60));
 "#;
-    assert_eq!(output(source), ["103 -1900204906 0,7,14,21,56,70,84,98,112,126,140,154,84,91,98,105,112,119,1"]);
+    assert_eq!(
+        output(source),
+        ["103 -1900204906 0,7,14,21,56,70,84,98,112,126,140,154,84,91,98,105,112,119,1"]
+    );
 }

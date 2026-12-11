@@ -41,6 +41,17 @@ impl FunctionCompiler<'_, '_> {
             .and_then(|index| u32::try_from(index).ok())
     }
 
+    /// Whether a read of `atom` that no static binding answers is the global `undefined`: the
+    /// global object's non-writable, non-configurable property, which a global lexical cannot
+    /// shadow (an early error), where no `with`, direct eval or eval code around the read can
+    /// bind the name.
+    fn global_undefined(&self, atom: Atom) -> bool {
+        self.with_depth == 0
+            && self.owner.names.dynamic_binding_scopes == 0
+            && self.owner.eval_context.is_none()
+            && &self.owner.atoms[atom as usize] == "undefined"
+    }
+
     /// By-name fallback for a read the compiler cannot place in a slot. A nested function's read of
     /// a script-top-level lexical takes `LoadGlobalLexical` by its declaration index instead.
     pub(in crate::compile::ast) fn load_atom_reference(
@@ -52,6 +63,9 @@ impl FunctionCompiler<'_, '_> {
             return register;
         }
         let atom = self.resolve_dynamic_reference_atom(atom);
+        if receiver.is_none() && self.global_undefined(atom) {
+            return self.literal(Constant::Undefined);
+        }
         if receiver.is_none()
             && let Some(declaration) = self.root_lexical_declaration(atom)
         {
@@ -96,7 +110,10 @@ impl FunctionCompiler<'_, '_> {
 
     /// Loads a reference that resolves statically to a promoted register, a frame local or a
     /// closure capture; `None` leaves it to by-name resolution.
-    pub(in crate::compile::ast) fn static_atom_reference(&mut self, atom: Atom) -> Option<Register> {
+    pub(in crate::compile::ast) fn static_atom_reference(
+        &mut self,
+        atom: Atom,
+    ) -> Option<Register> {
         let last_operand = std::mem::take(&mut self.last_operand);
         let atom = self.parameter_binding_atom(atom);
         let compiler_binding = self.is_compiler_binding(atom);
@@ -113,12 +130,7 @@ impl FunctionCompiler<'_, '_> {
             && let Some(slot) = self.local_slots.get(&atom).copied()
         {
             if let Some(register) = self.local_register(atom) {
-                if last_operand || !self.local_is_clobbered(atom) {
-                    return Some(register);
-                }
-                let copy = self.reg();
-                self.emit(Op::Move, copy, register, 0, 0);
-                return Some(copy);
+                return Some(self.copy_unless_clobbered(atom, register, last_operand));
             }
             let dst = self.reg();
             if self.reads_own_callee(atom) {
@@ -136,6 +148,22 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
+    /// The register a read of the local `atom` in `register` takes its value from: `register`
+    /// itself when the read is the last operand or `atom` is not clobbered, else a copy of it.
+    fn copy_unless_clobbered(
+        &mut self,
+        atom: Atom,
+        register: Register,
+        last_operand: bool,
+    ) -> Register {
+        if last_operand || !self.local_is_clobbered(atom) {
+            return register;
+        }
+        let copy = self.reg();
+        self.emit(Op::Move, copy, register, 0, 0);
+        copy
+    }
+
     /// Whether a read of `atom` is a read of the function's own name binding
     /// (`SELF_BINDING_MARKER`), which holds the running function itself, the callee its
     /// activation records: such a read is `LoadCallee`, so a body whose closures do not
@@ -147,7 +175,11 @@ impl FunctionCompiler<'_, '_> {
             && self.owner.atoms[atom as usize].contains(crate::bytecode::SELF_BINDING_MARKER)
     }
 
-    pub(in crate::compile::ast) fn annex_b_outer_binding_allowed(&self, atom: Atom, declaration_start: u32) -> bool {
+    pub(in crate::compile::ast) fn annex_b_outer_binding_allowed(
+        &self,
+        atom: Atom,
+        declaration_start: u32,
+    ) -> bool {
         let parameter_binding = self
             .local_slots
             .get(&atom)

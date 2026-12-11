@@ -15,7 +15,10 @@ impl Vm {
         )
     }
 
-    pub(in crate::vm) fn capture_binding_environment(&mut self, owner: VarOwner) -> Result<Value, JsError> {
+    pub(in crate::vm) fn capture_binding_environment(
+        &mut self,
+        owner: VarOwner,
+    ) -> Result<Value, JsError> {
         let caller = self.owner_view(owner);
         let site = caller
             .binding_site()
@@ -47,17 +50,32 @@ impl Vm {
     /// environment itself where there is no such site. A frame's closure
     /// (`capture_binding_environment`) and a window activation's (`scoped_names::scoped_closure_into`)
     /// make it the same way.
-    pub fn site_environment(&mut self, environment: Value, site: Option<u32>) -> Result<Value, JsError> {
+    pub fn site_environment(
+        &mut self,
+        environment: Value,
+        site: Option<u32>,
+    ) -> Result<Value, JsError> {
         let Some(binding_site_pc) = site else {
             return Ok(environment);
         };
-        let crate::heap::EnvironmentRecord { parent, function, slots, scope } =
-            self.binding_site_environment_cell(environment, binding_site_pc)?;
-        Ok(self.heap.alloc_environment(parent, function, slots, scope).0)
+        let crate::heap::EnvironmentRecord {
+            parent,
+            function,
+            slots,
+            scope,
+        } = self.binding_site_environment_cell(environment, binding_site_pc)?;
+        Ok(self
+            .heap
+            .alloc_environment(parent, function, slots, scope)
+            .0)
     }
 
     /// The environment record `site_environment` allocates for a site at `binding_site_pc`.
-    pub(super) fn binding_site_environment_cell(&mut self, environment: Value, binding_site_pc: u32) -> Result<crate::heap::EnvironmentRecord, JsError> {
+    pub(super) fn binding_site_environment_cell(
+        &mut self,
+        environment: Value,
+        binding_site_pc: u32,
+    ) -> Result<crate::heap::EnvironmentRecord, JsError> {
         let slots = self
             .heap
             .clone_environment_slots(environment, &[], crate::bytecode::Resets::listed(&[]))
@@ -95,7 +113,7 @@ impl Vm {
         p: &ResidualProgram,
         source: &str,
     ) -> Result<(), JsError> {
-        if self.direct_eval
+        if self.eval.direct
             && self.in_class_initializer(p)
             && crate::Engine::class_eval_references_arguments(source)
         {
@@ -110,18 +128,20 @@ impl Vm {
     }
 
     pub(super) fn in_class_initializer(&self, p: &ResidualProgram) -> bool {
-        self.eval_caller_function(p).is_some_and(|function| function.class_initializer)
+        self.eval_caller_function(p)
+            .is_some_and(|function| function.class_initializer)
     }
 
     pub(super) fn direct_eval_function_context(&self, p: &ResidualProgram) -> bool {
-        if !self.direct_eval {
+        if !self.eval.direct {
             return false;
         }
         if self.in_class_initializer(p) {
             return true;
         }
-        let new_target = self.runtime_atoms.new_target;
-        self.eval_caller().is_some_and(|caller| self.dynamic_binding(caller, new_target).is_some())
+        let new_target = self.atom.runtime.new_target;
+        self.eval_caller()
+            .is_some_and(|caller| self.dynamic_binding(caller, new_target).is_some())
     }
 
     pub(super) fn call_eval_closure(
@@ -139,7 +159,7 @@ impl Vm {
         // it through `active_roots` (`store_global_var_binding`), so it must sit at the index
         // pushed here, with no deferred lane activations materializing above it later.
         self.materialize_deferred_lane();
-        self.active_roots.push(self.frames.len());
+        self.active.roots.push(self.frames.len());
         let result = self.with_call_roots([callee, this], |vm| {
             vm.call_user(
                 program,
@@ -154,7 +174,7 @@ impl Vm {
                 },
             )
         });
-        self.active_roots.pop();
+        self.active.roots.pop();
         result
     }
 
@@ -162,14 +182,17 @@ impl Vm {
         self.intern_atom(&format!("\0quench:private-home:{private}"))
     }
 
-    pub(super) fn direct_eval_context(&mut self, p: &ResidualProgram) -> Option<crate::compile::EvalContext> {
-        if !self.direct_eval {
+    pub(super) fn direct_eval_context(
+        &mut self,
+        p: &ResidualProgram,
+    ) -> Option<crate::compile::EvalContext> {
+        if !self.eval.direct {
             return None;
         }
         let caller = self.eval_caller()?;
         let home_atom = p.function_get(caller.function() as usize)?.super_home_atom;
         let class_initializer = self.in_class_initializer(p);
-        let atom = self.runtime_atoms.lexical_this;
+        let atom = self.atom.runtime.lexical_this;
         let super_calls = home_atom.is_some()
             && !class_initializer
             && self
@@ -195,7 +218,8 @@ impl Vm {
         let home_atom = p.function_get(function as usize)?.super_home_atom?;
         // Use the same binding operation as compiled super access. Its retained
         // metadata resolves captures across both scope views and eval programs.
-        let owner = self.running_owner(); self.load_name(p, owner, home_atom, None).ok()
+        let owner = self.running_owner();
+        self.load_name(p, owner, home_atom, None).ok()
     }
 
     pub(super) fn direct_eval_binding(&self, atom: Atom) -> Option<crate::bytecode::EvalBinding> {
@@ -203,7 +227,10 @@ impl Vm {
     }
 
     pub(super) fn prepare_direct_eval_var_bindings(&mut self, atoms: &[Atom]) {
-        let Some(owner) = self.eval_owner().map(|activation| self.variable_environment_owner(activation)) else {
+        let Some(owner) = self
+            .eval_owner()
+            .map(|activation| self.variable_environment_owner(activation))
+        else {
             return;
         };
         let caller = self.owner_view(owner);
@@ -214,7 +241,7 @@ impl Vm {
             .iter()
             .copied()
             .filter(|atom| {
-                (self.parameter_eval || self.activation_binding_slot(caller, *atom).is_none())
+                (self.eval.parameter || self.activation_binding_slot(caller, *atom).is_none())
                     && !bindings.iter().any(|(candidate, _)| candidate == atom)
             })
             .map(|atom| (atom, Value::UNDEFINED))

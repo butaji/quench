@@ -22,8 +22,8 @@ pub fn word_members(index: usize, mut word: u64) -> impl Iterator<Item = usize> 
 }
 
 #[inline(always)]
-fn position(index: usize) -> (usize, u64) {
-    (index / WORD_BITS, 1 << (index % WORD_BITS))
+pub(crate) const fn slot_bit(index: usize) -> (usize, u64) {
+    (index / WORD_BITS, 1_u64 << (index % WORD_BITS))
 }
 
 /// The membership words of `len` bits packed little-endian in `bytes`, eight per byte; bits
@@ -33,7 +33,9 @@ pub(crate) fn words_from_le_bytes(len: usize, bytes: &[u8]) -> Vec<u64> {
     for (byte, &bits) in bytes.iter().enumerate().take(len.div_ceil(8)) {
         words[byte / 8] |= u64::from(bits) << (byte % 8 * 8);
     }
-    if !len.is_multiple_of(WORD_BITS) && let Some(last) = words.last_mut() {
+    if !len.is_multiple_of(WORD_BITS)
+        && let Some(last) = words.last_mut()
+    {
         *last &= (1 << (len % WORD_BITS)) - 1;
     }
     words
@@ -43,12 +45,34 @@ pub(crate) fn words_from_le_bytes(len: usize, bytes: &[u8]) -> Vec<u64> {
 /// their end. For a set stored as its words alone, as a compact record keeps one.
 #[inline(always)]
 pub(crate) fn words_contain(words: &[u64], index: usize) -> bool {
-    let (word, bit) = position(index);
+    let (word, bit) = slot_bit(index);
     words.get(word).is_some_and(|&word| word & bit != 0)
 }
 
-fn words_for(len: usize) -> usize {
+pub(crate) const fn words_for(len: usize) -> usize {
     len.div_ceil(WORD_BITS)
+}
+
+/// A fixed-capacity bitset over `0..WORDS * WORD_BITS`, constructible in `const`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ConstBitSet<const WORDS: usize>([u64; WORDS]);
+
+impl<const WORDS: usize> ConstBitSet<WORDS> {
+    pub(crate) const fn empty() -> Self {
+        Self([0; WORDS])
+    }
+
+    #[inline(always)]
+    pub(crate) const fn insert(&mut self, index: usize) {
+        let (word, bit) = slot_bit(index);
+        self.0[word] |= bit;
+    }
+
+    #[inline(always)]
+    pub(crate) const fn contains(&self, index: usize) -> bool {
+        let (word, bit) = slot_bit(index);
+        word < WORDS && self.0[word] & bit != 0
+    }
 }
 
 /// A set of indices below `len`, which `grow` raises.
@@ -61,13 +85,19 @@ pub struct BitSet {
 impl BitSet {
     /// An empty set of indices below `len`.
     pub fn new(len: usize) -> Self {
-        Self { words: smallvec::smallvec![0; words_for(len)], len }
+        Self {
+            words: smallvec::smallvec![0; words_for(len)],
+            len,
+        }
     }
 
     /// The set of indices below `len` that `member` accepts.
     pub fn from_fn(len: usize, mut member: impl FnMut(usize) -> bool) -> Self {
         let mut set = Self::new(len);
-        (0..len).filter(|&index| member(index)).for_each(|index| set.words[index / WORD_BITS] |= position(index).1);
+        (0..len).filter(|&index| member(index)).for_each(|index| {
+            let (word, bit) = slot_bit(index);
+            set.words[word] |= bit;
+        });
         set
     }
 
@@ -82,7 +112,7 @@ impl BitSet {
 
     #[inline(always)]
     pub fn contains(&self, index: usize) -> bool {
-        let (word, bit) = position(index);
+        let (word, bit) = slot_bit(index);
         index < self.len && self.words[word] & bit != 0
     }
 
@@ -90,7 +120,7 @@ impl BitSet {
     #[inline(always)]
     pub fn insert(&mut self, index: usize) -> bool {
         debug_assert!(index < self.len, "bit {index} of a set of {}", self.len);
-        let (word, bit) = position(index);
+        let (word, bit) = slot_bit(index);
         let absent = self.words[word] & bit == 0;
         self.words[word] |= bit;
         absent
@@ -112,9 +142,16 @@ impl BitSet {
     #[inline(always)]
     pub fn remove(&mut self, index: usize) {
         if index < self.len {
-            let (word, bit) = position(index);
+            let (word, bit) = slot_bit(index);
             self.words[word] &= !bit;
         }
+    }
+
+    /// Removes and returns the lowest member.
+    pub fn pop_first(&mut self) -> Option<usize> {
+        let index = self.iter().next()?;
+        self.remove(index);
+        Some(index)
     }
 
     /// Raises the bound to `len`; new positions are not members.
@@ -126,7 +163,7 @@ impl BitSet {
     }
 
     /// Removes every member, keeping the bound.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.words.fill(0);
     }
 
@@ -138,7 +175,6 @@ impl BitSet {
     }
 
     /// Adds every member of `other`; whether this set grew.
-    #[cfg(test)]
     pub(crate) fn union_with(&mut self, other: &Self) -> bool {
         let mut grew = false;
         for (word, other) in self.words.iter_mut().zip(&other.words) {
@@ -159,7 +195,10 @@ impl BitSet {
 
     /// The members, ascending.
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.words.iter().enumerate().flat_map(|(index, &word)| word_members(index, word))
+        self.words
+            .iter()
+            .enumerate()
+            .flat_map(|(index, &word)| word_members(index, word))
     }
 
     /// The membership words, lowest index first.
@@ -185,7 +224,10 @@ impl BitRows {
     /// `points` empty rows of `len` bits each.
     pub(crate) fn new(points: usize, len: usize) -> Self {
         let words = words_for(len);
-        Self { words, bits: vec![0; points * words] }
+        Self {
+            words,
+            bits: vec![0; points * words],
+        }
     }
 
     pub fn row(&self, point: usize) -> &[u64] {
@@ -228,12 +270,22 @@ mod tests {
         let mut set = BitSet::default();
         assert!(set.insert_growing(300));
         assert!(set.spilled() && set.len() == 301 && set.contains(300));
-        assert!(words_contain(set.words(), 300) && !words_contain(set.words(), 301) && !words_contain(&[], 0));
+        assert!(
+            words_contain(set.words(), 300)
+                && !words_contain(set.words(), 301)
+                && !words_contain(&[], 0)
+        );
         assert_eq!(words_from_le_bytes(10, &[0xff, 0xff]), [0x3ff]);
-        assert_eq!(words_from_le_bytes(72, &[1, 0, 0, 0, 0, 0, 0, 0x80, 2]), [0x8000_0000_0000_0001, 2]);
+        assert_eq!(
+            words_from_le_bytes(72, &[1, 0, 0, 0, 0, 0, 0, 0x80, 2]),
+            [0x8000_0000_0000_0001, 2]
+        );
         let flags = [true, false, false, true];
         let set = BitSet::from_fn(4, |index| flags[index]);
-        assert_eq!((0..4).map(|index| set.contains(index)).collect::<Vec<_>>(), flags);
+        assert_eq!(
+            (0..4).map(|index| set.contains(index)).collect::<Vec<_>>(),
+            flags
+        );
     }
 
     #[test]

@@ -5,18 +5,22 @@
 //! table need keep it alive while it runs; the call is made natively only where the target's
 //! bodies take the arguments the caller passes (`InstanceContext::abi`) and the roots have room.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::instance_context::{InstanceContext, NativeRoots, SWITCHED};
 use super::{CONTEXT_NATIVE_ROOTS, CallContext, Emitter, Vm, invariant, refresh_memory_length};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::staged::machine::{MachineAccess, MachineFlow, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
-use cranelift_codegen::ir::{self, MemFlagsData, types};
 
 /// The width of a switched field's machine type.
 fn field_width(ty: ir::Type) -> Width {
-    if ty == types::I32 { Width::I32 } else { Width::I64 }
+    if ty == types::I32 {
+        Width::I32
+    } else {
+        Width::I64
+    }
 }
 
 impl Emitter<'_, '_> {

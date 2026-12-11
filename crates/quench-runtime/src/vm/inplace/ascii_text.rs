@@ -2,8 +2,8 @@
 //! exactly as the spec says with no guest code and no error, or answers `None` so the general
 //! native runs. A result is written once, into its string record. The text rules are
 //! `staged::string_text`'s, which the general natives share.
-use super::super::*;
 use super::super::wtf16::{JsString, Units};
+use super::super::*;
 use crate::staged::string_text;
 use std::ops::Range;
 
@@ -16,11 +16,20 @@ enum AsciiOutcome {
     Unchanged,
     /// The receiver's bytes in `range`, as a new string.
     Slice(Range<usize>),
-    /// The receiver's bytes case-mapped (upper or lower), as a new string of `length` bytes.
-    Cased { length: usize, upper: bool },
+    /// The receiver's bytes case-mapped (upper or lower) from the first changed byte `from` on,
+    /// as a new string of `length` bytes.
+    Cased {
+        length: usize,
+        from: usize,
+        upper: bool,
+    },
     /// The receiver padded to `length` bytes with repeats of the filler `fill` (a string
     /// value; `None` for a space), at its end or its start.
-    Padded { length: usize, fill: Option<Value>, at_end: bool },
+    Padded {
+        length: usize,
+        fill: Option<Value>,
+        at_end: bool,
+    },
     /// The receiver repeated to `length` bytes.
     Repeated { length: usize },
 }
@@ -28,34 +37,76 @@ enum AsciiOutcome {
 impl Vm {
     /// The String builtin `native` on `receiver` with `args`, when it completes in place over a
     /// flat ASCII receiver; `None` for any other receiver, argument or result size.
-    pub(in crate::vm) fn ascii_text_method(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub(in crate::vm) fn ascii_text_method(
+        &mut self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<Value> {
         let outcome = self.ascii_text_outcome(native, receiver, args)?;
         // Each result is written once, from the receiver's bytes (and the filler's) read in place.
-        let heap = &mut self.heap;
         match outcome {
             AsciiOutcome::Unchanged => Some(receiver),
             AsciiOutcome::Slice(range) => {
-                heap.alloc_ascii_derived([receiver], range.len(), move |out, [text]| out.copy_from_slice(&text[range]))
+                self.heap
+                    .alloc_ascii_derived([receiver], range.len(), move |out, [text]| {
+                        out.copy_from_slice(&text[range])
+                    })
             }
-            AsciiOutcome::Cased { length, upper } => {
-                heap.alloc_ascii_derived([receiver], length, move |out, [text]| string_text::ascii_case(text, upper, out))
-            }
-            AsciiOutcome::Padded { length, fill: None, at_end } => heap.alloc_ascii_derived([receiver], length, move |out, [text]| {
-                string_text::pad_into(out, text, string_text::PAD_FILL, at_end)
-            }),
-            AsciiOutcome::Padded { length, fill: Some(fill), at_end } => {
-                heap.alloc_ascii_derived([receiver, fill], length, move |out, [text, fill]| {
-                    string_text::pad_into(out, text, fill, at_end)
-                })
-            }
+            AsciiOutcome::Cased {
+                length,
+                from,
+                upper,
+            } => self
+                .heap
+                .alloc_ascii_derived([receiver], length, move |out, [text]| {
+                    string_text::ascii_case_from_raw(text, from, upper, out.as_mut_ptr())
+                }),
+            AsciiOutcome::Padded {
+                length,
+                fill,
+                at_end,
+            } => self.alloc_padded_ascii(receiver, length, fill, at_end),
             AsciiOutcome::Repeated { length } => {
-                heap.alloc_ascii_derived([receiver], length, |out, [text]| string_text::repeat_into(out, text))
+                self.heap
+                    .alloc_ascii_derived([receiver], length, |out, [text]| {
+                        string_text::repeat_into(out, text)
+                    })
+            }
+        }
+    }
+
+    /// The padded result of `ascii_text_method`: the receiver filled out to `length` bytes with
+    /// `fill`, or with spaces when `fill` is `None`, at its end or at its start.
+    fn alloc_padded_ascii(
+        &mut self,
+        receiver: Value,
+        length: usize,
+        fill: Option<Value>,
+        at_end: bool,
+    ) -> Option<Value> {
+        match fill {
+            None => self
+                .heap
+                .alloc_ascii_derived([receiver], length, move |out, [text]| {
+                    string_text::pad_into(out, text, string_text::PAD_FILL, at_end)
+                }),
+            Some(fill) => {
+                self.heap
+                    .alloc_ascii_derived([receiver, fill], length, move |out, [text, fill]| {
+                        string_text::pad_into(out, text, fill, at_end)
+                    })
             }
         }
     }
 
     /// The outcome of `native` over the receiver's flat ASCII bytes, read in place.
-    fn ascii_text_outcome(&self, native: Native, receiver: Value, args: &[Value]) -> Option<AsciiOutcome> {
+    fn ascii_text_outcome(
+        &self,
+        native: Native,
+        receiver: Value,
+        args: &[Value],
+    ) -> Option<AsciiOutcome> {
         let text = self.heap.flat_text(receiver)?;
         let Units::Ascii(bytes) = text.units() else {
             return None;
@@ -97,7 +148,11 @@ impl Vm {
         if length > FAST_TEXT_MAX_BYTES {
             return None;
         }
-        Some(AsciiOutcome::Padded { length, fill, at_end: native == Native::StringPadEnd })
+        Some(AsciiOutcome::Padded {
+            length,
+            fill,
+            at_end: native == Native::StringPadEnd,
+        })
     }
 }
 
@@ -124,10 +179,14 @@ pub(super) fn ascii_bytes(string: &JsString) -> Option<&[u8]> {
 
 /// The ASCII case map of `bytes`, upper or lower; the receiver itself when no byte changes.
 fn ascii_case(bytes: &[u8], upper: bool) -> AsciiOutcome {
-    if string_text::ascii_case_changes(bytes, upper) {
-        AsciiOutcome::Cased { length: bytes.len(), upper }
-    } else {
-        AsciiOutcome::Unchanged
+    let from = string_text::ascii_case_first_change(bytes, upper);
+    if from == bytes.len() {
+        return AsciiOutcome::Unchanged;
+    }
+    AsciiOutcome::Cased {
+        length: bytes.len(),
+        from,
+        upper,
     }
 }
 

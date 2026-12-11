@@ -1,7 +1,9 @@
 //! The bindings a closure created at a position of a function can capture, derived once
 //! per lexical state, per local count and per lexical scope.
-use super::super::capture_scope::{BaseBindings, CaptureBase, CaptureLayer, CaptureScope, ScopeChain};
-use super::{FunctionCompiler, LexicalBindingKind};
+use super::super::capture_scope::{
+    BaseBindings, CaptureBase, CaptureLayer, CaptureScope, ScopeChain,
+};
+use super::{FunctionCompiler, LexicalBinding, LexicalBindingKind};
 use crate::bytecode::Atom;
 use std::rc::Rc;
 
@@ -66,9 +68,10 @@ impl FunctionCompiler<'_, '_> {
                         .filter_map(|(atom, slot)| {
                             let name = &self.owner.atoms[atom as usize];
                             (self.is_compiler_binding(atom)
-                                && !LexicalBindingKind::ALL
-                                    .into_iter()
-                                    .any(|kind| kind != LexicalBindingKind::PrivateName && name.starts_with(kind.capture_prefix()))
+                                && !LexicalBindingKind::ALL.into_iter().any(|kind| {
+                                    kind != LexicalBindingKind::PrivateName
+                                        && name.starts_with(kind.capture_prefix())
+                                })
                                 && !name.starts_with(super::CATCH_CAPTURE_PREFIX))
                             .then_some((atom, slot))
                         })
@@ -101,9 +104,35 @@ impl FunctionCompiler<'_, '_> {
             .filter(|_| parameter_context)
             .map(|slot| (self.owner.atom("arguments"), slot));
         let (bindings, first_new): (Rc<BaseBindings>, _) = match self.capture_memo.base.take() {
-            Some(((memo_count, context), bindings)) if context == parameter_context && memo_count <= count => (bindings, memo_count),
+            Some(((memo_count, context), bindings))
+                if context == parameter_context && memo_count <= count =>
+            {
+                (bindings, memo_count)
+            }
             _ => (Rc::default(), 0),
         };
+        if !self.bind_new_base_locals(first_new, count, arguments, &bindings) {
+            // A name rebound to another slot: earlier positions keep what they saw; start over.
+            self.capture_memo.base = None;
+            return self.capture_base();
+        }
+        self.capture_memo.base = Some(((count, parameter_context), Rc::clone(&bindings)));
+        CaptureBase {
+            bindings,
+            visible: count as u32,
+            arguments,
+        }
+    }
+
+    /// Binds the locals `first_new..count` into the base; false when a name was rebound to
+    /// another slot.
+    fn bind_new_base_locals(
+        &mut self,
+        first_new: usize,
+        count: usize,
+        arguments: Option<(Atom, u16)>,
+        bindings: &BaseBindings,
+    ) -> bool {
         for index in first_new..count {
             let atom = self.locals[index];
             let Some(&slot) = self.local_slots.get(&atom) else {
@@ -121,13 +150,10 @@ impl FunctionCompiler<'_, '_> {
                 && !shadowed
                 && !bindings.bind(atom, index as u32, slot)
             {
-                // A name rebound to another slot: earlier positions keep what they saw; start over.
-                self.capture_memo.base = None;
-                return self.capture_base();
+                return false;
             }
         }
-        self.capture_memo.base = Some(((count, parameter_context), Rc::clone(&bindings)));
-        CaptureBase { bindings, visible: count as u32, arguments }
+        true
     }
 
     /// The current function's bindings visible to a closure created at this position: the
@@ -137,12 +163,32 @@ impl FunctionCompiler<'_, '_> {
         scope.folds = Rc::clone(&self.capture_folds);
         for index in 0..self.lexical_scopes.len() {
             let layer = match &self.lexical_scopes[index].capture_layer {
-                Some((epoch, layer)) if *epoch == self.capture_memo.unslotted_epoch => Rc::clone(layer),
+                Some((epoch, layer)) if *epoch == self.capture_memo.unslotted_epoch => {
+                    Rc::clone(layer)
+                }
                 _ => self.capture_layer(index, &scope),
             };
             scope.push_layer(layer);
         }
         scope
+    }
+
+    /// Hides in `layer` every capture marker that `source` has, so the markers outside shadow nothing.
+    fn hide_source_markers(&self, layer: &mut CaptureLayer, source: Atom) {
+        for marker in LexicalBindingKind::ALL
+            .map(Some)
+            .into_iter()
+            .chain([None])
+            .filter_map(|kind| {
+                self.owner
+                    .names
+                    .capture_markers
+                    .get(&(kind, source))
+                    .copied()
+            })
+        {
+            layer.insert(marker, None);
+        }
     }
 
     /// The bindings lexical scope `index` puts over `outer`, the scopes around it: each
@@ -151,31 +197,32 @@ impl FunctionCompiler<'_, '_> {
     fn capture_layer(&mut self, index: usize, outer: &CaptureScope) -> Rc<CaptureLayer> {
         let mut layer = CaptureLayer::default();
         let private = self.hide_stale_private_names(index, outer, &mut layer);
-        let lexical = &self.lexical_scopes[index];
-        for (source, target) in &lexical.bindings {
-            let Some(slot) = self.local_slots.get(target).copied() else {
-                self.capture_memo.unslotted_targets.insert_growing(*target as usize);
+        let catch_parameter = self.lexical_scopes[index].catch_parameter;
+        for at in self.lexical_scopes[index].bindings.clone() {
+            let &LexicalBinding {
+                source,
+                target,
+                kind,
+                ..
+            } = self.lexical_binding(at);
+            let Some(slot) = self.local_slots.get(&target).copied() else {
+                self.capture_memo
+                    .unslotted_targets
+                    .insert_growing(target as usize);
                 continue;
             };
-            layer.insert(*source, Some(slot));
-            let kind = lexical.kinds.get(source).copied().unwrap_or(LexicalBindingKind::Mutable);
+            layer.insert(source, Some(slot));
             // Markers exist only as `capture_marker` made them, which records each.
-            for marker in LexicalBindingKind::ALL
-                .map(Some)
-                .into_iter()
-                .chain([None])
-                .filter_map(|kind| self.owner.capture_markers.get(&(kind, *source)).copied())
-            {
-                layer.insert(marker, None);
-            }
-            layer.insert(self.owner.capture_marker(Some(kind), *source), Some(slot));
-            if lexical.catch_parameter {
-                layer.insert(self.owner.capture_marker(None, *source), Some(slot));
+            self.hide_source_markers(&mut layer, source);
+            layer.insert(self.owner.capture_marker(Some(kind), source), Some(slot));
+            if catch_parameter {
+                layer.insert(self.owner.capture_marker(None, source), Some(slot));
             }
         }
         let layer = Rc::new(layer);
         if !private {
-            self.lexical_scopes[index].capture_layer = Some((self.capture_memo.unslotted_epoch, Rc::clone(&layer)));
+            self.lexical_scopes[index].capture_layer =
+                Some((self.capture_memo.unslotted_epoch, Rc::clone(&layer)));
         }
         layer
     }
@@ -184,23 +231,35 @@ impl FunctionCompiler<'_, '_> {
     /// name lexical scope `index` declares: an inner class's private name replaces an outer
     /// one's. One pass over `outer` against the scope's sorted labels; returns whether the
     /// scope declares a private name.
-    fn hide_stale_private_names(&self, index: usize, outer: &CaptureScope, layer: &mut CaptureLayer) -> bool {
-        let lexical = &self.lexical_scopes[index];
+    fn hide_stale_private_names(
+        &self,
+        index: usize,
+        outer: &CaptureScope,
+        layer: &mut CaptureLayer,
+    ) -> bool {
+        let bindings = self.scope_bindings(index);
         let atoms = &self.owner.atoms;
-        let mut labels = lexical
-            .bindings
-            .keys()
-            .filter(|source| lexical.kinds.get(*source) == Some(&LexicalBindingKind::PrivateName))
-            .filter_map(|source| crate::bytecode::private_identity_label(&atoms[*source as usize]))
+        let mut labels = bindings
+            .iter()
+            .filter(|binding| binding.kind == LexicalBindingKind::PrivateName)
+            .filter_map(|binding| {
+                crate::bytecode::private_identity_label(&atoms[binding.source as usize])
+            })
             .collect::<Vec<_>>();
         if labels.is_empty() {
-            return lexical.kinds.values().any(|kind| *kind == LexicalBindingKind::PrivateName);
+            return bindings
+                .iter()
+                .any(|binding| binding.kind == LexicalBindingKind::PrivateName);
         }
         labels.sort_unstable();
         for atom in outer.keys() {
             let text: &str = atoms[atom as usize].as_ref();
-            let identity = text.strip_prefix(LexicalBindingKind::PrivateName.capture_prefix()).unwrap_or(text);
-            if crate::bytecode::private_identity_label(identity).is_some_and(|label| labels.binary_search(&label).is_ok()) {
+            let identity = text
+                .strip_prefix(LexicalBindingKind::PrivateName.capture_prefix())
+                .unwrap_or(text);
+            if crate::bytecode::private_identity_label(identity)
+                .is_some_and(|label| labels.binary_search(&label).is_ok())
+            {
                 layer.insert(atom, None);
             }
         }

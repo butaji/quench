@@ -3,7 +3,11 @@
 use super::*;
 
 impl Vm {
-    pub(super) fn date_to_json(&mut self, p: &ResidualProgram, receiver: Value) -> Result<Value, JsError> {
+    pub(super) fn date_to_json(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+    ) -> Result<Value, JsError> {
         if receiver.is_null() || receiver.is_undefined() {
             return Err(self.type_error(p, "Cannot convert undefined or null to object".into()));
         }
@@ -29,9 +33,7 @@ impl Vm {
             ));
         }
         let hint = match args.first().and_then(|value| self.heap.string(*value)) {
-            Some(hint)
-                if hint.host_string() == "string" || hint.host_string() == "default" =>
-            {
+            Some(hint) if hint.host_string() == "string" || hint.host_string() == "default" => {
                 "string"
             }
             Some(hint) if hint.host_string() == "number" => "number",

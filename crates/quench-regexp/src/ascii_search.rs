@@ -6,7 +6,13 @@ use std::ops::Range;
 impl Regex {
     /// `backtracking_find` of an ASCII subject's bytes, for a caller that holds them and needs
     /// no `Subject`: `None` when the pattern did not compile to the backtracking matcher.
-    pub fn find_ascii(&self, bytes: &[u8], start: usize, sticky: bool, captures: bool) -> Option<Option<Match>> {
+    pub fn find_ascii(
+        &self,
+        bytes: &[u8],
+        start: usize,
+        sticky: bool,
+        captures: bool,
+    ) -> Option<Option<Match>> {
         let begin = match self.ascii_begin(bytes, start, sticky)? {
             Some(begin) => begin,
             None => return Some(None),
@@ -15,7 +21,11 @@ impl Regex {
         if sticky && program.refuses_start(bytes, start) {
             return Some(None);
         }
-        Some(program.find(bytes, begin, sticky, captures).map(|found| self.offset_match(found, captures)))
+        Some(
+            program
+                .find(bytes, begin, sticky, captures)
+                .map(|found| self.offset_match(found, captures)),
+        )
     }
 
     /// Whether a non-sticky search from any position in any subject matches at that position:
@@ -27,12 +37,25 @@ impl Regex {
     }
 
     /// The range `find_ascii` finds, for a caller that observes no captures.
-    pub fn find_range_ascii(&self, bytes: &[u8], start: usize, sticky: bool) -> Option<Option<Range<usize>>> {
+    pub fn find_range_ascii(
+        &self,
+        bytes: &[u8],
+        start: usize,
+        sticky: bool,
+    ) -> Option<Option<Range<usize>>> {
         // A pattern that is one literal run is one search for it (`LiteralRun`).
         let complete = self.complete();
-        if let Some(finder) = complete.literal_run.finder(&complete.required_literal).filter(|_| !sticky) {
+        if let Some(finder) = complete
+            .literal_run
+            .finder(&complete.required_literal)
+            .filter(|_| !sticky)
+        {
             let rest = bytes.get(start..)?;
-            return Some(finder.find(rest).map(|at| start + at..start + at + finder.needle().len()));
+            return Some(
+                finder
+                    .find(rest)
+                    .map(|at| start + at..start + at + finder.needle().len()),
+            );
         }
         let begin = match self.ascii_begin(bytes, start, sticky)? {
             Some(begin) => begin,
@@ -51,7 +74,9 @@ impl Regex {
             None => false,
             Some(None) => true,
             Some(Some(begin)) => {
-                self.complete().backtracking.find_all_bounds(bytes, begin, found);
+                self.complete()
+                    .backtracking
+                    .find_all_bounds(bytes, begin, found);
                 true
             }
         }
@@ -79,6 +104,8 @@ impl Regex {
         let Some(hit) = literal.find(&bytes[start..]) else {
             return Some(None);
         };
-        Some(Some(start + hit.saturating_sub(complete.literal_reach.unwrap_or(hit))))
+        Some(Some(
+            start + hit.saturating_sub(complete.literal_reach.unwrap_or(hit)),
+        ))
     }
 }

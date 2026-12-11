@@ -1,9 +1,8 @@
 //! A compiled program's owned bytes (`ProgramFootprint`): what the collector weighs a
-//! reclaimable program by, and what `QUENCH_TRACE=memory` attributes, one JSON line per program.
+//! reclaimable program by.
 use crate::bytecode::{
     Atom, BindingSite, Constant, EnvironmentClone, FieldSite, Function, FunctionSlot, Handler,
-    Instr,
-    LocalRegister, MethodSite, ObjectSite, RegExpLiteralSite, Register, ResidualProgram,
+    Instr, LocalRegister, MethodSite, ObjectSite, RegExpLiteralSite, Register, ResidualProgram,
     Superinstruction, WideInstruction,
 };
 use std::mem::size_of;
@@ -32,25 +31,32 @@ fn atom_bytes(function: &Function) -> usize {
     .into_iter()
     .map(slice_bytes::<Atom>)
     .sum::<usize>()
-        + function.rare.as_deref().and_then(|rare| rare.global_declarations.as_deref()).map_or(0, |declarations| {
-            size_of::<crate::bytecode::GlobalDeclarations>()
-                + [
-                    &declarations.lexical,
-                    &declarations.var,
-                    &declarations.function,
-                    &declarations.annex_b_var,
-                    &declarations.immutable,
-                ]
-                .into_iter()
-                .map(bytes)
-                .sum::<usize>()
-        })
+        + function
+            .rare
+            .as_deref()
+            .and_then(|rare| rare.global_declarations.as_deref())
+            .map_or(0, |declarations| {
+                size_of::<crate::bytecode::GlobalDeclarations>()
+                    + [
+                        &declarations.lexical,
+                        &declarations.var,
+                        &declarations.function,
+                        &declarations.annex_b_var,
+                        &declarations.immutable,
+                    ]
+                    .into_iter()
+                    .map(bytes)
+                    .sum::<usize>()
+            })
 }
 
 /// Layout tables beside the code: registers, capture slots, binding sites and clones.
 fn layout_bytes(function: &Function) -> usize {
     slice_bytes::<LocalRegister>(&function.local_registers)
-        + function.selective_capture_slots.as_deref().map_or(0, slice_bytes::<u16>)
+        + function
+            .selective_capture_slots
+            .as_deref()
+            .map_or(0, slice_bytes::<u16>)
         + slice_bytes::<BindingSite>(&function.binding_sites)
         + slice_bytes::<EnvironmentClone>(&function.environment_clones)
         + slice_bytes::<u16>(function.environment_clones.owned())
@@ -79,12 +85,15 @@ impl ProgramFootprint {
         let records = || slots.iter().filter_map(FunctionSlot::record);
         let sum = |field: fn(&Function) -> usize| records().map(field).sum::<usize>();
         Self {
-            source: program.source.as_ref().map_or(0, |source| source.text.len()
-                + source.call_sites.get().map_or(0, |sites| size_of_val(sites.as_ref())
-                    + sites.iter().map(|site| site.callee.capacity()).sum::<usize>())),
+            source: source_bytes(program),
             function_records: slots.capacity() * size_of::<FunctionSlot>()
                 + records().count() * size_of::<Function>()
-                + sum(|function| function.rare.as_ref().map_or(0, |_| size_of::<crate::bytecode::FunctionRare>())),
+                + sum(|function| {
+                    function
+                        .rare
+                        .as_ref()
+                        .map_or(0, |_| size_of::<crate::bytecode::FunctionRare>())
+                }),
             code: sum(|function| bytes::<Instr>(&function.code)),
             wide: sum(|function| bytes::<WideInstruction>(&function.wide)),
             positions: sum(|function| function.source_positions.capacity_bytes()),
@@ -92,17 +101,7 @@ impl ProgramFootprint {
             atom_lists: sum(atom_bytes),
             layout: sum(layout_bytes),
             constants: table_bytes::<Constant>(&program.constants),
-            sites: table_bytes::<MethodSite>(&program.method_sites)
-                + table_bytes::<Register>(&program.method_arguments)
-                + slice_bytes::<FieldSite>(&program.field_sites)
-                + table_bytes::<ObjectSite>(&program.object_sites)
-                + table_bytes::<RegExpLiteralSite>(&program.regexp_literal_sites)
-                + program
-                    .literal_templates
-                    .iter()
-                    .map(|steps| slice_bytes::<crate::bytecode::LiteralStep>(steps))
-                    .sum::<usize>()
-                + slice_bytes::<Superinstruction>(&program.superinstructions),
+            sites: site_table_bytes(program),
             register_roots: sum(|function| function.register_masks_bytes()),
         }
     }
@@ -120,41 +119,33 @@ impl ProgramFootprint {
             + self.sites
             + self.register_roots
     }
-
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn report(program: &ResidualProgram) {
-        let footprint = Self::of(program);
-        eprintln!(
-            "{{\"kind\":\"quench-program-memory\",\"name\":{:?},\"source_bytes\":{},\"functions\":{},\
-             \"function_record_size\":{},\"function_records\":{},\"code\":{},\"wide\":{},\
-             \"positions\":{},\"handlers\":{},\"atom_lists\":{},\"layout\":{},\"constants\":{},\
-             \"sites\":{},\"register_roots\":{}}}",
-            program.source_name,
-            footprint.source,
-            program.functions.len(),
-            size_of::<Function>(),
-            footprint.function_records,
-            footprint.code,
-            footprint.wide,
-            footprint.positions,
-            footprint.handlers,
-            footprint.atom_lists,
-            footprint.layout,
-            footprint.constants,
-            footprint.sites,
-            footprint.register_roots,
-        );
-    }
 }
 
-/// The arena a compilation parsed its program into, reported when `QUENCH_TRACE=memory` is set.
-#[cfg(feature = "profile-memory")]
-pub(super) fn report_parse_arena(allocator: &oxc_allocator::Allocator) {
-    if crate::trace::Channel::Memory.on() {
-        eprintln!(
-            "{{\"kind\":\"quench-oxc-memory\",\"used\":{},\"capacity\":{}}}",
-            allocator.used_bytes(),
-            allocator.capacity(),
-        );
-    }
+/// The bytes of the source text and its call sites' callees.
+fn source_bytes(program: &ResidualProgram) -> usize {
+    program.source.as_ref().map_or(0, |source| {
+        source.text.len()
+            + source.call_sites.get().map_or(0, |sites| {
+                size_of_val(sites.as_ref())
+                    + sites
+                        .iter()
+                        .map(|site| site.callee.capacity())
+                        .sum::<usize>()
+            })
+    })
+}
+
+/// The bytes of the program's site tables.
+fn site_table_bytes(program: &ResidualProgram) -> usize {
+    table_bytes::<MethodSite>(&program.method_sites)
+        + table_bytes::<Register>(&program.method_arguments)
+        + slice_bytes::<FieldSite>(&program.field_sites)
+        + table_bytes::<ObjectSite>(&program.object_sites)
+        + table_bytes::<RegExpLiteralSite>(&program.regexp_literal_sites)
+        + program
+            .literal_templates
+            .iter()
+            .map(|steps| slice_bytes::<crate::bytecode::LiteralStep>(steps))
+            .sum::<usize>()
+        + slice_bytes::<Superinstruction>(&program.superinstructions)
 }

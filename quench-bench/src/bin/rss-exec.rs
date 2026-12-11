@@ -52,7 +52,12 @@ fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Request, String> {
             }
             Some(argument) if argument == "--cpu" => {
                 let value = arguments.next().ok_or("--cpu needs a CPU number")?;
-                cpu = Some(value.to_str().and_then(|text| text.parse().ok()).ok_or("--cpu needs a CPU number")?);
+                cpu = Some(
+                    value
+                        .to_str()
+                        .and_then(|text| text.parse().ok())
+                        .ok_or("--cpu needs a CPU number")?,
+                );
             }
             Some(argument) if argument == "--" => break,
             Some(argument) => return Err(format!("unexpected argument {argument:?}")),
@@ -63,18 +68,22 @@ fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Request, String> {
     if command.is_empty() {
         return Err("missing COMMAND after --".into());
     }
-    Ok(Request { evict, cpu, command })
+    Ok(Request {
+        evict,
+        cpu,
+        command,
+    })
 }
 
 /// Drops `path`'s pages from the page cache; a path that cannot be opened is reported.
 #[cfg(target_os = "linux")]
 fn evict(path: &OsString) -> Result<(), String> {
     let file = std::fs::File::open(path).map_err(|error| format!("{path:?}: {error}"))?;
-    file.sync_data().map_err(|error| format!("{path:?}: {error}"))?;
+    file.sync_data()
+        .map_err(|error| format!("{path:?}: {error}"))?;
     use std::os::fd::AsRawFd;
     // SAFETY: the descriptor is open for the call; advice changes no file contents.
-    let result =
-        unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+    let result = unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
     if result != 0 {
         return Err(format!("{path:?}: posix_fadvise failed ({result})"));
     }
@@ -90,7 +99,10 @@ fn evict(path: &OsString) -> Result<(), String> {
     // SAFETY: the descriptor is open for the call; the flag changes no file contents.
     let result = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_NOCACHE, 1) };
     if result < 0 {
-        return Err(format!("{path:?}: F_NOCACHE failed ({})", std::io::Error::last_os_error()));
+        return Err(format!(
+            "{path:?}: F_NOCACHE failed ({})",
+            std::io::Error::last_os_error()
+        ));
     }
     Ok(())
 }
@@ -120,11 +132,35 @@ fn c_string(argument: &OsString) -> Result<CString, String> {
     CString::new(argument.as_bytes()).map_err(|_| format!("{argument:?} contains a NUL byte"))
 }
 
+/// Waits for the child `pid` to be reaped, returning its wait status and its usage.
+fn wait_for_child(pid: libc::pid_t) -> Result<(i32, libc::rusage), String> {
+    let mut status = 0;
+    // SAFETY: an all-zero rusage is a valid value for wait4 to overwrite.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: wait4 writes the status and usage of the child it reaps.
+        let reaped = unsafe { libc::wait4(pid, &mut status, 0, &mut usage) };
+        if reaped == pid {
+            break;
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(format!("wait4: {error}"));
+        }
+    }
+    Ok((status, usage))
+}
+
 /// Spawns `command`, searching PATH, and waits for it; returns its status and peak RSS.
 fn run(command: &[OsString]) -> Result<(i32, i64), String> {
-    let arguments = command.iter().map(c_string).collect::<Result<Vec<_>, _>>()?;
-    let mut argv: Vec<*mut libc::c_char> =
-        arguments.iter().map(|argument| argument.as_ptr().cast_mut()).collect();
+    let arguments = command
+        .iter()
+        .map(c_string)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut argv: Vec<*mut libc::c_char> = arguments
+        .iter()
+        .map(|argument| argument.as_ptr().cast_mut())
+        .collect();
     argv.push(std::ptr::null_mut());
     unsafe extern "C" {
         static environ: *const *mut libc::c_char;
@@ -149,20 +185,7 @@ fn run(command: &[OsString]) -> Result<(i32, i64), String> {
             std::io::Error::from_raw_os_error(spawned)
         ));
     }
-    let mut status = 0;
-    // SAFETY: an all-zero rusage is a valid value for wait4 to overwrite.
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    loop {
-        // SAFETY: wait4 writes the status and usage of the child it reaps.
-        let reaped = unsafe { libc::wait4(pid, &mut status, 0, &mut usage) };
-        if reaped == pid {
-            break;
-        }
-        let error = std::io::Error::last_os_error();
-        if error.kind() != std::io::ErrorKind::Interrupted {
-            return Err(format!("wait4: {error}"));
-        }
-    }
+    let (status, usage) = wait_for_child(pid)?;
     let code = if libc::WIFEXITED(status) {
         libc::WEXITSTATUS(status)
     } else {
@@ -189,7 +212,9 @@ fn main() {
     let request = match parse(std::env::args_os().skip(1)) {
         Ok(request) => request,
         Err(message) => {
-            eprintln!("rss-exec: {message}\nusage: rss-exec [--evict PATH]... [--cpu N] -- COMMAND [ARGUMENT]...");
+            eprintln!(
+                "rss-exec: {message}\nusage: rss-exec [--evict PATH]... [--cpu N] -- COMMAND [ARGUMENT]..."
+            );
             std::process::exit(USAGE_STATUS);
         }
     };

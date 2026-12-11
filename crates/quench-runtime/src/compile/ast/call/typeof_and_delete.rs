@@ -22,7 +22,10 @@ impl FunctionCompiler<'_, '_> {
 
     /// The value `typeof` examines: an unresolvable name reads as undefined rather than
     /// throwing (ECMA-262 13.5.3.1 step 2), which `LoadNameTypeof` does.
-    pub(in crate::compile::ast) fn typeof_operand(&mut self, argument: &Expression<'_>) -> Register {
+    pub(in crate::compile::ast) fn typeof_operand(
+        &mut self,
+        argument: &Expression<'_>,
+    ) -> Register {
         let operand = super::super::super::binding_time::evaluated(argument);
         if let Expression::Identifier(identifier) = operand {
             let atom = self.owner.atom(identifier.name.as_str());
@@ -40,18 +43,15 @@ impl FunctionCompiler<'_, '_> {
     /// some value's `typeof` yields: the boolean of a `UNARY_TYPEOF_IS` test of `x`. Both
     /// operands are strings, so loose and strict equality agree, and the literal side has
     /// no effects to order. `None` for any other comparison.
-    pub(in crate::compile::ast) fn typeof_test(&mut self, value: &BinaryExpression<'_>) -> Option<Register> {
+    pub(in crate::compile::ast) fn typeof_test(
+        &mut self,
+        value: &BinaryExpression<'_>,
+    ) -> Option<Register> {
         let negated = match value.operator {
             BinaryOperator::StrictEquality | BinaryOperator::Equality => false,
             BinaryOperator::StrictInequality | BinaryOperator::Inequality => true,
             _ => return None,
         };
-        fn unparenthesized<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
-            while let Expression::ParenthesizedExpression(parenthesized) = expression {
-                expression = &parenthesized.expression;
-            }
-            expression
-        }
         // `typeof a === typeof b`: each name is one kind's (`TYPEOF_NAMES`), so the names are
         // equal exactly when the kinds' indices are, compared as integers.
         if let (Expression::UnaryExpression(left), Expression::UnaryExpression(right)) =
@@ -59,31 +59,60 @@ impl FunctionCompiler<'_, '_> {
             && left.operator == UnaryOperator::Typeof
             && right.operator == UnaryOperator::Typeof
         {
-            let left = self.typeof_index(&left.argument);
-            let right = self.typeof_index(&right.argument);
-            let operator = if negated { BinaryOperator::StrictInequality } else { BinaryOperator::StrictEquality };
-            return Some(self.emit_binary(operator as u32, Operand::register(left), Operand::register(right)));
+            return Some(self.typeof_pair_test(left, right, negated));
         }
-        let (typeof_argument, operator) = match (unparenthesized(&value.left), unparenthesized(&value.right)) {
-            (Expression::UnaryExpression(unary), Expression::StringLiteral(name))
-            | (Expression::StringLiteral(name), Expression::UnaryExpression(unary))
-                if unary.operator == UnaryOperator::Typeof =>
-            {
-                (&unary.argument, crate::bytecode::typeof_test_operator(name.value.as_str(), negated)?)
-            }
-            _ => return None,
-        };
+        let (typeof_argument, operator) =
+            match (unparenthesized(&value.left), unparenthesized(&value.right)) {
+                (Expression::UnaryExpression(unary), Expression::StringLiteral(name))
+                | (Expression::StringLiteral(name), Expression::UnaryExpression(unary))
+                    if unary.operator == UnaryOperator::Typeof =>
+                {
+                    (
+                        &unary.argument,
+                        crate::bytecode::typeof_test_operator(name.value.as_str(), negated)?,
+                    )
+                }
+                _ => return None,
+            };
         let input = self.typeof_operand(typeof_argument);
         let dst = self.reg();
         self.emit(Op::Unary, dst, input, 0, operator);
         Some(dst)
     }
 
+    /// The boolean of `typeof left === typeof right` (or `!==` when `negated`): the two kinds'
+    /// indices compared as integers.
+    fn typeof_pair_test(
+        &mut self,
+        left: &oxc_ast::ast::UnaryExpression<'_>,
+        right: &oxc_ast::ast::UnaryExpression<'_>,
+        negated: bool,
+    ) -> Register {
+        let left = self.typeof_index(&left.argument);
+        let right = self.typeof_index(&right.argument);
+        let operator = if negated {
+            BinaryOperator::StrictInequality
+        } else {
+            BinaryOperator::StrictEquality
+        };
+        self.emit_binary(
+            operator as u32,
+            Operand::register(left),
+            Operand::register(right),
+        )
+    }
+
     /// The index in `TYPEOF_NAMES` of `typeof argument`'s name (`UNARY_TYPEOF_INDEX`).
     pub(in crate::compile::ast) fn typeof_index(&mut self, argument: &Expression<'_>) -> Register {
         let input = self.typeof_operand(argument);
         let index = self.reg();
-        self.emit(Op::Unary, index, input, 0, crate::bytecode::UNARY_TYPEOF_INDEX);
+        self.emit(
+            Op::Unary,
+            index,
+            input,
+            0,
+            crate::bytecode::UNARY_TYPEOF_INDEX,
+        );
         index
     }
 
@@ -146,4 +175,12 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Throw, error, 0, 0, 0);
         self.literal(Constant::Undefined)
     }
+}
+
+/// `expression` without its enclosing parentheses.
+fn unparenthesized<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
+    while let Expression::ParenthesizedExpression(parenthesized) = expression {
+        expression = &parenthesized.expression;
+    }
+    expression
 }

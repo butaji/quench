@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering;
 use super::{scratch, ENABLED};
 
 /// The process's mmap threshold: smaller blocks are the arena's and are already reused.
-pub(super) const LARGE_MIN_BYTES: usize = 1 << 20;
+const LARGE_MIN_BYTES: usize = 1 << 20;
 /// Larger blocks are rare one-offs such as Wasm memories; keeping one resident would cost
 /// more than the faults it saves.
 const LARGE_MAX_BYTES: usize = 32 << 20;
@@ -45,7 +45,11 @@ struct Slot {
 
 impl Slot {
     const fn empty() -> Self {
-        Self { block: Cell::new(ptr::null_mut()), bytes: Cell::new(0), idle: Cell::new(0) }
+        Self {
+            block: Cell::new(ptr::null_mut()),
+            bytes: Cell::new(0),
+            idle: Cell::new(0),
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -67,8 +71,26 @@ impl Slot {
     fn release(&self) {
         // SAFETY: a kept block came from the system allocator with this size and an alignment
         // of at most `MAX_ALIGN`, which the system serves identically to any smaller one.
-        unsafe { System.dealloc(self.block.get(), Layout::from_size_align_unchecked(self.bytes.get(), MAX_ALIGN)) };
+        unsafe {
+            System.dealloc(
+                self.block.get(),
+                Layout::from_size_align_unchecked(self.bytes.get(), MAX_ALIGN),
+            )
+        };
         self.block.set(ptr::null_mut());
+    }
+}
+
+#[cfg(test)]
+static DROPPED_ON_EXIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if !self.is_empty() {
+            #[cfg(test)]
+            DROPPED_ON_EXIT.fetch_add(1, Ordering::Relaxed);
+            self.release();
+        }
     }
 }
 
@@ -92,7 +114,10 @@ struct SizeRing<const N: usize> {
 
 impl<const N: usize> SizeRing<N> {
     const fn new() -> Self {
-        Self { sizes: [const { Cell::new(0) }; N], next: Cell::new(0) }
+        Self {
+            sizes: [const { Cell::new(0) }; N],
+            next: Cell::new(0),
+        }
     }
 
     fn note(&self, size: usize) {
@@ -136,11 +161,6 @@ pub(crate) unsafe fn alloc(layout: Layout) -> *mut u8 {
 /// # Safety
 /// As `GlobalAlloc::dealloc`, for a block of the system allocator.
 pub(crate) unsafe fn free(block: *mut u8, layout: Layout) {
-    if super::zero::owns(block) {
-        // SAFETY: a block of the zero pages' region, with the layout it was made for.
-        unsafe { super::zero::free(block, layout) };
-        return;
-    }
     if scratch::owns(block) {
         scratch::free(block, layout);
         return;
@@ -158,8 +178,14 @@ fn note_request(layout: Layout) {
     if !eligible(layout) {
         return;
     }
-    let recurs = FREED.try_with(|freed| freed.near(layout.size())).unwrap_or(false);
-    if recurs && !RECURS.try_with(|sizes| sizes.near(layout.size())).unwrap_or(true) {
+    let recurs = FREED
+        .try_with(|freed| freed.near(layout.size()))
+        .unwrap_or(false);
+    if recurs
+        && !RECURS
+            .try_with(|sizes| sizes.near(layout.size()))
+            .unwrap_or(true)
+    {
         let _ = RECURS.try_with(|sizes| sizes.note(layout.size()));
     }
 }
@@ -169,12 +195,13 @@ fn take(layout: Layout) -> *mut u8 {
     if !eligible(layout) {
         return ptr::null_mut();
     }
-    KEPT
-        .try_with(|slots| match slots.iter().find(|slot| slot.fits(layout.size())) {
+    KEPT.try_with(
+        |slots| match slots.iter().find(|slot| slot.fits(layout.size())) {
             Some(slot) => slot.block.replace(ptr::null_mut()),
             None => ptr::null_mut(),
-        })
-        .unwrap_or(ptr::null_mut())
+        },
+    )
+    .unwrap_or(ptr::null_mut())
 }
 
 /// Keeps `block` for a later `take`; false when it stays the caller's to free: ineligible,
@@ -183,28 +210,36 @@ fn keep(block: *mut u8, layout: Layout) -> bool {
     if !eligible(layout) || !AGES.try_with(Cell::get).unwrap_or(false) {
         return false;
     }
-    if !RECURS.try_with(|sizes| sizes.near(layout.size())).unwrap_or(false) {
+    if !RECURS
+        .try_with(|sizes| sizes.near(layout.size()))
+        .unwrap_or(false)
+    {
         let _ = FREED.try_with(|freed| freed.note(layout.size()));
         return false;
     }
-    KEPT
-        .try_with(|slots| {
-            let slot = slots
+    KEPT.try_with(|slots| {
+        let slot = slots.iter().find(|slot| slot.is_empty()).or_else(|| {
+            slots
                 .iter()
-                .find(|slot| slot.is_empty())
-                .or_else(|| slots.iter().max_by_key(|slot| slot.idle.get()).filter(|slot| slot.idle.get() > 0));
-            let Some(slot) = slot else { return false };
-            let others: usize = slots.iter().filter(|other| !other.is_empty() && !ptr::eq(*other, slot)).map(|other| other.bytes.get()).sum();
-            if others + layout.size() > KEPT_MAX_BYTES {
-                return false;
-            }
-            if !slot.is_empty() {
-                slot.release();
-            }
-            slot.fill(block, layout.size());
-            true
-        })
-        .unwrap_or(false)
+                .max_by_key(|slot| slot.idle.get())
+                .filter(|slot| slot.idle.get() > 0)
+        });
+        let Some(slot) = slot else { return false };
+        let others: usize = slots
+            .iter()
+            .filter(|other| !other.is_empty() && !ptr::eq(*other, slot))
+            .map(|other| other.bytes.get())
+            .sum();
+        if others + layout.size() > KEPT_MAX_BYTES {
+            return false;
+        }
+        if !slot.is_empty() {
+            slot.release();
+        }
+        slot.fill(block, layout.size());
+        true
+    })
+    .unwrap_or(false)
 }
 
 /// Ages every kept block by one collection and returns those idle for too long.
@@ -302,7 +337,9 @@ mod tests {
     fn full_slots_of_fresh_blocks_refuse_another() {
         recurring(LARGE_MIN_BYTES);
         let blocks: Vec<_> = (0..SLOTS).map(|_| system_block(LARGE_MIN_BYTES)).collect();
-        assert!(blocks.iter().all(|&block| keep(block, layout(LARGE_MIN_BYTES))));
+        assert!(blocks
+            .iter()
+            .all(|&block| keep(block, layout(LARGE_MIN_BYTES))));
         let extra = system_block(LARGE_MIN_BYTES);
         assert!(!keep(extra, layout(LARGE_MIN_BYTES)));
         free(extra, LARGE_MIN_BYTES);
@@ -313,7 +350,9 @@ mod tests {
     fn a_full_cache_evicts_its_oldest_block() {
         recurring(LARGE_MIN_BYTES);
         let blocks: Vec<_> = (0..SLOTS).map(|_| system_block(LARGE_MIN_BYTES)).collect();
-        assert!(blocks.iter().all(|&block| keep(block, layout(LARGE_MIN_BYTES))));
+        assert!(blocks
+            .iter()
+            .all(|&block| keep(block, layout(LARGE_MIN_BYTES))));
         age();
         let extra = system_block(LARGE_MIN_BYTES);
         assert!(keep(extra, layout(LARGE_MIN_BYTES)));
@@ -331,9 +370,15 @@ mod tests {
     fn a_block_is_kept_only_once_its_size_recurred() {
         age();
         let block = system_block(LARGE_MIN_BYTES);
-        assert!(!keep(block, layout(LARGE_MIN_BYTES)), "a first free is only remembered");
+        assert!(
+            !keep(block, layout(LARGE_MIN_BYTES)),
+            "a first free is only remembered"
+        );
         note_request(layout(LARGE_MIN_BYTES));
-        assert!(keep(block, layout(LARGE_MIN_BYTES)), "the size was requested again");
+        assert!(
+            keep(block, layout(LARGE_MIN_BYTES)),
+            "the size was requested again"
+        );
         assert_eq!(take(layout(LARGE_MIN_BYTES)), block);
         free(block, LARGE_MIN_BYTES);
     }
@@ -347,5 +392,18 @@ mod tests {
         assert!(!keep(second, layout(size)), "two would exceed the bound");
         free(second, size);
         drain();
+    }
+
+    #[test]
+    fn kept_blocks_are_released_when_a_thread_exits() {
+        let before = DROPPED_ON_EXIT.load(Ordering::Relaxed);
+        std::thread::spawn(|| {
+            recurring(LARGE_MIN_BYTES);
+            let block = system_block(LARGE_MIN_BYTES);
+            assert!(keep(block, layout(LARGE_MIN_BYTES)));
+        })
+        .join()
+        .unwrap();
+        assert!(DROPPED_ON_EXIT.load(Ordering::Relaxed) > before);
     }
 }

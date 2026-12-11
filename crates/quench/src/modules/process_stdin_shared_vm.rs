@@ -2,39 +2,65 @@
 #[cfg(unix)]
 mod platform {
     use crate::host::NodeHost;
+    use crate::modules::js::node_state;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
 
     const STDIN_FD: libc::c_int = 0;
     use crate::modules::tty_shared_vm::READ_CHUNK_BYTES;
 
     #[derive(Default)]
+    enum Stdin {
+        #[default]
+        Idle,
+        Wanted,
+        InFlight(std::io::Result<Vec<u8>>),
+        Ended,
+    }
+
+    #[derive(Default)]
     pub(crate) struct State {
         stream: Option<RootId>,
         pump: Option<RootId>,
-        requested: bool,
-        ended: bool,
+        phase: Stdin,
         referenced: bool,
-        pending: Option<std::io::Result<Vec<u8>>>,
     }
 
     impl State {
         /// A snapshot keeps the stream and whether a read is wanted, but nothing read: a
-        /// startup snapshot is taken before anything reads stdin, and a build-time evaluation
-        /// stops where the event loop would first wait for it (`aot::prefix::reach_wait`).
-        pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+        /// startup snapshot is taken before anything reads stdin.
+        pub(crate) fn write_snapshot(
+            &self,
+            writer: &mut quench_runtime::SnapshotWriter<'_>,
+        ) -> Result<(), String> {
             use crate::host::startup_snapshot::HostSnap;
-            let Self { stream, pump, requested, ended, referenced, pending } = self;
-            crate::host::startup_snapshot::require_quiescent(!ended && pending.is_none(), "stdin input")?;
+            let Self {
+                stream,
+                pump,
+                phase,
+                referenced,
+            } = self;
+            crate::host::startup_snapshot::require_quiescent(
+                matches!(phase, Stdin::Idle | Stdin::Wanted),
+                "stdin input",
+            )?;
             stream.write(writer)?;
             pump.write(writer)?;
-            requested.write(writer)?;
+            matches!(phase, Stdin::Wanted).write(writer)?;
             referenced.write(writer)
         }
-        pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+        pub(crate) fn read_snapshot(
+            &mut self,
+            reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+        ) -> Result<(), String> {
             use crate::host::startup_snapshot::HostSnap;
             self.stream = HostSnap::read(reader)?;
             self.pump = HostSnap::read(reader)?;
-            self.requested = HostSnap::read(reader)?;
+            let requested: bool = HostSnap::read(reader)?;
+            self.phase = if requested {
+                Stdin::Wanted
+            } else {
+                Stdin::Idle
+            };
             self.referenced = HostSnap::read(reader)?;
             Ok(())
         }
@@ -86,7 +112,7 @@ mod platform {
         _: RootId,
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         if let Some(stream) = state.borrow().stdin.stream {
             return Ok(stream);
         }
@@ -137,17 +163,12 @@ mod platform {
         _: RootId,
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
-            .borrow_mut()
-            .stdin
-            .requested = true;
-        // A build-time evaluation saves the run at its wait for this read (`aot::prefix`): the
-        // Buffer constructor every chunk is delivered through is built now, into the saved
-        // runtime, not on the image's first chunk.
-        if crate::aot::prefix::armed() {
-            crate::host::shared_vm::commonjs::buffer_module(context)?;
+        {
+            let shared = node_state(context);
+            let mut state = shared.borrow_mut();
+            if matches!(state.stdin.phase, Stdin::Idle) {
+                state.stdin.phase = Stdin::Wanted;
+            }
         }
         Ok(context.undefined())
     }
@@ -157,12 +178,13 @@ mod platform {
         receiver: RootId,
         args: &[RootId],
     ) -> Result<RootId, RootedError> {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
-            .borrow_mut()
-            .stdin
-            .requested = false;
+        {
+            let shared = node_state(context);
+            let mut state = shared.borrow_mut();
+            if matches!(state.stdin.phase, Stdin::Wanted) {
+                state.stdin.phase = Stdin::Idle;
+            }
+        }
         let operation = context.host_function_data()?;
         context.call_rooted(operation, receiver, args)
     }
@@ -174,12 +196,7 @@ mod platform {
     ) -> Result<RootId, RootedError> {
         let data = context.host_function_data()?;
         let referenced = context.truthy_rooted(data)?;
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
-            .borrow_mut()
-            .stdin
-            .referenced = referenced;
+        node_state(context).borrow_mut().stdin.referenced = referenced;
         Ok(receiver)
     }
 
@@ -189,11 +206,9 @@ mod platform {
         args: &[RootId],
     ) -> Result<RootId, RootedError> {
         {
-            let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+            let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            state.stdin.ended = true;
-            state.stdin.requested = false;
-            state.stdin.pending = None;
+            state.stdin.phase = Stdin::Ended;
         }
         let undefined = context.undefined();
         let error = args.first().copied().unwrap_or(undefined);
@@ -204,21 +219,11 @@ mod platform {
     }
 
     pub(crate) fn has_work(state: &State) -> bool {
-        state.requested && !state.ended && state.referenced
+        matches!(state.phase, Stdin::Wanted) && state.referenced
     }
 
-    pub(crate) fn poll(runtime: &mut Runtime<NodeHost>) -> Result<bool, String> {
-        let state = runtime.host_mut().shared_state();
-        let callback = {
-            let state = state.borrow();
-            if !state.stdin.requested || state.stdin.ended {
-                return Ok(false);
-            }
-            state.stdin.pump
-        };
-        let Some(callback) = callback else {
-            return Ok(false);
-        };
+    /// Whether stdin is readable now, without blocking; an interrupted poll is not readable.
+    fn stdin_ready() -> Result<bool, String> {
         let mut descriptor = libc::pollfd {
             fd: STDIN_FD,
             events: libc::POLLIN,
@@ -232,36 +237,55 @@ mod platform {
             }
             return Err(error.to_string());
         }
-        if ready == 0 {
-            return Ok(false);
-        }
-        // One queued read per readiness notification. Callbacks and errors are
-        // routed by the same checkpoint authority as timers and network callbacks.
-        // Read into spare capacity: zeroing the whole chunk first costs more than a typical read.
+        Ok(ready != 0)
+    }
+
+    /// One read into spare capacity, after a readiness notification. `None` when the
+    /// descriptor would block. Zeroing the whole chunk first costs more than a typical read.
+    fn read_stdin_chunk() -> Option<std::io::Result<Vec<u8>>> {
         let mut bytes = Vec::<u8>::with_capacity(READ_CHUNK_BYTES);
-        let pending = loop {
+        loop {
             // SAFETY: `read` writes at most `READ_CHUNK_BYTES` into the vector's spare capacity.
-            let length = unsafe { libc::read(STDIN_FD, bytes.as_mut_ptr().cast(), READ_CHUNK_BYTES) };
+            let length =
+                unsafe { libc::read(STDIN_FD, bytes.as_mut_ptr().cast(), READ_CHUNK_BYTES) };
             if length >= 0 {
                 // SAFETY: `read` initialized the first `length` bytes.
                 unsafe { bytes.set_len(length as usize) };
                 bytes.shrink_to_fit();
-                break Ok(bytes);
+                return Some(Ok(bytes));
             }
             let error = std::io::Error::last_os_error();
             if error.kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
             if error.kind() == std::io::ErrorKind::WouldBlock {
+                return None;
+            }
+            return Some(Err(error));
+        }
+    }
+
+    pub(crate) fn poll(runtime: &mut Runtime<NodeHost>) -> Result<bool, String> {
+        let state = runtime.host_mut().shared_state();
+        let callback = {
+            let state = state.borrow();
+            if !matches!(state.stdin.phase, Stdin::Wanted) {
                 return Ok(false);
             }
-            break Err(error);
+            state.stdin.pump
         };
-        {
-            let mut state = state.borrow_mut();
-            state.stdin.requested = false;
-            state.stdin.pending = Some(pending);
+        let Some(callback) = callback else {
+            return Ok(false);
+        };
+        if !stdin_ready()? {
+            return Ok(false);
         }
+        // One queued read per readiness notification. Callbacks and errors are
+        // routed by the same checkpoint authority as timers and network callbacks.
+        let Some(pending) = read_stdin_chunk() else {
+            return Ok(false);
+        };
+        state.borrow_mut().stdin.phase = Stdin::InFlight(pending);
         let callback = runtime.root(
             runtime
                 .rooted_value(callback)
@@ -279,6 +303,20 @@ mod platform {
         Ok(true)
     }
 
+    fn take_in_flight(
+        context: &mut NativeContext<'_>,
+    ) -> Result<std::io::Result<Vec<u8>>, RootedError> {
+        let shared = node_state(context);
+        let mut state = shared.borrow_mut();
+        match std::mem::replace(&mut state.stdin.phase, Stdin::Idle) {
+            Stdin::InFlight(pending) => Ok(pending),
+            other => {
+                state.stdin.phase = other;
+                Err(RootedError::host("stdin completion has no pending input"))
+            }
+        }
+    }
+
     pub(crate) fn pump(
         context: &mut NativeContext<'_>,
         _: RootId,
@@ -288,21 +326,14 @@ mod platform {
         let key = context.string_rooted("destroyed");
         let destroyed = context.get_property_rooted(stream, key)?;
         if context.truthy_rooted(destroyed)? {
-            context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().stdin.ended = true;
+            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
             return Ok(context.undefined());
         }
-        let pending = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
-            .borrow_mut()
-            .stdin
-            .pending
-            .take()
-            .ok_or_else(|| RootedError::host("stdin completion has no pending input"))?;
+        let pending = take_in_flight(context)?;
         let bytes = match pending {
             Ok(bytes) => bytes,
             Err(error) => {
-                context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().stdin.ended = true;
+                node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
                 let code = error.raw_os_error().map(|errno| {
                     super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno))
                 });
@@ -325,7 +356,7 @@ mod platform {
             }
         };
         let value = if bytes.is_empty() {
-            context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().stdin.ended = true;
+            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
             context.null()
         } else {
             // One copy of the bytes, in a Uint8Array's store, which `Buffer.from(arrayBuffer)`
@@ -370,17 +401,20 @@ mod platform {
     #[derive(Default)]
     pub(crate) struct State;
     impl State {
-        pub(crate) fn write_snapshot(&self, _: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+        pub(crate) fn write_snapshot(
+            &self,
+            _: &mut quench_runtime::SnapshotWriter<'_>,
+        ) -> Result<(), String> {
             Ok(())
         }
-        pub(crate) fn read_snapshot(&mut self, _: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+        pub(crate) fn read_snapshot(
+            &mut self,
+            _: &mut quench_runtime::SnapshotReader<'_, '_>,
+        ) -> Result<(), String> {
             Ok(())
         }
     }
-    pub(crate) fn install(
-        _: &mut NativeContext<'_>,
-        _: RootId,
-    ) -> Result<(), RootedError> {
+    pub(crate) fn install(_: &mut NativeContext<'_>, _: RootId) -> Result<(), RootedError> {
         Ok(())
     }
     pub(crate) fn has_work(_: &State) -> bool {

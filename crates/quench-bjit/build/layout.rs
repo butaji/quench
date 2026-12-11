@@ -12,7 +12,10 @@
 //! as its own bytes, so its relocation offsets move with it unchanged. A row that does not
 //! decode into runs ending in unconditional jumps, or does not re-encode, keeps its built bytes.
 
-use iced_x86::{BlockEncoder, BlockEncoderOptions, Decoder, DecoderOptions, FlowControl, Instruction, InstructionBlock, Mnemonic};
+use iced_x86::{
+    BlockEncoder, BlockEncoderOptions, Decoder, DecoderOptions, FlowControl, Instruction,
+    InstructionBlock, Mnemonic,
+};
 use std::ops::Range;
 
 /// A relocation as `build.rs` reads it: (offset, class, hole index, addend).
@@ -73,7 +76,11 @@ impl Op {
     }
 
     fn is_continuation(&self) -> bool {
-        self.flow == Flow::Jump(None) && self.relocs.iter().any(|r| r.1 == SUCCESSOR && u32::from(r.2) == NEXT)
+        self.flow == Flow::Jump(None)
+            && self
+                .relocs
+                .iter()
+                .any(|r| r.1 == SUCCESSOR && u32::from(r.2) == NEXT)
     }
 }
 
@@ -81,7 +88,9 @@ impl Op {
 fn hole_flow(bytes: &[u8]) -> Flow {
     match bytes {
         [JMP_REL32, ..] if bytes.len() == JMP_LEN => Flow::Jump(None),
-        [JCC_ESCAPE, condition, ..] if JCC_NEAR.contains(condition) && bytes.len() == JCC_LEN => Flow::Branch(None),
+        [JCC_ESCAPE, condition, ..] if JCC_NEAR.contains(condition) && bytes.len() == JCC_LEN => {
+            Flow::Branch(None)
+        }
         _ => Flow::Plain,
     }
 }
@@ -117,9 +126,19 @@ fn decode(code: &[u8], relocs: &[Reloc]) -> Option<Vec<Op>> {
         }
         let start = usize::try_from(instr.ip() - ORIGINAL_BASE).ok()?;
         let bytes = code[start..start + instr.len()].to_vec();
-        let inside: Vec<Reloc> = relocs.iter().filter(|r| (start..start + bytes.len()).contains(&(r.0 as usize))).map(|r| (r.0 - start as u16, r.1, r.2, r.3)).collect();
+        let inside: Vec<Reloc> = relocs
+            .iter()
+            .filter(|r| (start..start + bytes.len()).contains(&(r.0 as usize)))
+            .map(|r| (r.0 - start as u16, r.1, r.2, r.3))
+            .collect();
         let flow = flow_of(&instr, &bytes, !inside.is_empty())?;
-        ops.push(Op { ip: instr.ip(), bytes, relocs: inside, instr, flow });
+        ops.push(Op {
+            ip: instr.ip(),
+            bytes,
+            relocs: inside,
+            instr,
+            flow,
+        });
     }
     Some(ops)
 }
@@ -128,27 +147,48 @@ fn decode(code: &[u8], relocs: &[Reloc]) -> Option<Vec<Op>> {
 fn trampoline_hole(ops: &[Op], at: usize) -> Option<(u8, i32)> {
     let after_a_jump = at > 0 && matches!(ops[at - 1].flow, Flow::Jump(_));
     let reloc = ops[at].relocs.first()?;
-    (after_a_jump && ops[at].flow == Flow::Jump(None) && reloc.1 == SUCCESSOR && u32::from(reloc.2) != NEXT).then_some((reloc.2, reloc.3))
+    (after_a_jump
+        && ops[at].flow == Flow::Jump(None)
+        && reloc.1 == SUCCESSOR
+        && u32::from(reloc.2) != NEXT)
+        .then_some((reloc.2, reloc.3))
 }
 
 /// `op`'s branch, going through `hole` itself.
 fn through_hole(op: &Op, (index, addend): (u8, i32)) -> Op {
     let (bytes, flow) = match op.flow {
         Flow::Branch(_) => {
-            let condition = if op.bytes[0] == JCC_ESCAPE { op.bytes[1] } else { op.bytes[0] } & CONDITION_MASK;
-            (vec![JCC_ESCAPE, JCC_NEAR_BASE | condition, 0, 0, 0, 0], Flow::Branch(None))
+            let condition = if op.bytes[0] == JCC_ESCAPE {
+                op.bytes[1]
+            } else {
+                op.bytes[0]
+            } & CONDITION_MASK;
+            (
+                vec![JCC_ESCAPE, JCC_NEAR_BASE | condition, 0, 0, 0, 0],
+                Flow::Branch(None),
+            )
         }
         _ => (vec![JMP_REL32, 0, 0, 0, 0], Flow::Jump(None)),
     };
     let field = u16::try_from(bytes.len() - REL32_BYTES).expect("a short instruction");
-    Op { ip: op.ip, relocs: vec![(field, SUCCESSOR, index, addend)], bytes, flow, instr: op.instr }
+    Op {
+        ip: op.ip,
+        relocs: vec![(field, SUCCESSOR, index, addend)],
+        bytes,
+        flow,
+        instr: op.instr,
+    }
 }
 
 /// Folds each trampoline into the branches that reach it, and drops the ones nothing reaches.
 fn fold_trampolines(ops: &mut Vec<Op>) {
-    let holes: Vec<(u64, (u8, i32))> = (0..ops.len()).filter_map(|at| Some((ops[at].ip, trampoline_hole(ops, at)?))).collect();
+    let holes: Vec<(u64, (u8, i32))> = (0..ops.len())
+        .filter_map(|at| Some((ops[at].ip, trampoline_hole(ops, at)?)))
+        .collect();
     for op in ops.iter_mut() {
-        let hole = op.target().and_then(|target| holes.iter().find(|(ip, _)| *ip == target));
+        let hole = op
+            .target()
+            .and_then(|target| holes.iter().find(|(ip, _)| *ip == target));
         if let Some((_, hole)) = hole {
             *op = through_hole(op, *hole);
         }
@@ -175,7 +215,12 @@ fn placement(ops: &[Op], runs: &[Range<usize>]) -> Option<[Vec<usize>; 2]> {
     let mut continuing = (0..runs.len()).filter(|&k| ops[runs[k].end - 1].is_continuation());
     let next = continuing.next().filter(|_| continuing.next().is_none())?;
     let hot_runs: Vec<usize> = if next == 0 { vec![0] } else { vec![0, next] };
-    let flatten = |hot: bool| -> Vec<usize> { (0..runs.len()).filter(|k| hot_runs.contains(k) == hot).flat_map(|k| runs[k].clone()).collect() };
+    let flatten = |hot: bool| -> Vec<usize> {
+        (0..runs.len())
+            .filter(|k| hot_runs.contains(k) == hot)
+            .flat_map(|k| runs[k].clone())
+            .collect()
+    };
     Some([flatten(true), flatten(false)])
 }
 
@@ -209,16 +254,35 @@ fn instructions(ops: &[Op], indexes: &[usize]) -> (Vec<Instruction>, Vec<usize>)
 }
 
 fn encode(ops: &[Op], placement: [Vec<usize>; 2]) -> Option<Vec<Region>> {
-    let parts: Vec<(Vec<usize>, Vec<Instruction>, Vec<usize>)> = placement.into_iter().filter(|p| !p.is_empty()).map(|p| {
-        let (list, first) = instructions(ops, &p);
-        (p, list, first)
-    }).collect();
-    let blocks: Vec<InstructionBlock> = parts.iter().zip([HOT_BASE, COLD_BASE]).map(|((_, list, _), base)| InstructionBlock::new(list, base)).collect();
-    let results = BlockEncoder::encode_slice(BITNESS, &blocks, BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS).ok()?;
+    let parts: Vec<(Vec<usize>, Vec<Instruction>, Vec<usize>)> = placement
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (list, first) = instructions(ops, &p);
+            (p, list, first)
+        })
+        .collect();
+    let blocks: Vec<InstructionBlock> = parts
+        .iter()
+        .zip([HOT_BASE, COLD_BASE])
+        .map(|((_, list, _), base)| InstructionBlock::new(list, base))
+        .collect();
+    let results = BlockEncoder::encode_slice(
+        BITNESS,
+        &blocks,
+        BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS,
+    )
+    .ok()?;
     let mut start = 0;
     let mut regions = Vec::new();
     for ((indexes, _, first), result) in parts.into_iter().zip(results) {
-        regions.push(Region { start, ops: indexes, offsets: result.new_instruction_offsets, first, bytes: result.code_buffer });
+        regions.push(Region {
+            start,
+            ops: indexes,
+            offsets: result.new_instruction_offsets,
+            first,
+            bytes: result.code_buffer,
+        });
         start += regions.last()?.bytes.len();
     }
     Some(regions)
@@ -234,11 +298,22 @@ struct Placed<'a> {
 
 impl<'a> Placed<'a> {
     fn new(ops: &'a [Op], regions: &[Region]) -> Option<Self> {
-        let mut placed = Placed { ops, address: vec![0; ops.len()], region_of: vec![0; ops.len()], code: regions.iter().flat_map(|r| r.bytes.iter().copied()).collect() };
+        let mut placed = Placed {
+            ops,
+            address: vec![0; ops.len()],
+            region_of: vec![0; ops.len()],
+            code: regions
+                .iter()
+                .flat_map(|r| r.bytes.iter().copied())
+                .collect(),
+        };
         for (n, region) in regions.iter().enumerate() {
             for (k, &op) in region.ops.iter().enumerate() {
                 let offset = region.offsets[region.first[k]];
-                placed.address[op] = region.start + usize::try_from(offset).ok().filter(|_| offset != u32::MAX)?;
+                placed.address[op] = region.start
+                    + usize::try_from(offset)
+                        .ok()
+                        .filter(|_| offset != u32::MAX)?;
                 placed.region_of[op] = n;
             }
         }
@@ -250,9 +325,15 @@ impl<'a> Placed<'a> {
     fn relocs_of(&self, k: usize, start: usize, end: usize) -> Option<Vec<Reloc>> {
         let op = &self.ops[k];
         if !op.relocs.is_empty() {
-            return op.relocs.iter().map(|r| Some((u16::try_from(start + r.0 as usize).ok()?, r.1, r.2, r.3))).collect();
+            return op
+                .relocs
+                .iter()
+                .map(|r| Some((u16::try_from(start + r.0 as usize).ok()?, r.1, r.2, r.3)))
+                .collect();
         }
-        let Some(target) = op.target() else { return Some(Vec::new()) };
+        let Some(target) = op.target() else {
+            return Some(Vec::new());
+        };
         let target = self.ops.binary_search_by_key(&target, |o| o.ip).ok()?;
         if self.region_of[target] == self.region_of[k] {
             return Some(Vec::new());
@@ -260,7 +341,12 @@ impl<'a> Placed<'a> {
         if hole_flow(&self.code[start..end]) == Flow::Plain {
             return None;
         }
-        Some(vec![(u16::try_from(end - REL32_BYTES).ok()?, SUCCESSOR, LOCAL, i32::try_from(self.address[target]).ok()?)])
+        Some(vec![(
+            u16::try_from(end - REL32_BYTES).ok()?,
+            SUCCESSOR,
+            LOCAL,
+            i32::try_from(self.address[target]).ok()?,
+        )])
     }
 }
 
@@ -270,19 +356,30 @@ fn assemble(ops: &[Op], regions: &[Region]) -> Option<Layout> {
     let mut relocs = Vec::new();
     for region in regions {
         for (j, &k) in region.ops.iter().enumerate() {
-            let end = region.ops.get(j + 1).map_or(region.start + region.bytes.len(), |&next| placed.address[next]);
+            let end = region
+                .ops
+                .get(j + 1)
+                .map_or(region.start + region.bytes.len(), |&next| {
+                    placed.address[next]
+                });
             relocs.extend(placed.relocs_of(k, placed.address[k], end)?);
         }
     }
     relocs.sort_unstable();
     let hot_len = regions[0].bytes.len();
-    let continues = relocs.iter().any(|r| r.1 == SUCCESSOR && u32::from(r.2) == NEXT && r.0 as usize + REL32_BYTES == hot_len);
+    let continues = relocs.iter().any(|r| {
+        r.1 == SUCCESSOR && u32::from(r.2) == NEXT && r.0 as usize + REL32_BYTES == hot_len
+    });
     // The encoder pre-filled each widened branch's displacement; its `LOCAL` relocation owns the field.
     let mut code = placed.code;
     for at in relocs.iter().filter(|r| r.2 == LOCAL).map(|r| r.0 as usize) {
         code[at..at + REL32_BYTES].fill(0);
     }
-    continues.then_some(Layout { code, relocs, hot_len })
+    continues.then_some(Layout {
+        code,
+        relocs,
+        hot_len,
+    })
 }
 
 /// The row with its cold exits folded and its code laid out hot part then cold part, or `None`
@@ -318,7 +415,10 @@ mod tests {
     fn a_cold_trampoline_folds_into_its_branch() {
         let code = [&JNE[..], &6i32.to_le_bytes(), &[NOP], &HOLE_JMP, &HOLE_JMP].concat();
         let layout = reorder(&code, &[successor(8, 0), successor(13, EXIT0)]).expect("the pattern");
-        assert_eq!(layout.code, [&JNE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat());
+        assert_eq!(
+            layout.code,
+            [&JNE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat()
+        );
         assert_eq!(layout.relocs, [successor(2, EXIT0), successor(8, 0)]);
         assert_eq!(layout.hot_len, layout.code.len());
     }
@@ -332,20 +432,46 @@ mod tests {
         let hot = [&JE[..], &NO_FIELD, &[NOP], &HOLE_JMP].concat();
         assert_eq!(layout.code, [&hot[..], &INC_EAX, &HOLE_JMP].concat());
         assert_eq!(layout.hot_len, hot.len());
-        assert_eq!(layout.relocs, [(2, SUCCESSOR, LOCAL, hot.len() as i32), successor(8, 0), successor(15, EXIT0)]);
+        assert_eq!(
+            layout.relocs,
+            [
+                (2, SUCCESSOR, LOCAL, hot.len() as i32),
+                successor(8, 0),
+                successor(15, EXIT0)
+            ]
+        );
     }
 
     /// A cold block between `jmp NEXT` and the trampoline: the trampoline folds away and the
     /// block moves behind the hot part.
     #[test]
     fn a_cold_block_between_the_continuation_and_the_trampoline_moves() {
-        let code = [&JE[..], &19i32.to_le_bytes(), &JNE, &6i32.to_le_bytes(), &[NOP], &HOLE_JMP, &INC_EAX, &HOLE_JMP, &HOLE_JMP].concat();
+        let code = [
+            &JE[..],
+            &19i32.to_le_bytes(),
+            &JNE,
+            &6i32.to_le_bytes(),
+            &[NOP],
+            &HOLE_JMP,
+            &INC_EAX,
+            &HOLE_JMP,
+            &HOLE_JMP,
+        ]
+        .concat();
         let relocs = [successor(14, 0), successor(21, TAKEN), successor(26, EXIT0)];
         let layout = reorder(&code, &relocs).expect("the pattern");
         let hot = [&JE[..], &NO_FIELD, &JNE, &NO_FIELD, &[NOP], &HOLE_JMP].concat();
         assert_eq!(layout.code, [&hot[..], &INC_EAX, &HOLE_JMP].concat());
         let cold_start = hot.len() as i32;
-        assert_eq!(layout.relocs, [successor(2, EXIT0), (8, SUCCESSOR, LOCAL, cold_start), successor(14, 0), successor(21, TAKEN)]);
+        assert_eq!(
+            layout.relocs,
+            [
+                successor(2, EXIT0),
+                (8, SUCCESSOR, LOCAL, cold_start),
+                successor(14, 0),
+                successor(21, TAKEN)
+            ]
+        );
     }
 
     /// A row that returns, or has no continuation jump, keeps its built bytes.

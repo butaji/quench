@@ -7,14 +7,16 @@
 use super::CallContext;
 use super::frame_cold::FrameCold;
 use super::suspension_live::SuspensionLive;
+use crate::Value;
 use crate::compile::liveness::RegisterSet;
-use crate::snapshot::{Reader, Snap, SnapshotResult, Writer};
 use crate::heap::EnvironmentSlots;
 use crate::vm::engine_types::{WINDOW_ENVIRONMENT, WINDOW_LOCALS};
 use crate::vm::program_store::ProgramId;
 use crate::vm::register_file::RegisterFile;
 use crate::vm::{ActiveIterator, CaptureCache, Frame};
-use crate::Value;
+
+#[path = "frame_record/trait_impls.rs"]
+mod trait_impls;
 
 /// A frame's record. Its window is its register file's first register (`WINDOW`, `staged::frame`),
 /// so it names no address of its own; the receiver lives in the record alone (`receiver`,
@@ -68,7 +70,7 @@ pub struct FrameRecord {
     fixed_this: bool,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// The frames made on this thread from a suspension or a lane activation (`note_frame_made`):
     /// a lane resume or run that stays in the lane makes none.
@@ -77,13 +79,14 @@ thread_local! {
 
 /// How many frames resuming (`FrameRecord::into_frame`) or materializing a lane activation
 /// (`Vm::push_script_frame_with_registers`) made on this thread.
-#[cfg(test)]
+#[quench_macros::test_visible]
+#[cfg(any(test, feature = "test-support"))]
 pub(in crate::vm) fn frames_made() -> usize {
     FRAMES_MADE.get()
 }
 
 /// Counts a frame made from a suspension or a lane activation.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(in crate::vm) fn note_frame_made() {
     FRAMES_MADE.set(FRAMES_MADE.get() + 1);
 }
@@ -97,7 +100,9 @@ impl FrameRecord {
     /// The value the instruction the frame suspended at evaluates to, which a resume sends: it
     /// goes to `register`, where the suspension left one.
     pub(in crate::vm) fn receive(&mut self, register: Option<u16>, sent: Value) {
-        if let Some(slot) = register.and_then(|register| self.registers.get_mut(usize::from(register))) {
+        if let Some(slot) =
+            register.and_then(|register| self.registers.get_mut(usize::from(register)))
+        {
             *slot = sent;
         }
     }
@@ -108,26 +113,52 @@ impl FrameRecord {
     /// slots living among the locals in place), the slot storage's address, the `captured` mask,
     /// the in-place storage words, then the locals. The words live in the file's spare
     /// capacity, so a frame that never ran in a lane carries none of them.
-    pub fn open_environment_window(&mut self, captured: u64, own_slots: Option<*const EnvironmentSlots>) {
+    pub fn open_environment_window(
+        &mut self,
+        captured: u64,
+        own_slots: Option<*const EnvironmentSlots>,
+    ) {
         let count = self.registers.len();
-        self.registers.reserve(usize::from(WINDOW_LOCALS) + self.locals.len() + crate::vm::engine_types::INLINED_WINDOW_ROOM);
+        self.registers.reserve(
+            usize::from(WINDOW_LOCALS)
+                + self.locals.len()
+                + crate::vm::engine_types::INLINED_WINDOW_ROOM,
+        );
         // SAFETY: the capacity holds the entries and the locals after the registers, which
         // nothing else reads or writes while a window runs the frame.
         unsafe {
             let entries = self.registers.as_mut_ptr().add(count);
-            match own_slots {
-                None => crate::staged::call_environment::lay_out_entries(
-                    &mut crate::staged::Concrete::new(std::ptr::null()),
-                    entries.expose_provenance() as u64, captured, self.locals.len() as u16,
-                ),
-                Some(slots) => crate::staged::call_environment::write_entries(
-                    &mut crate::staged::Concrete::new(std::ptr::null()),
-                    entries.expose_provenance() as u64, self.env.to_bits(), slots.expose_provenance() as u64, captured,
-                ),
-            }
-            entries.add(usize::from(WINDOW_LOCALS)).copy_from_nonoverlapping(self.locals.as_ptr(), self.locals.len());
+            self.write_window_entries(entries, captured, own_slots);
+            entries
+                .add(usize::from(WINDOW_LOCALS))
+                .copy_from_nonoverlapping(self.locals.as_ptr(), self.locals.len());
         }
         self.environment_window = true;
+    }
+
+    /// Writes the window's entries at `entries`: the environment's layout when the frame owns no
+    /// slots (`own_slots` is `None`), else the entries that point at those slots.
+    fn write_window_entries(
+        &self,
+        entries: *mut Value,
+        captured: u64,
+        own_slots: Option<*const EnvironmentSlots>,
+    ) {
+        match own_slots {
+            None => crate::staged::call_environment::lay_out_entries(
+                &mut crate::staged::Concrete::new(std::ptr::null()),
+                entries.expose_provenance() as u64,
+                captured,
+                self.locals.len() as u16,
+            ),
+            Some(slots) => crate::staged::call_environment::write_entries(
+                &mut crate::staged::Concrete::new(std::ptr::null()),
+                entries.expose_provenance() as u64,
+                self.env.to_bits(),
+                slots.expose_provenance() as u64,
+                captured,
+            ),
+        }
     }
 
     /// Takes back what an environment window run changed: the locals, and the environment a
@@ -138,7 +169,12 @@ impl FrameRecord {
             return;
         }
         // SAFETY: `open_environment_window` wrote the entries and the locals after the registers.
-        unsafe { self.pull_window(self.registers.as_ptr().add(self.registers.len()), self.locals.len()) };
+        unsafe {
+            self.pull_window(
+                self.registers.as_ptr().add(self.registers.len()),
+                self.locals.len(),
+            )
+        };
     }
 
     /// Takes the state of the environment window starting at `entries` (the entries
@@ -157,7 +193,9 @@ impl FrameRecord {
                 self.captured = true;
             }
             self.locals.resize(locals, Value::UNDEFINED);
-            self.locals.as_mut_ptr().copy_from_nonoverlapping(entries.add(usize::from(WINDOW_LOCALS)), locals);
+            self.locals
+                .as_mut_ptr()
+                .copy_from_nonoverlapping(entries.add(usize::from(WINDOW_LOCALS)), locals);
         }
     }
 
@@ -167,7 +205,11 @@ impl FrameRecord {
     /// `entries` starts the live environment window `pull_window` read.
     pub unsafe fn push_window_locals(&self, entries: *mut Value) {
         // SAFETY: as the caller guarantees; the record holds as many locals as the window.
-        unsafe { entries.add(usize::from(WINDOW_LOCALS)).copy_from_nonoverlapping(self.locals.as_ptr(), self.locals.len()) };
+        unsafe {
+            entries
+                .add(usize::from(WINDOW_LOCALS))
+                .copy_from_nonoverlapping(self.locals.as_ptr(), self.locals.len())
+        };
     }
 
     /// A record at rest over `registers`, with nothing a run derived yet. Its fields are spelled
@@ -200,7 +242,13 @@ impl FrameRecord {
     /// The record of an ordinary activation of `function` of `program` that runs a direct eval
     /// (`lane_eval`): its closure `callee`, its receiver and the environment its closure
     /// captured, with no registers or locals of its own until the window is pulled.
-    pub fn for_eval(program: ProgramId, function: u32, callee: Value, this: Value, env: Value) -> Box<Self> {
+    pub fn for_eval(
+        program: ProgramId,
+        function: u32,
+        callee: Value,
+        this: Value,
+        env: Value,
+    ) -> Box<Self> {
         Box::new(Self {
             receiver: this.to_bits(),
             context: CallContext::Function(callee),
@@ -247,7 +295,9 @@ impl FrameRecord {
     /// Whether the last suspension, whose live registers the record keeps, was at `pc`.
     #[inline(always)]
     pub(in crate::vm) fn suspended_live_at(&self, pc: usize) -> bool {
-        self.suspension_live.as_ref().is_some_and(|live| live.at(pc))
+        self.suspension_live
+            .as_ref()
+            .is_some_and(|live| live.at(pc))
     }
 
     /// Keeps the registers live at a suspension at `pc` (`None`: liveness does not cover the
@@ -281,24 +331,33 @@ impl FrameRecord {
     /// for itself (the operation's field and binding site, the capture cache,
     /// the `with` base) is not kept.
     pub(in crate::vm) fn capture(frame: Box<Frame>) -> Box<Self> {
-        let Frame {
-            context, reflected_parameters, original_arguments, program, function, pc, env, this,
-            locals, dynamic_bindings, captured, registers, active_iterators, with_objects,
-            pc_is_resume: _, source_field: _, binding_site_pc: _,
-            initialized_registers: _, capture_cache: _, with_base: _, js_jit_interpreter_started: _,
-            fixed_this, js_jit_skip_entry_once,
-        } = *frame;
-        let cold = FrameCold { reflected_parameters, original_arguments, dynamic_bindings, with_objects, binding_site_pc: None }.boxed();
         Box::new(Self {
-            receiver: this.to_bits(), context, cold, pc, env, locals, captured, active_iterators, js_jit_skip_entry_once, fixed_this,
-            ..Self::at_rest(program, function, registers)
+            receiver: frame.this.to_bits(),
+            context: frame.context,
+            cold: FrameCold {
+                reflected_parameters: frame.reflected_parameters,
+                original_arguments: frame.original_arguments,
+                dynamic_bindings: frame.dynamic_bindings,
+                with_objects: frame.with_objects,
+                binding_site_pc: None,
+            }
+            .boxed(),
+            pc: frame.pc,
+            env: frame.env,
+            locals: frame.locals,
+            captured: frame.captured,
+            active_iterators: frame.active_iterators,
+            js_jit_skip_entry_once: frame.js_jit_skip_entry_once,
+            fixed_this: frame.fixed_this,
+            ..Self::at_rest(frame.program, frame.function, frame.registers)
         })
     }
 
     /// The suspended frame, ready to push: it continues after its suspending instruction,
     /// every register holds a value, and the state a run derives for itself starts anew.
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn into_frame(mut self: Box<Self>, with_base: usize) -> Box<Frame> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         note_frame_made();
         self.settle_registers(u64::MAX);
         self.into_buffers(with_base)
@@ -308,25 +367,31 @@ impl FrameRecord {
     /// no run reads its values again.
     pub(in crate::vm) fn into_buffers(self: Box<Self>, with_base: usize) -> Box<Frame> {
         let this = self.this();
-        let Self {
-            receiver: _, context, cold, program, function, pc, env, locals, captured, registers, active_iterators,
-            traces_live: _, suspended_epoch: _, suspension_live: _, window_plan: _, js_jit_skip_entry_once, environment_window: _,
-            resuming_generator: _, fixed_this,
-        } = *self;
-        let FrameCold { reflected_parameters, original_arguments, dynamic_bindings, with_objects, binding_site_pc: _ } = FrameCold::unbox(cold);
+        let cold = FrameCold::unbox(self.cold);
         Box::new(Frame {
-            context, reflected_parameters, original_arguments, program, function, pc,
+            context: self.context,
+            reflected_parameters: cold.reflected_parameters,
+            original_arguments: cold.original_arguments,
+            program: self.program,
+            function: self.function,
+            pc: self.pc,
             pc_is_resume: true,
-            js_jit_skip_entry_once,
+            js_jit_skip_entry_once: self.js_jit_skip_entry_once,
             source_field: None,
             binding_site_pc: None,
-            env, this, locals, dynamic_bindings, captured,
-            initialized_registers: registers.len(),
-            registers,
+            env: self.env,
+            this,
+            locals: self.locals,
+            dynamic_bindings: cold.dynamic_bindings,
+            captured: self.captured,
+            initialized_registers: self.registers.len(),
+            registers: self.registers,
             capture_cache: CaptureCache::default(),
-            active_iterators, with_objects, with_base,
+            active_iterators: self.active_iterators,
+            with_objects: cold.with_objects,
+            with_base,
             js_jit_interpreter_started: None,
-            fixed_this,
+            fixed_this: self.fixed_this,
         })
     }
 
@@ -343,87 +408,14 @@ impl FrameRecord {
         out.extend(cold.dynamic_bindings.iter().map(|(_, value)| *value));
         match self.live_registers() {
             Some(live) => out.extend(
-                self.registers.iter().enumerate().filter(|&(register, value)| value.is_heap() && live.contains(register)).map(|(_, &value)| value),
+                self.registers
+                    .iter()
+                    .enumerate()
+                    .filter(|&(register, value)| value.is_heap() && live.contains(register))
+                    .map(|(_, &value)| value),
             ),
             None => Value::extend_heap_values(out, &self.registers),
         }
-    }
-}
-
-impl std::fmt::Debug for FrameRecord {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FrameRecord")
-            .field("program", &self.program)
-            .field("function", &self.function)
-            .field("pc", &self.pc)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Clone for FrameRecord {
-    fn clone(&self) -> Self {
-        Self {
-            receiver: self.receiver,
-            context: self.context,
-            cold: self.cold.as_deref().and_then(|cold| FrameCold { binding_site_pc: None, ..cold.clone() }.boxed()),
-            pc: self.pc,
-            env: self.env,
-            locals: self.locals.clone(),
-            captured: self.captured,
-            active_iterators: self.active_iterators.clone(),
-            traces_live: self.traces_live,
-            suspension_live: self.suspension_live.clone(),
-            suspended_epoch: self.suspended_epoch,
-            js_jit_skip_entry_once: self.js_jit_skip_entry_once,
-            fixed_this: self.fixed_this,
-            // A clone runs its own window and plan, so these start unset.
-            ..Self::at_rest(self.program, self.function, self.registers.clone())
-        }
-    }
-}
-
-/// A suspended frame as a snapshot records it, field by field; a restored frame traces all
-/// its registers (`live_registers`) and starts its run anew on resume.
-impl Snap for FrameRecord {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let cold = self.cold();
-        self.context.snap(writer)?;
-        cold.reflected_parameters.snap(writer)?;
-        cold.original_arguments.snap(writer)?;
-        self.program.snap(writer)?;
-        self.function.snap(writer)?;
-        self.pc.snap(writer)?;
-        self.env.snap(writer)?;
-        self.this().snap(writer)?;
-        self.locals.snap(writer)?;
-        cold.dynamic_bindings.snap(writer)?;
-        match self.live_registers() {
-            Some(live) => {
-                let mut registers = RegisterFile::from_registers(&self.registers);
-                clear_dead_registers(&mut registers, live);
-                registers.snap(writer)?;
-            }
-            None => self.registers.snap(writer)?,
-        }
-        self.active_iterators.snap(writer)?;
-        cold.with_objects.snap(writer)?;
-        self.captured.snap(writer)
-    }
-
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let context = Snap::unsnap(reader)?;
-        let mut cold = FrameCold { reflected_parameters: Snap::unsnap(reader)?, original_arguments: Snap::unsnap(reader)?, ..FrameCold::EMPTY };
-        let (program, function, pc, env) = (Snap::unsnap(reader)?, Snap::unsnap(reader)?, Snap::unsnap(reader)?, Snap::unsnap(reader)?);
-        let receiver = Value::unsnap(reader)?.to_bits();
-        let locals = Snap::unsnap(reader)?;
-        cold.dynamic_bindings = Snap::unsnap(reader)?;
-        let (registers, active_iterators) = (Snap::unsnap(reader)?, Snap::unsnap(reader)?);
-        cold.with_objects = Snap::unsnap(reader)?;
-        Ok(Self {
-            receiver, context, cold: cold.boxed(), pc, env, locals, active_iterators,
-            captured: Snap::unsnap(reader)?,
-            ..Self::at_rest(program, function, registers)
-        })
     }
 }
 

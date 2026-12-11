@@ -1,6 +1,7 @@
 use crate::intl_prelude::*;
 
 mod likely;
+#[quench_macros::test_visible]
 pub(crate) mod locale_object;
 mod tags;
 
@@ -123,7 +124,11 @@ impl Vm {
         self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 
-    fn install_number_format_getter(&mut self, global: Value, prototype: Value) -> Result<(), JsError> {
+    fn install_number_format_getter(
+        &mut self,
+        global: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         let format_getter =
             self.native_with_realm(Native::IntlNumberFormatFormatGetter, global, global);
         self.set_builtin_function_name(format_getter, "get format")?;
@@ -200,7 +205,7 @@ impl Vm {
         {
             return Ok(());
         }
-        let object_prototype = self.object_proto;
+        let object_prototype = self.proto.object;
         self.install_intl_intrinsics(program, global, object_prototype)
             .map(|_| ())
     }

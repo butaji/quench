@@ -26,7 +26,10 @@ fn rest_reads_answer_as_the_rest_array() {
                   print(spread(1, 2, 3) + ',' + spread());\n\
                   print(apply(4, 5));\n\
                   print(kind(1));";
-    assert_eq!(printed(source), ["0,3", "2:undefined:1", "1-2-3,", "4-5", "false"]);
+    assert_eq!(
+        printed(source),
+        ["0,3", "2:undefined:1", "1-2-3,", "4-5", "false"]
+    );
 }
 
 #[test]

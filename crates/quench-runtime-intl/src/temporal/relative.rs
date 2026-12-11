@@ -19,7 +19,9 @@ impl Vm {
             return true;
         }
         relative_date.zoned.as_ref().is_some_and(|zoned| {
-            fields[..DURATION_HOURS_FIELD].iter().all(|value| *value == 0.0)
+            fields[..DURATION_HOURS_FIELD]
+                .iter()
+                .all(|value| *value == 0.0)
                 && zoned
                     .epoch_nanoseconds
                     .checked_add(self.duration_time_nanos(fields))
@@ -36,7 +38,7 @@ impl Vm {
         relative: &crate::temporal_zoned_date_time::ZonedDateTimeRecord,
     ) -> Result<(), JsError> {
         let receiver = self.allocate_cell(Cell::TemporalZonedDateTime {
-            object: Box::new(Self::empty_object(self.object_proto)),
+            object: Box::new(Self::empty_object(self.proto.object)),
             instant: Box::new(quench_runtime::library_surface::ZonedInstant {
                 epoch_nanoseconds: relative.epoch_nanoseconds,
                 time_zone: relative.time_zone.clone(),
@@ -90,29 +92,25 @@ impl Vm {
             })
         });
         let date_duration = self.temporal_duration_construct(p, &date_fields)?;
-        if !fields[..=DURATION_DAYS_FIELD].iter().any(|value| *value != 0.0) {
+        if !fields[..=DURATION_DAYS_FIELD]
+            .iter()
+            .any(|value| *value != 0.0)
+        {
             return Ok(zoned.epoch_nanoseconds);
         }
-        let receiver = self.allocate_cell(Cell::TemporalZonedDateTime {
-            object: Box::new(Self::empty_object(self.object_proto)),
-            instant: Box::new(quench_runtime::library_surface::ZonedInstant {
-                epoch_nanoseconds: zoned.epoch_nanoseconds,
-                time_zone: zoned.time_zone.clone(),
-            }),
-            calendar: Box::new(zoned.calendar.clone()),
-        });
+        let receiver = self.allocate_zoned_record(zoned);
         let result = self.temporal_zoned_date_time_arithmetic(
             p,
             Native::TemporalZonedDateTimeAdd,
             receiver,
             &[date_duration],
         )?;
-        let Some(Cell::TemporalZonedDateTime { instant, .. }) = self.heap_reads().get(result) else {
+        let Some(Cell::TemporalZonedDateTime { instant, .. }) = self.heap_reads().get(result)
+        else {
             return Err(self.range_error(p, "Invalid relativeTo".into()));
         };
         Ok(instant.epoch_nanoseconds)
     }
-
 
     pub(super) fn zoned_relative_day_balance(
         &mut self,
@@ -168,7 +166,8 @@ impl Vm {
         );
         let direction = actual.signum();
         loop {
-            let candidate = self.relative_duration_nanoseconds(p, relative, &day_field_duration(days))?;
+            let candidate =
+                self.relative_duration_nanoseconds(p, relative, &day_field_duration(days))?;
             let overshoots =
                 (direction > 0 && candidate > actual) || (direction < 0 && candidate < actual);
             if !overshoots {
@@ -177,7 +176,6 @@ impl Vm {
             days -= direction;
         }
     }
-
 
     pub(super) fn zoned_relative_month_total(
         &mut self,
@@ -234,7 +232,6 @@ impl Vm {
         Ok(i128::from(months))
     }
 
-
     pub(super) fn temporal_relative_date(
         &mut self,
         p: &ResidualProgram,
@@ -279,8 +276,7 @@ impl Vm {
         let (date, zoned) = if text.contains(['T', 't']) {
             crate::temporal_zoned_date_time::parse_relative_date_details(text)
         } else {
-            crate::temporal_date_parse::parse_plain_date_string(text)
-                .map(|(date, _)| (date, None))
+            crate::temporal_date_parse::parse_plain_date_string(text).map(|(date, _)| (date, None))
         }
         .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
         Ok(TemporalRelativeDate {
@@ -367,13 +363,18 @@ impl Vm {
         months: &mut i128,
     ) -> Result<(i128, i128), JsError> {
         let direction = actual.signum();
-        let mut anchor = self.relative_duration_nanoseconds(p, relative, &month_field_duration(*months))?;
+        let mut anchor =
+            self.relative_duration_nanoseconds(p, relative, &month_field_duration(*months))?;
         while (actual - anchor) * direction < 0 {
             *months -= direction;
-            anchor = self.relative_duration_nanoseconds(p, relative, &month_field_duration(*months))?;
+            anchor =
+                self.relative_duration_nanoseconds(p, relative, &month_field_duration(*months))?;
         }
-        let mut next =
-            self.relative_duration_nanoseconds(p, relative, &month_field_duration(*months + direction))?;
+        let mut next = self.relative_duration_nanoseconds(
+            p,
+            relative,
+            &month_field_duration(*months + direction),
+        )?;
         while (actual - next) * direction >= 0 {
             *months += direction;
             anchor = next;
@@ -426,7 +427,6 @@ impl Vm {
             calendar,
         })
     }
-
 }
 
 #[derive(Clone)]
@@ -438,12 +438,24 @@ pub(super) struct TemporalRelativeDate {
 
 /// The duration whose only nonzero field is the day count `days`.
 pub(super) fn day_field_duration(days: i128) -> [f64; TEMPORAL_DURATION_FIELDS] {
-    std::array::from_fn(|index| if index == DURATION_DAYS_FIELD { days as f64 } else { 0.0 })
+    std::array::from_fn(|index| {
+        if index == DURATION_DAYS_FIELD {
+            days as f64
+        } else {
+            0.0
+        }
+    })
 }
 
 /// The duration whose only nonzero field is the month count `months`.
 pub(super) fn month_field_duration(months: i128) -> [f64; TEMPORAL_DURATION_FIELDS] {
-    std::array::from_fn(|index| if index == DURATION_MONTHS_FIELD { months as f64 } else { 0.0 })
+    std::array::from_fn(|index| {
+        if index == DURATION_MONTHS_FIELD {
+            months as f64
+        } else {
+            0.0
+        }
+    })
 }
 
 /// The ISO date at the front of a zoned date-time field array (year, month, day, ...).

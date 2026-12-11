@@ -3,8 +3,8 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::native_row::NativeRow;
+use quench_runtime::tier_surface::Native;
 
 /// A call whose callee is the builtin `row`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

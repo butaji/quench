@@ -1,48 +1,51 @@
 use super::*;
 
+/// The inline slots of a planned object: its first `len` values, `undefined` past them.
+#[inline]
+fn inline_slots(values: &[Value], len: usize) -> [Value; INLINE_PROPERTY_COUNT] {
+    // A fixed-length select per slot: a copy of `len` values was a `memcpy` call,
+    // which gave every planned construct a frame.
+    std::array::from_fn(|slot| {
+        if slot < len {
+            values.get(slot).copied().unwrap_or(Value::UNDEFINED)
+        } else {
+            Value::UNDEFINED
+        }
+    })
+}
+
 impl Heap {
     /// `alloc_object_from_header` of a planned object whose `prototype` is already flagged
     /// (the plan holds only while the prototype layout does) and whose first `len` of `values`
     /// the one owner-chain join admits (`ValueArena::note_plan_values`): no prototype scan, no
     /// per-slot shape lookup.
     #[inline(always)]
-    pub fn alloc_planned_object<const N: usize>(&mut self, header: InlineObjectHeader, prototype: Value, values: &[Value; N], len: usize) -> Value {
+    pub fn alloc_planned_object<const N: usize>(
+        &mut self,
+        header: InlineObjectHeader,
+        prototype: Value,
+        values: &[Value; N],
+        len: usize,
+    ) -> Value {
         debug_assert!(self.prototype_flagged(prototype));
-        self.properties.note_plan_values(header.shape(), &values[..len]);
-        self.settle_widened();
+        self.properties
+            .note_plan_values(header.shape(), &values[..len]);
         let object = if len <= INLINE_PROPERTY_COUNT {
-            // A fixed-length select per slot: a copy of `len` values was a `memcpy` call,
-            // which gave every planned construct a frame.
-            let inline: [Value; INLINE_PROPERTY_COUNT] =
-                std::array::from_fn(|slot| if slot < len { values.get(slot).copied().unwrap_or(Value::UNDEFINED) } else { Value::UNDEFINED });
-            Object::from_inline_header(header, inline)
-        } else if cfg!(feature = "profile-aggregate") {
-            None
+            Object::from_inline_header(header, inline_slots(values, len))
         } else {
-            self.properties.young_run_padded(values, len, header.shape()).map(|start| Object::from_run_header(header, start))
+            self.properties
+                .young_run_padded(values, len)
+                .map(|start| Object::from_run_header(header, start))
         };
         match object {
-            Some(object) => match self.claim_object_record() {
-                // SAFETY: the claimed record is uninitialized and written whole, before any safepoint.
-                Some((value, record)) => {
-                    unsafe { record.write(object) };
-                    value
-                }
-                None => self.insert_object_record(object),
-            },
-            None => self.alloc_object_with_properties(prototype, header.shape(), &values[..len]),
+            Some(object) => self.insert_planned_object(object),
+            None => self.alloc_planned_slow(prototype, header, values, len),
         }
     }
 
-    /// `alloc_planned_object` of a receiver whose `len` fields fit its inline slots, passed as
-    /// those slots themselves (`undefined` past `len`): no gathered values array.
-    #[inline(always)]
-    pub fn alloc_planned_inline(&mut self, header: InlineObjectHeader, prototype: Value, inline: [Value; INLINE_PROPERTY_COUNT], len: usize) -> Value {
-        debug_assert!(self.prototype_flagged(prototype) && len <= INLINE_PROPERTY_COUNT);
-        self.properties.note_plan_values(header.shape(), &inline[..len]);
-        let Some(object) = Object::from_inline_header(header, inline) else {
-            return self.alloc_object_with_properties(prototype, header.shape(), &inline[..len]);
-        };
+    /// Stores a planned `object` in a claimed direct object record, or inserts it.
+    #[inline]
+    fn insert_planned_object(&mut self, object: Object) -> Value {
         match self.claim_object_record() {
             // SAFETY: the claimed record is uninitialized and written whole, before any safepoint.
             Some((value, record)) => {
@@ -53,12 +56,53 @@ impl Heap {
         }
     }
 
+    /// `alloc_planned_object` where its values fit neither the inline slots nor a young run:
+    /// the object is built with its properties out of line.
+    #[cold]
+    #[inline(never)]
+    fn alloc_planned_slow(
+        &mut self,
+        prototype: Value,
+        header: InlineObjectHeader,
+        values: &[Value],
+        len: usize,
+    ) -> Value {
+        self.alloc_object_with_properties(prototype, header.shape(), &values[..len])
+    }
+
+    /// `alloc_planned_object` of a receiver whose `len` fields fit its inline slots, passed as
+    /// those slots themselves (`undefined` past `len`): no gathered values array.
+    #[inline(always)]
+    pub fn alloc_planned_inline(
+        &mut self,
+        header: InlineObjectHeader,
+        prototype: Value,
+        inline: [Value; INLINE_PROPERTY_COUNT],
+        len: usize,
+    ) -> Value {
+        debug_assert!(self.prototype_flagged(prototype) && len <= INLINE_PROPERTY_COUNT);
+        self.properties
+            .note_plan_values(header.shape(), &inline[..len]);
+        let Some(object) = Object::from_inline_header(header, inline) else {
+            return self.alloc_object_with_properties(prototype, header.shape(), &inline[..len]);
+        };
+        self.insert_planned_object(object)
+    }
+
     /// `alloc_planned_inline` where it calls nothing out of line: `None`, before any effect,
     /// where a value widens its slot's type, has no narrow form, or the record space needs its
     /// slow path, so a handler's hit path builds no frame.
     #[inline(always)]
-    pub fn alloc_planned_inline_quick(&mut self, header: InlineObjectHeader, inline: [Value; INLINE_PROPERTY_COUNT], len: usize) -> Option<Value> {
-        if !self.properties.inline_plan_values_admitted(header.shape(), inline, len) {
+    pub fn alloc_planned_inline_quick(
+        &mut self,
+        header: InlineObjectHeader,
+        inline: [Value; INLINE_PROPERTY_COUNT],
+        len: usize,
+    ) -> Option<Value> {
+        if !self
+            .properties
+            .inline_plan_values_admitted(header.shape(), inline, len)
+        {
             return None;
         }
         let object = Object::from_inline_header(header, inline)?;
@@ -96,12 +140,49 @@ impl Heap {
     /// in place, from the first, up to `slots` (`record_property_append_reserved`), where the
     /// inline slots and each length's class would move them. `false` changes nothing: a
     /// receiver of another layout, or a nursery without the room.
-    pub(crate) fn reserve_receiver_run(&mut self, object: Value, template: u32, header: InlineObjectHeader, slots: usize) -> bool {
-        // As `alloc_planned_object`, an aggregate profile takes no young run for a new object.
-        let Some(record_id) = object.direct_object_index().filter(|_| !cfg!(feature = "profile-aggregate")) else {
+    pub(crate) fn reserve_receiver_run(
+        &mut self,
+        object: Value,
+        template: u32,
+        header: InlineObjectHeader,
+        slots: usize,
+    ) -> bool {
+        let Some(record_id) = object.direct_object_index() else {
             return false;
         };
-        let Self { object_records, properties, .. } = &mut *self;
+        self.rewrite_receiver_run(record_id, template, header, slots)
+    }
+
+    /// A constructor's receiver born over an empty young run reserved for `slots` values, of
+    /// `header` (`InlineObjectHeader::of_run`) under a prototype already flagged as one: the
+    /// record `reserve_receiver_run` rewrites, written once. `None`, allocating nothing, where
+    /// the nursery has no room.
+    #[inline(always)]
+    pub(crate) fn alloc_reserved_receiver(
+        &mut self,
+        header: InlineObjectHeader,
+        slots: usize,
+    ) -> Option<Value> {
+        let start = self.properties.young_reserved_run(slots)?;
+        let object = Object::from_run_header(header, start);
+        debug_assert!(self.prototype_flagged(object.proto()));
+        Some(self.insert_object_record(object))
+    }
+
+    /// Rewrites direct object record `record_id` over a young run of `slots` values, if it has
+    /// the `template` layout and the nursery has the room (`reserve_receiver_run`).
+    fn rewrite_receiver_run(
+        &mut self,
+        record_id: u32,
+        template: u32,
+        header: InlineObjectHeader,
+        slots: usize,
+    ) -> bool {
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = &mut *self;
         // SAFETY: direct-object Values name live records; nothing is stored, so the barrier
         // logs nothing.
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
@@ -117,17 +198,35 @@ impl Heap {
         true
     }
 
+    /// Whether object record `record_id`, which admits a cached add, keeps its values in the run
+    /// reserved for it with room for one at `slot` (`Object::admits_reserved_append`).
+    #[inline(always)]
+    pub(crate) fn record_admits_reserved_append(&self, record_id: u32, slot: usize) -> bool {
+        self.object_record_by_id(record_id)
+            .admits_reserved_append(&self.properties, slot)
+    }
+
     /// The cached add of `value` at `slot` to object record `record_id`, moving to `shape`, into
     /// the run reserved for it (`reserve_receiver_run`, `Object::admits_reserved_append`): the
     /// store alone, where `record_property_append_plain` would find no room. A store the write
     /// barrier would log, or a record without the reservation's room, is left to the caller
     /// (`false`, nothing changed).
     #[inline(always)]
-    pub(crate) fn record_property_append_reserved(&mut self, record_id: u32, slot: usize, value: Value, shape: u32) -> bool {
+    pub(crate) fn record_property_append_reserved(
+        &mut self,
+        record_id: u32,
+        slot: usize,
+        value: Value,
+        shape: u32,
+    ) -> bool {
         if self.object_records.store_logs(record_id, value) {
             return false;
         }
-        let Self { object_records, properties, .. } = &mut *self;
+        let Self {
+            object_records,
+            properties,
+            ..
+        } = &mut *self;
         // SAFETY: the caller read the record from a direct-object Value; `&mut self` is
         // exclusive, and the barrier logs nothing for this store.
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
@@ -135,9 +234,6 @@ impl Heap {
             return false;
         }
         data.append_reserved(properties, slot, value, shape);
-        self.settle_widened();
-        #[cfg(feature = "profile-memory")]
-        self.note_object_slots(Value::direct_object(record_id), slot + 1);
         true
     }
 
@@ -146,7 +242,10 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn alloc_empty_object(&mut self, prototype: Value) -> Value {
         let object = Object::new(prototype);
-        debug_assert!(object.exact_shape() == object.shape() && self.properties.shape_length(object.exact_shape()) == 0);
+        debug_assert!(
+            object.exact_shape() == object.shape()
+                && self.properties.shape_length(object.exact_shape()) == 0
+        );
         self.mark_prototype(prototype);
         self.insert_object_record(object)
     }

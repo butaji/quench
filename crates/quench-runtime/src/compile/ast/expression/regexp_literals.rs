@@ -5,7 +5,11 @@ use super::*;
 impl FunctionCompiler<'_, '_> {
     /// A regexp literal; `receiver` when its only use is the receiver of a `test` or `exec`
     /// call, which lets every evaluation share one object (`RegExpLiteralSite::receiver`).
-    pub(in crate::compile::ast) fn regexp_literal(&mut self, value: &oxc_ast::ast::RegExpLiteral<'_>, receiver: bool) -> Register {
+    pub(in crate::compile::ast) fn regexp_literal(
+        &mut self,
+        value: &oxc_ast::ast::RegExpLiteral<'_>,
+        receiver: bool,
+    ) -> Register {
         self.regexp_literal_site_value(value, receiver, None)
     }
 
@@ -13,7 +17,11 @@ impl FunctionCompiler<'_, '_> {
     /// call whose callee register `callee` holds (`FunctionCompiler::regexp_argument_call`): the
     /// instruction names it, so the site may share one object while that callee is the
     /// realm's String method (`Vm::regexp_literal_argument_of`).
-    pub(in crate::compile::ast) fn regexp_argument_literal(&mut self, value: &oxc_ast::ast::RegExpLiteral<'_>, callee: Register) -> Register {
+    pub(in crate::compile::ast) fn regexp_argument_literal(
+        &mut self,
+        value: &oxc_ast::ast::RegExpLiteral<'_>,
+        callee: Register,
+    ) -> Register {
         self.regexp_literal_site_value(value, false, Some(callee))
     }
 
@@ -44,7 +52,13 @@ impl FunctionCompiler<'_, '_> {
         let flags = self.owner.constant(Constant::String(flags.into()));
         let site = self.owner.regexp_literal_site(pattern, flags, receiver);
         let destination = self.reg();
-        self.emit(Op::CreateRegExpLiteral, destination, crate::bytecode::encode_optional_register(callee), 0, site);
+        self.emit(
+            Op::CreateRegExpLiteral,
+            destination,
+            crate::bytecode::encode_optional_register(callee),
+            0,
+            site,
+        );
         destination
     }
 }

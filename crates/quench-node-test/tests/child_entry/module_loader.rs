@@ -42,15 +42,27 @@ fn application_internal_module_names_do_not_receive_node_bootstrap_transforms() 
     )
     .unwrap();
     for (name, source) in [
-        ("crypto/util.js", "const kHandle = Symbol('kHandle'); module.exports=[kHandle.description,Symbol.keyFor(kHandle)===undefined];"),
-        ("per_context/primordials.js", "module.exports='application-primordials';"),
-        ("bootstrap/realm.js", "module.exports=[typeof getInternalBinding,typeof getLinkedBinding];"),
+        (
+            "crypto/util.js",
+            "const kHandle = Symbol('kHandle'); module.exports=[kHandle.description,Symbol.keyFor(kHandle)===undefined];",
+        ),
+        (
+            "per_context/primordials.js",
+            "module.exports='application-primordials';",
+        ),
+        (
+            "bootstrap/realm.js",
+            "module.exports=[typeof getInternalBinding,typeof getLinkedBinding];",
+        ),
     ] {
-        let file=directory.path().join("internal").join(name);
+        let file = directory.path().join("internal").join(name);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file,source).unwrap();
+        std::fs::write(file, source).unwrap();
     }
-    let source=format!("const p={};console.log(JSON.stringify(['crypto/util','per_context/primordials','bootstrap/realm'].map(name=>require(p+'/internal/'+name+'.js'))));",serde_json::to_string(&directory.path().to_string_lossy()).unwrap());
+    let source = format!(
+        "const p={};console.log(JSON.stringify(['crypto/util','per_context/primordials','bootstrap/realm'].map(name=>require(p+'/internal/'+name+'.js'))));",
+        serde_json::to_string(&directory.path().to_string_lossy()).unwrap()
+    );
     compare_node_stream_source(&source);
 }
 

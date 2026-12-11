@@ -1,10 +1,15 @@
 use super::property_key::PropertyKey;
 use super::*;
 
+/// The radix a BigInt's `toString` takes by default, and the range it accepts.
+const BIGINT_DEFAULT_RADIX: f64 = 10.0;
+const BIGINT_MIN_RADIX: f64 = 2.0;
+const BIGINT_MAX_RADIX: f64 = 36.0;
+
 impl Vm {
     pub(super) fn install_bigint(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let constructor = self.native_value(Native::BigInt);
-        self.install_bigint_for_realm(p, self.realm.globals, self.object_proto, constructor)
+        self.install_bigint_for_realm(p, self.realm.globals, self.proto.object, constructor)
     }
 
     pub(super) fn install_bigint_for_realm(
@@ -15,9 +20,7 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         self.set_builtin_function_name(constructor, "BigInt")?;
-        let prototype = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
+        let prototype = self.heap.alloc_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .builtin_prototypes
@@ -37,6 +40,19 @@ impl Vm {
             },
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.set_realm_bigint_methods(global, constructor, prototype)?;
+        self.install_builtin_to_string_tag(prototype, "BigInt")?;
+        self.define_realm_bigint_global(p, global, constructor)
+    }
+
+    /// The `BigInt` methods of a realm: `asIntN` and `asUintN` on the constructor, and
+    /// `toString`, `toLocaleString` and `valueOf` on the prototype.
+    fn set_realm_bigint_methods(
+        &mut self,
+        global: Value,
+        constructor: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         self.set_realm_bigint_method(global, constructor, "asIntN", Native::BigIntAsIntN)?;
         self.set_realm_bigint_method(global, constructor, "asUintN", Native::BigIntAsUintN)?;
         self.set_realm_bigint_method(global, prototype, "toString", Native::BigIntToString)?;
@@ -46,10 +62,17 @@ impl Vm {
             "toLocaleString",
             Native::BigIntToLocaleString,
         )?;
-        self.set_realm_bigint_method(global, prototype, "valueOf", Native::BigIntValueOf)?;
-        if self.well_known_symbols.get(WellKnownSymbol::ToStringTag).is_some() {
-            self.install_builtin_to_string_tag(prototype, "BigInt")?;
-        }
+        self.set_realm_bigint_method(global, prototype, "valueOf", Native::BigIntValueOf)
+    }
+
+    /// Binds `BigInt` on the realm's global object: the main realm's through the global
+    /// binding, another realm's as a writable, configurable property.
+    fn define_realm_bigint_global(
+        &mut self,
+        p: &ResidualProgram,
+        global: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         if global == self.realm.globals {
             self.global(p, "BigInt", constructor)
         } else {
@@ -144,10 +167,17 @@ impl Vm {
             .copied()
             .map(|value| self.to_number(p, value))
             .transpose()?
-            .unwrap_or(10.0);
-        let radix = if radix.is_nan() { 10.0 } else { radix.trunc() };
-        if !(2.0..=36.0).contains(&radix) {
-            return Err(self.range_error(p, "toString() radix argument must be between 2 and 36".into()));
+            .unwrap_or(BIGINT_DEFAULT_RADIX);
+        let radix = if radix.is_nan() {
+            BIGINT_DEFAULT_RADIX
+        } else {
+            radix.trunc()
+        };
+        if !(BIGINT_MIN_RADIX..=BIGINT_MAX_RADIX).contains(&radix) {
+            return Err(self.range_error(
+                p,
+                "toString() radix argument must be between 2 and 36".into(),
+            ));
         }
         Ok(self
             .heap
@@ -164,10 +194,16 @@ impl Vm {
         let operand = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         // A BigInt operand is wrapped from its own cell; any other value converts first.
         let wrapped = match self.heap.get(operand) {
-            Some(Cell::BigInt(value)) => crate::staged::bigint_small::wrap_bits(value, width, signed),
+            Some(Cell::BigInt(value)) => {
+                crate::staged::bigint_small::wrap_bits(value, width, signed)
+            }
             _ => {
                 let value = self.to_bigint(p, operand)?;
-                crate::staged::bigint_small::wrap_bits(&crate::bigint::JsBigInt::from(&value), width, signed)
+                crate::staged::bigint_small::wrap_bits(
+                    &crate::bigint::JsBigInt::from(&value),
+                    width,
+                    signed,
+                )
             }
         };
         match wrapped {
@@ -179,9 +215,19 @@ impl Vm {
     /// `BigInt.asIntN` (`signed`) or `BigInt.asUintN` where it runs no guest code and cannot
     /// throw: a width that is a Number integer in [0, 2^53) and a BigInt value. `None` for any other
     /// pair, which the native's general call answers (conversions, errors).
-    pub fn bigint_as_n_steady(&mut self, width: Value, value: Value, signed: bool) -> Option<Value> {
-        let width = width.as_number().filter(|width| (0.0..MAX_SAFE_INTEGER).contains(width) && width.fract() == 0.0)? as usize;
-        let Some(Cell::BigInt(value)) = self.heap.get(value) else { return None };
+    pub fn bigint_as_n_steady(
+        &mut self,
+        width: Value,
+        value: Value,
+        signed: bool,
+    ) -> Option<Value> {
+        let width = width
+            .as_number()
+            .filter(|width| (0.0..MAX_SAFE_INTEGER).contains(width) && width.fract() == 0.0)?
+            as usize;
+        let Some(Cell::BigInt(value)) = self.heap.get(value) else {
+            return None;
+        };
         let wrapped = crate::staged::bigint_small::wrap_bits(value, width, signed).ok()?;
         Some(self.heap.alloc_bigint(wrapped))
     }
@@ -190,7 +236,10 @@ impl Vm {
     /// for any other argument, which the native's general call answers.
     pub fn bigint_of_safe_integer(&mut self, value: Value) -> Option<Value> {
         let integer = crate::vm::operations::safe_integer(value.as_number()?)?;
-        Some(self.heap.alloc_bigint(crate::bigint::JsBigInt::from_digits(integer < 0, &[integer.unsigned_abs()])))
+        Some(self.heap.alloc_bigint(crate::bigint::JsBigInt::from_digits(
+            integer < 0,
+            &[integer.unsigned_abs()],
+        )))
     }
 
     fn bigint_width(

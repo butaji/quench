@@ -6,6 +6,7 @@
 use super::{CollectionEntry, Value};
 use rustc_hash::FxHashMap;
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(crate) struct WeakEntries<T> {
     entries: Vec<T>,
@@ -20,7 +21,10 @@ pub(crate) type WeakSetEntries = WeakEntries<Value>;
 
 impl<T> Default for WeakEntries<T> {
     fn default() -> Self {
-        Self { entries: Vec::new(), positions: FxHashMap::default() }
+        Self {
+            entries: Vec::new(),
+            positions: FxHashMap::default(),
+        }
     }
 }
 
@@ -31,7 +35,11 @@ fn position(index: usize) -> u32 {
 impl<T: CollectionEntry> WeakEntries<T> {
     /// Entries as a snapshot or `retain` left them: keys distinct.
     pub(crate) fn from_entries(entries: Vec<T>) -> Self {
-        let positions = entries.iter().enumerate().map(|(index, entry)| (entry.key(), position(index))).collect();
+        let positions = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (entry.key(), position(index)))
+            .collect();
         Self { entries, positions }
     }
 
@@ -44,11 +52,13 @@ impl<T: CollectionEntry> WeakEntries<T> {
     }
 
     /// Adds `entry` when its key is absent, or replaces the entry holding its key.
+    #[quench_macros::test_visible]
     pub(crate) fn insert(&mut self, entry: T) {
         match self.find(entry.key()) {
             Some(index) => self.entries[index] = entry,
             None => {
-                self.positions.insert(entry.key(), position(self.entries.len()));
+                self.positions
+                    .insert(entry.key(), position(self.entries.len()));
                 self.entries.push(entry);
             }
         }
@@ -78,13 +88,18 @@ impl<T: CollectionEntry> WeakEntries<T> {
         self.entries.len()
     }
 
+    /// Keeps the entries `keep` admits; the key index is rebuilt only when one left.
     pub(crate) fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+        let before = self.entries.len();
         self.entries.retain(keep);
-        *self = Self::from_entries(std::mem::take(&mut self.entries));
+        if self.entries.len() != before {
+            *self = Self::from_entries(std::mem::take(&mut self.entries));
+        }
     }
 
     pub(crate) fn allocated_bytes(&self) -> usize {
-        self.entries.capacity() * size_of::<T>() + self.positions.capacity() * size_of::<(Value, u32)>()
+        self.entries.capacity() * size_of::<T>()
+            + self.positions.capacity() * size_of::<(Value, u32)>()
     }
 }
 

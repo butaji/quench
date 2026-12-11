@@ -4,24 +4,25 @@ use super::*;
 
 impl Vm {
     pub(super) fn install_prototypes(&mut self) {
-        self.object_proto = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
-        self.function_proto = self.alloc_function_in(FunctionRecord {
-            object: Self::empty_object(self.object_proto),
-            kind: FunctionKind::Native(Native::FunctionPrototype),
-            env: Value::NULL,
-        }, self.realm.globals);
+        self.proto.object = self.heap.alloc_object(Self::empty_object(Value::NULL));
+        self.proto.function = self.alloc_function_in(
+            FunctionRecord {
+                object: Self::empty_object(self.proto.object),
+                kind: FunctionKind::Native(Native::FunctionPrototype),
+                env: Value::NULL,
+            },
+            self.realm.globals,
+        );
         for (native, prototype) in [
-            (Native::Object, self.object_proto),
-            (Native::Function, self.function_proto),
+            (Native::Object, self.proto.object),
+            (Native::Function, self.proto.function),
         ] {
             self.realm
                 .intrinsics
                 .builtin_prototypes
                 .insert((self.realm.globals, native), prototype);
         }
-        let object_proto = self.object_proto;
+        let object_proto = self.proto.object;
         self.object_data_mut(self.realm.globals)
             .unwrap()
             .set_proto(object_proto);
@@ -32,8 +33,10 @@ impl Vm {
         let native_print = self.native_value(Native::Print);
         let native_error = self.native_value(Native::PrintError);
         for (name, value) in [
-            ("log", native_print), ("info", native_print),
-            ("warn", native_error), ("error", native_error),
+            ("log", native_print),
+            ("info", native_print),
+            ("warn", native_error),
+            ("error", native_error),
         ] {
             self.set_named(program, console, name, value)?;
         }
@@ -41,19 +44,81 @@ impl Vm {
     }
 
     /// `Date.prototype[@@toPrimitive]`, the method every `Date`'s conversion starts at.
-    pub(in crate::vm) fn install_date_to_primitive(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_date_to_primitive(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let date = self.native_value(Native::Date);
         let prototype_atom = self.prototype_atom();
         let prototype = self.get_property(program, date, prototype_atom)?;
-        let method = self.native_value(Native::DateToPrimitive);
+        self.install_to_primitive(prototype, Native::DateToPrimitive, None)
+    }
+
+    /// `prototype[@@toPrimitive]`: the built-in `native`, of the realm of `global` when given.
+    /// Nothing while the realm lacks the symbol.
+    pub(in crate::vm) fn install_to_primitive(
+        &mut self,
+        prototype: Value,
+        native: Native,
+        global: Option<Value>,
+    ) -> Result<(), JsError> {
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToPrimitive)
+            .is_none()
+        {
+            return Ok(());
+        }
+        let method = match global {
+            Some(global) => self.native_with_realm(native, global, global),
+            None => self.native_value(native),
+        };
         self.set_builtin_function_name(method, "[Symbol.toPrimitive]")?;
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) else { return Ok(()) };
-        self.set_symbol_property(prototype, symbol, method)?;
+        self.define_builtin_symbol_value(prototype, WellKnownSymbol::ToPrimitive, method)?;
+        Ok(())
+    }
+
+    /// `object[@@symbol] = value` as built-ins define their symbol-keyed values: read-only,
+    /// not enumerable, configurable. `false`, defining nothing, while the realm lacks `symbol`.
+    pub(in crate::vm) fn define_builtin_symbol_value(
+        &mut self,
+        object: Value,
+        symbol: WellKnownSymbol,
+        value: Value,
+    ) -> Result<bool, JsError> {
+        let Some(key) = self.well_known_symbols.get(symbol) else {
+            return Ok(false);
+        };
+        self.set_symbol_property(object, key, value)?;
         self.set_property_attributes(
-            prototype,
-            PropertyKey::symbol(symbol),
-            PropertyAttributes { writable: false, enumerable: false, configurable: true, accessor: false, getter: None, setter: None },
+            object,
+            PropertyKey::symbol(key),
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
         );
+        Ok(true)
+    }
+
+    /// `object[@@toStringTag] = tag`, where the realm has the symbol.
+    pub(in crate::vm) fn install_to_string_tag_if_present(
+        &mut self,
+        object: Value,
+        tag: &str,
+    ) -> Result<(), JsError> {
+        if self
+            .well_known_symbols
+            .get(WellKnownSymbol::ToStringTag)
+            .is_some()
+        {
+            let value = self.heap.alloc_string(JsString::from_str(tag));
+            self.define_builtin_symbol_value(object, WellKnownSymbol::ToStringTag, value)?;
+        }
         Ok(())
     }
 
@@ -66,11 +131,19 @@ impl Vm {
         let json = self.heap.alloc_object(Self::empty_object(prototype));
         self.install_builtin_to_string_tag(json, "JSON")?;
         let realm = (global != self.realm.globals).then_some(global);
-        self.install_rows_in_realm(program, json, super::super::native_rows::Holder::Json, realm)?;
+        self.install_rows_in_realm(
+            program,
+            json,
+            super::super::native_rows::Holder::Json,
+            realm,
+        )?;
         self.set_builtin_value_named(global, "JSON", json)
     }
 
-    pub(in crate::vm) fn install_reflect(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_reflect(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let reflect = self.object();
         self.install_native_rows(program, reflect, super::super::native_rows::Holder::Reflect)?;
         self.install_builtin_to_string_tag(reflect, "Reflect")?;
@@ -104,8 +177,14 @@ impl Vm {
     /// Installs `constructor[@@species]`, the accessor every species-reading constructor
     /// carries (configurable, not enumerable, no setter), whose getter `getter` makes; nothing
     /// where the realm has no @@species.
-    pub(in crate::vm) fn install_species(&mut self, constructor: Value, getter: impl FnOnce(&mut Self) -> Value) -> Result<(), JsError> {
-        let Some(species) = self.well_known_symbols.get(WellKnownSymbol::Species) else { return Ok(()) };
+    pub(in crate::vm) fn install_species(
+        &mut self,
+        constructor: Value,
+        getter: impl FnOnce(&mut Self) -> Value,
+    ) -> Result<(), JsError> {
+        let Some(species) = self.well_known_symbols.get(WellKnownSymbol::Species) else {
+            return Ok(());
+        };
         let getter = getter(self);
         self.set_builtin_function_name(getter, "get [Symbol.species]")?;
         self.set_symbol_property(constructor, species, Value::UNDEFINED)?;
@@ -126,24 +205,15 @@ impl Vm {
         object: Value,
         tag: &str,
     ) -> Result<(), JsError> {
-        let symbol = self
+        if self
             .well_known_symbols
             .get(WellKnownSymbol::ToStringTag)
-            .ok_or_else(|| JsError("Symbol.toStringTag is not initialized".into()))?;
+            .is_none()
+        {
+            return Err(JsError("Symbol.toStringTag is not initialized".into()));
+        }
         let value = self.heap.alloc_string(tag.into());
-        self.set_symbol_property(object, symbol, value)?;
-        self.set_property_attributes(
-            object,
-            PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.define_builtin_symbol_value(object, WellKnownSymbol::ToStringTag, value)?;
         Ok(())
     }
 
@@ -183,7 +253,10 @@ impl Vm {
         target: Value,
         holder: super::super::native_rows::Holder,
     ) -> Result<(), JsError> {
-        for row in super::super::native_rows::NATIVE_ROWS.iter().filter(|row| row.holder == holder) {
+        for row in super::super::native_rows::NATIVE_ROWS
+            .iter()
+            .filter(|row| row.holder == holder)
+        {
             self.set_builtin_named(program, target, row.name, row.native)?;
         }
         Ok(())
@@ -196,7 +269,10 @@ impl Vm {
         holder: super::super::native_rows::Holder,
         global: Value,
     ) -> Result<(), JsError> {
-        for row in super::super::native_rows::NATIVE_ROWS.iter().filter(|row| row.holder == holder) {
+        for row in super::super::native_rows::NATIVE_ROWS
+            .iter()
+            .filter(|row| row.holder == holder)
+        {
             let function = self.native_with_realm(row.native, Value::NULL, global);
             self.set_builtin_function_name(function, row.name)?;
             self.set_builtin_value_named(target, row.name, function)?;

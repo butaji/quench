@@ -129,7 +129,11 @@ pub(crate) fn new_tag<S: WasmException>(stage: &mut S, tag: S::Word) -> Result<(
 /// `match`: whether `exception` is caught by the catch tag `expected`. A Wasm exception is caught
 /// by its own tag; a JavaScript exception is caught by `WebAssembly.JSTag` alone. The expected tag
 /// must be a tag.
-pub(crate) fn matches<S: WasmException>(stage: &mut S, exception: S::Word, expected: S::Word) -> Result<S::Word, S::Exit> {
+pub(crate) fn matches<S: WasmException>(
+    stage: &mut S,
+    exception: S::Word,
+    expected: S::Word,
+) -> Result<S::Word, S::Exit> {
     let is_tag = stage.is_tag(expected);
     let invalid = negated(stage, is_tag);
     stage.reject_when(invalid, "invalid Wasm catch tag")?;
@@ -143,7 +147,11 @@ pub(crate) fn matches<S: WasmException>(stage: &mut S, exception: S::Word, expec
 
 /// `payload`: the word of `exception` at `index`. An index past the exception's payload is a
 /// validation failure of the module.
-pub fn payload<S: WasmException>(stage: &mut S, exception: S::Word, index: u32) -> Result<S::Word, S::Exit> {
+pub fn payload<S: WasmException>(
+    stage: &mut S,
+    exception: S::Word,
+    index: u32,
+) -> Result<S::Word, S::Exit> {
     let present = stage.payload_present(exception, index);
     let absent = negated(stage, present);
     stage.reject_when(absent, "Wasm exception payload index out of bounds")?;

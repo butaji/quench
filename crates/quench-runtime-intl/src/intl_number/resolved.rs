@@ -103,7 +103,11 @@ impl Vm {
     ) -> Result<(), JsError> {
         for (name, slot, fallback) in [
             ("minimumIntegerDigits", NUMBER_FORMAT_MIN_INTEGER_SLOT, 1.0),
-            ("minimumFractionDigits", NUMBER_FORMAT_MIN_FRACTION_SLOT, 0.0),
+            (
+                "minimumFractionDigits",
+                NUMBER_FORMAT_MIN_FRACTION_SLOT,
+                0.0,
+            ),
         ] {
             let value = self
                 .hidden_value(this, slot)
@@ -197,9 +201,21 @@ impl Vm {
     /// The rounding mode, priority and trailing zero display as text fields.
     fn resolved_rounding_fields(&mut self, result: Value, this: Value) -> Result<(), JsError> {
         for (key, slot, default) in [
-            ("roundingMode", NUMBER_FORMAT_ROUNDING_MODE_SLOT, "halfExpand"),
-            ("roundingPriority", NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT, "auto"),
-            ("trailingZeroDisplay", NUMBER_FORMAT_TRAILING_ZERO_SLOT, "auto"),
+            (
+                "roundingMode",
+                NUMBER_FORMAT_ROUNDING_MODE_SLOT,
+                "halfExpand",
+            ),
+            (
+                "roundingPriority",
+                NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT,
+                "auto",
+            ),
+            (
+                "trailingZeroDisplay",
+                NUMBER_FORMAT_TRAILING_ZERO_SLOT,
+                "auto",
+            ),
         ] {
             let text = self
                 .hidden_string(this, slot)

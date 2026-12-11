@@ -126,6 +126,20 @@ pub(crate) fn decode_units_limited(
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// A byte that is no digit of either alphabet (`BASE64_DIGITS`).
+const NOT_BASE64: u8 = u8::MAX;
+/// Each byte's digit in either alphabet, derived from `B64` with the URL-safe `-` and `_`.
+const BASE64_DIGITS: [u8; 256] = {
+    let mut digits = [NOT_BASE64; 256];
+    let mut digit = 0;
+    while digit < B64.len() {
+        digits[B64[digit] as usize] = digit as u8;
+        digit += 1;
+    }
+    digits[b'-' as usize] = digits[b'+' as usize];
+    digits[b'_' as usize] = digits[b'/' as usize];
+    digits
+};
 
 pub(crate) fn is_standard_base64_digit(byte: u8) -> bool {
     B64.contains(&byte)
@@ -158,14 +172,10 @@ pub(crate) fn base64_decode(input: &[u8]) -> Vec<u8> {
         if byte == b'=' {
             break;
         }
-        let mapped = match byte {
-            b'-' => b'+',
-            b'_' => b'/',
-            other => other,
-        };
-        let Some(digit) = B64.iter().position(|c| *c == mapped) else {
+        let digit = BASE64_DIGITS[byte as usize];
+        if digit == NOT_BASE64 {
             continue;
-        };
+        }
         acc = (acc << 6) | digit as u32;
         bits += 6;
         if bits >= 8 {
@@ -183,7 +193,10 @@ pub(crate) fn hex_decode(input: &[u8]) -> Vec<u8> {
         if pair.len() < 2 {
             break;
         }
-        let (Some(hi), Some(lo)) = (char::from(pair[0]).to_digit(16), char::from(pair[1]).to_digit(16)) else {
+        let (Some(hi), Some(lo)) = (
+            char::from(pair[0]).to_digit(16),
+            char::from(pair[1]).to_digit(16),
+        ) else {
             break;
         };
         out.push(((hi << 4) | lo) as u8);

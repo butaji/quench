@@ -12,14 +12,14 @@ use crate::heap::{WasmHostTarget, WasmObjectSlot};
 use crate::{WasmType, WasmValue};
 use wasmparser::ExternalKind;
 
+mod descriptors_tables_globals;
+mod emscripten_memcpy;
+mod export_objects;
+mod import_resolution;
 mod installation;
 mod module_compile;
 mod native_calls;
-mod import_resolution;
-mod export_objects;
-mod emscripten_memcpy;
 mod value_conversion;
-mod descriptors_tables_globals;
 
 /// The WebAssembly JS API's entries the VM's native dispatch reaches, installed by the binary
 /// (`enable_wasm_js`): `Vm::new` and an image whose program can reach WebAssembly
@@ -43,21 +43,37 @@ pub fn enable_wasm_js() {
 
 impl Vm {
     fn wasm_js_routes(&mut self, p: &ResidualProgram) -> Result<&'static WasmJsRoutes, JsError> {
-        WASM_JS_ROUTES.get().ok_or_else(|| self.type_error(p, "WebAssembly is not linked into this image".into()))
+        WASM_JS_ROUTES
+            .get()
+            .ok_or_else(|| self.type_error(p, "WebAssembly is not linked into this image".into()))
     }
 
     /// `WebAssembly`'s lazy initializer, through the installed API (`enable_wasm_js`).
-    pub(super) fn install_webassembly_routed(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
+    pub(super) fn install_webassembly_routed(
+        &mut self,
+        p: &ResidualProgram,
+    ) -> Result<(), JsError> {
         (self.wasm_js_routes(p)?.install)(self, p)
     }
 
     /// A WebAssembly JS API native's call, through the installed API.
-    pub(super) fn call_wasm_js_routed(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn call_wasm_js_routed(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         (self.wasm_js_routes(p)?.call)(self, p, native, this, args)
     }
 
     /// A WebAssembly JS API constructor's construction, through the installed API.
-    pub(super) fn construct_wasm_js_routed(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Result<Value, JsError> {
+    pub(super) fn construct_wasm_js_routed(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         (self.wasm_js_routes(p)?.construct)(self, p, native, args)
     }
 }
@@ -65,8 +81,7 @@ impl Vm {
 #[path = "wasm_js/copy_shape.rs"]
 mod copy_shape;
 
-/// Arguments of a Wasm call that a JavaScript caller passes without a heap allocation.
-pub(super) const WASM_INLINE_ARGUMENTS: usize = 8;
+use super::call_arguments::INLINE_ARGUMENTS;
 
 /// Whether a value of `ty` may encode into a fresh heap cell (`Vm::encode_wasm_value`): 64-bit
 /// payloads outside the in-place range (`Vm::encode_bits64`) and vectors. 32-bit values encode
@@ -131,7 +146,15 @@ impl Default for WasmJsIntrinsics {
 
 impl WasmJsIntrinsics {
     pub(crate) fn roots(&self) -> [Value; 7] {
-        [self.module, self.instance, self.memory, self.table, self.global, self.tag, self.js_tag]
+        [
+            self.module,
+            self.instance,
+            self.memory,
+            self.table,
+            self.global,
+            self.tag,
+            self.js_tag,
+        ]
     }
 }
 
@@ -192,7 +215,13 @@ const INTERFACES: &[Interface] = &[
             Some(Native::WasmGlobalValueSetter),
         )],
     },
-    Interface { name: "Tag", constructor: Native::WasmTag, statics: &[], methods: &[], getters: &[] },
+    Interface {
+        name: "Tag",
+        constructor: Native::WasmTag,
+        statics: &[],
+        methods: &[],
+        getters: &[],
+    },
 ];
 
 const NAMESPACE_FUNCTIONS: &[(&str, Native)] = &[
@@ -202,8 +231,16 @@ const NAMESPACE_FUNCTIONS: &[(&str, Native)] = &[
 ];
 
 fn wasm_source_consumer_name(native: Native) -> &'static str {
-    NAMESPACE_FUNCTIONS.iter().find(|(_, operation)| *operation == native).map(|(name, _)| *name)
-        .or_else(|| INTERFACES.iter().find(|interface| interface.constructor == native).map(|interface| interface.name))
+    NAMESPACE_FUNCTIONS
+        .iter()
+        .find(|(_, operation)| *operation == native)
+        .map(|(name, _)| *name)
+        .or_else(|| {
+            INTERFACES
+                .iter()
+                .find(|interface| interface.constructor == native)
+                .map(|interface| interface.name)
+        })
         .expect("Wasm source consumer has installed API metadata")
 }
 
@@ -239,7 +276,8 @@ pub(super) fn is_wasm_js_native(native: Native) -> bool {
             | Native::WasmGlobal
             | Native::WasmGlobalValueGetter
             | Native::WasmGlobalValueSetter
-            | Native::WasmGlobalValueOf | Native::WasmTag
+            | Native::WasmGlobalValueOf
+            | Native::WasmTag
             | Native::WasmExportedFunction
     )
 }
@@ -251,7 +289,8 @@ pub(super) fn is_wasm_js_constructor(native: Native) -> bool {
             | Native::WasmInstance
             | Native::WasmMemory
             | Native::WasmTable
-            | Native::WasmGlobal | Native::WasmTag
+            | Native::WasmGlobal
+            | Native::WasmTag
     )
 }
 
@@ -271,7 +310,8 @@ pub(super) const fn wasm_js_native_length(native: Native) -> Option<f64> {
         | Native::WasmTableGet
         | Native::WasmTableSet
         | Native::WasmGlobal
-        | Native::WasmGlobalValueSetter | Native::WasmTag
+        | Native::WasmGlobalValueSetter
+        | Native::WasmTag
         | Native::WasmCompileError
         | Native::WasmLinkError
         | Native::WasmRuntimeError => 1.0,
@@ -317,7 +357,10 @@ fn reference_value_type(element_type: wasmparser::RefType) -> WasmType {
 
 /// `reference_value_type` for a type `declarations` may name. A type the conversions have
 /// no form for (a shared one) converts as `externref` did before GC types reached them.
-fn reference_value_type_in(element_type: wasmparser::RefType, declarations: &crate::WasmTypes) -> WasmType {
+fn reference_value_type_in(
+    element_type: wasmparser::RefType,
+    declarations: &crate::WasmTypes,
+) -> WasmType {
     declarations
         .callable_value_type(wasmparser::ValType::Ref(element_type))
         .unwrap_or_else(|| WasmType::Reference {
@@ -327,10 +370,10 @@ fn reference_value_type_in(element_type: wasmparser::RefType, declarations: &cra
 }
 
 impl Vm {
-
     /// The one Exported Function wrapping Wasm callable `function` (a Wasm closure or a
     /// host function), made on first request. Its name is the callable's index in the module
     /// exporting it when known.
+    #[quench_macros::test_visible]
     pub(super) fn wasm_js_function(
         &mut self,
         function: Value,
@@ -340,6 +383,7 @@ impl Vm {
             return Ok(Value::NULL);
         }
         if let Some(wrapper) = self
+            .module
             .wasm_exported_functions
             .get(&function)
             .and_then(|handle| self.heap.weak_value(*handle))
@@ -359,16 +403,15 @@ impl Vm {
             .heap
             .weak_handle(wrapper)
             .expect("a fresh wrapper is a heap cell");
-        self.wasm_exported_functions.insert(function, handle);
+        self.module.wasm_exported_functions.insert(function, handle);
         Ok(wrapper)
     }
-
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, rc::Rc};
     use crate::{Engine, ExecutionMode, Runtime, test_host::TestHost};
+    use std::{cell::RefCell, rc::Rc};
 
     const EMPTY_MODULE: &[u8] = b"\0asm\x01\0\0\0";
 
@@ -408,14 +451,20 @@ mod tests {
     fn validation_runs_without_a_host_compiler_in_interpreter_and_jit_modes() {
         fn validate(host: &mut TestHost, bytes: &[u8], mode: ExecutionMode) -> bool {
             assert_eq!(bytes, EMPTY_MODULE);
-            host.state::<RefCell<Vec<ExecutionMode>>>().borrow_mut().push(mode);
+            host.state::<RefCell<Vec<ExecutionMode>>>()
+                .borrow_mut()
+                .push(mode);
             true
         }
-        let source = format!("if (!WebAssembly.validate(new Uint8Array({EMPTY_MODULE:?}))) throw 'validation required a compiler';");
+        let source = format!(
+            "if (!WebAssembly.validate(new Uint8Array({EMPTY_MODULE:?}))) throw 'validation required a compiler';"
+        );
         let program = Engine::specialize(&source, "validation-only.js").unwrap();
         for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
             let calls = Rc::new(RefCell::new(Vec::<ExecutionMode>::new()));
-            let host = TestHost::default().with_state(calls.clone()).with_wasm_validation(validate);
+            let host = TestHost::default()
+                .with_state(calls.clone())
+                .with_wasm_validation(validate);
             let mut runtime = Runtime::new(host);
             runtime.set_execution_mode(mode);
             runtime.execute(&program).unwrap();
@@ -425,7 +474,7 @@ mod tests {
 }
 
 /// An exported Wasm function's call as `Vm::wasm_export_frame_call` admits it, for the
-/// wrapper `callee` (`LaneStack::wasm_export`).
+/// wrapper `callee` (`LaneStack::callees.wasm_export`).
 #[derive(Clone, Copy)]
 pub(super) struct WasmExportCall {
     callee: Value,

@@ -19,7 +19,17 @@ impl Vm {
         arguments: &[Value],
         destination: crate::bytecode::Register,
     ) -> Option<Result<StepResult, JsError>> {
-        self.push_in_loop_activation(p, f, pc, target, callee, this, arguments, destination, CallCompletion::Value)
+        self.push_in_loop_activation(
+            p,
+            f,
+            pc,
+            target,
+            callee,
+            this,
+            arguments,
+            destination,
+            CallCompletion::Value,
+        )
     }
 
     /// `push_in_loop_call` completing as `completion`: a construction's (`Constructor`) is
@@ -37,8 +47,22 @@ impl Vm {
         destination: crate::bytecode::Register,
         completion: CallCompletion,
     ) -> Option<Result<StepResult, JsError>> {
-        let new_target = matches!(completion, CallCompletion::Constructor(_) | CallCompletion::DerivedConstructor).then_some(callee);
-        self.push_in_loop_construction(p, f, pc, (program, id, env), (callee, new_target), this, arguments, destination, completion)
+        let new_target = matches!(
+            completion,
+            CallCompletion::Constructor(_) | CallCompletion::DerivedConstructor
+        )
+        .then_some(callee);
+        self.push_in_loop_construction(
+            p,
+            f,
+            pc,
+            (program, id, env),
+            (callee, new_target),
+            this,
+            arguments,
+            destination,
+            completion,
+        )
     }
 
     /// `push_in_loop_activation` with [[Construct]]'s `new.target` given: `Some` binds the
@@ -58,7 +82,7 @@ impl Vm {
         destination: crate::bytecode::Register,
         completion: CallCompletion,
     ) -> Option<Result<StepResult, JsError>> {
-        let caller_program = self.active_program;
+        let caller_program = self.active.program;
         let callee_residual = if program == caller_program {
             None
         } else {
@@ -69,14 +93,54 @@ impl Vm {
         if callee_residual.is_some() {
             self.set_active_program(program);
         }
+        let call_guard = self.with_construction_target(new_target, callee, |vm| {
+            vm.push_general_user_frame(
+                callee_residual.as_deref().unwrap_or(p),
+                id,
+                env,
+                this,
+                arguments,
+                CallContext::user_function(id, callee),
+            )
+        });
+        self.finish_in_loop_push(caller_program, call_guard, destination, completion)
+    }
+
+    /// Binds `new_target`'s construction target (`set_construct_target`) while `push` pushes the callee's frame; a
+    /// call (`None`) leaves the target as it is.
+    fn with_construction_target<T>(
+        &mut self,
+        new_target: Option<Value>,
+        callee: Value,
+        push: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let constructs = new_target.is_some();
-        if let Some(new_target) = new_target { self.set_construct_target(Some(ConstructionTarget { callee, new_target })); }
-        let call_guard = self.push_general_user_frame(callee_residual.as_deref().unwrap_or(p), id, env, this, arguments,
-            CallContext::user_function(id, callee));
-        if constructs { self.set_construct_target(None); }
+        if let Some(new_target) = new_target {
+            self.set_construct_target(Some(ConstructionTarget { callee, new_target }));
+        }
+        let pushed = push(self);
+        if constructs {
+            self.set_construct_target(None);
+        }
+        pushed
+    }
+
+    /// The result of an in-loop push: a refused activation restores the caller's program `caller_program`, and a
+    /// pushed one yields its `StepResult::PushFrame`.
+    fn finish_in_loop_push(
+        &mut self,
+        caller_program: ProgramId,
+        call_guard: Result<crate::stack::GuestCallGuard, JsError>,
+        destination: crate::bytecode::Register,
+        completion: CallCompletion,
+    ) -> Option<Result<StepResult, JsError>> {
         if call_guard.is_err() {
             self.set_active_program(caller_program);
         }
-        Some(call_guard.map(|call_guard| StepResult::PushFrame { destination, call_guard, completion }))
+        Some(call_guard.map(|call_guard| StepResult::PushFrame {
+            destination,
+            call_guard,
+            completion,
+        }))
     }
 }

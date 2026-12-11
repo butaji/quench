@@ -29,7 +29,10 @@ print([new Once().m(), kept.map((k) => k.v + ":" + (new k().get() === k)).join()
 "#;
     let program = Engine::specialize(source, "class-clone.js").unwrap();
     program.compile_released();
-    let clones = program.functions[0].instructions().filter(|instruction| instruction.op() == crate::bytecode::Op::CloneEnv).count();
+    let clones = program.functions[0]
+        .instructions()
+        .filter(|instruction| instruction.op() == crate::bytecode::Op::CloneEnv)
+        .count();
     assert!(clones >= 1);
     program.validate().unwrap();
     assert_eq!(output(source), ["1|0:true,1:true,2:true"]);

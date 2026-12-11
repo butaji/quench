@@ -1,6 +1,6 @@
 //! An object's inline property values leaving their payload word for the arena.
-use super::{Heap, ValueArena};
 use super::cell::Object;
+use super::{Heap, ValueArena};
 use crate::Value;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
 
@@ -9,9 +9,13 @@ impl Heap {
     /// cannot hold does, so each slot has an address native code can write
     /// (`flat_property_mut_ptr_unchecked`). It may grow the arena: take no slot address first.
     pub fn spill_inline_properties(&mut self, object: Value) {
-        let Some((data, properties)) = self.object_and_arena_mut(object) else { return };
+        let Some((data, properties)) = self.object_and_arena_mut(object) else {
+            return;
+        };
         let length = properties.len(data.properties());
-        let Some(values) = data.inline_properties().filter(|_| length > 0) else { return };
+        let Some(values) = data.inline_properties().filter(|_| length > 0) else {
+            return;
+        };
         widen_inline_storage(data, properties, data.shape(), length, 0, values[0]);
     }
 
@@ -38,6 +42,7 @@ pub(super) fn widen_inline_storage(
     let mut values = data.inline_properties().expect("inline storage");
     values[slot] = value;
     let moved = properties.with_values(shape, &values[..length]);
-    let previous = data.replace_property_storage(moved, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], properties);
+    let previous =
+        data.replace_property_storage(moved, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], properties);
     properties.release(previous);
 }

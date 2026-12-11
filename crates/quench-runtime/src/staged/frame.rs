@@ -7,6 +7,9 @@ use core::mem::{offset_of, size_of};
 /// Bytes in a word: frame offsets are byte counts, context and window indices are word counts.
 const WORD_BYTES: usize = size_of::<usize>();
 
+/// Bytes in a stored `Value` word, which a frame's context slot offsets count in (eight on every target).
+pub const VALUE_WORD_BYTES: usize = 8;
+
 /// The four words every frame starts with, in address order.
 #[repr(C)]
 #[allow(dead_code)]
@@ -67,7 +70,8 @@ pub const CONTEXT_THIS: usize = context_index(offset_of!(ContextWords, this));
 pub const CONTEXT_ENV: usize = context_index(offset_of!(ContextWords, env));
 pub const CONTEXT_CAPTURE: usize = context_index(offset_of!(ContextWords, capture));
 pub const CONTEXT_CALL: usize = context_index(offset_of!(ContextWords, call));
-pub const CONTEXT_CALLER_REGISTERS: usize = context_index(offset_of!(ContextWords, caller_registers));
+pub const CONTEXT_CALLER_REGISTERS: usize =
+    context_index(offset_of!(ContextWords, caller_registers));
 pub const CONTEXT_CALLER_BASE: usize = context_index(offset_of!(ContextWords, caller_base));
 pub const CONTEXT_PACKED: usize = context_index(offset_of!(ContextWords, packed));
 pub const CONTEXT_CALLEE: usize = context_index(offset_of!(ContextWords, callee));
@@ -131,15 +135,24 @@ pub(crate) const ENV_FLAG: u64 = 1 << PackedFlag::Env as u32;
 pub const COMPLETION_FLAG: u64 = 1 << PackedFlag::Completion as u32;
 pub(crate) const CROSSES_FLAG: u64 = 1 << PackedFlag::Crosses as u32;
 pub(crate) const OWNS_FLAG: u64 = 1 << PackedFlag::Owns as u32;
-pub(crate) const SIDE_FLAGS: u64 = KEEPS_FLAG | ENV_FLAG | COMPLETION_FLAG | CROSSES_FLAG | OWNS_FLAG;
+pub(crate) const SIDE_FLAGS: u64 =
+    KEEPS_FLAG | ENV_FLAG | COMPLETION_FLAG | CROSSES_FLAG | OWNS_FLAG;
 pub const ARGC_SHIFT: u32 = FLAG_BASE + FLAG_BITS;
 const _: () = assert!(PLAIN_FLAG == 1 << 32);
 const _: () = assert!(BODY_FLAG == 1 << 33);
 const _: () = assert!(NATIVE_FLAG == 1 << 34);
 const _: () = assert!(ARGC_SHIFT == 48);
-const _: () = assert!(KEEPS_FLAG == 1 << 35 && ENV_FLAG == 1 << 36 && COMPLETION_FLAG == 1 << 37 && CROSSES_FLAG == 1 << 38);
+const _: () = assert!(
+    KEEPS_FLAG == 1 << 35
+        && ENV_FLAG == 1 << 36
+        && COMPLETION_FLAG == 1 << 37
+        && CROSSES_FLAG == 1 << 38
+);
 const _: () = assert!(OWNS_FLAG == 1 << 40);
-const _: () = assert!((PackedFlag::Wasm as u32) < ARGC_SHIFT, "the flags fit below argc");
+const _: () = assert!(
+    (PackedFlag::Wasm as u32) < ARGC_SHIFT,
+    "the flags fit below argc"
+);
 
 /// The plain activations' words (`PlainFrames`), in address order: depth, innermost window,
 /// program.
@@ -163,7 +176,7 @@ const _: () = assert!(PLAIN_PROGRAM_AT == 16);
 /// asserts them against `size_of::<Activation>()` and `KIND_OFFSET`.
 pub const ACTIVATION_BYTES: usize = 128;
 pub const ACTIVATION_KIND_OFFSET: usize = 72;
-/// The tag of a native direct call's frame (`quench_bjit::shared_words::KIND_NATIVE`, asserted equal by the runtime).
+/// The tag of a native direct call's frame.
 pub const KIND_NATIVE: u8 = 0;
 
 /// The Wasm stitched frame's header words, before its registers. The entry writes them and the

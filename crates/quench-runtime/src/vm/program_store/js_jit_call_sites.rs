@@ -3,8 +3,13 @@
 use super::*;
 
 impl ProgramStore {
+    #[quench_macros::test_visible]
     #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
-    pub(in crate::vm) fn js_jit_field_cache_probes(&self, id: ProgramId, function: u32) -> Option<u64> {
+    pub(in crate::vm) fn js_jit_field_cache_probes(
+        &self,
+        id: ProgramId,
+        function: u32,
+    ) -> Option<u64> {
         self.js_jit_diagnostics
             .as_ref()?
             .get(&(id.raw(), function))
@@ -36,10 +41,8 @@ impl ProgramStore {
             .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
         {
             counters.field_cache_probes = counters.field_cache_probes.saturating_add(1);
-            counters.field_cache_hits = counters
-                .field_cache_hits
-                .saturating_add(u64::from(hit));
-            let site = counters.field_cache_sites.entry(cache_site).or_default();
+            counters.field_cache_hits = counters.field_cache_hits.saturating_add(u64::from(hit));
+            let site = grown_slot(&mut counters.field_cache_sites, usize::from(cache_site));
             site.0 = site.0.saturating_add(1);
             site.1 = site.1.saturating_add(u64::from(hit));
         }
@@ -57,8 +60,7 @@ impl ProgramStore {
             .as_mut()
             .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
         {
-            counters.field_store_cache_probes =
-                counters.field_store_cache_probes.saturating_add(1);
+            counters.field_store_cache_probes = counters.field_store_cache_probes.saturating_add(1);
             counters.field_store_cache_hits = counters
                 .field_store_cache_hits
                 .saturating_add(u64::from(hit));
@@ -150,48 +152,6 @@ impl ProgramStore {
         attempts % JS_JIT_CALL_DIAGNOSTIC_SAMPLE_INTERVAL == 0
     }
 
-    #[cfg(any(all(test, not(quench_profiled)), feature = "test-support"))]
-    pub(in crate::vm) fn js_jit_call_site_counts(
-        &self,
-        id: ProgramId,
-        function: u32,
-    ) -> Option<Vec<(
-        u32,
-        u16,
-        u64,
-        [u64; JsJitCallOutcome::COUNT],
-        Option<(u32, u32)>,
-        u64,
-        u64,
-        u64,
-        u64,
-        [u64; JsJitCallOutcome::COUNT],
-    )>> {
-        self.js_jit_diagnostics
-            .as_ref()?
-            .get(&(id.raw(), function))
-            .map(|counters| {
-                counters
-                    .call_sites
-                    .iter()
-                    .map(|site| {
-                        (
-                            site.pc,
-                            site.opcode,
-                            site.attempts,
-                            site.outcomes,
-                            site.direct_target,
-                            site.direct_target_calls,
-                            site.alternate_target_calls,
-                            site.other_target_calls,
-                            site.sampled_calls,
-                            site.sampled_call_ns,
-                        )
-                    })
-                    .collect()
-            })
-    }
-
     pub fn record_js_jit_fallback_entry(&mut self, id: ProgramId, function: u32) {
         if let Some(counters) = self
             .js_jit_diagnostics
@@ -220,3 +180,4 @@ impl ProgramStore {
         }
     }
 }
+

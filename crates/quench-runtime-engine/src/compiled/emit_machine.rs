@@ -17,9 +17,9 @@ pub(crate) mod vector;
 
 use super::object_slots::Emit;
 use super::{Body, Emitter, RegionCore, VECTOR_IR};
-use quench_runtime::staged::machine::{Lane, Machine};
 use cranelift_codegen::ir::{self, types};
 use cranelift_frontend::FunctionBuilder;
+use quench_runtime::staged::machine::{Lane, Machine};
 
 /// Implements a machine trait for every backend (`Builds`): the one body, over each builder type;
 /// a blanket impl over `Builds` is not allowed for the core's machine traits.
@@ -30,7 +30,6 @@ macro_rules! for_each_builder {
         impl<'b> $tr for crate::compiled::Body<'b> { $($body)* }
         impl<'a, 'b> $tr for crate::compiled::object_slots::Emit<'a, 'b> { $($body)* }
         impl<'a, 'b> $tr for crate::compiled::Emitter<'a, 'b> { $($body)* }
-        impl<'a, 'b> $tr for crate::compiled::lane_region::Lowering<'a, 'b> { $($body)* }
     };
 }
 pub(crate) use for_each_builder;
@@ -40,13 +39,23 @@ pub(crate) use for_each_builder;
 quench_runtime::projection!(Raw<'_> => Emit);
 quench_runtime::projection!(crate::compiled::RegionCore<'_> => Emit);
 quench_runtime::projection!(crate::compiled::Body<'_> => Emit);
-quench_runtime::projection!(crate::compiled::lane_region::Lowering<'_, '_> => Emit);
-
 
 /// A backend that builds into one Cranelift function: the accessor the primitive bodies are
 /// written over.
 pub(crate) trait Builds<'b> {
     fn function_builder(&mut self) -> &mut FunctionBuilder<'b>;
+    /// The convention of a word call (`call_words`, `call_lanes`), whose target is Rust (an
+    /// `extern "C"` callout): the target ISA's default. A function under the default calls it
+    /// with its own; a Wasm body runs under `Tail` and carries its ISA's default (`Emitter`).
+    fn callout_call_conv(&mut self) -> cranelift_codegen::isa::CallConv {
+        let own = self.function_builder().func.signature.call_conv;
+        debug_assert_ne!(
+            own,
+            cranelift_codegen::isa::CallConv::Tail,
+            "a Tail body names its callout convention"
+        );
+        own
+    }
 }
 
 /// A bare builder as a backend: the emitters of a function that no tier owns (a stencil, a
@@ -66,12 +75,16 @@ pub(crate) fn raw<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> &'a mut Raw<'
 impl<'b> std::ops::Deref for Raw<'b> {
     type Target = FunctionBuilder<'b>;
     #[inline(always)]
-    fn deref(&self) -> &FunctionBuilder<'b> { &self.0 }
+    fn deref(&self) -> &FunctionBuilder<'b> {
+        &self.0
+    }
 }
 
 impl<'b> std::ops::DerefMut for Raw<'b> {
     #[inline(always)]
-    fn deref_mut(&mut self) -> &mut FunctionBuilder<'b> { &mut self.0 }
+    fn deref_mut(&mut self) -> &mut FunctionBuilder<'b> {
+        &mut self.0
+    }
 }
 
 impl<'b> Builds<'b> for Raw<'b> {
@@ -101,6 +114,11 @@ impl<'b> Builds<'b> for Emit<'_, 'b> {
 impl<'b> Builds<'b> for Emitter<'_, 'b> {
     fn function_builder(&mut self) -> &mut FunctionBuilder<'b> {
         &mut self.body.core.builder
+    }
+    /// The ISA's default: the body itself runs under `Tail`, whose stack arguments (a seventh word
+    /// on x64) are the callee's to pop, which a callout never does.
+    fn callout_call_conv(&mut self) -> cranelift_codegen::isa::CallConv {
+        self.call_conv
     }
 }
 

@@ -1,16 +1,34 @@
 //! One residual function's Cranelift code (`lower`): a block per reached instruction, its
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
-//! widening its target's kinds ask for (an int32 that joins a Number).
-use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
-use super::lower::{Edge, Key, Module, Variables, EDGES};
-use super::ops::{self, int_condition};
-use oxc_ast::ast::UnaryOperator as U;
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bytecode::{ControlFlowLayout, Op, Operand, OperandKind, WideInstruction};
-use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
-use quench_runtime::cranelift_frontend::FunctionBuilder;
-use quench_runtime::staged::{Domain, NumberOperation, Overflow};
-use quench_runtime::vm::operations::NumberUnary;
+//! widening its target's kinds ask for (an int32 that joins a Number). The instruction rows
+//! are split by what they lower: `step` (the row and hand-written arms), `control` (jumps,
+//! returns and handlers), `values` (register reads and writes), `conform` (joins), `arguments`,
+//! `numbers`, `calls`, `stack` (growing arrays) and `text` (captured pieces).
+use super::kinds::{self, Context, FunctionKinds, Val};
+use super::lower::{EDGES, Edge, Key, Module, Variables};
+use quench_layers::engine::closed_code::{self as code, frontend::FunctionBuilder, ir};
+use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::Operation;
+
+#[path = "emit/arguments.rs"]
+mod arguments;
+#[path = "emit/calls.rs"]
+mod calls;
+#[path = "emit/conform.rs"]
+mod conform;
+#[path = "emit/control.rs"]
+mod control;
+#[path = "emit/numbers.rs"]
+mod numbers;
+#[path = "emit/stack.rs"]
+mod stack;
+#[path = "emit/step.rs"]
+mod step;
+#[path = "emit/text.rs"]
+mod text;
+#[path = "emit/values.rs"]
+mod values;
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
 /// an argument's bytes and length (a null pointer for `undefined`).
@@ -27,71 +45,174 @@ pub(super) enum Held {
 
 pub(super) struct Emitter<'a, 'f> {
     pub(super) module: &'a Module<'a>,
-    pub(super) data: &'a mut crate::aot::replay::Data,
+    pub(super) data: &'a mut crate::aot::replay_data::Data,
     pub(super) b: &'a mut FunctionBuilder<'f>,
     pub(super) index: u32,
     pub(super) kinds: &'a FunctionKinds,
-    code: Vec<WideInstruction>,
+    pub(super) code: Vec<WideInstruction>,
     pub(super) registers: usize,
-    blocks: Vec<Option<ir::Block>>,
+    pub(super) blocks: Vec<Option<ir::Block>>,
+    /// How many reached instructions enter each pc (`register_emit::entries`).
+    pub(super) entries: Vec<u32>,
+    /// The instruction a fused branch consumed (`register_emit::value_flow`): no predecessor reaches it, so it is not emitted.
+    pub(super) skipped: Option<usize>,
     pub(super) vars: Variables,
-    edges: Vec<Option<ir::FuncRef>>,
+    /// The fields of `this` a store makes available to the reads after it (`field_cache`).
+    pub(super) fields: super::field_cache::FieldCache,
+    /// Whether a call was emitted at a pc the field table does not kill at (`note_call`); the function then fails.
+    pub(super) call_unkilled: bool,
+    pub(super) edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
+    /// The pc of the instruction being lowered: a call there is protected where a handler's range holds it.
+    pub(super) at: usize,
+    provenance: Provenance,
+    /// The loops emitted twice (`loop_copy`), and the copy whose fast span is being emitted.
+    pub(super) copies: Vec<super::loop_copy::Copy>,
+    pub(super) active: Option<usize>,
+    /// The function's block a row's failed check restarts the run from (`trap_block`), once made.
+    pub(super) trap_block: Option<ir::Block>,
+    /// The pcs of the program's entry that may run more than once (inside a loop), where it is the function emitted:
+    /// any other pc of it runs once per program (`object_emit::arena_object`). `None` for every other function.
+    pub(super) repeated: Option<quench_runtime::bitset::BitSet>,
+}
+
+/// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
+/// their staged row (`closed::step`) or folded away by a Static fact (`decided`). Nothing else lowers one: an
+/// instruction neither takes declines the program.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Provenance {
+    pub(crate) row: usize,
+    pub(crate) folded: usize,
+}
+
+impl std::ops::AddAssign for Provenance {
+    fn add_assign(&mut self, other: Self) {
+        self.row += other.row;
+        self.folded += other.folded;
+    }
 }
 
 impl<'a, 'f> Emitter<'a, 'f> {
-    pub(super) fn new(module: &'a Module<'a>, data: &'a mut crate::aot::replay::Data, b: &'a mut FunctionBuilder<'f>, index: u32,
-        kinds: &'a FunctionKinds) -> Result<Self, String> {
+    pub(super) fn new(
+        module: &'a Module<'a>,
+        data: &'a mut crate::aot::replay_data::Data,
+        b: &'a mut FunctionBuilder<'f>,
+        index: u32,
+        kinds: &'a FunctionKinds,
+    ) -> Result<Self, String> {
         let bodies = &module.analysis.bodies;
         let code: Vec<WideInstruction> = bodies.code(index).to_vec();
-        let leaders = leaders(&code);
-        let blocks = kinds.states.iter().zip(&leaders).map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block())).collect();
+        let blocks = entry_blocks(b, kinds, &block_leaders(module, index, &code));
+        let copies = super::loop_copy::build(b, &blocks, super::loop_version::plan(module, kinds));
         Ok(Self {
-            module, data, b, index, kinds, code, registers: bodies.registers(index), blocks,
-            vars: Variables::new(module.pointer), edges: vec![None; EDGES.len()],
-            scratch: std::cell::RefCell::new(kinds::Out { calls: Vec::new(), facts: module.analysis.facts.clone() }),
+            module,
+            data,
+            b,
+            index,
+            kinds,
+            entries: super::register_emit::entries(&code, &kinds.states),
+            fields: field_table(module, index, kinds, &code),
+            vars: variables(module, &code),
+            repeated: (index == module.analysis.entry).then(|| super::loop_access::in_loops(&code)),
+            registers: bodies.registers(index),
+            scratch: scratch(module),
+            call_unkilled: false,
+            edges: vec![None; EDGES.len()],
+            provenance: Provenance::default(),
+            at: 0,
+            skipped: None,
+            copies,
+            active: None,
+            trap_block: None,
+            blocks,
+            code,
         })
     }
 
-    /// Emits the function and finishes its builder.
-    pub(super) fn run(mut self) -> Result<(), String> {
+    /// Emits the function and finishes its builder: where its instructions came from.
+    pub(super) fn run(mut self) -> Result<Provenance, String> {
         let entry = self.b.create_block();
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.parameters(entry)?;
-        if self.index == self.module.analysis.entry {
-            self.edge_call(Edge::IgnoreSigpipe, &[]);
+        self.prologue()?;
+        self.emit_instructions()?;
+        for copy in 0..self.copies.len() {
+            self.emit_copy(copy)?;
         }
-        if self.kinds.region {
-            let mark = self.edge_call(Edge::ArenaMark, &[])[0];
-            let var = self.vars.get(self.b, Key::Mark);
-            self.b.def_var(var, mark);
-        }
-        let first = self.blocks.first().copied().flatten().ok_or("an empty function")?;
-        self.b.ins().jump(first, &[]);
-        for pc in 0..self.code.len() {
-            if self.kinds.states[pc].is_none() {
-                continue;
-            }
-            if let Some(block) = self.blocks[pc] {
-                self.b.switch_to_block(block);
-            }
-            self.instruction(pc)?;
+        if self.call_unkilled {
+            return Err(format!(
+                "function {} calls where its field table does not kill",
+                self.index
+            ));
         }
         self.b.seal_all_blocks();
+        Ok(self.provenance)
+    }
+
+    /// What every path reads on entry: each forwarded field's variable, the entry's edges, a region's arena mark and the
+    /// environment record; then the jump to the first instruction's block.
+    fn prologue(&mut self) -> Result<(), String> {
+        // Every forwarded field's variable is defined on entry, so no path reads it undefined.
+        for atom in self.fields.atoms().to_vec() {
+            let var = self.vars.get(self.b, Key::Field(atom));
+            let zero = code::constant(self.b, self.module.pointer, 0);
+            self.b.def_var(var, zero);
+        }
+        if self.index == self.module.analysis.entry {
+            self.entry_edges();
+        }
+        if self.kinds.regions.function {
+            let mark = self.edge_call(Edge::ArenaMark, &[])[0];
+            let var = self.vars.get(self.b, Key::Mark(None));
+            self.b.def_var(var, mark);
+        }
+        self.environment_record()?;
+        let first = self.edge_block(None, 0).ok_or("an empty function")?;
+        code::jump(self.b, first, &[]);
         Ok(())
     }
 
-    fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
-        self.kinds.states[pc].clone().ok_or_else(|| "an unreached instruction".into())
+    /// Lowers each reached instruction in its block, in order; one a fused branch consumed is skipped.
+    fn emit_instructions(&mut self) -> Result<(), String> {
+        for pc in 0..self.code.len() {
+            if !self.kinds.states.reached(pc) || self.skipped == Some(pc) {
+                continue;
+            }
+            if let Some(block) = self.blocks[pc] {
+                self.enter_block(block, pc);
+            }
+            // A refusal names where it is, unless the row that refused named it already.
+            self.instruction(pc)
+                .map_err(|refusal| match refusal.contains(" pc ") {
+                    true => refusal,
+                    false => format!("{refusal} ({})", self.site(pc)),
+                })?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
+        self.kinds
+            .states
+            .get(pc)
+            .map(std::borrow::Cow::into_owned)
+            .ok_or_else(|| format!("the unreached instruction {pc} of function {}", self.index))
     }
 
     /// What `kinds` reads beside an instruction of this function.
     pub(super) fn context(&self) -> Context<'_> {
         let analysis = &self.module.analysis;
-        Context { program: self.module.program, bodies: &analysis.bodies, functions: &analysis.functions, registers: self.registers, function: self.index,
-            this: &self.kinds.this, facts: &analysis.facts }
+        Context {
+            program: self.module.program,
+            bodies: &analysis.bodies,
+            functions: &analysis.functions,
+            registers: self.registers,
+            function: self.index,
+            this: &self.kinds.this,
+            facts: &analysis.facts,
+        }
     }
 
     /// The kinds after the instruction at `pc` (`kinds::transfer`).
@@ -99,361 +220,132 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let mut state = self.state(pc)?;
         let mut scratch = self.scratch.borrow_mut();
         scratch.calls.clear();
-        kinds::transfer(&self.context(), pc, self.code[pc], &mut state, &mut scratch)?;
+        kinds::transfer(
+            &self.context(),
+            pc,
+            (
+                self.code[pc],
+                Operation::<u64, ()>::of(self.code[pc].split_return().0).as_ref(),
+            ),
+            &mut state,
+            &self.kinds.relations[pc],
+            &mut scratch,
+        )?;
         Ok(state)
     }
 
-    fn instruction(&mut self, pc: usize) -> Result<(), String> {
-        let state = self.state(pc)?;
-        let (instruction, returning) = self.code[pc].split_return();
-        if let Some(only) = self.decided(pc, instruction) {
-            return self.jump(pc, only);
-        }
-        if self.step(pc, &state, instruction, returning)? {
-            return Ok(());
-        }
-        let value = match instruction.op() {
-            Op::DefineArrayElement => {
-                self.define_element(&state, instruction)?;
-                return self.jump(pc, pc + 1);
-            }
-            Op::JumpBinaryFalse => return self.compare_jump(pc, &state, instruction),
-            Op::StoreEnvLocal => {
-                self.store_env_local(&state, instruction)?;
-                return self.jump(pc, pc + 1);
-            }
-            Op::InitializeTdz => return self.jump(pc, pc + 1),
-            Op::SetThisField | Op::SetField | Op::DefineField => {
-                self.store_field(&state, instruction)?;
-                return self.jump(pc, pc + 1);
-            }
-            Op::Call => self.call(pc, &state, instruction)?,
-            Op::Construct => self.construct(pc, &state, instruction)?,
-            _ => self.value(pc, &state, instruction)?,
-        };
-        if returning {
-            return self.ret(value);
-        }
-        let after = self.after(pc)?;
-        let result = usize::from(instruction.result_register());
-        self.write(result, &after[result], value);
-        self.jump(pc, pc + 1)
+    /// Where a refusal at `pc` is: the function's index and its origin's name, then `pc`.
+    pub(super) fn site(&self, pc: usize) -> String {
+        let program = self.module.program;
+        let origin = self.module.analysis.bodies.origin(self.index);
+        let name = program
+            .function(origin)
+            .name
+            .and_then(|atom| program.atoms.get(atom as usize))
+            .map_or("<anonymous>", |name| name.as_ref());
+        format!("function {} {name} pc {pc}", self.index)
     }
+}
 
-    /// Returns `held` from the function: `main` returns the exit status 0.
-    pub(super) fn ret(&mut self, held: Held) -> Result<(), String> {
-        if self.kinds.region {
-            let var = self.vars.get(self.b, Key::Mark);
-            let mark = self.b.use_var(var);
-            self.edge_call(Edge::ArenaRelease, &[mark]);
-        }
-        if self.index == self.module.analysis.entry {
-            // The host's line loop runs after the module body, where Node's interface reads on.
-            if self.module.runs_readline {
-                self.edge_call(Edge::ReadlineRun, &[]);
-            }
-            let status = self.b.ins().iconst(types::I32, 0);
-            self.b.ins().return_(&[status]);
-            return Ok(());
-        }
-        let value = match (self.kinds.returns.rank(), held) {
-            (Some(rank), Held::Number(value, from)) => Some(self.widen(value, from, rank)),
-            (Some(_), _) => return Err("a numeric return of a non-number".into()),
-            (None, Held::Boolean(value)) => Some(value),
-            (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => Some(value),
-            (None, _) => None,
-        };
-        self.b.ins().return_(&value.into_iter().collect::<Vec<_>>());
-        Ok(())
+/// The leaders of `code` (`leaders`), and each handler's target among them: a handler's block is entered by the throwing
+/// calls its range protects.
+fn block_leaders(module: &Module<'_>, index: u32, code: &[WideInstruction]) -> BitSet {
+    let mut leaders = leaders(code);
+    for handler in &module
+        .program
+        .function(module.analysis.bodies.origin(index))
+        .handlers
+    {
+        leaders.checked_insert(handler.target as usize);
     }
-
-    /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
-    pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
-        let after = self.after(from)?;
-        let target = self.kinds.states.get(to).cloned().flatten().ok_or("a jump to an unreached instruction")?;
-        for (slot, (have, want)) in after.iter().zip(&target).enumerate() {
-            let (Some(have_rank), Some(want_rank)) = (have.rank(), want.rank()) else { continue };
-            if have_rank == want_rank {
-                continue;
-            }
-            if let Held::Number(value, _) = self.read(slot, have) {
-                let value = self.widen(value, have_rank, want_rank);
-                self.write(slot, want, Held::Number(value, want_rank));
-            }
-        }
-        // An instruction that only its predecessor reaches goes on in the same block.
-        if let Some(block) = self.blocks[to] {
-            self.b.ins().jump(block, &[]);
-        }
-        Ok(())
-    }
-
-    /// A comparison jump: to its target where the comparison fails, else on.
-    fn compare_jump(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        let (left, left_kind) = self.operand(state, instruction.operand_b())?;
-        let (right, right_kind) = self.operand(state, instruction.operand_c())?;
-        let operator = instruction.binary_operator_field();
-        let rank = ops::comparison(operator, &left_kind, &right_kind)?;
-        if rank == ops::RANK_TEXT {
-            let (a, a_length) = self.text_bytes(&left, &left_kind)?;
-            let (c, c_length) = self.text_bytes(&right, &right_kind)?;
-            let equal = self.edge_call(Edge::TextEqual, &[a, a_length, c, c_length])[0];
-            let zero = self.b.ins().iconst(types::I8, 0);
-            let equal = self.b.ins().icmp(quench_runtime::cranelift_codegen::ir::condcodes::IntCC::NotEqual, equal, zero);
-            let equality = [oxc_ast::ast::BinaryOperator::StrictEquality as u32,
-                oxc_ast::ast::BinaryOperator::Equality as u32].contains(&operator);
-            let holds = if equality { equal } else { self.b.ins().bnot(equal) };
-            let (on, taken) = (self.b.create_block(), self.b.create_block());
-            self.b.ins().brif(holds, on, &[], taken, &[]);
-            self.b.switch_to_block(on);
-            self.jump(pc, pc + 1)?;
-            self.b.switch_to_block(taken);
-            return self.jump(pc, instruction.jump_target() as usize);
-        }
-        let holds = match (left, right) {
-            (Held::Number(..), Held::Number(..)) => self.relation(operator, ((instruction.operand_b(), left), (instruction.operand_c(), right)))?,
-            (Held::Pointer(a), Held::Pointer(c)) if rank == kinds::RANK_POINTER => self.b.ins().icmp(int_condition(operator), a, c),
-            _ => return Err("a comparison of values of different kinds".into()),
-        };
-        let (on, taken) = (self.b.create_block(), self.b.create_block());
-        self.b.ins().brif(holds, on, &[], taken, &[]);
-        self.b.switch_to_block(on);
-        self.jump(pc, pc + 1)?;
-        self.b.switch_to_block(taken);
-        self.jump(pc, instruction.jump_target() as usize)
-    }
-
-    /// The one successor a two-way jump at `pc` has where the analysis reaches only it: its test is decided by
-    /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
-    /// residual row computes what the static input determines).
-    pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
-        if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
-            return None;
-        }
-        let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
-        let (on, taken) = (pc + 1, instruction.jump_target() as usize);
-        match (reached(on), reached(taken)) {
-            (true, false) => Some(on),
-            (false, true) => Some(taken),
-            _ => None,
-        }
-    }
-
-    /// A text operand's bytes and length: the runtime pair, or a known text's data address.
-    pub(super) fn text_bytes(&mut self, held: &Held, kind: &Val) -> Result<(ir::Value, ir::Value), String> {
-        match (held, kind) {
-            (Held::Bytes(bytes, length), _) => Ok((*bytes, *length)),
-            (_, Val::Text(text)) => {
-                let pointer = self.module.pointer;
-                let bytes = self.data.address(self.b, text.as_bytes().to_vec(), pointer);
-                let length = self.b.ins().iconst(types::I64, text.len() as i64);
-                Ok((bytes, length))
-            }
-            _ => Err(format!("a text comparison of {kind:?}")),
-        }
-    }
-
-    /// `value` of rank `from` as rank `to` (never narrower).
-    pub(super) fn widen(&mut self, value: ir::Value, from: u8, to: u8) -> ir::Value {
-        super::register_emit::widen(self.b, value, from, to)
-    }
-
-    /// Calls the edge row `edge` with `arguments`: its results.
-    pub(super) fn edge_call(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
-        let index = edge as usize;
-        let callee = match self.edges[index] {
-            Some(callee) => callee,
-            None => {
-                let (_, params, returns) = EDGES[index];
-                let name = self.b.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, index as u32));
-                let signature = self.b.import_signature(self.module.signature(params, returns));
-                let callee = self.b.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: false, patchable: false });
-                self.edges[index] = Some(callee);
-                callee
-            }
-        };
-        let call = self.b.ins().call(callee, arguments);
-        self.b.inst_results(call).to_vec()
-    }
-
-    pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
-        super::register_emit::read_slot(self.b, &mut self.vars, slot, kind)
-    }
-
-    pub(super) fn write(&mut self, slot: usize, kind: &Val, held: Held) {
-        super::register_emit::write_slot(self.b, &mut self.vars, slot, kind, held)
-    }
-
-    /// An operand's code and kind: a register's variable, or a constant.
-    pub(super) fn operand(&mut self, state: &[Val], operand: Operand) -> Result<(Held, Val), String> {
-        let cx = self.context();
-        let kind = kinds::operand(&cx, state, operand)?;
-        if operand.kind() == Some(OperandKind::Register) {
-            let register = usize::from(operand.register_index().ok_or("a register operand without its register")?);
-            return Ok((self.read(register, &kind), kind));
-        }
-        let number = ops::constant_number(&cx, operand);
-        Ok((match (&kind, number) {
-            (kind, Some(number)) if kind.rank() == Some(RANK_INT32) => Held::Number(self.b.ins().iconst(types::I32, i64::from(number as i32)), RANK_INT32),
-            (Val::Number, Some(number)) => Held::Number(self.b.ins().f64const(number), RANK_NUMBER),
-            (Val::Null, _) => self.null(),
-            _ => Held::Known,
-        }, kind))
-    }
-
-    /// The value a non-call instruction defines.
-    fn value(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        Ok(match instruction.op() {
-            Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
-            Op::LoadCapture => self.load_capture(pc, state, instruction)?,
-            Op::GetField => self.get_field(pc, state, instruction)?,
-            Op::GetIndex => self.index(state, instruction)?,
-            Op::LoadThis => self.this(),
-            Op::MakeArray => self.make_array(pc, instruction),
-            Op::StringConcat => { self.string_concat(pc, state, instruction)?; Held::Known }
-            Op::Await => {
-                let kind = kinds::register(state, instruction.register_b())?;
-                self.read(usize::from(instruction.register_b()), &kind)
-            }
-            Op::Unary => self.unary(state, instruction)?,
-            Op::IncDec => self.inc_dec(state, instruction)?,
-            Op::Binary => self.binary(pc, state, instruction)?,
-            _ => Held::Known,
-        })
-    }
-
-    /// The value of an environment local, which the frame holds past its registers.
-    fn load_env_local(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let slot = self.registers + instruction.local_slot();
-        let kind = state.get(slot).cloned().ok_or("an environment local past the frame")?;
-        Ok(self.read(slot, &kind))
-    }
-
-    /// The value of `++` or `--`: the staged step of one (`NumberOperation::IncDec`) in the rank of
-    /// the kind it defines (`ops::inc_dec`); a step to a Number reads its operand as one.
-    fn inc_dec(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let (source, destination) = (instruction.register_b(), instruction.result_register());
-        let kind = kinds::register(state, source)?;
-        let Held::Number(value, rank) = self.read(usize::from(source), &kind) else { return Err("an update of a non-number".into()) };
-        let target = ops::inc_dec(state, instruction)?.rank().ok_or("an update of a non-number")?;
-        let operand = Held::Number(self.widen(value, rank, target), target);
-        let operation = NumberOperation::IncDec { destination, source, decrement: instruction.boolean_flag() == Some(true), overflow: Overflow::Impossible };
-        self.number(operation, &[(Operand::register(source), operand)])
-    }
-
-    fn unary(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let kind = kinds::register(state, instruction.register_b())?;
-        let held = self.read(usize::from(instruction.register_b()), &kind);
-        Ok(match held {
-            Held::Bytes(bytes, length) => Held::Number(self.edge_call(Edge::StringNumber, &[bytes, length])[0], RANK_NUMBER),
-            Held::Number(value, rank) if instruction.unary_operator() == U::UnaryNegation as u32 => {
-                let source = Operand::register(instruction.register_b());
-                let operation = NumberOperation::Unary { destination: instruction.result_register(), source, operation: NumberUnary::Negate, domain: Domain::Float64 };
-                self.number(operation, &[(source, Held::Number(value, rank))])?
-            }
-            held => held,
-        })
-    }
-
-    /// A numeric binary operator's value, or the operands a string `+` captures (`Key::Piece`).
-    fn binary(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let (left, left_kind) = self.operand(state, instruction.operand_b())?;
-        let (right, right_kind) = self.operand(state, instruction.operand_c())?;
-        // A comparison of numbers is a boolean (`ops::binary`).
-        if let (Held::Number(..), Held::Number(..), Ok(_)) = (left, right, ops::comparison(instruction.binary_operator(), &left_kind, &right_kind)) {
-            let condition = self.relation(instruction.binary_operator(), ((instruction.operand_b(), left), (instruction.operand_c(), right)))?;
-            return Ok(Held::Boolean(condition));
-        }
-        let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else {
-            for (side, held) in [(0u8, left), (1u8, right)] {
-                self.capture(pc as u32, side, held);
-            }
-            return Ok(Held::Known);
-        };
-        let cx = self.context();
-        let constants = [ops::constant_number(&cx, instruction.operand_b()), ops::constant_number(&cx, instruction.operand_c())];
-        let truncated = cx.bodies.truncated(cx.function, pc);
-        let (operation, _) = ops::number(instruction, (&left_kind, &right_kind), constants, truncated).ok_or("a binary operator")?;
-        self.number(operation, &[(instruction.operand_b(), Held::Number(a, ra)), (instruction.operand_c(), Held::Number(c, rc))])
-    }
-
-    /// A `StringConcat`: each register of the window in order, held where a `+`'s pieces are
-    /// held so a host call that takes the string can write them (`readline.prompt`).
-    fn string_concat(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        let window = instruction.register_window();
-        for at in 0..window.count {
-            let kind = kinds::register(state, window.base + at)?;
-            let held = self.read(usize::from(window.base + at), &kind);
-            self.capture(pc as u32, at as u8, held);
-        }
-        Ok(())
-    }
-
-    fn capture(&mut self, pc: u32, side: u8, held: Held) {
-        match held {
-            Held::Number(value, rank) => {
-                let var = self.vars.get(self.b, Key::Piece(pc, side, rank));
-                self.b.def_var(var, value);
-            }
-            Held::Bytes(bytes, length) => {
-                let (bytes_var, length_var) = (self.vars.get(self.b, Key::PieceBytes(pc, side)), self.vars.get(self.b, Key::PieceLength(pc, side)));
-                self.b.def_var(bytes_var, bytes);
-                self.b.def_var(length_var, length);
-            }
-            Held::Known | Held::Pointer(_) | Held::Boolean(_) => {}
-        }
-    }
-
-    fn call(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let window = instruction.call_window();
-        match kinds::register(state, instruction.register_b())? {
-            Val::Log => {
-                for at in 0..window.count {
-                    if at > 0 {
-                        self.edge_call(Edge::LineSpace, &[]);
-                    }
-                    let slot = usize::from(window.base + at);
-                    let kind = kinds::register(state, window.base + at)?;
-                    super::print::print(self, slot, &kind)?;
-                }
-                self.edge_call(Edge::LineEnd, &[]);
-                Ok(Held::Known)
-            }
-            Val::Closure(function) => self.call_method(state, function, instruction.register_c(), window),
-            Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
-            Val::HostFunction(function) => self.host_call(state, instruction, function),
-            callee => Err(format!("a call of {callee:?}")),
-        }
-    }
-
-    pub(super) fn text(&mut self, text: &str) {
-        let pointer = self.module.pointer;
-        let length = self.b.ins().iconst(pointer, text.len() as i64);
-        let bytes = self.data.address(self.b, text.as_bytes().to_vec(), pointer);
-        self.edge_call(Edge::LineText, &[bytes, length]);
-    }
-
-    pub(super) fn piece(&mut self, key: Key) -> ir::Value {
-        let var = self.vars.get(self.b, key);
-        self.b.use_var(var)
-    }
+    leaders
 }
 
 /// Which instructions start a block: the first, and each a jump reaches other than by falling
 /// through from an instruction that only falls through.
-fn leaders(code: &[WideInstruction]) -> Vec<bool> {
-    let mut leaders = vec![false; code.len()];
-    if let Some(first) = leaders.first_mut() {
-        *first = true;
-    }
+fn leaders(code: &[WideInstruction]) -> BitSet {
+    let mut leaders = BitSet::new(code.len());
+    leaders.checked_insert(0);
     for (pc, instruction) in code.iter().enumerate() {
         let mut targets = Vec::new();
-        quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| targets.push(next));
+        quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| {
+            targets.push(next)
+        });
         if targets != [pc + 1] {
             for next in targets.into_iter().filter(|next| *next < code.len()) {
-                leaders[next] = true;
+                leaders.insert(next);
             }
         }
     }
     leaders
+}
+
+/// The block of each reached leader of the function, which the emitter enters by its pc.
+fn entry_blocks(
+    b: &mut FunctionBuilder<'_>,
+    kinds: &FunctionKinds,
+    leaders: &BitSet,
+) -> Vec<Option<ir::Block>> {
+    (0..leaders.len())
+        .map(|pc| (kinds.states.reached(pc) && leaders.contains(pc)).then(|| b.create_block()))
+        .collect()
+}
+
+/// The fields of `this` a store makes available to the reads after it, for a function whose `this` is an object and
+/// whose handlers catch (`FieldCache::of`).
+fn field_table(
+    module: &Module<'_>,
+    index: u32,
+    kinds: &FunctionKinds,
+    code: &[WideInstruction],
+) -> super::field_cache::FieldCache {
+    let this_object = matches!(kinds.this, Val::Object(_) | Val::Ref(_));
+    let catches = !module
+        .program
+        .function(module.analysis.bodies.origin(index))
+        .handlers
+        .is_empty();
+    super::field_cache::FieldCache::of(code, &kinds.states, this_object, catches)
+}
+
+/// The variables of a function: the sites of its growing arrays (`facts.grown`) and its innermost loops.
+fn variables(module: &Module<'_>, code: &[WideInstruction]) -> Variables {
+    let grown = module
+        .analysis
+        .facts
+        .grown
+        .iter()
+        .map(|(site, _)| *site)
+        .collect();
+    Variables::new(
+        module.pointer,
+        grown,
+        super::loop_access::innermost_loops(code),
+    )
+}
+
+/// The scratch `after` gathers a transfer's calls and facts into, starting from the program's facts.
+fn scratch(module: &Module<'_>) -> std::cell::RefCell<kinds::Out> {
+    std::cell::RefCell::new(kinds::Out {
+        calls: Vec::new(),
+        facts: module.analysis.facts.clone(),
+    })
+}
+
+/// Whether `kind` is `undefined` or `null` alone, which an `Optional` holds as its absent word
+/// (`closed_code::ABSENT_INT32`), a `NumberOptional` as NaN.
+pub(super) fn absent(kind: &Val) -> bool {
+    matches!(kind, Val::Undefined | Val::Null | Val::Nullish(None))
+}
+
+/// Whether a slot of kind `have` takes `want`'s word at a join (`Emitter::conform`): a closure, or `null`, joined into
+/// a closure set; `undefined` joined into an object kind; an absent value into an optional; a constant boolean into
+/// a boolean; a string into a string value; any boxable kind into a dynamic word.
+fn conformed(have: &Val, want: &Val) -> bool {
+    have != want
+        && (matches!(want, Val::Closures(..) | Val::Dynamic(..))
+            || (*have == Val::Undefined && want.holds_undefined())
+            || (want.may_be_absent() && absent(have))
+            || matches!((have, want), (Val::Bool(_), Val::Boolean))
+            || (*want == Val::Str && have.string()))
 }

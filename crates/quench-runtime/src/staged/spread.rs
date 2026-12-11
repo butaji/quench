@@ -1,15 +1,19 @@
 //! The calls whose arguments the VM gathers, as call-out rows: a call with a spread argument
 //! (`CallSpread`, `CallArray`) and `super(...)`. Their arguments are an iterable to spread (guest
 //! code), an array to apply, or registers a construction passes; callee, receiver and argument
-//! registers are operands (`CallOut::operands`), and the VM's call or construction (`Vm::call_out`)
-//! is the one definition every tier runs.
+//! registers are operands (`GatheredCall::operands`), and the VM's call or construction is the one
+//! definition every tier runs (`HostStepFrame::gathered_call`).
 
-use super::callout::calling;
-use super::{NumericFrame, NumericStage, Operation, Step};
-#[cfg(not(stencil_build))]
-use super::Arguments;
+use super::callout::defining;
+use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
+use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{ConstructArguments, Op, WideInstruction};
+#[cfg(not(stencil_build))]
+use smallvec::SmallVec;
+
+#[cfg(not(stencil_build))]
+use crate::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// What the argument registers of a call-out call hold.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,57 +30,155 @@ pub enum Passing {
     Rest,
 }
 
-#[cfg(not(stencil_build))]
+/// A call whose arguments the VM gathers (`HostStepFrame::gathered_call`): a spread call of `callee` with
+/// `receiver`, or, with no receiver, a `super(...)` construction of `callee` with the running activation's
+/// `new.target`. The arguments are the registers `arguments` names, passed as `passing` says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GatheredCall {
+    pub callee: Register,
+    pub receiver: Option<Register>,
+    pub arguments: Arguments,
+    pub passing: Passing,
+}
+
+impl GatheredCall {
+    /// The registers the VM reads, in the order its call takes them: the callee, the receiver, then the
+    /// argument registers.
+    pub fn operands(self) -> Operands {
+        Operands {
+            fixed: [
+                Some(Operand::register(self.callee)),
+                self.receiver.map(Operand::register),
+            ],
+            list: self.arguments,
+        }
+    }
+}
+
+/// The registers the VM reads for a `GatheredCall`: up to two of fixed place, and the list the call passes
+/// (`Arguments`), which a handle names without copying it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Operands {
+    pub fixed: [Option<Operand>; 2],
+    pub(crate) list: Arguments,
+}
+
+/// The values of a `GatheredCall`'s operands, read by the tier from its own registers.
+pub struct OperandValues<V> {
+    pub(crate) fixed: [Option<V>; 2],
+    #[cfg(not(stencil_build))]
+    pub(crate) list: SmallVec<[V; INLINE_ARGUMENTS]>,
+}
+
+impl Operands {
+    /// Every register the operands name, with the list's resolved by `records` (the call records
+    /// of a method site; a window needs none).
+    pub fn registers<'a>(self, records: &'a [Register]) -> impl Iterator<Item = Register> + 'a {
+        self.fixed
+            .into_iter()
+            .flatten()
+            .filter_map(Operand::register_index)
+            .chain(self.list.registers(records))
+    }
+
+    /// The operands' values, each operand read by `read` in the order `registers` names them, the
+    /// list's as registers.
+    #[cfg(not(stencil_build))]
+    pub fn read<V>(self, records: &[Register], mut read: impl FnMut(Operand) -> V) -> OperandValues<V> {
+        let fixed = self.fixed.map(|operand| operand.map(&mut read));
+        let mut list = SmallVec::new();
+        list.extend(self.list.registers(records).map(Operand::register).map(&mut read));
+        OperandValues { fixed, list }
+    }
+}
+
 /// The call-out row of a spread call or a super construction; `None` for any other instruction,
 /// and for a direct eval, which the host decides.
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(super) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
-    let destination = || instruction.result_register();
-    Some(match instruction.op() {
-        Op::CallSpread | Op::CallArray | Op::CallRest if !instruction.direct_eval() && !instruction.parameter_eval() => {
-            let window = instruction.call_window();
-            let passing = match instruction.op() {
-                Op::CallSpread => Passing::Iterable,
-                Op::CallRest => Passing::Rest,
-                _ => Passing::Array,
-            };
-            Operation::SpreadCall { destination: destination(), callee: instruction.register_b(), receiver: instruction.register_c(),
-                arguments: Arguments::Window { first: window.base, count: window.count }, passing }
+    match instruction.op() {
+        Op::CallSpread | Op::CallArray | Op::CallRest
+            if !instruction.direct_eval() && !instruction.parameter_eval() =>
+        {
+            Some(spread_call(instruction))
         }
-        Op::Construct if instruction.is_super_construct() => {
-            let (arguments, passing) = match instruction.construct_arguments() {
-                ConstructArguments::Registers(window) => (Arguments::Window { first: window.base, count: window.count }, Passing::Values),
-                ConstructArguments::Array(register) => (Arguments::Window { first: register, count: 1 }, Passing::Array),
-            };
-            Operation::SuperCall { destination: destination(), callee: instruction.register_b(), arguments, passing }
-        }
-        _ => return None,
-    })
+        Op::Construct if instruction.is_super_construct() => Some(super_call(instruction)),
+        _ => None,
+    }
+}
+
+/// A spread call row: the callee and receiver are registers `b` and `c`, the arguments the window
+/// of the immediate, and the opcode says how the window's register passes them.
+#[cfg(not(stencil_build))]
+fn spread_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
+    let window = instruction.call_window();
+    let passing = match instruction.op() {
+        Op::CallSpread => Passing::Iterable,
+        Op::CallRest => Passing::Rest,
+        _ => Passing::Array,
+    };
+    Operation::SpreadCall {
+        destination: instruction.result_register(),
+        callee: instruction.register_b(),
+        receiver: instruction.register_c(),
+        arguments: Arguments::Window {
+            first: window.base,
+            count: window.count,
+        },
+        passing,
+    }
+}
+
+/// A super construction row: the arguments are the window of values the construction holds, or
+/// the one register of an applied array.
+#[cfg(not(stencil_build))]
+fn super_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
+    let (arguments, passing) = match instruction.construct_arguments() {
+        ConstructArguments::Registers(window) => (
+            Arguments::Window {
+                first: window.base,
+                count: window.count,
+            },
+            Passing::Values,
+        ),
+        ConstructArguments::Array(register) => (
+            Arguments::Window {
+                first: register,
+                count: 1,
+            },
+            Passing::Array,
+        ),
+    };
+    Operation::SuperCall {
+        destination: instruction.result_register(),
+        callee: instruction.register_b(),
+        arguments,
+        passing,
+    }
 }
 
 /// Run a spread call or a super construction: the VM's own, defining `destination`.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
-    operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
-    match operation.call_out() {
-        Some((call, destination)) => calling(stage, frame, call, destination),
+pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation.gathered_call() {
+        Some((call, destination)) => {
+            let answer = frame.gathered_call(stage, call);
+            defining(stage, frame, answer, destination)
+        }
         None => Step::Unresolved,
     }
-}
-
-/// `step_of` for any operation.
-#[inline(always)]
-pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
-    operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
-    step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bytecode::ImmediateLayout;
-    use crate::staged::{CallOut, DecodeContext};
+    use crate::staged::DecodeContext;
 
     type Row = Operation<u64, ()>;
 
@@ -87,29 +189,101 @@ mod tests {
     #[test]
     fn a_spread_call_names_its_callee_receiver_and_one_argument_register() {
         let imm = ImmediateLayout::call_immediate(7, 1, false, false);
-        for (op, passing) in [(Op::CallSpread, Passing::Iterable), (Op::CallArray, Passing::Array), (Op::CallRest, Passing::Rest)] {
-            let (call, result) = decoded(op, imm).and_then(|row| row.call_out()).expect("a spread call is a call-out row");
+        for (op, passing) in [
+            (Op::CallSpread, Passing::Iterable),
+            (Op::CallArray, Passing::Array),
+            (Op::CallRest, Passing::Rest),
+        ] {
+            let (call, result) = decoded(op, imm)
+                .and_then(|row| row.gathered_call())
+                .expect("a spread call is a gathered call");
             let arguments = Arguments::Window { first: 7, count: 1 };
-            assert_eq!(call, CallOut::Spread { callee: 5, receiver: 6, arguments, passing }, "{op:?}");
+            assert_eq!(
+                call,
+                GatheredCall {
+                    callee: 5,
+                    receiver: Some(6),
+                    arguments,
+                    passing
+                },
+                "{op:?}"
+            );
             assert_eq!(result, Some(4));
             let operands = call.operands();
-            assert_eq!((operands.fixed, operands.list), ([Some(crate::bytecode::Operand::register(5)), Some(crate::bytecode::Operand::register(6))], Some(arguments)));
+            assert_eq!(
+                (operands.fixed, operands.list),
+                (
+                    [
+                        Some(crate::bytecode::Operand::register(5)),
+                        Some(crate::bytecode::Operand::register(6))
+                    ],
+                    arguments
+                )
+            );
             assert_eq!(operands.registers(&[]).collect::<Vec<_>>(), [5, 6, 7]);
         }
-        let eval = ImmediateLayout::call_immediate(7, 1, true, false);
-        assert!(decoded(Op::CallSpread, eval).is_none(), "an eval is the host's");
     }
 
     #[test]
-    fn a_super_construction_passes_a_window_of_values_or_an_array() {
-        let values = decoded(Op::Construct, ImmediateLayout::construct_immediate(2, true, false)).and_then(|row| row.call_out());
-        let (call, _) = values.expect("a super construction is a call-out row");
-        assert_eq!(call, CallOut::SuperCall { callee: 5, arguments: Arguments::Window { first: 6, count: 2 }, passing: Passing::Values });
-        assert_eq!(call.operands().registers(&[]).collect::<Vec<_>>(), [5, 6, 7]);
-        let array = decoded(Op::Construct, ImmediateLayout::construct_immediate(0, true, true)).and_then(|row| row.call_out());
-        let (call, _) = array.expect("an applied super construction is a call-out row");
-        assert_eq!(call, CallOut::SuperCall { callee: 5, arguments: Arguments::Window { first: 6, count: 1 }, passing: Passing::Array });
-        assert!(decoded(Op::Construct, ImmediateLayout::construct_immediate(2, false, false)).is_some_and(|row| row.call_out().is_none()),
-            "an ordinary construction is a call, not a call-out");
+    fn a_direct_eval_spread_call_is_the_hosts() {
+        let eval = ImmediateLayout::call_immediate(7, 1, true, false);
+        assert!(
+            decoded(Op::CallSpread, eval).is_none(),
+            "an eval is the host's"
+        );
+    }
+
+    #[test]
+    fn a_super_construction_passes_a_window_of_values() {
+        let values = decoded(
+            Op::Construct,
+            ImmediateLayout::construct_immediate(2, true, false),
+        )
+        .and_then(|row| row.gathered_call());
+        let (call, _) = values.expect("a super construction is a gathered call");
+        assert_eq!(
+            call,
+            GatheredCall {
+                callee: 5,
+                receiver: None,
+                arguments: Arguments::Window { first: 6, count: 2 },
+                passing: Passing::Values
+            }
+        );
+        assert_eq!(
+            call.operands().registers(&[]).collect::<Vec<_>>(),
+            [5, 6, 7]
+        );
+    }
+
+    #[test]
+    fn an_applied_super_construction_passes_its_array() {
+        let array = decoded(
+            Op::Construct,
+            ImmediateLayout::construct_immediate(0, true, true),
+        )
+        .and_then(|row| row.gathered_call());
+        let (call, _) = array.expect("an applied super construction is a gathered call");
+        assert_eq!(
+            call,
+            GatheredCall {
+                callee: 5,
+                receiver: None,
+                arguments: Arguments::Window { first: 6, count: 1 },
+                passing: Passing::Array
+            }
+        );
+    }
+
+    #[test]
+    fn an_ordinary_construction_gathers_no_arguments() {
+        assert!(
+            decoded(
+                Op::Construct,
+                ImmediateLayout::construct_immediate(2, false, false)
+            )
+            .is_some_and(|row| row.gathered_call().is_none()),
+            "an ordinary construction is a call the frame makes"
+        );
     }
 }

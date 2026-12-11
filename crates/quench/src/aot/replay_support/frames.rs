@@ -1,0 +1,128 @@
+//! The residual frames' edges into the support: the collecting rows under their imported names, the preserving
+//! allocation stub, the entry's registration of the site table, the roots and its frame (`quench_sites`), and the
+//! callee-saved registers a collection reads with the stack (`collector::Heap::mark_stack`).
+
+/// The collecting edge rows under the names the residual code imports them by: the rows themselves, since a
+/// collection reads the stack rather than a record of the call (`collector::Heap::mark_stack`).
+pub(super) use super::arena::arena_allocate as quench_arena_allocate;
+pub(super) use super::edges::{
+    number_fixed as quench_number_fixed, number_precision as quench_number_precision,
+    number_radix as quench_number_radix, text_string as quench_text_string,
+};
+
+/// The preserving allocation edge row's stub (`preserving::PRESERVING`): it keeps every register but the result, so the
+/// residual caller's values stay in registers across the row's cold call (Cranelift's `preserve_all` convention). The
+/// call-clobbered registers are saved around the row, the vector ones whole.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
+    // Eight pushes leave the stack as the call found it, eight bytes past a 16-byte boundary; the vector area's extra
+    // eight bytes align it for the row's call.
+    core::arch::naked_asm!(
+        "push r11",
+        "push rcx", "push rdx", "push rsi", "push rdi", "push r8", "push r9", "push r10",
+        "sub rsp, 264",
+        "movdqu [rsp], xmm0", "movdqu [rsp + 16], xmm1", "movdqu [rsp + 32], xmm2", "movdqu [rsp + 48], xmm3",
+        "movdqu [rsp + 64], xmm4", "movdqu [rsp + 80], xmm5", "movdqu [rsp + 96], xmm6", "movdqu [rsp + 112], xmm7",
+        "movdqu [rsp + 128], xmm8", "movdqu [rsp + 144], xmm9", "movdqu [rsp + 160], xmm10",
+        "movdqu [rsp + 176], xmm11", "movdqu [rsp + 192], xmm12", "movdqu [rsp + 208], xmm13",
+        "movdqu [rsp + 224], xmm14", "movdqu [rsp + 240], xmm15",
+        "call {row}",
+        "movdqu xmm0, [rsp]", "movdqu xmm1, [rsp + 16]", "movdqu xmm2, [rsp + 32]", "movdqu xmm3, [rsp + 48]",
+        "movdqu xmm4, [rsp + 64]", "movdqu xmm5, [rsp + 80]", "movdqu xmm6, [rsp + 96]", "movdqu xmm7, [rsp + 112]",
+        "movdqu xmm8, [rsp + 128]", "movdqu xmm9, [rsp + 144]", "movdqu xmm10, [rsp + 160]",
+        "movdqu xmm11, [rsp + 176]", "movdqu xmm12, [rsp + 192]", "movdqu xmm13, [rsp + 208]",
+        "movdqu xmm14, [rsp + 224]", "movdqu xmm15, [rsp + 240]",
+        "add rsp, 264",
+        "pop r10", "pop r9", "pop r8", "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop r11",
+        "ret",
+        row = sym super::arena::arena_allocate,
+    )
+}
+
+/// `quench_arena_allocate_preserving` on aarch64: saves x1-x18, the link register and every vector register whole.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
+    core::arch::naked_asm!(
+        "stp x16, x17, [sp, #-16]!",
+        "stp x1, x2, [sp, #-16]!", "stp x3, x4, [sp, #-16]!", "stp x5, x6, [sp, #-16]!",
+        "stp x7, x8, [sp, #-16]!", "stp x9, x10, [sp, #-16]!", "stp x11, x12, [sp, #-16]!",
+        "stp x13, x14, [sp, #-16]!", "stp x15, x18, [sp, #-16]!", "stp x30, xzr, [sp, #-16]!",
+        "stp q0, q1, [sp, #-32]!", "stp q2, q3, [sp, #-32]!", "stp q4, q5, [sp, #-32]!", "stp q6, q7, [sp, #-32]!",
+        "stp q8, q9, [sp, #-32]!", "stp q10, q11, [sp, #-32]!", "stp q12, q13, [sp, #-32]!",
+        "stp q14, q15, [sp, #-32]!", "stp q16, q17, [sp, #-32]!", "stp q18, q19, [sp, #-32]!",
+        "stp q20, q21, [sp, #-32]!", "stp q22, q23, [sp, #-32]!", "stp q24, q25, [sp, #-32]!",
+        "stp q26, q27, [sp, #-32]!", "stp q28, q29, [sp, #-32]!", "stp q30, q31, [sp, #-32]!",
+        "bl {row}",
+        "ldp q30, q31, [sp], #32", "ldp q28, q29, [sp], #32", "ldp q26, q27, [sp], #32", "ldp q24, q25, [sp], #32",
+        "ldp q22, q23, [sp], #32", "ldp q20, q21, [sp], #32", "ldp q18, q19, [sp], #32", "ldp q16, q17, [sp], #32",
+        "ldp q14, q15, [sp], #32", "ldp q12, q13, [sp], #32", "ldp q10, q11, [sp], #32", "ldp q8, q9, [sp], #32",
+        "ldp q6, q7, [sp], #32", "ldp q4, q5, [sp], #32", "ldp q2, q3, [sp], #32", "ldp q0, q1, [sp], #32",
+        "ldp x30, xzr, [sp], #16",
+        "ldp x15, x18, [sp], #16", "ldp x13, x14, [sp], #16", "ldp x11, x12, [sp], #16",
+        "ldp x9, x10, [sp], #16", "ldp x7, x8, [sp], #16", "ldp x5, x6, [sp], #16",
+        "ldp x3, x4, [sp], #16", "ldp x1, x2, [sp], #16",
+        "ldp x16, x17, [sp], #16",
+        "ret",
+        row = sym super::arena::arena_allocate,
+    )
+}
+
+/// The site edge row (`lower::Edge::Sites`): registers the site table and the collector's roots, the entry's frame
+/// pointer going as the third argument.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn quench_sites() {
+    core::arch::naked_asm!("mov rdx, rbp", "jmp {row}", row = sym start)
+}
+
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(super) unsafe extern "C" fn quench_sites() {
+    core::arch::naked_asm!("mov x2, x29", "b {row}", row = sym start)
+}
+
+/// Registers the site table `table`, the root table `roots` and the entry's frame `entry` (`quench_sites`).
+extern "C" fn start(table: usize, roots: *const usize, entry: usize) {
+    super::unwind::register(table);
+    super::collector::heap_start(roots, entry);
+}
+
+/// The registers a callee keeps for its caller (System V: rbx, rbp, r12-r15; AAPCS64: x19-x29), as words: a residual
+/// frame's value may live in one across the call into a collecting row, which the marking reads with the stack
+/// (`collector::Heap::mark_stack`).
+#[cfg(target_arch = "x86_64")]
+pub(super) fn callee_saved() -> [usize; 6] {
+    let mut words = [0usize; 6];
+    // SAFETY: the stores write the six words of `words`.
+    unsafe {
+        core::arch::asm!(
+            "mov [{w}], rbx", "mov [{w} + 8], rbp", "mov [{w} + 16], r12",
+            "mov [{w} + 24], r13", "mov [{w} + 32], r14", "mov [{w} + 40], r15",
+            w = in(reg) words.as_mut_ptr(),
+            options(nostack, preserves_flags),
+        );
+    }
+    words
+}
+
+/// `callee_saved` on aarch64.
+#[cfg(target_arch = "aarch64")]
+pub(super) fn callee_saved() -> [usize; 12] {
+    let mut words = [0usize; 12];
+    // SAFETY: the stores write the twelve words of `words`.
+    unsafe {
+        core::arch::asm!(
+            "stp x19, x20, [{w}]", "stp x21, x22, [{w}, #16]", "stp x23, x24, [{w}, #32]",
+            "stp x25, x26, [{w}, #48]", "stp x27, x28, [{w}, #64]", "str x29, [{w}, #80]",
+            w = in(reg) words.as_mut_ptr(),
+            options(nostack, preserves_flags),
+        );
+    }
+    words
+}

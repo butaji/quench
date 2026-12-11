@@ -122,7 +122,6 @@ pub fn testsuite_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testsuite")
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{testsuite_root, TestSuite};

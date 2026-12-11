@@ -53,8 +53,12 @@ kernels! {
 /// A row's `twin:` field as its `CTwin`: `kernel(name)` or `none("reason")`. Any other spelling matches no arm.
 #[macro_export]
 macro_rules! c_twin {
-    (kernel($kernel:ident)) => { $crate::c_twin::CTwin::Kernel($crate::c_twin::CKernel::$kernel) };
-    (none($reason:literal)) => { $crate::c_twin::CTwin::None($reason) };
+    (kernel($kernel:ident)) => {
+        $crate::c_twin::CTwin::Kernel($crate::c_twin::CKernel::$kernel)
+    };
+    (none($reason:literal)) => {
+        $crate::c_twin::CTwin::None($reason)
+    };
 }
 
 /// The catalog's twins (`row_catalog.rs`): each heap row's, chunk by chunk, and each Number kind's, by row name.

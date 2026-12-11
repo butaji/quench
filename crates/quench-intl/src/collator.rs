@@ -51,18 +51,24 @@ pub fn resolve_collator(locale: &str, options: &CollatorOptions<'_>) -> Resolved
 impl ResolvedCollator {
     /// The order of `left` and `right`: ICU's, or the lexical order where it gives none.
     pub fn compare(&self, left: &str, right: &str) -> f64 {
-        self.icu_ordering(left, right)
-            .unwrap_or_else(|| lexical_compare(left, right, self.ignore_punctuation, &self.sensitivity))
+        self.icu_ordering(left, right).unwrap_or_else(|| {
+            lexical_compare(left, right, self.ignore_punctuation, &self.sensitivity)
+        })
     }
 
     fn icu_ordering(&self, left: &str, right: &str) -> Option<f64> {
         if !self.ignore_punctuation
-            && ((left.is_empty() && punctuation_only(right)) || (right.is_empty() && punctuation_only(left)))
+            && ((left.is_empty() && punctuation_only(right))
+                || (right.is_empty() && punctuation_only(left)))
         {
             return None;
         }
         let collator = self.collator.as_ref()?;
-        if let Some(order) = collator.ascii.as_ref().and_then(|weights| weights.compare(left.as_bytes(), right.as_bytes())) {
+        if let Some(order) = collator
+            .ascii
+            .as_ref()
+            .and_then(|weights| weights.compare(left.as_bytes(), right.as_bytes()))
+        {
             return Some(ordering_number(order));
         }
         Some(ordering_number(collator.icu.compare(left, right)))
@@ -102,7 +108,11 @@ impl AsciiWeights {
         default && matches!(language, "en" | "und") && !locale.contains("-u-")
     }
 
-    fn of(icu: &CollatorBorrowed<'static>, locale: &str, options: &CollatorOptions<'_>) -> Option<Self> {
+    fn of(
+        icu: &CollatorBorrowed<'static>,
+        locale: &str,
+        options: &CollatorOptions<'_>,
+    ) -> Option<Self> {
         if !Self::covers(locale, options) {
             return None;
         }
@@ -115,10 +125,15 @@ impl AsciiWeights {
             base
         })
         .ok()?;
-        let mut weights = Self { primary: [0; 128], full: [0; 128] };
+        let mut weights = Self {
+            primary: [0; 128],
+            full: [0; 128],
+        };
         let mut primary = 0;
         for (index, unit) in units.iter().enumerate() {
-            if index > 0 && base.compare(&text(units[index - 1]), &text(*unit)) != std::cmp::Ordering::Equal {
+            if index > 0
+                && base.compare(&text(units[index - 1]), &text(*unit)) != std::cmp::Ordering::Equal
+            {
                 primary += 1;
             }
             weights.primary[usize::from(*unit)] = primary + 1;
@@ -129,7 +144,12 @@ impl AsciiWeights {
 
     /// The order of `left` and `right`, `None` unless both are printable ASCII.
     fn compare(&self, left: &[u8], right: &[u8]) -> Option<std::cmp::Ordering> {
-        let weight = |unit: u8| self.primary.get(usize::from(unit)).copied().filter(|weight| *weight != 0);
+        let weight = |unit: u8| {
+            self.primary
+                .get(usize::from(unit))
+                .copied()
+                .filter(|weight| *weight != 0)
+        };
         if !left.iter().chain(right).all(|unit| weight(*unit).is_some()) {
             return None;
         }
@@ -140,7 +160,10 @@ impl AsciiWeights {
     }
 }
 
-fn build_collator(locale: &str, options: &CollatorOptions<'_>) -> Option<CollatorBorrowed<'static>> {
+fn build_collator(
+    locale: &str,
+    options: &CollatorOptions<'_>,
+) -> Option<CollatorBorrowed<'static>> {
     if options.usage == "search" && !provider_has_collation(locale, "search") {
         return None;
     }
@@ -168,7 +191,6 @@ fn build_collator(locale: &str, options: &CollatorOptions<'_>) -> Option<Collato
     }
     Collator::try_new(preferences, icu_options(options)).ok()
 }
-
 
 /// Collators built recently, most recent first: building one resolves the locale's fallback
 /// chain and loads its data, while a program compares strings with only a few collations
@@ -208,14 +230,21 @@ fn recent_collator(
 ) -> Option<std::rc::Rc<RecentCollator>> {
     COLLATORS.with(|recent| {
         let mut recent = recent.borrow_mut();
-        if let Some(index) = recent.iter().position(|(key, _)| key.matches(locale, options)) {
+        if let Some(index) = recent
+            .iter()
+            .position(|(key, _)| key.matches(locale, options))
+        {
             let entry = recent.remove(index);
             let collator = entry.1.clone();
             recent.insert(0, entry);
             return collator;
         }
-        let collator = build_collator(locale, options)
-            .map(|icu| std::rc::Rc::new(RecentCollator { ascii: AsciiWeights::of(&icu, locale, options), icu }));
+        let collator = build_collator(locale, options).map(|icu| {
+            std::rc::Rc::new(RecentCollator {
+                ascii: AsciiWeights::of(&icu, locale, options),
+                icu,
+            })
+        });
         let key = CollatorKey {
             locale: locale.to_owned(),
             ignore_punctuation: options.ignore_punctuation,
@@ -338,34 +367,66 @@ mod tests {
     /// and longer mixed ones, as the collator does.
     #[test]
     fn ascii_weights_agree_with_the_collator() {
-        let options = CollatorOptions { ignore_punctuation: false, sensitivity: "variant", usage: "sort", numeric: false, case_first: "false" };
+        let options = CollatorOptions {
+            ignore_punctuation: false,
+            sensitivity: "variant",
+            usage: "sort",
+            numeric: false,
+            case_first: "false",
+        };
         for locale in ["en-US", "en", "und"] {
             let icu = build_collator(locale, &options).unwrap();
             let weights = AsciiWeights::of(&icu, locale, &options).unwrap();
-            let mut texts = vec![String::new()];
-            for first in 0x20u8..=0x7E {
-                texts.push(char::from(first).to_string());
-                for second in 0x20u8..=0x7E {
-                    texts.push([char::from(first), char::from(second)].iter().collect());
-                }
-            }
-            let mut seed = 0x2545_f491_u32;
-            for _ in 0..4000 {
-                let length = 3 + seed as usize % 6;
-                let text = (0..length).map(|_| {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 17;
-                    seed ^= seed << 5;
-                    char::from(b"aAbB-_ .0129zZ'xX"[seed as usize % 17])
-                });
-                texts.push(text.collect());
-            }
-            for (index, left) in texts.iter().enumerate().step_by(23) {
-                for right in texts.iter().skip(index % 5).step_by(7) {
-                    assert_eq!(weights.compare(left.as_bytes(), right.as_bytes()), Some(icu.compare(left, right)), "{locale}: {left:?} {right:?}");
-                }
+            assert_weights_agree(locale, &icu, &weights, &ascii_test_texts());
+        }
+        assert!(
+            AsciiWeights::of(&build_collator("da", &options).unwrap(), "da", &options).is_none()
+        );
+    }
+
+    /// Every printable string of up to two characters, then pseudo-random mixed strings.
+    fn ascii_test_texts() -> Vec<String> {
+        let mut texts = vec![String::new()];
+        for first in 0x20u8..=0x7E {
+            texts.push(char::from(first).to_string());
+            for second in 0x20u8..=0x7E {
+                texts.push([char::from(first), char::from(second)].iter().collect());
             }
         }
-        assert!(AsciiWeights::of(&build_collator("da", &options).unwrap(), "da", &options).is_none());
+        let mut seed = 0x2545_f491_u32;
+        for _ in 0..4000 {
+            texts.push(mixed_text(&mut seed));
+        }
+        texts
+    }
+
+    /// A string of 3 to 8 characters drawn from a fixed alphabet by an xorshift state.
+    fn mixed_text(seed: &mut u32) -> String {
+        let length = 3 + *seed as usize % 6;
+        (0..length)
+            .map(|_| {
+                *seed ^= *seed << 13;
+                *seed ^= *seed >> 17;
+                *seed ^= *seed << 5;
+                char::from(b"aAbB-_ .0129zZ'xX"[*seed as usize % 17])
+            })
+            .collect()
+    }
+
+    fn assert_weights_agree(
+        locale: &str,
+        icu: &CollatorBorrowed<'static>,
+        weights: &AsciiWeights,
+        texts: &[String],
+    ) {
+        for (index, left) in texts.iter().enumerate().step_by(23) {
+            for right in texts.iter().skip(index % 5).step_by(7) {
+                assert_eq!(
+                    weights.compare(left.as_bytes(), right.as_bytes()),
+                    Some(icu.compare(left, right)),
+                    "{locale}: {left:?} {right:?}"
+                );
+            }
+        }
     }
 }

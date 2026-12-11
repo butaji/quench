@@ -24,12 +24,39 @@ impl Vm {
             })
     }
 
-    pub(in crate::vm) fn function_environment_binding(&self, p: &ResidualProgram, function: u32, atom: Atom) -> bool {
+    /// The slot of `atom` among frame function `function`'s own bindings, which a by-name load, store or
+    /// deletion in it reaches: a name a function's scope declares, a global lexical or a root's local var. A
+    /// block-scoped local is no such binding: outside its block the name is the enclosing scope's. A script
+    /// root's other declarations are the global object's properties, not its slots.
+    pub(in crate::vm) fn own_binding_slot(
+        &self,
+        p: &ResidualProgram,
+        function: u32,
+        atom: Atom,
+    ) -> Option<usize> {
+        let metadata = p.function_get(function as usize)?;
+        (function != super::super::ROOT_FUNCTION_ID && metadata.declares_environment_atom(atom)
+            || metadata.declares_global_lexical(atom)
+            || self.root_local_var_binding(p, function, atom))
+        .then(|| self.local_binding_slot(p, function, atom))
+        .flatten()
+    }
+
+    pub(in crate::vm) fn function_environment_binding(
+        &self,
+        p: &ResidualProgram,
+        function: u32,
+        atom: Atom,
+    ) -> bool {
         p.function_get(function as usize)
             .is_some_and(|metadata| metadata.declares_environment_atom(atom))
     }
 
-    pub(in crate::vm) fn activation_binding_slot(&self, caller: &dyn CallerView, atom: Atom) -> Option<usize> {
+    pub(in crate::vm) fn activation_binding_slot(
+        &self,
+        caller: &dyn CallerView,
+        atom: Atom,
+    ) -> Option<usize> {
         let program = self.programs.get(caller.program())?;
         let metadata = program.function_get(caller.function() as usize)?;
         // Local storage also reserves slots for source names whose actual
@@ -86,7 +113,8 @@ impl Vm {
         if let Some(value) = self.owner_binding(p, owner, slot)
             && value.is_deleted()
         {
-            let atom = p.function(self.owner_view(owner).function() as usize)
+            let atom = p
+                .function(self.owner_view(owner).function() as usize)
                 .local_atoms
                 .get(slot)
                 .copied()
@@ -128,7 +156,11 @@ impl Vm {
         self.atom_class(atom).contains(AtomClass::SELF_BINDING)
     }
 
-    pub(super) fn activation_has_static_binding(&self, caller: &dyn CallerView, atom: Atom) -> bool {
+    pub(super) fn activation_has_static_binding(
+        &self,
+        caller: &dyn CallerView,
+        atom: Atom,
+    ) -> bool {
         let Some(program) = self.programs.get(caller.program()) else {
             return false;
         };
@@ -136,14 +168,18 @@ impl Vm {
             return false;
         };
         metadata.declares_environment_atom(atom)
-            && (!self.parameter_eval
+            && (!self.eval.parameter
                 || caller.function() == super::super::ROOT_FUNCTION_ID
                 || metadata.parameter_atoms.contains(&atom))
     }
 
     /// The initialized binding `slot` of `slots` holds, itself or through its owner.
     #[inline(always)]
-    pub(super) fn slot_binding(&self, slots: &crate::heap::EnvironmentSlots, slot: u16) -> Option<Value> {
+    pub(super) fn slot_binding(
+        &self,
+        slots: &crate::heap::EnvironmentSlots,
+        slot: u16,
+    ) -> Option<Value> {
         let value = match slots.state(usize::from(slot))? {
             crate::heap::EnvironmentSlotState::Owned(value) => value,
             // A shared slot names its owner, which holds the slot itself.

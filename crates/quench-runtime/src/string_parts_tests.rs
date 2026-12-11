@@ -22,16 +22,19 @@ fn concatenation_parts_survive_collection_and_read_as_flat_text() {
       for (var j = 0; j < 4; j++) { chain = make(j) + chain; churn(); }
       print(chain.length);
     "#;
-    let expected = ["String for key 0.5 in leaf node", "32", "found", "true", "145"];
+    let expected = [
+        "String for key 0.5 in leaf node",
+        "32",
+        "found",
+        "true",
+        "145",
+    ];
     assert_eq!(output(source), expected);
 }
 
-/// Small strings (a Number with at most one string on each side) read as their text whichever
-/// side they have, as parts of other strings, as keys and through the string natives, before and
-/// after collections, whether first read before or after one.
-#[test]
-fn small_strings_read_as_flat_text_across_collections() {
-    let source = r#"
+/// The script of the small-string test: prefixes, suffixes, keys and nested parts across churned collections.
+fn small_strings_source() -> &'static str {
+    r#"
       function pre(n) { return 'a fairly long prefix text ' + n; }
       function post(n) { return n + ' and a fairly long suffix text'; }
       function both(n) { return 'String for key ' + n + ' in leaf node'; }
@@ -56,7 +59,15 @@ fn small_strings_read_as_flat_text_across_collections() {
       for (var i = 0; i < 200; i++) { firsts.push(i + m + w); lasts.push(w + m + i); }
       churn();
       print(firsts[199] + '|' + lasts[198]);
-    "#;
+    "#
+}
+
+/// Small strings (a Number with at most one string on each side) read as their text whichever
+/// side they have, as parts of other strings, as keys and through the string natives, before and
+/// after collections, whether first read before or after one.
+#[test]
+fn small_strings_read_as_flat_text_across_collections() {
+    let source = small_strings_source();
     let mut joined = 0;
     for i in 0..300 {
         joined += format!("String for key {i} in leaf node").len() + 1;
@@ -100,6 +111,11 @@ fn many_small_strings_read_once_answer_their_own_text() {
         total += text.len() + usize::from(text.as_bytes()[15]);
         joined += text.len() + 1;
     }
-    let expected = ["0".to_string(), total.to_string(), (joined - 1).to_string(), "STRING FOR KEY 99999 IN LEAF NODE".into()];
+    let expected = [
+        "0".to_string(),
+        total.to_string(),
+        (joined - 1).to_string(),
+        "STRING FOR KEY 99999 IN LEAF NODE".into(),
+    ];
     assert_eq!(output(source), expected);
 }

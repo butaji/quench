@@ -208,7 +208,9 @@ fn parse_two_digits(value: &str) -> Option<u32> {
 }
 
 fn valid_plain_date_string(text: &str) -> bool {
-    !PLAIN_DATE_STRING_REJECTIONS.iter().any(|rejects| rejects(text))
+    !PLAIN_DATE_STRING_REJECTIONS
+        .iter()
+        .any(|rejects| rejects(text))
         && parse_iso_date_part(date_part(text)).is_some()
 }
 
@@ -291,19 +293,31 @@ fn parse_hyphenated_iso_date(date: &str) -> Option<IsoDate> {
                 || (year.len() == EXTENDED_YEAR_DIGITS + 1 && year.starts_with('+')))
                 && has_month_and_day_widths(month, day) =>
         {
-            (year.parse::<i32>().ok()?, (*month).parse().ok()?, (*day).parse().ok()?)
+            (
+                year.parse::<i32>().ok()?,
+                (*month).parse().ok()?,
+                (*day).parse().ok()?,
+            )
         }
         [year, month, day]
             if year.len() == EXTENDED_YEAR_DIGITS + 1
                 && year.starts_with('-')
                 && has_month_and_day_widths(month, day) =>
         {
-            (negative_year(year)?, (*month).parse().ok()?, (*day).parse().ok()?)
+            (
+                negative_year(year)?,
+                (*month).parse().ok()?,
+                (*day).parse().ok()?,
+            )
         }
         ["", year, month, day]
             if year.len() == EXTENDED_YEAR_DIGITS && has_month_and_day_widths(month, day) =>
         {
-            (negative_year(&format!("-{year}"))?, (*month).parse().ok()?, (*day).parse().ok()?)
+            (
+                negative_year(&format!("-{year}"))?,
+                (*month).parse().ok()?,
+                (*day).parse().ok()?,
+            )
         }
         _ => return None,
     };
@@ -433,7 +447,6 @@ fn has_unknown_critical_annotation(text: &str) -> bool {
 fn has_invalid_calendar_annotation(text: &str) -> bool {
     first_calendar_annotation(text).is_some_and(|value| temporal_calendar_alias(value).is_none())
 }
-
 
 fn has_annotation_junk(text: &str) -> bool {
     let mut remainder = text;

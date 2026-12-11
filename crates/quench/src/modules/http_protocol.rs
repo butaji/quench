@@ -85,9 +85,7 @@ pub(crate) fn valid_header_unit(unit: u16, lenient: bool) -> bool {
     const OBS_TEXT_START: u16 = 0x80;
     let byte = unit <= u16::from(u8::MAX);
     if lenient {
-        byte && !b"\0\r\n"
-            .iter()
-            .any(|value| unit == u16::from(*value))
+        byte && !b"\0\r\n".iter().any(|value| unit == u16::from(*value))
     } else {
         unit == u16::from(b'\t')
             || (u16::from(b' ')..=u16::from(b'~')).contains(&unit)
@@ -184,4 +182,3 @@ pub(crate) fn utc_date() -> String {
         cached.1.clone()
     })
 }
-

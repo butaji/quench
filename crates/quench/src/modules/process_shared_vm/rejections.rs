@@ -1,5 +1,6 @@
 //! Promise rejections: `unhandledRejection` and `rejectionHandled` dispatch and the error an unhandled one becomes.
 
+use super::super::async_hook_registry_shared_vm::HookKind;
 use super::*;
 
 pub(super) fn dispatch_promise_rejection_batch(
@@ -124,15 +125,11 @@ fn route_unhandled_rejection(
         .map_err(|error| rooted_error_message(runtime, program, error))?;
     let (exception, owned_exception) = unhandled_rejection_exception(runtime, program, reason)?;
     let shared = runtime.host_mut().shared_state();
-    let scope = async_id
-        .map(|id| super::super::async_hooks_shared_vm::enter_resource_context(&shared, id, promise));
+    let scope = async_id.map(|id| {
+        super::super::async_hooks_shared_vm::enter_resource_context(&shared, id, promise)
+    });
     let before = match async_id {
-        Some(id) => super::super::async_hook_registry_shared_vm::emit_runtime(
-            runtime,
-            super::super::async_hook_registry_shared_vm::HookKind::Before,
-            id,
-        )
-        .map_err(|error| rooted_error_message(runtime, program, error)),
+        Some(id) => emit_rejection_hook(runtime, program, HookKind::Before, id),
         None => Ok(()),
     };
     let routed = before.and_then(|()| {
@@ -143,25 +140,26 @@ fn route_unhandled_rejection(
         Ok(false) => terminate_unhandled_rejection(runtime, program, exception),
         Err(handler_error) => Err(handler_error),
     };
-    let result = if result.is_ok() {
-        if let Some(id) = async_id {
-            super::super::async_hook_registry_shared_vm::emit_runtime(
-                runtime,
-                super::super::async_hook_registry_shared_vm::HookKind::After,
-                id,
-            )
-            .map_err(|error| rooted_error_message(runtime, program, error))
-        } else {
-            result
-        }
-    } else {
-        result
+    let result = match (result, async_id) {
+        (Ok(()), Some(id)) => emit_rejection_hook(runtime, program, HookKind::After, id),
+        (result, _) => result,
     };
     drop(scope);
     if let Some(exception) = owned_exception {
         runtime.release_root(exception);
     }
     result
+}
+
+/// Emits one async hook of a rejected promise's resource, its failure as a rooted message.
+fn emit_rejection_hook(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    kind: HookKind,
+    id: u64,
+) -> Result<(), String> {
+    super::super::async_hook_registry_shared_vm::emit_runtime(runtime, kind, id)
+        .map_err(|error| rooted_error_message(runtime, program, error))
 }
 
 fn terminate_unhandled_rejection(
@@ -206,7 +204,7 @@ fn unhandled_rejection_exception(
             program,
             exception,
             "code",
-            "ERR_UNHANDLED_REJECTION",
+            crate::modules::codes::UNHANDLED_REJECTION,
         )?;
         set_rooted_text_property(
             runtime,

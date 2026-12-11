@@ -4,11 +4,11 @@
 //! frame, or its activation's window. The interpreter's `throw` enters the same handlers in the
 //! lane, unwinding plain activations where it is (`catch_raised`), so a raise makes no frame of
 //! them unless the general loop must finish one.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
-use quench_runtime::vm::handler_entry::{HandlerHome, WindowHome};
 use quench_runtime::bytecode::ThrownValueSlot;
+use quench_runtime::vm::handler_entry::{HandlerHome, WindowHome};
 
 /// Drops what the lane caches of the running frame's environment, which a copy of it replaced
 /// (`Vm::clone_frame_environment`): its captures, its outer walk and its storage.
@@ -16,9 +16,9 @@ pub(crate) fn drop_environment_caches(cx: *mut LaneContext) {
     // SAFETY: the running lane's context.
     unsafe {
         (*cx).registers.set_capture(std::ptr::null());
-        (*cx).outer = NO_OUTER_WALK;
-        (*cx).root_walk = NO_OUTER_WALK;
-        (*cx).frame_storage = NO_FRAME_STORAGE;
+        (*cx).walks.outer = NO_OUTER_WALK;
+        (*cx).walks.root_walk = NO_OUTER_WALK;
+        (*cx).walks.frame_storage = NO_FRAME_STORAGE;
     }
 }
 
@@ -33,50 +33,17 @@ fn handler_home(cx: *mut LaneContext, vm: &Vm) -> (u32, HandlerHome, bool) {
                 function: activation.function(),
                 window: activation.window_ptr(),
             });
-            (activation.function(), home, activation.script().is_some_and(|script| script.environment))
+            (
+                activation.function(),
+                home,
+                activation.script().is_some_and(|script| script.environment),
+            )
         }
         None => {
             let frame = unsafe { (*cx).frame() };
             (vm.frames[frame].function, HandlerHome::Frame(frame), true)
         }
     }
-}
-
-/// The entry of the handler covering record `call_pc` of the running function, for the thrown
-/// `value`: the `with` scopes past the handler's unwound and, for a binding in a local, the local
-/// stored where the running function keeps it (`Vm::bind_thrown_value`), a captured one getting a
-/// fresh environment per entry, whose copy replaces the one the lane's caches name in a frame.
-/// A promoted binding is the body's own register. The running function is the innermost
-/// activation's, else the frame's.
-pub(crate) unsafe extern "C" fn handler_edge(
-    _vm: u64,
-    _residual: u64,
-    context: u64,
-    call_pc: u64,
-    value: Value,
-) -> u64 {
-    let cx = context as usize as *mut LaneContext;
-    let (call_pc, value) = (call_pc as u32, value);
-    let vm = unsafe { vm(cx) };
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let (function, home, keeps_locals) = handler_home(cx, vm);
-    let handler = code
-        .function(function as usize)
-        .handler_at(call_pc)
-        .expect("a native catch's record has its handler");
-    vm.unwind_handler_scopes(home, handler);
-    if let Some(slot @ ThrownValueSlot::Local(_)) = handler.slot
-        && keeps_locals
-    {
-        vm.bind_thrown_value(code, home, slot, value)
-            .expect("a handler's binding is valid");
-        note_allocation(vm);
-        if matches!(home, HandlerHome::Frame(_)) {
-            drop_environment_caches(cx);
-        }
-    }
-    crate::compiled::LANE_CALL_COMPLETED
 }
 
 script_handler! {
@@ -90,7 +57,7 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let value = r.get(i.a);
         let error = vm.thrown_error(value);
-        vm.lane_completion.raise(error);
+        vm.lane.completion.raise(error);
         unwind_raised(cx, ip)
     }
 }
@@ -103,33 +70,10 @@ pub(crate) fn unwind_raised(cx: *mut LaneContext, ip: Ip) -> Ip {
     let vm = unsafe { vm(cx) };
     // SAFETY: the record lies in the running view.
     let pc = unsafe { record_pc(cx, ip) } as u32;
-    vm.lane_raise_site = crate::compiled::raise_site(running_function_in_lane(cx), pc);
+    vm.lane.raise_site = crate::compiled::raise_site(running_function_in_lane(cx), pc);
     match catch_raised(cx, ip) {
         Unwound::Caught(target) => target,
         Unwound::Uncaught(record) => raised_exit_in_lane(cx, record),
-    }
-}
-
-/// `lane_raise` beside frameless activations (frame-switches.md #6): the instruction at `ip`
-/// failed before any effect, with an error whose stack, if it made one, the capture read
-/// without the activations (no native call was deferred). `again` makes it a second time in
-/// place beside the activations (`unwound_in_place`): it fails the same way, and the error it
-/// builds now captures its stack from the frame walk (`Vm::lane_stack_sites`), so the error is
-/// the one the general path, which used to run the instruction again from the frames, raises,
-/// and it is raised and unwound as any operation made in place raises (`unwind_raised` where
-/// the activations stayed the lane's, else from frames on the general path). Where it
-/// unexpectedly succeeded, its effect is made and the general path continues after the record.
-pub(crate) fn raise_again<T>(
-    cx: *mut LaneContext,
-    ip: Ip,
-    again: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<T, JsError>,
-) -> Ip {
-    match unwound_in_place(cx, ip, again) {
-        Err(next) => next,
-        Ok(_) => {
-            debug_assert!(false, "an instruction that failed before any effect fails again");
-            exit(following(ip))
-        }
     }
 }
 
@@ -177,11 +121,20 @@ fn catch_raised(cx: *mut LaneContext, mut record: Ip) -> Unwound {
 fn catchable_value(cx: *mut LaneContext) -> Option<Value> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the running lane's context; its program outlives the run.
-    let (leaf, wasm) = unsafe { (!(*cx).leaf.call.is_null(), (*(*cx).code).kind == quench_runtime::bytecode::ProgramKind::Wasm) };
-    if leaf || wasm || vm.lane_deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
+    let (leaf, wasm) = unsafe {
+        (
+            !(*cx).leaf.call.is_null(),
+            (*(*cx).code).kind == quench_runtime::bytecode::ProgramKind::Wasm,
+        )
+    };
+    if leaf || wasm || vm.lane.deferred.is_some() || vm.lane_stack.native_boundary.is_some() {
         return None;
     }
-    vm.lane_completion.raised_mut().filter(|error| unwinds_in_lane(error))?.thrown_value()
+    vm.lane
+        .completion
+        .raised_mut()
+        .filter(|error| unwinds_in_lane(error))?
+        .thrown_value()
 }
 
 /// Whether the lane may unwind `error` (`catch_raised`): a thrown value whose message the
@@ -200,7 +153,11 @@ pub(crate) fn unwinds_in_lane(error: &JsError) -> bool {
 /// activation's, or its binding is a local the activation does not keep.
 fn enter_covering(cx: *mut LaneContext, record: Ip, value: Value) -> Covered {
     let vm = unsafe { vm(cx) };
-    if vm.lane_stack.top_frame().is_some_and(|frame| frame.script().is_none()) {
+    if vm
+        .lane_stack
+        .top_frame()
+        .is_some_and(|frame| frame.script().is_none())
+    {
         return Covered::Declined;
     }
     // SAFETY: the context's program outlives the lane run; `record` lies in the running view.
@@ -210,22 +167,40 @@ fn enter_covering(cx: *mut LaneContext, record: Ip, value: Value) -> Covered {
         return Covered::Not;
     };
     let local = matches!(handler.slot, Some(ThrownValueSlot::Local(_)));
-    let Some(view) = vm.view_any_in_lane(unsafe { (*cx).program }, function).filter(|_| keeps_locals || !local) else {
+    let Some(view) = vm
+        .view_any_in_lane(unsafe { (*cx).program }, function)
+        .filter(|_| keeps_locals || !local)
+    else {
         return Covered::Declined;
     };
-    vm.lane_completion.take_raised();
+    vm.lane.completion.take_raised();
     vm.unwind_handler_scopes(home, handler);
     if let Some(slot) = handler.slot {
-        vm.bind_thrown_value(code, home, slot, value).expect("a handler's binding is valid");
-        note_allocation(vm);
-        if local && matches!(home, HandlerHome::Frame(_)) {
-            drop_environment_caches(cx);
-        }
+        bind_covering_slot(cx, vm, code, home, slot, local, value);
     }
     // SAFETY: the running lane's context; a handler's target is a record of the running view.
     unsafe {
         (*cx).resumed_acc = carried_at_in_lane(cx, view, (*cx).registers, handler.target).acc;
         Covered::By((*cx).base.add(handler.target as usize))
+    }
+}
+
+/// Stores the thrown `value` in the handler's `slot` of `home` (`Vm::bind_thrown_value`); a local
+/// binding of a frame's environment drops the lane's caches of that environment (`drop_environment_caches`).
+fn bind_covering_slot(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    home: HandlerHome,
+    slot: ThrownValueSlot,
+    local: bool,
+    value: Value,
+) {
+    vm.bind_thrown_value(code, home, slot, value)
+        .expect("a handler's binding is valid");
+    note_allocation(vm);
+    if local && matches!(home, HandlerHome::Frame(_)) {
+        drop_environment_caches(cx);
     }
 }
 
@@ -242,7 +217,9 @@ fn pop_unwound(cx: *mut LaneContext) -> Option<Ip> {
     }
     let depth = stack.activation_count() - 1;
     let owns = |owner: Option<usize>| owner.is_some_and(|owner| owner >= depth);
-    if owns(stack.iterators.last().map(|(owner, _)| *owner)) || owns(stack.with_objects.last().map(|(owner, _)| *owner)) {
+    if owns(stack.iterators.last().map(|(owner, _)| *owner))
+        || owns(stack.with_objects.last().map(|(owner, _)| *owner))
+    {
         return None;
     }
     if stack.top_frame()?.completion() != Some(Completion::Plain) {

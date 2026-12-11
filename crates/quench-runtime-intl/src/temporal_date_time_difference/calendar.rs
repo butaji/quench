@@ -183,7 +183,8 @@ impl Vm {
             }
             "month" => {
                 let total_months = parts.years * MONTHS_PER_YEAR + parts.months;
-                let (month_nanos, remainder) = self.calendar_unit_nanos(p, span, 1, total_months)?;
+                let (month_nanos, remainder) =
+                    self.calendar_unit_nanos(p, span, 1, total_months)?;
                 Ok(Some((total_months * month_nanos + remainder, month_nanos)))
             }
             "week" => Ok(week_unit_nanos(span, parts)),
@@ -349,7 +350,11 @@ fn borrow_day_for_negative_time(mut parts: CalendarParts) -> CalendarParts {
     parts
 }
 
-fn write_calendar_fields(parts: CalendarParts, sign: i128, fields: &mut [f64; DURATION_RECORD_FIELDS]) {
+fn write_calendar_fields(
+    parts: CalendarParts,
+    sign: i128,
+    fields: &mut [f64; DURATION_RECORD_FIELDS],
+) {
     fields[DURATION_YEARS_FIELD] = (parts.years * sign) as f64;
     fields[DURATION_MONTHS_FIELD] = (parts.months * sign) as f64;
     fields[DURATION_WEEKS_FIELD] = (parts.weeks * sign) as f64;

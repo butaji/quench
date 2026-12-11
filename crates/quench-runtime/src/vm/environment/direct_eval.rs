@@ -21,15 +21,23 @@ impl Vm {
     /// in: its caller's, a frame's or, for an eval a lane activation called, that activation's
     /// record. `None` where `frame` is no eval root running in its caller's scope, or its
     /// program does not declare `atom`.
-    pub(in crate::vm) fn direct_eval_variable_caller(&self, owner: VarOwner, atom: Atom) -> Option<VarOwner> {
-        let program_id = self.direct_eval_var_program?;
+    pub(in crate::vm) fn direct_eval_variable_caller(
+        &self,
+        owner: VarOwner,
+        atom: Atom,
+    ) -> Option<VarOwner> {
+        let program_id = self.eval.direct_var_program?;
         let frame = self.owner_frame(owner)?;
         let eval = self.frames.get(frame)?;
         if eval.program != program_id || eval.function != super::super::ROOT_FUNCTION_ID {
             return None;
         }
         let program = self.programs.get(program_id)?;
-        if !program.function(super::super::ROOT_FUNCTION_ID as usize).global_var_atoms().contains(&atom) {
+        if !program
+            .function(super::super::ROOT_FUNCTION_ID as usize)
+            .global_var_atoms()
+            .contains(&atom)
+        {
             return None;
         }
         Some(match self.eval_record_at(frame) {
@@ -61,21 +69,38 @@ impl Vm {
         match (owner, binding.location) {
             // The binding is the caller's, whose program is not the eval's.
             (VarOwner::Frame(_), _) => {
-                let program = self.programs.get(self.owner_view(owner).program()).ok_or_else(invalid)?;
+                let program = self
+                    .programs
+                    .get(self.owner_view(owner).program())
+                    .ok_or_else(invalid)?;
                 self.store_name_binding(&program, owner, binding, value, false)
             }
-            (VarOwner::Record(_) | VarOwner::Window, crate::bytecode::EvalBindingLocation::Local(slot)) => {
-                self.store_owner_slot(owner, usize::from(slot), value).then_some(()).ok_or_else(invalid)
-            }
-            (VarOwner::Record(_) | VarOwner::Window, crate::bytecode::EvalBindingLocation::Capture { depth, slot }) => {
+            (
+                VarOwner::Record(_) | VarOwner::Window,
+                crate::bytecode::EvalBindingLocation::Local(slot),
+            ) => self
+                .store_owner_slot(owner, usize::from(slot), value)
+                .then_some(())
+                .ok_or_else(invalid),
+            (
+                VarOwner::Record(_) | VarOwner::Window,
+                crate::bytecode::EvalBindingLocation::Capture { depth, slot },
+            ) => {
                 let environment = self.owner_capture_env(owner, depth).ok_or_else(invalid)?;
-                *self.heap.environment_slot_mut(environment, usize::from(slot)).ok_or_else(invalid)? = value;
+                *self
+                    .heap
+                    .environment_slot_mut(environment, usize::from(slot))
+                    .ok_or_else(invalid)? = value;
                 Ok(())
             }
         }
     }
 
-    pub(in crate::vm) fn direct_eval_var_binding(&self, owner: VarOwner, slot: usize) -> Option<Value> {
+    pub(in crate::vm) fn direct_eval_var_binding(
+        &self,
+        owner: VarOwner,
+        slot: usize,
+    ) -> Option<Value> {
         let frame = self.owner_frame(owner)?;
         let eval = self.frames.get(frame)?;
         let program = self.programs.get(eval.program)?;
@@ -101,18 +126,26 @@ impl Vm {
             };
             return self.heap.environment_slot(environment, usize::from(slot));
         }
-        (!self.parameter_eval)
+        (!self.eval.parameter)
             .then(|| self.owner_binding_value(caller, atom))
             .flatten()
             .or_else(|| self.dynamic_binding(self.owner_view(caller), atom))
     }
 
-    /// The reference object to the eval-declared `binding` that frame `frame` names.
-    pub(super) fn eval_binding_reference(&mut self, frame: usize, binding: crate::bytecode::EvalBinding) -> Result<Value, JsError> {
+    /// The reference object to the eval-declared `binding` that the activation `owner` names.
+    pub(super) fn eval_binding_reference(
+        &mut self,
+        owner: VarOwner,
+        binding: crate::bytecode::EvalBinding,
+    ) -> Result<Value, JsError> {
         let (environment, slot) = match binding.location {
-            crate::bytecode::EvalBindingLocation::Local(slot) => (self.promote_frame_environment(frame), slot),
+            crate::bytecode::EvalBindingLocation::Local(slot) => (
+                self.owner_binding_environment(owner)
+                    .ok_or_else(|| JsError("invalid named reference".into()))?,
+                slot,
+            ),
             crate::bytecode::EvalBindingLocation::Capture { depth, slot } => (
-                self.owner_capture_env(VarOwner::Frame(frame), depth)
+                self.owner_capture_env(owner, depth)
                     .ok_or_else(|| JsError("invalid named reference".into()))?,
                 slot,
             ),
@@ -121,14 +154,33 @@ impl Vm {
             .heap
             .environment_slot_owner(environment, usize::from(slot))
             .ok_or_else(|| JsError("invalid named reference slot".into()))?;
-        Ok(self.heap.alloc(Cell::BindingReference { environment, slot, kind: binding.kind }))
+        Ok(self.heap.alloc(Cell::BindingReference {
+            environment,
+            slot,
+            kind: binding.kind,
+        }))
     }
 
-    pub(in crate::vm) fn store_direct_eval_var_binding(&mut self, running: VarOwner, atom: Atom, value: Value) -> bool {
+    /// The environment holding `owner`'s own bindings: a frame's, promoted if it has none, or a
+    /// record's or a captured window's. `None` for a window that made none (`window_environment`).
+    pub(super) fn owner_binding_environment(&mut self, owner: VarOwner) -> Option<Value> {
+        if let Some(frame) = self.owner_frame(owner) {
+            return Some(self.promote_frame_environment(frame));
+        }
+        let view = self.owner_view(owner);
+        view.owns_environment().then(|| view.environment())
+    }
+
+    pub(in crate::vm) fn store_direct_eval_var_binding(
+        &mut self,
+        running: VarOwner,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
         let Some(owner) = self.direct_eval_variable_caller(running, atom) else {
             return false;
         };
-        let slot = (!self.parameter_eval)
+        let slot = (!self.eval.parameter)
             .then(|| self.activation_binding_slot(self.owner_view(owner), atom))
             .flatten();
         if let Some(slot) = slot {

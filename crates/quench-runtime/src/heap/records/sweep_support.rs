@@ -1,7 +1,7 @@
 //! What a sweep does beside freeing: warming what its drops will free, and checking its result.
 
-use crate::heap::ArrayObject;
 use super::{BLOCK_WORDS, OCCUPANCY_WORD_BITS, RECORDS_PER_BLOCK, RecordId, RecordSpace};
+use crate::heap::ArrayObject;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// Sets what `warm_ahead` touches for each dead record: the memory its drop frees.
@@ -25,9 +25,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     fn warm_dead(&self, block_index: usize, word_index: usize, warm: fn(&T)) {
-        let Some(block) = self.blocks.get(block_index) else { return };
+        let Some(block) = self.blocks.get(block_index) else {
+            return;
+        };
         let mut dead = block.occupied[word_index] & !block.marked[word_index];
-        let id_base = (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS) as RecordId;
+        let id_base =
+            (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS) as RecordId;
         while dead != 0 {
             let id = id_base + dead.trailing_zeros();
             // SAFETY: the occupied bit proved initialization; nothing has moved the record.
@@ -42,8 +45,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(super) fn debug_assert_swept(&self) {
         for (block_index, block) in self.blocks.iter().enumerate() {
             for word_index in 0..BLOCK_WORDS {
-                let (occupied, marked, aged) =
-                    (block.occupied[word_index], block.marked[word_index], block.aged[word_index]);
+                let (occupied, marked, aged) = (
+                    block.occupied[word_index],
+                    block.marked[word_index],
+                    block.aged[word_index],
+                );
                 assert_eq!(
                     occupied & !marked & !aged,
                     0,
@@ -77,6 +83,9 @@ pub(in crate::heap) fn warm_array_elements(array: &ArrayObject) {
 /// rewrite property storage for a compaction. With neither, the visit reads every live
 /// record for nothing.
 #[inline(always)]
-pub(in crate::heap) fn objects_visited(young_runs: crate::value_vec::YoungRuns, compacts: bool) -> bool {
+pub(in crate::heap) fn objects_visited(
+    young_runs: crate::value_vec::YoungRuns,
+    compacts: bool,
+) -> bool {
     compacts || young_runs.top != young_runs.floor
 }

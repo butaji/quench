@@ -10,7 +10,10 @@ impl Vm {
     /// `length`, and a typed array's or DataView's `byteLength` and `byteOffset`), wherever a
     /// prototype holds it, as primordials copy it. `None` leaves the read to the general path.
     pub fn pure_virtual_field(&self, object: Value, atom: Atom) -> Option<Value> {
-        if !self.atom_class(atom).contains(object::AtomClass::VIRTUAL_FIELD) {
+        if !self
+            .atom_class(atom)
+            .contains(object::AtomClass::VIRTUAL_FIELD)
+        {
             return None;
         }
         let key = PropertyKey::string(atom);
@@ -42,7 +45,7 @@ impl Vm {
             return self.heap.object(object);
         }
         let cell = self.heap.get(object)?;
-        if !matches!(cell, Cell::TypedArray { .. } | Cell::DataView { .. }) {
+        if !cell.is_buffer_view() {
             return None;
         }
         cell.object()

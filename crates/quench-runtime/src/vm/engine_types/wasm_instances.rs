@@ -15,7 +15,7 @@ pub struct InstanceContext {
     /// Per environment slot, the words that publish the table bound there (null for any other).
     pub table_words: *const *const TableWords,
     /// The code table of the artifact last published (`publish`): per function, its body or null.
-    pub table: *const usize,
+    pub table: *const usize, // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this raw pointer with enum Publication {None, Published{artifact, table}}, so null is not a state.
     pub compiled: *const CompiledProgram,
     pub program: ProgramId,
     pub memory: Value,
@@ -172,7 +172,6 @@ impl std::fmt::Debug for InstanceRecord {
 }
 
 impl InstanceContext {
-
     /// The record of the instance of `program` whose environment is `env` and which binds
     /// `slots` things; nothing is published yet.
     pub fn new(env: Value, program: ProgramId, slots: usize) -> Box<Self> {
@@ -247,7 +246,6 @@ pub fn format_import_callout_targets(
 }
 
 impl MemoryView {
-
     #[inline]
 
     pub const fn new(bytes: *mut u8, len: usize) -> Self {

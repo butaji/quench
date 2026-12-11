@@ -13,30 +13,27 @@ use crate::{ModuleSource, module_identity::ModuleIdentity};
 /// that proved it found `constructor` in a data slot of a prototype and the constructor's own
 /// `@@species` holding the intrinsic getter, and both objects are watched prototypes whose
 /// values it watches (`heap::watch_prototype_values`, holder then constructor): a write to their
-/// slots advances the intrinsic epoch, and a change to the layout of a prototype up to the
-/// holder, or of the constructor, retires one of its cells (`Vm::chain_cell`); either retires
-/// it, as does a collection that frees one. A use reads no slot: a layout id, an epoch and two
-/// cells.
+/// slots retires a watch, and a change to the layout of a prototype up to the holder, or of the
+/// constructor, retires one of its cells (`Vm::chain_cell`); either retires it, as does a
+/// collection that frees one. A use reads no slot: a layout id, two watches and two cells.
 pub(super) struct PromiseSpeciesProof {
     layout: u32,
-    intrinsic_epoch: u64,
     /// The cells of the chain from the receiver's prototype to the holder, and of the
     /// constructor, whose own `@@species` the proof read.
     cells: [crate::heap::ChainCell; 2],
     realm: Value,
-    /// Keeps the subscriptions whose retirement advances the intrinsic epoch.
-    _watches: [crate::heap::PrototypeValueWatch; 2],
+    /// The holder's and the constructor's values the proof read: published while they hold.
+    watches: [crate::heap::PrototypeValueWatch; 2],
 }
 
 /// That promises of one layout read `then` as plain data inherited from their prototype,
 /// holding `then`: the receiver's layout fixes its own keys and prototype link, the
-/// prototype's cell its layout (`Vm::chain_cell`), and the intrinsic epoch the prototype's
-/// values, which a write to them advances while the prototype's values are watched
-/// (`heap::watch_prototype_values`).
-#[derive(Clone, Copy)]
+/// prototype's cell its layout (`Vm::chain_cell`), and the watch on the prototype's values
+/// (`heap::watch_prototype_values`) those values, which a write to them retires.
 pub(super) struct PromiseThenMemo {
     layout: u32,
-    intrinsic_epoch: u64,
+    /// The holder's values, `then` among them: published while they hold.
+    watch: crate::heap::PrototypeValueWatch,
     cell: crate::heap::ChainCell,
     realm: Value,
     then: Value,
@@ -60,15 +57,15 @@ pub(super) fn native_length(kind: Native) -> Option<f64> {
     NATIVE_LENGTHS[kind as usize]
 }
 
+mod capability;
+mod constructor_read;
+mod native_calls;
 #[path = "native_lengths.rs"]
 mod native_lengths;
-mod constructor_read;
-mod resolution;
-mod then;
-mod capability;
-mod native_calls;
 mod reactions;
+mod resolution;
 mod species;
+mod then;
 pub(super) use then::ThenCapability;
 
 pub(super) const fn native_length_definition(kind: Native) -> Option<f64> {
@@ -93,6 +90,7 @@ pub(super) const fn native_length_definition(kind: Native) -> Option<f64> {
     }
 }
 
+#[quench_macros::test_visible]
 pub(super) use crate::heap::{PromiseReaction, PromiseRecord, PromiseRejectionState, PromiseState};
 
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +122,7 @@ pub(super) struct ThenableJob {
     pub(super) execution_context: crate::heap::StoredHostContext,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FinallyHandlerCallback {
     pub(super) handler: Value,
@@ -137,6 +136,7 @@ pub(super) struct FinallyContinuationCallback {
     pub(super) original: Value,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AggregateMode {
     All,
@@ -161,6 +161,7 @@ impl AggregateMode {
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(super) struct AggregateRecord {
     pub(super) mode: AggregateMode,
@@ -173,6 +174,7 @@ pub(super) struct AggregateRecord {
     pub(super) keys: Option<Vec<Value>>,
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Copy, Debug)]
 /// A combinator element function's place in its aggregate. The aggregate itself is the
 /// function's environment, which keeps it alive exactly as long as the function.
@@ -181,6 +183,7 @@ pub(super) struct AggregateJob {
     pub(super) rejected: bool,
 }
 
+#[quench_macros::test_visible]
 #[derive(Default)]
 pub struct PromiseRuntime {
     pub(super) rejection_notifications: VecDeque<RejectionNotification>,
@@ -189,7 +192,7 @@ pub struct PromiseRuntime {
     pub(super) finally_continuation_callbacks: FxHashMap<Value, FinallyContinuationCallback>,
     pub(super) aggregates: FxHashMap<Value, AggregateRecord>,
     pub(super) aggregate_jobs: FxHashMap<Value, AggregateJob>,
-    pub(super) reaction_capabilities: FxHashMap<Value, (Value, Value)>,
+    pub(super) reaction_capabilities: FxHashMap<Value, (Value, Value)>, // AUDIT(TOD-2542 #71d) open work order (do it, then delete this comment; never delete it unfixed): replace this Value-keyed map with a record slab addressed by index, as the promise record does.
     pub(super) modules: FxHashMap<String, ModuleRecord>,
     /// Evaluated records a host holds back while it replaces them (`begin_module_replacement`).
     pub(super) module_replacements: FxHashMap<String, ModuleRecord>,
@@ -221,14 +224,19 @@ impl PromiseRuntime {
             callback.handler,
             callback.constructor
         ]);
-        edges!(self.finally_continuation_callbacks, |callback| [callback.original]);
+        edges!(self.finally_continuation_callbacks, |callback| [
+            callback.original
+        ]);
         edges!(self.aggregates, |record| {
             [record.output, record.resolve, record.reject]
                 .into_iter()
                 .chain(record.values.iter().copied())
                 .chain(record.keys.iter().flatten().copied())
         });
-        edges!(self.reaction_capabilities, |capability| [capability.0, capability.1]);
+        edges!(self.reaction_capabilities, |capability| [
+            capability.0,
+            capability.1
+        ]);
     }
 }
 
@@ -236,43 +244,58 @@ impl PromiseRuntime {
     /// A snapshot (`crate::snapshot`) is taken between jobs, with no module loading and no
     /// combinator or reaction in flight, so only the rejection numbering, the settled module
     /// records and the module sources carry over.
-    pub(super) fn write_snapshot(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
-        let Self {
-            rejection_notifications,
-            last_rejection_id,
-            finally_handler_callbacks,
-            finally_continuation_callbacks,
-            aggregates,
-            aggregate_jobs,
-            reaction_capabilities,
-            modules,
-            module_replacements,
-            dynamic_import_jobs,
-            async_module_order,
-            module_sources,
-            waiting_static_modules,
-            active_native,
-            async_module_settled,
-        } = self;
-        let pending = [
-            ("a rejection notification", rejection_notifications.is_empty()),
-            ("a finally callback", finally_handler_callbacks.is_empty() && finally_continuation_callbacks.is_empty()),
-            ("a promise combinator", aggregates.is_empty() && aggregate_jobs.is_empty()),
-            ("a reaction capability", reaction_capabilities.is_empty()),
-            ("a module being replaced", module_replacements.is_empty() && async_module_order.is_empty()),
-            ("a module load", dynamic_import_jobs.is_empty() && waiting_static_modules.is_empty()),
-            ("a settled async module", !async_module_settled),
-            ("a native activation", active_native.is_empty()),
-        ];
-        if let Some((what, _)) = pending.iter().find(|(_, empty)| !empty) {
+    pub(super) fn write_snapshot(
+        &self,
+        writer: &mut crate::snapshot::Writer,
+    ) -> crate::snapshot::SnapshotResult<()> {
+        if let Some(what) = self.unsettled_work() {
             return Err(crate::snapshot::SnapshotError::unsupported(what));
         }
-        writer.u64(*last_rejection_id);
-        crate::snapshot::Snap::snap(modules, writer)?;
-        crate::snapshot::Snap::snap(module_sources, writer)
+        writer.u64(self.last_rejection_id);
+        crate::snapshot::Snap::snap(&self.modules, writer)?;
+        crate::snapshot::Snap::snap(&self.module_sources, writer)
     }
 
-    pub(super) fn read_snapshot(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
+    /// The first kind of work still in flight, which a snapshot cannot carry.
+    fn unsettled_work(&self) -> Option<&'static str> {
+        let pending = [
+            (
+                "a rejection notification",
+                self.rejection_notifications.is_empty(),
+            ),
+            (
+                "a finally callback",
+                self.finally_handler_callbacks.is_empty()
+                    && self.finally_continuation_callbacks.is_empty(),
+            ),
+            (
+                "a promise combinator",
+                self.aggregates.is_empty() && self.aggregate_jobs.is_empty(),
+            ),
+            (
+                "a reaction capability",
+                self.reaction_capabilities.is_empty(),
+            ),
+            (
+                "a module being replaced",
+                self.module_replacements.is_empty() && self.async_module_order.is_empty(),
+            ),
+            (
+                "a module load",
+                self.dynamic_import_jobs.is_empty() && self.waiting_static_modules.is_empty(),
+            ),
+            ("a settled async module", !self.async_module_settled),
+            ("a native activation", self.active_native.is_empty()),
+        ];
+        pending
+            .iter()
+            .find(|(_, empty)| !empty)
+            .map(|&(what, _)| what)
+    }
+
+    pub(super) fn read_snapshot(
+        reader: &mut crate::snapshot::Reader<'_>,
+    ) -> crate::snapshot::SnapshotResult<Self> {
         Ok(Self {
             last_rejection_id: reader.u64()?,
             modules: crate::snapshot::Snap::unsnap(reader)?,

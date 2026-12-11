@@ -59,14 +59,38 @@ mod tests {
     #[test]
     fn stable_facts_are_proved_by_dependencies_alone() {
         let callee = Type::function(Value::direct_function(7)).unwrap();
-        let fact = Fact { ty: callee, representation: Representation::Tagged,
-            binding: BindingTime::Stable, proof: Proof::Dependency, projection: Projection::Exact };
-        assert!(fact.verify(), "a callee's identity is stable under its dependency");
-        for proof in [Proof::Static, Proof::CanonicalValue, Proof::EntryGuard, Proof::Definition] {
-            assert!(!Fact { proof, ..fact }.verify(), "{proof:?} does not hold a stable fact");
+        let fact = Fact {
+            ty: callee,
+            representation: Representation::Tagged,
+            binding: BindingTime::Stable,
+            proof: Proof::Dependency,
+            projection: Projection::Exact,
+        };
+        assert!(
+            fact.verify(),
+            "a callee's identity is stable under its dependency"
+        );
+        for proof in [
+            Proof::Static,
+            Proof::CanonicalValue,
+            Proof::EntryGuard,
+            Proof::Definition,
+        ] {
+            assert!(
+                !Fact { proof, ..fact }.verify(),
+                "{proof:?} does not hold a stable fact"
+            );
         }
-        for binding in [BindingTime::Static, BindingTime::Location, BindingTime::Site, BindingTime::Dynamic] {
-            assert!(!Fact { binding, ..fact }.verify(), "only a stable fact rests on a dependency: {binding:?}");
+        for binding in [
+            BindingTime::Static,
+            BindingTime::Location,
+            BindingTime::Site,
+            BindingTime::Dynamic,
+        ] {
+            assert!(
+                !Fact { binding, ..fact }.verify(),
+                "only a stable fact rests on a dependency: {binding:?}"
+            );
         }
     }
 }

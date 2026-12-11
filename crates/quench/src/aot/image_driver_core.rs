@@ -30,7 +30,7 @@ fn memory_policy() -> MemoryPolicy {
 /// `allocator_policy` does; the memory-first policy keeps the system allocator.
 fn apply_allocator_policy(policy: MemoryPolicy) {
     #[cfg(unix)]
-    if policy == MemoryPolicy::Throughput && !quench_runtime::memory_mix_has("alloc") {
+    if policy == MemoryPolicy::Throughput {
         quench_alloc::QuenchAlloc::enable();
     }
     #[cfg(not(unix))]
@@ -53,13 +53,22 @@ fn run() -> Result<std::process::ExitCode, String> {
     let program = entry.residual();
     match runtime.execute_native_deferred_jobs(&entry) {
         Ok(()) => {
-            runtime.run_host_jobs(program).map_err(|error| uncaught(&error))?;
-            runtime.finish_deferred_execution(program).map_err(|error| uncaught(&error))?;
-        },
+            runtime
+                .run_host_jobs(program)
+                .map_err(|error| uncaught(&error))?;
+            runtime
+                .finish_deferred_execution(program)
+                .map_err(|error| uncaught(&error))?;
+        }
         Err(error) => return Err(uncaught(&error)),
     }
-    if runtime.module_evaluation_pending(program).map_err(|error| uncaught(&error))? {
-        return Ok(std::process::ExitCode::from(quench_runtime::UNSETTLED_TOP_LEVEL_AWAIT_EXIT));
+    if runtime
+        .module_evaluation_pending(program)
+        .map_err(|error| uncaught(&error))?
+    {
+        return Ok(std::process::ExitCode::from(
+            quench_runtime::UNSETTLED_TOP_LEVEL_AWAIT_EXIT,
+        ));
     }
     Ok(std::process::ExitCode::SUCCESS)
 }

@@ -3,8 +3,6 @@ use crate::Host;
 use crate::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
 
-
-
 #[test]
 fn async_functions_wrap_return_and_throw_in_promises() {
     let host = TestHost::default();
@@ -51,7 +49,9 @@ struct PromiseContexts {
 
 impl Host for PromiseContexts {
     // Its tests exercise no lane behaviour (`Host::runs_lane`).
-    fn runs_lane(&self) -> bool { false }
+    fn runs_lane(&self) -> bool {
+        false
+    }
     fn write_line(&mut self, _text: &str) {}
 
     fn clock_millis(&mut self) -> f64 {
@@ -75,7 +75,11 @@ impl Host for PromiseContexts {
     fn release_promise_contexts(&mut self, contexts: &[crate::HostExecutionContext]) {
         let mut held = self.held.borrow_mut();
         for context in contexts {
-            assert!(held.remove(&context.0), "context {} released once", context.0);
+            assert!(
+                held.remove(&context.0),
+                "context {} released once",
+                context.0
+            );
         }
     }
 }

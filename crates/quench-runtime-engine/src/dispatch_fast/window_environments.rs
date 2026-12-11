@@ -32,32 +32,83 @@ pub(super) unsafe fn window_environment(
             return made;
         }
         let slots = window_slots_taken(entries);
-        // A non-arrow binds its `this` where its closures' arrows find it
-        // (`Vm::captured_lexical_this`), as a frame does when a closure or the body itself
-        // can observe its implicit bindings (`Function::activation_bindings_observable`);
-        // any other scope names only its program, which needs no allocation.
-        let mut bindings = bindings.unwrap_or_default();
-        let body = code.function(function as usize);
-        if !body.is_arrow && body.activation_bindings_observable(code) && body.maker_bindings_read(code) {
-            bindings.insert(0, (vm.runtime_atoms.lexical_this, this));
-        }
+        let bindings = window_bindings(vm, code, function, this, bindings);
         let scope = window_scope_ref(program, bindings);
         let (environment, storage) = vm.allocate_environment(parent, function, slots, scope);
-        // Its storage links to its parent's for its closures' outer captures
-        // (`EnvironmentSlots::link`), as a capture walk would find the parent's.
-        if let Some(quench_runtime::tier_surface::EnvironmentRecord { function: owner, slots: parent_slots, .. }) = vm.heap_reads().environment(parent)
+        link_parent_storage(vm, parent, storage);
+        write_window_environment(entries, environment, storage);
+        environment
+    }
+}
+
+/// The bindings the environment of a window takes: a non-arrow binds its `this` where its closures'
+/// arrows find it (`Vm::captured_lexical_this`), as a frame does when a closure or the body itself
+/// can observe its implicit bindings (`Function::activation_bindings_observable`); any other scope
+/// names only its program, which needs no allocation.
+fn window_bindings(
+    vm: &Vm,
+    code: &ResidualProgram,
+    function: u32,
+    this: Value,
+    bindings: Option<Vec<(quench_runtime::bytecode::Atom, Value)>>,
+) -> Vec<(quench_runtime::bytecode::Atom, Value)> {
+    let mut bindings = bindings.unwrap_or_default();
+    let body = code.function(function as usize);
+    if !body.is_arrow && body.activation_bindings_observable(code) && body.maker_bindings_read(code)
+    {
+        bindings.insert(0, (vm.atom.runtime.lexical_this, this));
+    }
+    bindings
+}
+
+/// Links the storage of a new environment to its parent's for its closures' outer captures
+/// (`EnvironmentSlots::link`), as a capture walk would find the parent's.
+///
+/// # Safety
+/// `storage` is the live storage `allocate_environment` made.
+unsafe fn link_parent_storage(
+    vm: &Vm,
+    parent: Value,
+    storage: *const quench_runtime::tier_surface::EnvironmentSlots,
+) {
+    // SAFETY: as the caller guarantees.
+    unsafe {
+        if let Some(quench_runtime::tier_surface::EnvironmentRecord {
+            function: owner,
+            slots: parent_slots,
+            ..
+        }) = vm.heap_reads().environment(parent)
             && *owner != u32::MAX
             && *owner != quench_runtime::vm::ROOT_FUNCTION_ID
             && let Some(parent_storage) = parent_slots.dense_storage()
             && let Some(own) = (*storage).dense_storage()
         {
-            quench_runtime::tier_surface::EnvironmentSlots::link(own, parent_storage, vm.heap_reads().collection_epoch());
+            quench_runtime::tier_surface::EnvironmentSlots::link(
+                own,
+                parent_storage,
+                vm.heap_reads().collection_epoch(),
+            );
         }
-        entries.add(usize::from(WINDOW_ENVIRONMENT)).write(environment);
+    }
+}
+
+/// Writes the environment and its storage into the window's entries.
+///
+/// # Safety
+/// `entries` starts the entries of a live environment window (`activate_environment_in_lane`).
+unsafe fn write_window_environment(
+    entries: *mut Value,
+    environment: Value,
+    storage: *const quench_runtime::tier_surface::EnvironmentSlots,
+) {
+    // SAFETY: as the caller guarantees.
+    unsafe {
+        entries
+            .add(usize::from(WINDOW_ENVIRONMENT))
+            .write(environment);
         entries
             .add(usize::from(WINDOW_SLOTS))
             .write(std::mem::transmute::<u64, Value>(storage as u64));
-        environment
     }
 }
 
@@ -66,40 +117,75 @@ pub(super) unsafe fn window_environment(
 ///
 /// # Safety
 /// `entries` starts the entries of a live environment window (`activate_environment_in_lane`).
-pub(super) unsafe fn window_slots_taken(entries: *mut Value) -> quench_runtime::tier_surface::EnvironmentSlots {
+pub(super) unsafe fn window_slots_taken(
+    entries: *mut Value,
+) -> quench_runtime::tier_surface::EnvironmentSlots {
     // SAFETY: as the caller guarantees.
     unsafe {
-        let captured = std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_CAPTURED)));
+        let captured =
+            std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_CAPTURED)));
         let in_place = &*(std::mem::transmute::<Value, u64>(*entries.add(usize::from(WINDOW_SLOTS)))
             as *const quench_runtime::tier_surface::EnvironmentSlots);
         let locals = entries.add(usize::from(WINDOW_LOCALS));
-        let window = EnvironmentWindow { locals: in_place.len() as u16, captured, rest: false, self_binding: None, parameter_registers: 0 };
+        let window = EnvironmentWindow {
+            locals: in_place.len() as u16,
+            captured,
+            rest: false,
+            self_binding: None,
+            parameter_registers: 0,
+            arguments: None,
+        };
         // SAFETY: the mask names locals of the window, which hold owned values.
-        let slots = quench_runtime::tier_surface::EnvironmentSlots::from_captured(in_place.len(), window.captured, locals);
+        let slots = quench_runtime::tier_surface::EnvironmentSlots::from_captured(
+            in_place.len(),
+            window.captured,
+            locals,
+        );
         // Each captured local, one per bit of the mask, which names no slot past the locals.
-        debug_assert_eq!(captured.checked_shr(u32::from(window.locals)).unwrap_or(0), 0);
-        let mut remaining = captured;
+        debug_assert_eq!(
+            captured.checked_shr(u32::from(window.locals)).unwrap_or(0),
+            0
+        );
+        delete_captured_locals(locals, captured);
+        slots
+    }
+}
+
+/// Clears each captured local of the window's `locals`, one per bit of `captured`, to `DELETED`:
+/// the environment owns those values from then on.
+///
+/// # Safety
+/// `locals` holds the window's locals, and each bit of `captured` names one of them.
+unsafe fn delete_captured_locals(locals: *mut Value, mut remaining: u64) {
+    // SAFETY: as the caller guarantees.
+    unsafe {
         while remaining != 0 {
-            locals.add(remaining.trailing_zeros() as usize).write(Value::DELETED);
+            locals
+                .add(remaining.trailing_zeros() as usize)
+                .write(Value::DELETED);
             remaining &= remaining - 1;
         }
-        slots
     }
 }
 
 /// The scope of a window's environment: its program's alone, which needs no allocation, or
 /// holding the dynamic `bindings` it takes over.
-pub(super) fn window_scope_ref(program: ProgramId, bindings: Vec<(quench_runtime::bytecode::Atom, Value)>) -> quench_runtime::tier_surface::EnvironmentScopeRef {
+pub(super) fn window_scope_ref(
+    program: ProgramId,
+    bindings: Vec<(quench_runtime::bytecode::Atom, Value)>,
+) -> quench_runtime::tier_surface::EnvironmentScopeRef {
     if bindings.is_empty() {
         return quench_runtime::tier_surface::EnvironmentScopeRef::of_program(program.raw());
     }
-    quench_runtime::tier_surface::EnvironmentScopeRef::new(quench_runtime::tier_surface::EnvironmentScope {
-        program: Some(program.raw()),
-        root_eval_scope: false,
-        binding_site_pc: None,
-        dynamic_bindings: bindings.into(),
-        with_objects: Box::default(),
-    })
+    quench_runtime::tier_surface::EnvironmentScopeRef::new(
+        quench_runtime::tier_surface::EnvironmentScope {
+            program: Some(program.raw()),
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: bindings.into(),
+            with_objects: Box::default(),
+        },
+    )
 }
 
 /// The body of [[Construct]] for a constructor that only stores its parameters into fields
@@ -121,8 +207,12 @@ pub(super) fn initialize_fields_in_lane(
     function: u32,
     argument: impl Fn(u16) -> Value,
 ) -> Option<(Value, bool)> {
-    let stores = code.function(function as usize).initializer_stores(&code.constants)?;
-    let env = vm.same_realm_user_target(callee).map_or(Value::UNDEFINED, |(_, _, env)| env);
+    let stores = code
+        .function(function as usize)
+        .initializer_stores(&code.constants)?;
+    let env = vm
+        .same_realm_user_target(callee)
+        .map_or(Value::UNDEFINED, |(_, _, env)| env);
     initialize_stores_in_lane(vm, callee, constructor, env, |vm, this, nested, each| {
         add_stores_in_lane(vm, code, this, stores, argument, nested, each)
     })

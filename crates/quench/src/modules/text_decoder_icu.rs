@@ -179,7 +179,7 @@ impl Converter {
                 &mut status,
             )
         };
-        
+
         if status <= 0 {
             let written = unsafe { target.offset_from(begin) };
             if written < 0 || written as usize > limit {

@@ -9,10 +9,6 @@ license = "MIT"
 # No doctests: rustdoc would otherwise compile the crate once more for each `cargo test`.
 doctest = false
 
-[features]
-# Compatibility alias: AOT code is always compiled, so this feature is a no-op.
-aot = []
-
 [dependencies]
 quench-wasm = { path = "../quench-wasm" }
 quench-runtime = { path = "../quench-runtime" }

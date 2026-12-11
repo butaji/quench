@@ -1,5 +1,6 @@
 //! The errors the crypto module raises, with Node's codes, classes and messages.
 
+use crate::modules::codes;
 use crate::modules::js::{Context, Outcome};
 use crate::modules::node_errors_shared_vm as node_errors;
 use crate::modules::util_shared_vm;
@@ -85,46 +86,75 @@ enum ErrorClass {
 
 impl CryptoError<'_> {
     fn code(&self) -> Option<&'static str> {
+        self.digest_and_key_code()
+            .or_else(|| self.scrypt_and_ecdh_code())
+            .or_else(|| self.jwk_and_engine_code())
+            .or_else(|| self.argument_code())
+    }
+
+    /// The codes of digest, cipher and key-material errors.
+    fn digest_and_key_code(&self) -> Option<&'static str> {
         Some(match self {
-            Self::InvalidDigest(_) => "ERR_CRYPTO_INVALID_DIGEST",
-            Self::InvalidDigestUsed => "ERR_OSSL_EVP_INVALID_DIGEST",
-            Self::InvalidState(_) | Self::InvalidStateMessage(_) => "ERR_CRYPTO_INVALID_STATE",
-            Self::UnknownCipher => "ERR_CRYPTO_UNKNOWN_CIPHER",
-            Self::InvalidKeyLength | Self::InvalidKeyLengthMessage(_) => "ERR_CRYPTO_INVALID_KEYLEN",
-            Self::InvalidKeyType(_) => "ERR_CRYPTO_INVALID_KEYTYPE",
-            Self::InvalidIv => "ERR_CRYPTO_INVALID_IV",
-            Self::InvalidAuthTag(_) => "ERR_CRYPTO_INVALID_AUTH_TAG",
-            Self::InvalidMessageLength => "ERR_CRYPTO_INVALID_MESSAGELEN",
-            Self::TimingSafeEqualLength => "ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH",
-            Self::InvalidScryptParams(_) => "ERR_CRYPTO_INVALID_SCRYPT_PARAMS",
-            Self::ScryptInvalidParameter => "ERR_CRYPTO_SCRYPT_INVALID_PARAMETER",
-            Self::InvalidCurve => "ERR_CRYPTO_INVALID_CURVE",
-            Self::EcdhInvalidFormat(_) => "ERR_CRYPTO_ECDH_INVALID_FORMAT",
-            Self::EcdhInvalidPublicKey => "ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY",
-            Self::OperationFailed(_) => "ERR_CRYPTO_OPERATION_FAILED",
-            Self::InvalidKeyObjectType(..) => "ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE",
-            Self::IncompatibleKeyOptions(..) => "ERR_CRYPTO_INCOMPATIBLE_KEY_OPTIONS",
-            Self::IncompatibleKey(..) => "ERR_CRYPTO_INCOMPATIBLE_KEY",
-            Self::InvalidJwk => "ERR_CRYPTO_INVALID_JWK",
-            Self::JwkUnsupportedKeyType => "ERR_CRYPTO_JWK_UNSUPPORTED_KEY_TYPE",
-            Self::UnknownDhGroup => "ERR_CRYPTO_UNKNOWN_DH_GROUP",
-            Self::SignKeyRequired => "ERR_CRYPTO_SIGN_KEY_REQUIRED",
-            Self::EngineUnknown(_) => "ERR_CRYPTO_ENGINE_UNKNOWN",
-            Self::UnsupportedOperation => "ERR_CRYPTO_UNSUPPORTED_OPERATION",
-            Self::MissingPassphrase => "ERR_MISSING_PASSPHRASE",
-            Self::FeatureUnavailable(_) => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-            Self::MissingOption(_) => "ERR_MISSING_OPTION",
-            Self::MissingArgs(_) => "ERR_MISSING_ARGS",
-            Self::InvalidThis(_) => "ERR_INVALID_THIS",
-            Self::IllegalConstructor => "ERR_ILLEGAL_CONSTRUCTOR",
-            Self::UnknownEncoding(_) => "ERR_UNKNOWN_ENCODING",
-            Self::InvalidArgTypeMessage(_) => "ERR_INVALID_ARG_TYPE",
-            Self::IncompatibleOptionPair(_) => "ERR_INCOMPATIBLE_OPTION_PAIR",
-            Self::OutOfRange(_) => "ERR_OUT_OF_RANGE",
-            Self::MissingOptionMessage(_) => "ERR_MISSING_OPTION",
-            Self::MissingArgsMessage(_) => "ERR_MISSING_ARGS",
-            Self::InvalidArgValueMessage(_) => "ERR_INVALID_ARG_VALUE",
-            Self::Plain(_) | Self::PlainType(_) => return None,
+            Self::InvalidDigest(_) => codes::CRYPTO_INVALID_DIGEST,
+            Self::InvalidDigestUsed => codes::OSSL_EVP_INVALID_DIGEST,
+            Self::InvalidState(_) | Self::InvalidStateMessage(_) => codes::CRYPTO_INVALID_STATE,
+            Self::UnknownCipher => codes::CRYPTO_UNKNOWN_CIPHER,
+            Self::InvalidKeyLength | Self::InvalidKeyLengthMessage(_) => {
+                codes::CRYPTO_INVALID_KEYLEN
+            }
+            Self::InvalidKeyType(_) => codes::CRYPTO_INVALID_KEYTYPE,
+            Self::InvalidIv => codes::CRYPTO_INVALID_IV,
+            Self::InvalidAuthTag(_) => codes::CRYPTO_INVALID_AUTH_TAG,
+            Self::InvalidMessageLength => codes::CRYPTO_INVALID_MESSAGELEN,
+            _ => return None,
+        })
+    }
+
+    /// The codes of scrypt, ECDH and key-object errors.
+    fn scrypt_and_ecdh_code(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::TimingSafeEqualLength => codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH,
+            Self::InvalidScryptParams(_) => codes::CRYPTO_INVALID_SCRYPT_PARAMS,
+            Self::ScryptInvalidParameter => codes::CRYPTO_SCRYPT_INVALID_PARAMETER,
+            Self::InvalidCurve => codes::CRYPTO_INVALID_CURVE,
+            Self::EcdhInvalidFormat(_) => codes::CRYPTO_ECDH_INVALID_FORMAT,
+            Self::EcdhInvalidPublicKey => codes::CRYPTO_ECDH_INVALID_PUBLIC_KEY,
+            Self::OperationFailed(_) => codes::CRYPTO_OPERATION_FAILED,
+            Self::InvalidKeyObjectType(..) => codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
+            Self::IncompatibleKeyOptions(..) => codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
+            _ => return None,
+        })
+    }
+
+    /// The codes of JWK, engine, DH and passphrase errors.
+    fn jwk_and_engine_code(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::IncompatibleKey(..) => codes::CRYPTO_INCOMPATIBLE_KEY,
+            Self::InvalidJwk => codes::CRYPTO_INVALID_JWK,
+            Self::JwkUnsupportedKeyType => codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
+            Self::UnknownDhGroup => codes::CRYPTO_UNKNOWN_DH_GROUP,
+            Self::SignKeyRequired => codes::CRYPTO_SIGN_KEY_REQUIRED,
+            Self::EngineUnknown(_) => codes::CRYPTO_ENGINE_UNKNOWN,
+            Self::UnsupportedOperation => codes::CRYPTO_UNSUPPORTED_OPERATION,
+            Self::MissingPassphrase => codes::MISSING_PASSPHRASE,
+            Self::FeatureUnavailable(_) => codes::FEATURE_UNAVAILABLE_ON_PLATFORM,
+            _ => return None,
+        })
+    }
+
+    /// The codes of the Node argument, option and encoding errors; `Plain` carries none.
+    fn argument_code(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::MissingOption(_) | Self::MissingOptionMessage(_) => codes::MISSING_OPTION,
+            Self::MissingArgs(_) | Self::MissingArgsMessage(_) => codes::MISSING_ARGS,
+            Self::InvalidThis(_) => codes::INVALID_THIS,
+            Self::IllegalConstructor => codes::ILLEGAL_CONSTRUCTOR,
+            Self::UnknownEncoding(_) => codes::UNKNOWN_ENCODING,
+            Self::InvalidArgTypeMessage(_) => codes::INVALID_ARG_TYPE,
+            Self::IncompatibleOptionPair(_) => codes::INCOMPATIBLE_OPTION_PAIR,
+            Self::OutOfRange(_) => codes::OUT_OF_RANGE,
+            Self::InvalidArgValueMessage(_) => codes::INVALID_ARG_VALUE,
+            _ => return None,
         })
     }
 
@@ -161,37 +191,42 @@ impl CryptoError<'_> {
     }
 
     fn message(&self) -> String {
-        match self {
+        self.formatted_message()
+            .or_else(|| self.named_or_carried_message())
+            .or_else(|| self.key_message())
+            .or_else(|| self.engine_message())
+            .unwrap_or_else(|| unreachable!("every crypto error has a message"))
+    }
+
+    /// Messages that name the value the error was raised with.
+    fn formatted_message(&self) -> Option<String> {
+        Some(match self {
             Self::InvalidDigest(Some(name)) => format!("Invalid digest: {name}"),
-            Self::InvalidDigest(None) => "Invalid digest".to_owned(),
-            Self::InvalidDigestUsed => "Invalid digest used".to_owned(),
-            Self::InvalidState(Some(operation)) => format!("Invalid state for operation {operation}"),
-            Self::InvalidState(None) => "Invalid state".to_owned(),
-            Self::UnknownCipher => "Unknown cipher".to_owned(),
-            Self::InvalidKeyLength => "Invalid key length".to_owned(),
-            Self::InvalidIv => "Invalid initialization vector".to_owned(),
-            Self::InvalidMessageLength => "Invalid message length".to_owned(),
-            Self::TimingSafeEqualLength => "Input buffers must have the same byte length".to_owned(),
+            Self::InvalidState(Some(operation)) => {
+                format!("Invalid state for operation {operation}")
+            }
             Self::InvalidScryptParams(Some(reason)) => format!("Invalid scrypt params: {reason}"),
-            Self::InvalidScryptParams(None) => "Invalid scrypt params".to_owned(),
-            Self::ScryptInvalidParameter => "Invalid scrypt parameter".to_owned(),
-            Self::InvalidCurve => "Invalid EC curve name".to_owned(),
             Self::EcdhInvalidFormat(format) => format!("Invalid ECDH format: {format}"),
-            Self::EcdhInvalidPublicKey => "Public key is not valid for specified curve".to_owned(),
-            Self::InvalidKeyObjectType(actual, expected) => format!("Invalid key object type {actual}, expected {expected}."),
-            Self::IncompatibleKeyOptions(encoding, reason) => format!("The selected key encoding {encoding} {reason}."),
+            Self::InvalidKeyObjectType(actual, expected) => {
+                format!("Invalid key object type {actual}, expected {expected}.")
+            }
+            Self::IncompatibleKeyOptions(encoding, reason) => {
+                format!("The selected key encoding {encoding} {reason}.")
+            }
             Self::IncompatibleKey(what, how) => format!("Incompatible {what}: {how}"),
-            Self::InvalidJwk => "Invalid JWK data".to_owned(),
-            Self::JwkUnsupportedKeyType => "Unsupported JWK Key Type.".to_owned(),
-            Self::UnknownDhGroup => "Unknown DH group".to_owned(),
-            Self::SignKeyRequired => "No key provided to sign".to_owned(),
             Self::EngineUnknown(id) => format!("Engine \"{id}\" was not found"),
-            Self::UnsupportedOperation => "Unsupported crypto operation".to_owned(),
-            Self::MissingPassphrase => "Passphrase required for encrypted key".to_owned(),
-            Self::FeatureUnavailable(feature) => format!("{feature} is not available on this platform"),
+            Self::FeatureUnavailable(feature) => {
+                format!("{feature} is not available on this platform")
+            }
+            _ => return None,
+        })
+    }
+
+    /// The text of the errors that carry it, and of the named-argument errors without a name.
+    fn named_or_carried_message(&self) -> Option<String> {
+        Some(match self {
             Self::MissingOption(name) => format!("{name} is required"),
             Self::InvalidThis(class) => format!("Value of \"this\" must be of type {class}"),
-            Self::IllegalConstructor => "Illegal constructor".to_owned(),
             Self::UnknownEncoding(encoding) => format!("Unknown encoding: {encoding}"),
             Self::InvalidAuthTag(message)
             | Self::InvalidArgTypeMessage(message)
@@ -207,7 +242,43 @@ impl CryptoError<'_> {
             | Self::MissingArgs(message)
             | Self::Plain(message)
             | Self::PlainType(message) => (*message).to_owned(),
-        }
+            Self::InvalidDigest(None) => "Invalid digest".to_owned(),
+            Self::InvalidState(None) => "Invalid state".to_owned(),
+            _ => return None,
+        })
+    }
+
+    /// The fixed texts of the key and digest errors.
+    fn key_message(&self) -> Option<String> {
+        Some(match self {
+            Self::InvalidDigestUsed => "Invalid digest used".to_owned(),
+            Self::UnknownCipher => "Unknown cipher".to_owned(),
+            Self::InvalidKeyLength => "Invalid key length".to_owned(),
+            Self::InvalidIv => "Invalid initialization vector".to_owned(),
+            Self::InvalidMessageLength => "Invalid message length".to_owned(),
+            Self::TimingSafeEqualLength => {
+                "Input buffers must have the same byte length".to_owned()
+            }
+            Self::InvalidScryptParams(None) => "Invalid scrypt params".to_owned(),
+            Self::ScryptInvalidParameter => "Invalid scrypt parameter".to_owned(),
+            Self::InvalidCurve => "Invalid EC curve name".to_owned(),
+            _ => return None,
+        })
+    }
+
+    /// The fixed texts of the public-key, JWK, engine and passphrase errors.
+    fn engine_message(&self) -> Option<String> {
+        Some(match self {
+            Self::EcdhInvalidPublicKey => "Public key is not valid for specified curve".to_owned(),
+            Self::InvalidJwk => "Invalid JWK data".to_owned(),
+            Self::JwkUnsupportedKeyType => "Unsupported JWK Key Type.".to_owned(),
+            Self::UnknownDhGroup => "Unknown DH group".to_owned(),
+            Self::SignKeyRequired => "No key provided to sign".to_owned(),
+            Self::UnsupportedOperation => "Unsupported crypto operation".to_owned(),
+            Self::MissingPassphrase => "Passphrase required for encrypted key".to_owned(),
+            Self::IllegalConstructor => "Illegal constructor".to_owned(),
+            _ => return None,
+        })
     }
 }
 
@@ -237,27 +308,21 @@ pub(crate) fn throw(c: &mut Context<'_>, error: CryptoError<'_>) -> RootedError 
     }
 }
 
-/// `ERR_INVALID_ARG_TYPE` with Node's formatted list of accepted types.
-pub(crate) fn invalid_type(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> RootedError {
-    match util_shared_vm::argument_type_error_with_expected(c, value, name, expected) {
-        Ok(error) | Err(error) => error,
-    }
-}
-
-/// `ERR_INVALID_ARG_VALUE`: `The argument 'name' reason. Received <inspected>`.
-pub(crate) fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str, reason: &str) -> RootedError {
-    match util_shared_vm::argument_value_error(c, value, name, reason) {
-        Ok(error) | Err(error) => error,
-    }
-}
+pub(crate) use crate::modules::util_shared_vm::{invalid_type, invalid_value};
 
 /// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be range. Received value`.
-pub(crate) fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> RootedError {
+pub(crate) fn out_of_range(
+    c: &mut Context<'_>,
+    name: &str,
+    range: &str,
+    value: RootId,
+) -> RootedError {
     let received = match util_shared_vm::range_error_received(c, value) {
         Ok(received) => received,
         Err(error) => return error,
     };
-    let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
+    let message =
+        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
     throw(c, CryptoError::OutOfRange(message))
 }
 
@@ -269,7 +334,10 @@ pub(crate) fn openssl(c: &mut Context<'_>, stack: openssl::error::ErrorStack) ->
 /// The value a thrown error carries, for a callback or a rejection.
 pub(crate) fn caught(error: RootedError) -> Result<RootId, RootedError> {
     match error {
-        RootedError { exception: Some(exception), .. } => Ok(exception),
+        RootedError {
+            exception: Some(exception),
+            ..
+        } => Ok(exception),
         error => Err(error),
     }
 }

@@ -19,19 +19,16 @@ impl Vm {
         }
         let constrain =
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let has_changes = changed_year.is_some() || changed_month.is_some()
-            || changed_code.is_some() || era.is_some() || era_year.is_some();
+        let has_changes = changed_year.is_some()
+            || changed_month.is_some()
+            || changed_code.is_some()
+            || era.is_some()
+            || era_year.is_some();
         if !has_changes {
             return Err(self.type_error(p, "Invalid fields".into()));
         }
-        let resolved_year = self.resolve_changed_year(
-            p,
-            &calendar,
-            year,
-            changed_year,
-            era.as_deref(),
-            era_year,
-        )?;
+        let resolved_year =
+            self.resolve_changed_year(p, &calendar, year, changed_year, era.as_deref(), era_year)?;
         let changed_code = self.settled_month_code(
             p,
             (changed_code, month_code),

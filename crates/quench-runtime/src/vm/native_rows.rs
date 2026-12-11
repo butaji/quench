@@ -144,7 +144,13 @@ mod promises;
 mod typed;
 
 /// The rows of every table, one table per module, in table order.
-const TABLES: [&[NativeRow]; 5] = [base::ROWS, collections::ROWS, objects::ROWS, typed::ROWS, promises::ROWS];
+const TABLES: [&[NativeRow]; 5] = [
+    base::ROWS,
+    collections::ROWS,
+    objects::ROWS,
+    typed::ROWS,
+    promises::ROWS,
+];
 /// The number of rows in `TABLES`.
 const ROW_COUNT: usize = row_count(&TABLES);
 /// Every row, in table order: each holder's rows keep their installation order.
@@ -217,12 +223,18 @@ const fn fixed_length(native: Native) -> Option<u8> {
 
 /// The name `holder` installs `native` under, if it has a row for it.
 pub(super) fn method_name(holder: Holder, native: Native) -> Option<&'static str> {
-    NATIVE_ROWS.iter().find(|row| row.holder == holder && row.native == native).map(|row| row.name)
+    NATIVE_ROWS
+        .iter()
+        .find(|row| row.holder == holder && row.native == native)
+        .map(|row| row.name)
 }
 
 /// The name of some row that names `native`: a native's `name` as its holder installs it.
 pub(super) fn row_name(native: Native) -> Option<&'static str> {
-    NATIVE_ROWS.iter().find(|row| row.native == native).map(|row| row.name)
+    NATIVE_ROWS
+        .iter()
+        .find(|row| row.native == native)
+        .map(|row| row.name)
 }
 
 /// The Array native a `%TypedArray%.prototype` callback runs, if `native` is one.
@@ -233,16 +245,52 @@ pub(super) fn shared_array_native(native: Native) -> Option<Native> {
     })
 }
 
+/// Whether `Object.prototype` holds a property `name`: one of its rows, its `__proto__` accessor or `constructor`.
+pub fn object_prototype_has(name: &str) -> bool {
+    matches!(name, "__proto__" | "constructor")
+        || NATIVE_ROWS
+            .iter()
+            .any(|row| row.holder == Holder::ObjectPrototype && row.name == name)
+}
+
+/// Whether a property `name` is absent from what the engine installs on every primitive's prototype chain
+/// (`String.prototype`, `Number.prototype`, `Boolean.prototype`, `Object.prototype`) and from a string's own
+/// properties (`length`, its indices).
+pub fn primitive_chain_lacks(name: &str) -> bool {
+    !(object_prototype_has(name)
+        || name == "length"
+        || name.parse::<u32>().is_ok()
+        || NATIVE_ROWS.iter().any(|row| {
+            row.name == name
+                && matches!(
+                    row.holder,
+                    Holder::StringPrototype | Holder::NumberPrototype | Holder::BooleanPrototype
+                )
+        }))
+}
+
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
-pub fn lane_method(name: &str) -> Option<NativeRow> {
-    NATIVE_ROWS.iter().copied().find(|row| row.flags & LANE_METHOD != 0 && row.name == name)
+pub fn method_inlined_in_lane(name: &str) -> Option<NativeRow> {
+    NATIVE_ROWS
+        .iter()
+        .copied()
+        .find(|row| row.flags & LANE_METHOD != 0 && row.name == name)
 }
 
 /// The first row named `name` of a collection prototype that installs a native a compiled loop calls in
 /// place (`crate::vm::engine_calls::in_place_in_loop`).
 pub fn in_place_method(name: &str) -> Option<NativeRow> {
-    NATIVE_ROWS.iter().copied().find(|row| row.name == name && crate::vm::engine_calls::in_place_in_loop(row.native)
-        && matches!(row.holder, Holder::MapPrototype | Holder::SetPrototype | Holder::WeakMapPrototype | Holder::WeakSetPrototype))
+    NATIVE_ROWS.iter().copied().find(|row| {
+        row.name == name
+            && crate::vm::engine_calls::in_place_in_loop(row.native)
+            && matches!(
+                row.holder,
+                Holder::MapPrototype
+                    | Holder::SetPrototype
+                    | Holder::WeakMapPrototype
+                    | Holder::WeakSetPrototype
+            )
+    })
 }
 
 /// The number of rows `holder` holds.
@@ -288,7 +336,10 @@ const fn named_with_lengths<const N: usize>(holder: Holder) -> [(&'static str, N
         }
         index += 1;
     }
-    assert!(filled == N, "named_with_lengths: N is not the holder's row count");
+    assert!(
+        filled == N,
+        "named_with_lengths: N is not the holder's row count"
+    );
     triples
 }
 
@@ -308,6 +359,23 @@ pub(super) const ARRAY_STATIC_METHODS: &[(&str, Native)] = &ARRAY_CONSTRUCTOR_RO
 pub(super) const STRING_METHODS: &[(&str, Native, f64)] = &STRING_PROTOTYPE_ROWS;
 /// `Math`'s functions, in installation order.
 pub(super) const MATH_FUNCTIONS: &[(&str, Native)] = &MATH_ROWS;
+
+/// The native of the row that installs `name` on `holder`, if one does.
+pub fn holder_native(holder: Holder, name: &str) -> Option<Native> {
+    NATIVE_ROWS
+        .into_iter()
+        .find(|row| row.holder == holder && row.name == name)
+        .map(|row| row.native)
+}
+
+/// `Math`'s functions as their rows state them: name, native, and the Numbers a call reads (the row's `length`).
+/// The residual derives its edge rows and their arity from this, so each fact is stated once, in its row.
+pub fn math_function_rows() -> impl Iterator<Item = (&'static str, Native, u8)> {
+    NATIVE_ROWS
+        .into_iter()
+        .filter(|row| row.holder == Holder::Math)
+        .map(|row| (row.name, row.native, resolved_length(row)))
+}
 
 /// Each native's row flags by discriminant: the union of the flags of the rows that name it.
 const NATIVE_FLAGS: [u8; Native::COUNT as usize] = {
@@ -343,7 +411,10 @@ const _: () = {
     while index < NATIVE_ROWS.len() {
         let row = NATIVE_ROWS[index];
         let math = row.flags & MATH != 0;
-        assert!(math == (row.holder as u8 == Holder::Math as u8), "MATH flags exactly the Math rows");
+        assert!(
+            math == (row.holder as u8 == Holder::Math as u8),
+            "MATH flags exactly the Math rows"
+        );
         // A native on two holders is an alias: its rows agree on name, length and flags.
         let mut later = index + 1;
         while later < NATIVE_ROWS.len() {
@@ -353,7 +424,10 @@ const _: () = {
                     resolved_length(other) == resolved_length(row) && other.flags == row.flags,
                     "alias rows disagree on length or flags"
                 );
-                assert!(same_text(other.name, row.name), "alias rows disagree on name");
+                assert!(
+                    same_text(other.name, row.name),
+                    "alias rows disagree on name"
+                );
             }
             later += 1;
         }

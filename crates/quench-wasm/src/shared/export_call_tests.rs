@@ -15,8 +15,12 @@ impl Host for PrintingHost {
         0.0
     }
     fn compile_wasm(&mut self, bytes: &[u8], mode: ExecutionMode) -> Result<WasmModule, String> {
-        let module = crate::Engine::new().compile(bytes).map_err(|error| error.to_string())?;
-        module.lower_shared_module_for(mode).map_err(|error| error.to_string())
+        let module = crate::Engine::new()
+            .compile(bytes)
+            .map_err(|error| error.to_string())?;
+        module
+            .lower_shared_module_for(mode)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -163,7 +167,9 @@ fn exports_called_from_javascript_match_node_in_both_modes() {
                 let lines = Rc::new(RefCell::new(Vec::new()));
                 let mut runtime = Runtime::new(PrintingHost(lines.clone()));
                 runtime.set_execution_mode(mode);
-                runtime.compile_and_execute(ExecutionRequest::script(FIXTURE, "wasm-export-lane.js")).unwrap();
+                runtime
+                    .compile_and_execute(ExecutionRequest::script(FIXTURE, "wasm-export-lane.js"))
+                    .unwrap();
                 assert_eq!(lines.borrow().join("\n"), EXPECTED, "{mode:?}");
             })
             .unwrap()

@@ -1,8 +1,8 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
+use crate::modules::js::{put, Context};
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
-use crate::modules::js::{Context, put};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.
@@ -15,29 +15,53 @@ pub(crate) struct Syscall<'a> {
 
 impl<'a> Syscall<'a> {
     pub(crate) const fn bare(name: &'static str) -> Self {
-        Self { name, path: None, dest: None }
+        Self {
+            name,
+            path: None,
+            dest: None,
+        }
     }
 
     pub(crate) const fn at(name: &'static str, path: &'a str) -> Self {
-        Self { name, path: Some(path), dest: None }
+        Self {
+            name,
+            path: Some(path),
+            dest: None,
+        }
     }
 
     pub(crate) const fn between(name: &'static str, path: &'a str, dest: &'a str) -> Self {
-        Self { name, path: Some(path), dest: Some(dest) }
+        Self {
+            name,
+            path: Some(path),
+            dest: Some(dest),
+        }
     }
 }
 
 /// `uvException`: `CODE: description, syscall 'path' -> 'dest'`, with `errno`, `code`,
 /// `syscall`, `path` and `dest` in that order.
-pub(crate) fn system(c: &mut Context<'_>, error: &std::io::Error, call: Syscall<'_>) -> RootedError {
+pub(crate) fn system(
+    c: &mut Context<'_>,
+    error: &std::io::Error,
+    call: Syscall<'_>,
+) -> RootedError {
     match system_error(c, error, call) {
         Ok(error) | Err(error) => error,
     }
 }
 
-fn system_error(c: &mut Context<'_>, error: &std::io::Error, call: Syscall<'_>) -> Result<RootedError, RootedError> {
+fn system_error(
+    c: &mut Context<'_>,
+    error: &std::io::Error,
+    call: Syscall<'_>,
+) -> Result<RootedError, RootedError> {
     let (code, errno) = crate::modules::fs_error_codes::code_for(error);
-    let mut message = format!("{code}: {}, {}", crate::modules::fs_error_codes::strerror(code), call.name);
+    let mut message = format!(
+        "{code}: {}, {}",
+        crate::modules::fs_error_codes::strerror(code),
+        call.name
+    );
     if let Some(path) = call.path {
         message.push_str(&format!(" '{path}'"));
     }
@@ -61,7 +85,11 @@ fn system_error(c: &mut Context<'_>, error: &std::io::Error, call: Syscall<'_>) 
 }
 
 /// `result`, or the system error it failed with.
-pub(crate) fn check<T>(c: &mut Context<'_>, result: std::io::Result<T>, call: Syscall<'_>) -> Result<T, RootedError> {
+pub(crate) fn check<T>(
+    c: &mut Context<'_>,
+    result: std::io::Result<T>,
+    call: Syscall<'_>,
+) -> Result<T, RootedError> {
     result.map_err(|error| system(c, &error, call))
 }
 
@@ -89,21 +117,61 @@ pub(crate) enum Coded {
 
 impl Coded {
     fn describe(self) -> (&'static str, &'static str, &'static str, i32) {
+        let (code, prefix) = self.node_code_and_prefix();
+        let (uv_code, errno) = self.uv_code_and_errno();
+        (code, prefix, uv_code, errno)
+    }
+
+    /// The Node error code and the message prefix of the kind.
+    fn node_code_and_prefix(self) -> (&'static str, &'static str) {
         match self {
-            Self::IsDirectory => ("ERR_FS_EISDIR", "Path is a directory", "EISDIR", libc::EISDIR),
-            Self::CopyInvalid => ("ERR_FS_CP_EINVAL", "Invalid src or dest", "EINVAL", libc::EINVAL),
-            Self::CopyDirectoryToNonDirectory => ("ERR_FS_CP_DIR_TO_NON_DIR", "Cannot overwrite non-directory with directory", "EISDIR", libc::EISDIR),
-            Self::CopyNonDirectoryToDirectory => ("ERR_FS_CP_NON_DIR_TO_DIR", "Cannot overwrite directory with non-directory", "ENOTDIR", libc::ENOTDIR),
-            Self::CopyExists => ("ERR_FS_CP_EEXIST", "Target already exists", "EEXIST", libc::EEXIST),
-            Self::CopySocket => ("ERR_FS_CP_SOCKET", "Cannot copy a socket file", "EINVAL", libc::EINVAL),
-            Self::CopyFifo => ("ERR_FS_CP_FIFO_PIPE", "Cannot copy a FIFO pipe", "EINVAL", libc::EINVAL),
-            Self::CopyUnknown => ("ERR_FS_CP_UNKNOWN", "Cannot copy an unknown file type", "EINVAL", libc::EINVAL),
+            Self::IsDirectory => (crate::modules::codes::FS_EISDIR, "Path is a directory"),
+            Self::CopyInvalid => (crate::modules::codes::FS_CP_EINVAL, "Invalid src or dest"),
+            Self::CopyDirectoryToNonDirectory => (
+                crate::modules::codes::FS_CP_DIR_TO_NON_DIR,
+                "Cannot overwrite non-directory with directory",
+            ),
+            Self::CopyNonDirectoryToDirectory => (
+                crate::modules::codes::FS_CP_NON_DIR_TO_DIR,
+                "Cannot overwrite directory with non-directory",
+            ),
+            Self::CopyExists => (crate::modules::codes::FS_CP_EEXIST, "Target already exists"),
+            Self::CopySocket => (
+                crate::modules::codes::FS_CP_SOCKET,
+                "Cannot copy a socket file",
+            ),
+            Self::CopyFifo => (
+                crate::modules::codes::FS_CP_FIFO_PIPE,
+                "Cannot copy a FIFO pipe",
+            ),
+            Self::CopyUnknown => (
+                crate::modules::codes::FS_CP_UNKNOWN,
+                "Cannot copy an unknown file type",
+            ),
+        }
+    }
+
+    /// The libuv error code and errno the kind reports.
+    fn uv_code_and_errno(self) -> (&'static str, i32) {
+        match self {
+            Self::IsDirectory | Self::CopyDirectoryToNonDirectory => ("EISDIR", libc::EISDIR),
+            Self::CopyNonDirectoryToDirectory => ("ENOTDIR", libc::ENOTDIR),
+            Self::CopyExists => ("EEXIST", libc::EEXIST),
+            Self::CopyInvalid | Self::CopySocket | Self::CopyFifo | Self::CopyUnknown => {
+                ("EINVAL", libc::EINVAL)
+            }
         }
     }
 }
 
 /// `new ERR_FS_*({ message, path, syscall, errno, code })`.
-pub(crate) fn coded(c: &mut Context<'_>, kind: Coded, message: &str, syscall: &str, path: &str) -> RootedError {
+pub(crate) fn coded(
+    c: &mut Context<'_>,
+    kind: Coded,
+    message: &str,
+    syscall: &str,
+    path: &str,
+) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
         let (code, prefix, uv_code, errno) = kind.describe();
         let info = c.object_rooted()?;
@@ -123,9 +191,18 @@ pub(crate) fn coded(c: &mut Context<'_>, kind: Coded, message: &str, syscall: &s
 }
 
 /// An `Error` (or a `RangeError`) carrying a Node error code.
-pub(crate) fn plain(c: &mut Context<'_>, code: &'static str, message: &str, range: bool) -> RootedError {
+pub(crate) fn plain(
+    c: &mut Context<'_>,
+    code: &'static str,
+    message: &str,
+    range: bool,
+) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
-        let error = if range { c.range_error_rooted(message)? } else { c.error_rooted(message)? };
+        let error = if range {
+            c.range_error_rooted(message)?
+        } else {
+            c.error_rooted(message)?
+        };
         if range {
             crate::modules::node_errors_shared_vm::decorate_range_error(c, error, code)?;
         } else {
@@ -139,11 +216,23 @@ pub(crate) fn plain(c: &mut Context<'_>, code: &'static str, message: &str, rang
 }
 
 /// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be requirement.`
-pub(crate) fn out_of_range(c: &mut Context<'_>, name: &str, requirement: &str, value: RootId) -> RootedError {
+pub(crate) fn out_of_range(
+    c: &mut Context<'_>,
+    name: &str,
+    requirement: &str,
+    value: RootId,
+) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
         let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-        let message = format!("The value of \"{name}\" is out of range. It must be {requirement}. Received {received}");
-        Ok(plain(c, "ERR_OUT_OF_RANGE", &message, true))
+        let message = format!(
+            "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
+        );
+        Ok(plain(
+            c,
+            crate::modules::codes::OUT_OF_RANGE,
+            &message,
+            true,
+        ))
     })();
     match built {
         Ok(error) | Err(error) => error,

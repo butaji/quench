@@ -13,5 +13,7 @@ const SEQUENCES: &str = include_str!("emoji_zwj.txt");
 pub(crate) fn is_rgi_zwj_sequence(units: impl Iterator<Item = u32> + Clone) -> bool {
     static LINES: OnceLock<Box<[&'static str]>> = OnceLock::new();
     let lines = LINES.get_or_init(|| SEQUENCES.lines().collect());
-    lines.binary_search_by(|line| line.chars().map(u32::from).cmp(units.clone())).is_ok()
+    lines
+        .binary_search_by(|line| line.chars().map(u32::from).cmp(units.clone()))
+        .is_ok()
 }

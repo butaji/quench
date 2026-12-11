@@ -17,7 +17,11 @@ const SYMBOLS: [(&str, &str); 6] = [
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:internal/net.js", |c| {
         let module = c.object_rooted()?;
-        for (name, operation) in [("isIP", crate::host::shared_vm::operation!("netIsIP")), ("isIPv4", crate::host::shared_vm::operation!("netIsIPv4")), ("isIPv6", crate::host::shared_vm::operation!("netIsIPv6"))] {
+        for (name, operation) in [
+            ("isIP", crate::host::shared_vm::operation!("netIsIP")),
+            ("isIPv4", crate::host::shared_vm::operation!("netIsIPv4")),
+            ("isIPv6", crate::host::shared_vm::operation!("netIsIPv6")),
+        ] {
             let function = c.host_function_named(operation, name)?;
             c.assign_named_property_rooted(module, name, function)?;
         }
@@ -31,17 +35,32 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// `operation` as a method named `name`: `this` becomes its first argument, and the
 /// method's parameters are the operation's remaining ones (a missing one is undefined).
-pub(crate) fn method(c: &mut Context<'_>, operation: RootId, name: &str) -> Result<RootId, RootedError> {
+pub(crate) fn method(
+    c: &mut Context<'_>,
+    operation: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
     let length = c.get_named_property_rooted(operation, "length")?;
     let data = c.array_rooted(&[operation, length])?;
-    c.host_function_named_with_data(crate::host::shared_vm::operation!("netReceiverCall"), name, data)
+    c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("netReceiverCall"),
+        name,
+        data,
+    )
 }
 
-pub(crate) fn receiver_call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn receiver_call(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let operation = c.get_named_property_rooted(data, "0")?;
     let length = c.get_named_property_rooted(data, "1")?;
-    let length = c.rooted_value(length).and_then(|value| value.as_number()).unwrap_or(0.0) as usize;
+    let length = c
+        .rooted_value(length)
+        .and_then(|value| value.as_number())
+        .unwrap_or(0.0) as usize;
     let undefined = c.undefined();
     let mut arguments = Vec::with_capacity(length.max(args.len() + 1));
     arguments.push(this);

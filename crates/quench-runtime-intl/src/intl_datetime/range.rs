@@ -37,7 +37,11 @@ impl Vm {
     }
 
     /// The two dates a range formats, which must both be present.
-    fn range_arguments(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<(Value, Value), JsError> {
+    fn range_arguments(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<(Value, Value), JsError> {
         match (args.first(), args.get(1)) {
             (Some(&start), Some(&end)) if !start.is_undefined() && !end.is_undefined() => {
                 Ok((start, end))

@@ -1,14 +1,14 @@
-use super::*;
 use super::array_view::{Match, Search};
+use super::*;
 use crate::staged::array_iteration::{self as step_rules, Answer, Effect, Kind};
 
+mod callback_iteration;
 mod element_access;
 mod index_search;
-mod callback_iteration;
 
 /// The index a search answers when no element matches: `indexOf`, `lastIndexOf`, and a
 /// `findIndex` or `findLastIndex` whose callback passes none.
-const NOT_FOUND: f64 = -1.0;
+pub(crate) const NOT_FOUND: f64 = -1.0;
 
 /// What an array callback method's loop carries from one element to the next past its
 /// setup (the receiver made an object, its length read once, the callback tested and the
@@ -46,13 +46,25 @@ impl ArrayIteration {
         typed_array: bool,
         length: usize,
     ) -> Self {
-        Self { native, receiver, callback, this_arg, result, fresh, typed_array, visited: 0, length, kept: 0 }
+        Self {
+            native,
+            receiver,
+            callback,
+            this_arg,
+            result,
+            fresh,
+            typed_array,
+            visited: 0,
+            length,
+            kept: 0,
+        }
     }
 
     /// The index of the next element, which it counts as visited; `None` past the last
     /// (`staged::array_iteration::next_index`).
     pub fn advance(&mut self) -> Option<usize> {
-        let (index, visited) = step_rules::next_index(Kind::of(self.native), self.visited, self.length)?;
+        let (index, visited) =
+            step_rules::next_index(Kind::of(self.native), self.visited, self.length)?;
         self.visited = visited;
         Some(index)
     }
@@ -80,6 +92,14 @@ impl Kind {
             Native::ArrayFilter => Self::Filter,
             Native::ArrayReduce => Self::Reduce,
             Native::ArrayReduceRight => Self::ReduceRight,
+            _ => Self::of_search(native),
+        }
+    }
+
+    /// The step kind of a search array callback method: `some`, `every` and the `find*` family.
+    #[inline]
+    fn of_search(native: Native) -> Self {
+        match native {
             Native::ArraySome => Self::Some,
             Native::ArrayEvery => Self::Every,
             Native::ArrayFind => Self::Find,
@@ -98,7 +118,13 @@ impl ArrayIteration {
     /// The values the iteration reads once the callback passed `element` returns, which only
     /// it holds.
     pub(super) fn values(&self, element: Value) -> [Value; ARRAY_STEP_VALUES] {
-        [self.receiver, self.callback, self.this_arg, self.result, element]
+        [
+            self.receiver,
+            self.callback,
+            self.this_arg,
+            self.result,
+            element,
+        ]
     }
 }
 
@@ -116,9 +142,19 @@ pub struct ArrayStepCall {
 impl Vm {
     /// The `ArrayStepCall` of a lane's iteration whose callback, passed `element` at `index`,
     /// becomes a frame.
-    pub fn array_step_call(&mut self, iteration: ArrayIteration, element: Value, index: usize) -> ArrayStepCall {
+    pub fn array_step_call(
+        &mut self,
+        iteration: ArrayIteration,
+        element: Value,
+        index: usize,
+    ) -> ArrayStepCall {
         let roots = iteration.values(element).map(|value| self.heap.root(value));
-        ArrayStepCall { iteration, element, index, roots }
+        ArrayStepCall {
+            iteration,
+            element,
+            index,
+            roots,
+        }
     }
 
     /// The value of the array callback method whose callback's frame (`ArrayStepCall`)
@@ -129,7 +165,12 @@ impl Vm {
         call: ArrayStepCall,
         mapped: Value,
     ) -> Result<Value, JsError> {
-        let ArrayStepCall { mut iteration, element, index, roots } = call;
+        let ArrayStepCall {
+            mut iteration,
+            element,
+            index,
+            roots,
+        } = call;
         let effect = self.iteration_effect(&mut iteration, index, element, mapped);
         let result = match self.apply_fresh_effect(&mut iteration, effect) {
             Some(value) => Ok(value),

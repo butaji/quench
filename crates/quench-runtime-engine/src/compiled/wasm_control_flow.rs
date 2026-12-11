@@ -30,7 +30,13 @@ impl Emitter<'_, '_> {
     /// fallthrough) leaves the loop through a block of its own, so values
     /// only the exit passes (merge arguments) are computed after the loop,
     /// not on every iteration.
-    pub(super) fn branch(&mut self, pc: usize, condition: ir::Value, target: usize, fallthrough: usize) {
+    pub(super) fn branch(
+        &mut self,
+        pc: usize,
+        condition: ir::Value,
+        target: usize,
+        fallthrough: usize,
+    ) {
         if self.polls(pc, target) || self.polls(pc, fallthrough) {
             self.interrupt_safepoint();
         }
@@ -93,7 +99,12 @@ impl Emitter<'_, '_> {
     /// Emit the threaded copy `thread` into `block`.
     /// Emit the latch at `pc`; at an unrolled loop's latch the back edge enters the first copy
     /// of the body, queued with the rest (`pending_copies`).
-    pub(super) fn latch(&mut self, function: &Function, pc: usize, instruction: WideInstruction) -> bool {
+    pub(super) fn latch(
+        &mut self,
+        function: &Function,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> bool {
         let Some(unrolled) = self.unrolled[pc] else {
             return self.instruction(function, pc, instruction);
         };
@@ -189,6 +200,14 @@ impl Emitter<'_, '_> {
         let plan = self.plan;
         self.roots = &plan.references[pc];
         self.pc = pc;
-        quench_runtime::staged::wasm_step::dispatch(&mut UjitTier { emitter: self, function }, pc, instruction, step)
+        quench_runtime::staged::wasm_step::dispatch(
+            &mut UjitTier {
+                emitter: self,
+                function,
+            },
+            pc,
+            instruction,
+            step,
+        )
     }
 }

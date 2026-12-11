@@ -32,22 +32,27 @@ impl Languages {
     pub const EMPTY: Self = Self(0);
 
     /// The set holding only `kind`.
+    #[inline(always)]
     pub const fn of(kind: ValueType) -> Self {
         Self(1 << kind as u16)
     }
 
+    #[inline(always)]
     pub const fn bits(self) -> u16 {
         self.0
     }
 
+    #[inline(always)]
     pub const fn from_bits(bits: u16) -> Self {
         Self(bits)
     }
 
+    #[inline(always)]
     pub const fn contains(self, kind: ValueType) -> bool {
         self.0 & Self::of(kind).0 != 0
     }
 
+    #[inline(always)]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
@@ -62,6 +67,7 @@ impl core::ops::BitOr for Languages {
 }
 
 /// The language bit of `kind` in a language set: `Languages::of(kind).bits()`.
+#[inline(always)]
 pub const fn language_bit(kind: ValueType) -> u16 {
     Languages::of(kind).bits()
 }
@@ -75,12 +81,19 @@ impl Type {
     pub const NEVER: Self = Self(TypeKind::Language(0));
     pub const ANY: Self = Self(TypeKind::Language(ANY_LANGUAGES));
     pub(crate) const NULLISH: Self = Self(TypeKind::Language(
-        Languages::of(ValueType::Null).union(Languages::of(ValueType::Undefined)).bits()));
+        Languages::of(ValueType::Null)
+            .union(Languages::of(ValueType::Undefined))
+            .bits(),
+    ));
     /// The types whose values name no heap record (a Number, a Boolean, `null`, `undefined`):
     /// the tag layout's non-reference words, which a store writes with no barrier.
     pub const IMMEDIATE: Self = Self(TypeKind::Language(
-        Languages::of(ValueType::Number).union(Languages::of(ValueType::Boolean))
-            .union(Languages::of(ValueType::Null)).union(Languages::of(ValueType::Undefined)).bits()));
+        Languages::of(ValueType::Number)
+            .union(Languages::of(ValueType::Boolean))
+            .union(Languages::of(ValueType::Null))
+            .union(Languages::of(ValueType::Undefined))
+            .bits(),
+    ));
     pub const NUMBER: Self = Self::language(ValueType::Number);
     /// `undefined`, what `Type::immediate(Value::UNDEFINED)` is, as a constant the stencil build can name.
     pub(crate) const UNDEFINED: Self = Self::language(ValueType::Undefined);
@@ -91,17 +104,21 @@ impl Type {
     pub const DIRECT_OBJECT_FAMILY: Self = Self(TypeKind::DirectObjectFamily);
     /// A direct object or `null`: what a field every store of which writes an object or `null` holds
     /// (`compile::aot_facts::types`), `DIRECT_OBJECT_FAMILY.join(Null)` as a constant a stencil names.
-    pub const NULLABLE_DIRECT_OBJECT: Self = Self(TypeKind::NullableDirectObjectFamily(language_bit(ValueType::Null)));
+    pub const NULLABLE_DIRECT_OBJECT: Self = Self(TypeKind::NullableDirectObjectFamily(
+        language_bit(ValueType::Null),
+    ));
     /// Internal control discriminant emitted by the typeof-test rewrite.
     #[cfg(test)]
     pub(crate) const TYPEOF_INDEX: Self = Self(TypeKind::Language(1 << (u16::BITS - 1)));
 
+    #[inline(always)]
     pub const fn language(kind: ValueType) -> Self {
         Self(TypeKind::Language(language_bit(kind)))
     }
 
     /// The set of language types `bits` names (`language` bits, joined): a declared type
     /// (`Function::declared_parameters`).
+    #[inline(always)]
     pub const fn languages(bits: u16) -> Self {
         Self(TypeKind::Language(bits))
     }
@@ -114,9 +131,15 @@ impl Type {
             TypeKind::Language(kinds) => kinds,
             TypeKind::Int(_) => language_bit(ValueType::Number),
             TypeKind::DirectObjectFamily => language_bit(ValueType::Object),
-            TypeKind::DirectObjectShape { nullish, .. } => language_bit(ValueType::Object) | nullish,
-            TypeKind::NullableDirectObjectFamily(nullish) => language_bit(ValueType::Object) | nullish,
-            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_) => language_bit(ValueType::Function),
+            TypeKind::DirectObjectShape { nullish, .. } => {
+                language_bit(ValueType::Object) | nullish
+            }
+            TypeKind::NullableDirectObjectFamily(nullish) => {
+                language_bit(ValueType::Object) | nullish
+            }
+            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_) => {
+                language_bit(ValueType::Function)
+            }
         }
     }
 
@@ -124,6 +147,7 @@ impl Type {
     /// proved on every incoming edge.
     /// This fact lasts only within a layout-preserving, no-safepoint region;
     /// feedback alone and canonical tagged bits cannot establish it.
+    #[inline(always)]
     pub const fn direct_object(shape: u32) -> Self {
         Self(TypeKind::DirectObjectShape { shape, nullish: 0 })
     }
@@ -135,15 +159,12 @@ impl Type {
         self.kinds() & !other.kinds() == 0
     }
 
-    /// The plain language set of both types' language types (no refinement): `join` of two language sets, const.
-    #[inline(always)]
-    pub(crate) const fn language_union(self, other: Self) -> Self {
-        Self::languages(self.kinds() | other.kinds())
-    }
-
     #[inline(always)]
     pub const fn is_direct_object_family(self) -> bool {
-        matches!(self.0, TypeKind::DirectObjectFamily | TypeKind::DirectObjectShape { nullish: 0, .. })
+        matches!(
+            self.0,
+            TypeKind::DirectObjectFamily | TypeKind::DirectObjectShape { nullish: 0, .. }
+        )
     }
 
     /// Nullish alternatives of a refined direct-object union. This never
@@ -153,15 +174,6 @@ impl Type {
             TypeKind::DirectObjectFamily => Some(0),
             TypeKind::DirectObjectShape { nullish, .. } => Some(nullish),
             TypeKind::NullableDirectObjectFamily(nullish) => Some(nullish),
-            _ => None,
-        }
-    }
-
-    /// The exact shape and the nullish kinds a nullable shape fact holds: what an edge proves by
-    /// branching on the object family once (`Lowering::conform_nullable_shape`).
-    pub const fn nullable_object_shape(self) -> Option<(u32, u16)> {
-        match self.0 {
-            TypeKind::DirectObjectShape { shape, nullish } if nullish != 0 => Some((shape, nullish)),
             _ => None,
         }
     }
@@ -178,7 +190,9 @@ impl Type {
     pub fn direct_object_part(self) -> Option<Self> {
         match self.0 {
             TypeKind::DirectObjectShape { shape, .. } => Some(Self::direct_object(shape)),
-            TypeKind::DirectObjectFamily | TypeKind::NullableDirectObjectFamily(_) => Some(Self::DIRECT_OBJECT_FAMILY),
+            TypeKind::DirectObjectFamily | TypeKind::NullableDirectObjectFamily(_) => {
+                Some(Self::DIRECT_OBJECT_FAMILY)
+            }
             _ => None,
         }
     }
@@ -187,58 +201,106 @@ impl Type {
     pub fn without_object_shape(self) -> Self {
         match self.0 {
             TypeKind::DirectObjectShape { nullish: 0, .. } => Self::DIRECT_OBJECT_FAMILY,
-            TypeKind::DirectObjectShape { nullish, .. } => Self(TypeKind::NullableDirectObjectFamily(nullish)),
+            TypeKind::DirectObjectShape { nullish, .. } => {
+                Self(TypeKind::NullableDirectObjectFamily(nullish))
+            }
             _ => self,
         }
     }
 
     /// Whether nothing narrower than a Number is known: what an int32 contract of a loop may narrow.
-    pub fn is_any_or_number(self) -> bool { matches!(self, Self::ANY | Self::NUMBER) }
+    pub fn is_any_or_number(self) -> bool {
+        matches!(self, Self::ANY | Self::NUMBER)
+    }
 
     pub fn function_identity(self) -> Option<Value> {
-        match self.0 { TypeKind::FunctionIdentity(identity) => Some(identity), _ => None }
+        match self.0 {
+            TypeKind::FunctionIdentity(identity) => Some(identity),
+            _ => None,
+        }
     }
 
     /// A closure admitted against this region's program, function index and realm.
     /// Unlike identity, this admits distinct environments of the same body. It is
     /// local to the active program/realm and cannot cross a safepoint or reentry.
+    #[inline(always)]
     pub const fn function_body(function: u32) -> Self {
         Self(TypeKind::FunctionBody(function))
     }
 
     pub fn body_index(self) -> Option<u32> {
-        match self.0 { TypeKind::FunctionBody(function) => Some(function), _ => None }
+        match self.0 {
+            TypeKind::FunctionBody(function) => Some(function),
+            _ => None,
+        }
     }
 
     pub fn join(self, other: Self) -> Self {
         if let Some(joined) = self.trivial_join(other) {
             return joined;
         }
-        let shaped = match (self.0, other.0) {
-            (TypeKind::DirectObjectShape { shape, nullish: left }, TypeKind::DirectObjectShape { shape: right, nullish })
-                if shape == right => Some((shape, left | nullish)),
-            (TypeKind::DirectObjectShape { shape, nullish }, _) if other.is_subtype(Self::NULLISH) =>
-                Some((shape, nullish | other.kinds())),
-            (_, TypeKind::DirectObjectShape { shape, nullish }) if self.is_subtype(Self::NULLISH) =>
-                Some((shape, nullish | self.kinds())),
-            _ => None,
-        };
-        if let Some((shape, nullish)) = shaped { return Self(TypeKind::DirectObjectShape { shape, nullish }); }
-        let nullish = |ty: Self| ty.direct_family_nullish()
-            .or_else(|| ty.is_subtype(Self::NULLISH).then(|| ty.kinds()));
-        if (self.direct_family_nullish().is_some() || other.direct_family_nullish().is_some())
-            && let (Some(left), Some(right)) = (nullish(self), nullish(other)) {
-            let kinds = left | right;
-            return if kinds == 0 { Self::DIRECT_OBJECT_FAMILY }
-                else { Self(TypeKind::NullableDirectObjectFamily(kinds)) };
+        if let Some(shaped) = self.shaped_join(other) {
+            return shaped;
+        }
+        if let Some(nullable) = self.nullable_family_join(other) {
+            return nullable;
         }
         Self(TypeKind::Language(self.kinds() | other.kinds()))
+    }
+
+    /// The join of two direct object shapes, or `None` when neither operand is one that joins.
+    fn shaped_join(self, other: Self) -> Option<Self> {
+        let shaped = match (self.0, other.0) {
+            (
+                TypeKind::DirectObjectShape {
+                    shape,
+                    nullish: left,
+                },
+                TypeKind::DirectObjectShape {
+                    shape: right,
+                    nullish,
+                },
+            ) if shape == right => Some((shape, left | nullish)),
+            (TypeKind::DirectObjectShape { shape, nullish }, _)
+                if other.is_subtype(Self::NULLISH) =>
+            {
+                Some((shape, nullish | other.kinds()))
+            }
+            (_, TypeKind::DirectObjectShape { shape, nullish })
+                if self.is_subtype(Self::NULLISH) =>
+            {
+                Some((shape, nullish | self.kinds()))
+            }
+            _ => None,
+        };
+        shaped.map(|(shape, nullish)| Self(TypeKind::DirectObjectShape { shape, nullish }))
+    }
+
+    /// The join of two nullable direct object families, or `None` when neither operand is one.
+    fn nullable_family_join(self, other: Self) -> Option<Self> {
+        let nullish = |ty: Self| {
+            ty.direct_family_nullish()
+                .or_else(|| ty.is_subtype(Self::NULLISH).then(|| ty.kinds()))
+        };
+        if (self.direct_family_nullish().is_some() || other.direct_family_nullish().is_some())
+            && let (Some(left), Some(right)) = (nullish(self), nullish(other))
+        {
+            let kinds = left | right;
+            return Some(if kinds == 0 {
+                Self::DIRECT_OBJECT_FAMILY
+            } else {
+                Self(TypeKind::NullableDirectObjectFamily(kinds))
+            });
+        }
+        None
     }
 
     /// Whether this is `ANY`, by pattern rather than the derived `==`, so a frame's constant
     /// fact folds even where the comparison is not inlined.
     #[inline(always)]
-    pub(crate) const fn is_any(self) -> bool { matches!(self.0, TypeKind::Language(u16::MAX)) }
+    pub(crate) const fn is_any(self) -> bool {
+        matches!(self.0, TypeKind::Language(u16::MAX))
+    }
 
     /// `self == other`, written out by variant and inlined: a stencil row's constant facts fold through
     /// `is_subtype` here, where the derived `eq` stays an out-of-line call (a relocation no hole names).
@@ -248,9 +310,17 @@ impl Type {
             (TypeKind::Language(left), TypeKind::Language(right)) => left == right,
             (TypeKind::Int(left), TypeKind::Int(right)) => left == right,
             (TypeKind::DirectObjectFamily, TypeKind::DirectObjectFamily) => true,
-            (TypeKind::NullableDirectObjectFamily(left), TypeKind::NullableDirectObjectFamily(right)) => left == right,
-            (TypeKind::DirectObjectShape { shape, nullish }, TypeKind::DirectObjectShape { shape: other_shape, nullish: other_nullish }) =>
-                shape == other_shape && nullish == other_nullish,
+            (
+                TypeKind::NullableDirectObjectFamily(left),
+                TypeKind::NullableDirectObjectFamily(right),
+            ) => left == right,
+            (
+                TypeKind::DirectObjectShape { shape, nullish },
+                TypeKind::DirectObjectShape {
+                    shape: other_shape,
+                    nullish: other_nullish,
+                },
+            ) => shape == other_shape && nullish == other_nullish,
             (TypeKind::FunctionIdentity(left), TypeKind::FunctionIdentity(right)) => left == right,
             (TypeKind::FunctionBody(left), TypeKind::FunctionBody(right)) => left == right,
             _ => false,
@@ -260,8 +330,11 @@ impl Type {
     #[inline(always)]
     pub fn is_subtype(self, expected: Self) -> bool {
         // Nothing but `ANY` holds every value: the common unproved fact answers with no compare.
-        if self.is_any() { return expected.is_any(); }
-        self.same(Self::NEVER) || self.same(expected)
+        if self.is_any() {
+            return expected.is_any();
+        }
+        self.same(Self::NEVER)
+            || self.same(expected)
             || matches!((self.0, expected.0), (TypeKind::Int(known), TypeKind::Int(allowed)) if allowed.contains(known))
             || matches!(expected.0, TypeKind::DirectObjectShape { shape, nullish }
                 if matches!(self.0, TypeKind::DirectObjectShape { shape: actual, nullish: alternatives }

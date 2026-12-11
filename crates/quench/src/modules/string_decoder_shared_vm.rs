@@ -1,15 +1,33 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
-use crate::modules::js::{define, Context};
+use crate::modules::js::{define, node_state, Context};
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:string_decoder";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
     let binding = c.object_rooted()?;
+    define_layout(c, binding)?;
+    let encodings = ENCODINGS
+        .iter()
+        .map(|name| c.string_rooted(name))
+        .collect::<Vec<_>>();
+    let encodings = c.array_rooted(&encodings)?;
+    define(c, binding, "encodings", encodings)?;
+    define_decoder_functions(c, binding)?;
+    let retained = c.retain(binding)?;
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(CACHE_KEY.to_owned(), retained);
+    Ok(binding)
+}
+
+/// The layout constants a binding exports: the offsets and sizes of the native decoder state.
+fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     for (name, number) in [
         ("kIncompleteCharactersStart", Layout::INCOMPLETE_START),
         ("kIncompleteCharactersEnd", Layout::INCOMPLETE_END),
@@ -22,15 +40,20 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let value = c.number(number as f64);
         define(c, binding, name, value)?;
     }
-    let encodings = ENCODINGS
-        .iter()
-        .map(|name| c.string_rooted(name))
-        .collect::<Vec<_>>();
-    let encodings = c.array_rooted(&encodings)?;
-    define(c, binding, "encodings", encodings)?;
+    Ok(())
+}
+
+/// The `decode` and `flush` functions a binding exports, each named after its key.
+fn define_decoder_functions(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     for (name, operation) in [
-        ("decode", crate::host::shared_vm::operation!("stringDecoderDecode")),
-        ("flush", crate::host::shared_vm::operation!("stringDecoderFlush")),
+        (
+            "decode",
+            crate::host::shared_vm::operation!("stringDecoderDecode"),
+        ),
+        (
+            "flush",
+            crate::host::shared_vm::operation!("stringDecoderFlush"),
+        ),
     ] {
         let function = c.host_function(operation)?;
         let key = c.string_rooted("name");
@@ -38,13 +61,9 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.define_data_property_rooted(function, key, value, false, false, true)?;
         define(c, binding, name, function)?;
     }
-    let retained = c.retain(binding)?;
-    shared
-        .borrow_mut()
-        .builtin_cache
-        .insert(CACHE_KEY.to_owned(), retained);
-    Ok(binding)
+    Ok(())
 }
+
 fn invalid_state(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("Invalid StringDecoder native state")?;
     Ok(c.throw(error))
@@ -69,7 +88,9 @@ fn finish(
     // `state` read these bytes from the view, so the view holds them: they are written back
     // in place, as stores of its elements would.
     let written = c.with_buffer_bytes_mut_rooted(root, |bytes| {
-        bytes.get_mut(..state.0.len()).map(|target| target.copy_from_slice(&state.0))
+        bytes
+            .get_mut(..state.0.len())
+            .map(|target| target.copy_from_slice(&state.0))
     });
     if written.flatten().is_none() {
         return Err(invalid_state(c)?);
@@ -81,7 +102,12 @@ fn finish(
                 "Cannot create a string longer than 0x{:x} characters",
                 super::string_decoder_codec::MAX_STRING_BYTES
             );
-            Err(throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &message))
+            Err(throw_plain_coded(
+                c,
+                Plain::Error,
+                crate::modules::codes::STRING_TOO_LONG,
+                &message,
+            ))
         }
     }
 }
@@ -121,27 +147,40 @@ const STATE_SYMBOL_KEY: &str = "\0node/string_decoder/kNativeDecoder";
 
 /// `kNativeDecoder`: the private-by-convention key of a decoder's native state buffer.
 fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(symbol) = shared.borrow().builtin_cache.get(STATE_SYMBOL_KEY).copied() {
         return Ok(symbol);
     }
     let symbol = c.symbol_rooted(Some("kNativeDecoder"));
     let symbol = c.retain(symbol)?;
-    shared.borrow_mut().builtin_cache.insert(STATE_SYMBOL_KEY.to_owned(), symbol);
+    shared
+        .borrow_mut()
+        .builtin_cache
+        .insert(STATE_SYMBOL_KEY.to_owned(), symbol);
     Ok(symbol)
 }
 
-/// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
-pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let class = c.host_constructor_named(crate::host::shared_vm::operation!("stringDecoderConstruct"), "StringDecoder")?;
-    let length = c.number(1.0);
-    let key = c.string_rooted("length");
-    c.define_data_property_rooted(class, key, length, false, false, true)?;
-    let prototype = c.get_named_property_rooted(class, "prototype")?;
+/// The `length` of `decoder.text(buf, offset)`: its two parameters.
+const TEXT_PARAMETER_COUNT: f64 = 2.0;
+
+/// `decoder.write`, `decoder.end` and `decoder.text`, each with its `length`.
+fn define_decoder_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, operation_name, length) in [
-        ("write", crate::host::shared_vm::operation!("stringDecoderWrite"), 1.0),
-        ("end", crate::host::shared_vm::operation!("stringDecoderEnd"), 1.0),
-        ("text", crate::host::shared_vm::operation!("stringDecoderText"), 2.0),
+        (
+            "write",
+            crate::host::shared_vm::operation!("stringDecoderWrite"),
+            1.0,
+        ),
+        (
+            "end",
+            crate::host::shared_vm::operation!("stringDecoderEnd"),
+            1.0,
+        ),
+        (
+            "text",
+            crate::host::shared_vm::operation!("stringDecoderText"),
+            TEXT_PARAMETER_COUNT,
+        ),
     ] {
         let method = c.host_function_named(operation_name, name)?;
         let key = c.string_rooted("length");
@@ -150,9 +189,21 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let key = c.string_rooted(name);
         c.define_data_property_rooted(prototype, key, method, true, true, true)?;
     }
-    for (index, name) in ["lastChar", "lastNeed", "lastTotal"].into_iter().enumerate() {
+    Ok(())
+}
+
+/// `lastChar`, `lastNeed` and `lastTotal`: read-only accessors on the decoder's prototype.
+fn define_field_getters(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
+    for (index, name) in ["lastChar", "lastNeed", "lastTotal"]
+        .into_iter()
+        .enumerate()
+    {
         let data = c.number(index as f64);
-        let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("stringDecoderField"), "get", data)?;
+        let getter = c.host_function_named_with_data(
+            crate::host::shared_vm::operation!("stringDecoderField"),
+            "get",
+            data,
+        )?;
         let descriptor = c.null_object_rooted()?;
         c.assign_named_property_rooted(descriptor, "get", getter)?;
         let yes = c.boolean(true);
@@ -161,45 +212,107 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let key = c.string_rooted(name);
         c.define_property_descriptor_rooted(prototype, key, descriptor)?;
     }
+    Ok(())
+}
+
+/// `node:string_decoder` (lib/string_decoder.js): `{ StringDecoder }`.
+pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+    let class = c.host_constructor_named(
+        crate::host::shared_vm::operation!("stringDecoderConstruct"),
+        "StringDecoder",
+    )?;
+    let length = c.number(1.0);
+    let key = c.string_rooted("length");
+    c.define_data_property_rooted(class, key, length, false, false, true)?;
+    let prototype = c.get_named_property_rooted(class, "prototype")?;
+    define_decoder_methods(c, prototype)?;
+    define_field_getters(c, prototype)?;
     let module = c.object_rooted()?;
     define(c, module, "StringDecoder", class)?;
     Ok(module)
 }
 
-/// `new StringDecoder(encoding)`, or the function called on a receiver it initializes
-/// (`StringDecoder.call(object)`); strict code's bare call has none to set `encoding` on.
-pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let called = c.new_target_rooted().is_none();
-    if called && !c.is_object_rooted(this)? {
-        let message = match c.value_type_rooted(this) {
-            Some(quench_runtime::ValueType::Undefined) => "Cannot set properties of undefined (setting 'encoding')".to_owned(),
-            Some(quench_runtime::ValueType::Null) => "Cannot set properties of null (setting 'encoding')".to_owned(),
-            _ => {
-                let kind = super::assert_shared_vm::type_of(c, this);
-                format!("Cannot create property 'encoding' on {kind} '{}'", c.to_string(this)?)
-            }
-        };
-        let error = c.type_error_rooted(&message)?;
-        return Err(c.throw(error));
-    }
-    let encoding = args.first().copied().unwrap_or_else(|| c.undefined());
-    let name = match c.value_type_rooted(encoding) {
-        Some(quench_runtime::ValueType::Undefined | quench_runtime::ValueType::Null) => Some("utf8"),
+/// The TypeError `StringDecoder.call(receiver)` throws when `receiver` cannot take `encoding`.
+fn encoding_assignment_error(
+    c: &mut Context<'_>,
+    this: RootId,
+) -> Result<RootedError, RootedError> {
+    let message = match c.value_type_rooted(this) {
+        Some(quench_runtime::ValueType::Undefined) => {
+            "Cannot set properties of undefined (setting 'encoding')".to_owned()
+        }
+        Some(quench_runtime::ValueType::Null) => {
+            "Cannot set properties of null (setting 'encoding')".to_owned()
+        }
         _ => {
-            let text = c.to_string(encoding)?;
-            if text.is_empty() { Some("utf8") } else { super::buffer_codec::canonical_encoding(&text) }
+            let kind = super::assert_shared_vm::type_of(c, this);
+            format!(
+                "Cannot create property 'encoding' on {kind} '{}'",
+                c.to_string(this)?
+            )
         }
     };
-    let Some(name) = name else {
-        let text = c.to_string(encoding)?;
-        let error = c.type_error_rooted(&format!("Unknown encoding: {text}"))?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_UNKNOWN_ENCODING")?;
-        return Err(c.throw(error));
+    let error = c.type_error_rooted(&message)?;
+    Ok(c.throw(error))
+}
+
+/// The canonical name `new StringDecoder(encoding)` decodes with; `None` when Node rejects it.
+fn encoding_name(
+    c: &mut Context<'_>,
+    encoding: RootId,
+) -> Result<Option<&'static str>, RootedError> {
+    match c.value_type_rooted(encoding) {
+        Some(quench_runtime::ValueType::Undefined | quench_runtime::ValueType::Null) => {
+            Ok(Some("utf8"))
+        }
+        _ => {
+            let text = c.to_string(encoding)?;
+            if text.is_empty() {
+                Ok(Some("utf8"))
+            } else {
+                Ok(super::buffer_codec::canonical_encoding(&text))
+            }
+        }
+    }
+}
+
+/// The TypeError `new StringDecoder(encoding)` throws for an encoding Node does not know.
+fn unknown_encoding_error(
+    c: &mut Context<'_>,
+    encoding: RootId,
+) -> Result<RootedError, RootedError> {
+    let text = c.to_string(encoding)?;
+    let error = c.type_error_rooted(&format!("Unknown encoding: {text}"))?;
+    super::node_errors_shared_vm::decorate_type_error(
+        c,
+        error,
+        crate::modules::codes::UNKNOWN_ENCODING,
+    )?;
+    Ok(c.throw(error))
+}
+
+/// `new StringDecoder(encoding)`, or the function called on a receiver it initializes
+/// (`StringDecoder.call(object)`); strict code's bare call has none to set `encoding` on.
+pub(crate) fn construct(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let called = c.new_target_rooted().is_none();
+    if called && !c.is_object_rooted(this)? {
+        return Err(encoding_assignment_error(c, this)?);
+    }
+    let encoding = args.first().copied().unwrap_or_else(|| c.undefined());
+    let Some(name) = encoding_name(c, encoding)? else {
+        return Err(unknown_encoding_error(c, encoding)?);
     };
     let name_root = c.string_rooted(name);
     define(c, this, "encoding", name_root)?;
     let mut bytes = [0; Layout::SIZE];
-    bytes[Layout::ENCODING] = ENCODINGS.iter().position(|candidate| *candidate == name).unwrap_or_default() as u8;
+    bytes[Layout::ENCODING] = ENCODINGS
+        .iter()
+        .position(|candidate| *candidate == name)
+        .unwrap_or_default() as u8;
     let state = super::buffer_shared_vm::from_bytes(c, &bytes)?;
     let key = state_symbol(c)?;
     c.define_data_property_rooted(this, key, state, true, true, true)?;
@@ -208,17 +321,29 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
 
 fn native_state(c: &mut Context<'_>, this: RootId) -> Result<RootId, RootedError> {
     let key = state_symbol(c)?;
-    let state = if c.is_object_rooted(this)? { c.get_property_rooted(this, key)? } else { c.undefined() };
+    let state = if c.is_object_rooted(this)? {
+        c.get_property_rooted(this, key)?
+    } else {
+        c.undefined()
+    };
     if !c.truthy_rooted(state)? {
         let error = c.type_error_rooted("Value of \"this\" must be of type StringDecoder")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+        super::node_errors_shared_vm::decorate_type_error(
+            c,
+            error,
+            crate::modules::codes::INVALID_THIS,
+        )?;
         return Err(c.throw(error));
     }
     Ok(state)
 }
 
 /// `decoder.write(buf)`.
-pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn write(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let input = args.first().copied().unwrap_or_else(|| c.undefined());
     if c.value_type_rooted(input) == Some(quench_runtime::ValueType::String) {
         return Ok(input);
@@ -237,14 +362,23 @@ pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Resul
 }
 
 /// `decoder.end(buf)`.
-pub(crate) fn end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn end(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let mut text = Vec::new();
-    if let Some(&input) = args.first().filter(|input| c.rooted_value(**input).is_some_and(|value| !value.is_undefined())) {
+    if let Some(&input) = args.first().filter(|input| {
+        c.rooted_value(**input)
+            .is_some_and(|value| !value.is_undefined())
+    }) {
         let written = write(c, this, &[input])?;
         text = c.string_code_units(written)?.unwrap_or_default();
     }
     let state = native_state(c, this)?;
-    let buffered = c.with_view_bytes_rooted(state, |bytes| bytes[Layout::BUFFERED]).unwrap_or_default();
+    let buffered = c
+        .with_view_bytes_rooted(state, |bytes| bytes[Layout::BUFFERED])
+        .unwrap_or_default();
     if buffered > 0 {
         let undefined = c.undefined();
         let flushed = flush(c, undefined, &[state])?;
@@ -254,7 +388,11 @@ pub(crate) fn end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<
 }
 
 /// `decoder.text(buf, offset)`: forgets the partial character, then writes `buf.slice(offset)`.
-pub(crate) fn text(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn text(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = native_state(c, this)?;
     c.with_buffer_bytes_mut_rooted(state, |bytes| {
         bytes[Layout::MISSING] = 0;
@@ -269,12 +407,19 @@ pub(crate) fn text(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
 }
 
 /// `lastChar`, `lastNeed` and `lastTotal`, by their index in that order.
-pub(crate) fn field(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn field(
+    c: &mut Context<'_>,
+    this: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let index = c.to_number(data)? as usize;
     let key = state_symbol(c)?;
     let state = c.get_property_rooted(this, key)?;
-    let field = |c: &mut Context<'_>, offset: usize| c.with_view_bytes_rooted(state, |bytes| f64::from(bytes[offset])).unwrap_or_default();
+    let field = |c: &mut Context<'_>, offset: usize| {
+        c.with_view_bytes_rooted(state, |bytes| f64::from(bytes[offset]))
+            .unwrap_or_default()
+    };
     match index {
         0 => {
             let subarray = c.get_named_property_rooted(state, "subarray")?;

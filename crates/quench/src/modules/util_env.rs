@@ -206,6 +206,8 @@ pub(crate) fn env_changed(key: &str) {
         quench_runtime::local_timezone_changed();
         #[cfg(unix)]
         // SAFETY: the shared VM serializes host environment reads and writes (`set_env`).
-        unsafe { tzset() };
+        unsafe {
+            tzset()
+        };
     }
 }

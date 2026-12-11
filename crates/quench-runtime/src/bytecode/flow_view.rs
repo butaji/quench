@@ -7,13 +7,27 @@ use oxc_ast::ast::BinaryOperator;
 
 /// Every `BinaryOperator`, to name an operator by its discriminant.
 const BINARY_OPERATORS: [BinaryOperator; 22] = [
-    BinaryOperator::Equality, BinaryOperator::Inequality, BinaryOperator::StrictEquality,
-    BinaryOperator::StrictInequality, BinaryOperator::LessThan, BinaryOperator::LessEqualThan,
-    BinaryOperator::GreaterThan, BinaryOperator::GreaterEqualThan, BinaryOperator::Addition,
-    BinaryOperator::Subtraction, BinaryOperator::Multiplication, BinaryOperator::Division,
-    BinaryOperator::Remainder, BinaryOperator::Exponential, BinaryOperator::ShiftLeft,
-    BinaryOperator::ShiftRight, BinaryOperator::ShiftRightZeroFill, BinaryOperator::BitwiseOR,
-    BinaryOperator::BitwiseXOR, BinaryOperator::BitwiseAnd, BinaryOperator::In,
+    BinaryOperator::Equality,
+    BinaryOperator::Inequality,
+    BinaryOperator::StrictEquality,
+    BinaryOperator::StrictInequality,
+    BinaryOperator::LessThan,
+    BinaryOperator::LessEqualThan,
+    BinaryOperator::GreaterThan,
+    BinaryOperator::GreaterEqualThan,
+    BinaryOperator::Addition,
+    BinaryOperator::Subtraction,
+    BinaryOperator::Multiplication,
+    BinaryOperator::Division,
+    BinaryOperator::Remainder,
+    BinaryOperator::Exponential,
+    BinaryOperator::ShiftLeft,
+    BinaryOperator::ShiftRight,
+    BinaryOperator::ShiftRightZeroFill,
+    BinaryOperator::BitwiseOR,
+    BinaryOperator::BitwiseXOR,
+    BinaryOperator::BitwiseAnd,
+    BinaryOperator::In,
     BinaryOperator::Instanceof,
 ];
 
@@ -61,7 +75,9 @@ fn operator_discriminant(instruction: WideInstruction) -> Option<u32> {
     let op = instruction.op();
     if matches!(
         op.immediate_role(),
-        ImmediateRole::BinaryOperator | ImmediateRole::AdditionOperator | ImmediateRole::MultiplicationOperator
+        ImmediateRole::BinaryOperator
+            | ImmediateRole::AdditionOperator
+            | ImmediateRole::MultiplicationOperator
     ) {
         return Some(instruction.binary_operator());
     }
@@ -73,12 +89,17 @@ fn operator_discriminant(instruction: WideInstruction) -> Option<u32> {
 
 fn operator_symbol(instruction: WideInstruction) -> Option<&'static str> {
     let discriminant = operator_discriminant(instruction)?;
-    BINARY_OPERATORS.iter().find(|operator| **operator as u32 == discriminant).map(|operator| operator.as_str())
+    BINARY_OPERATORS
+        .iter()
+        .find(|operator| **operator as u32 == discriminant)
+        .map(|operator| operator.as_str())
 }
 
 fn flow_instruction(pc: usize, instruction: WideInstruction) -> FlowInstruction {
     let mut successors = Vec::new();
-    control_flow::for_each_instruction_successor(pc, instruction, |next| successors.push(next as u32));
+    control_flow::for_each_instruction_successor(pc, instruction, |next| {
+        successors.push(next as u32)
+    });
     let op = instruction.op();
     FlowInstruction {
         opcode: op as u16,
@@ -106,7 +127,11 @@ impl ResidualProgram {
                     .enumerate()
                     .map(|(pc, instruction)| flow_instruction(pc, instruction))
                     .collect(),
-                handler_targets: function.handlers.iter().map(|handler| handler.target).collect(),
+                handler_targets: function
+                    .handlers
+                    .iter()
+                    .map(|handler| handler.target)
+                    .collect(),
             })
             .collect()
     }

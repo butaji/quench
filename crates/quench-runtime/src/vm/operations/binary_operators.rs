@@ -14,31 +14,23 @@ impl Vm {
         if NumberArithmetic::from_operator(op).is_none() && !is_numeric_binary_operator(op) {
             return None;
         }
-        self.number_binary_classified(op, left, right, Value::numeric_pair(left, right))
+        self.number_binary_classified(op, Value::numeric_pair(left, right))
     }
 
     /// `number_binary` of operands whose classification `pair` is `Value::numeric_pair(left,
     /// right)`, which the caller made once and reuses here rather than classifying them again.
     /// Its result is `number_binary`'s for the same operands.
     #[inline(always)]
-    pub fn number_binary_classified(
-        &mut self,
-        op: u32,
-        left: Value,
-        right: Value,
-        pair: NumericPair,
-    ) -> Option<Value> {
+    pub fn number_binary_classified(&mut self, op: u32, pair: NumericPair) -> Option<Value> {
         let Some(operation) = NumberArithmetic::from_operator(op) else {
-            return self.tabled_number_binary(op, left, right, pair);
+            return self.tabled_number_binary(op, pair);
         };
-        let (value, path) = number_arithmetic_values(operation, pair)?;
-        self.record_binary_value_path(op, left, right, path);
-        Some(value)
+        number_arithmetic_values(operation, pair)
     }
 
     /// `number_binary_classified` for the operators past the four arithmetic ones.
     #[inline(always)]
-    pub(super) fn tabled_number_binary(&mut self, op: u32, left: Value, right: Value, pair: NumericPair) -> Option<Value> {
+    pub(super) fn tabled_number_binary(&mut self, op: u32, pair: NumericPair) -> Option<Value> {
         if !is_numeric_binary_operator(op) {
             return None;
         }
@@ -47,21 +39,9 @@ impl Vm {
         if let NumericPair::Ints(a, b) = pair
             && let Some(value) = numeric_integer_result(operator, a, b)
         {
-            self.record_binary_value_path(
-                op,
-                left,
-                right,
-                crate::profile::BinaryValuePath::IntegerFastPath,
-            );
             return Some(value);
         }
         let (left_number, right_number) = pair.as_doubles()?;
-        self.record_binary_value_path(
-            op,
-            left,
-            right,
-            crate::profile::BinaryValuePath::NumberFastPath,
-        );
         Some(Value::number(numeric_number_result(
             operator,
             left_number,
@@ -80,124 +60,81 @@ impl Vm {
         if let Some(value) = self.number_binary(op, left, right) {
             return Ok(value);
         }
+        // The operator's plan (`staged::operator_plan`), which every tier runs, before any coercion.
+        if let Some(value) = self.binary_without_guest(p, op, left, right) {
+            return Ok(value);
+        }
         if is_numeric_binary_operator(op) {
-            let operator = numeric_binary_operator(op)
-                .expect("numeric operator range is represented in the operator table");
-            if operator == BinaryOperator::Addition {
-                self.record_binary_value_path(
-                    op,
-                    left,
-                    right,
-                    crate::profile::BinaryValuePath::Fallback,
-                );
-                // ToPrimitive of a string is the string itself and concatenation never
-                // collects, so string + string needs neither coercion nor extra roots.
-                if self.heap.is_string(left)
-                    && self.heap.is_string(right)
-                {
-                    return self.concatenate(p, left, right);
-                }
-                return self.with_coerced_operands(
-                    p,
-                    OperandCoercion::PrimitiveDefault,
-                    left,
-                    right,
-                    |vm, left, right| {
-                        if !vm.is_string(left)
-                            && !vm.is_string(right)
-                            && (matches!(vm.heap.get(left), Some(Cell::BigInt(_)))
-                                || matches!(vm.heap.get(right), Some(Cell::BigInt(_))))
-                        {
-                            vm.binary_bigint(p, op, left, right)
-                        } else {
-                            vm.binary_slow(p, op, left, right)
-                        }
-                    },
-                );
-            }
-            self.record_binary_value_path(
-                op,
-                left,
-                right,
-                crate::profile::BinaryValuePath::Fallback,
-            );
-            return self.with_coerced_operands(
-                p,
-                OperandCoercion::Numeric,
-                left,
-                right,
-                |vm, left, right| {
-                    if matches!(vm.heap.get(left), Some(Cell::BigInt(_)))
-                        || matches!(vm.heap.get(right), Some(Cell::BigInt(_)))
-                    {
-                        vm.binary_bigint(p, op, left, right)
-                    } else {
-                        vm.binary_slow(p, op, left, right)
-                    }
-                },
-            );
+            return self.arithmetic_binary(p, op, left, right);
         }
         if let Some(operator) = RelationalOperator::from_immediate(op) {
-            if let Some((left_number, right_number)) = Value::numeric_pair(left, right).as_doubles() {
-                self.record_binary_value_path(
-                    op,
-                    left,
-                    right,
-                    crate::profile::BinaryValuePath::NumberFastPath,
-                );
-                return Ok(Self::integrity_bool(
-                    operator.compare_numbers(left_number, right_number),
-                ));
-            }
-            self.record_binary_value_path(
-                op,
-                left,
-                right,
-                crate::profile::BinaryValuePath::Fallback,
-            );
             let result = self.compare_relational(p, operator, left, right)?;
             return Ok(Self::integrity_bool(result));
         }
-        if op <= BinaryOperator::StrictInequality as u32 {
-            let pair = Value::numeric_pair(left, right);
-            if let NumericPair::Ints(a, b) = pair {
-                self.record_binary_value_path(
-                    op,
-                    left,
-                    right,
-                    crate::profile::BinaryValuePath::IntegerFastPath,
-                );
-                return Ok(Self::integrity_bool(
-                    if op == BinaryOperator::Equality as u32
-                        || op == BinaryOperator::StrictEquality as u32
-                    {
-                        a == b
-                    } else {
-                        a != b
-                    },
-                ));
-            }
-            if let Some((a, b)) = pair.as_doubles() {
-                self.record_binary_value_path(
-                    op,
-                    left,
-                    right,
-                    crate::profile::BinaryValuePath::NumberFastPath,
-                );
-                let equal = a == b;
-                return Ok(Self::integrity_bool(
-                    if op == BinaryOperator::Equality as u32
-                        || op == BinaryOperator::StrictEquality as u32
-                    {
-                        equal
-                    } else {
-                        !equal
-                    },
-                ));
-            }
-        }
-        self.record_binary_value_path(op, left, right, crate::profile::BinaryValuePath::Fallback);
         self.binary_slow(p, op, left, right)
+    }
+
+    /// The numeric operators (`+` and the arithmetic family): concatenation, BigInt or Number operands
+    /// after coercion (`binary_slow`).
+    fn arithmetic_binary(
+        &mut self,
+        p: &ResidualProgram,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, JsError> {
+        let operator = numeric_binary_operator(op)
+            .expect("numeric operator range is represented in the operator table");
+        if operator == BinaryOperator::Addition {
+            return self.addition_binary(p, op, left, right);
+        }
+        return self.with_coerced_operands(
+            p,
+            OperandCoercion::Numeric,
+            left,
+            right,
+            |vm, left, right| {
+                if matches!(vm.heap.get(left), Some(Cell::BigInt(_)))
+                    || matches!(vm.heap.get(right), Some(Cell::BigInt(_)))
+                {
+                    vm.binary_bigint(p, op, left, right)
+                } else {
+                    vm.binary_slow(p, op, left, right)
+                }
+            },
+        );
+    }
+
+    /// `+` of two values: string concatenation, or the coerced operands added as BigInts or Numbers.
+    fn addition_binary(
+        &mut self,
+        p: &ResidualProgram,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, JsError> {
+        // ToPrimitive of a string is the string itself and concatenation never
+        // collects, so string + string needs neither coercion nor extra roots.
+        if self.heap.is_string(left) && self.heap.is_string(right) {
+            return self.concatenate(p, left, right);
+        }
+        return self.with_coerced_operands(
+            p,
+            OperandCoercion::PrimitiveDefault,
+            left,
+            right,
+            |vm, left, right| {
+                if !vm.is_string(left)
+                    && !vm.is_string(right)
+                    && (matches!(vm.heap.get(left), Some(Cell::BigInt(_)))
+                        || matches!(vm.heap.get(right), Some(Cell::BigInt(_))))
+                {
+                    vm.binary_bigint(p, op, left, right)
+                } else {
+                    vm.binary_slow(p, op, left, right)
+                }
+            },
+        );
     }
 
     pub(in crate::vm) fn with_coerced_operands<R>(
@@ -251,6 +188,18 @@ impl Vm {
             let result = self.compare_relational(p, operator, left, right)?;
             return Ok(Self::integrity_bool(result));
         }
+        self.equality_membership_answer(p, op, left, right)
+    }
+
+    /// The boolean answer of the equality and membership operators (`==`, `!=`, `===`, `!==`, `in`,
+    /// `instanceof`), or the Number result of any other operator.
+    fn equality_membership_answer(
+        &mut self,
+        p: &ResidualProgram,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<Value, JsError> {
         let answer = match op {
             op if op == BinaryOperator::Equality as u32 => self.equal(p, left, right)?,
             op if op == BinaryOperator::Inequality as u32 => !self.equal(p, left, right)?,

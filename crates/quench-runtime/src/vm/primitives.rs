@@ -1,22 +1,24 @@
 use super::*;
-use crate::staged::string_text;
 
 mod in_place;
 mod whitespace;
 pub(super) use whitespace::is_ecma_whitespace_character;
 
 mod call_target_resolution;
+mod codec_native;
+mod number_native;
 mod pure_string_methods;
+mod string_methods;
 mod string_text_units;
-
-/// The longest `repeat` result made by one copy of ASCII text (`Native::StringRepeat`).
-const REPEAT_COPY_MAX_UNITS: usize = 4096;
+mod value_native;
 
 impl Vm {
-
     /// Whether function `id` of `program` has a numeric body (`DispatchClass::Numeric`).
-    #[inline(always)] pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
-        self.programs.residual(program).and_then(|code| code.function_get(id as usize).map(|body| body.dispatch))
+    #[inline(always)]
+    pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
+        self.programs
+            .residual(program)
+            .and_then(|code| code.function_get(id as usize).map(|body| body.dispatch))
             == Some(crate::bytecode::DispatchClass::Numeric)
     }
 
@@ -28,347 +30,24 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::StringRaw => self.string_raw(p, args),
-            // A narrow string holds no surrogate; a wide one is scanned in place for a lone one
-            // (`strings::lone_surrogate_row`), and a well-formed one is its own `toWellFormed`.
-            Native::StringIsWellFormed | Native::StringToWellFormed => {
-                let text = self.string_receiver_text(this)?;
-                let span = crate::staged::spans::concrete_span(text.units());
-                let mut stage = crate::staged::Concrete::new(std::ptr::null());
-                let lone = if span.form.wide() {
-                    crate::staged::strings::lone_surrogate_row(&mut stage, span.units, span.length, 0)
-                } else {
-                    span.length
-                };
-                if native == Native::StringIsWellFormed {
-                    return Ok(Value::boolean(lone == span.length));
-                }
-                if lone == span.length {
-                    return Ok(this);
-                }
-                let mut well_formed = Vec::<u16>::with_capacity(span.length as usize);
-                crate::staged::strings::to_well_formed_row(&mut stage, span.units, span.length, well_formed.as_mut_ptr() as u64);
-                // SAFETY: the row writes every one of the `length` units: each run is copied and
-                // each lone surrogate replaced.
-                unsafe { well_formed.set_len(span.length as usize) };
-                self.string_from_units(&well_formed)
-            }
-            Native::BigIntValueOf => self.bigint_value_of(p, this),
-            Native::StringToString | Native::StringValueOf => {
-                if self.heap.is_string(this) {
-                    Ok(this)
-                } else {
-                    self.boxed_primitive_value(this).filter(|value| self.heap.is_string(*value)).ok_or_else(|| {
-                        self.type_error(p, "String method called on incompatible receiver".into())
-                    })
-                }
-            }
-            Native::NumberValueOf => {
-                if this.as_number().is_some() {
-                    Ok(this)
-                } else {
-                    self.boxed_primitive_value(this)
-                        .filter(|value| value.as_number().is_some())
-                        .ok_or_else(|| {
-                            self.type_error(
-                                p,
-                                "Number.prototype.valueOf called on incompatible receiver".into(),
-                            )
-                        })
-                }
-            }
-            Native::BooleanValueOf => self.boolean_prototype_value(this).ok_or_else(|| {
-                self.type_error(
-                    p,
-                    "Boolean.prototype.valueOf called on incompatible receiver".into(),
-                )
-            }),
-            Native::BooleanToString => {
-                let value = self.boolean_prototype_value(this).ok_or_else(|| {
-                    self.type_error(
-                        p,
-                        "Boolean.prototype.toString called on incompatible receiver".into(),
-                    )
-                })?;
-                let text = if value == Value::TRUE {
-                    "true"
-                } else {
-                    "false"
-                };
-                Ok(self.heap.alloc_string(text.into()))
-            }
-            Native::StringCharCodeAt => {
-                let index = self.argument_integer(p, args, 0, 0)?;
-                self.string_char_code_at_core(this, Value::number(index as f64))
-                    .ok_or_else(|| JsError("string method receiver is not a string".into()))
-            }
-            Native::StringCharAt => {
-                let index = self.argument_integer(p, args, 0, 0)?;
-                self.string_char_at_core(this, Value::number(index as f64))
-                    .ok_or_else(|| JsError("string method receiver is not a string".into()))
-            }
-            Native::StringSlice | Native::StringSubstring => {
-                let text = self.string_receiver_text(this)?;
-                let length = text.units().len() as i64;
-                let start = self.argument_integer(p, args, 0, 0)?;
-                let end = self.argument_integer(p, args, 1, length)?;
-                self.string_substring(&text, crate::staged::string_search::cut(native, length, start, end))
-            }
-            Native::StringSubstr => {
-                let text = self.string_receiver_text(this)?;
-                let length = text.units().len() as i64;
-                let start = self.argument_integer(p, args, 0, 0)?;
-                let count = self.argument_integer(p, args, 1, crate::staged::string_search::SUBSTR_REST)?;
-                self.string_substring(&text, crate::staged::string_search::cut(Native::StringSubstr, length, start, count))
-            }
-            Native::StringIndexOf | Native::StringLastIndexOf | Native::StringIncludes | Native::StringStartsWith
-            | Native::StringEndsWith => self.string_search_general(p, native, this, args),
-            // `string_replace_native` tries `replace_string_pattern` first.
-            Native::StringReplace => self.string_replace_native(p, this, args, false),
-            // `string_replace_native` tries `replace_string_pattern` first.
-            Native::StringReplaceAll => self.string_replace_native(p, this, args, true),
-            Native::StringSplit => self.string_split_native(p, this, args),
-            Native::StringTrim | Native::StringTrimStart | Native::StringTrimEnd => {
-                let Some(receiver) = self.heap.string(this).cloned() else {
-                    return Err(JsError("string method receiver is not a string".into()));
-                };
-                let from_start = native != Native::StringTrimEnd;
-                let from_end = native != Native::StringTrimStart;
-                let range = match receiver.units() {
-                    super::wtf16::Units::Ascii(units) | super::wtf16::Units::Latin1(units) => {
-                        string_text::trim_range(units, from_start, from_end)
-                    }
-                    super::wtf16::Units::Wide(units) => string_text::trim_range(units, from_start, from_end),
-                };
-                self.string_substring(&receiver, range)
-            }
-            Native::StringMatch | Native::StringSearch => {
-                self.string_match_or_search_native(p, native, this, args)
-            }
-            Native::StringMatchAll => self.string_match_all_native(p, this, args),
-            Native::StringAt
-            | Native::StringCodePointAt
-            | Native::StringToUpperCase
-            | Native::StringToLowerCase
-            | Native::StringToLocaleUpperCase
-            | Native::StringToLocaleLowerCase
-            | Native::StringLocaleCompare
-            | Native::StringConcat
-            | Native::StringNormalize => self.string_basic_native(p, native, this, args),
-            Native::StringRepeat => {
-                let Some(receiver) = self.heap.string(this).cloned() else {
-                    return Err(JsError("string method receiver is not a string".into()));
-                };
-                let count = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                if count.is_infinite() || count.trunc() < 0.0 {
-                    let count = self.to_string(p, Value::number(count))?;
-                    return Err(self.range_error(p, format!("Invalid count value: {count}")));
-                }
-                let count = if count.is_nan() {
-                    0
-                } else {
-                    count.trunc() as usize
-                };
-                if receiver.len() == 0 {
-                    return Ok(if self.heap.is_string(this) {
-                        this
-                    } else {
-                        self.heap.alloc_string(receiver)
-                    });
-                }
-                let Some(size) = receiver.len().checked_mul(count) else {
-                    return Err(self.range_error(p, "Invalid string length".into()));
-                };
-                if size > super::wtf16::MAX_STRING_UNITS {
-                    return Err(self.range_error(p, "Invalid string length".into()));
-                }
-                if count == 1 && self.heap.is_string(this) {
-                    return Ok(this);
-                }
-                // Short ASCII text, as a pad or an indent: its bytes written once, in place
-                // of the rope doubling a long result takes.
-                if size <= REPEAT_COPY_MAX_UNITS
-                    && let Some(super::wtf16::Units::Ascii(bytes)) = receiver.existing_units()
-                {
-                    let mut text = smallvec::SmallVec::<[u8; REPEAT_COPY_MAX_UNITS]>::from_elem(0, size);
-                    string_text::repeat_into(&mut text, bytes);
-                    return Ok(self.heap.alloc_ascii_run(&text));
-                }
-                Ok(self.heap.alloc_string(receiver.repeat(count)))
-            }
-            Native::StringPadStart | Native::StringPadEnd => {
-                let Some(receiver) = self.heap.string(this).cloned() else {
-                    return Err(JsError("string method receiver is not a string".into()));
-                };
-                let target =
-                    self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                // A string that needs no padding is the receiver itself.
-                if !target.is_finite() || target <= 0.0 {
-                    return Ok(this);
-                }
-                let target = target.trunc().min(64.0 * 1024.0 * 1024.0) as usize;
-                let Some(length) = string_text::pad_length(receiver.len(), target) else {
-                    return Ok(this);
-                };
-                let fill = match args.get(1).copied() {
-                    None | Some(Value::UNDEFINED) => super::wtf16::JsString::from_ascii_bytes(string_text::PAD_FILL),
-                    Some(value) => self.coerce_js_string(p, value)?,
-                };
-                let fill_units = fill.units();
-                if fill_units.is_empty() {
-                    return Ok(this);
-                }
-                let at_end = native == Native::StringPadEnd;
-                // ASCII text and fill: the bytes written once, in order, into the result.
-                if let (super::wtf16::Units::Ascii(text), super::wtf16::Units::Ascii(filler)) = (receiver.units(), fill_units) {
-                    let mut bytes = smallvec::SmallVec::<[u8; 32]>::from_elem(0, length);
-                    string_text::pad_into(&mut bytes, text, filler, at_end);
-                    return Ok(self.heap.alloc_ascii_run(&bytes));
-                }
-                let mut units = vec![0u16; length];
-                string_text::pad_into(&mut units, &receiver.units().to_vec(), &fill_units.to_vec(), at_end);
-                self.string_from_units(&units)
-            }
-            Native::EncodeUri | Native::EncodeUriComponent => {
-                let value =
-                    self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                let encoded =
-                    super::string_extra::encode_uri(&value, native == Native::EncodeUriComponent)
-                        .map_err(|message| self.uri_error(p, message.into()))?;
-                Ok(self.heap.alloc_string(encoded.into()))
-            }
-            Native::GlobalEscape | Native::GlobalUnescape => {
-                let value =
-                    self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                let result = if native == Native::GlobalEscape {
-                    super::string_extra::escape(&value).into()
-                } else {
-                    super::string_extra::unescape(&value)
-                };
-                Ok(self.heap.alloc_string(result))
-            }
-            Native::DecodeUri | Native::DecodeUriComponent => {
-                let value =
-                    self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                let decoded =
-                    super::string_extra::decode_uri(&value, native == Native::DecodeUriComponent)
-                        .map_err(|message| self.uri_error(p, message.into()))?;
-                Ok(self.heap.alloc_string(decoded))
-            }
-            Native::StringFromCharCode => {
-                if let Some(text) = self.from_char_code_numbers(args) {
-                    return Ok(text);
-                }
-                let mut units = Vec::with_capacity(args.len());
-                for value in args {
-                    units.push(crate::staged::strings::from_char_code_unit(self.to_number(p, *value)?));
-                }
-                self.string_from_units(&units)
-            }
-            Native::StringFromCodePoint => {
-                let mut units = Vec::with_capacity(args.len());
-                for value in args {
-                    let number = self.to_number(p, *value)?;
-                    if !number.is_finite()
-                        || number.fract() != 0.0
-                        || !(0.0..=crate::unicode::UNICODE_MAX_CODE_POINT as f64).contains(&number)
-                    {
-                        return Err(self.range_error(p, "invalid code point".into()));
-                    }
-                    crate::staged::strings::push_code_point_units(&mut units, number as u32);
-                }
-                self.string_from_units(&units)
-            }
-            Native::ParseInt => {
-                let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-                // A string argument is read in place; any other is converted by ToString first.
-                let text = if self.heap.is_string(value) { None } else { Some(self.to_string(p, value)?) };
-                let radix = match args.get(1).copied() {
-                    Some(value) => crate::value::number_to_u32(self.to_number(p, value)?) as i32,
-                    None => 0,
-                };
-                // Radix 10 (or absent): the shared int32 form of the text (`staged::parse_int`), which the b-jit's row answers too.
-                let decimal = if radix == 0 || radix == 10 {
-                    match (&text, self.heap.string(value)) {
-                        (None, Some(string)) => string.read_units(|units| {
-                            let span = crate::staged::spans::concrete_span(units);
-                            crate::staged::parse_int::decimal_int32_at(span.form.wide(), span.units, span.length)
-                        }),
-                        _ => text.as_deref().and_then(|text| crate::staged::parse_int::decimal_int32(text.encode_utf16())),
-                    }
-                } else {
-                    None
-                };
-                if let Some(int) = decimal {
-                    return Ok(Value::integer(int));
-                }
-                Ok(Value::number(match (&text, self.heap.string(value)) {
-                    (None, Some(string)) => string.read_units(|units| super::string_extra::parse_integer_units(units, radix)),
-                    _ => super::string_extra::parse_integer(text.as_deref().unwrap_or_default(), radix),
-                }))
-            }
-            Native::NumberParseFloat => {
-                let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-                if let Some(string) = self.heap.string(value) {
-                    return Ok(Value::number(string.read_units(super::number::parse_float_units)));
-                }
-                let text = self.to_string(p, value)?;
-                Ok(Value::number(super::number::parse_float(&text)))
-            }
-            native if super::number::is_math_unary(native) => {
-                let value = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                Ok(Value::number(
-                    super::number::math_unary(native, value).expect("a unary Math native"),
-                ))
-            }
-            Native::MathAtan2 => {
-                let y = args.first().copied().unwrap_or(Value::UNDEFINED);
-                let x = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-                let numbers = [self.to_number(p, y)?, self.to_number(p, x)?];
-                Ok(Value::number(super::number::math_numbers(native, &numbers).expect("Math.atan2")))
-            }
-            Native::MathMin | Native::MathMax => {
-                let mut numbers = smallvec::SmallVec::<[f64; super::number::MATH_INLINE_ARGUMENTS]>::new();
-                for value in args {
-                    numbers.push(self.to_number(p, *value)?);
-                }
-                Ok(Value::number(super::number::math_numbers(native, &numbers).expect("Math.min or Math.max")))
-            }
-            Native::MathHypot => self.math_hypot(p, args),
-            Native::MathImul => {
-                let left = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                let right = self.to_number(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-                Ok(Value::number(super::number::math_numbers(native, &[left, right]).expect("Math.imul")))
-            }
-            Native::MathSumPrecise => self.math_sum_precise(p, args.first().copied()),
-            Native::MathRandom => {
-                crate::clock::note_input("Math.random");
-                let mut state = self.random_state;
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                self.random_state = state;
-                Ok(Value::number((state >> 11) as f64 / (1u64 << 53) as f64))
-            }
-            Native::NumberToLocaleString => {
-                let number = self.number_receiver_value(p, this)?;
-                layer_hooks::intl_format_primitive(self, p, Value::number(number), args)
-            }
-            Native::NumberString => {
-                let number = self.number_receiver_value(p, this)?;
-                let radix = match args.first().copied() {
-                    Some(value) if !value.is_undefined() => self.to_number(p, value)? as u32,
-                    _ => 10,
-                };
-                if !(2..=36).contains(&radix) {
-                    return Err(self.range_error(p, "Invalid radix".into()));
-                }
-                if radix == 10 || !number.is_finite() {
-                    return Ok(self.heap.alloc_string(super::wtf16::JsString::from_number(number)));
-                }
-                Ok(self.heap.alloc_string(super::string_extra::number_to_radix_string(number, radix)))
-            }
-            _ => unreachable!("non-primitive native routed to primitive library"),
+            Native::BigIntValueOf
+            | Native::StringToString
+            | Native::StringValueOf
+            | Native::NumberValueOf
+            | Native::BooleanValueOf
+            | Native::BooleanToString => self.wrapper_value_native(p, native, this),
+            Native::StringRaw
+            | Native::StringCharCodeAt
+            | Native::StringCharAt
+            | Native::StringSlice
+            | Native::StringSubstring
+            | Native::StringSubstr
+            | Native::StringIndexOf
+            | Native::StringLastIndexOf
+            | Native::StringIncludes
+            | Native::StringStartsWith
+            | Native::StringEndsWith => self.string_access_native(p, native, this, args),
+            _ => self.call_string_transform_native(p, native, this, args),
         }
     }
 
@@ -392,5 +71,4 @@ impl Vm {
             None => Ok(default),
         }
     }
-
 }

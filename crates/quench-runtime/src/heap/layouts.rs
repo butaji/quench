@@ -17,13 +17,15 @@
 //! common case.
 
 use rustc_hash::FxHashMap;
-use std::sync::Mutex;
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 use std::cell::UnsafeCell;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Distinct headers the table holds: 32 MiB of address space, resident only where written.
-pub const LAYOUT_CAPACITY: usize = 1 << 22;
+pub use crate::staged::layout_offsets::LAYOUT_CAPACITY;
 
 /// On x86-64 Linux the table sits at a fixed low address, mapped before `main`
 /// (`map_fixed_table`), so a read of an entry is one instruction with the address as its
@@ -31,10 +33,10 @@ pub const LAYOUT_CAPACITY: usize = 1 << 22;
 /// the range the kernel randomizes a non-PIE program's break into (up to 1 GiB past the image)
 /// and below 2 GiB, the reach of a sign-extended 32-bit displacement; a break that grows into
 /// it only sends `malloc` to `mmap`.
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as usize;
-
-#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+))]
 const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as usize;
 
 /// The table's fixed address is what compiled code reads (`staged::Table::Layouts`), so it is
@@ -42,14 +44,15 @@ const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as u
 /// displacement a row adds, and the 32 MiB mapping lies below the image's 4 GiB base.
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
 extern "C" fn map_fixed_table() {
-    // SAFETY: an anonymous private mapping at the address compiled code reads; the kernel
-    // replaces whatever the hint found, and the check below aborts on any other address.
+    // SAFETY: an anonymous private mapping requesting the address compiled code reads without
+    // `MAP_FIXED`, so the kernel does not overwrite an existing mapping; the check below aborts if
+    // the OS could not place the table at `FIXED_TABLE`.
     let mapped = unsafe {
         libc::mmap(
             FIXED_TABLE as *mut libc::c_void,
             LAYOUT_CAPACITY * size_of::<u64>(),
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
             -1,
             0,
         )
@@ -66,7 +69,7 @@ extern "C" fn map_fixed_table() {
 static MAP_FIXED_TABLE: extern "C" fn() = map_fixed_table;
 
 /// The layout table's range where it sits at its fixed address, mapped before `main`: a dump of
-/// the process (`quench::aot::image_dump`) carries its written pages.
+/// the process carries its written pages.
 pub fn fixed_table_range() -> Option<(usize, usize)> {
     #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
     return Some((FIXED_TABLE, LAYOUT_CAPACITY * size_of::<u64>()));
@@ -76,14 +79,16 @@ pub fn fixed_table_range() -> Option<(usize, usize)> {
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 extern "C" fn map_fixed_table() {
-    const MAP_FIXED_NOREPLACE: libc::c_int = 0x100000;
     // SAFETY: an anonymous private mapping at an address nothing else may hold (NOREPLACE).
     let mapped = unsafe {
         libc::mmap(
             FIXED_TABLE as *mut libc::c_void,
             LAYOUT_CAPACITY * size_of::<u64>(),
             libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+            libc::MAP_PRIVATE
+                | libc::MAP_ANONYMOUS
+                | libc::MAP_NORESERVE
+                | libc::MAP_FIXED_NOREPLACE,
             -1,
             0,
         )
@@ -99,29 +104,46 @@ extern "C" fn map_fixed_table() {
 #[unsafe(link_section = ".init_array")]
 static MAP_FIXED_TABLE: extern "C" fn() = map_fixed_table;
 
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 #[repr(C, align(4096))]
 struct Table(UnsafeCell<[u64; LAYOUT_CAPACITY]>);
 // SAFETY: an entry is written once, under `MAP`'s lock, before its id exists anywhere; every
 // read of it follows the id's publication, and no entry is written twice.
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 unsafe impl Sync for Table {}
 
 // SAFETY: all-zero bits are a valid table; the zeroed static lands in .bss.
-#[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+#[cfg(not(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_vendor = "apple")
+)))]
 static TABLE: Table = unsafe { std::mem::zeroed() };
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static MAP: Mutex<Option<FxHashMap<u64, u32>>> = Mutex::new(None);
 
 const CACHE_BITS: u32 = 12;
+/// The Fibonacci multiplier that spreads a header word over the cache's slots.
+const CACHE_HASH_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 static CACHE: [AtomicU32; 1 << CACHE_BITS] = [const { AtomicU32::new(0) }; 1 << CACHE_BITS];
 
 /// The base address of the table, entry `id` at `id * 8` past it.
 #[inline(always)]
 pub fn table_base() -> *const u64 {
-    #[cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple")))]
+    #[cfg(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_vendor = "apple")
+    ))]
     return FIXED_TABLE as *const u64;
-    #[cfg(not(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_vendor = "apple"))))]
+    #[cfg(not(any(
+        all(target_arch = "x86_64", target_os = "linux"),
+        all(target_arch = "aarch64", target_vendor = "apple")
+    )))]
     return TABLE.0.get().cast();
 }
 
@@ -152,9 +174,10 @@ pub(crate) fn intern(word: u64) -> u32 {
     if word == 0 {
         return 0;
     }
-    let slot = (word.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (u64::BITS - CACHE_BITS)) as usize;
-    // Every id the cache holds is a written entry, so its check reads a valid word.
-    let id = CACHE[slot].load(Ordering::Relaxed);
+    let slot = (word.wrapping_mul(CACHE_HASH_MULTIPLIER) >> (u64::BITS - CACHE_BITS)) as usize;
+    // Acquire pairs with `intern_slow`'s Release store to `CACHE[slot]`, establishing happens-before
+    // for the non-atomic table read in `self::word(id)`.
+    let id = CACHE[slot].load(Ordering::Acquire);
     if self::word(id) == word {
         return id;
     }
@@ -174,7 +197,8 @@ fn intern_slow(word: u64, slot: usize) -> u32 {
         std::sync::atomic::fence(Ordering::Release);
         id
     });
-    CACHE[slot].store(id, Ordering::Relaxed);
+    // Release publishes the written table entry at `id` to readers loading `CACHE[slot]` with Acquire.
+    CACHE[slot].store(id, Ordering::Release);
     id
 }
 
@@ -192,7 +216,37 @@ mod tests {
         assert_eq!(intern(0x1234_5678_9abc_def0), a);
         assert_eq!(word(a), 0x1234_5678_9abc_def0);
         assert_eq!(word(b), 0x0fed_cba9_8765_4321);
-        let other = std::thread::spawn(|| intern(0x1234_5678_9abc_def0)).join().unwrap();
+        let other = std::thread::spawn(|| intern(0x1234_5678_9abc_def0))
+            .join()
+            .unwrap();
         assert_eq!(other, a);
+    }
+
+    #[test]
+    fn concurrent_intern_and_read_back() {
+        const THREADS: u64 = 4;
+        const WORDS_PER_THREAD: u64 = 256;
+        const SHARED_WORD_BASE: u64 = 0x517c_c1b7_2722_0a00;
+        const UNIQUE_THREAD_SHIFT: u32 = 32;
+        const UNIQUE_WORD_BIAS: u64 = 1;
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(THREADS as usize));
+        let handles: Vec<_> = (0..THREADS)
+            .map(|tid| {
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    for step in 0..WORDS_PER_THREAD {
+                        let shared = SHARED_WORD_BASE | step;
+                        let unique = ((tid + UNIQUE_WORD_BIAS) << UNIQUE_THREAD_SHIFT) | step;
+                        assert_eq!(word(intern(shared)), shared);
+                        assert_eq!(word(intern(unique)), unique);
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
     }
 }

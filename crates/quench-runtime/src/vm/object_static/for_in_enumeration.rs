@@ -9,11 +9,15 @@ impl Vm {
     /// the chain object by object: an ordinary object's names come from its shape through the
     /// same per-object step (`for_in_ordinary_names`), an exotic one (Proxy, array, typed array,
     /// String wrapper, module namespace) through its own key and [[GetOwnProperty]] reads.
-    pub(in crate::vm) fn object_for_in_keys(&mut self, p: &ResidualProgram, object: Value) -> Result<Value, JsError> {
+    #[quench_macros::test_visible]
+    pub(in crate::vm) fn object_for_in_keys(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+    ) -> Result<Value, JsError> {
         if let Some(keys) = self.shape_for_in_keys(object) {
             return Ok(keys);
         }
-        let mut current = object;
         let mut visited_objects = FxHashMap::default();
         // `JsString` caches its flattened units in a `OnceCell`; `Hash` and `Eq` read only the units.
         #[allow(clippy::mutable_key_type)]
@@ -21,76 +25,133 @@ impl Vm {
         let mut keys = Vec::new();
         let mut own_keys = Vec::new();
         let outcome = (|| {
-            while !current.is_null() && !visited_objects.contains_key(&current) {
-                let current_root = self.heap.root(current);
-                visited_objects.insert(current, current_root);
-                if self.shape_lists_enumerable_keys(self.heap.root_value(current_root).unwrap()) {
-                    // No guest code runs for an ordinary object, so its names are held unrooted
-                    // until each is rooted as a key.
-                    for (atom, enumerable) in self.for_in_ordinary_names(self.heap.root_value(current_root).unwrap()) {
-                        let name = self.atom_string(atom);
-                        let Some(text) = self.heap.string(name) else {
-                            continue;
-                        };
-                        let text = text.clone();
-                        if visited_names.contains(&text) {
-                            continue;
-                        }
-                        visited_names.insert(text);
-                        if enumerable {
-                            keys.push(self.heap.root(name));
-                        }
-                    }
-                } else {
-                    own_keys = self
-                        .object_own_key_values(p, self.heap.root_value(current_root).unwrap())?
-                        .into_iter()
-                        .map(|key| self.heap.root(key))
-                        .collect();
-                    for key in &own_keys {
-                        let Some(name) = self.heap.string(self.heap.root_value(*key).unwrap())
-                        else {
-                            continue;
-                        };
-                        let name = name.clone();
-                        if visited_names.contains(&name) {
-                            continue;
-                        }
-                        let Some(enumerable) = self.own_property_enumerable(
-                            p,
-                            self.heap.root_value(current_root).unwrap(),
-                            self.heap.root_value(*key).unwrap(),
-                        )?
-                        else {
-                            continue;
-                        };
-                        visited_names.insert(name);
-                        if enumerable {
-                            keys.push(self.heap.root(self.heap.root_value(*key).unwrap()));
-                        }
-                    }
-                    for root in own_keys.drain(..) {
-                        self.heap.release_root(root);
-                    }
-                }
-                current =
-                    self.object_get_prototype_of(p, self.heap.root_value(current_root).unwrap())?;
-            }
+            self.walk_for_in_chain(
+                p,
+                object,
+                &mut visited_objects,
+                &mut visited_names,
+                &mut keys,
+                &mut own_keys,
+            )?;
             let elements = keys
                 .iter()
                 .map(|key| self.heap.root_value(*key).unwrap())
                 .collect::<Vec<_>>();
-            Ok(self.alloc_for_in_key_array(elements.into(), self.array_proto))
+            Ok(self.alloc_for_in_key_array(elements.into(), self.proto.array))
         })();
-        for root in visited_objects.into_values().chain(own_keys).chain(keys) {
-            self.heap.release_root(root);
-        }
+        self.release_for_in_roots(visited_objects, own_keys, keys);
         outcome
     }
 
-    /// The own string names of ordinary `object` as atoms with their enumerability, in
-    /// OrdinaryOwnPropertyKeys order: the per-object step of a for-in walk (`shape_for_in_keys`,
-    /// `object_for_in_keys`), read from the shape's slots alone.
+    /// Releases the roots a for-in snapshot holds: its visited objects, its own keys and its keys.
+    fn release_for_in_roots(
+        &mut self,
+        visited_objects: FxHashMap<Value, RootId>,
+        own_keys: Vec<RootId>,
+        keys: Vec<RootId>,
+    ) {
+        for root in visited_objects.into_values().chain(own_keys).chain(keys) {
+            self.heap.release_root(root);
+        }
+    }
+
+    /// Walks the prototype chain of `object` for the for-in snapshot, each object once, adding
+    /// its names through `collect_ordinary_for_in_names` or `collect_own_for_in_keys`.
+    fn walk_for_in_chain(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        visited_objects: &mut FxHashMap<Value, crate::heap::RootId>,
+        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        keys: &mut Vec<crate::heap::RootId>,
+        own_keys: &mut Vec<crate::heap::RootId>,
+    ) -> Result<(), JsError> {
+        let mut current = object;
+        while !current.is_null() && !visited_objects.contains_key(&current) {
+            let current_root = self.heap.root(current);
+            visited_objects.insert(current, current_root);
+            if self.shape_lists_enumerable_keys(self.heap.root_value(current_root).unwrap()) {
+                self.collect_ordinary_for_in_names(
+                    self.heap.root_value(current_root).unwrap(),
+                    visited_names,
+                    keys,
+                );
+            } else {
+                self.collect_own_for_in_keys(p, current_root, visited_names, keys, own_keys)?;
+            }
+            current =
+                self.object_get_prototype_of(p, self.heap.root_value(current_root).unwrap())?;
+        }
+        Ok(())
+    }
+
+    /// Adds the names of `object`, an ordinary object whose shape lists its keys, to the for-in
+    /// snapshot: each name once, and each enumerable one rooted into `keys`.
+    fn collect_ordinary_for_in_names(
+        &mut self,
+        object: Value,
+        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        keys: &mut Vec<RootId>,
+    ) {
+        // No guest code runs for an ordinary object, so its names are held unrooted
+        // until each is rooted as a key.
+        for (atom, enumerable) in self.for_in_ordinary_names(object) {
+            let name = self.atom_string(atom);
+            let Some(text) = self.heap.string(name) else {
+                continue;
+            };
+            let text = text.clone();
+            if visited_names.contains(&text) {
+                continue;
+            }
+            visited_names.insert(text);
+            if enumerable {
+                keys.push(self.heap.root(name));
+            }
+        }
+    }
+
+    /// Adds the names of `current_root`'s object, read through its own keys and
+    /// [[GetOwnProperty]], to the for-in snapshot as `collect_ordinary_for_in_names` does.
+    /// `own_keys` holds the rooted own keys until they are released.
+    fn collect_own_for_in_keys(
+        &mut self,
+        p: &ResidualProgram,
+        current_root: RootId,
+        visited_names: &mut FxHashSet<crate::vm::wtf16::JsString>,
+        keys: &mut Vec<RootId>,
+        own_keys: &mut Vec<RootId>,
+    ) -> Result<(), JsError> {
+        let object = self.heap.root_value(current_root).unwrap();
+        *own_keys = self
+            .object_own_key_values(p, object)?
+            .into_iter()
+            .map(|key| self.heap.root(key))
+            .collect();
+        for key in own_keys.iter() {
+            let Some(name) = self.heap.string(self.heap.root_value(*key).unwrap()) else {
+                continue;
+            };
+            let name = name.clone();
+            if visited_names.contains(&name) {
+                continue;
+            }
+            let Some(enumerable) =
+                self.own_property_enumerable(p, object, self.heap.root_value(*key).unwrap())?
+            else {
+                continue;
+            };
+            visited_names.insert(name);
+            if enumerable {
+                keys.push(self.heap.root(self.heap.root_value(*key).unwrap()));
+            }
+        }
+        for root in own_keys.drain(..) {
+            self.heap.release_root(root);
+        }
+        Ok(())
+    }
+
     pub(super) fn for_in_ordinary_names(&self, object: Value) -> Vec<(Atom, bool)> {
         self.own_named_slots(object)
             .into_iter()
@@ -100,7 +161,12 @@ impl Vm {
 
     /// The enumerability of `object`'s own key `atom` at `slot`, read from the slot's attributes.
     /// A slot without attributes of its own is a side descriptor, or enumerable by default.
-    pub(in crate::vm) fn own_slot_enumerable(&self, object: Value, atom: Atom, slot: usize) -> bool {
+    pub(in crate::vm) fn own_slot_enumerable(
+        &self,
+        object: Value,
+        atom: Atom,
+        slot: usize,
+    ) -> bool {
         let Some(data) = self.object_data(object) else {
             return true;
         };
@@ -112,6 +178,7 @@ impl Vm {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn object_for_in_key_is_enumerable(
         &mut self,
         p: &ResidualProgram,

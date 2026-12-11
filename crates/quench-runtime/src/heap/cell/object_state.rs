@@ -1,6 +1,7 @@
 //! The object record's state: its brand, structured-serialization policy, boxed and stack data, and its constant marks.
 
 use super::*;
+use crate::bitset::BitSet;
 
 impl Object {
     /// Presence of [[ErrorData]] is the unforgeable Error brand.
@@ -16,7 +17,11 @@ impl Object {
     }
 
     pub(crate) fn structured_serialization(&self) -> StructuredSerialization {
-        self.extras().and_then(ObjectExtras::rare).map_or(StructuredSerialization::Ordinary, |rare| rare.structured_serialization)
+        self.extras()
+            .and_then(ObjectExtras::rare)
+            .map_or(StructuredSerialization::Ordinary, |rare| {
+                rare.structured_serialization
+            })
     }
 
     pub(crate) fn forbid_structured_transfer(&mut self) {
@@ -25,7 +30,8 @@ impl Object {
 
     pub(crate) fn is_structured_transfer_forbidden(&self) -> bool {
         self.extras()
-            .and_then(ObjectExtras::rare).is_some_and(|rare| rare.structured_transfer_forbidden)
+            .and_then(ObjectExtras::rare)
+            .is_some_and(|rare| rare.structured_transfer_forbidden)
     }
 
     pub(crate) fn has_error_data(&self) -> bool {
@@ -60,10 +66,18 @@ impl Object {
     }
 
     /// Visit internal primitive data, private-name homes and captured stack roots.
-    #[inline(always)] pub(crate) fn visit_extras_roots(&self, visit: impl FnMut(Value)) { if self.extras_pointer().is_some() { self.visit_extras_values(visit) } }
+    #[inline(always)]
+    pub(crate) fn visit_extras_roots(&self, visit: impl FnMut(Value)) {
+        if self.extras_pointer().is_some() {
+            self.visit_extras_values(visit)
+        }
+    }
 
-    #[inline(never)] fn visit_extras_values(&self, mut visit: impl FnMut(Value)) {
-        let Some(extras) = self.extras().and_then(ObjectExtras::rare) else { return };
+    #[inline(never)]
+    fn visit_extras_values(&self, mut visit: impl FnMut(Value)) {
+        let Some(extras) = self.extras().and_then(ObjectExtras::rare) else {
+            return;
+        };
         if let Some(value) = extras.boxed_primitive {
             visit(value);
         }
@@ -85,7 +99,8 @@ impl Object {
     }
 
     #[quench_macros::test_visible]
-    #[inline] pub(crate) fn was_used_as_prototype(&self) -> bool {
+    #[inline]
+    pub(crate) fn was_used_as_prototype(&self) -> bool {
         self.extras()
             .is_some_and(|extras| extras.prototype_lookup != PrototypeLookupState::Ordinary)
     }
@@ -111,7 +126,8 @@ impl Object {
         }
     }
 
-    #[inline] pub fn shape(&self) -> u32 {
+    #[inline]
+    pub fn shape(&self) -> u32 {
         ValueVec::from_parts(0, self.aux()).auxiliary()
     }
     /// The shape with its dictionary and exotic bits (`ValueVec::exact_auxiliary`): a cache
@@ -126,7 +142,10 @@ impl Object {
     /// storage (`ValueVec::EXOTIC_ACCESS`).
     #[inline(always)]
     pub(crate) fn ordinary_shape(&self) -> u32 {
-        self.aux() & !(crate::value_vec::DICTIONARY_STORAGE | crate::value_vec::STORAGE_FORM | crate::value_vec::CONSTANT_FORM)
+        self.aux()
+            & !(crate::value_vec::DICTIONARY_STORAGE
+                | crate::value_vec::STORAGE_FORM
+                | crate::value_vec::CONSTANT_FORM)
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).
@@ -167,7 +186,9 @@ impl Object {
         self.note_global_layout_change();
         self.renumber_shape(shape);
     }
-    #[inline] pub(crate) fn is_extensible(&self) -> bool {
+    #[quench_macros::test_visible]
+    #[inline]
+    pub(crate) fn is_extensible(&self) -> bool {
         self.properties().is_extensible()
     }
     /// Whether a cached add transition (`FieldAddCache`) applies to this object as to the
@@ -186,15 +207,19 @@ impl Object {
     }
     #[inline(always)]
     pub(super) fn brand(&self) -> ObjectBrand {
-        self.extras().and_then(ObjectExtras::rare).map_or(ObjectBrand::Ordinary, |rare| rare.brand)
+        self.extras()
+            .and_then(ObjectExtras::rare)
+            .map_or(ObjectBrand::Ordinary, |rare| rare.brand)
     }
     #[inline(always)]
     pub(super) fn element_facts(&self) -> ElementFacts {
-        self.extras().map_or(ElementFacts(0), |extras| extras.element_facts)
+        self.extras()
+            .map_or(ElementFacts(0), |extras| extras.element_facts)
     }
     pub(super) fn mark_element_fact(&mut self, bit: u8) {
         self.extras_mut().element_facts.0 |= bit;
     }
+    #[quench_macros::test_visible]
     pub(crate) fn set_extensible(&mut self, value: bool) {
         let mut properties = ValueVec::from_parts(self.meta() & VALUE_VEC_INTEGRITY_BITS, 0);
         properties.set_extensible(value);
@@ -213,30 +238,37 @@ impl Object {
         self.set_meta((self.meta() & !VALUE_VEC_INTEGRITY_BITS) | properties.into_parts().0);
     }
     #[inline]
-    pub(crate) fn arguments_map(&self) -> Option<&[u16]> {
-        self.extras()?.rare()?.arguments_map.as_deref()
+    pub(crate) fn arguments_map(&self) -> Option<&BitSet> {
+        self.extras()?.rare()?.arguments_map.as_ref()
     }
-    pub(crate) fn arguments_map_mut(&mut self) -> Option<&mut Vec<u16>> {
-        self.extras_mut_existing()?.rare_mut_existing()?.arguments_map.as_mut()
+    pub(crate) fn arguments_map_mut(&mut self) -> Option<&mut BitSet> {
+        self.extras_mut_existing()?
+            .rare_mut_existing()?
+            .arguments_map
+            .as_mut()
     }
     pub(crate) fn window_depth(&self) -> Option<usize> {
-        self.extras()?.rare()?.window_depth.map(|depth| depth as usize)
+        self.extras()?
+            .rare()?
+            .window_depth
+            .map(|depth| depth as usize)
     }
     pub fn set_window_depth(&mut self, depth: usize) {
-        if let Some(rare) = self.extras_mut_existing().and_then(ObjectExtras::rare_mut_existing) {
+        if let Some(rare) = self
+            .extras_mut_existing()
+            .and_then(ObjectExtras::rare_mut_existing)
+        {
             rare.window_depth = u32::try_from(depth).ok();
         }
     }
+    /// The parameter argument `index` aliases, which is `index` itself while it stays mapped.
     pub(crate) fn mapped_argument_slot(&self, index: usize) -> Option<usize> {
-        self.arguments_map()?
-            .get(index)
-            .copied()
-            .filter(|slot| *slot != u16::MAX)
-            .map(usize::from)
+        self.arguments_map()?.contains(index).then_some(index)
     }
-    pub(crate) fn set_arguments_map(&mut self, mapping: Vec<u16>) {
+    /// Maps the first `count` arguments to the parameters of the same index.
+    pub(crate) fn set_arguments_map(&mut self, count: usize) {
         super::array_proofs::retire_array_storage_proofs();
-        self.extras_mut().rare_mut().arguments_map = Some(mapping);
+        self.extras_mut().rare_mut().arguments_map = Some(BitSet::from_fn(count, |_| true));
     }
     pub(crate) fn set_arguments_object(&mut self) {
         self.extras_mut().rare_mut().brand = ObjectBrand::Arguments;
@@ -253,7 +285,8 @@ impl Object {
             && !self.has_exotic_access()
             && !self.element_facts().has(ElementFacts::NOT_ORDINARY)
     }
-    #[inline] pub fn is_arguments_object(&self) -> bool {
+    #[inline]
+    pub fn is_arguments_object(&self) -> bool {
         self.brand() == ObjectBrand::Arguments
     }
     #[inline]
@@ -320,13 +353,17 @@ impl Object {
         object.set_aux(object.aux() | crate::value_vec::EXOTIC_ACCESS);
         object
     }
+    #[quench_macros::test_visible]
     pub(crate) fn set_module_namespace(&mut self) {
         self.extras_mut().rare_mut().brand = ObjectBrand::ModuleNamespace;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
     pub(crate) fn module_bindings(&self) -> &[(Atom, ProgramId, u16)] {
-        self.extras().and_then(ObjectExtras::rare).map_or(&[], |rare| &rare.module_bindings)
+        self.extras()
+            .and_then(ObjectExtras::rare)
+            .map_or(&[], |rare| &rare.module_bindings)
     }
+    #[quench_macros::test_visible]
     pub(crate) fn set_module_bindings(&mut self, bindings: Vec<(Atom, ProgramId, u16)>) {
         self.extras_mut().rare_mut().module_bindings = bindings;
     }

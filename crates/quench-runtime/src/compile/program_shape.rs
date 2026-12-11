@@ -17,7 +17,9 @@ pub(super) enum ParsedProgramShape<'a> {
     Any,
     /// A classic host script run from its kept form, which records the room its first-call
     /// chunks append in (`ResidualProgram::kept_chunk_room`): as `Any`, and a large one's
-    /// functions compile on first call (`stubbing`).
+    /// functions compile on first call (`stubbing`). Its functions stub as an eval's do: its
+    /// chunks append to the program it runs (`ResidualProgram::restore_chunk_room`), so calls
+    /// into them stay within one program. A module's never stub.
     FirstCallScript,
     /// A script whose functions keep their records: a host script whose program keeps only
     /// part of its compiled text (a static body), from which they cannot compile again, or an
@@ -25,13 +27,24 @@ pub(super) enum ParsedProgramShape<'a> {
     KeptRecords,
     /// A Function-constructor program: its root function and the functions nested in its body.
     /// Each nested function compiles as a stub when the source is large, as a script's do, but
-    /// its captures are the body's bindings (`nested` stubs), not the global environment.
+    /// its captures are the body's bindings (`nested` stubs), not the global environment. Not
+    /// replayable (`FirstCallScopes`), so its root functions stay empty (`first_call_roots`); its
+    /// arrows stay eager, as an indirect eval's do.
+    ///
     /// `eager` compiles every body at load, as a native image must: a stub needs a compiler the
     /// image does not carry.
-    DynamicFunction { parameter_list_end: usize, eager: bool },
+    DynamicFunction {
+        parameter_list_end: usize,
+        eager: bool,
+    },
     Eval(EvalContext, Option<Span>),
     /// The chunk of a first-call stub: a Script of one function of a program's
     /// text, compiled as it is called, whole.
+    ///
+    /// A first-call chunk's functions and arrows compile on their own first calls too, against
+    /// the chunk's scopes: a chunk that compiled them eagerly compiled a stubbed root's whole
+    /// subtree at its first call, so a bundle's module wrapper, which runs once, compiled every
+    /// function of its module (babylonjs-startup: about 9,000 that never run).
     FirstCallChunk(super::first_call::ChunkWindow<'a>),
 }
 
@@ -44,49 +57,47 @@ impl ParsedProgramShape<'_> {
 
     /// Whether each function compiles again from its own text alone: a script's or module's,
     /// or an eval's that its caller gives no context (indirect or global: unwrapped, a script).
-    pub(super) fn replayable(self, private_names: &[(String, String)], annex_b_forbidden: &[String]) -> bool {
-        matches!(self, Self::Any | Self::FirstCallScript) || matches!(self, Self::Eval(context, None) if context == EvalContext::default()
+    pub(super) fn replayable(
+        self,
+        private_names: &[(String, String)],
+        annex_b_forbidden: &[String],
+    ) -> bool {
+        matches!(self, Self::Any | Self::FirstCallScript)
+            || matches!(self, Self::Eval(context, None) if context == EvalContext::default()
             && private_names.is_empty() && annex_b_forbidden.is_empty())
     }
 
     /// Which functions of a source of this shape of `source_bytes` compile on first call
-    /// (`first_call`): an eval's that compile again from their text alone, and a direct eval's
-    /// of a source of megabytes, which its caller's scopes complete when its chunk compiles. A chunk
-    /// costs more than the function's compile at load (its text is parsed and checked again),
-    /// so only a source that mostly goes uncalled gains: a large bundle, as engines' lazy
-    /// parsing assumes of a script.
+    /// (`first_call`): a classic script's and an eval's that compile again from their text alone,
+    /// and a direct eval's of a source of megabytes, which its caller's scopes complete when its
+    /// chunk compiles. A script (a CommonJS module included) loads far more functions than it
+    /// calls, as engines' lazy parsing assumes; measured on npm packages, first-call compile cuts
+    /// cold startup by up to 45% at unchanged throughput.
     ///
-    /// A first-call chunk's functions and arrows compile on their own first calls too, against
-    /// the chunk's scopes: a chunk that compiled them eagerly compiled a stubbed root's whole
-    /// subtree at its first call, so a bundle's module wrapper, which runs once, compiled every
-    /// function of its module (babylonjs-startup: about 9,000 that never run).
-    ///
-    /// A host script (`FirstCallScript`) of `FIRST_CALL_SCRIPT_BYTES` or more stubs its
-    /// functions as an eval's do: its chunks append to the program it runs
-    /// (`ResidualProgram::restore_chunk_room`), so calls into them stay within one program. A
-    /// module's never stub.
-    ///
-    /// A large Function-constructor body (`DynamicFunction`) stubs its nested functions as a
-    /// chunk's do: not replayable, their captures are the body's bindings (`FirstCallScopes`),
-    /// never the global environment, so its root functions stay empty (`first_call_roots`).
-    /// Its arrows stay eager, as an indirect eval's do.
-    ///
-    /// A script's arrows stay eager: stubbed too, babel-wtb's load fell from 421 to 361 Ir per
-    /// source byte, but its module arrows mostly run, and their chunks' second parse made the
-    /// whole run cost more (first 5.66 -> 5.90 G Ir, steady 1.79 -> 1.91 G, Nov 18).
-    ///
-    /// Their bodies are skimmed where the skim takes them (`Stubbing::skim`): a direct eval's and a
-    /// script's, whose bodies the skim declines parse whole and are checked (a script) or left
-    /// unchecked (a direct eval, whose chunks check their own text).
     pub(super) fn stubbing(self, replayable: bool, source_bytes: usize, module: bool) -> Stubbing {
         if matches!(self, Self::FirstCallChunk(_)) {
-            return Stubbing { functions: true, arrows: true, skim: true };
+            return Stubbing {
+                functions: true,
+                arrows: true,
+                skim: true,
+            };
         }
+        let direct = self.direct_eval_stubbed(replayable, source_bytes);
+        let script = matches!(self, Self::FirstCallScript) && !module;
+        let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. })
+            && source_bytes >= FIRST_CALL_DYNAMIC_BYTES;
         let eval = matches!(self, Self::Eval(..));
-        let direct = eval && !replayable && (source_bytes >= DIRECT_EVAL_STUB_BYTES || crate::trace::Dev::DirectEvalStubs.on());
-        let script = matches!(self, Self::FirstCallScript) && !module && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
-        let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. }) && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
-        Stubbing { functions: (eval || script) && replayable || direct || dynamic, arrows: direct, skim: direct || script }
+        Stubbing {
+            functions: (eval || script) && replayable || direct || dynamic,
+            arrows: direct,
+            skim: direct || script,
+        }
+    }
+
+    /// Whether a direct eval's source is stubbed: an unreplayable eval at or past
+    /// `DIRECT_EVAL_STUB_BYTES`.
+    fn direct_eval_stubbed(self, replayable: bool, source_bytes: usize) -> bool {
+        matches!(self, Self::Eval(..)) && !replayable && source_bytes >= DIRECT_EVAL_STUB_BYTES
     }
 
     /// Where in the source lazily parsed bodies begin (`lazy_bodies::parse`): past a chunk's
@@ -118,24 +129,28 @@ const DIRECT_EVAL_STUB_BYTES: usize = 4 << 20;
 const DYNAMIC_FUNCTION_ROOT_START: u32 = 1;
 
 /// Source bytes from which a classic script's functions compile on first call (`stubbing`).
-/// Callgrind Ir per JetStream 3 iteration against compiling at load (no-jit, Nov 18), with the
-/// compile cache unused / warm: babel-wtb (5.6 MB) first -16.7% / +4.3% (a warm load
-/// compiled nothing), steady -10.1% / -9.8%. Scripts under a megabyte mostly run their code:
-/// stubbed, chai-wtb (530 KB) went +0.3% / +8.4% first, +0.7% / +3.6% steady; postcss-wtb
-/// (1.2 MB) +0.8% / +1.4% steady; espree and source-map within 2%. typescript (4.6 MB, a
-/// compiler that runs most of its bundle) went +1.8% first, +4.8% steady at a 2 MiB threshold,
-/// so the threshold stays above it until stubbing weighs how much of a script runs.
-const FIRST_CALL_SCRIPT_BYTES: usize = 5 << 20;
+/// Size from which a lazily built Function-constructor program's functions compile on first
+/// call. Callgrind Ir per JetStream 3 iteration (no-jit, Nov 18): stubbing a script under a
+/// megabyte that mostly runs its code costs +0.3..+1.8% first load; a 5.6 MB bundle gains 16.7%.
+/// Classic scripts stub at any size since the compile cache went: cold npm startup (Dec 8,
+/// Quench-only no-jit matrix) fell 10-45% on react-ssr, fastify, zod, express, pino and lodash
+/// at throughput within 5% and RSS +0..15%.
+const FIRST_CALL_DYNAMIC_BYTES: usize = 5 << 20;
 
 /// Which functions of a source compile on first call.
 #[derive(Clone, Copy)]
 pub(super) struct Stubbing {
     pub(super) functions: bool,
     /// Arrow functions may compile on first call too (a direct eval's, and its chunks'), so the
-    /// skim may take their bodies (`BodyFacts::skim`); otherwise they parse whole.
+    /// skim may take their bodies (`BodyFacts::skim`); otherwise they parse whole. A script's
+    /// arrows stay eager: stubbed too, babel-wtb's load fell from 421 to 361 Ir per source byte,
+    /// but its module arrows mostly run, and their chunks' second parse made the whole run cost
+    /// more (first 5.66 -> 5.90 G Ir, steady 1.79 -> 1.91 G, Nov 18).
     pub(super) arrows: bool,
     /// The lazily parsed bodies are skimmed where the skim takes them (`BodyFacts::skim`), a
     /// body it declines parsing whole. Independent of `arrows`: a script skims its functions
-    /// but keeps its arrows eager, and checks what the skim declines.
+    /// but keeps its arrows eager, and checks what the skim declines. A direct eval's and a
+    /// script's declined bodies parse whole and are checked (a script) or left unchecked (a
+    /// direct eval, whose chunks check their own text).
     pub(super) skim: bool,
 }

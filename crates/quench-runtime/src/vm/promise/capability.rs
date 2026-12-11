@@ -3,7 +3,10 @@
 use super::*;
 
 impl Vm {
-    pub(in crate::vm) fn install_promise(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    pub(in crate::vm) fn install_promise(
+        &mut self,
+        program: &ResidualProgram,
+    ) -> Result<(), JsError> {
         let prototype = self.object();
         let native_promise = self.native_value(Native::Promise);
         self.install_promise_for_realm(program, native_promise, prototype, None)
@@ -17,6 +20,28 @@ impl Vm {
         method_realm: Option<Value>,
     ) -> Result<(), JsError> {
         let global = method_realm.unwrap_or(self.realm.globals);
+        self.register_promise_intrinsics(global, promise, prototype);
+        self.link_promise_constructor(promise, prototype)?;
+        self.install_rows_in_realm(
+            program,
+            prototype,
+            super::native_rows::Holder::PromisePrototype,
+            method_realm,
+        )?;
+        self.install_builtin_to_string_tag(prototype, "Promise")?;
+        self.install_rows_in_realm(
+            program,
+            promise,
+            super::native_rows::Holder::PromiseConstructor,
+            method_realm,
+        )?;
+        self.install_species(promise, |vm| {
+            vm.realm_native_value(Native::PromiseSpeciesGetter, global, method_realm.is_none())
+        })?;
+        self.set_builtin_value_named(global, "Promise", promise)
+    }
+
+    fn register_promise_intrinsics(&mut self, global: Value, promise: Value, prototype: Value) {
         self.realm
             .intrinsics
             .promise_constructors
@@ -26,6 +51,13 @@ impl Vm {
             .builtin_prototypes
             .insert((global, Native::Promise), prototype);
         self.note_realm_promise(global, promise, prototype);
+    }
+
+    fn link_promise_constructor(
+        &mut self,
+        promise: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
         self.set_builtin_function_name(promise, "Promise")?;
         self.set_builtin_value_named(promise, "prototype", prototype)?;
         let prototype_atom = self.prototype_atom();
@@ -41,12 +73,7 @@ impl Vm {
                 setter: None,
             },
         );
-        self.set_builtin_value_named(prototype, "constructor", promise)?;
-        self.install_rows_in_realm(program, prototype, super::native_rows::Holder::PromisePrototype, method_realm)?;
-        self.install_builtin_to_string_tag(prototype, "Promise")?;
-        self.install_rows_in_realm(program, promise, super::native_rows::Holder::PromiseConstructor, method_realm)?;
-        self.install_species(promise, |vm| vm.realm_native_value(Native::PromiseSpeciesGetter, global, method_realm.is_none()))?;
-        self.set_builtin_value_named(global, "Promise", promise)
+        self.set_builtin_value_named(prototype, "constructor", promise)
     }
 
     pub fn promise_object(&mut self) -> Result<Value, JsError> {
@@ -59,7 +86,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         // The active realm's `%Promise.prototype%`, null before its `Promise` is installed, as
         // the intrinsics table's absent entry read (`Vm::note_realm_promise`).
-        let prototype = self.promise_proto;
+        let prototype = self.proto.promise;
         let host_context = if self.host.observes_promise_lifecycle() {
             self.host.create_promise_context(parent)
         } else {
@@ -96,6 +123,7 @@ impl Vm {
         Ok(promise)
     }
 
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn promise_resolving_functions(&mut self, promise: Value) -> (Value, Value) {
         let state = self.heap.alloc(Cell::PromiseResolvingState {
             promise,
@@ -213,6 +241,44 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
+            Native::PromiseResolve | Native::PromiseReject => {
+                self.call_promise_settler(p, native, this, args)
+            }
+            Native::PromiseTry
+            | Native::PromiseThen
+            | Native::PromiseCatch
+            | Native::PromiseFinally
+            | Native::PromiseFinallyHandler
+            | Native::PromiseFinallyContinuationHandler => {
+                self.call_promise_reaction_native(p, native, this, args)
+            }
+            Native::PromiseAll
+            | Native::PromiseAllKeyed
+            | Native::PromiseRace
+            | Native::PromiseAllSettled
+            | Native::PromiseAllSettledKeyed
+            | Native::PromiseAny
+            | Native::PromiseAggregateJob => {
+                self.call_promise_aggregate_native(p, native, this, args)
+            }
+            Native::ArrayFromAsyncFulfilled
+            | Native::ArrayFromAsyncRejected
+            | Native::AsyncGeneratorDelegateFulfilled
+            | Native::AsyncGeneratorDelegateRejected => {
+                self.call_async_reaction_native(p, native, this, args)
+            }
+            _ => self.call_promise_constructor_native(p, native, this, args),
+        }
+    }
+
+    fn call_promise_constructor_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::DynamicImport => self.dynamic_import(p, args),
             Native::AbstractModuleSource => {
                 Err(self.type_error(p, "AbstractModuleSource cannot be called".into()))
@@ -223,54 +289,58 @@ impl Vm {
             Native::PromiseWithResolvers => self.promise_with_resolvers(p, this),
             Native::PromiseCapabilityExecutor => self.promise_capability_executor(p, args),
             Native::PromiseSpeciesGetter => Ok(this),
-            Native::PromiseResolve => {
-                if let Some(state) = self.active_native_env() {
-                    let Some(promise) = self.take_promise_resolving_promise(p, state)? else {
-                        return Ok(Value::UNDEFINED);
-                    };
-                    self.promise_resolve_value(
-                        p,
-                        promise,
-                        args.first().copied().unwrap_or(Value::UNDEFINED),
-                    )?;
-                    Ok(Value::UNDEFINED)
-                } else {
-                    if !self.is_constructable(this) {
-                        return Err(self.type_error(
-                            p,
-                            "Promise.resolve receiver is not a constructor".into(),
-                        ));
-                    }
-                    self.promise_resolve_for_constructor(
-                        p,
-                        this,
-                        args.first().copied().unwrap_or(Value::UNDEFINED),
-                    )
-                }
-            }
-            Native::PromiseReject => {
-                if let Some(state) = self.active_native_env() {
-                    let Some(promise) = self.take_promise_resolving_promise(p, state)? else {
-                        return Ok(Value::UNDEFINED);
-                    };
-                    self.promise_settle(
-                        p,
-                        promise,
-                        PromiseState::Rejected,
-                        args.first().copied().unwrap_or(Value::UNDEFINED),
-                    )?;
-                    Ok(Value::UNDEFINED)
-                } else {
-                    let (promise, _, reject) = self.new_promise_capability(p, this)?;
-                    self.call_value(
-                        p,
-                        reject,
-                        Value::UNDEFINED,
-                        &[args.first().copied().unwrap_or(Value::UNDEFINED)],
-                    )?;
-                    Ok(promise)
-                }
-            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn call_promise_settler(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let Some(state) = self.active_native_env() else {
+            return self.call_promise_static_settler(p, native, this, value);
+        };
+        let Some(promise) = self.take_promise_resolving_promise(p, state)? else {
+            return Ok(Value::UNDEFINED);
+        };
+        if native == Native::PromiseResolve {
+            self.promise_resolve_value(p, promise, value)?;
+        } else {
+            self.promise_settle(p, promise, PromiseState::Rejected, value)?;
+        }
+        Ok(Value::UNDEFINED)
+    }
+
+    fn call_promise_static_settler(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        value: Value,
+    ) -> Result<Value, JsError> {
+        if native != Native::PromiseResolve {
+            let (promise, _, reject) = self.new_promise_capability(p, this)?;
+            self.call_value(p, reject, Value::UNDEFINED, &[value])?;
+            return Ok(promise);
+        }
+        if !self.is_constructable(this) {
+            return Err(self.type_error(p, "Promise.resolve receiver is not a constructor".into()));
+        }
+        self.promise_resolve_for_constructor(p, this, value)
+    }
+
+    fn call_promise_reaction_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::PromiseTry => self.promise_try(p, this, args),
             Native::PromiseThen => self.promise_then(
                 p,
@@ -284,6 +354,18 @@ impl Vm {
             Native::PromiseFinallyContinuationHandler => {
                 self.promise_finally_continuation_handler(p, args)
             }
+            _ => unreachable!(),
+        }
+    }
+
+    fn call_promise_aggregate_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::PromiseAll => self.promise_aggregate(p, this, args, AggregateMode::All),
             Native::PromiseAllKeyed => {
                 self.promise_aggregate(p, this, args, AggregateMode::AllKeyed)
@@ -299,22 +381,28 @@ impl Vm {
             Native::PromiseAggregateJob => {
                 self.promise_aggregate_job(p, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
-            Native::ArrayFromAsyncFulfilled | Native::ArrayFromAsyncRejected => self
-                .array_from_async_reaction(
-                    p,
-                    native == Native::ArrayFromAsyncFulfilled,
-                    args.first().copied().unwrap_or(Value::UNDEFINED),
-                ),
-            Native::AsyncGeneratorDelegateFulfilled => self.async_generator_delegate_fulfilled(
-                p,
-                this,
-                args.first().copied().unwrap_or(Value::UNDEFINED),
-            ),
-            Native::AsyncGeneratorDelegateRejected => self.async_generator_delegate_rejected(
-                p,
-                this,
-                args.first().copied().unwrap_or(Value::UNDEFINED),
-            ),
+            _ => unreachable!(),
+        }
+    }
+
+    fn call_async_reaction_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let first = args.first().copied().unwrap_or(Value::UNDEFINED);
+        match native {
+            Native::ArrayFromAsyncFulfilled | Native::ArrayFromAsyncRejected => {
+                self.array_from_async_reaction(p, native == Native::ArrayFromAsyncFulfilled, first)
+            }
+            Native::AsyncGeneratorDelegateFulfilled => {
+                self.async_generator_delegate_fulfilled(p, this, first)
+            }
+            Native::AsyncGeneratorDelegateRejected => {
+                self.async_generator_delegate_rejected(p, this, first)
+            }
             _ => unreachable!(),
         }
     }

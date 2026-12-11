@@ -1,4 +1,5 @@
 //! Actual nonblocking UDP descriptors and atomic datagram request ownership.
+pub(crate) use crate::modules::tcp_owned::IPV6_ONLY;
 use std::{
     cell::{Ref, RefCell},
     collections::VecDeque,
@@ -6,7 +7,14 @@ use std::{
     net::{SocketAddr, UdpSocket},
     rc::Rc,
 };
-pub(crate) use crate::modules::tcp_owned::IPV6_ONLY;
+#[path = "udp_transport/addresses.rs"]
+mod addresses;
+#[path = "udp_transport/multicast.rs"]
+mod multicast;
+#[path = "udp_transport/owned.rs"]
+mod owned;
+use addresses::unspecified_address;
+pub(crate) use addresses::{display_ip, numeric_address};
 pub(crate) const REUSE_ADDR: u32 = super::util_system_error_shared_vm::UV_UDP_REUSEADDR as u32;
 pub(crate) const REUSE_PORT: u32 = 64; // libuv UV_UDP_REUSEPORT, deps/uv/include/uv.h.
 pub(crate) const DATAGRAM_CAPACITY: usize = u16::MAX as usize;
@@ -181,12 +189,7 @@ impl<T> Endpoint<T> {
         let ipv6 = self.address(false).is_ok_and(|a| a.is_ipv6());
         let socket = self.ensure_socket(ipv6)?;
         if socket.local_addr()?.port() == 0 {
-            let address = if ipv6 {
-                SocketAddr::from(([0u16; 8], 0))
-            } else {
-                SocketAddr::from(([0u8; 4], 0))
-            };
-            socket2::SockRef::from(&*socket).bind(&address.into())?;
+            socket2::SockRef::from(&*socket).bind(&unspecified_address(ipv6).into())?;
         }
         drop(socket);
         self.receiving = true;
@@ -217,8 +220,7 @@ impl<T> Endpoint<T> {
         if mode == SendMode::Try && self.pending.is_empty() {
             match self.send_bytes(&bytes, destination) {
                 Ok(sent) => return Ok(Submission::Synchronous { token, sent }),
-                Err(error)
-                    if crate::io_transient::is_transient(error.kind()) => {}
+                Err(error) if crate::io_transient::is_transient(error.kind()) => {}
                 Err(error) => return Err((token, error)),
             }
         }
@@ -232,8 +234,7 @@ impl<T> Endpoint<T> {
     pub(crate) fn poll_send(&mut self) -> Option<(T, usize, io::Result<usize>)> {
         let pending = self.pending.front()?;
         let result = self.send_bytes(&pending.bytes, pending.destination);
-        if matches!(&result,Err(error)if crate::io_transient::is_transient(error.kind()))
-        {
+        if matches!(&result,Err(error)if crate::io_transient::is_transient(error.kind())) {
             return None;
         }
         let pending = self
@@ -253,11 +254,7 @@ impl<T> Endpoint<T> {
                 bytes.truncate(length);
                 Ok(Some((bytes, address)))
             }
-            Err(error)
-                if crate::io_transient::is_transient(error.kind()) =>
-            {
-                Ok(None)
-            }
+            Err(error) if crate::io_transient::is_transient(error.kind()) => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -347,11 +344,28 @@ impl<T> Endpoint<T> {
         {
             use std::os::fd::AsRawFd;
             #[cfg(target_os = "macos")]
-            let address=libc::sockaddr{sa_len:std::mem::size_of::<libc::sockaddr>() as u8,sa_family:libc::AF_UNSPEC as libc::sa_family_t,sa_data:[0;14]};
+            let address = libc::sockaddr {
+                sa_len: std::mem::size_of::<libc::sockaddr>() as u8,
+                sa_family: libc::AF_UNSPEC as libc::sa_family_t,
+                sa_data: [0; 14],
+            };
             #[cfg(not(target_os = "macos"))]
-            let address=libc::sockaddr{sa_family:libc::AF_UNSPEC as libc::sa_family_t,sa_data:[0;14]};
-            let result=unsafe{libc::connect(socket.as_raw_fd(),&address,std::mem::size_of_val(&address) as libc::socklen_t)};
-            if result==0 {Ok(())} else {Err(io::Error::last_os_error())}
+            let address = libc::sockaddr {
+                sa_family: libc::AF_UNSPEC as libc::sa_family_t,
+                sa_data: [0; 14],
+            };
+            let result = unsafe {
+                libc::connect(
+                    socket.as_raw_fd(),
+                    &address,
+                    std::mem::size_of_val(&address) as libc::socklen_t,
+                )
+            };
+            if result == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
         }
         #[cfg(not(unix))]
         {
@@ -361,87 +375,12 @@ impl<T> Endpoint<T> {
     }
 }
 
-impl<T> Drop for Endpoint<T> {
-    fn drop(&mut self) {
-        if let Some(owner) = self.socket.take() {
-            owner.socket.borrow_mut().take();
-        }
-    }
-}
-
-/// libuv uv_ip[46]_addr, including Unix interface-name scope resolution.
-pub(crate) fn numeric_address(text: &str, port: u16, ipv6: bool) -> io::Result<SocketAddr> {
-    let invalid = || io::Error::from_raw_os_error(libc::EINVAL);
-    let (literal, zone) = if ipv6 {
-        text.split_once('%')
-            .map_or((text, None), |(ip, zone)| (ip, Some(zone)))
-    } else {
-        (text, None)
-    };
-    let ip = literal.parse::<std::net::IpAddr>().map_err(|_| invalid())?;
-    match ip {
-        std::net::IpAddr::V4(ip) if !ipv6 => Ok(SocketAddr::from((ip, port))),
-        std::net::IpAddr::V6(ip) if ipv6 => {
-            let scope = if let Some(zone) = zone {
-                #[cfg(unix)]
-                {
-                    std::ffi::CString::new(zone)
-                        .map_or(0, |name| unsafe { libc::if_nametoindex(name.as_ptr()) })
-                }
-                #[cfg(not(unix))]
-                {
-                    zone.parse::<u32>().unwrap_or(0)
-                }
-            } else {
-                0
-            };
-            Ok(SocketAddr::V6(std::net::SocketAddrV6::new(
-                ip, port, 0, scope,
-            )))
-        }
-        _ => Err(invalid()),
-    }
-}
 #[derive(Clone, Copy)]
 pub(crate) enum Membership {
     Join,
     Leave,
 }
 impl<T> Endpoint<T> {
-    fn deferred_bind(&mut self, ipv6: bool) -> io::Result<()> {
-        let unbound = { self.ensure_socket(ipv6)?.local_addr()?.port() == 0 };
-        if unbound {
-            self.bind(
-                if ipv6 {
-                    SocketAddr::from(([0u16; 8], 0))
-                } else {
-                    SocketAddr::from(([0u8; 4], 0))
-                },
-                REUSE_ADDR,
-            )?;
-        }
-        Ok(())
-    }
-    pub(crate) fn multicast_interface(&self, interface: Option<&str>) -> io::Result<()> {
-        let address = match interface {
-            Some(text) => {
-                numeric_address(text, 0, false).or_else(|_| numeric_address(text, 0, true))?
-            }
-            None => {
-                if self.address(false).is_ok_and(|a| a.is_ipv6()) {
-                    SocketAddr::from(([0u16; 8], 0))
-                } else {
-                    SocketAddr::from(([0u8; 4], 0))
-                }
-            }
-        };
-        let socket = self.socket()?;
-        let socket = socket2::SockRef::from(&*socket);
-        match address {
-            SocketAddr::V4(address) => socket.set_multicast_if_v4(address.ip()),
-            SocketAddr::V6(address) => socket.set_multicast_if_v6(address.scope_id()),
-        }
-    }
     pub(crate) fn membership(
         &mut self,
         group: &str,
@@ -553,58 +492,5 @@ impl<T> Endpoint<T> {
                 }
             }
         }
-    }
-}
-
-/// Node's numeric address projection retains the actual IPv6 interface scope.
-pub(crate) fn display_ip(address: SocketAddr) -> String {
-    let ip = address.ip().to_string();
-    let SocketAddr::V6(address) = address else {
-        return ip;
-    };
-    let index = address.scope_id();
-    if index == 0 {
-        return ip;
-    }
-    #[cfg(unix)]
-    let scope = {
-        let mut name = [0 as libc::c_char; libc::IF_NAMESIZE];
-        let result = unsafe { libc::if_indextoname(index, name.as_mut_ptr()) };
-        if result.is_null() {
-            index.to_string()
-        } else {
-            unsafe { std::ffi::CStr::from_ptr(result) }
-                .to_string_lossy()
-                .into_owned()
-        }
-    };
-    #[cfg(not(unix))]
-    let scope = index.to_string();
-    format!("{ip}%{scope}")
-}
-
-#[cfg(unix)]
-impl<T> Endpoint<T> {
-    /// Pin an admitted SCM_RIGHTS send independently of subsequent wrapper
-    /// close. This duplicates a real kernel descriptor solely for transfer.
-    pub(crate) fn duplicate_descriptor(&self) -> io::Result<std::os::fd::OwnedFd> {
-        use std::os::fd::AsFd;
-        self.socket()?.as_fd().try_clone_to_owned()
-    }
-    /// A received SCM_RIGHTS descriptor is already owned by this process;
-    /// every unsuccessful adoption drops it exactly once.
-    pub(crate) fn adopt_owned_descriptor(&mut self, fd: std::os::fd::OwnedFd) -> io::Result<()> {
-        use std::os::fd::AsRawFd;
-        if self.socket.is_some() {
-            return Err(io::Error::from_raw_os_error(libc::EBUSY));
-        }
-        if super::fd_handle_type::guess(fd.as_raw_fd()) != super::fd_handle_type::Kind::Udp {
-            return Err(io::Error::from_raw_os_error(libc::EINVAL));
-        }
-        let socket = UdpSocket::from(fd);
-        socket.set_nonblocking(true)?;
-        socket2::SockRef::from(&socket).set_reuse_address(true)?;
-        self.socket = Some(Descriptor::new(socket));
-        Ok(())
     }
 }

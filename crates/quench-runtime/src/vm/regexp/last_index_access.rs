@@ -8,7 +8,8 @@ impl Vm {
     pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<usize> {
         let shape = self.object_data(receiver)?.shape();
         if let Some(&(_, slot)) = self
-            .regexp_last_index_layouts
+            .regexp
+            .last_index_layouts
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
@@ -25,26 +26,41 @@ impl Vm {
             return None;
         };
         let shape = object.shape();
-        if let Some(&(_, slot)) = self.regexp_last_index_layouts.iter().find(|(cached, _)| *cached == shape) {
-            return Some((slot as usize, self.heap.property_get(object, slot as usize)?));
+        if let Some(&(_, slot)) = self
+            .regexp
+            .last_index_layouts
+            .iter()
+            .find(|(cached, _)| *cached == shape)
+        {
+            return Some((
+                slot as usize,
+                self.heap.property_get(object, slot as usize)?,
+            ));
         }
         let slot = self.regexp_last_index_slot_miss(receiver, shape)?;
-        Some((slot, self.heap.property_get(self.object_data(receiver)?, slot)?))
+        Some((
+            slot,
+            self.heap.property_get(self.object_data(receiver)?, slot)?,
+        ))
     }
 
     /// `regexp_last_index_slot` of a shape the layout cache does not hold: the slot of an own
     /// writable data `lastIndex`, cached for `shape`. Out of line, so the hit saves nothing.
     #[cold]
     #[inline(never)]
-    pub(super) fn regexp_last_index_slot_miss(&mut self, receiver: Value, shape: u32) -> Option<usize> {
-        let key = PropertyKey::string(self.runtime_atoms.last_index);
+    pub(super) fn regexp_last_index_slot_miss(
+        &mut self,
+        receiver: Value,
+        shape: u32,
+    ) -> Option<usize> {
+        let key = PropertyKey::string(self.atom.runtime.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;
         let attributes = self.property_attributes(receiver, key)?;
         if !attributes.writable || attributes.accessor {
             return None;
         }
         remember_shape_proof(
-            &mut self.regexp_last_index_layouts,
+            &mut self.regexp.last_index_layouts,
             REGEXP_RECEIVER_SHAPES,
             (shape, slot as u32),
         );
@@ -64,7 +80,7 @@ impl Vm {
         {
             return Ok(value);
         }
-        self.get_property(p, receiver, self.runtime_atoms.last_index)
+        self.get_property(p, receiver, self.atom.runtime.last_index)
     }
 
     /// `Set(R, "lastIndex", value, true)`, stored in its slot when it is an own writable data
@@ -75,7 +91,7 @@ impl Vm {
         receiver: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        let last_index = self.runtime_atoms.last_index;
+        let last_index = self.atom.runtime.last_index;
         if !self.method_caches_may_name(last_index)
             && let Some(slot) = self.regexp_last_index_slot(receiver)
         {

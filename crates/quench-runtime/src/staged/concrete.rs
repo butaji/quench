@@ -1,7 +1,24 @@
 //! The interpreter's stage: every staged operation run on machine words of live memory.
 
-use super::{Stage, Table};
 use super::region::Access;
+use super::{Stage, Table};
+
+/// Bytes in a wide (16-bit) unit.
+const CONCRETE_WIDE_UNIT_BYTES: usize = 2;
+/// Bytes in a 16-bit word.
+const CONCRETE_U16_BYTES: usize = 2;
+/// Bytes in a 32-bit word.
+const CONCRETE_U32_BYTES: usize = 4;
+/// Bytes in a 64-bit word: the widest word a short copy or fill reads.
+const CONCRETE_U64_BYTES: usize = 8;
+/// The largest span a short copy takes as two overlapping words; longer ones are a memcpy.
+const SHORT_COPY_MAX: usize = 16;
+/// The largest fill a short fill takes as two overlapping words; longer ones are a memset.
+const SHORT_FILL_MAX: u64 = 16;
+/// The low byte of a word.
+const LOW_BYTE_MASK: u64 = 0xff;
+/// A byte repeated across a 64-bit word.
+const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
 /// The interpreter's stage: machine words, read from live memory. It knows every condition,
 /// so a guard never fails and each `choose` runs one arm.
@@ -15,7 +32,10 @@ pub struct Concrete {
 impl Concrete {
     #[inline(always)]
     pub fn new(property_values: *const crate::Value) -> Self {
-        Self { tables: [property_values as u64], heap: std::ptr::null() }
+        Self {
+            tables: [property_values as u64],
+            heap: std::ptr::null(),
+        }
     }
 
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
@@ -35,13 +55,18 @@ impl Concrete {
     /// `storing` over the running VM's heap.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn storing_in(vm: &crate::vm::Vm) -> Self { Self::storing(&raw const vm.heap) }
+    pub fn storing_in(vm: &crate::vm::Vm) -> Self {
+        Self::storing(&raw const vm.heap)
+    }
 
     /// The stage of stores into `heap`'s objects.
     #[inline(always)]
     pub(crate) fn storing(heap: *const crate::heap::Heap) -> Self {
         // SAFETY: the caller's heap is live.
-        Self { tables: [unsafe { (*heap).arena_values_base() } as u64], heap }
+        Self {
+            tables: [unsafe { (*heap).arena_values_base() } as u64],
+            heap,
+        }
     }
 }
 
@@ -55,17 +80,23 @@ impl Stage for Concrete {
     type Imm = u64;
 
     #[inline(always)]
-    fn site(&mut self, v: u64) -> u64 { v }
+    fn site(&mut self, v: u64) -> u64 {
+        v
+    }
     #[inline(always)]
     fn load_site(&mut self, _at: Access, base: u64, offset: u64) -> u64 {
         // SAFETY: as `load_u64`; the offset is a layout offset the site proved.
-        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read() }
+        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
     #[inline(always)]
-    fn shape_in_site(&mut self, shape: u64, shapes: &[u32]) -> bool { self.shape_in(shape, shapes) }
+    fn shape_in_site(&mut self, shape: u64, shapes: &[u32]) -> bool {
+        self.shape_in(shape, shapes)
+    }
 
     #[inline(always)]
-    fn constant(&mut self, bits: u64) -> u64 { bits }
+    fn constant(&mut self, bits: u64) -> u64 {
+        bits
+    }
     #[inline(always)]
     fn load_u32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
         // SAFETY: a staged operation loads only from a live record or table at a layout offset.
@@ -73,28 +104,28 @@ impl Stage for Concrete {
     }
     #[inline(always)]
     fn load_u64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: as `load_u32`; records and arena values are 8-byte aligned.
-        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read() }
+        // SAFETY: as `load_u32`. Unaligned: an `ObjectHead` is `packed(4)`, so the payload word of every other record
+        // in its space sits 4 bytes off an 8-byte boundary (the same `mov` on x86-64 and AArch64).
+        unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
     }
     #[inline(always)]
-    fn load_table(&mut self, at: Access, address: u64) -> u64 { self.load_u64(at, address, 0) }
+    fn load_table(&mut self, at: Access, address: u64) -> u64 {
+        self.load_u64(at, address, 0)
+    }
     super::word_ops::word_stage_ops!();
     /// A plain Rust loop: the body runs on the state until it says the loop ends.
     #[inline(always)]
-    fn loop_words<const N: usize>(&mut self, init: [u64; N], mut body: impl FnMut(&mut Self, [u64; N]) -> (bool, [u64; N]))
-        -> [u64; N] {
-        let mut state = init;
-        loop {
-            let (go_on, next) = body(self, state);
-            state = next;
-            if !go_on {
-                break;
-            }
-        }
-        state
+    fn loop_words<const N: usize>(
+        &mut self,
+        init: [u64; N],
+        body: impl FnMut(&mut Self, [u64; N]) -> (bool, [u64; N]),
+    ) -> [u64; N] {
+        super::stage::run_words_loop(self, init, body)
     }
     #[inline(always)]
-    fn uextend32(&mut self, a: u64) -> u64 { a }
+    fn uextend32(&mut self, a: u64) -> u64 {
+        a
+    }
     #[inline(always)]
     fn store_u32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
         // SAFETY: a staged operation stores only into a live record or backing at a layout offset.
@@ -102,51 +133,98 @@ impl Stage for Concrete {
     }
     #[inline(always)]
     fn store_u64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        // SAFETY: as `store_u32`; values and backings are 8-byte aligned.
-        unsafe { ((base as *mut u8).offset(offset as isize) as *mut u64).write(value) }
+        // SAFETY: as `store_u32`; unaligned for the payload word of a `packed(4)` record (`load_u64`).
+        unsafe { ((base as *mut u8).offset(offset as isize) as *mut u64).write_unaligned(value) }
     }
     #[inline(always)]
-    fn load_u8(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<u8>(base, offset)) }
+    fn load_u8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<u8>(base, offset))
+    }
     #[inline(always)]
-    fn load_i8(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<i8>(base, offset) as i32 as u32) }
+    fn load_i8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<i8>(base, offset) as i32 as u32)
+    }
     #[inline(always)]
-    fn load_u16(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<u16>(base, offset)) }
+    fn load_u16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<u16>(base, offset))
+    }
     #[inline(always)]
-    fn load_i16(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<i16>(base, offset) as i32 as u32) }
+    fn load_i16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<i16>(base, offset) as i32 as u32)
+    }
     #[inline(always)]
-    fn load_i32(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<u32>(base, offset)) }
+    fn load_i32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<u32>(base, offset))
+    }
     #[inline(always)]
-    fn load_f32(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<u32>(base, offset)) }
+    fn load_f32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<u32>(base, offset))
+    }
     #[inline(always)]
-    fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 { self.read::<u64>(base, offset) }
+    fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        self.read::<u64>(base, offset)
+    }
+    #[inline(always)]
+    fn f64_from_bits(&mut self, bits: u64) -> u64 {
+        bits
+    }
     #[inline(always)]
     // `Value::number` without its call (`Value::number_inline`): an element or slot read boxes its Number in
     // place, as the row's other arms make their words.
-    fn box_number(&mut self, number: super::Float64<u64>) -> u64 { crate::Value::number_inline(f64::from_bits(number.word())).to_bits() }
+    fn box_number(&mut self, number: super::Float64<u64>) -> u64 {
+        crate::Value::number_inline(f64::from_bits(number.word())).to_bits()
+    }
     #[inline(always)]
-    fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value as u8) }
+    fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value as u8)
+    }
     #[inline(always)]
-    fn store_u16(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value as u16) }
+    fn store_u16(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value as u16)
+    }
     #[inline(always)]
-    fn store_f32(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value as u32) }
+    fn store_f32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value as u32)
+    }
     #[inline(always)]
-    fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value) }
+    fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value)
+    }
     #[inline(always)]
-    fn f32_to_f64(&mut self, a: u64) -> u64 { f64::from(f32::from_bits(a as u32)).to_bits() }
+    fn f32_to_f64(&mut self, a: u64) -> u64 {
+        f64::from(f32::from_bits(a as u32)).to_bits()
+    }
     #[inline(always)]
-    fn f64_to_f32(&mut self, a: u64) -> u64 { u64::from((f64::from_bits(a) as f32).to_bits()) }
+    fn f64_to_f32(&mut self, a: u64) -> u64 {
+        u64::from((f64::from_bits(a) as f32).to_bits())
+    }
     #[inline(always)]
     fn clamp_u8(&mut self, a: u64) -> u64 {
         u64::from(super::math::clamp_u8(f64::from_bits(a)))
     }
     #[inline(always)]
-    fn fill_window(&mut self, top: u64, undefined: u64, prefix: &[u64], passed: super::Passed<'_, u64>, registers: u16) {
+    fn fill_window(
+        &mut self,
+        top: u64,
+        undefined: u64,
+        prefix: &[u64],
+        passed: super::Passed<'_, u64>,
+        registers: u16,
+    ) {
         match passed {
             // SAFETY: the window at `top` holds `registers` words, none live, and the `count` arguments lie
             // outside it (`protocol::fill_window`): the interpreter's own fill and argument copy.
             super::Passed::Window { arguments, count } if prefix.is_empty() => unsafe {
-                crate::vm::fill_registers(top as *mut crate::Value, usize::from(registers), crate::Value::from_bits(undefined));
-                crate::vm::copy_arguments(top as *mut crate::Value, arguments as *const crate::Value, count.min(registers));
+                crate::vm::fill_registers(
+                    top as *mut crate::Value,
+                    usize::from(registers),
+                    crate::Value::from_bits(undefined),
+                );
+                crate::vm::copy_arguments(
+                    top as *mut crate::Value,
+                    arguments as *const crate::Value,
+                    count.min(registers),
+                );
             },
             _ => super::fill_by_rows(self, top, undefined, prefix, passed, registers),
         }
@@ -156,38 +234,62 @@ impl Stage for Concrete {
         u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&shape).is_ok())
     }
     #[inline(always)]
-    fn choose(&mut self, cond: bool, then: impl FnOnce(&mut Self) -> u64, otherwise: impl FnOnce(&mut Self) -> u64) -> u64 {
+    fn choose(
+        &mut self,
+        cond: bool,
+        then: impl FnOnce(&mut Self) -> u64,
+        otherwise: impl FnOnce(&mut Self) -> u64,
+    ) -> u64 {
         if cond { then(self) } else { otherwise(self) }
     }
     /// The branch `cond` takes, with its leaving kept as its `None`: the default's
     /// `Cell` flag and closure frame cost each staged `pop()` a call.
     #[inline(always)]
-    fn choose_leaving(&mut self, cond: bool, then: impl FnOnce(&mut Self) -> Option<u64>,
-        otherwise: impl FnOnce(&mut Self) -> Option<u64>) -> Option<u64> {
+    fn choose_leaving(
+        &mut self,
+        cond: bool,
+        then: impl FnOnce(&mut Self) -> Option<u64>,
+        otherwise: impl FnOnce(&mut Self) -> Option<u64>,
+    ) -> Option<u64> {
         if cond { then(self) } else { otherwise(self) }
     }
     #[inline(always)]
-    fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> { cond.then_some(()) }
+    fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {
+        cond.then_some(())
+    }
     #[inline(always)]
-    fn known(&self, cond: bool) -> Option<bool> { Some(cond) }
+    fn known(&self, cond: bool) -> Option<bool> {
+        Some(cond)
+    }
     #[inline(always)]
     fn store_gate(&mut self, space: super::StagedRecordSpace, record_id: u64, value: u64) -> bool {
         // SAFETY: a stage that stores holds its live heap.
-        !self.heap.is_null() && unsafe { (*self.heap).store_unlogged(space, record_id as u32, crate::Value::from_bits(value)) }
+        !self.heap.is_null()
+            && unsafe {
+                (*self.heap).store_unlogged(space, record_id as u32, crate::Value::from_bits(value))
+            }
     }
     #[inline(always)]
-    fn held_store_gate(&mut self, space: super::StagedRecordSpace, record_id: u64, value: u64) -> bool {
+    fn held_store_gate(
+        &mut self,
+        space: super::StagedRecordSpace,
+        record_id: u64,
+        value: u64,
+    ) -> bool {
         // SAFETY: a stage that stores holds its live heap.
-        !self.heap.is_null() && unsafe { (*self.heap).held_store_unlogged(space, record_id as u32, crate::Value::from_bits(value)) }
+        !self.heap.is_null()
+            && unsafe {
+                (*self.heap).held_store_unlogged(
+                    space,
+                    record_id as u32,
+                    crate::Value::from_bits(value),
+                )
+            }
     }
     #[inline(always)]
     fn immediate_store_open(&mut self) -> bool {
-        if self.heap.is_null() {
-            // A stage that holds no heap (the interpreter's rows) reads whether any heap counts.
-            return !crate::heap::rc::COUNTS_SEEN.load(core::sync::atomic::Ordering::Relaxed);
-        }
-        // SAFETY: a stage that stores holds its live heap.
-        unsafe { (*self.heap).immediate_store_unlogged() }
+        // An immediate store needs no barrier log: old records keep no counts to update.
+        true
     }
     #[inline(always)]
     fn assumption(&mut self, watch: u64) -> bool {
@@ -203,52 +305,70 @@ impl Stage for Concrete {
         }
     }
     #[inline(always)]
-    fn walk_prototypes(&mut self, records: u64, object: u64, target: u64, max_depth: u32) -> (bool, bool) {
+    fn walk_prototypes(
+        &mut self,
+        records: u64,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
         super::object::walk_prototypes_loop(self, records, object, target, max_depth)
     }
     /// The tuned forward search of `vm::wtf16::search` (memchr, the block filter, memmem).
     #[inline(always)]
-    fn find_span(&mut self, text: super::spans::UnitSpan<u64>, needle: super::spans::UnitSpan<u64>, from: u64) -> (bool, u64) {
-        let found = super::spans::concrete_units(text).find(super::spans::concrete_units(needle), from as usize);
-        (found.is_some(), found.map_or(u64::MAX, |index| index as u64))
+    fn find_span(
+        &mut self,
+        text: super::spans::UnitSpan<u64>,
+        needle: super::spans::UnitSpan<u64>,
+        from: u64,
+    ) -> (bool, u64) {
+        let found = super::spans::concrete_units(text)
+            .find(super::spans::concrete_units(needle), from as usize);
+        (
+            found.is_some(),
+            found.map_or(u64::MAX, |index| index as u64),
+        )
     }
     /// The tuned reverse search: memrchr or memmem's reverse search for ASCII, `Units::rfind` otherwise.
     #[inline(always)]
-    fn rfind_span(&mut self, text: super::spans::UnitSpan<u64>, needle: super::spans::UnitSpan<u64>, from: u64) -> (bool, u64) {
-        let found = super::spans::concrete_units(text).rfind(super::spans::concrete_units(needle), from as usize);
-        (found.is_some(), found.map_or(u64::MAX, |index| index as u64))
+    fn rfind_span(
+        &mut self,
+        text: super::spans::UnitSpan<u64>,
+        needle: super::spans::UnitSpan<u64>,
+        from: u64,
+    ) -> (bool, u64) {
+        let found = super::spans::concrete_units(text)
+            .rfind(super::spans::concrete_units(needle), from as usize);
+        (
+            found.is_some(),
+            found.map_or(u64::MAX, |index| index as u64),
+        )
     }
     /// Slice equality of the units from `start`.
     #[inline(always)]
-    fn span_equal_at(&mut self, text: super::spans::UnitSpan<u64>, needle: super::spans::UnitSpan<u64>, start: u64) -> bool {
+    fn span_equal_at(
+        &mut self,
+        text: super::spans::UnitSpan<u64>,
+        needle: super::spans::UnitSpan<u64>,
+        start: u64,
+    ) -> bool {
         let start = start as usize;
-        super::spans::concrete_units(text).slice(start..start + needle.length as usize) == super::spans::concrete_units(needle)
+        super::spans::concrete_units(text).slice(start..start + needle.length as usize)
+            == super::spans::concrete_units(needle)
     }
     /// memcpy of the units.
     #[inline(always)]
     fn copy_span(&mut self, wide: bool, target: u64, source: u64, length: u64) {
-        let bytes = length as usize * if wide { 2 } else { 1 };
+        let bytes = length as usize * if wide { CONCRETE_WIDE_UNIT_BYTES } else { 1 };
         // SAFETY: a Concrete span names live, disjoint units the caller holds for the call.
         unsafe {
-            let (from, to) = (source as *const u8, target as *mut u8);
-            // A short run is cheaper copied in line than through a memcpy call: two overlapping
-            // reads of the widest word that fits, from each end.
-            if bytes >= 8 && bytes <= 16 {
-                let (head, tail) = (from.cast::<u64>().read_unaligned(), from.add(bytes - 8).cast::<u64>().read_unaligned());
-                to.cast::<u64>().write_unaligned(head);
-                to.add(bytes - 8).cast::<u64>().write_unaligned(tail);
-            } else if bytes >= 4 && bytes < 8 {
-                let (head, tail) = (from.cast::<u32>().read_unaligned(), from.add(bytes - 4).cast::<u32>().read_unaligned());
-                to.cast::<u32>().write_unaligned(head);
-                to.add(bytes - 4).cast::<u32>().write_unaligned(tail);
-            } else if bytes >= 2 && bytes < 4 {
-                let (head, tail) = (from.cast::<u16>().read_unaligned(), from.add(bytes - 2).cast::<u16>().read_unaligned());
-                to.cast::<u16>().write_unaligned(head);
-                to.add(bytes - 2).cast::<u16>().write_unaligned(tail);
+            // A short run is cheaper copied in line than through a memcpy call.
+            if (CONCRETE_U16_BYTES..=SHORT_COPY_MAX).contains(&bytes) {
+                copy_overlapping_run(source as *const u8, target as *mut u8, bytes);
             } else if bytes == 1 {
-                to.write(from.read());
-            } else if bytes > 16 {
-                std::ptr::copy_nonoverlapping(source as *const u8, target as *mut u8, bytes);
+                (target as *mut u8).write((source as *const u8).read());
+            } else {
+                copy_remaining_run(source, target, bytes);
             }
         }
     }
@@ -258,12 +378,15 @@ impl Stage for Concrete {
         // SAFETY: a Concrete span names live units the caller holds for the call.
         unsafe {
             if wide {
-                std::slice::from_raw_parts_mut(target as *mut u16, length as usize).fill(unit as u16);
-            } else if (8..=16).contains(&length) {
+                std::slice::from_raw_parts_mut(target as *mut u16, length as usize)
+                    .fill(unit as u16);
+            } else if (CONCRETE_U64_BYTES as u64..=SHORT_FILL_MAX).contains(&length) {
                 // A short fill is two overlapping words of the byte, from each end, not a memset call.
-                let (to, word) = (target as *mut u8, (unit & 0xff) * 0x0101_0101_0101_0101);
+                let (to, word) = (target as *mut u8, (unit & LOW_BYTE_MASK) * BYTE_REPEAT);
                 to.cast::<u64>().write_unaligned(word);
-                to.add(length as usize - 8).cast::<u64>().write_unaligned(word);
+                to.add(length as usize - CONCRETE_U64_BYTES)
+                    .cast::<u64>()
+                    .write_unaligned(word);
             } else {
                 std::slice::from_raw_parts_mut(target as *mut u8, length as usize).fill(unit as u8);
             }
@@ -277,15 +400,61 @@ impl Stage for Concrete {
         let bytes = unsafe { std::slice::from_raw_parts(source as *const u8, length as usize) };
         let out = target as *mut u8;
         for (index, byte) in bytes.iter().enumerate() {
-            let mapped = if upper { byte.to_ascii_uppercase() } else { byte.to_ascii_lowercase() };
+            let mapped = if upper {
+                byte.to_ascii_uppercase()
+            } else {
+                byte.to_ascii_lowercase()
+            };
             unsafe { out.add(index).write(mapped) };
         }
     }
-    /// The slice scan of the case map.
+    /// The slice scan of the case map's first change: it stops at the first byte it changes.
     #[inline(always)]
-    fn case_changes_span(&mut self, source: u64, length: u64, upper: bool) -> bool {
+    fn case_first_change_span(&mut self, source: u64, length: u64, upper: bool) -> u64 {
         // SAFETY: a Concrete span names live bytes the caller holds for the call.
         let bytes = unsafe { std::slice::from_raw_parts(source as *const u8, length as usize) };
-        if upper { bytes.iter().any(u8::is_ascii_lowercase) } else { bytes.iter().any(u8::is_ascii_uppercase) }
+        let changing = if upper { b'a'..=b'z' } else { b'A'..=b'Z' };
+        let first = bytes.iter().position(|byte| changing.contains(byte));
+        first.unwrap_or(bytes.len()) as u64
+    }
+}
+
+/// A run of 2 to `SHORT_COPY_MAX` bytes: the widest overlapping word pair of the run's width.
+#[inline(always)]
+unsafe fn copy_overlapping_run(from: *const u8, to: *mut u8, bytes: usize) {
+    // SAFETY: the caller's run of `bytes` is live and disjoint from the target, as `copy_span` requires.
+    unsafe {
+        if bytes >= CONCRETE_U64_BYTES {
+            copy_overlapping_words::<u64>(from, to, bytes);
+        } else if bytes >= CONCRETE_U32_BYTES {
+            copy_overlapping_words::<u32>(from, to, bytes);
+        } else {
+            copy_overlapping_words::<u16>(from, to, bytes);
+        }
+    }
+}
+
+/// Two words of `T`, one at each end of the run, read before either is written.
+#[inline(always)]
+unsafe fn copy_overlapping_words<T: Copy>(from: *const u8, to: *mut u8, bytes: usize) {
+    let tail = bytes - size_of::<T>();
+    // SAFETY: both words lie inside the live run and the target span, as `copy_span` requires.
+    unsafe {
+        let (head, last) = (
+            from.cast::<T>().read_unaligned(),
+            from.add(tail).cast::<T>().read_unaligned(),
+        );
+        to.cast::<T>().write_unaligned(head);
+        to.add(tail).cast::<T>().write_unaligned(last);
+    }
+}
+
+/// The runs `copy_span` does not copy in line: the empty run, and a long one through memcpy.
+#[cold]
+#[inline(never)]
+unsafe fn copy_remaining_run(source: u64, target: u64, bytes: usize) {
+    if bytes > SHORT_COPY_MAX {
+        // SAFETY: the caller's runs are live and disjoint, as `copy_span` requires.
+        unsafe { std::ptr::copy_nonoverlapping(source as *const u8, target as *mut u8, bytes) };
     }
 }

@@ -5,7 +5,7 @@ use super::*;
 /// The per-VM storage of the callee admission cache.
 #[derive(Default)]
 pub struct CalleeAdmissions {
-    /// The cache, made when native code first binds it (`bind`): a VM that runs no native body keeps
+    /// The cache, made by its first admission (`cache_mut`): a VM that runs no native body keeps
     /// none, and one that does commits only the pages its admissions reach (`zeroed_boxed_slice`).
     pub cache: std::sync::OnceLock<Box<[FramelessCallEntry]>>,
     /// Each function's last admission, by function index, with its program and closure
@@ -35,7 +35,7 @@ pub const SETTER_SITE_BITS: usize = 1 << 16;
 /// Per call site, the targets resolved there, ordered by function index.
 pub struct SiteHits(pub RefCell<Vec<Vec<TargetHits>>>);
 
-/// The callee word each in-place native row admits (`staged::call_native::admit_identity`), one
+/// The callee word each in-place native row admits (`staged::guard::same_word`), one
 /// slot per row: the function the lane proved, from its record, to be the row's native, `UNPROVEN`
 /// before. The proof is a dependency of the lane's generation: a new one (a collection, which may
 /// free a function and reuse its id, or another realm: `LaneStack::enter_generation`) forgets
@@ -52,7 +52,7 @@ pub struct CallTarget {
     pub function: u32,
 }
 
-/// Entries of the function target memo (`LaneStack::function_targets`), one per function
+/// Entries of the function target memo (`LaneStack::resolved.function_targets`), one per function
 /// id modulo the count: a closure first called finds its function's target derived when a
 /// closure of the same function was resolved before, as each call of a closure-making
 /// function makes a new one. A conflict overwrites the entry, which only costs the next
@@ -77,9 +77,9 @@ pub struct ReadMemo {
 /// A user function a lane `Call` may activate without a frame, valid as the general loop's
 /// `InLoopCallTarget` is: for `callee` while the collection epoch and realm it was resolved
 /// under hold, which its `generation` names. A target serves calls from `program`, the
-/// callee's own, or, held apart (`LaneStack::cross_targets`), from any other program, whose
+/// callee's own, or, held apart (`LaneStack::resolved.cross_targets`), from any other program, whose
 /// calls it only activates, switching the lane to its program (`enter_program_in_lane`).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy)] // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): add the LeafRead class field here, filled once when the target is linked, so call_read_in_lane reads it per call.
 pub struct ScriptCallTarget {
     pub callee: Value,
     /// The generation it was resolved in and the program it serves (`Admission`).
@@ -123,7 +123,8 @@ pub struct ScriptCallTarget {
 /// callee word and its admission word, and the entry's size, for a tier that addresses the entries itself.
 pub const SCRIPT_TARGET_CALLEE_OFFSET: usize = core::mem::offset_of!(ScriptCallTarget, callee);
 
-pub const SCRIPT_TARGET_ADMISSION_OFFSET: usize = core::mem::offset_of!(ScriptCallTarget, admission);
+pub const SCRIPT_TARGET_ADMISSION_OFFSET: usize =
+    core::mem::offset_of!(ScriptCallTarget, admission);
 
 pub const SCRIPT_TARGET_BYTES: usize = core::mem::size_of::<ScriptCallTarget>();
 
@@ -131,7 +132,7 @@ pub const SCRIPT_TARGET_BYTES: usize = core::mem::size_of::<ScriptCallTarget>();
 /// line; its wrap clears every entry, so no stale one can match a reused number.
 pub type ScriptGeneration = u32;
 
-/// A script call cache (`LaneStack::script_targets`, `cross_targets`): sets of
+/// A script call cache (`LaneStack::resolved.script_targets`, `cross_targets`): sets of
 /// `SCRIPT_TARGET_WAYS` entries, growing from `SCRIPT_CALL_TARGETS_INITIAL` entries.
 /// Entry pointers (`Vm::script_call_entry`) are not held across a resolution, which is
 /// where it grows.
@@ -195,19 +196,35 @@ pub struct TargetHits {
 #[derive(Clone, Copy)]
 pub enum MemoLeaf {
     /// The field of the object `base` names (`read_base_in_lane`).
-    Field { base: u16, field: crate::vm::FieldCache },
+    Field {
+        base: u16,
+        field: crate::vm::FieldCache,
+    },
     /// That field's array, then its dense element the parameter `index` names.
-    Element { base: u16, field: crate::vm::FieldCache, index: u16 },
+    Element {
+        base: u16,
+        field: crate::vm::FieldCache,
+        index: u16,
+    },
     /// That field's array, then its `length` (`Vm::array_length_field`).
-    Length { base: u16, field: crate::vm::FieldCache },
+    Length {
+        base: u16,
+        field: crate::vm::FieldCache,
+    },
     /// That field's object, then its own field `second`.
-    Nested { base: u16, field: crate::vm::FieldCache, second: crate::vm::FieldCache },
+    Nested {
+        base: u16,
+        field: crate::vm::FieldCache,
+        second: crate::vm::FieldCache,
+    },
 }
 
 pub const EMPTY_SCRIPT_CALL_TARGET: ScriptCallTarget = ScriptCallTarget {
     callee: Value::UNDEFINED,
     // Never proved, so no proved call's compare can match it (`Admission::UNPROVEN`).
-    admission: Admission(Admission::new(NO_SCRIPT_GENERATION, ProgramId::MAIN).0 | Admission::UNPROVEN),
+    admission: Admission(
+        Admission::new(NO_SCRIPT_GENERATION, ProgramId::MAIN).0 | Admission::UNPROVEN,
+    ),
     function: 0,
     env: Value::UNDEFINED,
     view: std::ptr::null(),
@@ -233,14 +250,12 @@ pub const NO_SCRIPT_GENERATION: ScriptGeneration = 0;
 pub const SCRIPT_CALL_TARGETS_INITIAL: usize = 256;
 
 impl NativeIdentities {
-
     pub const fn new() -> Self {
         Self([UNPROVEN; IDENTITY_SLOTS])
     }
 }
 
 impl ScriptTargets {
-
     pub fn with_len(len: usize) -> Self {
         Self {
             entries: vec![EMPTY_SCRIPT_CALL_TARGET; len].into_boxed_slice(),
@@ -262,10 +277,12 @@ pub const SCRIPT_TARGET_WAYS: usize = 2;
 pub const UNPROVEN: u64 = crate::value::ValueLayout::DIRECT_FUNCTION_TAG | u32::MAX as u64;
 
 impl Admission {
-
     #[inline(always)]
     pub const fn new(generation: ScriptGeneration, program: ProgramId) -> Self {
-        debug_assert!(program.raw() as u64 <= Self::PROGRAM_MASK, "a program id below the flag bits");
+        debug_assert!(
+            program.raw() as u64 <= Self::PROGRAM_MASK,
+            "a program id below the flag bits"
+        );
         Self(generation as u64 | (program.raw() as u64) << Self::PROGRAM_SHIFT)
     }
     /// A bit a script call cache entry's admission carries until a plain call's link proves it
@@ -281,7 +298,6 @@ impl Admission {
 }
 
 impl CalleeAdmissions {
-
     /// Forgets every admission (`Vm::clear_call_targets`).
     #[inline]
     pub fn clear(&mut self) {
@@ -293,7 +309,6 @@ impl CalleeAdmissions {
 }
 
 impl Admission {
-
     /// Where the program sits in the word: above the generation.
     pub const PROGRAM_SHIFT: u32 = ScriptGeneration::BITS;
 
@@ -302,20 +317,24 @@ impl Admission {
     /// admission fails, and the paths that resolve again decide.
     pub const REFUSED: u64 = 1 << 63;
     /// The program's bits above `PROGRAM_SHIFT`, below the flag bits.
-    pub const PROGRAM_MASK: u64 = (1 << (Self::DIAGNOSED.trailing_zeros() - Self::PROGRAM_SHIFT)) - 1;
+    pub const PROGRAM_MASK: u64 =
+        (1 << (Self::DIAGNOSED.trailing_zeros() - Self::PROGRAM_SHIFT)) - 1;
 }
 
 impl CallTarget {
-
     #[inline]
 
     pub fn identity(self) -> Option<Value> {
-        match self.callee { CalleeBinding::Identity(value) | CalleeBinding::Forwarded { callee: value, .. } => Some(value), _ => None }
+        match self.callee {
+            CalleeBinding::Identity(value) | CalleeBinding::Forwarded { callee: value, .. } => {
+                Some(value)
+            }
+            _ => None,
+        }
     }
 }
 
 impl ScriptTargets {
-
     #[inline]
 
     pub fn clear(&mut self) {
@@ -346,7 +365,6 @@ impl Admission {
 }
 
 impl NativeIdentities {
-
     #[inline]
 
     pub fn forget(&mut self) {

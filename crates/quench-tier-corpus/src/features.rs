@@ -27,7 +27,11 @@ pub(crate) const FEATURES: &[Feature] = &[
     },
     Feature {
         name: "int32-overflow",
-        params: &[param("@A", 2, 97), param("@B", 1, 2147483647), param("@C", 0, 31)],
+        params: &[
+            param("@A", 2, 97),
+            param("@B", 1, 2147483647),
+            param("@C", 0, 31),
+        ],
         template: "function f@K(i) { const a = 2147483647 - (i % @A), b = @B + i; const n = -(-2147483648 + (i % 2)); return ((a + b) | 0) ^ Math.imul(a, b) ^ ((a + b) >>> @C) ^ (n | 0) ^ ((a * b) | 0) ^ (Object.is(0 * -(i % 2 ? 1 : -1), -0) ? 1 : 0); }",
     },
     Feature {

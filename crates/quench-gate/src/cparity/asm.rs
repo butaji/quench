@@ -7,7 +7,15 @@ use crate::process;
 
 const OBJDUMP: &str = "objdump";
 /// Disassemble a raw binary as x86-64 in AT&T syntax, without the instruction bytes.
-const OBJDUMP_ARGS: [&str; 7] = ["-D", "-b", "binary", "-mi386:x86-64", "-M", "att", "--no-show-raw-insn"];
+const OBJDUMP_ARGS: [&str; 7] = [
+    "-D",
+    "-b",
+    "binary",
+    "-mi386:x86-64",
+    "-M",
+    "att",
+    "--no-show-raw-insn",
+];
 const ADDRESS_RADIX: u32 = 16;
 const ADDRESS_RADIX_PREFIX: &str = "0x";
 const ADDRESS_END: char = ':';
@@ -29,7 +37,9 @@ impl Instruction {
     }
 
     pub fn operands(&self) -> &str {
-        self.text.split_once(char::is_whitespace).map_or("", |(_, operands)| operands.trim())
+        self.text
+            .split_once(char::is_whitespace)
+            .map_or("", |(_, operands)| operands.trim())
     }
 
     pub fn is_nop(&self) -> bool {
@@ -49,7 +59,11 @@ impl Instruction {
         if !self.mnemonic().starts_with(JUMP_INITIAL) {
             return None;
         }
-        let operand = self.operands().split_whitespace().next()?.strip_prefix(ADDRESS_RADIX_PREFIX)?;
+        let operand = self
+            .operands()
+            .split_whitespace()
+            .next()?
+            .strip_prefix(ADDRESS_RADIX_PREFIX)?;
         u64::from_str_radix(operand, ADDRESS_RADIX).ok()
     }
 }
@@ -58,7 +72,10 @@ fn instruction(line: &str) -> Option<Instruction> {
     let (address, text) = line.trim().split_once(ADDRESS_END)?;
     let address = u64::from_str_radix(address, ADDRESS_RADIX).ok()?;
     let text = text.trim();
-    (!text.is_empty()).then(|| Instruction { address, text: text.to_owned() })
+    (!text.is_empty()).then(|| Instruction {
+        address,
+        text: text.to_owned(),
+    })
 }
 
 /// The instructions of an `objdump` listing, in address order; its headings are not instructions.
@@ -68,7 +85,11 @@ pub fn parse(listing: &str) -> Vec<Instruction> {
 
 pub fn disassemble(file: &Path) -> Result<Vec<Instruction>, String> {
     let listing = process::run(Command::new(OBJDUMP).args(OBJDUMP_ARGS).arg(file))?;
-    if listing.success { Ok(parse(&listing.stdout)) } else { Err(listing.excerpt()) }
+    if listing.success {
+        Ok(parse(&listing.stdout))
+    } else {
+        Err(listing.excerpt())
+    }
 }
 
 #[cfg(test)]
@@ -80,17 +101,25 @@ mod tests {
     #[test]
     fn headings_are_not_instructions() {
         let code = parse(LISTING);
-        assert_eq!(code.iter().map(|code| code.address).collect::<Vec<_>>(), [0, 0x300, 0x31a]);
+        assert_eq!(
+            code.iter().map(|code| code.address).collect::<Vec<_>>(),
+            [0, 0x300, 0x31a]
+        );
         assert_eq!((code[1].mnemonic(), code[1].operands()), ("jl", "0x2c0"));
     }
 
     #[test]
     fn a_direct_jump_has_a_target_and_an_indirect_one_does_not() {
-        let jump = |text: &str| Instruction { address: 0, text: text.to_owned() };
+        let jump = |text: &str| Instruction {
+            address: 0,
+            text: text.to_owned(),
+        };
         assert_eq!(jump("jl     0x2c0").target(), Some(0x2c0));
         assert_eq!(jump("jmp    *%rax").target(), None);
         assert_eq!(jump("mov    %rax,%rbx").target(), None);
-        assert!(jump("jne    0x10").is_conditional_jump() && !jump("jmp    0x10").is_conditional_jump());
+        assert!(
+            jump("jne    0x10").is_conditional_jump() && !jump("jmp    0x10").is_conditional_jump()
+        );
         assert!(!jump("jmp    0x10").falls_through() && jump("jne    0x10").falls_through());
     }
 }

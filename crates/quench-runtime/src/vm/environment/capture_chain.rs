@@ -5,12 +5,7 @@ use super::*;
 impl Vm {
     /// The environment `depth` function layers out from an activation's captures
     /// (`owner_capture_env`), from its environment `env`, which is its own when `captured`.
-    pub fn environment_capture_env(
-        &self,
-        env: Value,
-        captured: bool,
-        depth: u16,
-    ) -> Option<Value> {
+    pub fn environment_capture_env(&self, env: Value, captured: bool, depth: u16) -> Option<Value> {
         let mut env = if captured {
             match self.heap.reachable_environment(env)? {
                 crate::heap::EnvironmentRecord { parent, .. } => *parent,
@@ -47,7 +42,7 @@ impl Vm {
                 let dynamic_bindings = self.heap.environment_bindings(env)?;
                 dynamic_bindings.is_empty()
                     || (dynamic_bindings.len() == 1
-                        && dynamic_bindings[0].0 == self.runtime_atoms.lexical_this)
+                        && dynamic_bindings[0].0 == self.atom.runtime.lexical_this)
             };
             if scope.with_objects().is_empty() && !lexical_this_wrapper {
                 break;
@@ -76,9 +71,15 @@ impl Vm {
     /// environment owns: a non-root slot, or a root slot no projection reads through. One cell
     /// read per layer; anything else is `None`.
     #[inline(always)]
-    pub(in crate::vm) fn direct_capture(&self, owner: VarOwner, depth: u16, slot: u16) -> Option<Value> {
+    pub(in crate::vm) fn direct_capture(
+        &self,
+        owner: VarOwner,
+        depth: u16,
+        slot: u16,
+    ) -> Option<Value> {
         let view = self.owner_view(owner);
-        let (slots, root) = self.environment_capture_slots(view.environment(), view.owns_environment(), depth)?;
+        let (slots, root) =
+            self.environment_capture_slots(view.environment(), view.owns_environment(), depth)?;
         self.owned_capture(slots, root, slot)
     }
 
@@ -115,18 +116,35 @@ impl Vm {
         let Some(program) = root else {
             return self.slot_binding(slots, slot);
         };
-        let owner = program.map_or(self.active_program, super::super::ProgramId::from_raw);
+        let owner = program.map_or(self.active.program, super::super::ProgramId::from_raw);
         match self.programs.root_slot(owner, slot) {
             RootSlotRule::Binding => self.slot_binding(slots, slot),
-            RootSlotRule::GlobalLexical(atom) => match self.realm.global_lexical_bindings.get(&atom) {
-                Some(value) => (!value.is_deleted()).then_some(*value),
-                None => self.slot_binding(slots, slot),
-            },
-            RootSlotRule::GlobalVar(atom) if self.direct_eval_var_program != Some(owner) => {
+            RootSlotRule::GlobalLexical(atom) => {
+                match self.realm.global_lexical_bindings.get(&atom) {
+                    Some(value) => (!value.is_deleted()).then_some(*value),
+                    None => self.slot_binding(slots, slot),
+                }
+            }
+            RootSlotRule::GlobalVar(atom) if self.eval.direct_var_program != Some(owner) => {
                 self.plain_named_get(self.realm.globals, atom)
             }
             RootSlotRule::GlobalVar(_) | RootSlotRule::Import => None,
         }
+    }
+
+    /// The program of a root environment whose slots are not all the bindings, or `None` for any other environment.
+    fn capture_root_program(
+        &self,
+        function: u32,
+        scope: &crate::heap::EnvironmentScopeRef,
+    ) -> Option<Option<u32>> {
+        (function == super::super::ROOT_FUNCTION_ID)
+            .then(|| scope.program())
+            .filter(|program| {
+                !self.programs.root_slots_are_bindings(
+                    program.map_or(self.active.program, super::super::ProgramId::from_raw),
+                )
+            })
     }
 
     /// The slots a direct capture at `depth` reads, and a root environment's program (`owned_capture`):
@@ -157,11 +175,7 @@ impl Vm {
             if remaining == 0 {
                 // A root whose every slot is the binding (an import-free module's, a strict
                 // eval's) is read as any function environment: its dense slots, no projection.
-                let root = (*function == super::super::ROOT_FUNCTION_ID)
-                    .then(|| scope.program())
-                    .filter(|program| {
-                        !self.programs.root_slots_are_bindings(program.map_or(self.active_program, super::super::ProgramId::from_raw))
-                    });
+                let root = self.capture_root_program(*function, scope);
                 return Some((slots, root));
             }
             remaining -= 1;
@@ -177,9 +191,12 @@ impl Vm {
     pub fn link_capture_chain(&self, env: Value, depth: u16) {
         let epoch = self.heap.collection_epoch();
         let function_storage = |cell: Option<&crate::heap::EnvironmentRecord>| match cell {
-            Some(crate::heap::EnvironmentRecord { parent, function, slots, .. })
-                if *function != u32::MAX && *function != super::super::ROOT_FUNCTION_ID =>
-            {
+            Some(crate::heap::EnvironmentRecord {
+                parent,
+                function,
+                slots,
+                ..
+            }) if *function != u32::MAX && *function != super::super::ROOT_FUNCTION_ID => {
                 slots.dense_storage().map(|storage| (*parent, storage))
             }
             _ => None,
@@ -188,7 +205,9 @@ impl Vm {
             return;
         };
         for _ in 0..depth {
-            let Some((next_parent, parent_storage)) = function_storage(self.heap.environment(parent)) else {
+            let Some((next_parent, parent_storage)) =
+                function_storage(self.heap.environment(parent))
+            else {
                 return;
             };
             // SAFETY: both are dense storages of live heap environments in this collection.
@@ -199,7 +218,7 @@ impl Vm {
 
     /// `slot` at the end of a capture walk `walked_capture_slots` remembers, when that end is
     /// a function environment holding the slot densely; `None` leaves the read to the walk.
-    #[inline(always)]
+    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
     pub fn remembered_capture(
         &self,
         env: Value,
@@ -207,7 +226,7 @@ impl Vm {
         depth: u16,
         slot: u16,
     ) -> Option<Value> {
-        let walk = &self.capture_walks[capture_walk_index(env, depth)?];
+        let walk = &self.call.capture_walks[capture_walk_index(env, depth)?];
         if walk.depth != depth
             || walk.cache.env != env
             || walk.cache.captured != captured
@@ -218,13 +237,15 @@ impl Vm {
             return None;
         }
         // SAFETY: as `walked_capture_slots`: the walk ends at a live cell this collection.
-        unsafe { &*walk.cache.slots }.dense()?.dense_plain(usize::from(slot))
+        unsafe { &*walk.cache.slots }
+            .dense()?
+            .dense_plain(usize::from(slot))
     }
 
     /// `environment_capture_slots` through the walks it remembers (`capture_walks`): a walk
     /// from the same environment, equally its own or not, to the same depth in the same
     /// collection ends at the same live cell, whose slot storage never moves.
-    #[inline(always)]
+    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
     pub fn walked_capture_slots(
         &mut self,
         env: Value,
@@ -233,40 +254,46 @@ impl Vm {
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
         let epoch = self.cache_epochs.gc;
         let index = capture_walk_index(env, depth)?;
-        let walk = &self.capture_walks[index];
+        let walk = &self.call.capture_walks[index];
         if walk.depth == depth
             && walk.cache.env == env
             && walk.cache.captured == captured
             && walk.cache.epoch == epoch
             && !walk.cache.slots.is_null()
         {
-            #[cfg(feature = "profile-lane-exits")]
-            super::super::lane_exits::capture(super::super::lane_exits::CaptureEvent::WalkHit);
             return Some((walk.cache.slots, walk.cache.root));
         }
-        #[cfg(feature = "profile-lane-exits")]
-        {
-            super::super::lane_exits::capture(super::super::lane_exits::CaptureEvent::WalkMiss);
-            super::super::lane_exits::record_detail(format!(
-                "capture miss empty={} same_epoch={} same_env={} same_depth={} same_captured={} requested_depth={depth}",
-                walk.cache.slots.is_null(), walk.cache.epoch == epoch,
-                walk.cache.env == env, walk.depth == depth, walk.cache.captured == captured,
-            ));
-        }
+        self.refill_capture_walk(index, env, captured, depth, epoch)
+    }
+
+    /// Resolves the capture slots of `env` at `depth` on a walk-cache miss, and stores them in walk
+    /// `index` for the current epoch.
+    fn refill_capture_walk(
+        &mut self,
+        index: usize,
+        env: Value,
+        captured: bool,
+        depth: u16,
+        epoch: u64,
+    ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
         let (slots, root) = self.environment_capture_slots(env, captured, depth)?;
-        #[cfg(feature = "profile-lane-exits")]
-        eprintln!("capture-resolved {:p} {epoch} {} {depth} {captured}", self.capture_walks.as_ptr(), env.to_bits());
         let slots: *const crate::heap::EnvironmentSlots = slots;
-        self.capture_walks[index] = CaptureWalk {
+        self.call.capture_walks[index] = CaptureWalk {
             depth,
-            cache: CaptureCache { env, captured, epoch, slots, root },
+            cache: CaptureCache {
+                env,
+                captured,
+                epoch,
+                slots,
+                root,
+            },
         };
         Some((slots, root))
     }
 
     /// The frame's cached innermost slots and root program while the cache is current
     /// (`cached_direct_capture`).
-    #[inline(always)]
+    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the frame capture caches in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
     pub fn current_capture_slots(
         &self,
         frame: usize,
@@ -285,20 +312,17 @@ impl Vm {
     /// all three are unchanged the walk ends at the same live cell, whose slot storage never
     /// moves.
     #[inline(always)]
-    pub fn cached_direct_capture(
-        &mut self,
-        frame: usize,
-        depth: u16,
-        slot: u16,
-    ) -> Option<Value> {
-        self.cached_capture(frame, depth, slot, Self::owned_capture).flatten()
+    pub fn cached_direct_capture(&mut self, frame: usize, depth: u16, slot: u16) -> Option<Value> {
+        self.cached_capture(frame, depth, slot, Self::owned_capture)
+            .flatten()
     }
 
     /// `cached_direct_capture` that also answers a root projection's plain read
     /// (`plain_capture`), for the interpreter's reads, which take the value however held.
     #[inline(always)]
     pub fn cached_plain_capture(&mut self, frame: usize, depth: u16, slot: u16) -> Option<Value> {
-        self.cached_capture(frame, depth, slot, Self::plain_capture).flatten()
+        self.cached_capture(frame, depth, slot, Self::plain_capture)
+            .flatten()
     }
 
     #[inline(always)]

@@ -1,9 +1,9 @@
 //! What the interpreter's staged frame reads beyond its registers: the constants, local slots and
 //! capture slots a jump record or a capture row names; the frame answers each from the running lane.
 
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 use quench_runtime::bytecode::{Operand, OperandKind};
 
 /// The reads a staged frame makes outside its registers, erased of the lane's host so the frame
@@ -21,43 +21,52 @@ pub(crate) struct Reads {
 /// The running function's plain local slots, read as the general loop reads them.
 #[derive(Clone, Copy)]
 struct LocalReads {
-    context: *mut (),
-    read: fn(*mut (), u16) -> Option<Value>,
+    context: *mut LaneContext,
 }
 
 /// The capture slots past the running function's own, read by the lane's lookups.
 #[derive(Clone, Copy)]
 struct CaptureReads {
-    context: *mut (),
-    read: fn(*mut (), u16, u16, bool) -> Option<Value>,
+    context: *mut LaneContext,
 }
 
 impl Reads {
     /// The reads of a frame that makes none: its operands are registers.
-    pub(crate) const NONE: Self = Self { constants: &[], immediate: None, locals: None, captures: None };
+    pub(crate) const NONE: Self = Self {
+        constants: &[],
+        immediate: None,
+        locals: None,
+        captures: None,
+    };
 
     /// The reads of a comparison jump of the running lane's `cx`, whose record holds `immediate`.
     #[inline(always)]
     pub(crate) fn of_jump(cx: *mut LaneContext, immediate: Option<Value>) -> Self {
-        let context: *mut () = cx.cast();
-        Self { constants: unsafe { (*cx).constants }, immediate,
-            locals: Some(LocalReads { context, read: |context, slot|
-                plain_local_operand(context.cast::<LaneContext>(), slot) }),
-            captures: None }
+        Self {
+            constants: unsafe { (*cx).constants },
+            immediate,
+            locals: Some(LocalReads { context: cx }),
+            captures: None,
+        }
     }
 
     /// These reads with every constant operand answered by `immediate`: a record whose one constant
     /// the view folded into the record (`specialize_plain_operators`' int32 form).
     #[inline(always)]
     pub(crate) fn with_immediate(self, immediate: Value) -> Self {
-        Self { immediate: Some(immediate), ..self }
+        Self {
+            immediate: Some(immediate),
+            ..self
+        }
     }
 
     /// The reads of a capture access of the running lane's `cx`.
     #[inline(always)]
     pub(crate) fn of_captures(cx: *mut LaneContext) -> Self {
-        Self { captures: Some(CaptureReads { context: cx.cast(), read: |context, depth, slot, root|
-            capture_slot_read(context.cast::<LaneContext>(), depth, slot, root) }), ..Self::NONE }
+        Self {
+            captures: Some(CaptureReads { context: cx }),
+            ..Self::NONE
+        }
     }
 
     /// The value of a constant or local operand. Inlined, as `capture`: a call here would take the
@@ -67,26 +76,44 @@ impl Reads {
     pub(crate) fn word(&self, operand: Operand) -> Option<Value> {
         match operand.kind()? {
             // SAFETY: the run's program keeps its constants (`LaneContext::constants`).
-            OperandKind::Constant => self.immediate.or_else(|| unsafe { &*self.constants }
-                .get(usize::from(operand.payload())).copied()),
+            OperandKind::Constant => self.immediate.or_else(|| {
+                unsafe { &*self.constants }
+                    .get(usize::from(operand.payload()))
+                    .copied()
+            }),
             OperandKind::Local => {
-                let LocalReads { context, read } = self.locals?;
-                read(context, operand.payload())
+                let LocalReads { context } = self.locals?;
+                plain_local_operand(context, operand.payload())
             }
             OperandKind::Register | OperandKind::Field => None,
         }
     }
 
-    /// The capture `slot`, `depth` scopes out, or the root's projected binding where `root`.
+    /// The capture `slot`, `depth` scopes out, or the root's projected binding where `root`:
+    /// an environment's linked chain answers inline (`linked_capture`), so the common outer read
+    /// makes no call; anything else is the lane's walk (`capture_slot_read`).
     #[inline(always)]
     pub(crate) fn capture(&self, depth: u16, slot: u16, root: bool) -> Option<Value> {
-        let CaptureReads { context, read } = self.captures?;
-        read(context, depth, slot, root)
+        let CaptureReads { context } = self.captures?;
+        // The function's own scope is the walk handler's (`capture_slot_read`): no call, so a row
+        // whose read misses only tail-calls its miss and keeps no stack frame.
+        if !root && depth == 0 {
+            return None;
+        }
+        if !root {
+            let env = unsafe { (*context).registers }.env();
+            if !env.is_deleted()
+                && let Some(value) = linked_capture(unsafe { vm(context) }, env, depth, slot)
+            {
+                return Some(value);
+            }
+        }
+        capture_slot_read(context, depth, slot, root)
     }
 }
 
-/// The capture `slot` past the running function's own scope, by the lane's own lookups, which run
-/// no guest code: a frame run's remembered walk, an activation's walk memo (`LaneContext::outer`)
+/// The capture `slot` past the running function's own scope that no linked chain answered
+/// (`Reads::capture`), by the lane's own lookups, which run no guest code: a frame run's remembered walk, an activation's walk memo (`LaneContext::outer`)
 /// or a new walk it then remembers; with `root`, the root environment's projected binding
 /// (`projected_capture`). A read at the function's own scope is the walk handler's, which
 /// also finds the function's dense slots (`LaneContext::capture`).
@@ -94,25 +121,74 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     if root {
         return projected_capture(cx, depth, slot);
     }
-    if depth == 0 {
-        return None;
-    }
     let vm = unsafe { vm(cx) };
     let env = unsafe { (*cx).registers }.env();
     if env.is_deleted() {
         let frame = &vm.frames[unsafe { (*cx).frame() }];
         return vm.remembered_capture(frame.env, frame.captured, depth, slot);
     }
-    let memo = unsafe { (*cx).outer };
+    // The walk is a fact of the activation's environment: proved once, then each read is a compare
+    // and a load (the memo), never a walk per read.
+    let memo = unsafe { (*cx).walks.outer };
     let slots = if memo.env == env && memo.depth == depth {
         memo.slots
+    } else if let Some(value) = linked_capture(vm, env, depth, slot) {
+        // A chain linked once is `depth` hops: activations taking turns keep their links.
+        return Some(value);
     } else {
         vm.link_capture_chain(env, depth);
-        let (slots, root) = vm.walked_capture_slots(env, false, depth)?;
-        root.is_none().then_some(slots)?
+        match vm.walked_capture_slots(env, false, depth) {
+            Some((slots, None)) => slots,
+            _ => return linked_capture(vm, env, depth, slot),
+        }
     };
     // SAFETY: as `OuterWalk`; no collection runs in the lane.
-    let value = unsafe { &*slots }.dense().and_then(|dense| dense.dense_plain(usize::from(slot)))?;
-    unsafe { (*cx).outer = OuterWalk { env, depth, slots } };
+    let value = unsafe { &*slots }
+        .dense()
+        .and_then(|dense| dense.dense_plain(usize::from(slot)))?;
+    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots } };
     Some(value)
+}
+
+/// The store of `value` to the capture `slot` `depth` scopes past the running function's own, as the
+/// general step stores it (`Vm::store_capture`) where that store is direct: the VM's direct environment
+/// store, which runs no guest code and takes the environment's barrier. `false` where it declines (a
+/// binding in its dead zone, a `with` or foreign scope), which the general step decides. The chain
+/// starts where the capture reads start it (`read_capture_value`): a register file without an
+/// environment is the frame's own run, whose frame holds its environment and captured flag.
+#[inline(never)]
+pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
+    let cx = context_in_lane();
+    let vm = unsafe { vm(cx) };
+    let env = unsafe { (*cx).registers }.env();
+    let (env, captured) = if env.is_deleted() {
+        let frame = &vm.frames[unsafe { (*cx).frame() }];
+        (frame.env, frame.captured)
+    } else {
+        (env, false)
+    };
+    // SAFETY: the context's program outlives the lane run.
+    let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
+    vm.environment_capture_env(env, captured, depth)
+        .is_some_and(|target| vm.direct_store_environment(code, program, target, slot, value))
+}
+
+/// The capture `slot` `depth` function environments past `env` (a register's, which the collector
+/// keeps live), by the parent links of their dense
+/// storages (`EnvironmentSlots::link`) in this collection: `depth` hops and an index, as the environment
+/// chain itself is laid out. `None` where a hop has no link of this collection (a root environment, a
+/// sparse storage, a chain not yet linked) or the slot is not an ordinary value: the walk decides.
+#[inline(always)]
+fn linked_capture(vm: &Vm, env: Value, depth: u16, slot: u16) -> Option<Value> {
+    let heap = vm.heap_reads();
+    let mut storage = heap.reachable_environment(env)?.slots.dense_storage()?;
+    let epoch = heap.collection_epoch();
+    for _ in 0..depth {
+        // SAFETY: a dense storage of a live heap environment; no collection runs in the lane.
+        storage = unsafe {
+            quench_runtime::tier_surface::EnvironmentSlots::linked_parent(storage, epoch)
+        }?;
+    }
+    // SAFETY: as above; the link names a live environment's storage in this collection.
+    unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot) }
 }

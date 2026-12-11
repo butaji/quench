@@ -35,14 +35,21 @@ pub fn interface(bytes: &[u8]) -> Option<Interface> {
                 for import in reader.into_imports() {
                     let import = import.ok()?;
                     let kind = ExternKind::from(import.ty);
-                    interface.imports.push(Import { module: import.module.to_owned(), name: import.name.to_owned(), kind });
+                    interface.imports.push(Import {
+                        module: import.module.to_owned(),
+                        name: import.name.to_owned(),
+                        kind,
+                    });
                 }
             }
             Payload::ExportSection(reader) => {
                 for export in reader {
                     let export = export.ok()?;
                     let kind = ExternKind::from(export.kind);
-                    interface.exports.push(Export { name: export.name.to_owned(), kind });
+                    interface.exports.push(Export {
+                        name: export.name.to_owned(),
+                        kind,
+                    });
                 }
             }
             _ => {}

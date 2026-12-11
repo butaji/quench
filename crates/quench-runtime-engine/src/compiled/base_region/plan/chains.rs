@@ -1,0 +1,90 @@
+//! The prototype-held chain reads of a method call (`chain_reads`) and its site read (`method_read`).
+
+use super::*;
+
+/// The prototype-held entries of a method site (`Known::reads`): each load that one holder value a `folded_read` takes,
+/// as a Held row over the receiver (`Heap::Held`: the receiver's exact shape and prototype link, then the value the holder
+/// held at compile time, into `scratch`). The holder is listed in `Layout::holders`, so a change of its values retires the
+/// body; a call's direct row compares the value by identity. Empty where the receiver is not framed, or the site records none.
+pub(crate) fn chain_reads(
+    layout: &Layout,
+    receiver: Register,
+    cache: u16,
+    scratch: Register,
+) -> Vec<ChainRead> {
+    let Some(reads) = layout.reads else {
+        return Vec::new();
+    };
+    if layout.homes.place(receiver) != Place::Mem {
+        return Vec::new();
+    }
+    let row = HeapRow {
+        heap: Heap::Held,
+        dst: Place::Mem,
+        a: Place::Mem,
+        b: Place::Mem,
+        entry: false,
+    };
+    reads(cache)
+        .into_iter()
+        .filter_map(|load| chain_read(load, receiver, scratch, row))
+        .take(crate::compiled::tier_policy::POLYMORPHISM)
+        .collect()
+}
+
+/// The chain read one native field load answers for a method call's receiver, where the load names a
+/// holder and an inherited value of a chain (`chain_reads`).
+fn chain_read(
+    load: NativeFieldLoad,
+    receiver: Register,
+    scratch: Register,
+    row: HeapRow,
+) -> Option<ChainRead> {
+    let (holder, inherited) = (load.holder?, load.inherited?);
+    let ([(link, value)], Some(chain)) = (inherited.values(), inherited.chains().next()) else {
+        return None;
+    };
+    if load.function_shape {
+        return None;
+    }
+    let folded = Folded {
+        shape: load.shape,
+        link: *link,
+        holder,
+        depth: chain.depth,
+    };
+    let object = u64::from(scratch) * SLOT
+        | u64::from(receiver) * SLOT << numeric::site_bits::SITE_OBJECT_AT;
+    let holes = padded_holes([object, folded.word(), value.to_bits(), 0, 0]);
+    Some(ChainRead {
+        callee: value.to_bits(),
+        holder,
+        stencil: base_rows::stencil(row).ok()?,
+        holes,
+    })
+}
+
+/// The site read of a method call's callee (`call_plan::Method`): the field cache entry `cache` answers for the
+/// receiver register `receiver`, written to the frame slot of `scratch`, where the call's direct row checks it. A miss
+/// leaves with nothing written (`Exit::At` the call), so the interpreter runs the call instruction again.
+pub(crate) fn method_read(
+    receiver: Register,
+    cache: u16,
+    scratch: Register,
+) -> Result<(&'static Stencil, [u64; HOLES]), String> {
+    let row = HeapRow {
+        heap: Heap::Site,
+        dst: Place::Mem,
+        a: Place::Mem,
+        b: Place::Mem,
+        entry: false,
+    };
+    let (dst_hole, a_hole) = (u64::from(scratch) * SLOT, u64::from(receiver) * SLOT);
+    let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
+    let upper = quench_runtime::value::NarrowLayout::upper_words() as u64;
+    let entry = super::decode::site_read_row(receiver, cache, scratch).hole;
+    Ok((
+        base_rows::stencil(row)?,
+        padded_holes([object, upper, entry, 0, 0]),
+    ))
+}

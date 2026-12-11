@@ -21,12 +21,20 @@ const TOTAL: &str = "inline_always_count total";
 pub fn always_inlined(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
         attr.path().is_ident("inline")
-            && attr.parse_args::<syn::Ident>().is_ok_and(|argument| argument == "always")
+            && attr
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|argument| argument == "always")
     })
 }
 
 /// Records the measures of function `subject`, `lines` long, with `attrs` and `body`.
-pub fn scan(subject: &str, lines: usize, attrs: &[syn::Attribute], body: &syn::Block, measures: &mut Measures) {
+pub fn scan(
+    subject: &str,
+    lines: usize,
+    attrs: &[syn::Attribute],
+    body: &syn::Block,
+    measures: &mut Measures,
+) {
     if !always_inlined(attrs) {
         return;
     }
@@ -47,7 +55,12 @@ struct StagedSteps(usize);
 impl<'ast> Visit<'ast> for StagedSteps {
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         if let syn::Expr::Path(path) = &*call.func {
-            let segments: Vec<String> = path.path.segments.iter().map(|segment| segment.ident.to_string()).collect();
+            let segments: Vec<String> = path
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect();
             if segments.ends_with(&["staged".to_owned(), "step".to_owned()]) {
                 self.0 += 1;
             }

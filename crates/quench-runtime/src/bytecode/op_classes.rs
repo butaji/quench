@@ -1,10 +1,10 @@
 //! Named classes of opcodes and control-flow layouts, each decided once and asked by every
 //! analysis that needs it.
 
-use super::{ControlFlowLayout, Decoder, FieldLayout, GenericStep, Op, Traits};
+use super::{ControlFlowLayout, Decoder, FieldLayout, GenericStep, ImmediateLayout, Op, Traits};
 
 impl Op {
-    /// A leaf record that only moves or computes an immediate value.
+    /// A leaf record that only moves or computes an immediate value.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate this family of predicates from the opcodes! trait columns in op_catalog.rs, not hand-written Traits bit reads.
     pub(crate) const fn is_leaf_value(self) -> bool {
         self.traits().has(Traits::LEAF_VALUE)
     }
@@ -19,14 +19,7 @@ impl Op {
         self.traits().has(Traits::LEAF_BINARY)
     }
 
-    /// A by-name operation, the set the frame-entry diagnostics list.
-    #[cfg_attr(not(feature = "profile-lane-exits"), allow(dead_code))]
-    pub(crate) const fn is_name_operation(self) -> bool {
-        self.traits().has(Traits::NAME_OPERATION)
-    }
-
     /// A record that makes a closure.
-    #[cfg_attr(not(feature = "profile-lane-exits"), allow(dead_code))]
     pub(crate) const fn makes_closure(self) -> bool {
         self.traits().has(Traits::MAKES_CLOSURE)
     }
@@ -58,7 +51,10 @@ impl Op {
     /// A general step the lane makes in place: it reads and writes only the frame, its registers and
     /// heap values, runs guest code only through nested calls, and continues or throws.
     pub const fn steps_in_lane(self) -> bool {
-        matches!(self.generic_step(), Some(GenericStep::Lane | GenericStep::LaneResult))
+        matches!(
+            self.generic_step(),
+            Some(GenericStep::Lane | GenericStep::LaneResult)
+        )
     }
 
     /// A lane step that is a call-out row (`Operation::call_out`) whose result the lane writes back to
@@ -109,7 +105,8 @@ impl Op {
     /// A binary operation whose arithmetic `binary_operator` names.
     #[allow(dead_code)]
     pub const fn is_binary_arithmetic(self) -> bool {
-        self.traits().has(crate::bytecode::Traits::ARITHMETIC_BINARY)
+        self.traits()
+            .has(crate::bytecode::Traits::ARITHMETIC_BINARY)
     }
 
     /// An access that reads its object register as an indexed receiver.
@@ -140,6 +137,11 @@ impl Op {
     /// A load by name that throws for an unresolvable binding (every one but `typeof`'s).
     pub const fn is_throwing_name_load(self) -> bool {
         matches!(self.staged(), Some(Decoder::Proved))
+    }
+
+    /// `typeof`'s load by name: an unresolvable binding reads as `undefined` (ECMA-262 13.5.3.1 step 2).
+    pub const fn loads_name_for_typeof(self) -> bool {
+        self.loads_name() && !self.is_throwing_name_load()
     }
 
     /// A read of the activation's passed arguments.
@@ -178,6 +180,7 @@ impl Op {
     }
 
     /// A frame local access that capture layout can move into the environment.
+    #[quench_macros::test_visible]
     pub(crate) const fn is_relocatable_local_access(self) -> bool {
         self.traits().has(Traits::RELOCATABLE_LOCAL)
     }
@@ -186,24 +189,49 @@ impl Op {
 impl ControlFlowLayout {
     /// Whether execution may continue at the next instruction.
     pub const fn falls_through(self) -> bool {
-        !matches!(self, ControlFlowLayout::Jump | ControlFlowLayout::Terminal | ControlFlowLayout::BranchTable)
+        !matches!(
+            self,
+            ControlFlowLayout::Jump | ControlFlowLayout::Terminal | ControlFlowLayout::BranchTable
+        )
     }
 
     /// Whether the instruction may continue at its jump target.
     pub const fn jumps(self) -> bool {
-        matches!(self, ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump)
+        matches!(
+            self,
+            ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump
+        )
     }
 
     /// Whether execution continues at the next instruction and nowhere else.
     pub(crate) const fn only_falls_through(self) -> bool {
-        matches!(self, ControlFlowLayout::Fallthrough | ControlFlowLayout::Call)
+        matches!(
+            self,
+            ControlFlowLayout::Fallthrough | ControlFlowLayout::Call
+        )
+    }
+}
+
+impl ImmediateLayout {
+    /// Whether the immediate packs registers the op reads: a call window or a register pair.
+    pub(crate) const fn packs_registers(self) -> bool {
+        matches!(
+            self,
+            ImmediateLayout::CallWindow
+                | ImmediateLayout::CallWindowWithEvalFlags
+                | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
+                | ImmediateLayout::RegisterPair
+        )
     }
 }
 
 impl FieldLayout {
     /// Whether the field holds a tagged operand (a register, local, constant or field).
     pub(crate) const fn holds_operand(self) -> bool {
-        matches!(self, FieldLayout::Operand | FieldLayout::NumericIndexOperand)
+        matches!(
+            self,
+            FieldLayout::Operand | FieldLayout::NumericIndexOperand
+        )
     }
 }
 
@@ -213,13 +241,23 @@ mod role_tests {
 
     /// The ops a predicate selects over the whole catalog.
     fn selected(predicate: impl Fn(Op) -> bool) -> Vec<Op> {
-        (0..Op::COUNT).filter_map(Op::from_index).filter(|op| predicate(*op)).collect()
+        (0..Op::COUNT)
+            .filter_map(Op::from_index)
+            .filter(|op| predicate(*op))
+            .collect()
     }
 
     fn assert_selects(predicate: impl Fn(Op) -> bool, expected: &[Op]) {
         let found = selected(predicate);
-        assert_eq!(found.len(), expected.len(), "selected {found:?}, expected {expected:?}");
-        assert!(expected.iter().all(|op| found.contains(op)), "selected {found:?}, expected {expected:?}");
+        assert_eq!(
+            found.len(),
+            expected.len(),
+            "selected {found:?}, expected {expected:?}"
+        );
+        assert!(
+            expected.iter().all(|op| found.contains(op)),
+            "selected {found:?}, expected {expected:?}"
+        );
     }
 
     #[test]
@@ -227,20 +265,35 @@ mod role_tests {
         assert_selects(Op::compares_and_jumps, &[Op::JumpBinaryFalse]);
         assert_selects(Op::copies_register, &[Op::Move]);
         assert_selects(Op::suspends, &[Op::Await, Op::Yield, Op::YieldStar]);
-        assert_selects(Op::is_binary_arithmetic, &[Op::Binary, Op::NumericAdd, Op::NumericMultiply]);
-        assert_selects(Op::is_indexed_access, &[Op::GetIndex, Op::SetIndex, Op::RequireObjectCoercible]);
+        assert_selects(
+            Op::is_binary_arithmetic,
+            &[Op::Binary, Op::NumericAdd, Op::NumericMultiply],
+        );
+        assert_selects(
+            Op::is_indexed_access,
+            &[Op::GetIndex, Op::SetIndex, Op::RequireObjectCoercible],
+        );
         assert_selects(Op::stores_element, &[Op::SetIndex]);
         assert_selects(Op::stores_name, &[Op::StoreName]);
-        assert_selects(Op::loads_name, &[Op::LoadName, Op::LoadNameCall, Op::LoadNameTypeof]);
+        assert_selects(
+            Op::loads_name,
+            &[Op::LoadName, Op::LoadNameCall, Op::LoadNameTypeof],
+        );
         assert_selects(Op::is_throwing_name_load, &[Op::LoadName, Op::LoadNameCall]);
         assert_selects(Op::reads_arguments, &[Op::ArgumentsLength, Op::ArgumentGet]);
         assert_selects(Op::is_ordinary_call, &[Op::Call, Op::CallArray]);
         assert_selects(Op::captures_environment, &[Op::MakeClosure, Op::CloneEnv]);
         assert_selects(Op::is_truthiness_jump, &[Op::JumpFalse, Op::JumpTrue]);
         assert_selects(Op::addresses_capture, &[Op::LoadCapture, Op::StoreCapture]);
-        assert_selects(Op::addresses_env_local, &[Op::LoadEnvLocal, Op::StoreEnvLocal]);
+        assert_selects(
+            Op::addresses_env_local,
+            &[Op::LoadEnvLocal, Op::StoreEnvLocal],
+        );
         assert_selects(Op::loads_frame_local, &[Op::LoadLocal, Op::LoadLocalPlain]);
-        assert_selects(Op::is_relocatable_local_access, &[Op::LoadLocal, Op::StoreLocal]);
+        assert_selects(
+            Op::is_relocatable_local_access,
+            &[Op::LoadLocal, Op::StoreLocal],
+        );
         assert_selects(|op| op.traits().has(Traits::PLAIN_CALL), &[Op::Call]);
     }
 }

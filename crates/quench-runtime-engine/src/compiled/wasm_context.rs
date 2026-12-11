@@ -4,43 +4,48 @@ use super::*;
 
 #[quench_macros::ext(CallContextOps1)]
 impl CallContext {
+    /// The head fields with every value null or zero: no interrupt, poll page, callout or adapter.
+    fn null_head() -> CallContextFields {
+        CallContextFields {
+            stack_limit: 0,
+            interrupt: std::ptr::null(),
+            table: std::ptr::null(),
+            vm: std::ptr::null_mut(),
+            env: Value::NULL,
+            entry_stack: 0,
+            guard_start: 0,
+            guard_end: 0,
+            globals: std::ptr::null(),
+            table_words: std::ptr::null(),
+            callout: 0,
+            call_reference: 0,
+            compiled: std::ptr::null(),
+            program: ProgramId::MAIN,
+            import_callouts: std::ptr::null_mut(),
+            known_callouts: std::ptr::null_mut(),
+            reference_callouts: std::ptr::null_mut(),
+            memory: Value::NULL,
+            memory_length: 0,
+            raised: None,
+            call_reference_diagnostic: 0,
+            reference_call_sites: std::ptr::null(),
+            reference_call_site_count: 0,
+            poll_start: 0,
+            poll_end: 0,
+            emscripten_memcpy_fast_path_hits: std::ptr::null_mut(),
+            import_callout_counts: std::ptr::null(),
+            import_callout_count: 0,
+            adapter_payload: std::ptr::null_mut(),
+        }
+    }
+
     fn native_adapter(
         adapter_payload: *mut (),
         interrupt: *const std::sync::atomic::AtomicBool,
         poll_page: Option<(usize, usize)>,
     ) -> Self {
         let mut context = Self {
-            head: CallContextFields {
-                stack_limit: 0,
-                interrupt: std::ptr::null(),
-                table: std::ptr::null(),
-                vm: std::ptr::null_mut(),
-                env: Value::NULL,
-                entry_stack: 0,
-                guard_start: 0,
-                guard_end: 0,
-                globals: std::ptr::null(),
-                table_words: std::ptr::null(),
-                callout: 0,
-                call_reference: 0,
-                compiled: std::ptr::null(),
-                program: ProgramId::MAIN,
-                import_callouts: std::ptr::null_mut(),
-                known_callouts: std::ptr::null_mut(),
-                reference_callouts: std::ptr::null_mut(),
-                memory: Value::NULL,
-                memory_length: 0,
-                raised: None,
-                call_reference_diagnostic: 0,
-                reference_call_sites: std::ptr::null(),
-                reference_call_site_count: 0,
-                poll_start: 0,
-                poll_end: 0,
-                emscripten_memcpy_fast_path_hits: std::ptr::null_mut(),
-                import_callout_counts: std::ptr::null(),
-                import_callout_count: 0,
-                adapter_payload: std::ptr::null_mut(),
-            },
+            head: Self::null_head(),
             interrupt_owner: std::ptr::null(),
             instance: std::ptr::null(),
             native_roots: std::ptr::null_mut(),
@@ -52,7 +57,9 @@ impl CallContext {
     }
 
     fn bind_native_adapter(
-        &mut self, payload: *mut (), interrupt: *const std::sync::atomic::AtomicBool,
+        &mut self,
+        payload: *mut (),
+        interrupt: *const std::sync::atomic::AtomicBool,
         poll_page: Option<(usize, usize)>,
     ) {
         self.stack_limit = native_stack_limit();
@@ -74,35 +81,10 @@ impl CallContext {
         let poll = native_poll_page(interrupt);
         Self {
             head: CallContextFields {
-                stack_limit: 0,
                 interrupt: interrupt.attention_flag(),
-                table: std::ptr::null(),
-                vm: std::ptr::null_mut(),
-                env: Value::NULL,
-                entry_stack: 0,
-                guard_start: 0,
-                guard_end: 0,
-                globals: std::ptr::null(),
-                table_words: std::ptr::null(),
-                callout: 0,
-                call_reference: 0,
-                compiled: std::ptr::null(),
-                program: ProgramId::MAIN,
-                import_callouts: std::ptr::null_mut(),
-                known_callouts: std::ptr::null_mut(),
-                reference_callouts: std::ptr::null_mut(),
-                memory: Value::NULL,
-                memory_length: 0,
-                raised: None,
-                call_reference_diagnostic: 0,
-                reference_call_sites: std::ptr::null(),
-                reference_call_site_count: 0,
                 poll_start: poll.map_or(0, |(start, _)| start),
                 poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
-                emscripten_memcpy_fast_path_hits: std::ptr::null_mut(),
-                import_callout_counts: std::ptr::null(),
-                import_callout_count: 0,
-                adapter_payload: std::ptr::null_mut(),
+                ..Self::null_head()
             },
             interrupt_owner: interrupt,
             instance: std::ptr::null(),
@@ -122,39 +104,7 @@ impl CallContext {
         let marker = 0u8;
         let stack_pointer = std::hint::black_box(&marker as *const u8 as usize);
         Self {
-            head: CallContextFields {
-                stack_limit: self
-                    .stack_limit
-                    .max(stack_pointer.saturating_sub(COMPILED_STACK_BUDGET)),
-                interrupt: self.interrupt,
-                table: self.table,
-                vm: self.vm,
-                env: self.env,
-                entry_stack: 0,
-                guard_start: self.guard_start,
-                guard_end: self.guard_end,
-                globals: self.globals,
-                table_words: self.table_words,
-                callout: self.callout,
-                call_reference: self.call_reference,
-                compiled: self.compiled,
-                program: self.program,
-                import_callouts: self.import_callouts,
-                known_callouts: self.known_callouts,
-                reference_callouts: self.reference_callouts,
-                memory: self.memory,
-                memory_length: self.memory_length,
-                raised: None,
-                call_reference_diagnostic: self.call_reference_diagnostic,
-                reference_call_sites: self.reference_call_sites,
-                reference_call_site_count: self.reference_call_site_count,
-                poll_start: self.poll_start,
-                poll_end: self.poll_end,
-                emscripten_memcpy_fast_path_hits: self.emscripten_memcpy_fast_path_hits,
-                import_callout_counts: self.import_callout_counts,
-                import_callout_count: self.import_callout_count,
-                adapter_payload: std::ptr::null_mut(),
-            },
+            head: self.nested_head(stack_pointer),
             interrupt_owner: self.interrupt_owner,
             instance: self.instance,
             native_roots: self.native_roots,
@@ -162,26 +112,64 @@ impl CallContext {
             wasm_gc_records: self.wasm_gc_records,
         }
     }
+
+    /// The ABI prefix of a nested entry's context, the entry's stack budget counted from `stack_pointer`.
+    fn nested_head(&self, stack_pointer: usize) -> CallContextFields {
+        CallContextFields {
+            stack_limit: self
+                .stack_limit
+                .max(stack_pointer.saturating_sub(COMPILED_STACK_BUDGET)),
+            interrupt: self.interrupt,
+            table: self.table,
+            vm: self.vm,
+            env: self.env,
+            entry_stack: 0,
+            guard_start: self.guard_start,
+            guard_end: self.guard_end,
+            globals: self.globals,
+            table_words: self.table_words,
+            callout: self.callout,
+            call_reference: self.call_reference,
+            compiled: self.compiled,
+            program: self.program,
+            import_callouts: self.import_callouts,
+            known_callouts: self.known_callouts,
+            reference_callouts: self.reference_callouts,
+            memory: self.memory,
+            memory_length: self.memory_length,
+            raised: None,
+            call_reference_diagnostic: self.call_reference_diagnostic,
+            reference_call_sites: self.reference_call_sites,
+            reference_call_site_count: self.reference_call_site_count,
+            poll_start: self.poll_start,
+            poll_end: self.poll_end,
+            emscripten_memcpy_fast_path_hits: self.emscripten_memcpy_fast_path_hits,
+            import_callout_counts: self.import_callout_counts,
+            import_callout_count: self.import_callout_count,
+            adapter_payload: std::ptr::null_mut(),
+        }
+    }
 }
 
 pub(super) const CONTEXT_INTERRUPT: i32 = std::mem::offset_of!(CallContext, head.interrupt) as i32;
 
-pub(super) const CONTEXT_STACK_LIMIT: i32 = std::mem::offset_of!(CallContext, head.stack_limit) as i32;
+pub(super) const CONTEXT_STACK_LIMIT: i32 =
+    std::mem::offset_of!(CallContext, head.stack_limit) as i32;
 
 pub(super) const CONTEXT_TABLE: i32 = std::mem::offset_of!(CallContext, head.table) as i32;
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-const CONTEXT_ENTRY_STACK: u8 = std::mem::offset_of!(CallContext, head.entry_stack) as u8;
-
 pub(super) const CONTEXT_GLOBALS: i32 = std::mem::offset_of!(CallContext, head.globals) as i32;
 
-pub(super) const CONTEXT_TABLE_WORDS: i32 = std::mem::offset_of!(CallContext, head.table_words) as i32;
+pub(super) const CONTEXT_TABLE_WORDS: i32 =
+    std::mem::offset_of!(CallContext, head.table_words) as i32;
 
 pub(super) const CONTEXT_CALLOUT: i32 = std::mem::offset_of!(CallContext, head.callout) as i32;
 
-pub(super) const CONTEXT_CALL_REFERENCE: i32 = std::mem::offset_of!(CallContext, head.call_reference) as i32;
+pub(super) const CONTEXT_CALL_REFERENCE: i32 =
+    std::mem::offset_of!(CallContext, head.call_reference) as i32;
 
-pub(super) const CONTEXT_MEMORY_LENGTH: i32 = std::mem::offset_of!(CallContext, head.memory_length) as i32;
+pub(super) const CONTEXT_MEMORY_LENGTH: i32 =
+    std::mem::offset_of!(CallContext, head.memory_length) as i32;
 
 pub(super) const CONTEXT_MEMORY_GROW: i32 = std::mem::offset_of!(CallContext, memory_grow) as i32;
 
@@ -242,7 +230,11 @@ pub(super) unsafe extern "C" fn compiled_simd_kernel(selector: u64, words: *mut 
 
 /// `memory.copy` within one memory, whose ranges the caller checked: overlapping ranges copy
 /// as if through a temporary buffer.
-pub(super) unsafe extern "C" fn compiled_memory_copy(destination: u64, source: u64, length: u64) -> i64 {
+pub(super) unsafe extern "C" fn compiled_memory_copy(
+    destination: u64,
+    source: u64,
+    length: u64,
+) -> i64 {
     // Wasm32 operands are zero-extended before this call; they fit every supported host's
     // address size.
     unsafe {

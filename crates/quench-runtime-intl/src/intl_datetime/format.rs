@@ -208,7 +208,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let mut entries = Vec::with_capacity(parts.len());
         for (kind, value, source) in parts {
-            let entry = self.allocate_object(Self::empty_object(self.object_proto));
+            let entry = self.allocate_object(Self::empty_object(self.proto.object));
             let kind = self.allocate_string(kind.into());
             let value = self.allocate_string(value.into());
             self.set_date_time_property(entry, "type", kind)?;
@@ -219,9 +219,11 @@ impl Vm {
             }
             entries.push(entry);
         }
-        Ok(self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
-            Self::empty_object(self.array_proto),
-            entries,
-        )))
+        Ok(
+            self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
+                Self::empty_object(self.proto.array),
+                entries,
+            )),
+        )
     }
 }

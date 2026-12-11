@@ -7,7 +7,11 @@ impl FunctionCompiler<'_, '_> {
         self.while_statement_labeled(item, None);
     }
 
-    pub(super) fn while_statement_labeled(&mut self, item: &WhileStatement<'_>, label: Option<Atom>) {
+    pub(super) fn while_statement_labeled(
+        &mut self,
+        item: &WhileStatement<'_>,
+        label: Option<Atom>,
+    ) {
         self.clear_statement_completion();
         let head = self.code.len() as u32;
         let condition_end = self.loop_condition(&item.test);
@@ -28,7 +32,11 @@ impl FunctionCompiler<'_, '_> {
         self.do_while_statement_labeled(item, None);
     }
 
-    pub(super) fn do_while_statement_labeled(&mut self, item: &DoWhileStatement<'_>, label: Option<Atom>) {
+    pub(super) fn do_while_statement_labeled(
+        &mut self,
+        item: &DoWhileStatement<'_>,
+        label: Option<Atom>,
+    ) {
         self.clear_statement_completion();
         let head = self.code.len() as u32;
         self.push_control(ControlKind::Loop, label);
@@ -60,29 +68,24 @@ impl FunctionCompiler<'_, '_> {
                     VariableDeclarationKind::Using | VariableDeclarationKind::AwaitUsing
                 )
         )
-        .then(|| self.hidden_local("\0quench:for-using-error"));
+        .then(|| self.frame_temporary("for-using-error"));
         if disposal_error.is_some() {
             self.push_disposal_scope();
             self.push_disposal_context();
         }
         let start = self.code.len() as u32;
-        let scoped = match item.init.as_ref() {
-            Some(ForStatementInit::VariableDeclaration(declaration))
-                if super::super::super::is_lexical_binding_declaration(declaration.kind) =>
-            {
-                let mut scope = FxHashMap::default();
-                let mut immutable = FxHashSet::default();
-                self.map_declaration_lexicals(declaration, &mut scope, &mut immutable);
-                self.push_immutable_lexical_bindings(scope, immutable);
-                self.initialize_lexical_scope();
-                true
-            }
-            _ => false,
-        };
+        let scoped = self.enter_loop_head_scope(item.init.as_ref());
         let per_iteration = matches!(item.init.as_ref(), Some(ForStatementInit::VariableDeclaration(declaration)) if declaration.kind == VariableDeclarationKind::Let)
-            && super::super::iteration::for_loop_may_capture_bindings(item, self.iteration_call_only());
+            && super::super::iteration::for_loop_may_capture_bindings(
+                item,
+                self.iteration_call_only(),
+            );
         self.for_initializer(item.init.as_ref());
-        let cloned = if per_iteration { self.clone_lexical_environment() } else { None };
+        let cloned = if per_iteration {
+            self.clone_lexical_environment()
+        } else {
+            None
+        };
         let head = self.code.len() as u32;
         let condition_end = item
             .test
@@ -107,12 +110,26 @@ impl FunctionCompiler<'_, '_> {
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, Some(update));
         if scoped {
-            self.lexical_scopes.pop();
+            self.pop_lexical_scope();
         }
         if let Some(error_atom) = disposal_error {
             let context = self.finally_contexts.pop().expect("for disposal context");
             self.emit_disposal_scope_exit(start, end, error_atom, Some(context));
             self.pop_disposal_scope();
+        }
+    }
+
+    /// Opens the lexical scope of a `for` head's `let`, `const`, `using` or `await using`
+    /// declaration, binding its names; reports whether it opened one.
+    fn enter_loop_head_scope(&mut self, init: Option<&ForStatementInit<'_>>) -> bool {
+        match init {
+            Some(ForStatementInit::VariableDeclaration(declaration))
+                if super::super::super::is_lexical_binding_declaration(declaration.kind) =>
+            {
+                self.push_declaration_lexical_scope(declaration);
+                true
+            }
+            _ => false,
         }
     }
 

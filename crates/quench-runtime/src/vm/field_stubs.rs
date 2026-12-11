@@ -10,8 +10,8 @@
 //! It is cleared with the per-site entries (`Vm::invalidate_field_caches`, which shape
 //! compaction and every descriptor change run, and a program reset), so no entry outlives a
 //! shape id or the slot facts it was copied under.
-use super::*;
 use super::object::PolymorphicHit;
+use super::*;
 
 /// Bits of an entry's index (`stub_index`).
 const FIELD_STUB_BITS: u32 = 12;
@@ -28,12 +28,11 @@ struct FieldStub {
 
 impl FieldStub {
     /// No object's exact shape is `NO_FIELD_RECEIVER` (`EMPTY_CACHE`), so no read matches it.
-    const EMPTY: Self = Self { atom: 0, entry: EMPTY_CACHE };
+    const EMPTY: Self = Self {
+        atom: 0,
+        entry: EMPTY_CACHE,
+    };
 }
-
-/// The profile tier a polymorphic site's hit counts in (`Profile::field_cache_hit`), which a
-/// hit here, answering in its place, counts in too.
-const POLYMORPHIC_HIT_TIER: usize = 2;
 
 const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
 
@@ -104,18 +103,25 @@ impl Vm {
             return Some(hit);
         }
         let (value, hit) = self.polymorphic_field_entry_hit(p, object, site)?;
-        if let PolymorphicHit::Own(entry) | PolymorphicHit::Holder(entry) = hit
+        if let PolymorphicHit::Own { entry, .. } | PolymorphicHit::Holder(entry) = hit
             && !self.is_private_name(atom)
         {
-            self.field_stubs.insert(atom, entry);
+            self.field.stubs.insert(atom, entry);
         }
         Some((value, hit))
     }
 
     /// `megamorphic_field_entry_hit`'s value alone.
     #[inline(always)]
-    pub fn megamorphic_field_hit(&mut self, p: &ResidualProgram, object: Value, atom: Atom, site: u16) -> Option<Value> {
-        self.megamorphic_field_entry_hit(p, object, atom, site).map(|(value, _)| value)
+    pub fn megamorphic_field_hit(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        site: u16,
+    ) -> Option<Value> {
+        self.megamorphic_field_entry_hit(p, object, atom, site)
+            .map(|(value, _)| value)
     }
 
     /// The value the stub cache's entry for a read of `atom` from the record object `object`
@@ -126,14 +132,16 @@ impl Vm {
     #[inline(always)]
     fn field_stub_hit(&mut self, object: Value, atom: Atom) -> Option<(Value, PolymorphicHit)> {
         let receiver = self.heap.record_object_value(object)?;
-        let entry = self.field_stubs.get(receiver.exact_shape(), atom)?;
+        let entry = self.field.stubs.get(receiver.exact_shape(), atom)?;
         if entry.holder == NO_FIELD_HOLDER {
             // SAFETY: the entry is a copy of a site's own entry for this exact shape (`insert`),
             // which matches only outside dictionary storage and names a data slot the shape
             // holds, as for `cached_field_hit`.
-            let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
-            return Some((value, PolymorphicHit::Own(entry)));
+            let value = unsafe {
+                self.heap
+                    .property_get_flat(receiver, usize::from(entry.slot))
+            };
+            return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
         if holder.exact_shape() != entry.holder {
@@ -142,8 +150,10 @@ impl Vm {
         // SAFETY: as for a site's prototype entry (`polymorphic_field_entries_hit`): the
         // receiver's exact shape lacks the name and the holder's exact shape holds a data
         // property at the slot.
-        let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
+        let value = unsafe {
+            self.heap
+                .holder_property_get_flat(holder, usize::from(entry.slot))
+        };
         Some((value, PolymorphicHit::Holder(entry)))
     }
 }

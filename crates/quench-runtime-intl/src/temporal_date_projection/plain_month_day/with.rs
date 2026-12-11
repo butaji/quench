@@ -65,9 +65,14 @@ impl Vm {
         if calendar == "iso8601" {
             return Ok(None);
         }
-        quench_intl::calendar_fields_from_iso(reference_year, original_month, original_day, calendar)
-            .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))
-            .map(Some)
+        quench_intl::calendar_fields_from_iso(
+            reference_year,
+            original_month,
+            original_day,
+            calendar,
+        )
+        .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))
+        .map(Some)
     }
 
     /// Reads the fields a PlainMonthDay `with` argument changes, in the order the spec reads them.
@@ -82,7 +87,8 @@ impl Vm {
         original_fields: Option<&quench_intl::CalendarDate>,
     ) -> Result<MonthDayChanges, JsError> {
         let (day, day_value) = self.read_change_day(p, changes, original_fields, original_day)?;
-        let (month, month_code_value, month_code_text) = self.read_change_month(p, changes, calendar)?;
+        let (month, month_code_value, month_code_text) =
+            self.read_change_month(p, changes, calendar)?;
         let year_atom = self.intern_atom("year");
         let year_value = self.get_property(p, changes, year_atom)?;
         let year = if year_value.is_undefined() {
@@ -220,7 +226,14 @@ impl Vm {
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
         let constructor = self.native_value(Native::TemporalPlainMonthDay);
-        self.make_plain_month_day(p, constructor, reference.1, reference.2, calendar, reference.0)
+        self.make_plain_month_day(
+            p,
+            constructor,
+            reference.1,
+            reference.2,
+            calendar,
+            reference.0,
+        )
     }
 
     /// A `with` on an ISO PlainMonthDay, which checks the changed month and day against the ISO

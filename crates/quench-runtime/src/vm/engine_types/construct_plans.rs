@@ -5,7 +5,7 @@ use super::*;
 /// The identity slots of the in-place native rows: one per builtin row, then one per Math row,
 /// then one per lean row.
 /// An upper bound the engine checks (`native_calls`): the builtin, Math and lean rows it derives.
-pub const IDENTITY_SLOTS: usize = 224;
+pub const IDENTITY_SLOTS: usize = 225;
 
 /// A forwarding constructor whose activation a construction skipped
 /// (`forwarded_construction_in_lane`): what its frame holds when activations become frames,
@@ -55,13 +55,13 @@ pub struct ConstructPlan {
     pub parameters: [u16; CONSTRUCT_PLAN_FIELDS],
     /// Fields whose store defaults a falsy argument (`InitializerStore::fallback`), one bit
     /// per field index, each taking `fallbacks` at its index then.
-    pub defaulted: u8,
+    pub defaulted: PlanFieldMask,
     /// Fields whose store writes a constant (`InitializerValue::Constant`), one bit per field
     /// index, each taking `fallbacks` at its index whatever is passed.
-    pub constant: u8,
+    pub constant: PlanFieldMask,
     /// Fields whose store computes a Number from its parameter (`InitializerValue::Numeric`),
     /// one bit per field index, each with `operators` and the constant in `fallbacks` at it.
-    pub computed: u8,
+    pub computed: PlanFieldMask,
     /// Each field's class, derived from the masks with the header (`derive_header`), so a
     /// construction walks one dense array.
     pub classes: [FieldClass; CONSTRUCT_PLAN_FIELDS],
@@ -95,8 +95,14 @@ pub struct FieldUse {
     pub tagged: bool,
 }
 
-/// Fields a `ConstructPlan` names; an initializer storing more keeps running its adds.
-pub const CONSTRUCT_PLAN_FIELDS: usize = 8;
+/// One bit per field a `ConstructPlan` names (`defaulted`, `constant`, `computed`). Thirty-two
+/// covers the constructors of real packages (semver's `SemVer` stores ten fields): a constructor
+/// past the plan builds a plan attempt and moves its storage on every construction, about 13x
+/// the planned cost.
+pub type PlanFieldMask = u32;
+
+/// Fields a `ConstructPlan` names, one per mask bit; an initializer storing more keeps running its adds.
+pub const CONSTRUCT_PLAN_FIELDS: usize = PlanFieldMask::BITS as usize;
 
 /// Which constructions allocate from a `ConstructPlan`, and how they compute its fields.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -167,7 +173,7 @@ pub struct FieldOperand {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FieldSiteTier {
     /// A nested read whose steps hit primary own entries, or an array's own `length`
-    /// (`lane_nested_value`).
+    /// (`nested_value_in_lane`).
     Nested,
     /// A nested read with another step, which only the general cached read makes.
     General,
@@ -215,9 +221,6 @@ pub struct NativeFieldLoad {
     /// Whether a live function record had the receiver shape when the plan was made: a read
     /// then proves a readable record (an object or a function's), never a direct object.
     pub function_shape: bool,
-    /// Whether the slot's arena words are raw doubles (its owner's type is Number under float
-    /// slots): its load reads the double and boxes it (`staged::object::read_slot`).
-    pub raw_double: bool,
     /// For an own read, the layout id (`Object::hint_shape`) of the receivers the site's lane
     /// record last answered: the read guards it in one compare of the record's own word,
     /// proving the shape and the storage form, and reads that form's layout, a fact of the id,
@@ -304,12 +307,15 @@ pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
 pub const NO_FORWARDED_METHOD: u16 = u16::MAX;
 
 impl InheritedConstant {
-
     /// The values `holders` (prototype link, value, and the prototypes from the link to the
     /// holder) give; `None` where there are none or more than the read folds.
     #[inline]
     pub fn of(holders: impl IntoIterator<Item = (u32, Value, u8)>) -> Option<Self> {
-        let mut constant = Self { values: [(0, Value::UNDEFINED); INHERITED_PROTOTYPES], depths: [0; INHERITED_PROTOTYPES], count: 0 };
+        let mut constant = Self {
+            values: [(0, Value::UNDEFINED); INHERITED_PROTOTYPES],
+            depths: [0; INHERITED_PROTOTYPES],
+            count: 0,
+        };
         for (link, value, depth) in holders {
             let at = usize::from(constant.count);
             *constant.values.get_mut(at)? = (link, value);
@@ -323,7 +329,12 @@ impl InheritedConstant {
     /// values or there are more than the read folds. A prototype both name keeps the longer
     /// chain, which covers the shorter.
     pub fn joined(self, other: Self) -> Option<Self> {
-        let mut values: Vec<(u32, Value, u8)> = self.values().iter().zip(self.depths).map(|((link, value), depth)| (*link, *value, depth)).collect();
+        let mut values: Vec<(u32, Value, u8)> = self
+            .values()
+            .iter()
+            .zip(self.depths)
+            .map(|((link, value), depth)| (*link, *value, depth))
+            .collect();
         for ((prototype, value), depth) in other.values().iter().zip(other.depths) {
             match values.iter_mut().find(|(known, _, _)| known == prototype) {
                 Some((_, held, _)) if held != value => return None,
@@ -336,7 +347,6 @@ impl InheritedConstant {
 }
 
 impl InheritedConstant {
-
     #[inline]
 
     pub fn values(&self) -> &[(u32, Value)] {
@@ -346,6 +356,13 @@ impl InheritedConstant {
 
 impl Clone for FrozenAssumptions {
     fn clone(&self) -> Self {
-        Self { invalidation: self.invalidation.clone(), atoms: self.atoms.clone(), globals: self.globals.clone(), fields: self.fields.clone(), watch: self.watch.clone(), constants: self.constants.clone() }
+        Self {
+            invalidation: self.invalidation.clone(),
+            atoms: self.atoms.clone(),
+            globals: self.globals.clone(),
+            fields: self.fields.clone(),
+            watch: self.watch.clone(),
+            constants: self.constants.clone(),
+        }
     }
 }

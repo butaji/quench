@@ -1,15 +1,15 @@
 use super::*;
 use crate::staged::typed_elements::{
-    element_integer, element_number, find_number_element, store_double_element, store_element_number,
-    native_word, store_number_element, NATIVE_LITTLE_ENDIAN,
+    NATIVE_LITTLE_ENDIAN, element_integer, element_number, find_number_element, native_word,
+    store_double_element, store_element_number, store_number_element,
 };
 
-mod embedding_buffers;
-mod kind_and_bounds;
-mod element_lanes;
 mod element_get;
+mod element_lanes;
 mod element_set;
+mod embedding_buffers;
 mod fill_and_copy;
+mod kind_and_bounds;
 mod value_conversion;
 
 const MAX_TYPED_ARRAY_ELEMENT_WIDTH: usize = std::mem::size_of::<u64>();
@@ -27,11 +27,11 @@ mod backing_address_tests;
 
 /// A typed array's view of its buffer, as an element access reads it (`Vm::typed_array_view`).
 #[derive(Clone, Copy)]
-struct TypedArrayView {
-    kind: TypedArrayKind,
-    buffer: Value,
-    offset: usize,
-    length: crate::heap::ViewLength,
+pub(in crate::vm) struct TypedArrayView {
+    pub(in crate::vm) kind: TypedArrayKind,
+    pub(in crate::vm) buffer: Value,
+    pub(in crate::vm) offset: usize,
+    pub(in crate::vm) length: crate::heap::ViewLength,
 }
 
 impl TypedArrayView {
@@ -40,7 +40,9 @@ impl TypedArrayView {
     /// offset, a fixed one covers none of it once the buffer shrank below its end.
     #[inline(always)]
     fn length_within(self, byte_length: usize) -> usize {
-        self.length.within(self.offset, self.kind.width(), byte_length).unwrap_or(0)
+        self.length
+            .within(self.offset, self.kind.width(), byte_length)
+            .unwrap_or(0)
     }
 
     /// The byte offset of element `index` in an attached buffer of `byte_length` bytes, or
@@ -49,14 +51,51 @@ impl TypedArrayView {
     fn element(self, index: usize, byte_length: usize) -> Option<usize> {
         (index < self.length_within(byte_length)).then(|| self.offset + index * self.kind.width())
     }
+
+    /// Element count when `self` is a non-BigInt, fixed-length view on an attached, non-resizable
+    /// buffer in `heap`; `None` for any resizable, detached, tracking, or BigInt view.
+    pub(in crate::vm) fn plain_fixed_length(self, heap: &crate::heap::Heap) -> Option<usize> {
+        if self.kind.is_bigint() {
+            return None;
+        }
+        let length = self.length.get()?;
+        matches!(
+            heap.get(self.buffer),
+            Some(Cell::ArrayBuffer {
+                detached: false,
+                resizable: false,
+                ..
+            })
+        )
+        .then_some(length)
+    }
+
+    /// Byte range `[offset, offset + length * width)` occupied inside the backing buffer.
+    pub(in crate::vm) fn byte_range(self, length: usize) -> std::ops::Range<usize> {
+        let end = self
+            .offset
+            .saturating_add(length.saturating_mul(self.kind.width()));
+        self.offset..end
+    }
 }
 
 /// Writes the first `width` bytes of `encoded` at `start` of `store`, as fixed-width moves:
 /// a slice copy of the element's runtime width is a `memcpy` call.
 #[inline(always)]
-fn store_element(store: &mut [u8], start: usize, width: usize, encoded: &[u8; MAX_TYPED_ARRAY_ELEMENT_WIDTH]) {
-    fn fixed<const WIDTH: usize>(store: &mut [u8], start: usize, encoded: &[u8; MAX_TYPED_ARRAY_ELEMENT_WIDTH]) {
-        let source: &[u8; WIDTH] = encoded[..WIDTH].try_into().expect("an element fits the encoding");
+fn store_element(
+    store: &mut [u8],
+    start: usize,
+    width: usize,
+    encoded: &[u8; MAX_TYPED_ARRAY_ELEMENT_WIDTH],
+) {
+    fn fixed<const WIDTH: usize>(
+        store: &mut [u8],
+        start: usize,
+        encoded: &[u8; MAX_TYPED_ARRAY_ELEMENT_WIDTH],
+    ) {
+        let source: &[u8; WIDTH] = encoded[..WIDTH]
+            .try_into()
+            .expect("an element fits the encoding");
         store[start..start + WIDTH].copy_from_slice(source);
     }
     match width {
@@ -89,11 +128,13 @@ fn typed_kind<const KIND: usize>(kind: TypedArrayKind) -> Option<TypedArrayKind>
 #[inline(always)]
 unsafe fn store_any_number(kind: TypedArrayKind, target: *mut u8, value: Value) -> bool {
     // SAFETY: the caller's contract.
-    unsafe { store_number_element(kind, target, value) || store_double_element(kind, target, value) }
+    unsafe {
+        store_number_element(kind, target, value) || store_double_element(kind, target, value)
+    }
 }
 
 /// How many views `TypedViewCache` holds, a power of two: a view's slot index picks its entry.
-const TYPED_VIEW_ENTRIES: usize = 64;
+const TYPED_VIEW_ENTRIES: usize = 64; // AUDIT(TOD-2538 #32) open work order (do it, then delete this comment; never delete it unfixed): replace this 64-entry direct map and VIEW_EPOCH with view facts stored in the typed-array cell, updated by buffer detach and resize.
 
 /// The element addresses of recently accessed typed array views, by view: what a lane
 /// element access reads after one compare of the view and one of the epoch, where the general
@@ -147,61 +188,27 @@ impl Vm {
     /// since every event that could detach, resize or move its buffer ends the view epoch.
     #[inline(always)]
     pub(super) fn typed_cached_length(&self, object: Value) -> Option<Value> {
-        let entry = self.typed_views.entry(object);
+        let entry = self.native.typed_views.entry(object);
         // `fill_typed_view` clamps the count to `i32::MAX`: a longer view takes the full read.
-        (entry.view == object.to_bits() && entry.epoch == crate::heap::view_epoch() && entry.length < i32::MAX as usize)
+        (entry.view == object.to_bits()
+            && entry.epoch == crate::heap::view_epoch()
+            && entry.length < i32::MAX as usize)
             .then(|| Value::length(entry.length))
-    }
-
-    /// The element of the typed array `object` at `key` from its cached entry
-    /// (`TypedViewCache`), when `object` has a current one of kind `KIND` (or any kind) and
-    /// `key` is an int32 inside it. `None` otherwise; the caller fills the entry
-    /// (`fill_typed_view`) on its slower path.
-    #[inline(always)]
-    pub(super) fn typed_cached_element<const KIND: usize>(&self, object: Value, key: Value) -> Option<Value> {
-        let entry = self.typed_views.entry(object);
-        if entry.view != object.to_bits() || entry.epoch != crate::heap::view_epoch() {
-            return None;
-        }
-        let kind = typed_kind::<KIND>(entry.kind)?;
-        let index = key.int_key_offset();
-        if index >= entry.length {
-            return None;
-        }
-        // SAFETY: the entry is current, so `elements` holds `length` elements of `kind`
-        // (`fill_typed_view`), and `index` is below `length`.
-        let element = unsafe { entry.elements.add(index * kind.width()) };
-        macro_rules! element {
-            ($type:ty) => {
-                // SAFETY: as above.
-                unsafe { element.cast::<$type>().read_unaligned() }
-            };
-        }
-        Some(match kind {
-            TypedArrayKind::Uint8 | TypedArrayKind::Uint8Clamped => Value::integer(i32::from(element!(u8))),
-            TypedArrayKind::Int8 => Value::integer(i32::from(element!(i8))),
-            TypedArrayKind::Uint16 => Value::integer(i32::from(element!(u16))),
-            TypedArrayKind::Int16 => Value::integer(i32::from(element!(i16))),
-            TypedArrayKind::Int32 => Value::integer(element!(i32)),
-            TypedArrayKind::Uint32 => {
-                let element = element!(u32);
-                match i32::try_from(element) {
-                    Ok(integer) => Value::integer(integer),
-                    Err(_) => Value::number(f64::from(element)),
-                }
-            }
-            TypedArrayKind::Float32 => Value::number(f64::from(element!(f32))),
-            TypedArrayKind::Float64 => Value::number(element!(f64)),
-            _ => return None,
-        })
     }
 
     /// A typed element store through the cached entry of `object` (as `typed_cached_element`), of
     /// a writable view: an integer, or any Number into a float kind. False leaves the store to
     /// the caller's slower path (`typed_cached_store_number` first).
     #[inline(always)]
-    pub fn typed_cached_store<const KIND: usize>(&mut self, object: Value, key: Value, value: Value) -> bool {
-        let Some((kind, element)) = self.typed_cached_slot::<KIND>(object, key) else { return false };
+    pub fn typed_cached_store<const KIND: usize>(
+        &mut self,
+        object: Value,
+        key: Value,
+        value: Value,
+    ) -> bool {
+        let Some((kind, element)) = self.typed_cached_slot::<KIND>(object, key) else {
+            return false;
+        };
         // SAFETY: `typed_cached_slot` proved one element of `kind` writable at `element`.
         unsafe { store_number_element(kind, element, value) }
     }
@@ -209,8 +216,15 @@ impl Vm {
     /// `typed_cached_store` of any Number, a double into an integer kind included
     /// (`store_double_element`): the store-miss handler's first try, before it refills the entry.
     #[inline(always)]
-    pub fn typed_cached_store_number<const KIND: usize>(&mut self, object: Value, key: Value, value: Value) -> bool {
-        let Some((kind, element)) = self.typed_cached_slot::<KIND>(object, key) else { return false };
+    pub fn typed_cached_store_number<const KIND: usize>(
+        &mut self,
+        object: Value,
+        key: Value,
+        value: Value,
+    ) -> bool {
+        let Some((kind, element)) = self.typed_cached_slot::<KIND>(object, key) else {
+            return false;
+        };
         // SAFETY: as `typed_cached_store`.
         unsafe { store_any_number(kind, element, value) }
     }
@@ -218,9 +232,16 @@ impl Vm {
     /// The kind and element address at `key` of the current, writable cached entry of
     /// `object`, a view of kind `KIND` (`typed_kind`); `None` otherwise.
     #[inline(always)]
-    fn typed_cached_slot<const KIND: usize>(&mut self, object: Value, key: Value) -> Option<(TypedArrayKind, *mut u8)> {
-        let entry = self.typed_views.entry(object);
-        if entry.view != object.to_bits() || entry.epoch != crate::heap::view_epoch() || !entry.writable {
+    fn typed_cached_slot<const KIND: usize>(
+        &mut self,
+        object: Value,
+        key: Value,
+    ) -> Option<(TypedArrayKind, *mut u8)> {
+        let entry = self.native.typed_views.entry(object);
+        if entry.view != object.to_bits()
+            || entry.epoch != crate::heap::view_epoch()
+            || !entry.writable
+        {
             return None;
         }
         let kind = typed_kind::<KIND>(entry.kind)?;
@@ -238,8 +259,40 @@ impl Vm {
     /// store this heap owns, writable when the buffer owns it alone and is mutable. Any other
     /// object leaves the cache as it is.
     #[inline(never)]
+    /// The first element's address of a view of `length` elements at `offset` in `bytes`, and whether
+    /// it is writable; `None` when the view does not lie inside the buffer's storage.
+    fn view_storage(
+        bytes: &mut crate::heap::BufferBytes,
+        offset: usize,
+        length: usize,
+        width: usize,
+        immutable: bool,
+    ) -> Option<(*mut u8, bool)> {
+        match bytes.mut_in_lane() {
+            Some(store) if offset.saturating_add(length.saturating_mul(width)) <= store.len() => {
+                // SAFETY: the view lies inside the store (checked just above).
+                Some((unsafe { store.as_mut_ptr().add(offset) }, !immutable))
+            }
+            Some(_) => None,
+            None => match bytes.owned() {
+                Some(store)
+                    if offset.saturating_add(length.saturating_mul(width)) <= store.len() =>
+                {
+                    // SAFETY: as above; read only (`writable` false).
+                    Some((unsafe { store.as_ptr().add(offset) }.cast_mut(), false))
+                }
+                _ => None,
+            },
+        }
+    }
+
     pub fn fill_typed_view(&mut self, object: Value) {
-        let Some(Cell::TypedArray { object: view, buffer, length }) = self.heap.get(object) else {
+        let Some(Cell::TypedArray {
+            object: view,
+            buffer,
+            length,
+        }) = self.heap.get(object)
+        else {
             return;
         };
         let (kind, offset, buffer) = (view.native.kind(), view.offset, *buffer);
@@ -249,27 +302,36 @@ impl Vm {
         if kind.is_bigint() || kind == TypedArrayKind::Float16 {
             return;
         }
-        let Some(Cell::ArrayBuffer { bytes, detached: false, immutable, .. }) = self.heap.buffer_bytes_mut(buffer) else {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            immutable,
+            ..
+        }) = self.heap.buffer_bytes_mut(buffer)
+        else {
             return;
         };
         let immutable = *immutable;
         let width = kind.width();
-        let (elements, writable) = match bytes.mut_in_lane() {
-            Some(store) if offset.saturating_add(length.saturating_mul(width)) <= store.len() => {
-                // SAFETY: the view lies inside the store (checked just above).
-                (unsafe { store.as_mut_ptr().add(offset) }, !immutable)
-            }
-            Some(_) => return,
-            None => match bytes.owned() {
-                Some(store) if offset.saturating_add(length.saturating_mul(width)) <= store.len() => {
-                    // SAFETY: as above; read only (`writable` false).
-                    (unsafe { store.as_ptr().add(offset) }.cast_mut(), false)
-                }
-                _ => return,
-            },
+        let Some((elements, writable)) =
+            Self::view_storage(bytes, offset, length, width, immutable)
+        else {
+            return;
         };
+        self.cache_typed_view(object, elements, length, kind, writable);
+    }
+
+    /// Stores the cache entry of view `object` at its slot, stamped with the current view epoch.
+    fn cache_typed_view(
+        &mut self,
+        object: Value,
+        elements: *mut u8,
+        length: usize,
+        kind: TypedArrayKind,
+        writable: bool,
+    ) {
         let slot = object.to_bits() as usize % TYPED_VIEW_ENTRIES;
-        self.typed_views.0[slot] = TypedViewEntry {
+        self.native.typed_views.0[slot] = TypedViewEntry {
             view: object.to_bits(),
             epoch: crate::heap::view_epoch(),
             elements,
@@ -300,14 +362,47 @@ impl Vm {
     /// detached, length-tracking, shared or Wasm buffer, or a BigInt or Float16 kind. Valid
     /// while nothing allocates, detaches or resizes.
     pub fn typed_array_span(&mut self, object: Value) -> Option<TypedSpan> {
-        let Some(Cell::TypedArray { object: view, buffer, length }) = self.heap.get(object) else {
+        let Some(Cell::TypedArray {
+            object: view,
+            buffer,
+            length,
+        }) = self.heap.get(object)
+        else {
             return None;
         };
-        let (kind, offset, buffer, length) = (view.native.kind(), view.offset, *buffer, length.get()?);
-        if matches!(kind, TypedArrayKind::BigInt64 | TypedArrayKind::BigUint64 | TypedArrayKind::Float16) {
+        let (kind, offset, buffer, length) =
+            (view.native.kind(), view.offset, *buffer, length.get()?);
+        if matches!(
+            kind,
+            TypedArrayKind::BigInt64 | TypedArrayKind::BigUint64 | TypedArrayKind::Float16
+        ) {
             return None;
         }
-        let Some(Cell::ArrayBuffer { bytes, detached: false, immutable, .. }) = self.heap.buffer_bytes_mut(buffer) else {
+        let (store, store_length, writable) = self.span_store_of(buffer)?;
+        if offset.checked_add(length.checked_mul(kind.width())?)? > store_length {
+            return None;
+        }
+        // SAFETY: the view lies inside the store (checked above).
+        let first = unsafe { store.add(offset) };
+        Some(TypedSpan {
+            first,
+            kind,
+            length,
+            writable,
+            store: (store as usize, store_length),
+        })
+    }
+
+    /// The store a span over `buffer` reads and, when the buffer owns it alone and is mutable, writes:
+    /// its first byte, its length and whether it is writable (`None` for a detached, shared or Wasm buffer).
+    fn span_store_of(&mut self, buffer: Value) -> Option<(*mut u8, usize, bool)> {
+        let Some(Cell::ArrayBuffer {
+            bytes,
+            detached: false,
+            immutable,
+            ..
+        }) = self.heap.buffer_bytes_mut(buffer)
+        else {
             return None;
         };
         let immutable = *immutable;
@@ -315,17 +410,11 @@ impl Vm {
             Some(store) => (store.as_mut_ptr(), store.len()),
             None => (bytes.owned()?.as_ptr().cast_mut(), usize::MAX),
         };
-        let (store, store_length, writable) = if writable == usize::MAX {
+        if writable == usize::MAX {
             let length = bytes.owned()?.len();
-            (store, length, false)
+            Some((store, length, false))
         } else {
-            (store, writable, true)
-        };
-        if offset.checked_add(length.checked_mul(kind.width())?)? > store_length {
-            return None;
+            Some((store, writable, true))
         }
-        // SAFETY: the view lies inside the store (checked above).
-        let first = unsafe { store.add(offset) };
-        Some(TypedSpan { first, kind, length, writable, store: (store as usize, store_length) })
     }
 }

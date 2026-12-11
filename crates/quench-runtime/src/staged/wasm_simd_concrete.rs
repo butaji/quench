@@ -17,7 +17,12 @@ pub(crate) struct ConcreteSimd;
 /// decoded operands by the staged decision (`simd`) on the bit stage: the interpreter's execution of
 /// a vector operator. The result's type is the kernel's.
 #[inline(always)]
-pub(crate) fn execute(kernel: &SimdKernel, selector: u32, left: WasmValue, right: Option<WasmValue>) -> WasmValue {
+pub(crate) fn execute(
+    kernel: &SimdKernel,
+    selector: u32,
+    left: WasmValue,
+    right: Option<WasmValue>,
+) -> WasmValue {
     let (left, right) = (bits_of(left), right.map(bits_of));
     let result = kernel.result;
     let bits = match result {

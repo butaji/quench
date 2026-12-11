@@ -12,14 +12,19 @@
 //!
 //! A child of `wasm_stitch` (`#[path]`), so it names `wasm_stitch`'s helpers through `super`.
 
+use super::{Planned, Target, World, leak};
+use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
+use crate::compiled::{CONTEXT_NATIVE_ROOTS, NativeRoots};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use crate::compiled::{CONTEXT_NATIVE_ROOTS, NativeRoots};
-use super::{Planned, Target, World, leak};
-use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::wasm_step::Step;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
+use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::wasm_step::Step;
+/// The bits one register takes in a packed root row.
+const REGISTER_LANE_BITS: u32 = 16;
+/// The words a call's row takes beside the roots it pushes.
+const CALL_ROW_WORDS: usize = 2;
 
 /// The registers one `ROOT_PUSH` row holds: the row's hole names at most four, 16 bits each.
 const CHUNK: usize = 4;
@@ -29,7 +34,7 @@ const CALL: &str = "call_";
 
 /// Two 32-bit values in one hole: `low` in bits 0..32, `high` in 32..64.
 fn pair(low: u32, high: u32) -> u64 {
-    u64::from(low) | u64::from(high) << 32
+    u64::from(low) | u64::from(high) << HIGH_HALF_SHIFT
 }
 
 /// The byte offsets of the native roots' fields a root row reads (`NativeRoots::DEPTH`,
@@ -51,13 +56,27 @@ fn pushes(registers: &[u16]) -> Option<Vec<Planned>> {
         .map(|chunk| {
             let mut packed = 0u64;
             for (index, register) in chunk.iter().enumerate() {
-                packed |= u64::from(*register) << (16 * index as u32);
+                packed |= u64::from(*register) << (REGISTER_LANE_BITS * index as u32);
             }
             // Holes: the packed registers; the count and the context's pointer to the roots; the
             // depth's and the capacity's offsets; the slots' offset.
-            let holes = [packed, pair(chunk.len() as u32, context), pair(depth, capacity), u64::from(slots)];
-            let name = leak(codes::wasm_name((codes::ROOT_PUSH, 0, codes::W64, codes::REGISTER)));
-            Some(Planned { stencil: name, holes: padded_holes(holes), taken: None })
+            let holes = [
+                packed,
+                pair(chunk.len() as u32, context),
+                pair(depth, capacity),
+                u64::from(slots),
+            ];
+            let name = leak(codes::wasm_name((
+                codes::ROOT_PUSH,
+                0,
+                codes::W64,
+                codes::REGISTER,
+            )));
+            Some(Planned {
+                stencil: name,
+                holes: padded_holes(holes),
+                taken: None,
+            })
         })
         .collect()
 }
@@ -67,8 +86,17 @@ fn pop(count: usize) -> Option<Planned> {
     let (context, depth, _, _) = root_offsets()?;
     let count = u32::try_from(count).ok()?;
     let holes = [0, pair(count, context), u64::from(depth), 0];
-    let name = leak(codes::wasm_name((codes::ROOT_POP, 0, codes::W64, codes::REGISTER)));
-    Some(Planned { stencil: name, holes: padded_holes(holes), taken: None })
+    let name = leak(codes::wasm_name((
+        codes::ROOT_POP,
+        0,
+        codes::W64,
+        codes::REGISTER,
+    )));
+    Some(Planned {
+        stencil: name,
+        holes: padded_holes(holes),
+        taken: None,
+    })
 }
 
 /// Whether `planned` is a row that makes a call.
@@ -76,11 +104,35 @@ fn is_call(planned: &Planned) -> bool {
     planned.stencil.starts_with(CALL)
 }
 
+/// Each old row's new index, and the new row count: a call row starts with its `pushed` pushes,
+/// then the call and its pop.
+fn rooted_offsets(rows: &[Planned], pushed: usize) -> (Vec<usize>, usize) {
+    let mut at = Vec::with_capacity(rows.len());
+    let mut size = 0;
+    for planned in rows {
+        at.push(size);
+        size += if is_call(planned) {
+            pushed + CALL_ROW_WORDS
+        } else {
+            1
+        };
+    }
+    (at, size)
+}
+
 /// The rows of the instruction at `pc` (`instruction`), with the native roots around each of its
 /// call rows (see the module's header). `None` where a root row has no encoding.
-pub(crate) fn rooted(pc: usize, instruction: WideInstruction, rows: Vec<Planned>, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn rooted(
+    pc: usize,
+    instruction: WideInstruction,
+    rows: Vec<Planned>,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     // The GC rows make no call that reaches the VM's collector.
-    if matches!(Step::of(instruction.op(), instruction.imm()), Some(Step::Gc(_))) {
+    if matches!(
+        Step::of(instruction.op(), instruction.imm()),
+        Some(Step::Gc(_))
+    ) {
         return Some(rows);
     }
     let registers = (world.references)(pc);
@@ -88,13 +140,7 @@ pub(crate) fn rooted(pc: usize, instruction: WideInstruction, rows: Vec<Planned>
         return Some(rows);
     }
     let pushed = registers.len().div_ceil(CHUNK);
-    // Each old row's new index: a call row starts with its pushes, then the call and its pop.
-    let mut at = Vec::with_capacity(rows.len());
-    let mut size = 0;
-    for planned in &rows {
-        at.push(size);
-        size += if is_call(planned) { pushed + 2 } else { 1 };
-    }
+    let (at, size) = rooted_offsets(&rows, pushed);
     let mut out = Vec::with_capacity(size);
     for mut planned in rows {
         // A row's target is an index into the instruction's rows; the rows moved, so it follows them.

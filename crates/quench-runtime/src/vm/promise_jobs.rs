@@ -5,8 +5,8 @@ use crate::HostExecutionContext;
 mod aggregate_combinators;
 mod aggregate_input_collection;
 mod aggregate_job_runs;
-mod reaction_settlement;
 mod job_runners;
+mod reaction_settlement;
 
 // The initial remaining element represents iteration still in progress.
 const AGGREGATE_ITERATION_SENTINEL: usize = 1;
@@ -24,7 +24,6 @@ enum AggregateInput {
 }
 
 impl Vm {
-
     /// A promise job's boundary around `body`: the job's realm, which stays current after
     /// it (the job queue decides when to leave it), and the host's job context, entered,
     /// observed before and after the body, and released. The job's values are call roots
@@ -38,19 +37,18 @@ impl Vm {
         self.switch_realm_global(realm);
         let context = match context {
             Some(context) => Some(context),
-            None => self.host.enter_unobserved_job(self.unobserved_jobs_entered),
+            None => self.host.enter_unobserved_job(self.job.unobserved_entered),
         };
         let Some(context) = context else {
             // The queue's consecutive unobserved jobs share the entry (`Vm::run_job_queue`),
             // and a queue that chains lets the job's await resumption run its next ones.
-            self.unobserved_jobs_entered = true;
-            let chainable = std::mem::replace(&mut self.chainable_job, self.queue_chains);
+            self.job.unobserved_entered = true;
+            let chainable = std::mem::replace(&mut self.job.chainable, self.job.queue_chains);
             let outcome = body(self);
-            self.chainable_job = chainable;
+            self.job.chainable = chainable;
             self.end_unobserved_job();
             return outcome;
         };
         self.run_observed_promise_job(context, body)
     }
-
 }

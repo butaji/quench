@@ -19,13 +19,24 @@ impl Vm {
     /// (`dense_array_length`) of length `start`: each definition appends a plain element,
     /// whatever its prototypes hold, as a definition consults none. `false` leaves `array`
     /// untouched.
-    pub(in crate::vm) fn append_dense_definitions(&mut self, array: Value, start: usize, values: &[Value]) -> bool {
+    pub(in crate::vm) fn append_dense_definitions(
+        &mut self,
+        array: Value,
+        start: usize,
+        values: &[Value],
+    ) -> bool {
         if self.dense_array_length(array) != Some(start)
-            || start.checked_add(values.len()).is_none_or(|end| end > MAX_ARRAY_LENGTH)
+            || start
+                .checked_add(values.len())
+                .is_none_or(|end| end > MAX_ARRAY_LENGTH)
         {
             return false;
         }
-        if self.heap.grow_array_elements(array, |elements| elements.extend_from_slice(values)).is_none() {
+        if self
+            .heap
+            .grow_array_elements(array, |elements| elements.extend_from_slice(values))
+            .is_none()
+        {
             unreachable!("matched an array above");
         }
         true
@@ -43,7 +54,9 @@ impl Vm {
         let object = self.heap.record_array(this)?;
         let length = object.elements().len();
         let room = object.elements().capacity();
-        if !object.holds_ordinary_elements() || length >= MAX_ARRAY_LENGTH || !self.link_chain_holds_no_index(object.proto_link())
+        if !object.holds_ordinary_elements()
+            || length >= MAX_ARRAY_LENGTH
+            || !self.link_chain_holds_no_index(object.proto_link())
         {
             return None;
         }
@@ -57,7 +70,10 @@ impl Vm {
     /// held proof's links.
     #[inline(always)]
     pub(super) fn link_chain_holds_no_index(&self, link: crate::heap::ProtoLink) -> bool {
-        self.heap.dependencies().index_free_chain().is_some_and(|proof| proof.links.contains(&link.bits()))
+        self.heap
+            .dependencies()
+            .index_free_chain()
+            .is_some_and(|proof| proof.links.contains(&link.bits()))
             || self.prove_index_free_chain(link.prototype())
     }
 
@@ -66,7 +82,12 @@ impl Vm {
     /// without logging. The unlogged check is the only mutable access; the append writes
     /// through the record base. A growth adds no payload then, so there is nothing to charge.
     #[inline(always)]
-    pub(super) fn push_in_room(&mut self, array: Value, value: Value, room: usize) -> Option<Value> {
+    pub(super) fn push_in_room(
+        &mut self,
+        array: Value,
+        value: Value,
+        room: usize,
+    ) -> Option<Value> {
         let records = self.heap.array_record_base()?;
         self.heap.record_array_store_mut_unlogged(array, value)?;
         crate::staged::builtins::concrete_array_push(records, array, room, value)
@@ -76,7 +97,12 @@ impl Vm {
     /// the heap appends (`Heap::push_array_element`), copying a shared backing and charging
     /// any growth. The new length is `length` plus one.
     #[inline(never)]
-    pub(super) fn push_by_heap(&mut self, this: Value, value: Value, length: usize) -> Option<Value> {
+    pub(super) fn push_by_heap(
+        &mut self,
+        this: Value,
+        value: Value,
+        length: usize,
+    ) -> Option<Value> {
         self.heap.push_array_element(this, value)?;
         Some(Value::length(length + 1))
     }
@@ -86,7 +112,11 @@ impl Vm {
     /// called by the general native and the steady call path alike.
     #[inline(always)]
     pub fn array_push_dense(&mut self, this: Value, args: &[Value]) -> Option<Value> {
-        if let [value] = *args && let Some(length) = self.array_push_one(this, value) { return Some(length); }
+        if let [value] = *args
+            && let Some(length) = self.array_push_one(this, value)
+        {
+            return Some(length);
+        }
         self.array_push_appended(this, args)
     }
 
@@ -101,7 +131,11 @@ impl Vm {
         if !self.array_indices_store_plainly(this, length..final_length) {
             return None;
         }
-        if self.heap.grow_array_elements(this, |elements| elements.extend_from_slice(args)).is_none() {
+        if self
+            .heap
+            .grow_array_elements(this, |elements| elements.extend_from_slice(args))
+            .is_none()
+        {
             unreachable!("matched an array above");
         }
         Some(Value::number(final_length as f64))
@@ -109,7 +143,12 @@ impl Vm {
 
     /// `array[length] = value` on a dense array (`dense_array_length`) as one append, when
     /// no prototype claims the index (`inherited_index_unclaimed`).
-    pub(in crate::vm) fn append_dense_element(&mut self, this: Value, index: usize, value: Value) -> bool {
+    pub(in crate::vm) fn append_dense_element(
+        &mut self,
+        this: Value,
+        index: usize,
+        value: Value,
+    ) -> bool {
         if self.dense_array_length(this) != Some(index)
             || index >= MAX_ARRAY_LENGTH
             || !self.inherited_index_unclaimed(this, index)
@@ -119,7 +158,11 @@ impl Vm {
         if self.heap.push_double_element(this, value) {
             return true;
         }
-        if self.heap.grow_array_elements(this, |elements| elements.push(value)).is_none() {
+        if self
+            .heap
+            .grow_array_elements(this, |elements| elements.push(value))
+            .is_none()
+        {
             unreachable!("matched an array above");
         }
         true
@@ -146,20 +189,35 @@ impl Vm {
             super::super::index::set_dense_element(object.elements_mut(), index, value);
             return true;
         }
-        self.heap.push_double_element(array, value) || self.heap.grow_array_elements(array, |elements| elements.push(value)).is_some()
+        self.heap.push_double_element(array, value)
+            || self
+                .heap
+                .grow_array_elements(array, |elements| elements.push(value))
+                .is_some()
     }
 
     /// ArrayAccumulation's CreateDataPropertyOrThrow of `values` at a dense literal's next
     /// indices (`define_literal_element` of each at the literal's length) as one append.
     /// `false` leaves the literal untouched.
-    pub(in crate::vm) fn append_literal_elements(&mut self, array: Value, values: &[Value]) -> bool {
+    pub(in crate::vm) fn append_literal_elements(
+        &mut self,
+        array: Value,
+        values: &[Value],
+    ) -> bool {
         let Some(length) = self.dense_array_length(array) else {
             return false;
         };
-        if length.checked_add(values.len()).is_none_or(|end| end > MAX_ARRAY_LENGTH) {
+        if length
+            .checked_add(values.len())
+            .is_none_or(|end| end > MAX_ARRAY_LENGTH)
+        {
             return false;
         }
-        if self.heap.grow_array_elements(array, |elements| elements.extend_from_slice(values)).is_none() {
+        if self
+            .heap
+            .grow_array_elements(array, |elements| elements.extend_from_slice(values))
+            .is_none()
+        {
             unreachable!("matched an array above");
         }
         true

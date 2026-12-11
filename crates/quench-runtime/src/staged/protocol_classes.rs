@@ -46,35 +46,159 @@ pub enum ClassStep {
 }
 
 #[cfg(not(stencil_build))]
+/// A class step with the register it defines and its operand registers, as `decode` returns them.
+type Row = (ClassStep, Option<Register>, [Option<Register>; 2]);
+
+#[cfg(not(stencil_build))]
 /// The step `instruction` denotes among these opcodes, with the register it defines and its (at
 /// most two) operand registers, which `Vm::call_out` reads; `None` for any other opcode.
 #[inline(always)]
-pub(super) fn decode(instruction: WideInstruction) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+pub(super) fn decode(
+    instruction: WideInstruction,
+) -> Option<(Protocol, Option<Register>, [Option<Register>; 2])> {
+    let (step, destination, operands) = field_step(instruction)
+        .or_else(|| private_name_step(instruction))
+        .or_else(|| function_name_step(instruction))
+        .or_else(|| class_frame_step(instruction))?;
+    Some((Protocol::Class(step), destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The field definitions: an own field, a computed-key field and a private field under its home.
+#[inline]
+fn field_step(instruction: WideInstruction) -> Option<Row> {
+    let pair = || {
+        [
+            Some(instruction.register_a()),
+            Some(instruction.register_b()),
+        ]
+    };
     let (step, destination, operands) = match instruction.op() {
-        Op::DefineField => (ClassStep::DefineField { atom: instruction.atom_index(), site: instruction.cache_site_index() },
-            None, [Some(instruction.register_a()), Some(instruction.register_b())]),
-        Op::DefineComputedField => (ClassStep::DefineComputedField { key: instruction.register_c() },
-            None, [Some(instruction.register_a()), Some(instruction.register_b())]),
-        Op::DefinePrivateField => (ClassStep::DefinePrivateField { atom: instruction.atom_index(), home: instruction.register_c() },
-            None, [Some(instruction.register_a()), Some(instruction.register_b())]),
-        Op::MarkPrivateName => (ClassStep::MarkPrivateName { atom: instruction.atom_index() },
-            None, [Some(instruction.register_b()), Some(instruction.register_c())]),
-        Op::CheckPrivate => (ClassStep::CheckPrivate { atom: instruction.atom_index() },
-            None, [Some(instruction.register_a()), None]),
-        Op::PrivateIn => (ClassStep::PrivateIn { atom: instruction.atom_index() },
-            Some(instruction.result_register()), [None, Some(instruction.register_b())]),
-        Op::SetFunctionName => (ClassStep::SetFunctionName { atom: instruction.atom_index(), site: instruction.cache_site_index() },
-            None, [Some(instruction.register_a()), None]),
-        Op::SetFunctionNameKey => (ClassStep::SetFunctionNameKey { prefix: instruction.function_name_prefix() },
-            None, [Some(instruction.register_a()), Some(instruction.register_b())]),
-        Op::SetFunctionDebugName => (ClassStep::SetFunctionDebugName { atom: instruction.atom_index() },
-            None, [Some(instruction.register_a()), None]),
-        Op::ValidateClassHeritage => (ClassStep::ValidateClassHeritage, None, [Some(instruction.register_a()), None]),
-        Op::SuperCallCheck => (ClassStep::SuperCallCheck, None, [None, None]),
-        Op::InitializeThis => (ClassStep::InitializeThis, None, [Some(instruction.register_a()), None]),
-        Op::LoadCallee => (ClassStep::LoadCallee, Some(instruction.result_register()), [None, None]),
-        Op::LoadImportMeta => (ClassStep::LoadImportMeta, Some(instruction.result_register()), [None, None]),
+        Op::DefineField => (
+            ClassStep::DefineField {
+                atom: instruction.atom_index(),
+                site: instruction.cache_site_index(),
+            },
+            None,
+            pair(),
+        ),
+        Op::DefineComputedField => (
+            ClassStep::DefineComputedField {
+                key: instruction.register_c(),
+            },
+            None,
+            pair(),
+        ),
+        Op::DefinePrivateField => (
+            ClassStep::DefinePrivateField {
+                atom: instruction.atom_index(),
+                home: instruction.register_c(),
+            },
+            None,
+            pair(),
+        ),
         _ => return None,
     };
-    Some((Protocol::Class(step), destination, operands))
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The private-name steps: branding, the membership check and `#atom in object`.
+#[inline]
+fn private_name_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = match instruction.op() {
+        Op::MarkPrivateName => (
+            ClassStep::MarkPrivateName {
+                atom: instruction.atom_index(),
+            },
+            None,
+            [
+                Some(instruction.register_b()),
+                Some(instruction.register_c()),
+            ],
+        ),
+        Op::CheckPrivate => (
+            ClassStep::CheckPrivate {
+                atom: instruction.atom_index(),
+            },
+            None,
+            [Some(instruction.register_a()), None],
+        ),
+        Op::PrivateIn => (
+            ClassStep::PrivateIn {
+                atom: instruction.atom_index(),
+            },
+            Some(instruction.result_register()),
+            [None, Some(instruction.register_b())],
+        ),
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The function-naming steps: a function's name (by atom or by key) and its debug name.
+#[inline]
+fn function_name_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = match instruction.op() {
+        Op::SetFunctionName => (
+            ClassStep::SetFunctionName {
+                atom: instruction.atom_index(),
+                site: instruction.cache_site_index(),
+            },
+            None,
+            [Some(instruction.register_a()), None],
+        ),
+        Op::SetFunctionNameKey => (
+            ClassStep::SetFunctionNameKey {
+                prefix: instruction.function_name_prefix(),
+            },
+            None,
+            [
+                Some(instruction.register_a()),
+                Some(instruction.register_b()),
+            ],
+        ),
+        Op::SetFunctionDebugName => (
+            ClassStep::SetFunctionDebugName {
+                atom: instruction.atom_index(),
+            },
+            None,
+            [Some(instruction.register_a()), None],
+        ),
+        _ => return None,
+    };
+    Some((step, destination, operands))
+}
+
+#[cfg(not(stencil_build))]
+/// The class and frame steps: heritage and `super()` checks, the frame's `this`, and the callee and
+/// import-meta definitions.
+#[inline]
+fn class_frame_step(instruction: WideInstruction) -> Option<Row> {
+    let (step, destination, operands) = match instruction.op() {
+        Op::ValidateClassHeritage => (
+            ClassStep::ValidateClassHeritage,
+            None,
+            [Some(instruction.register_a()), None],
+        ),
+        Op::SuperCallCheck => (ClassStep::SuperCallCheck, None, [None, None]),
+        Op::InitializeThis => (
+            ClassStep::InitializeThis,
+            None,
+            [Some(instruction.register_a()), None],
+        ),
+        Op::LoadCallee => (
+            ClassStep::LoadCallee,
+            Some(instruction.result_register()),
+            [None, None],
+        ),
+        Op::LoadImportMeta => (
+            ClassStep::LoadImportMeta,
+            Some(instruction.result_register()),
+            [None, None],
+        ),
+        _ => return None,
+    };
+    Some((step, destination, operands))
 }

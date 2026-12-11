@@ -20,7 +20,7 @@ impl Vm {
             return;
         }
         if !arrow && frame.function != super::super::ROOT_FUNCTION_ID {
-            let atom = self.runtime_atoms.new_target;
+            let atom = self.atom.runtime.new_target;
             frame.dynamic_bindings.push((atom, new_target));
         }
         let inherits_this = arrow
@@ -31,7 +31,7 @@ impl Vm {
                     .get(frame.program)
                     .is_some_and(|program| program.kind == crate::bytecode::ProgramKind::Eval));
         if !inherits_this {
-            let atom = self.runtime_atoms.lexical_this;
+            let atom = self.atom.runtime.lexical_this;
             frame.dynamic_bindings.push((atom, frame.this));
         }
         frame.fixed_this = this_is_fixed(inherits_this, frame.this);
@@ -72,8 +72,7 @@ impl Vm {
         parent: Value,
         this: Value,
     ) -> Result<Value, JsError> {
-        let captured_this = if function.is_arrow { self.captured_lexical_this(parent) } else { None };
-        self.activation_receiver(function, captured_this, this)
+        Ok(self.general_receiver(function, parent, this)?.0)
     }
 
     /// The receiver an activation of `function` binds: uninitialized for a derived constructor,
@@ -105,8 +104,6 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<usize, JsError> {
-        self.profile
-            .function(self.active_program.raw(), id as usize);
         let this = self.lexical_activation_this(function, parent, this)?;
         let mut frame = self.pooled_frame();
         let local_count = if function.call_plan(p).addresses_locals {
@@ -138,14 +135,52 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<usize, JsError> {
-        self.profile
-            .function(self.active_program.raw(), id as usize);
         let function = &p.function(id as usize);
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
-        let captured_this = if function.is_arrow { self.captured_lexical_this(parent) } else { None };
+        let (this, captured_this) = self.general_receiver(function, parent, this)?;
+        frame.place(id, self.active.program, parent, this, self.with_stack.len());
+        self.bind_module_environment(id, &mut frame);
+        self.push_inherited_with_scopes(parent, function, p.kind);
+        if id == super::super::ROOT_FUNCTION_ID {
+            self.bind_module_imports(&mut frame)?;
+        }
+        let observable = Self::bindings_observed(p, id, function);
+        self.bind_activation_registers(
+            &mut frame,
+            function,
+            context,
+            args,
+            captured_this,
+            observable,
+        );
+        self.frames.push(frame);
+        let frame_index = self.frames.len() - 1;
+        if id == super::super::ROOT_FUNCTION_ID {
+            self.promote_module_frame(frame_index);
+        }
+        Ok(frame_index)
+    }
+
+    /// The receiver a general activation of `function` binds, with the `this` an arrow captures from its
+    /// environment `parent` (`None` for every other function).
+    fn general_receiver(
+        &mut self,
+        function: &crate::bytecode::Function,
+        parent: Value,
+        this: Value,
+    ) -> Result<(Value, Option<Value>), JsError> {
+        let captured_this = if function.is_arrow {
+            self.captured_lexical_this(parent)
+        } else {
+            None
+        };
         let this = self.activation_receiver(function, captured_this, this)?;
-        frame.place(id, self.active_program, parent, this, self.with_stack.len());
+        Ok((this, captured_this))
+    }
+
+    /// Gives the module root activation `frame` the module environment of its program, when it is one.
+    fn bind_module_environment(&self, id: u32, frame: &mut Frame) {
         if id == super::super::ROOT_FUNCTION_ID
             && self.programs.is_module(frame.program)
             && let Some(environment) = self.programs.module_environment(frame.program)
@@ -153,22 +188,25 @@ impl Vm {
             frame.env = environment;
             frame.captured = true;
         }
-        self.push_inherited_with_scopes(parent, function, p.kind);
-        if id == super::super::ROOT_FUNCTION_ID {
-            self.bind_module_imports(&mut frame)?;
-        }
-        let observable = id == super::super::ROOT_FUNCTION_ID || function.activation_bindings_observable(p);
-        self.bind_activation_registers(&mut frame, function, context, args, captured_this, observable);
-        self.frames.push(frame);
-        let frame_index = self.frames.len() - 1;
-        if id == super::super::ROOT_FUNCTION_ID
-            && self.programs.is_module(self.frames.last().unwrap().program)
-        {
+    }
+
+    /// Whether the activation of function `id` observes its implicit bindings: the root activation always does.
+    fn bindings_observed(
+        p: &ResidualProgram,
+        id: u32,
+        function: &crate::bytecode::Function,
+    ) -> bool {
+        id == super::super::ROOT_FUNCTION_ID || function.activation_bindings_observable(p)
+    }
+
+    /// Promotes the environment of the module root activation `frame_index` to its program's module
+    /// environment, when its program is a module.
+    fn promote_module_frame(&mut self, frame_index: usize) {
+        if self.programs.is_module(self.frames[frame_index].program) {
             let environment = self.promote_frame_environment(frame_index);
             self.programs
                 .set_module_environment(self.frames[frame_index].program, environment);
         }
-        Ok(frame_index)
     }
 
     /// Binds an activation's implicit bindings, then its registers and parameters, once its
@@ -182,7 +220,9 @@ impl Vm {
         captured_this: Option<Value>,
         observable: bool,
     ) {
-        let new_target = self.take_construction_target(context).unwrap_or(Value::UNDEFINED);
+        let new_target = self
+            .take_construction_target(context)
+            .unwrap_or(Value::UNDEFINED);
         self.initialize_activation_bindings(frame, function.is_arrow, new_target, observable);
         // An arrow whose creator's `this` binding is initialized keeps that receiver: the
         // binding never changes once initialized (`Vm::lexical_this`).
@@ -205,8 +245,6 @@ impl Vm {
         args: &[Value],
         context: CallContext,
     ) -> Result<(), JsError> {
-        self.profile
-            .function(self.active_program.raw(), id as usize);
         let function = &p.function(id as usize);
         let placeholder = self.pooled_frame();
         let old = std::mem::replace(&mut self.frames[frame_index], placeholder);
@@ -214,14 +252,20 @@ impl Vm {
         let mut frame = old;
         Self::recycle_frame(&mut frame);
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
-        let captured_this = if function.is_arrow { self.captured_lexical_this(parent) } else { None };
-        let this = self.activation_receiver(function, captured_this, this)?;
-        frame.place(id, self.active_program, parent, this, self.with_stack.len());
+        let (this, captured_this) = self.general_receiver(function, parent, this)?;
+        frame.place(id, self.active.program, parent, this, self.with_stack.len());
         self.push_inherited_with_scopes(parent, function, p.kind);
-        let observable = id == super::super::ROOT_FUNCTION_ID || function.activation_bindings_observable(p);
-        self.bind_activation_registers(&mut frame, function, context, args, captured_this, observable);
+        let observable = Self::bindings_observed(p, id, function);
+        self.bind_activation_registers(
+            &mut frame,
+            function,
+            context,
+            args,
+            captured_this,
+            observable,
+        );
         let placeholder = std::mem::replace(&mut self.frames[frame_index], frame);
-        self.frame_pool.push(placeholder);
+        self.reuse.frames.push(placeholder);
         Ok(())
     }
 

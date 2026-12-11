@@ -1,5 +1,5 @@
-use std::cmp::Ordering;
 use crate::heap::ProtoLink;
+use std::cmp::Ordering;
 
 impl Vm {
     pub(super) fn compare_relational(
@@ -18,8 +18,7 @@ impl Vm {
             left,
             right,
             |vm, left, right| {
-                if let (Some(left), Some(right)) = (vm.heap.string(left), vm.heap.string(right))
-                {
+                if let (Some(left), Some(right)) = (vm.heap.string(left), vm.heap.string(right)) {
                     return Ok(operator.matches(left.order(&right)));
                 }
                 if let Some(ordering) = compare_bigint_string(&vm.heap, left, right) {
@@ -84,86 +83,136 @@ impl Vm {
                 return Ok(!matches!(vm.heap.get(object), Some(Cell::Proxy { .. }))
                     && vm.symbol_property(object, key).is_some());
             }
-            if let Some((target, handler)) = vm.proxy_parts(object)
-            {
-                if handler.is_null() {
-                    return Err(vm.type_error(p, "cannot access a revoked proxy".into()));
-                }
-                return vm.with_call_roots([target, handler], |vm| {
-                    let trap_atom = vm.trap_atom(ProxyTrap::Has);
-                    let trap = vm.get_property(p, handler, trap_atom)?;
-                    if trap.is_null() || trap.is_undefined() {
-                        return vm.has_property_key(p, target, key);
-                    }
-                    if !vm.is_function(trap) {
-                        return Err(vm.type_error(p, "proxy has trap is not callable".into()));
-                    }
-                    let result = vm.call_value(p, trap, handler, &[target, key])?;
-                    if vm.truthy(result) {
-                        return Ok(true);
-                    }
-                    vm.validate_proxy_property_absence(p, target, key, ProxyTrap::Has.name())?;
-                    Ok(false)
-                });
+            if let Some((target, handler)) = vm.proxy_parts(object) {
+                return vm.has_property_through_proxy(p, target, handler, key);
             }
             let key_atom = vm.string_key_atom(key);
-            if matches!(vm.heap.get(object), Some(Cell::TypedArray { .. }))
-                && let Some(name) = vm.heap.string(key).cloned()
-            {
-                match Self::typed_array_index_key(name.host_string()) {
-                    super::object_descriptors::TypedArrayIndexKey::Index(index) => {
-                        return Ok(vm
-                            .typed_array_length(object)
-                            .is_some_and(|length| index < length));
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Invalid => return Ok(false),
-                    super::object_descriptors::TypedArrayIndexKey::NotCanonical => {}
-                }
+            if let Some(present) = vm.typed_array_key_presence(object, key) {
+                return Ok(present);
             }
-            let current_root = vm.heap.root(object);
-            let result = (|| {
-                loop {
-                    let current = vm
-                        .root_value(current_root)
-                        .expect("rooted property lookup object");
-                    if matches!(vm.heap.get(current), Some(Cell::Proxy { .. })) {
-                        return vm.has_property_key(p, current, key);
-                    }
-                    if let Some(atom) = key_atom
-                        && vm
-                            .object_data(current)
-                            .is_some_and(Object::is_module_namespace)
-                    {
-                        vm.evaluate_deferred_namespace_for_key(
-                            p,
-                            current,
-                            Some(crate::vm::property_key::PropertyKey::string(atom)),
-                        )?;
-                        if vm.module_binding_value(current, atom).is_some()
-                            || vm.own_property(current, atom).is_some()
-                        {
-                            return Ok(true);
-                        }
-                    }
-                    // [[GetOwnProperty]] itself: presence needs no descriptor object, and an
-                    // authoritative shape needs no property lookup either.
-                    let own = match key_atom.and_then(|atom| vm.shape_own_presence(current, atom)) {
-                        Some(present) => present,
-                        None => vm.ordinary_get_own_property(p, current, key)?.is_some(),
-                    };
-                    if own {
-                        return Ok(true);
-                    }
-                    let next = vm.object_get_prototype_of(p, current)?;
-                    vm.heap.update_root(current_root, next);
-                    if next.is_null() {
-                        return Ok(false);
-                    }
-                }
-            })();
-            vm.heap.release_root(current_root);
-            result
+            vm.has_property_walk(p, object, key, key_atom)
         })
+    }
+
+    /// `HasProperty` of `key` through the proxy `target` with `handler`: its `has` trap, or its
+    /// target when the handler has none.
+    fn has_property_through_proxy(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        handler: Value,
+        key: Value,
+    ) -> Result<bool, JsError> {
+        self.require_live_proxy(p, handler)?;
+        self.with_call_roots([target, handler], |vm| {
+            let trap_atom = vm.trap_atom(ProxyTrap::Has);
+            let trap = vm.get_property(p, handler, trap_atom)?;
+            if trap.is_null() || trap.is_undefined() {
+                return vm.has_property_key(p, target, key);
+            }
+            if !vm.is_function(trap) {
+                return Err(vm.type_error(p, "proxy has trap is not callable".into()));
+            }
+            let result = vm.call_value(p, trap, handler, &[target, key])?;
+            if vm.truthy(result) {
+                return Ok(true);
+            }
+            vm.validate_proxy_property_absence(p, target, key, ProxyTrap::Has.name())?;
+            Ok(false)
+        })
+    }
+
+    /// The presence of `key` in the typed array `object` when `key` is a canonical numeric
+    /// string: an index within the length is present. `None` for any other key.
+    fn typed_array_key_presence(&mut self, object: Value, key: Value) -> Option<bool> {
+        if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
+            return None;
+        }
+        let name = self.heap.string(key).cloned()?;
+        match Self::typed_array_index_key(name.host_string()) {
+            super::object_descriptors::TypedArrayIndexKey::Index(index) => Some(
+                self.typed_array_length(object)
+                    .is_some_and(|length| index < length),
+            ),
+            super::object_descriptors::TypedArrayIndexKey::Invalid => Some(false),
+            super::object_descriptors::TypedArrayIndexKey::NotCanonical => None,
+        }
+    }
+
+    /// `HasProperty` of `key` from `object` up its prototype chain, which is kept rooted while
+    /// it is walked.
+    fn has_property_walk(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        key_atom: Option<crate::bytecode::Atom>,
+    ) -> Result<bool, JsError> {
+        let current_root = self.heap.root(object);
+        let result = self.has_property_chain(p, current_root, key, key_atom);
+        self.heap.release_root(current_root);
+        result
+    }
+
+    /// The walk of `has_property_walk`, one link per step from the object rooted at
+    /// `current_root`.
+    fn has_property_chain(
+        &mut self,
+        p: &ResidualProgram,
+        current_root: crate::heap::RootId,
+        key: Value,
+        key_atom: Option<crate::bytecode::Atom>,
+    ) -> Result<bool, JsError> {
+        loop {
+            let current = self
+                .root_value(current_root)
+                .expect("rooted property lookup object");
+            if let Some(present) = self.has_property_link(p, current, key, key_atom)? {
+                return Ok(present);
+            }
+            let next = self.object_get_prototype_of(p, current)?;
+            self.heap.update_root(current_root, next);
+            if next.is_null() {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// Whether `current` answers `key` itself, as one link of `has_property_chain`: `None` leaves
+    /// the answer to its prototype.
+    fn has_property_link(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        key: Value,
+        key_atom: Option<crate::bytecode::Atom>,
+    ) -> Result<Option<bool>, JsError> {
+        if matches!(self.heap.get(current), Some(Cell::Proxy { .. })) {
+            return self.has_property_key(p, current, key).map(Some);
+        }
+        if let Some(atom) = key_atom
+            && self
+                .object_data(current)
+                .is_some_and(Object::is_module_namespace)
+        {
+            self.evaluate_deferred_namespace_for_key(
+                p,
+                current,
+                Some(crate::vm::property_key::PropertyKey::string(atom)),
+            )?;
+            if self.module_binding_value(current, atom).is_some()
+                || self.own_property(current, atom).is_some()
+            {
+                return Ok(Some(true));
+            }
+        }
+        // [[GetOwnProperty]] itself: presence needs no descriptor object, and an
+        // authoritative shape needs no property lookup either.
+        let own = match key_atom.and_then(|atom| self.shape_own_presence(current, atom)) {
+            Some(present) => present,
+            None => self.ordinary_get_own_property(p, current, key)?.is_some(),
+        };
+        Ok(own.then_some(true))
     }
 
     /// Whether an ordinary object has an own property `atom`, read from its shape where the
@@ -171,8 +220,14 @@ impl Vm {
     /// it materializes, so presence needs no materialization. An index key, which elements
     /// may hold outside the shape, and an arguments object, which maps its indices, give
     /// `None`, as does any other object: [[GetOwnProperty]] answers them.
-    pub(super) fn shape_own_presence(&self, object: Value, atom: crate::bytecode::Atom) -> Option<bool> {
-        if self.atom_class(atom).contains(super::object::AtomClass::ARRAY_INDEX)
+    pub(super) fn shape_own_presence(
+        &self,
+        object: Value,
+        atom: crate::bytecode::Atom,
+    ) -> Option<bool> {
+        if self
+            .atom_class(atom)
+            .contains(super::object::AtomClass::ARRAY_INDEX)
             || self.heap.ordinary_object(object)?.is_arguments_object()
         {
             return None;
@@ -181,6 +236,7 @@ impl Vm {
         Some(self.shape_slot(data.shape(), atom).is_some())
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn instanceof(
         &mut self,
         p: &ResidualProgram,
@@ -193,7 +249,9 @@ impl Vm {
         let _stack = self.enter_stack()?;
         self.with_call_roots([value, constructor], |vm| {
             if !vm.is_object_like(constructor) {
-                return Err(vm.type_error(p, "right-hand side of 'instanceof' is not an object".into()));
+                return Err(
+                    vm.type_error(p, "right-hand side of 'instanceof' is not an object".into())
+                );
             }
             if let Some(has_instance) = vm.well_known_symbols.get(WellKnownSymbol::HasInstance) {
                 let method = vm.get_index(p, constructor, has_instance)?;
@@ -206,153 +264,12 @@ impl Vm {
                 }
             }
             if !vm.is_function(constructor) {
-                return Err(vm.type_error(p, "right-hand side of 'instanceof' is not callable".into()));
+                return Err(
+                    vm.type_error(p, "right-hand side of 'instanceof' is not callable".into())
+                );
             }
             vm.ordinary_has_instance(p, constructor, value)
         })
-    }
-
-    /// `InstanceofOperator(value, constructor)` when it reduces to a prototype-chain walk:
-    /// `constructor` is an unbound function without an own `@@hasInstance`, whose prototype
-    /// holds the native `Function.prototype[@@hasInstance]` as data, whose own `prototype` is
-    /// a data property holding an object, and `value`'s chain has no proxy. Every step is then
-    /// an ordinary data read that runs no guest code and cannot throw; `None` leaves any other
-    /// case, unobserved, to the general path.
-    #[inline(always)]
-    pub fn ordinary_instanceof(
-        &mut self,
-        value: Value,
-        constructor: Value,
-    ) -> Option<bool> {
-        match self.steady_instanceof(value, constructor) {
-            Some(holds) => Some(holds),
-            None => self.ordinary_instanceof_walk(value, constructor),
-        }
-    }
-
-    /// `ordinary_instanceof`'s steady case, which calls nothing: the remembered constructor
-    /// layout and `@@hasInstance` holder, and a primitive or a value whose chain is object
-    /// records up to the prototype or `null`. `None` leaves the rest to
-    /// `ordinary_instanceof_walk`.
-    #[inline(always)]
-    pub fn steady_instanceof(&self, value: Value, constructor: Value) -> Option<bool> {
-        // A primitive is no instance, decided before `prototype` is read
-        // (OrdinaryHasInstance step 3): a value outside the heap, or a string.
-        if Self::primitive_instance(value, &self.heap) {
-            self.steady_instanceof_target(constructor)?;
-            return Some(false);
-        }
-        let target = self.steady_instanceof_target(constructor)?;
-        self.instanceof_chain(value, target)
-    }
-
-    /// Whether `value` is a primitive for `instanceof`: outside the heap, or a string.
-    #[inline(always)]
-    fn primitive_instance(value: Value, heap: &crate::heap::Heap) -> bool {
-        value.direct_object_index().is_none() && (value.heap_index().is_none() || heap.is_string(value))
-    }
-
-    /// The encoded link of `constructor`'s `prototype` object where the steady case holds:
-    /// the remembered constructor layout, the native `@@hasInstance` inherited, and a
-    /// `prototype` that is an object record.
-    #[inline(always)]
-    fn steady_instanceof_target(&self, constructor: Value) -> Option<ProtoLink> {
-        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
-        if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
-            return None;
-        }
-        let (shape, slot) = self.instanceof_constructor_layouts[instanceof_layout_index(object.shape())]?;
-        if shape != object.shape()
-            || object.proto_link() != self.instanceof_has_instance_link && !self.remembers_inheriting_holder(object.proto())
-        {
-            return None;
-        }
-        // SAFETY: the memo names the slot of `prototype` in the shape it holds, which is
-        // never a dictionary's, so the slot exists.
-        let prototype = unsafe { self.heap.property_get_shaped(object, slot) }?;
-        if prototype.is_deleted() {
-            return None;
-        }
-        ProtoLink::object_record(prototype.direct_object_index()?)
-    }
-
-    /// `proved_instanceof` under a current proof of a primitive (`false`, as there) or a direct
-    /// object whose chain is all object records: `None` for anything else (no proof, another
-    /// heap value, a link outside the records), which `proved_instanceof` decides. Calls
-    /// nothing, so a handler's hit path builds no frame.
-    #[inline(always)]
-    pub fn record_instanceof(&self, value: Value, constructor: Value) -> Option<bool> {
-        let proof = &self.instanceof_proofs[instanceof_holder_index(constructor)];
-        if proof.0 != constructor || !proof.2.as_ref().is_some_and(|(watch, cell)| watch.is_published() && cell.holds()) {
-            return None;
-        }
-        let target = proof.1;
-        let Some(record) = value.direct_object_index() else {
-            return (!value.is_heap() || value.direct_string_index().is_some()).then_some(false);
-        };
-        let mut object = self.heap.object_record_by_id(record);
-        loop {
-            let link = object.proto_link();
-            if link == target {
-                return Some(true);
-            }
-            if link == ProtoLink::NULL {
-                return Some(false);
-            }
-            object = self.heap.object_record_by_id(link.object_record_id()?);
-        }
-    }
-
-    /// `steady_instanceof` through the proof `constructor` holds (`Vm::instanceof_proofs`):
-    /// its `prototype` link, read once and kept while no slot or layout of the constructor
-    /// (marked a prototype) changes, nor the chain it inherits `@@hasInstance` through, so a
-    /// use reads neither its layout nor its `prototype`.
-    #[inline(always)]
-    pub fn proved_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
-        let proof = &self.instanceof_proofs[instanceof_holder_index(constructor)];
-        if proof.0 != constructor || !proof.2.as_ref().is_some_and(|(watch, cell)| watch.is_published() && cell.holds()) {
-            return self.prove_instanceof(value, constructor);
-        }
-        let target = proof.1;
-        if Self::primitive_instance(value, &self.heap) {
-            return Some(false);
-        }
-        self.instanceof_chain(value, target)
-    }
-
-    /// `proved_instanceof` without a current proof: the steady case, which then records one.
-    #[inline(never)]
-    fn prove_instanceof(&mut self, value: Value, constructor: Value) -> Option<bool> {
-        let holds = self.steady_instanceof(value, constructor)?;
-        if let Some(target) = self.steady_instanceof_target(constructor)
-            && let Some((shape, link)) = self.heap.function(constructor).map(|function| (function.object.exact_shape(), function.object.proto_link()))
-            && let Some(chain) = self.inheriting_cell(link)
-        {
-            self.heap.mark_prototype(constructor);
-            let watch = crate::code_dependencies::new_dependency();
-            let code: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = watch.clone();
-            // The mark may have changed the exact shape the subscription names.
-            let shape = self.heap.function(constructor).map_or(shape, |function| function.object.exact_shape());
-            // The constructor's own values and layout retire the watch; the chain it inherits
-            // `@@hasInstance` through retires the cell. Another prototype's change leaves both.
-            if crate::heap::hold_prototype_values(shape, &code) {
-                self.instanceof_proofs[instanceof_holder_index(constructor)] = (constructor, target, Some((watch, chain)));
-            }
-        }
-        Some(holds)
-    }
-
-    /// The cell under which a constructor whose prototype `link` names inherits the native
-    /// `@@hasInstance`: of no chain where the link is the native holder's, else the remembered
-    /// holder's (`remember_inheriting_holder`), where it still holds.
-    fn inheriting_cell(&mut self, link: ProtoLink) -> Option<crate::heap::ChainCell> {
-        if link == self.instanceof_has_instance_link {
-            return self.chain_cell(Value::NULL, 0);
-        }
-        let holder = link.prototype();
-        self.instanceof_inheriting_holders[instanceof_holder_index(holder)]
-            .filter(|(held, cell)| *held == holder && cell.holds())
-            .map(|(_, cell)| cell)
     }
 
     /// The object of `value`, a heap object other than a proxy, whose prototype link
@@ -363,58 +280,6 @@ impl Vm {
             return None;
         }
         self.heap.object(value)
-    }
-
-    /// `ordinary_instanceof` in full: whatever its steady case leaves.
-    #[inline(never)]
-    fn ordinary_instanceof_walk(&mut self, value: Value, constructor: Value) -> Option<bool> {
-        let FunctionRecord { kind, object, .. } = self.heap.function(constructor)?;
-        if matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) {
-            return None;
-        }
-        let (shape, holder) = (object.shape(), object.proto());
-        // The layout memo answers the `prototype` read from the cell already in hand.
-        let remembered = match self.instanceof_constructor_layouts[instanceof_layout_index(shape)] {
-            Some((cached, slot)) if cached == shape => Some(self.heap.property_get(object, slot)),
-            _ => None,
-        };
-        let prototype = match remembered {
-            Some(prototype) => prototype?,
-            None => {
-                let slot = self.instanceof_constructor_slot(constructor)?;
-                if !self.shape_is_dictionary(shape) {
-                    self.instanceof_constructor_layouts[instanceof_layout_index(shape)] = Some((shape, slot));
-                }
-                self.heap.property_get(self.object_data(constructor)?, slot)?
-            }
-        };
-        if !self.inherits_native_has_instance(holder) {
-            return None;
-        }
-        if !self.is_object_like(value) {
-            return Some(false);
-        }
-        if !self.is_object_like(prototype) {
-            return None;
-        }
-        // One cell lookup per link: a proxy anywhere on the chain needs the full algorithm.
-        let mut current = value;
-        loop {
-            let next = match self.heap.object_record(current) {
-                Some(object) => object.proto(),
-                None => match self.heap.get(current) {
-                    Some(Cell::Proxy { .. }) => return None,
-                    _ => self.heap.object(current).map_or(Value::NULL, |object| object.proto()),
-                },
-            };
-            if next.is_null() {
-                return Some(false);
-            }
-            if next == prototype {
-                return Some(true);
-            }
-            current = next;
-        }
     }
 
     /// `key in object` for a string key `plain_named_key` admits, along a chain of ordinary
@@ -472,196 +337,21 @@ impl Vm {
         use super::symbol_load_proof::SymbolLoadAnswer;
         let data = self.heap.ordinary_object(object)?;
         let (layout, side) = (data.layout_id(), data.has_side_descriptors());
-        match self.symbol_load_proofs.answer(layout, key) {
+        match self.proof.symbol_load.answer(layout, key) {
             Some(SymbolLoadAnswer::Own(_)) => Some(true),
             Some(SymbolLoadAnswer::Absent) if !side => Some(false),
-            Some(SymbolLoadAnswer::Inherited { .. } | SymbolLoadAnswer::Getter { .. }) if !side => Some(true),
+            Some(SymbolLoadAnswer::Inherited { .. } | SymbolLoadAnswer::Getter { .. }) if !side => {
+                Some(true)
+            }
             Some(_) => None,
             None => match self.prove_load(object, key) {
-                super::object_get::ProvedLoad::Value(_) | super::object_get::ProvedLoad::Getter(_) => Some(true),
+                super::object_get::ProvedLoad::Value(_)
+                | super::object_get::ProvedLoad::Getter(_) => Some(true),
                 super::object_get::ProvedLoad::Absent => Some(false),
                 super::object_get::ProvedLoad::Unproved => None,
             },
         }
     }
-
-    /// `left instanceof right` when it reduces to a prototype-chain walk; `None` for any
-    /// other operator or a case the full algorithm must decide.
-    #[inline(always)]
-    pub fn instanceof_truthy(&mut self, op: u32, left: Value, right: Value) -> Option<bool> {
-        if op != oxc_ast::ast::BinaryOperator::Instanceof as u32 {
-            return None;
-        }
-        self.ordinary_instanceof(left, right)
-    }
-
-    /// The slot of `constructor`'s own data `prototype` when it has no own `@@hasInstance`.
-    fn instanceof_constructor_slot(&mut self, constructor: Value) -> Option<usize> {
-        let has_instance = PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::HasInstance)?);
-        if self.property_attributes(constructor, has_instance).is_some() {
-            return None;
-        }
-        let prototype = PropertyKey::string(self.prototype_atom());
-        if self.property_attributes(constructor, prototype)?.accessor {
-            return None;
-        }
-        Some(self.object_property_slot(constructor, prototype)?.1)
-    }
-
-    /// Whether `holder`'s `@@hasInstance` is the native `Function.prototype[@@hasInstance]`
-    /// as a data property; remembers a holder whose property can never change.
-    /// Whether the `@@hasInstance` a constructor with prototype `holder` inherits is the
-    /// native one held as data (`verify_has_instance_holder`): the first object on the chain
-    /// with an own `@@hasInstance` holds it, and no proxy precedes it. A subclass constructor
-    /// inherits it through its parent constructors.
-    fn inherits_native_has_instance(&mut self, holder: Value) -> bool {
-        if self.remembers_inheriting_holder(holder) {
-            return true;
-        }
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) else {
-            return false;
-        };
-        let mut current = holder;
-        loop {
-            if current == self.instanceof_has_instance_holder {
-                self.remember_inheriting_holder(holder);
-                return true;
-            }
-            if matches!(self.heap.get(current), Some(Cell::Proxy { .. })) {
-                return false;
-            }
-            if self
-                .property_attributes(current, PropertyKey::symbol(symbol))
-                .is_some()
-            {
-                return self.verify_has_instance_holder(current);
-            }
-            let Some(object) = self.heap.object(current) else {
-                return false;
-            };
-            current = object.proto();
-            if current.is_null() {
-                return false;
-            }
-        }
-    }
-
-    /// Whether `holder` holds a current proof that it inherits the native `@@hasInstance`
-    /// (`Vm::instanceof_inheriting_holders`).
-    #[inline(always)]
-    pub(super) fn remembers_inheriting_holder(&self, holder: Value) -> bool {
-        self.instanceof_inheriting_holders[instanceof_holder_index(holder)]
-            .is_some_and(|(held, cell)| held == holder && cell.holds())
-    }
-
-    /// Records that `holder` inherits the remembered native `@@hasInstance` holder, under the
-    /// cell of the links up to it, each marked a prototype first, so a change to any retires
-    /// the record (`Vm::chain_cell`). The native holder's own `@@hasInstance` is read-only and
-    /// non-configurable, so it is no link of the cell.
-    fn remember_inheriting_holder(&mut self, holder: Value) {
-        let mut current = holder;
-        let mut depth = 0u8;
-        while current != self.instanceof_has_instance_holder {
-            let Some(object) = self.heap.object(current) else {
-                return;
-            };
-            current = object.proto();
-            let Some(deeper) = depth.checked_add(1) else {
-                return;
-            };
-            depth = deeper;
-        }
-        if let Some(cell) = self.chain_cell(holder, depth) {
-            self.instanceof_inheriting_holders[instanceof_holder_index(holder)] = Some((holder, cell));
-        }
-    }
-
-    fn verify_has_instance_holder(&mut self, holder: Value) -> bool {
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) else {
-            return false;
-        };
-        let Some(attributes) = self.property_attributes(holder, PropertyKey::symbol(symbol))
-        else {
-            return false;
-        };
-        let native = !attributes.accessor
-            && self.symbol_property(holder, symbol).is_some_and(|method| {
-                matches!(
-                    self.heap.function(method),
-                    Some(FunctionRecord {
-                        kind: FunctionKind::Native(Native::FunctionPrototypeHasInstance),
-                        ..
-                    })
-                )
-            });
-        if native && !attributes.writable && !attributes.configurable {
-            self.set_instanceof_has_instance_holder(holder);
-        }
-        native
-    }
-
-    pub(super) fn set_instanceof_has_instance_holder(&mut self, holder: Value) {
-        self.instanceof_has_instance_holder = holder;
-        self.instanceof_has_instance_link = ProtoLink::of(holder);
-    }
-
-    pub fn ordinary_has_instance(
-        &mut self,
-        p: &ResidualProgram,
-        constructor: Value,
-        value: Value,
-    ) -> Result<bool, JsError> {
-        let _stack = self.enter_stack()?;
-        self.with_call_roots([constructor, value], |vm| {
-            if !vm.is_function(constructor) {
-                return Ok(false);
-            }
-            let bound_env = match vm.heap.function(constructor) {
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionBoundCall),
-                    env,
-                    ..
-                }) => Some(*env),
-                _ => None,
-            };
-            if let Some(env) = bound_env {
-                let target_atom = vm.runtime_atoms.bound_target;
-                let target = vm
-                    .own_property(env, target_atom)
-                    .unwrap_or(Value::UNDEFINED);
-                return vm.instanceof(p, value, target);
-            }
-            if !vm.is_object_like(value) {
-                return Ok(false);
-            }
-            let prototype_atom = vm.prototype_atom();
-            let prototype = vm.get_property(p, constructor, prototype_atom)?;
-            if !vm.is_object_like(prototype) {
-                return Err(vm.type_error(p, "instanceof prototype is not an object".into()));
-            }
-            vm.with_call_roots([prototype], |vm| {
-                let current_root = vm.heap.root(value);
-                let result = (|| {
-                    loop {
-                        let current = vm
-                            .root_value(current_root)
-                            .expect("rooted instanceof traversal object");
-                        let next = vm.object_get_prototype_of(p, current)?;
-                        vm.heap.update_root(current_root, next);
-                        if next.is_null() {
-                            return Ok(false);
-                        }
-                        if next == prototype {
-                            return Ok(true);
-                        }
-                    }
-                })();
-                vm.heap.release_root(current_root);
-                result
-            })
-        })
-    }
-
 }
 
 fn compare_numbers(left: f64, right: f64, operator: super::operations::RelationalOperator) -> bool {
@@ -686,7 +376,11 @@ fn compare_bigint_string(heap: &Heap, left: Value, right: Value) -> Option<Optio
 /// The ordering of two BigInt values, or of a BigInt and a Number (`None` for a NaN
 /// Number); `None` outside those pairs. Shared by the relational operators and by
 /// `bigint_relation`, the fast path of the operators in `dispatch_fast`.
-pub(super) fn compare_bigint_values(heap: &Heap, left: Value, right: Value) -> Option<Option<Ordering>> {
+pub(super) fn compare_bigint_values(
+    heap: &Heap,
+    left: Value,
+    right: Value,
+) -> Option<Option<Ordering>> {
     match (
         heap.get(left),
         heap.get(right),
@@ -697,9 +391,9 @@ pub(super) fn compare_bigint_values(heap: &Heap, left: Value, right: Value) -> O
         (Some(Cell::BigInt(bigint)), _, _, Some(number)) => {
             Some(crate::staged::bigint_small::number_ordering(bigint, number))
         }
-        (_, Some(Cell::BigInt(bigint)), Some(number), _) => {
-            Some(crate::staged::bigint_small::number_ordering(bigint, number).map(Ordering::reverse))
-        }
+        (_, Some(Cell::BigInt(bigint)), Some(number), _) => Some(
+            crate::staged::bigint_small::number_ordering(bigint, number).map(Ordering::reverse),
+        ),
         _ => None,
     }
 }
@@ -713,5 +407,7 @@ pub(super) fn instanceof_layout_index(shape: u32) -> usize {
 /// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its cell.
 #[inline(always)]
 fn instanceof_holder_index(holder: Value) -> usize {
-    holder.heap_index().map_or(0, |index| index as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS)
+    holder
+        .heap_index()
+        .map_or(0, |index| index as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS)
 }

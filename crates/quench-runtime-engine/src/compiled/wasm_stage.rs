@@ -2,16 +2,16 @@
 //! through the staged rules (`staged::wasm::integer_binary`, `staged::wasm_float`), so traps and
 //! their order are the interpreter's. The operators themselves are the machine's
 //! (`emit_machine`).
+use super::{AnalysisState, Emitter, Kind, Slot};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{AnalysisState, Emitter, Kind, Slot};
+use cranelift_codegen::ir;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::{Width, integer_binary};
 use quench_runtime::staged::wasm_float::{convert, float_binary};
 use quench_runtime::staged::wasm_operation::{Operand, WasmOperation};
 use quench_runtime::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
-use cranelift_codegen::ir;
 use std::convert::Infallible;
 
 /// The value of a result a stage with no exit cannot fail.

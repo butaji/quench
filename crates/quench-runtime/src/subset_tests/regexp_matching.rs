@@ -7,7 +7,9 @@ use super::*;
 #[test]
 fn regexp_split_observes_exec_replaced_by_its_limit() {
     assert_eq!(
-        output("const r = /a/[Symbol.split]('abba', { valueOf() { RegExp.prototype.exec = () => null; return 100; } }); print(r.length);"),
+        output(
+            "const r = /a/[Symbol.split]('abba', { valueOf() { RegExp.prototype.exec = () => null; return 100; } }); print(r.length);"
+        ),
         ["1"]
     );
 }
@@ -46,16 +48,14 @@ out.push(run(/b/y, "abc"), run(/c/y, "abc"));
 print(out.join(" "));
 })();
 "#;
-    assert_eq!(output(source), ["200 200 200 200 0 0 200 200 200 200 200 200 200  200 0"]);
+    assert_eq!(
+        output(source),
+        ["200 200 200 200 0 0 200 200 200 200 200 200 200  200 0"]
+    );
 }
 
-#[test]
-fn sticky_searches_their_start_set_excludes_keep_their_matches() {
-    // A sticky search whose one position admits no match start is refused before the
-    // subject is prepared (`Regex::excludes_search`): starts in and past the subject, the
-    // subject's start and end edges, multiline and caseless patterns, non-ASCII and astral
-    // units, empty matches, lookbehind and a global sticky regexp. Node 26 prints the same.
-    let source = r#"
+/// The `source` text of `sticky_searches_their_start_set_excludes_keep_their_matches`.
+const STICKY_SEARCHES_THEIR_START_SET_EXCLUDES_KEEP_THEIR_MATCHES_SOURCE: &str = r#"
 (function () {
 const cases = [
   [/[a-z]+/y, "12abc def", [0, 1, 2, 5, 6, 9, 10]],
@@ -89,15 +89,24 @@ for (let round = 0; round < 300; round++) {
 print(rounds[0] === rounds[299] ? rounds[0] : "unsteady");
 })();
 "#;
-    assert_eq!(output(source), ["-0f0 -0f0 2abc5t5 -0f0 6def9t9 -0f0 -0f0 0a1t1 1b2t2 -0f0 -0f0 4b5t5 -0f0 0a1t1 -0f0 2a3t3 3b4t4 -0f0 -0f0 -0f0 33t3 -0f0 1q2t2 22t2 0ét2t2 -0f0 2ét4t4 0a1t1 1😀x4t4 -0f0 -0f0 1é2t2 2b3t3 -0f0 00t0 11t1 22t2 -0f0 -0f0 1a2t2 -0f0 -0f0 2foo5t5 -0f0 1b2t2 0 12t2 112t2 -0f0 324t4 "]);
-}
 
 #[test]
-fn unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead() {
-    // RegExpBuiltinExec reads a Unicode-mode `lastIndex` inside a surrogate pair as the
-    // index of the code point holding it, the pair's lead: a sticky match may start there,
-    // and a global search starts there rather than past the pair (Node's results).
-    let source = r#"
+fn sticky_searches_their_start_set_excludes_keep_their_matches() {
+    // A sticky search whose one position admits no match start is refused before the
+    // subject is prepared (`Regex::excludes_search`): starts in and past the subject, the
+    // subject's start and end edges, multiline and caseless patterns, non-ASCII and astral
+    // units, empty matches, lookbehind and a global sticky regexp. Node 26 prints the same.
+    let source = STICKY_SEARCHES_THEIR_START_SET_EXCLUDES_KEEP_THEIR_MATCHES_SOURCE;
+    assert_eq!(
+        output(source),
+        [
+            "-0f0 -0f0 2abc5t5 -0f0 6def9t9 -0f0 -0f0 0a1t1 1b2t2 -0f0 -0f0 4b5t5 -0f0 0a1t1 -0f0 2a3t3 3b4t4 -0f0 -0f0 -0f0 33t3 -0f0 1q2t2 22t2 0ét2t2 -0f0 2ét4t4 0a1t1 1😀x4t4 -0f0 -0f0 1é2t2 2b3t3 -0f0 00t0 11t1 22t2 -0f0 -0f0 1a2t2 -0f0 -0f0 2foo5t5 -0f0 1b2t2 0 12t2 112t2 -0f0 324t4 "
+        ]
+    );
+}
+
+/// The `source` text of `unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead`.
+const UNICODE_REGEXP_LAST_INDEX_INSIDE_A_SURROGATE_PAIR_STARTS_AT_ITS_LEAD_SOURCE: &str = r#"
     (function () {
       const s = "a\u{1F600}x";
       const out = [];
@@ -135,6 +144,13 @@ fn unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead() {
       for (const line of out) console.log(line);
     })();
 "#;
+
+#[test]
+fn unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead() {
+    // RegExpBuiltinExec reads a Unicode-mode `lastIndex` inside a surrogate pair as the
+    // index of the code point holding it, the pair's lead: a sticky match may start there,
+    // and a global search starts there rather than past the pair (Node's results).
+    let source = UNICODE_REGEXP_LAST_INDEX_INSIDE_A_SURROGATE_PAIR_STARTS_AT_ITS_LEAD_SOURCE;
     let expected = r#"
         exec /\u{1F600}x|a/uy @1:1|["😀x"]|li=4
         test:true|li=4

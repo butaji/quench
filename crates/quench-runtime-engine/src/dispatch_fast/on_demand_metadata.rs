@@ -1,8 +1,8 @@
 //! Lane metadata made only once a reader needs it: interpreted execution keeps what the
 //! interpreter reads, not what a tier it never runs would.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 #[quench_macros::ext(DispatchFastOnDemandMetadataVm)]
 impl Vm {
@@ -10,7 +10,11 @@ impl Vm {
     /// JavaScript tiers inline a site's callees (`site_targets_in_lane`), so interpreted
     /// execution keeps no history, as V8's jitless mode allocates no feedback for an
     /// optimizing compiler it never runs (mandreel: 12.5 MB of history at its peak).
-    pub(crate) fn note_site_callee(&self, link: &std::cell::Cell<u16>, target: crate::compiled::CallTarget) {
+    pub(crate) fn note_site_callee(
+        &self,
+        link: &std::cell::Cell<u16>,
+        target: crate::compiled::CallTarget,
+    ) {
         if self.tier_may_run(crate::compiled::admission::Tier::ANY) {
             self.lane_stack.note_site_callee(link, target);
         }
@@ -25,11 +29,15 @@ impl Vm {
 /// 14 MB; babylonjs's module scope: 124K records, each iteration). Where a return already
 /// `retired`, only a caller that loops takes its view here; any other frame returns at its
 /// call record on the general path (`frame_return`).
-pub(crate) fn lane_completes_return(cx: *mut LaneContext, call: &PendingGeneralCall, frame: usize, retired: bool) -> bool {
+pub(crate) fn completes_return_in_lane(
+    cx: *mut LaneContext,
+    call: &PendingGeneralCall,
+    frame: usize,
+    retired: bool,
+) -> bool {
     let vm = unsafe { vm(cx) };
     call.caller + 1 == frame
         && frame + 1 == vm.frames.len()
-        && vm.lane_stack.body_boundary != Some(frame)
         && !call.completion.completes_on_general_path()
         && (!caller_runs_general(cx, call) || retired && caller_loops(cx, call))
 }
@@ -49,40 +57,106 @@ fn caller_runs_general(cx: *mut LaneContext, call: &PendingGeneralCall) -> bool 
             None => return false,
         },
     };
-    views.get(function).is_some_and(|view| quench_runtime::vm::program_store::derived_lane_view(view).is_none())
+    views
+        .get(function)
+        .is_some_and(|view| quench_runtime::vm::program_store::derived_lane_view(view).is_none())
 }
 
 /// Whether `call`'s caller loops, so its view repays itself where its loop runs on.
 fn caller_loops(cx: *mut LaneContext, call: &PendingGeneralCall) -> bool {
     let vm = unsafe { vm(cx) };
-    let program = call.caller_program.as_ref().map_or(unsafe { (*cx).program }, |saved| saved.id);
-    vm.programs.function_loops(program, vm.frames[call.caller].function)
+    let program = call
+        .caller_program
+        .as_ref()
+        .map_or(unsafe { (*cx).program }, |saved| saved.id);
+    vm.programs
+        .function_loops(program, vm.frames[call.caller].function)
 }
 
 /// A helper call to a callee the caller's code could call by its entry, which it compiled before: past
 /// `late_call_calls` the body specializes again and a calling loop region's code goes (`LoopTier::late_callee`),
 /// answered true so the call leaves the region. A settled site (`LaneContext::late_settled`) counts no more.
-pub(crate) fn record_late_call(cx: *mut LaneContext, ip: Ip, target: &ScriptCallTarget, argc: u16) -> bool {
+pub(crate) fn record_late_call(
+    cx: *mut LaneContext,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    argc: u16,
+) -> bool {
     // A loop region's direct call of another closure of the function it plans rebinds to it (`DirectCallee::bound`): the
     // site's plan stands, so the call counts as no late callee.
-    if crate::compiled::direct_callee::rebind_closure(cx, ip, target, argc) { return false; }
-    if unsafe { (*cx).late_settled } == ip { return false; }
+    if crate::compiled::direct_callee::rebind_closure(cx, ip, target, argc) {
+        return false;
+    }
+    if unsafe { (*cx).callee.late_settled } == ip {
+        return false;
+    }
     let vm = unsafe { vm(cx) };
-    // The innermost frame's function: a native callee's frame is linked, so it is the activation's.
-    let function = match vm.lane_stack.top_frame() {
-        Some(activation) => activation.function(),
-        None => { let Some(frame) = vm.frames.get(unsafe { (*cx).frame() }) else { return false }; frame.function }
+    let Some(function) = innermost_function(cx, vm) else {
+        return false;
     };
-    let Some(caller) = unsafe { &*(*cx).views }.get(function as usize).and_then(super::program_store::derived_lane_view) else { return false };
-    if !caller.owns_record(ip) { return false; }
+    let Some(caller) = unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(super::program_store::derived_lane_view)
+    else {
+        return false;
+    };
+    if !caller.owns_record(ip) {
+        return false;
+    }
     if caller.note_late_call() {
-        // A callee still warming toward its body is called by its entry once it has one: count again until then.
-        if unsafe { &*(*cx).views }.get(target.function as usize).and_then(super::program_store::derived_lane_view).is_some_and(|own| own.warming()) { caller.recount_late_calls(); return false; }
-        if direct_callee_in_lane(vm, caller, function, 0, argc, *target).is_none() { return false; }
-        caller.respecialize();
-        let (pc, region) = (unsafe { pc_in_view(caller.records(), ip) } as u32, unsafe { (*cx).region_payload } != 0);
-        return caller.loops.iter().filter(|site| region && (site.header..=site.backedge).contains(&pc))
-            .fold(false, |left, site| site.tier.borrow_mut().late_callee(site.tiers) | left);
-    } else if caller.late_calls_settled() { unsafe { (*cx).late_settled = ip } }
+        return late_callee_in_loops(cx, vm, ip, caller, function, target, argc);
+    } else if caller.late_calls_settled() {
+        unsafe { (*cx).callee.late_settled = ip }
+    }
     false
+}
+
+/// The function of the innermost frame a late call is made from: a native callee's frame is linked, so it is
+/// the activation's.
+fn innermost_function(cx: *mut LaneContext, vm: &Vm) -> Option<u32> {
+    match vm.lane_stack.top_frame() {
+        Some(activation) => Some(activation.function()),
+        None => vm
+            .frames
+            .get(unsafe { (*cx).frame() })
+            .map(|frame| frame.function),
+    }
+}
+
+/// The late call that `caller` counted past `late_call_calls` (`record_late_call`): a callee still warming is
+/// counted again, else the caller respecializes and the loops of its region at `ip` answer whether the call
+/// leaves them.
+fn late_callee_in_loops(
+    cx: *mut LaneContext,
+    vm: &Vm,
+    ip: Ip,
+    caller: &LaneView,
+    function: u32,
+    target: &ScriptCallTarget,
+    argc: u16,
+) -> bool {
+    // A callee still warming toward its body is called by its entry once it has one: count again until then.
+    if unsafe { &*(*cx).views }
+        .get(target.function as usize)
+        .and_then(super::program_store::derived_lane_view)
+        .is_some_and(|own| own.warming())
+    {
+        caller.recount_late_calls();
+        return false;
+    }
+    if direct_callee_in_lane(vm, caller, function, 0, argc, *target).is_none() {
+        return false;
+    }
+    caller.respecialize();
+    let (pc, region) = (
+        unsafe { pc_in_view(caller.records(), ip) } as u32,
+        unsafe { (*cx).region_payload } != 0,
+    );
+    caller
+        .loops
+        .iter()
+        .filter(|site| region && (site.header..=site.backedge).contains(&pc))
+        .fold(false, |left, site| {
+            site.tier.borrow_mut().late_callee(site.tiers) | left
+        })
 }

@@ -51,15 +51,18 @@ pub(crate) enum Error {
 
 /// The value of a BigInt literal; OXC normalizes its digits to base 10 without separators.
 pub(crate) fn decimal_literal(digits: &str) -> BigInt {
-    digits.parse().expect("OXC normalizes BigInt literal digits to base 10")
+    digits
+        .parse()
+        .expect("OXC normalizes BigInt literal digits to base 10")
 }
 
 /// The Number nearest `value`, ties to even; magnitudes past the finite range are infinite.
 pub(crate) fn to_f64(value: &BigInt) -> f64 {
-    num_traits::ToPrimitive::to_f64(value).unwrap_or_else(|| if value.sign() == Sign::Minus {
-        f64::NEG_INFINITY
-    } else {
-        f64::INFINITY
+    num_traits::ToPrimitive::to_f64(value).unwrap_or_else(|| {
+        if value.sign() == Sign::Minus {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }
     })
 }
-

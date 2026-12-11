@@ -3,6 +3,7 @@
 use super::*;
 
 impl Vm {
+    #[quench_macros::test_visible]
     pub(in crate::vm) fn array_iterator_native(
         &mut self,
         p: &ResidualProgram,
@@ -52,7 +53,9 @@ impl Vm {
             match vm.array_iterator_item(p, iterator, source, kind, index)? {
                 Some((value, _)) => Ok(Some(value)),
                 None => {
-                    if let Some(IteratorRecord { done, source, .. }) = vm.heap.iterator_mut(iterator) {
+                    if let Some(IteratorRecord { done, source, .. }) =
+                        vm.heap.iterator_mut(iterator)
+                    {
                         *done = true;
                         *source = Value::UNDEFINED;
                     }
@@ -68,7 +71,7 @@ impl Vm {
     /// record.
     #[inline(always)]
     pub(in crate::vm) fn proved_step_native(&self, method: Value, step: StepNative) -> bool {
-        let proof = &self.step_native_proofs[step as usize];
+        let proof = &self.proof.step_native[step as usize];
         (proof.method.get() == method.to_bits()
             && proof.epoch.get() == self.heap.collection_epoch()
             && proof.realm.get() == self.realm.globals)
@@ -84,7 +87,7 @@ impl Vm {
         };
         let proved = self.is_current_realm_native(method, native);
         if proved {
-            let proof = &self.step_native_proofs[step as usize];
+            let proof = &self.proof.step_native[step as usize];
             proof.method.set(method.to_bits());
             proof.epoch.set(self.heap.collection_epoch());
             proof.realm.set(self.realm.globals);
@@ -100,12 +103,12 @@ impl Vm {
     /// (`RealmNativeProofs`): a hit is one compare, with no record read.
     #[inline]
     pub(in crate::vm) fn is_current_realm_native(&self, value: Value, native: Native) -> bool {
-        if self.is_shared_native_of(value, native) || self.realm_native_proofs.holds(value, native) {
+        if self.is_shared_native_of(value, native) || self.proof.realm_native.holds(value, native) {
             return true;
         }
         let proved = self.prove_current_realm_native(value, native);
         if proved {
-            self.realm_native_proofs.note(value, native);
+            self.proof.realm_native.note(value, native);
         }
         proved
     }
@@ -126,7 +129,10 @@ impl Vm {
     /// leaving the iterator exhausted, when each remaining step is a Get of a present data
     /// element or of a hole nothing fills (`holes_read_undefined`): no indexed descriptors,
     /// sparse elements or arguments mapping. `None` leaves the steps to run one by one.
-    pub(in crate::vm) fn take_present_array_values(&mut self, iterator: Value) -> Option<Vec<Value>> {
+    pub(in crate::vm) fn take_present_array_values(
+        &mut self,
+        iterator: Value,
+    ) -> Option<Vec<Value>> {
         let Some(IteratorRecord {
             source,
             kind: IteratorKind::Array | IteratorKind::ArrayValues,
@@ -139,6 +145,18 @@ impl Vm {
             return None;
         };
         let (source, position) = (*source, ext.position(*index));
+        let rest = self.present_values_from(source, position)?;
+        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
+            *done = true;
+            *source = Value::UNDEFINED;
+        }
+        Some(rest)
+    }
+
+    /// The values of array `source` from `position` on, a hole that nothing fills read as
+    /// `undefined`; `None` where indexed descriptors, sparse storage, an arguments mapping or such
+    /// a hole leaves the steps to run one by one.
+    fn present_values_from(&self, source: Value, position: usize) -> Option<Vec<Value>> {
         let array = self.heap.array(source)?;
         if array.has_indexed_descriptors()
             || array.is_arguments_object()
@@ -148,22 +166,33 @@ impl Vm {
         }
         let elements = array.elements();
         if position > elements.len()
-            || (elements.range(position..elements.len()).any(|value| value.is_deleted()) && !self.holes_read_undefined(source))
+            || (elements
+                .range(position..elements.len())
+                .any(|value| value.is_deleted())
+                && !self.holes_read_undefined(source))
         {
             return None;
         }
-        let rest: Vec<Value> = elements.range(position..elements.len()).map(|value| if value.is_deleted() { Value::UNDEFINED } else { value }).collect();
-        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-            *done = true;
-            *source = Value::UNDEFINED;
-        }
-        Some(rest)
+        Some(
+            elements
+                .range(position..elements.len())
+                .map(|value| {
+                    if value.is_deleted() {
+                        Value::UNDEFINED
+                    } else {
+                        value
+                    }
+                })
+                .collect(),
+        )
     }
 
     /// Whether `method` is this realm's %ArrayIteratorPrototype%.next and `iterator` one of
     /// its array iterators, so a step may run without the call and its result object.
     pub(in crate::vm) fn steps_as_array_iterator(&self, iterator: Value, method: Value) -> bool {
-        self.heap.iterator(iterator).is_some_and(|record| record.kind.is_array_iterator())
+        self.heap
+            .iterator(iterator)
+            .is_some_and(|record| record.kind.is_array_iterator())
             && self.proved_step_native(method, StepNative::ArrayIteratorNext)
     }
 
@@ -175,19 +204,33 @@ impl Vm {
     pub fn iteration_step(&self, iterator: Value, method: Value) -> IterationStep {
         match self.heap.iterator(iterator) {
             Some(IteratorRecord { kind, .. })
-                if kind.is_array_iterator() && self.proved_step_native(method, StepNative::ArrayIteratorNext) =>
+                if kind.is_array_iterator()
+                    && self.proved_step_native(method, StepNative::ArrayIteratorNext) =>
             {
                 // A keys or entries step makes its value (`Vm::step_array_entry`), as a
                 // collection's step does.
-                if matches!(kind, IteratorKind::Array | IteratorKind::ArrayValues) { IterationStep::Array } else { IterationStep::Collection }
+                if kind.is_array_values_iterator() {
+                    IterationStep::Array
+                } else {
+                    IterationStep::Collection
+                }
             }
-            Some(IteratorRecord { kind: IteratorKind::Generator, ext, .. })
-                if ext.generator.as_ref().is_some_and(|record| !record.is_executing())
-                    && self.proved_step_native(method, StepNative::GeneratorNext) =>
+            Some(IteratorRecord {
+                kind: IteratorKind::Generator,
+                ext,
+                ..
+            }) if ext
+                .generator
+                .as_ref()
+                .is_some_and(|record| !record.is_executing())
+                && self.proved_step_native(method, StepNative::GeneratorNext) =>
             {
                 IterationStep::Generator
             }
-            Some(IteratorRecord { kind, .. }) if collection_steps::next_native(*kind).is_some_and(|native| self.is_current_realm_native(method, native)) => {
+            Some(IteratorRecord { kind, .. })
+                if collection_steps::next_native(*kind)
+                    .is_some_and(|native| self.is_current_realm_native(method, native)) =>
+            {
                 IterationStep::Collection
             }
             _ => IterationStep::Call,
@@ -213,10 +256,16 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.as_native_activation(Native::GeneratorNext, method, |vm| {
             vm.check_execution_interrupt()?;
-            let step = vm.with_call_roots([generator], |vm| vm.resume_generator_step(p, generator, &[], None))?;
+            let step = vm.with_call_roots([generator], |vm| {
+                vm.resume_generator_step(p, generator, &[], None)
+            })?;
             Ok(match step {
-                super::super::generator::GeneratorStep::Yielded(value) => vm.reused_iterator_result(value, false),
-                super::super::generator::GeneratorStep::Done(value) => vm.reused_iterator_result(value, true),
+                super::super::generator::GeneratorStep::Yielded(value) => {
+                    vm.reused_iterator_result(value, false)
+                }
+                super::super::generator::GeneratorStep::Done(value) => {
+                    vm.reused_iterator_result(value, true)
+                }
                 super::super::generator::GeneratorStep::Delegated(result) => result,
             })
         })
@@ -248,27 +297,40 @@ impl Vm {
             if kind == IteratorKind::ArrayKeys {
                 return Ok(Some((Value::number(index as f64), None)));
             }
-            let value = match typed_length {
-                Some(_) => {
-                    let Some(value) = vm.typed_array_get(source, index) else {
-                        return Ok(None);
-                    };
-                    value
-                }
-                None => vm.get_index(p, source, Value::number(index as f64))?,
+            let Some(value) = vm.array_step_value(p, source, index, typed_length)? else {
+                return Ok(None);
             };
             Ok(match kind {
                 IteratorKind::ArrayValues | IteratorKind::Array => Some((value, None)),
-                IteratorKind::ArrayEntries => {
-                    let entry = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                            Self::empty_object(vm.array_proto),
-                            vec![Value::number(index as f64), value],
-                        ));
-                    Some((entry, None))
-                }
+                IteratorKind::ArrayEntries => Some((vm.array_index_entry(index, value), None)),
                 _ => None,
             })
         })
+    }
+
+    /// The element a values step of `source` yields at `index`: a typed array's element, which
+    /// is `None` when it has none there, or a plain array's property.
+    fn array_step_value(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        index: usize,
+        typed_length: Option<usize>,
+    ) -> Result<Option<Value>, JsError> {
+        match typed_length {
+            Some(_) => Ok(self.typed_array_get(source, index)),
+            None => self
+                .get_index(p, source, Value::number(index as f64))
+                .map(Some),
+        }
+    }
+
+    /// The `[index, value]` entry an entries step yields.
+    fn array_index_entry(&mut self, index: usize, value: Value) -> Value {
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.proto.array),
+            vec![Value::number(index as f64), value],
+        ))
     }
 
     /// CreateIterResultObject: a fresh ordinary object whose `value` and `done` are data
@@ -294,27 +356,16 @@ impl Vm {
         self.step_present_element(iterator, source, position)
     }
 
-    /// `step_present_array_value` for a step calling `method`, when `method` is the shared
-    /// %ArrayIteratorPrototype%.next the native table roots (`NativeTable::get`). That function
-    /// is the one `is_current_realm_native(method, ArrayIteratorNext)` admits (`is_shared_native`),
-    /// so the check is one compare against the table, with no heap read. Any other `method`
-    /// answers `None`, and the caller takes the general dispatch, which makes the full check.
-    #[inline(always)]
-    pub(in crate::vm) fn array_values_step(&mut self, iterator: Value, method: Value) -> Option<Option<Value>> {
-        if self.natives.get(Native::ArrayIteratorNext) != Some(method) {
-            return None;
-        }
-        self.step_present_array_value(iterator)
-    }
-
     /// An iterator result `{ value, done }` whose object no code but the step that reads it
-    /// back observes (a `Call` the lane recognises as an iteration step, `iterator_step_miss`):
+    /// back observes (a `Call` the lane recognises as an iteration step, the general step):
     /// one object, rewritten by each such step, in place of a fresh one per step.
     pub fn reused_iterator_result(&mut self, value: Value, done: bool) -> Value {
-        let result = self.reused_iterator_result;
+        let result = self.reuse.iterator_result;
         if result.is_undefined() {
-            let result = self.iterator_result(value, done).expect("an iterator result allocates");
-            self.reused_iterator_result = result;
+            let result = self
+                .iterator_result(value, done)
+                .expect("an iterator result allocates");
+            self.reuse.iterator_result = result;
             return result;
         }
         let done = if done { Value::TRUE } else { Value::FALSE };
@@ -330,19 +381,19 @@ impl Vm {
         // Its two slots are the inline ones, so the header of the realm's prototype and the
         // shape, derived once, makes every result (`Heap::alloc_object_from_header`).
         const _: () = assert!(crate::value_vec::INLINE_PROPERTY_COUNT == 2);
-        let header = match self.iterator_result_header {
+        let header = match self.shape.iterator_result_header {
             Some((derived_for, header)) if derived_for == prototype => header,
             cached => {
                 let shape = match cached {
                     Some((_, header)) => header.shape(),
                     None => {
                         // `ITERATOR_RESULT_VALUE_SLOT` and `ITERATOR_RESULT_DONE_SLOT` name these slots.
-                        let atoms = [self.runtime_atoms.value, self.runtime_atoms.done];
+                        let atoms = [self.atom.runtime.value, self.atom.runtime.done];
                         self.literal_shape(&atoms)
                     }
                 };
                 let header = crate::heap::InlineObjectHeader::of(prototype, shape);
-                self.iterator_result_header = Some((prototype, header));
+                self.shape.iterator_result_header = Some((prototype, header));
                 header
             }
         };

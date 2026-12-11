@@ -16,23 +16,32 @@ impl FunctionCompiler<'_, '_> {
         let Expression::StaticMemberExpression(member) = &value.callee else {
             return false;
         };
-        if member.optional || !matches!(member.property.name.as_str(), "replace" | "match" | "search" | "split") {
+        if member.optional
+            || !matches!(
+                member.property.name.as_str(),
+                "replace" | "match" | "search" | "split"
+            )
+        {
             return false;
         }
         if !matches!(value.arguments.first(), Some(Argument::RegExpLiteral(_))) {
             return false;
         }
-        value.arguments.iter().skip(1).all(|argument| match argument {
-            Argument::StringLiteral(_)
-            | Argument::NumericLiteral(_)
-            | Argument::BooleanLiteral(_)
-            | Argument::NullLiteral(_)
-            | Argument::Identifier(_)
-            | Argument::FunctionExpression(_)
-            | Argument::ArrowFunctionExpression(_) => true,
-            Argument::TemplateLiteral(template) => template.expressions.is_empty(),
-            _ => false,
-        })
+        value
+            .arguments
+            .iter()
+            .skip(1)
+            .all(|argument| match argument {
+                Argument::StringLiteral(_)
+                | Argument::NumericLiteral(_)
+                | Argument::BooleanLiteral(_)
+                | Argument::NullLiteral(_)
+                | Argument::Identifier(_)
+                | Argument::FunctionExpression(_)
+                | Argument::ArrowFunctionExpression(_) => true,
+                Argument::TemplateLiteral(template) => template.expressions.is_empty(),
+                _ => false,
+            })
     }
 
     /// `f.apply(receiver, arguments)`, or of a rest alias (`compile::rest_alias`): passes the
@@ -65,7 +74,10 @@ impl FunctionCompiler<'_, '_> {
         result
     }
 
-    pub(in crate::compile::ast) fn arguments(&mut self, values: &[Argument<'_>]) -> (Register, u16) {
+    pub(in crate::compile::ast) fn arguments(
+        &mut self,
+        values: &[Argument<'_>],
+    ) -> (Register, u16) {
         self.arguments_with_regexp_callee(values, None)
     }
 
@@ -94,7 +106,9 @@ impl FunctionCompiler<'_, '_> {
         // `f(...iterable)`: the call iterates its one spread itself (`Op::CallSpread`), so
         // an intact array passes its elements without an argument array.
         let (op, arguments) = match values {
-            [Argument::SpreadElement(spread)] => (Op::CallSpread, self.expression(&spread.argument)),
+            [Argument::SpreadElement(spread)] => {
+                (Op::CallSpread, self.expression(&spread.argument))
+            }
             _ => (Op::CallArray, self.spread_arguments(values)),
         };
         let base = self.next_reg;
@@ -111,14 +125,17 @@ impl FunctionCompiler<'_, '_> {
         result
     }
 
-    pub(in crate::compile::ast) fn spread_arguments(&mut self, values: &[Argument<'_>]) -> Register {
+    pub(in crate::compile::ast) fn spread_arguments(
+        &mut self,
+        values: &[Argument<'_>],
+    ) -> Register {
         let elements = values
             .iter()
             .map(|argument| match argument {
                 Argument::SpreadElement(spread) => AccumulatedElement::Spread(&spread.argument),
-                argument => {
-                    AccumulatedElement::Value(argument.as_expression().expect("expression argument"))
-                }
+                argument => AccumulatedElement::Value(
+                    argument.as_expression().expect("expression argument"),
+                ),
             })
             .collect::<Vec<_>>();
         self.accumulated_array(&elements)

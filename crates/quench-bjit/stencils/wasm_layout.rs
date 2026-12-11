@@ -6,10 +6,6 @@
 
 use crate::wasm_kinds::*;
 
-#[macro_use]
-#[path = "../../quench-runtime/src/staged/wasm_lists.rs"]
-mod wasm_lists;
-
 macro_rules! page_bits_constant {
     ($bits:expr) => {
         /// The log2 of a Wasm page. The runtime asserts it equals its `WASM_PAGE_BITS`

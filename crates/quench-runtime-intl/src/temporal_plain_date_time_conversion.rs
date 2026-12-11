@@ -1,7 +1,7 @@
 use crate::intl_prelude::*;
 mod annotations;
-pub(super) use annotations::validate_annotations;
 use crate::temporal_date_parse::{ISO_DAY_DIGITS, ISO_MONTH_DIGITS, ISO_YEAR_DIGITS};
+pub(super) use annotations::validate_annotations;
 const MAX_ISO_TIME_ZONE_OFFSET_DIGITS: usize = 5;
 
 pub(super) const MIN_PLAIN_DATE_TIME_DATE: (i32, u32, u32) = (-271_821, 4, 19);
@@ -74,8 +74,7 @@ pub(super) fn to_time_with_options(
         return Ok(time);
     }
     if let Some(Cell::TemporalZonedDateTime { instant, .. }) = vm.heap_reads().get(value) {
-        let (epoch_nanoseconds, time_zone) =
-            (instant.epoch_nanoseconds, instant.time_zone.clone());
+        let (epoch_nanoseconds, time_zone) = (instant.epoch_nanoseconds, instant.time_zone.clone());
         return zoned_date_time_time(vm, p, epoch_nanoseconds, &time_zone, options);
     }
     if vm.is_string(value) {
@@ -104,10 +103,13 @@ fn zoned_date_time_time(
     options: Value,
 ) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
     validate_overflow_options_type(vm, p, options)?;
-    let local = crate::temporal_zoned_date_time::zoned_date_time_fields(epoch_nanoseconds, time_zone)
-        .ok_or_else(|| vm.range_error(p, "Invalid time".into()))?;
+    let local =
+        crate::temporal_zoned_date_time::zoned_date_time_fields(epoch_nanoseconds, time_zone)
+            .ok_or_else(|| vm.range_error(p, "Invalid time".into()))?;
     let _ = vm.plain_date_overflow(p, options)?;
-    Ok(std::array::from_fn(|index| local[LOCAL_TIME_FIELDS_OFFSET + index]))
+    Ok(std::array::from_fn(|index| {
+        local[LOCAL_TIME_FIELDS_OFFSET + index]
+    }))
 }
 
 fn validate_overflow_options_type(
@@ -127,7 +129,10 @@ pub(super) fn to_date_time(
     value: Value,
     options: Value,
 ) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
-    if matches!(vm.heap_reads().get(value), Some(Cell::TemporalPlainDate { .. })) {
+    if matches!(
+        vm.heap_reads().get(value),
+        Some(Cell::TemporalPlainDate { .. })
+    ) {
         let _ = vm.plain_date_overflow(p, options)?;
         return Ok([0; TIME_FIELD_COUNT]);
     }

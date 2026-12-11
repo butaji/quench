@@ -165,7 +165,7 @@ impl TraceState {
                     .enabled
                     .values()
                     .any(|entry| entry.categories.iter().any(|name| name == category))
-        })
+        }) // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): the trace channel registry must derive its names from crates/quench-runtime/src/vm/switches.rs, not a second list
     }
 
     fn timestamp(&self) -> u64 {
@@ -318,6 +318,12 @@ impl TraceState {
         writer.write_all(b"]}")?;
         writer.flush()
     }
+
+    pub(crate) fn reset_cached_vm_roots(&mut self) {
+        self.enabled.clear();
+        self.category_buffers.clear();
+        self.events.clear();
+    }
 }
 
 impl Drop for TraceState {
@@ -363,7 +369,10 @@ impl Drop for EnvironmentSpan {
 impl TraceState {
     /// The categories' buffers and handles the bootstrap made; the process's start, options
     /// and output file are its own.
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
+    pub(crate) fn write_snapshot(
+        &self,
+        writer: &mut quench_runtime::SnapshotWriter<'_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::{require_quiescent, HostSnap};
         let Self {
             started: _,
@@ -380,7 +389,10 @@ impl TraceState {
         next_handle.write(writer)?;
         category_buffers.write(writer)
     }
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
+    pub(crate) fn read_snapshot(
+        &mut self,
+        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
+    ) -> Result<(), String> {
         use crate::host::startup_snapshot::HostSnap;
         self.next_handle = HostSnap::read(reader)?;
         self.category_buffers = HostSnap::read(reader)?;

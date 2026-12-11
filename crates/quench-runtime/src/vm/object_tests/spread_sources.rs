@@ -23,7 +23,10 @@ fn object_spread_of_a_plain_source_adopts_its_shape_in_key_order() {
     let src_shape = vm.object_data(src).unwrap().shape();
     let out_shape = vm.object_data(out).unwrap().shape();
     assert_eq!(out_shape, src_shape, "the copy adopts the source's shape");
-    assert_eq!(vm.to_string(&program, result).unwrap(), "b,a,c|1,x,true|b,a,c|b,c");
+    assert_eq!(
+        vm.to_string(&program, result).unwrap(),
+        "b,a,c|1,x,true|b,a,c|b,c"
+    );
 }
 
 #[test]
@@ -51,7 +54,9 @@ fn spread_sources_stay_rooted_through_the_loop_that_reuses_them() {
         .enumerate()
         .find(|(_, instruction)| instruction.op() == Op::AppendArray)
         .unwrap();
-    let register = spread.optional_register_b().expect("spread source register");
+    let register = spread
+        .optional_register_b()
+        .expect("spread source register");
     let (back_edge, head) = function
         .code
         .iter()
@@ -66,9 +71,23 @@ fn spread_sources_stay_rooted_through_the_loop_that_reuses_them() {
         .iter()
         .position(|candidate| std::ptr::eq(candidate, function))
         .unwrap();
+    assert_loop_roots_hold_register(&program, function_id, head, back_edge, register);
+}
+
+fn assert_loop_roots_hold_register(
+    program: &crate::ResidualProgram,
+    function_id: usize,
+    head: usize,
+    back_edge: usize,
+    register: u16,
+) {
     for pc in head..=back_edge {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
-        assert_ne!(root_map & crate::compile::liveness::register_bit(register), 0, "pc {pc} drops register {register}");
+        assert_ne!(
+            root_map & crate::compile::liveness::register_bit(register),
+            0,
+            "pc {pc} drops register {register}"
+        );
     }
 }
 
@@ -85,19 +104,31 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
         .functions
         .iter()
         .enumerate()
-        .find(|(_, function)| function.name.is_some_and(|name| &program.atoms[name as usize] == "parse"))
+        .find(|(_, function)| {
+            function
+                .name
+                .is_some_and(|name| &program.atoms[name as usize] == "parse")
+        })
         .unwrap();
-    let (call_pc, call) =
-        function.code.iter().copied().enumerate().find(|(_, instruction)| instruction.op() == Op::CallSpread).unwrap();
-    let window = call.call_window().base;
-    let copy = function.code[..call_pc]
-        .iter()
-        .rev()
-        .find(|instruction| instruction.op() == Op::Move && instruction.result_register() == window)
-        .expect("the call window's copy of the source");
-    let source_register = copy.register_b();
-    let call_roots = program.register_root_mask(function_id as u32, call_pc).unwrap();
-    assert!(crate::compile::liveness::register_in(call_roots, window as usize), "the call drops its window register {window}");
+    let (call_pc, window, source_register) = spread_call_registers(function);
+    let call_roots = program
+        .register_root_mask(function_id as u32, call_pc)
+        .unwrap();
+    assert!(
+        crate::compile::liveness::register_in(call_roots, window as usize),
+        "the call drops its window register {window}"
+    );
+    assert_source_rooted_through_loop(&program, function_id, function, call_pc, source_register);
+}
+
+/// Requires that `source_register` stays rooted at every pc of the loop that ends at `call_pc`.
+fn assert_source_rooted_through_loop(
+    program: &crate::ResidualProgram,
+    function_id: usize,
+    function: &crate::bytecode::Function,
+    call_pc: usize,
+    source_register: Register,
+) {
     let (back_edge, head) = function
         .code
         .iter()
@@ -109,13 +140,33 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
         .unwrap();
     for pc in head..=back_edge {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
-        assert!(crate::compile::liveness::register_in(root_map, source_register as usize), "pc {pc} drops register {source_register}");
+        assert!(
+            crate::compile::liveness::register_in(root_map, source_register as usize),
+            "pc {pc} drops register {source_register}"
+        );
     }
 }
 
-#[test]
-fn static_three_field_object_literals_share_the_shape_site() {
-    let source = r#"
+/// The spread call's pc, its call window, and the register its window copy reads the source from.
+fn spread_call_registers(function: &crate::bytecode::Function) -> (usize, Register, Register) {
+    let (call_pc, call) = function
+        .code
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, instruction)| instruction.op() == Op::CallSpread)
+        .unwrap();
+    let window = call.call_window().base;
+    let copy = function.code[..call_pc]
+        .iter()
+        .rev()
+        .find(|instruction| instruction.op() == Op::Move && instruction.result_register() == window)
+        .expect("the call window's copy of the source");
+    (call_pc, window, copy.register_b())
+}
+
+/// The `source` text of `static_three_field_object_literals_share_the_shape_site`.
+const STATIC_THREE_FIELD_OBJECT_LITERALS_SHARE_THE_SHAPE_SITE_SOURCE: &str = r#"
       var order = "";
       function value(item) { order += item; return item * 3; }
       function make() { return { first: value(1), second: value(2), third: value(3) }; }
@@ -125,6 +176,10 @@ fn static_three_field_object_literals_share_the_shape_site() {
       print(result.first + "," + result.second + "," + result.third);
       print(Object.getOwnPropertyDescriptor(result, "second").enumerable);
     "#;
+
+#[test]
+fn static_three_field_object_literals_share_the_shape_site() {
+    let source = STATIC_THREE_FIELD_OBJECT_LITERALS_SHARE_THE_SHAPE_SITE_SOURCE;
     let expected = ["123", "first,second,third", "3,6,9", "true"];
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),

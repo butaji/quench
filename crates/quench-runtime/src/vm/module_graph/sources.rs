@@ -4,10 +4,15 @@ use super::*;
 
 impl Vm {
     #[cfg(feature = "native-execution")]
-    pub fn register_native_module(&mut self, native: crate::NativeJsProgram) -> Result<(), JsError> {
+    pub fn register_native_module(
+        &mut self,
+        native: crate::NativeJsProgram,
+    ) -> Result<(), JsError> {
         let key = module_cache_key(&native.residual().source_name, "javascript");
         if self.realm.promise.modules.contains_key(&key) {
-            return Err(JsError::validation("duplicate native module identity".into()));
+            return Err(JsError::validation(
+                "duplicate native module identity".into(),
+            ));
         }
         let program = self.store_native_module_program(native)?;
         let mut record = ModuleRecord::loading_static();
@@ -34,7 +39,7 @@ impl Vm {
     /// `import()` calls.
     pub(in crate::vm) fn active_script_or_module(&self, p: &ResidualProgram) -> std::rc::Rc<str> {
         self.programs
-            .script_or_module(self.active_program)
+            .script_or_module(self.active.program)
             .unwrap_or_else(|| std::rc::Rc::from(p.source_name.as_str()))
     }
 
@@ -60,10 +65,36 @@ impl Vm {
         let constructor = self.native_value(Native::AbstractModuleSource);
         let prototype = self
             .own_property(constructor, prototype_atom)
-            .unwrap_or(self.object_proto);
+            .unwrap_or(self.proto.object);
         let value = self.heap.alloc_object(Self::empty_object(prototype));
         self.realm.promise.module_sources.insert(identity, value);
         Ok(value)
+    }
+
+    /// The `bytes` module value: an immutable Uint8Array over the module's bytes.
+    fn module_bytes_value(&mut self, module: &ModuleSource) -> Value {
+        let bytes = module.bytes().to_vec();
+        let length = bytes.len();
+        let kind = crate::heap::TypedArrayKind::Uint8;
+        let buffer = self.heap.alloc(Cell::ArrayBuffer {
+            object: Box::new(Self::empty_object(self.proto.array_buffer)),
+            bytes: bytes.into(),
+            shared: false,
+            detached: false,
+            max_byte_length: length,
+            resizable: false,
+            immutable: true,
+        });
+        let value = self.heap.alloc(Cell::TypedArray {
+            object: Box::new(crate::heap::BufferViewObject {
+                native: crate::heap::NativeView::typed(kind),
+                object: Self::empty_object(self.typed_array_proto(kind)),
+                offset: 0,
+            }),
+            buffer,
+            length: crate::heap::ViewLength::fixed(length),
+        });
+        value
     }
 
     pub(in crate::vm) fn evaluate_dynamic_module(
@@ -78,27 +109,7 @@ impl Vm {
         }
         match module_type {
             "bytes" => {
-                let bytes = module.bytes().to_vec();
-                let length = bytes.len();
-                let kind = crate::heap::TypedArrayKind::Uint8;
-                let buffer = self.heap.alloc(Cell::ArrayBuffer {
-                    object: Box::new(Self::empty_object(self.array_buffer_proto)),
-                    bytes: bytes.into(),
-                    shared: false,
-                    detached: false,
-                    max_byte_length: length,
-                    resizable: false,
-                    immutable: true,
-                });
-                let value = self.heap.alloc(Cell::TypedArray {
-                    object: Box::new(crate::heap::BufferViewObject {
-                        native: crate::heap::NativeView::typed(kind),
-                        object: Self::empty_object(self.typed_array_proto(kind)),
-                        offset: 0,
-                    }),
-                    buffer,
-                    length: crate::heap::ViewLength::fixed(length),
-                });
+                let value = self.module_bytes_value(module);
                 self.module_namespace_default(value)
             }
             "text" => {

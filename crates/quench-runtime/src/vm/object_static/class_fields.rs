@@ -1,9 +1,10 @@
 //! Object static builtins: class fields.
 
 use super::*;
+use crate::api::DescriptorFields;
 
 impl Vm {
-/// CreateDataPropertyOrThrow of a class field adds an ordinary data property and nothing
+    /// CreateDataPropertyOrThrow of a class field adds an ordinary data property and nothing
     /// else when the target is an extensible ordinary object (not a Proxy, array, arguments
     /// or other exotic object) that lacks the key and the key is no array index.
     pub(in crate::vm) fn class_field_is_plain_add(&self, target: Value, key: PropertyKey) -> bool {
@@ -57,7 +58,7 @@ impl Vm {
             };
             let target = self.heap.root_value(target).unwrap();
             let value = self.heap.root_value(value).unwrap();
-            self.define_property_or_throw(p, target, key, PropertyDescriptorRecord::data(value))
+            self.define_property_or_throw(p, target, key, DescriptorFields::<Value>::data(value))
         })();
         self.heap.release_root(value);
         self.heap.release_root(target);

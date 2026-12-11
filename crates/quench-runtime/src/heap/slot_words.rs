@@ -1,5 +1,5 @@
 //! Raw slot-word copies between objects whose slots encode alike (`ValueArena::encodings_match`):
-//! the words of a source's values become the target's words, with no decode and no recode. The
+//! the words of a source's values become the target's words, with no decode. The
 //! write barrier and the storage replacement are those of `initialize_object_properties`.
 use super::*;
 
@@ -38,8 +38,14 @@ impl Heap {
         let Some(vector) = self.properties.copy_run(source_vector, len, shape) else {
             return false;
         };
-        let (object, arena) = self.object_and_arena_mut(target).expect("property owner is an object");
-        let previous = object.replace_property_storage(vector, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], arena);
+        let (object, arena) = self
+            .object_and_arena_mut(target)
+            .expect("property owner is an object");
+        let previous = object.replace_property_storage(
+            vector,
+            [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+            arena,
+        );
         arena.release(previous);
         true
     }

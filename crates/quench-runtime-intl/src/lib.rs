@@ -1,4 +1,4 @@
-#![allow(dead_code, private_interfaces)]
+#![allow(private_interfaces)]
 
 pub mod dispatch;
 pub mod intl_collator;
@@ -20,6 +20,7 @@ pub mod temporal_date_parse;
 pub mod temporal_date_projection;
 pub mod temporal_date_time;
 pub mod temporal_date_time_difference;
+pub mod temporal_difference_options;
 pub mod temporal_instant;
 pub mod temporal_instant_difference;
 pub mod temporal_instant_format;
@@ -64,8 +65,16 @@ pub(crate) mod intl_prelude {
     pub use crate::intl_segmenter::IntlSegmenterVm;
     pub use crate::temporal;
     pub use crate::temporal::TemporalVm;
+    pub use crate::temporal::native::TemporalDurationNativeVm;
+    pub use crate::temporal::now::TemporalNowVm;
     pub use crate::temporal_date;
     pub use crate::temporal_date::TemporalDateVm;
+    pub use crate::temporal_date::fields::TemporalDateFieldsVm;
+    pub use crate::temporal_date::from::TemporalDateFromVm;
+    pub use crate::temporal_date::getters::TemporalDateGettersVm;
+    pub use crate::temporal_date::install::TemporalDateInstallVm;
+    pub use crate::temporal_date::native::TemporalDateNativeVm;
+    pub use crate::temporal_date::with::TemporalDateWithVm;
     pub use crate::temporal_date_arithmetic;
     pub use crate::temporal_date_arithmetic::TemporalDateArithmeticVm;
     pub use crate::temporal_date_difference;
@@ -75,6 +84,11 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal_date_projection::TemporalDateProjectionVm;
     pub use crate::temporal_date_time;
     pub use crate::temporal_date_time::TemporalDateTimeVm;
+    pub use crate::temporal_date_time::arithmetic::TemporalDateTimeArithmeticVm;
+    pub use crate::temporal_date_time::fields::TemporalDateTimeFieldsVm;
+    pub use crate::temporal_date_time::from::TemporalDateTimeFromVm;
+    pub use crate::temporal_date_time::install::TemporalDateTimeInstallVm;
+    pub use crate::temporal_date_time::native::TemporalDateTimeNativeVm;
     pub use crate::temporal_date_time_difference;
     pub use crate::temporal_date_time_difference::TemporalDateTimeDifferenceVm;
     pub use crate::temporal_instant;
@@ -84,33 +98,20 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal_instant_round;
     pub use crate::temporal_plain_date_time_conversion;
     pub use crate::temporal_plain_time;
-    pub use crate::temporal_date::fields::TemporalDateFieldsVm;
-    pub use crate::temporal_date::from::TemporalDateFromVm;
-    pub use crate::temporal_date::getters::TemporalDateGettersVm;
-    pub use crate::temporal_date::install::TemporalDateInstallVm;
-    pub use crate::temporal_date::native::TemporalDateNativeVm;
-    pub use crate::temporal_date::with::TemporalDateWithVm;
-    pub use crate::temporal_date_time::arithmetic::TemporalDateTimeArithmeticVm;
-    pub use crate::temporal_date_time::fields::TemporalDateTimeFieldsVm;
-    pub use crate::temporal_date_time::from::TemporalDateTimeFromVm;
-    pub use crate::temporal_date_time::install::TemporalDateTimeInstallVm;
-    pub use crate::temporal_date_time::native::TemporalDateTimeNativeVm;
     pub use crate::temporal_plain_time::TemporalPlainTimeVm;
     pub use crate::temporal_zoned_date_time;
-    pub use crate::temporal::now::TemporalNowVm;
-    pub use crate::temporal::native::TemporalDurationNativeVm;
-    pub use crate::temporal_zoned_date_time::construct::TemporalZonedDateTimeConstructVm;
-    pub use crate::temporal_zoned_date_time::native::TemporalZonedDateTimeNativeVm;
-    pub use crate::temporal_zoned_date_time::getters::TemporalZonedDateTimeGettersVm;
     pub use crate::temporal_zoned_date_time::arithmetic::TemporalZonedDateTimeArithmeticVm;
-    pub use crate::temporal_zoned_date_time::round::TemporalZonedDateTimeRoundVm;
-    pub use crate::temporal_zoned_date_time::with::TemporalZonedDateTimeWithVm;
-    pub use crate::temporal_zoned_date_time::with_fields::TemporalZonedDateTimeWithFieldsVm;
+    pub use crate::temporal_zoned_date_time::construct::TemporalZonedDateTimeConstructVm;
     pub use crate::temporal_zoned_date_time::difference::TemporalZonedDateTimeDifferenceVm;
     pub use crate::temporal_zoned_date_time::difference_options::TemporalZonedDateTimeDifferenceOptionsVm;
+    pub use crate::temporal_zoned_date_time::getters::TemporalZonedDateTimeGettersVm;
+    pub use crate::temporal_zoned_date_time::native::TemporalZonedDateTimeNativeVm;
     pub use crate::temporal_zoned_date_time::options::TemporalZonedDateTimeOptionsVm;
-    pub use crate::temporal_zoned_date_time::string::TemporalZonedDateTimeStringVm;
     pub use crate::temporal_zoned_date_time::property_bag::TemporalZonedDateTimePropertyBagVm;
+    pub use crate::temporal_zoned_date_time::round::TemporalZonedDateTimeRoundVm;
+    pub use crate::temporal_zoned_date_time::string::TemporalZonedDateTimeStringVm;
+    pub use crate::temporal_zoned_date_time::with::TemporalZonedDateTimeWithVm;
+    pub use crate::temporal_zoned_date_time::with_fields::TemporalZonedDateTimeWithFieldsVm;
     pub use quench_runtime::Value;
     pub use quench_runtime::bytecode::MAX_ARRAY_LENGTH;
     pub use quench_runtime::bytecode::{
@@ -125,7 +126,6 @@ pub(crate) mod intl_prelude {
         IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
         WeakHandle,
     };
-    pub use quench_runtime::profile::{CallSource, Profile, TerminalCall};
     pub use quench_runtime::staged::add_plan::{
         AddSite, Transition, concrete_add_property, concrete_set_function_name,
     };

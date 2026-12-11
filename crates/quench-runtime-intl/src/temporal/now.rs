@@ -81,7 +81,17 @@ impl Vm {
         timezone: String,
         fields: [i32; 9],
     ) -> Result<Value, JsError> {
-        let [year, month, day, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
+        let [
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millisecond,
+            microsecond,
+            nanosecond,
+        ] = fields;
         let date_args = [year, month, day].map(|v| Value::number(f64::from(v)));
         let time_args = [hour, minute, second, millisecond, microsecond, nanosecond]
             .map(|v| Value::number(f64::from(v)));

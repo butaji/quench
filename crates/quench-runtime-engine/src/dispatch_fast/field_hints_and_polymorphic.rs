@@ -2,6 +2,11 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The arms a polymorphic holder hint keeps, each a 16-bit field of the record's `mode` (`hold_holder_arm`).
+const HOLDER_ARMS: u32 = 4;
+const ARM_BITS: u32 = 16;
+const ARM_MASK: u64 = 0xffff;
+
 /// Makes the own field entry `entry` the hint of the field read/store record at `ip`
 /// (`LaneInstruction::field_hint`). A held loop header's `call_link` names its site
 /// (`header_site_in_lane`), and such a record keeps no hint: an empty hint's link is
@@ -59,20 +64,26 @@ pub(super) fn set_record_hint(ip: Ip, shape: u32, link: u16) {
 pub(super) fn holds_loop_site(ip: Ip) -> bool {
     // SAFETY: `ip` is a field read/store record of a live view.
     let i = unsafe { &*ip };
-    (unsafe { i.operand.field.shape }) == quench_runtime::vm::NO_FIELD_RECEIVER && i.call_link.get() != NO_CALL_LINK
+    (unsafe { i.operand.field.shape }) == quench_runtime::vm::NO_FIELD_RECEIVER
+        && i.call_link.get() != NO_CALL_LINK
 }
 
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`RETURNING_FIELD_POLYMORPHIC`):
 /// its hint, the last own entry that answered it, first, then the site's inline entries, whose own
 /// hit becomes the hint; with whether a prototype's entry answered, which no hint holds.
 #[inline(always)]
-pub(super) fn polymorphic_read(vm: &mut Vm, code: &ResidualProgram, ip: Ip, object: Value) -> Option<(Value, bool)> {
+pub(super) fn polymorphic_read(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    ip: Ip,
+    object: Value,
+) -> Option<(Value, bool)> {
     use quench_runtime::vm::object::PolymorphicHit;
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
-    if let PolymorphicHit::Own(entry) = hit {
-        set_field_hint(ip, vm.form_hint(entry, object));
+    if let Some(hint) = hit.hint() {
+        set_field_hint(ip, hint);
     }
     Some((value, matches!(hit, PolymorphicHit::Holder(_))))
 }
@@ -99,29 +110,41 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
     }
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
     match hit {
-        PolymorphicHit::Own(entry) => {
-            if !holds_holder {
-                set_field_hint(ip, vm.form_hint(entry, object));
+        PolymorphicHit::Own { .. } => {
+            if !holds_holder && let Some(hint) = hit.hint() {
+                set_field_hint(ip, hint);
             }
         }
         PolymorphicHit::Holder(_) => {
-            // A live hint another receiver of this site answers stays: rewriting it at every
-            // receiver switch re-marked and re-watched the prototype each time (V8-v7 Richards:
-            // 0.71M rewrites, 5% of its run).
-            if !(holds_holder && vm.holder_hint_live(i.call_link.get())) {
-                set_prototype_hint(ip, |owned| {
-                    if owned.is_some_and(|index| vm.holder_hint_live(index)) {
-                        return None;
-                    }
-                    vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)
-                });
-            } else {
-                hold_holder_arm(vm, ip, object, value);
-            }
+            hold_prototype_answer(vm, ip, i, holds_holder, (object, value));
         }
         PolymorphicHit::Hint => {}
     }
     Some(value)
+}
+
+/// Holds the prototype's answer `value` of `object`, which the polymorphic record at `ip` read past its own entries:
+/// the record's prototype hint, unless a live hint another receiver of this site answers stays.
+fn hold_prototype_answer(
+    vm: &mut Vm,
+    ip: Ip,
+    i: &LaneInstruction,
+    holds_holder: bool,
+    (object, value): (Value, Value),
+) {
+    // A live hint another receiver of this site answers stays: rewriting it at every
+    // receiver switch re-marked and re-watched the prototype each time (V8-v7 Richards:
+    // 0.71M rewrites, 5% of its run).
+    if !(holds_holder && vm.holder_hint_live(i.call_link.get())) {
+        set_prototype_hint(ip, |owned| {
+            if owned.is_some_and(|index| vm.holder_hint_live(index)) {
+                return None;
+            }
+            vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)
+        });
+    } else {
+        hold_holder_arm(vm, ip, object, value);
+    }
 }
 
 /// Holds the prototype's answer `value` for `object`, a receiver the record's own prototype hint
@@ -137,15 +160,21 @@ pub(super) fn hold_holder_arm(vm: &mut Vm, ip: Ip, object: Value, value: Value) 
     // SAFETY: `ip` is a `GetField` record of a live view.
     let i = unsafe { &*ip };
     let mode = i.mode;
-    let Some(k) = (0..4).find(|k| {
-        let arm = (mode >> (16 * k)) as u16;
+    let Some(k) = (0..HOLDER_ARMS).find(|k| {
+        let arm = (mode >> (ARM_BITS * k)) as u16;
         arm == 0 || !vm.holder_hint_live(arm - 1)
     }) else {
         return;
     };
-    let arm = (mode >> (16 * k)) as u16;
-    if let Some(index) = vm.hold_holder_hint((arm != 0).then(|| arm - 1), i.imm(), object, value, NO_CALL_LINK - 1) {
-        let mode = (mode & !(0xffff << (16 * k))) | u64::from(index + 1) << (16 * k);
+    let arm = (mode >> (ARM_BITS * k)) as u16;
+    if let Some(index) = vm.hold_holder_hint(
+        (arm != 0).then(|| arm - 1),
+        i.imm(),
+        object,
+        value,
+        NO_CALL_LINK - 1,
+    ) {
+        let mode = (mode & !(ARM_MASK << (ARM_BITS * k))) | u64::from(index + 1) << (ARM_BITS * k);
         // SAFETY: as `set_record_hint`; the polymorphic row reads `mode` only as its arms.
         unsafe { (*ip.cast_mut()).mode = mode };
     }

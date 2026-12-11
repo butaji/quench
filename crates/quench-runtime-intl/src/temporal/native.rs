@@ -146,13 +146,17 @@ impl Vm {
         {
             return Err(self.range_error(p, "relativeTo required for calendar units".into()));
         }
-        let fields = balance_duration_time(&left, &right, native == Native::TemporalDurationSubtract);
+        let fields =
+            balance_duration_time(&left, &right, native == Native::TemporalDurationSubtract);
         self.validate_duration_fields(p, &fields)?;
         self.make_temporal_duration(p, fields)
     }
 
     fn duration_compare(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
-        let options = args.get(COMPARE_OPTIONS_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED);
+        let options = args
+            .get(COMPARE_OPTIONS_ARG_INDEX)
+            .copied()
+            .unwrap_or(Value::UNDEFINED);
         let left = self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let right = self.duration_record(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         if !options.is_undefined() && !self.is_object_like(options) {
@@ -194,19 +198,20 @@ impl Vm {
             .chain(right[..DURATION_HOURS_FIELD].iter())
             .any(|value| *value != 0.0);
         if has_calendar_units && relative_date.is_none() {
-            return Err(self.range_error(
-                p,
-                "relativeTo is required to compare calendar units".into(),
-            ));
+            return Err(
+                self.range_error(p, "relativeTo is required to compare calendar units".into())
+            );
         }
-        Ok(if let Some(date) = relative_date.filter(|_| has_date_units) {
-            let left = self.relative_duration_nanoseconds(p, date, left)?;
-            let right = self.relative_duration_nanoseconds(p, date, right)?;
-            left.cmp(&right)
-        } else {
-            self.duration_time_nanos(left)
-                .cmp(&self.duration_time_nanos(right))
-        })
+        Ok(
+            if let Some(date) = relative_date.filter(|_| has_date_units) {
+                let left = self.relative_duration_nanoseconds(p, date, left)?;
+                let right = self.relative_duration_nanoseconds(p, date, right)?;
+                left.cmp(&right)
+            } else {
+                self.duration_time_nanos(left)
+                    .cmp(&self.duration_time_nanos(right))
+            },
+        )
     }
 
     fn duration_to_text(
@@ -224,7 +229,6 @@ impl Vm {
         };
         Ok(self.allocate_string(JsString::from_str(&text)))
     }
-
 
     pub(super) fn temporal_duration_to_locale_string(
         &mut self,

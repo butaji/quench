@@ -1,11 +1,11 @@
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::*;
+use crate::value::Value;
 
-mod native_entry_points;
-mod global_script_evaluation;
-mod embedding_evaluation;
 mod compiled_script_cache;
 mod direct_eval_bindings;
+mod embedding_evaluation;
+mod global_script_evaluation;
+mod native_entry_points;
 
 pub(crate) mod eval_source;
 mod owned_host;
@@ -53,8 +53,7 @@ fn only_trivia(source: &str) -> bool {
                 };
                 // ECMAScript WhiteSpace includes Unicode Space_Separator
                 // characters; Rust additionally treats NEL as whitespace.
-                if character != '\u{0085}'
-                    && (character == '\u{feff}' || character.is_whitespace())
+                if character != '\u{0085}' && (character == '\u{feff}' || character.is_whitespace())
                 {
                     index += character.len_utf8();
                 } else {
@@ -73,78 +72,108 @@ fn only_trivia(source: &str) -> bool {
 /// evaluation and the residual compiler can parse the surrounding code.
 /// Keep the replacement the same byte length to preserve source locations.
 fn strip_v8_optimization_intrinsics(source: &str) -> std::borrow::Cow<'_, str> {
-    const DIRECTIVES: [&str; 2] = [
-        "%PrepareFunctionForOptimization",
-        "%OptimizeFunctionOnNextCall",
-    ];
-    const REPLACEMENT_KEYWORD: &str = "void";
-    if !DIRECTIVES.iter().any(|directive| source.contains(directive)) {
+    if !V8_OPTIMIZATION_DIRECTIVES
+        .iter()
+        .any(|directive| source.contains(directive))
+    {
         return std::borrow::Cow::Borrowed(source);
     }
+    std::borrow::Cow::Owned(replace_v8_directive_calls(source))
+}
+
+const V8_OPTIMIZATION_DIRECTIVES: [&str; 2] = [
+    "%PrepareFunctionForOptimization",
+    "%OptimizeFunctionOnNextCall",
+];
+const VOID_KEYWORD: &str = "void";
+
+/// Rewrites every directive that is followed by a call's `(`, scanning code
+/// outside string literals and comments.
+fn replace_v8_directive_calls(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut output = source.to_owned();
     let mut index = 0;
-    let mut quote = None;
     while index < bytes.len() {
-        let byte = bytes[index];
-        if let Some(delimiter) = quote {
-            if byte == b'\\' {
-                index = (index + 2).min(bytes.len());
-                continue;
-            }
-            if byte == delimiter {
-                quote = None;
-            }
-            index += 1;
-            continue;
-        }
-        if matches!(byte, b'\'' | b'"' | b'`') {
-            quote = Some(byte);
-            index += 1;
-            continue;
-        }
-        if bytes[index..].starts_with(b"//") {
-            index += 2;
-            while index < bytes.len() && bytes[index] != b'\n' {
-                index += 1;
-            }
-            continue;
-        }
-        if bytes[index..].starts_with(b"/*") {
-            index += 2;
-            while index + 1 < bytes.len() && !bytes[index..].starts_with(b"*/") {
-                index += 1;
-            }
-            index = (index + 2).min(bytes.len());
-            continue;
-        }
-
-        let Some(directive) = DIRECTIVES
-            .iter()
-            .find(|directive| bytes[index..].starts_with(directive.as_bytes()))
-        else {
-            index += 1;
-            continue;
+        index = match skip_literal_or_comment(bytes, index) {
+            Some(next) => next,
+            None => rewrite_directive_at(bytes, index, &mut output),
         };
-        let end = index + directive.len();
-        let mut next = end;
-        while next < bytes.len() && bytes[next].is_ascii_whitespace() {
-            next += 1;
-        }
-        if next == bytes.len() || bytes[next] != b'(' {
-            index = end;
-            continue;
-        }
-        output.replace_range(
-            index..end,
-            &format!(
-                "{REPLACEMENT_KEYWORD}{}",
-                " ".repeat(directive.len() - REPLACEMENT_KEYWORD.len())
-            ),
-        );
-        index = end;
     }
-    std::borrow::Cow::Owned(output)
+    output
+}
+
+/// The index after the string literal or comment starting at `index`, if one starts there.
+fn skip_literal_or_comment(bytes: &[u8], index: usize) -> Option<usize> {
+    match bytes[index] {
+        quote @ (b'\'' | b'"' | b'`') => Some(skip_quoted(bytes, index, quote)),
+        _ if bytes[index..].starts_with(b"//") => Some(skip_line_comment(bytes, index)),
+        _ if bytes[index..].starts_with(b"/*") => Some(skip_block_comment(bytes, index)),
+        _ => None,
+    }
+}
+
+/// A backslash escape consumes the backslash and the byte it escapes.
+const BACKSLASH_ESCAPE_LEN: usize = 2;
+
+fn skip_quoted(bytes: &[u8], index: usize, delimiter: u8) -> usize {
+    let mut next = index + 1;
+    while next < bytes.len() {
+        if bytes[next] == b'\\' {
+            next = (next + BACKSLASH_ESCAPE_LEN).min(bytes.len());
+        } else {
+            next += 1;
+            if bytes[next - 1] == delimiter {
+                break;
+            }
+        }
+    }
+    next
+}
+
+fn skip_line_comment(bytes: &[u8], index: usize) -> usize {
+    let mut next = index + b"//".len();
+    while next < bytes.len() && bytes[next] != b'\n' {
+        next += 1;
+    }
+    next
+}
+
+fn skip_block_comment(bytes: &[u8], index: usize) -> usize {
+    let mut next = index + b"/*".len();
+    while next + 1 < bytes.len() && !bytes[next..].starts_with(b"*/") {
+        next += 1;
+    }
+    (next + b"*/".len()).min(bytes.len())
+}
+
+/// Replaces a directive starting at `index` when it is a call; returns the index to scan from next.
+fn rewrite_directive_at(bytes: &[u8], index: usize, output: &mut String) -> usize {
+    let Some(directive) = V8_OPTIMIZATION_DIRECTIVES
+        .iter()
+        .find(|directive| bytes[index..].starts_with(directive.as_bytes()))
+    else {
+        return index + 1;
+    };
+    let end = index + directive.len();
+    if followed_by_open_paren(bytes, end) {
+        output.replace_range(index..end, &void_replacement(directive));
+    }
+    end
+}
+
+fn followed_by_open_paren(bytes: &[u8], end: usize) -> bool {
+    let mut next = end;
+    while next < bytes.len() && bytes[next].is_ascii_whitespace() {
+        next += 1;
+    }
+    next < bytes.len() && bytes[next] == b'('
+}
+
+fn void_replacement(directive: &str) -> String {
+    format!(
+        "{VOID_KEYWORD}{}",
+        " ".repeat(directive.len() - VOID_KEYWORD.len())
+    )
 }
 
 #[cfg(test)]
@@ -153,7 +182,9 @@ mod tests {
 
     #[test]
     fn trivia_scanner_accepts_ecmascript_unicode_space_and_rejects_other_text() {
-        assert!(only_trivia("\u{FEFF}\u{2003}/* comment */\u{2028}// line comment"));
+        assert!(only_trivia(
+            "\u{FEFF}\u{2003}/* comment */\u{2028}// line comment"
+        ));
         assert!(!only_trivia("\u{0085}"));
         assert!(!only_trivia("/* unterminated"));
         assert!(!only_trivia("1"));

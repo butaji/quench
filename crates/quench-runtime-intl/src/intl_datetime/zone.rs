@@ -69,7 +69,10 @@ fn time_zone_name_from_zone(style: &str, zone: &str, fields: &DateTimeFields) ->
         return Some(long_zone_name(&abbreviation, &zone));
     }
     if matches!(style, "shortOffset" | "longOffset") {
-        return Some(offset_zone_name(style, zoned.offset().fix().local_minus_utc()));
+        return Some(offset_zone_name(
+            style,
+            zoned.offset().fix().local_minus_utc(),
+        ));
     }
     Some(abbreviation)
 }

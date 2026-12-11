@@ -40,7 +40,11 @@ pub(crate) struct Parts {
 
 impl Parts {
     /// No parts yet, nor a Number: the start of a `push_text` / `push_number` sequence.
-    pub(crate) const EMPTY: Self = Self { shape: NO_NUMBER << NUMBER_SHIFT, ids: [0; ID_BYTES * MAX_PARTS], number: [0; NUMBER_BYTES] };
+    pub(crate) const EMPTY: Self = Self {
+        shape: NO_NUMBER << NUMBER_SHIFT,
+        ids: [0; ID_BYTES * MAX_PARTS],
+        number: [0; NUMBER_BYTES],
+    };
 
     #[inline(always)]
     fn count(&self) -> usize {
@@ -81,7 +85,10 @@ impl Parts {
     #[inline(always)]
     pub(crate) fn for_each_text(&self, mut visit: impl FnMut(u32)) {
         // A plain loop: the iterator's fold stayed out of line, a call per string marked.
-        let (count, at) = (usize::from(self.shape & COUNT_MASK), usize::from(self.shape >> NUMBER_SHIFT));
+        let (count, at) = (
+            usize::from(self.shape & COUNT_MASK),
+            usize::from(self.shape >> NUMBER_SHIFT),
+        );
         for position in 0..count {
             if position != at {
                 let mut id = [0; ID_BYTES];
@@ -94,24 +101,31 @@ impl Parts {
     /// The parts, in order.
     #[inline(always)]
     pub(crate) fn each(&self) -> impl Iterator<Item = Part> + '_ {
-        let (count, at) = (usize::from(self.shape & COUNT_MASK), self.shape >> NUMBER_SHIFT);
+        let (count, at) = (
+            usize::from(self.shape & COUNT_MASK),
+            self.shape >> NUMBER_SHIFT,
+        );
         (0..count).map(move |position| {
             if position == usize::from(at) {
                 Part::Number(f64::from_bits(u64::from_le_bytes(self.number)))
             } else {
-                Part::Text(u32::from_le_bytes(self.ids[ID_BYTES * position..ID_BYTES * (position + 1)].try_into().expect("four bytes")))
+                Part::Text(u32::from_le_bytes(
+                    self.ids[ID_BYTES * position..ID_BYTES * (position + 1)]
+                        .try_into()
+                        .expect("four bytes"),
+                ))
             }
         })
     }
 }
 
 impl JsString {
-
-
-
     /// A string that is these parts' text, not yet written out.
-    #[inline] pub(crate) fn from_parts(parts: Parts) -> Self {
-        Self { repr: Repr::Flat(FlatUnits::Parts(parts)) }
+    #[inline]
+    pub(crate) fn from_parts(parts: Parts) -> Self {
+        Self {
+            repr: Repr::Flat(FlatUnits::Parts(parts)),
+        }
     }
 
     /// The parts of a string not yet written out (`Heap::flatten_string`).

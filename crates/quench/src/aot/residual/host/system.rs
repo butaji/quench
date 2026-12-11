@@ -1,0 +1,68 @@
+//! The calls the edge rows make of the system (`replay_support/bare.rs` in an image).
+
+/// The shortest digits of a Number: the VM's own (Ryu), which match the strict image's exact ones.
+pub(super) use quench_runtime::number_to_string::shortest_digits;
+
+/// Reads up to `length` bytes from `fd` into `bytes` with one `read(2)`: the count, 0 at end of input.
+///
+/// # Safety
+/// `bytes` must address `length` writable bytes.
+pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { libc::read(fd, bytes.cast(), length) }
+}
+
+/// The image's argument count: its own path, then the guest's arguments.
+pub(super) fn argument_count() -> usize {
+    1 + super::ARGUMENTS.get().map_or(0, Vec::len)
+}
+
+/// Argument `index`; 0 is the image's own path, which the edge rows read elsewhere.
+pub(super) fn argument(index: usize) -> Option<&'static [u8]> {
+    super::ARGUMENTS
+        .get()?
+        .get(index.checked_sub(1)?)
+        .map(Vec::as_slice)
+}
+
+/// Writes this executable's path into `buffer`: its length.
+pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
+    let path = std::env::current_exe()
+        .map(|path| path.into_os_string().into_encoded_bytes())
+        .unwrap_or_default();
+    let length = path.len().min(buffer.len());
+    buffer[..length].copy_from_slice(&path[..length]);
+    length
+}
+
+/// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
+pub(super) fn time_value() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_millis() as f64)
+}
+
+pub(super) fn exit(status: i32) -> ! {
+    super::super::fallback::release();
+    std::process::exit(status)
+}
+
+/// Reserves `bytes` of private memory the kernel backs as it is touched: its address, null where
+/// the system refuses.
+pub(super) fn reserve(bytes: usize) -> *mut u8 {
+    // SAFETY: a fresh private anonymous mapping, which nothing else addresses.
+    let base = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            bytes,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+            -1,
+            0,
+        )
+    };
+    match base == libc::MAP_FAILED {
+        true => std::ptr::null_mut(),
+        false => base.cast(),
+    }
+}

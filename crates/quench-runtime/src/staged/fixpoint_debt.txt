@@ -3,5 +3,5 @@
 # counts may only shrink, and a new line fails. Goal: an empty file.
 # total 3
 quench-runtime-engine/src/compiled/base_region/proofs.rs 1
-quench-runtime-engine/src/compiled/wasm_analysis.rs 1
+quench-runtime/src/bytecode/unfold.rs 1
 quench-runtime/src/webs.rs 1

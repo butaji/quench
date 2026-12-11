@@ -2,33 +2,58 @@
 //! and the lane view that entry runs with. Kept outside the lane dispatch's census tree
 //! (`quench-lint`'s `lane_dispatch_lines`): it is the interpreter's absence, not its expansion.
 
-use crate::engine_prelude::*;
-use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
-use quench_runtime::compile::liveness::RegisterMasks;
-use quench_runtime::vm::engine_types::LaneView;
-use quench_runtime::Value;
-#[cfg(not(feature = "jit"))]
-use crate::ext_traits::*;
 #[cfg(not(feature = "jit"))]
 use crate::dispatch_fast::lane_roots::{LaneRoot, LaneStart};
+use crate::engine_prelude::*;
 #[cfg(not(feature = "jit"))]
-use quench_runtime::vm::dispatch_frame::{ExecutingProgram, PendingGeneralCall};
-#[cfg(not(feature = "jit"))]
-use quench_runtime::vm::engine_types::{ActivationShape, LaneInstruction, LaneOperand, Records, Registers, NO_CALL_LINK};
+use crate::ext_traits::*;
+use quench_runtime::Value;
+use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
+use quench_runtime::compile::liveness::RegisterMasks;
 #[cfg(not(feature = "jit"))]
 use quench_runtime::vm::ProgramId;
+#[cfg(not(feature = "jit"))]
+use quench_runtime::vm::dispatch_frame::{ExecutingProgram, PendingGeneralCall};
+use quench_runtime::vm::engine_types::LaneView;
+#[cfg(not(feature = "jit"))]
+use quench_runtime::vm::engine_types::{
+    ActivationShape, Ip, LaneContext, LaneInstruction, LaneOperand, NO_CALL_LINK, Records,
+    Registers,
+};
 
 /// `function`'s view of `code`, derived with this VM's facts (`Vm::entry_lane_view`,
 /// `Vm::view_any_in_lane` and `frame_state_in_lane`).
 #[cfg(feature = "jit")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a>(vm: &Vm, function: u32, code: &Function, constants: &[Value], kind: ProgramKind,
-    live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>, sites: &[FieldSite], image: bool) -> LaneView {
-    let mut view = crate::dispatch_fast::derive_lane_view(function, code, constants, vm.heap_reads(), kind, live, sites,
-        crate::compiled::admission::record_plan(vm.tier_may_run(crate::compiled::admission::Tier::ANY)),
-        vm.programs.reports_on_drop(), vm.host.proper_tail_calls(), vm.programs.tiers());
+pub(crate) fn view_in_lane<'a>(
+    vm: &Vm,
+    function: u32,
+    code: &Function,
+    constants: &[Value],
+    kind: ProgramKind,
+    live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
+    sites: &[FieldSite],
+    image: bool,
+) -> LaneView {
+    let mut view = crate::dispatch_fast::derive_lane_view(
+        function,
+        code,
+        constants,
+        vm.heap_reads(),
+        kind,
+        live,
+        sites,
+        crate::compiled::admission::record_plan(
+            vm.tier_may_run(crate::compiled::admission::Tier::ANY),
+        ),
+        vm.programs.reports_on_drop(),
+        vm.execution.proper_tail_calls,
+        vm.programs.tiers(),
+    );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
-    if image && !vm.execution_mode.allows_dynamic_execution() { view.admit_every_record(); }
+    if image && !vm.execution.mode.allows_dynamic_execution() {
+        view.admit_every_record();
+    }
     view
 }
 
@@ -37,27 +62,33 @@ pub(crate) fn view_in_lane<'a>(vm: &Vm, function: u32, code: &Function, constant
 /// general loop.
 #[cfg(not(feature = "jit"))]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a>(vm: &Vm, _function: u32, code: &Function, constants: &[Value], _kind: ProgramKind,
-    _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>, _sites: &[FieldSite], _image: bool) -> LaneView {
+pub(crate) fn view_in_lane<'a>(
+    vm: &Vm,
+    _function: u32,
+    code: &Function,
+    constants: &[Value],
+    _kind: ProgramKind,
+    _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
+    _sites: &[FieldSite],
+    _image: bool,
+) -> LaneView {
     ahead_lane_view(code, constants, vm.programs.tiers())
 }
 
-/// The lane view of an execution-only build: the body's own records, whose only entry is the
-/// function's first, where a loaded image's body runs it (`run_ahead_frame`). The records carry
-/// the bytecode's operand fields (result, operands and immediate metadata) because the image's
-/// helpers read them (`body_calls::ends_run`, `push_passed_in_lane`, the general step); they
-/// carry no bytecode handler, since nothing dispatches them.
+/// The lane view of an execution-only build: its records are entered only at the first, where
+/// `run_ahead_frame` runs the image; records keep operands for its helpers and carry no handler.
 #[cfg(not(feature = "jit"))]
-fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static quench_runtime::vm::tier_policy::Tiers) -> LaneView {
+fn ahead_lane_view(
+    function: &Function,
+    constants: &[Value],
+    tiers: &'static quench_runtime::vm::tier_policy::Tiers,
+) -> LaneView {
     let count = function.code.len();
     let records = Records::new(body_records(function, constants), false);
-    let mut entries = vec![0u64; count.div_ceil(u64::BITS as usize)];
-    if let Some(first) = entries.first_mut() { *first = 1; }
-    let base = records.base();
     LaneView {
-        function: 0,
+        start: std::cell::Cell::new(records.base()),
         records,
-        entries: entries.into_boxed_slice(),
+        entries: first_entry_bits(count),
         tiers,
         memory_register: None,
         activation: ActivationShape::of(function),
@@ -70,7 +101,6 @@ fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static que
         loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         _loop_kernels: Box::new([]),
-        start: std::cell::Cell::new(base),
         prologue: std::cell::UnsafeCell::new(Records::blank()),
         tier_direct: std::cell::Cell::new(None),
         tier: std::cell::OnceCell::new(),
@@ -86,11 +116,23 @@ fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static que
     }
 }
 
+/// The entry bits of a body of `count` records: only its first record is an entry.
+#[cfg(not(feature = "jit"))]
+fn first_entry_bits(count: usize) -> Box<[u64]> {
+    let mut entries = vec![0u64; count.div_ceil(u64::BITS as usize)];
+    if let Some(first) = entries.first_mut() {
+        *first = 1;
+    }
+    entries.into_boxed_slice()
+}
+
 /// The body's records without handlers: the bytecode's result, operands and immediate metadata,
-/// which its helpers read (`body_calls::ends_run`, `push_passed_in_lane`, the general step).
+/// which its helpers read (`body_calls::ends_run`, `LanePlainEntry`, the general step).
 #[cfg(not(feature = "jit"))]
 fn body_records(function: &Function, constants: &[Value]) -> Box<[LaneInstruction]> {
-    function.instructions().enumerate()
+    function
+        .instructions()
+        .enumerate()
         .map(|(pc, instruction)| {
             let operand = crate::dispatch_fast::operand_in_lane(instruction, pc, constants)
                 .unwrap_or(LaneOperand { imm: 0 });
@@ -130,33 +172,66 @@ impl Vm {
         executing: &mut ExecutingProgram,
         inline_calls: bool,
     ) -> usize {
-        // Only a function's first instruction has an entry (`ahead_lane_view`): every other
-        // record steps in the general loop.
-        if pc != 0 { return pc; }
+        // Only the first instruction has an entry (`ahead_lane_view`).
+        if pc != 0 {
+            return pc;
+        }
         // SAFETY: the cursor's view outlives the run.
         let view = unsafe { &*view };
         let registers = Registers(self.frames[*frame].registers.as_mut_ptr());
         let function = self.frames[*frame].function;
         let entered = self.enter_lane_floor(code, program);
-        let start = frame_start(self, code, program, *frame, view, pending, executing, inline_calls, entered.cell);
+        let start = frame_start(
+            self,
+            code,
+            program,
+            *frame,
+            view,
+            pending,
+            executing,
+            inline_calls,
+            entered.cell,
+        );
         let mut context = self.context_for_start(start);
         let ip = self.drive_lane(&mut context, entered, |cx| {
-            // SAFETY: `cx` is the only access path to the context during the run; `view` has one
-            // record per instruction, so its first is this PC's.
-            unsafe { (*cx).memory = crate::dispatch_fast::frame_memory_view(cx, view, registers) };
-            crate::dispatch_fast::body_calls::enter_frame_body(cx, function).unwrap_or(unsafe { view.records().add(pc) })
+            enter_first_body(cx, view, registers, function, pc)
         });
         *frame = context.frame();
         unsafe { ip.offset_from(context.base) as usize }
     }
 }
 
+/// The record a frame's lane run starts at: its image body's entry, memory bound to the frame,
+/// or the view's record at `pc` when the body has no image.
+#[cfg(not(feature = "jit"))]
+fn enter_first_body(
+    cx: *mut LaneContext,
+    view: &LaneView,
+    registers: Registers,
+    function: u32,
+    pc: usize,
+) -> Ip {
+    // SAFETY: `cx` is the only access path to the context during the run; `view` has one
+    // record per instruction, so its first is this PC's.
+    unsafe { (*cx).memory = crate::dispatch_fast::frame_memory_view(cx, view, registers) };
+    crate::dispatch_fast::body_calls::enter_frame_body(cx, function)
+        .unwrap_or(unsafe { view.records().add(pc) })
+}
+
 /// The frame's lane start (`run_ahead_frame`): its registers, receiver, view and floor.
 #[cfg(not(feature = "jit"))]
 #[allow(clippy::too_many_arguments)]
-fn frame_start<'a>(vm: &mut Vm, code: &'a ResidualProgram, program: ProgramId, frame: usize, view: &LaneView,
-    pending: &'a mut Vec<PendingGeneralCall>, executing: &'a mut ExecutingProgram, inline_calls: bool,
-    floor: *const std::sync::atomic::AtomicUsize) -> LaneStart<'a> {
+fn frame_start<'a>(
+    vm: &mut Vm,
+    code: &'a ResidualProgram,
+    program: ProgramId,
+    frame: usize,
+    view: &LaneView,
+    pending: &'a mut Vec<PendingGeneralCall>,
+    executing: &'a mut ExecutingProgram,
+    inline_calls: bool,
+    floor: *const std::sync::atomic::AtomicUsize,
+) -> LaneStart<'a> {
     LaneStart {
         code,
         program,

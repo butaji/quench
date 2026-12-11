@@ -15,12 +15,12 @@
 //! settles the generator's request (`Vm::settle_yield_await`), runs in the chain too where it
 //! runs no guest code (`Vm::chain_yield_job`): a `for await` over an async generator alternates
 //! the two, the loop's await job and the generator's yield job, so its steps stay in one chain.
-use super::*;
-use super::settle::Stop;
 use super::super::activation::{FrameRecord, JobResume, JobRoot, SuspendKind};
-use super::super::promise::PromiseJob;
-use crate::vm::engine_types::JobEnd;
 use super::super::dispatch_frame::PendingGeneralCall;
+use super::super::promise::PromiseJob;
+use super::settle::Stop;
+use super::*;
+use crate::vm::engine_types::JobEnd;
 
 /// The most jobs one chain runs, the first included, before the queue's loop takes the next job
 /// itself.
@@ -31,6 +31,12 @@ const JOB_CHAIN_LIMIT: u32 = 128;
 /// promise its function settles and its generator, which an async function has none of
 /// (`Vm::resume_pending_await`).
 const AWAIT_JOB_ROOTS: usize = 6;
+/// The positions of an await job's roots within its `AWAIT_JOB_ROOTS`: the handler, the derived
+/// promise, the promise its function settles and its generator.
+const AWAIT_ROOT_HANDLER: usize = 1;
+const AWAIT_ROOT_DERIVED: usize = 2;
+const AWAIT_ROOT_PROMISE: usize = 4;
+const AWAIT_ROOT_GENERATOR: usize = 5;
 
 /// An await job of an async function a chain resumes: what its reaction resumes, the run's root,
 /// the frame its await state keeps (`Vm::job_frame`), and the value or error it resumes with.
@@ -82,9 +88,9 @@ impl Vm {
     /// run live, so the run is not nested (`Vm::run_job`).
     pub(super) fn job_chain_admits(&self, job: JobRoot) -> bool {
         job.kind == SuspendKind::AsyncFunction
-            && self.native_microtask_running
+            && self.native.microtask_running
             && self.lane_stack.activation_count() == 0
-            && self.lane_deferred.is_none()
+            && self.lane.deferred.is_none()
     }
 
     /// Resumes `first`, an await job of a function of `program`, whose code `code` is, and the
@@ -96,10 +102,16 @@ impl Vm {
     ///
     /// The chain's jobs share one stack of pending general calls (`run_chained_job`), taken from
     /// `pending_call_stacks` once and given back when the chain ends.
-    pub(super) fn run_job_chain(&mut self, code: &ResidualProgram, program: ProgramId, first: ChainedJob, outer: Value) -> Stop {
-        let mut pending = self.pending_call_stacks.pop().unwrap_or_default();
+    pub(super) fn run_job_chain(
+        &mut self,
+        code: &ResidualProgram,
+        program: ProgramId,
+        first: ChainedJob,
+        outer: Value,
+    ) -> Stop {
+        let mut pending = self.reuse.call_stacks.pop().unwrap_or_default();
         let stop = self.run_chained_jobs(code, program, first, outer, &mut pending);
-        self.pending_call_stacks.push(pending);
+        self.reuse.call_stacks.push(pending);
         stop
     }
 
@@ -115,10 +127,15 @@ impl Vm {
         let mut current = first;
         let mut left = JOB_CHAIN_LIMIT;
         loop {
-            let ChainedJob { resume, job, frame, how } = current;
-            self.queue_resumed = job.object;
+            let ChainedJob {
+                resume,
+                job,
+                frame,
+                how,
+            } = current;
+            self.job.queue_resumed = job.object;
             let end = self.run_chained_job(code, (job, frame), how, pending);
-            self.queue_resumed = outer;
+            self.job.queue_resumed = outer;
             let settled = self.settle_job_end(code, StopOwner::Async(resume), end);
             left -= 1;
             if settled.is_err() || left == 0 {
@@ -137,7 +154,13 @@ impl Vm {
     /// against the chain's `left` jobs. `Err(None)` where the chain ends with the stop of the
     /// last job it resumed, `Err(Some(stop))` where it ends with `stop`, the outcome of a job
     /// that ended it.
-    fn chain_after(&mut self, code: &ResidualProgram, program: ProgramId, mut ended: AwaitResume, left: &mut u32) -> Result<ChainedJob, Option<Stop>> {
+    fn chain_after(
+        &mut self,
+        code: &ResidualProgram,
+        program: ProgramId,
+        mut ended: AwaitResume,
+        left: &mut u32,
+    ) -> Result<ChainedJob, Option<Stop>> {
         loop {
             match self.chain_next_job(code, program, ended) {
                 ChainStep::Next(next) => return Ok(next),
@@ -163,7 +186,10 @@ impl Vm {
         how: JobResume,
         pending: &mut Vec<PendingGeneralCall>,
     ) -> JobEnd {
-        debug_assert!(self.lane_stack.activation_count() == 0 && self.lane_deferred.is_none(), "a chained job's run is not nested");
+        debug_assert!(
+            self.lane_stack.activation_count() == 0 && self.lane.deferred.is_none(),
+            "a chained job's run is not nested"
+        );
         match self.run_chained_lane_job(code, (job, frame), how, pending) {
             Ok(end) => end,
             Err(refused) => self.run_job_frame(code, job, refused),
@@ -178,7 +204,12 @@ impl Vm {
     /// (`Host::enter_unobserved_job` answering a context) runs it as an observed job, which ends
     /// the chain. A yield job chains only where a fresh iterator result lacks `then`
     /// (`Vm::iterator_results_then_free`), which is asked before the job leaves the queue.
-    fn chain_next_job(&mut self, p: &ResidualProgram, program: ProgramId, ended: AwaitResume) -> ChainStep {
+    fn chain_next_job(
+        &mut self,
+        p: &ResidualProgram,
+        program: ProgramId,
+        ended: AwaitResume,
+    ) -> ChainStep {
         let Some(front) = self.chained_front(program, ended) else {
             return ChainStep::Ends;
         };
@@ -191,27 +222,45 @@ impl Vm {
         self.end_unobserved_job();
         self.root_chained_job(&reaction, front.roots());
         if let Some(context) = self.host.enter_unobserved_job(true) {
-            let ran = self.run_observed_promise_job(context, |vm| vm.promise_reaction_body(p, reaction));
+            let ran =
+                self.run_observed_promise_job(context, |vm| vm.promise_reaction_body(p, reaction));
             return ChainStep::Ran(ran.map(|()| None));
         }
         match front {
-            ChainedFront::Await(role, promise, frame) => Self::chained_await(&reaction, (role, promise, frame)),
-            ChainedFront::Yield { generator, promise } => self.chain_yield_job(p, &reaction, generator, promise),
+            ChainedFront::Await(role, promise, frame) => {
+                Self::chained_await(&reaction, (role, promise, frame))
+            }
+            ChainedFront::Yield { generator, promise } => {
+                self.chain_yield_job(p, &reaction, generator, promise)
+            }
         }
     }
 
     /// The chained job of `reaction`, the await reaction of an async function with its await's
     /// `role`, the `promise` it settles and its `frame` (`ChainedFront::Await`): it resumes with
     /// the reaction's value, or throws its rejection.
-    fn chained_await(reaction: &PromiseJob, (role, promise, frame): (AwaitRole, Value, *const FrameRecord)) -> ChainStep {
+    fn chained_await(
+        reaction: &PromiseJob,
+        (role, promise, frame): (AwaitRole, Value, *const FrameRecord),
+    ) -> ChainStep {
         let job = role.job(reaction.handler);
         let how = if reaction.rejected {
             JobResume::Throws(JsError::thrown(reaction.value, "await rejected".into()))
         } else {
             JobResume::Sends(reaction.value)
         };
-        let resume = AwaitResume { state: Some(reaction.handler), promise, role, rejected: reaction.rejected };
-        ChainStep::Next(ChainedJob { resume, job, frame, how })
+        let resume = AwaitResume {
+            state: Some(reaction.handler),
+            promise,
+            role,
+            rejected: reaction.rejected,
+        };
+        ChainStep::Next(ChainedJob {
+            resume,
+            job,
+            frame,
+            how,
+        })
     }
 
     /// The fulfilled `reaction` of `generator`'s `yield` await, run in the chain as the queue's
@@ -223,7 +272,13 @@ impl Vm {
     /// (`root_chained_job`). A fresh iterator result lacks `then`, so no guest code runs. As in
     /// the reaction's body, an error other than a termination settles nothing, an await having
     /// no derived promise.
-    fn chain_yield_job(&mut self, p: &ResidualProgram, reaction: &PromiseJob, generator: Value, promise: Value) -> ChainStep {
+    fn chain_yield_job(
+        &mut self,
+        p: &ResidualProgram,
+        reaction: &PromiseJob,
+        generator: Value,
+        promise: Value,
+    ) -> ChainStep {
         let state = reaction.handler;
         let settled = self
             .settle_yield_await(p, (state, generator), promise, reaction.value)
@@ -232,7 +287,12 @@ impl Vm {
             Err(error) if error.is_execution_terminated() => ChainStep::Ran(Err(error)),
             _ => {
                 let role = AwaitRole::AsyncGeneratorYield(generator);
-                ChainStep::Settled(AwaitResume { state: Some(state), promise, role, rejected: false })
+                ChainStep::Settled(AwaitResume {
+                    state: Some(state),
+                    promise,
+                    role,
+                    rejected: false,
+                })
             }
         }
     }
@@ -255,22 +315,30 @@ impl Vm {
         let Some(PendingJob::Reaction(reaction)) = self.realm.jobs.front() else {
             return None;
         };
-        if self.host.observes_promise_lifecycle()
-            || !self.unobserved_jobs_entered
+        if self.chain_stopped_by_loop_checks(ended) {
+            return None;
+        }
+        let realm = self.realm.globals;
+        if reaction.execution_context.get().is_some()
+            || !reaction.next.is_undefined()
+            || reaction.realm != realm
+        {
+            return None;
+        }
+        self.chained_await_front(reaction, program)
+    }
+
+    /// Whether one of the queue loop's checks between two jobs would act, so the chain ends
+    /// and the loop takes the front job itself.
+    fn chain_stopped_by_loop_checks(&self, ended: AwaitResume) -> bool {
+        self.host.observes_promise_lifecycle()
+            || !self.job.unobserved_entered
             || self.check_execution_interrupt().is_err()
             || self.heap.should_collect()
             || self.static_module_jobs_pending()
             || !self.chain_roots_hold(ended)
-            || !self.lane_stack.activation_count() == 0
-            || self.lane_deferred.is_some()
-        {
-            return None;
-        }
-        let realm = self.realm.globals;
-        if reaction.execution_context.get().is_some() || !reaction.next.is_undefined() || reaction.realm != realm {
-            return None;
-        }
-        self.chained_await_front(reaction, program)
+            || self.lane_stack.activation_count() != 0
+            || self.lane.deferred.is_some()
     }
 
     /// `chained_front` of `reaction` by the one look at its await state, which awaited in the
@@ -283,7 +351,11 @@ impl Vm {
     /// host's unobserved context ends and is entered (whose released roots free nothing before a
     /// collection, and none runs), and the job's call roots are written, none of which touches
     /// the state.
-    fn chained_await_front(&self, reaction: &PromiseJob, program: ProgramId) -> Option<ChainedFront> {
+    fn chained_await_front(
+        &self,
+        reaction: &PromiseJob,
+        program: ProgramId,
+    ) -> Option<ChainedFront> {
         let state = self.heap.await_state(reaction.handler)?;
         let (role, awaited_realm, promise) = state.pending()?;
         if awaited_realm != self.realm.globals {
@@ -293,9 +365,15 @@ impl Vm {
             AwaitRole::AsyncFunction => {
                 // An async function's pending state keeps its frame (`AwaitState::suspended_frame`).
                 let frame = state.suspended_frame()?;
-                (frame.program == program).then_some(ChainedFront::Await(role, promise, std::ptr::from_ref(frame)))
+                (frame.program == program).then_some(ChainedFront::Await(
+                    role,
+                    promise,
+                    std::ptr::from_ref(frame),
+                ))
             }
-            AwaitRole::AsyncGeneratorYield(generator) if !reaction.rejected && self.requests_none_queued(generator) => {
+            AwaitRole::AsyncGeneratorYield(generator)
+                if !reaction.rejected && self.requests_none_queued(generator) =>
+            {
                 Some(ChainedFront::Yield { generator, promise })
             }
             AwaitRole::AsyncGeneratorYield(_) | AwaitRole::AsyncGeneratorAwait(_) => None,
@@ -316,13 +394,16 @@ impl Vm {
     /// `root_chained_job` wrote them: the job's reaction names its await state and no derived
     /// promise, and the promise it settles follows with its generator, if any.
     fn chain_roots_hold(&self, ended: AwaitResume) -> bool {
-        let roots = &self.active_call_roots;
+        let roots = &self.active.call_roots;
         let Some(at) = roots.len().checked_sub(AWAIT_JOB_ROOTS) else {
             return false;
         };
         let roots = &roots[at..];
         let generator = ended.role.generator().unwrap_or(Value::UNDEFINED);
-        ended.state == Some(roots[1]) && roots[2].is_undefined() && roots[4] == ended.promise && roots[5] == generator
+        ended.state == Some(roots[AWAIT_ROOT_HANDLER])
+            && roots[AWAIT_ROOT_DERIVED].is_undefined()
+            && roots[AWAIT_ROOT_PROMISE] == ended.promise
+            && roots[AWAIT_ROOT_GENERATOR] == generator
     }
 
     /// The call roots of the chained job of `reaction`, which settles `promise` for `generator`
@@ -330,8 +411,15 @@ impl Vm {
     /// finished job roots nothing, as the queue's loop drops its roots before it takes the next
     /// job (`Vm::run_pending_job`).
     fn root_chained_job(&mut self, reaction: &PromiseJob, (promise, generator): (Value, Value)) {
-        let at = self.active_call_roots.len() - AWAIT_JOB_ROOTS;
-        let roots = [reaction.realm, reaction.handler, reaction.next, reaction.value, promise, generator];
-        self.active_call_roots[at..].copy_from_slice(&roots);
+        let at = self.active.call_roots.len() - AWAIT_JOB_ROOTS;
+        let roots = [
+            reaction.realm,
+            reaction.handler,
+            reaction.next,
+            reaction.value,
+            promise,
+            generator,
+        ];
+        self.active.call_roots[at..].copy_from_slice(&roots);
     }
 }

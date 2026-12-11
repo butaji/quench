@@ -63,17 +63,27 @@ impl AtomTable {
             "a shared atom prefix lies within its sequence"
         );
         Self {
-            names: AtomNames::Shared { sequence, len: Cell::new(len) },
+            names: AtomNames::Shared {
+                sequence,
+                len: Cell::new(len),
+            },
         }
     }
 
     /// Takes the names of the shared sequence up to `len` into the table: the names a chunk
     /// appended to the program added to the sequence. The names already taken keep their ids.
     pub(crate) fn extend_shared(&self, len: usize) {
-        let AtomNames::Shared { sequence, len: taken } = &self.names else {
+        let AtomNames::Shared {
+            sequence,
+            len: taken,
+        } = &self.names
+        else {
             panic!("only a shared atom prefix extends")
         };
-        assert!(taken.get() <= len && len <= sequence.len(), "a shared atom prefix extends within its sequence");
+        assert!(
+            taken.get() <= len && len <= sequence.len(),
+            "a shared atom prefix extends within its sequence"
+        );
         taken.set(len);
     }
 
@@ -179,13 +189,17 @@ impl AtomSequence {
         if atoms.belongs_to(self) {
             return true;
         }
-        let AtomNames::Packed { text, ends } = &self.base.names else { return false; };
+        let AtomNames::Packed { text, ends } = &self.base.names else {
+            return false;
+        };
         let (candidate_text, candidate_ends) = match &atoms.names {
             AtomNames::Packed { text, ends } => (text, ends),
             AtomNames::Shared { sequence, len } if len.get() <= ends.len() => {
-                let AtomNames::Packed { text, ends } = &sequence.base.names else { return false; };
+                let AtomNames::Packed { text, ends } = &sequence.base.names else {
+                    return false;
+                };
                 (text, ends)
-            },
+            }
             _ => return false,
         };
         Rc::ptr_eq(text, candidate_text) && Rc::ptr_eq(ends, candidate_ends)
@@ -196,11 +210,14 @@ impl AtomSequence {
     }
 
     /// The number of names after the base.
+    #[quench_macros::test_visible]
     pub(crate) fn appended_len(&self) -> usize {
         // SAFETY: `appended` is borrowed only within this sequence's methods, none of which
         // re-enters another, so no mutable borrow is live here.
         let chunks = unsafe { &*self.appended.get() };
-        chunks.last().map_or(0, |last| (chunks.len() - 1) * ATOM_SEQUENCE_CHUNK + last.len())
+        chunks.last().map_or(0, |last| {
+            (chunks.len() - 1) * ATOM_SEQUENCE_CHUNK + last.len()
+        })
     }
 
     pub(crate) fn append(&self, name: JsString) {
@@ -225,15 +242,6 @@ impl AtomSequence {
         let name: *const JsString =
             &chunks[offset / ATOM_SEQUENCE_CHUNK][offset % ATOM_SEQUENCE_CHUNK];
         unsafe { &*name }
-    }
-
-    /// The bytes the appended names' records occupy, beside the text they own.
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn appended_record_bytes(&self) -> usize {
-        // SAFETY: as in `appended_len`.
-        let chunks = unsafe { &*self.appended.get() };
-        chunks.capacity() * size_of::<Vec<JsString>>()
-            + chunks.iter().map(Vec::capacity).sum::<usize>() * size_of::<JsString>()
     }
 
     pub(crate) fn name(&self, index: usize) -> &str {

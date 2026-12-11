@@ -21,6 +21,7 @@ impl Vm {
     /// constructor, the tag and the enumerable keys (Node's `isDeepStrictEqual`) reaches
     /// this answer. `false` proves nothing: other values, cycles and nesting beyond
     /// `PLAIN_EQUAL_DEPTH` are left to the caller's general comparison.
+    #[quench_macros::test_visible]
     pub(crate) fn plain_data_equal(&self, left: Value, right: Value) -> bool {
         if self.same_value(left, right) {
             return true;
@@ -39,10 +40,12 @@ impl Vm {
         let Some(tag) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
             return false;
         };
-        [self.object_proto, self.array_proto].into_iter().all(|prototype| {
-            self.own_data_property(prototype, PropertyKey::string(constructor))
-                && self.plain_property_lookup(prototype, PropertyKey::symbol(tag)) == Some(None)
-        })
+        [self.proto.object, self.proto.array]
+            .into_iter()
+            .all(|prototype| {
+                self.own_data_property(prototype, PropertyKey::string(constructor))
+                    && self.plain_property_lookup(prototype, PropertyKey::symbol(tag)) == Some(None)
+            })
     }
 
     /// Whether `object` owns `key` as a data property its shape records. `%Array.prototype%`
@@ -53,7 +56,10 @@ impl Vm {
         };
         let shape = data.shape();
         self.property_shape_slot(shape, key).is_some_and(|slot| {
-            !(self.shape_may_have_accessors(shape) && self.slot_attributes(data, slot).is_none_or(|attributes| attributes.accessor))
+            !(self.shape_may_have_accessors(shape)
+                && self
+                    .slot_attributes(data, slot)
+                    .is_none_or(|attributes| attributes.accessor))
                 && !(data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
         })
     }
@@ -83,7 +89,7 @@ impl Vm {
 
     fn plain_array_elements(&self, value: Value) -> Option<std::borrow::Cow<'_, [Value]>> {
         let array = self.heap.array(value)?;
-        if array.proto() != self.array_proto
+        if array.proto() != self.proto.array
             || array.has_side_descriptors()
             || self.shape_entry_count(array.shape()) != 0
         {
@@ -99,7 +105,10 @@ impl Vm {
         constructor: Option<Atom>,
         ancestors: &mut Vec<Value>,
     ) -> bool {
-        let (Some(left), Some(right)) = (self.plain_array_elements(left), self.plain_array_elements(right)) else {
+        let (Some(left), Some(right)) = (
+            self.plain_array_elements(left),
+            self.plain_array_elements(right),
+        ) else {
             return false;
         };
         left.len() == right.len()
@@ -109,10 +118,14 @@ impl Vm {
                 .all(|(&a, &b)| self.plain_equal_values(a, b, constructor, ancestors))
     }
 
-    fn plain_object(&self, value: Value, constructor: Option<Atom>) -> Option<&crate::heap::Object> {
+    fn plain_object(
+        &self,
+        value: Value,
+        constructor: Option<Atom>,
+    ) -> Option<&crate::heap::Object> {
         let data = self.heap.object_record(value)?;
         let shape = data.shape();
-        let plain = data.proto() == self.object_proto
+        let plain = data.proto() == self.proto.object
             && !data.is_raw_json()
             && !data.is_module_namespace()
             && data.deferred_module().is_none()
@@ -120,8 +133,13 @@ impl Vm {
             && !self.shape_may_have_accessors(shape)
             && !self.error_is_error(value)
             && self.boxed_primitive_data(value).is_none()
-            && !self.shape_entries(shape).any(|(key, _)| matches!(key, PropertyKey::Symbol(_)))
-            && constructor.is_none_or(|atom| self.property_shape_slot(shape, PropertyKey::string(atom)).is_none());
+            && !self
+                .shape_entries(shape)
+                .any(|(key, _)| matches!(key, PropertyKey::Symbol(_)))
+            && constructor.is_none_or(|atom| {
+                self.property_shape_slot(shape, PropertyKey::string(atom))
+                    .is_none()
+            });
         plain.then_some(data)
     }
 
@@ -132,10 +150,16 @@ impl Vm {
         constructor: Option<Atom>,
         ancestors: &mut Vec<Value>,
     ) -> bool {
-        let (Some(left_data), Some(right_data)) = (self.plain_object(left, constructor), self.plain_object(right, constructor)) else {
+        let (Some(left_data), Some(right_data)) = (
+            self.plain_object(left, constructor),
+            self.plain_object(right, constructor),
+        ) else {
             return false;
         };
-        let (Some(left_slots), Some(right_slots)) = (self.shape_enumerable_slots(left), self.shape_enumerable_slots(right)) else {
+        let (Some(left_slots), Some(right_slots)) = (
+            self.shape_enumerable_slots(left),
+            self.shape_enumerable_slots(right),
+        ) else {
             return false;
         };
         if left_slots.len() != right_slots.len() {

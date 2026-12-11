@@ -9,8 +9,9 @@ use std::{
 
 mod sys {
     pub(super) use libz_rs_sys::{
-        deflate, deflateEnd, deflateInit2_, deflateParams, deflateReset, deflateSetDictionary, inflate,
-        inflateEnd, inflateInit2_, inflateReset, inflateSetDictionary, z_stream, zlibVersion,
+        deflate, deflateEnd, deflateInit2_, deflateParams, deflateReset, deflateSetDictionary,
+        inflate, inflateEnd, inflateInit2_, inflateReset, inflateSetDictionary, z_stream,
+        zlibVersion,
     };
 }
 use sys::*;
@@ -32,6 +33,17 @@ const AUTO_WINDOW_OFFSET: i32 = 32;
 const GZIP_HEADER: [u8; 2] = [0x1f, 0x8b];
 /// Padding after a gzip member that never starts another member.
 const GZIP_PADDING: u8 = 0;
+
+/// The windowBits zlib takes for `mode`: gzip and auto-detect offsets select their wrappers,
+/// and raw deflate/inflate take a negative window.
+fn window_bits(mode: &Mode, bits: i32) -> i32 {
+    match mode {
+        Mode::Gzip | Mode::Gunzip => bits + GZIP_WINDOW_OFFSET,
+        Mode::Unzip => bits + AUTO_WINDOW_OFFSET,
+        Mode::DeflateRaw | Mode::InflateRaw => -bits,
+        _ => bits,
+    }
+}
 
 /// zlib.h's `ZEXTERN const char *zError` names, as node_zlib.cc's `ZlibStrerror`.
 fn code(status: c_int) -> &'static str {
@@ -93,12 +105,7 @@ impl Codec {
         reject_garbage_after_end: bool,
     ) -> Result<Self, Failure> {
         let encoding = matches!(mode, Mode::Deflate | Mode::DeflateRaw | Mode::Gzip);
-        let window = match mode {
-            Mode::Gzip | Mode::Gunzip => bits + GZIP_WINDOW_OFFSET,
-            Mode::Unzip => bits + AUTO_WINDOW_OFFSET,
-            Mode::DeflateRaw | Mode::InflateRaw => -bits,
-            _ => bits,
-        };
+        let window = window_bits(&mode, bits);
         // z_stream's null allocator pair selects the library allocator. The box is
         // stable because zlib keeps a pointer back to this exact stream.
         let mut codec = Self {
@@ -113,14 +120,7 @@ impl Codec {
             stream_complete: true,
             output_emitted: false,
         };
-        let size = std::mem::size_of::<z_stream>() as c_int;
-        codec.err = unsafe {
-            if encoding {
-                deflateInit2_(&mut *codec.stream, level, Z_DEFLATED, window, memory, strategy, zlibVersion(), size)
-            } else {
-                inflateInit2_(&mut *codec.stream, window, zlibVersion(), size)
-            }
-        };
+        codec.err = codec.init_stream(level, memory, strategy, window);
         if codec.err != Z_OK {
             return Err(codec.error("Init error"));
         }
@@ -128,12 +128,35 @@ impl Codec {
         Ok(codec)
     }
 
+    /// `deflateInit2_` for an encoding stream, `inflateInit2_` otherwise; returns zlib's status.
+    fn init_stream(&mut self, level: i32, memory: i32, strategy: i32, window: i32) -> c_int {
+        let size = std::mem::size_of::<z_stream>() as c_int;
+        unsafe {
+            if self.encoding {
+                deflateInit2_(
+                    &mut *self.stream,
+                    level,
+                    Z_DEFLATED,
+                    window,
+                    memory,
+                    strategy,
+                    zlibVersion(),
+                    size,
+                )
+            } else {
+                inflateInit2_(&mut *self.stream, window, zlibVersion(), size)
+            }
+        }
+    }
+
     /// `ErrorForMessage`: zlib's own message wins over the caller's.
     fn error(&self, message: &str) -> Failure {
         let message = if self.stream.msg.is_null() {
             message.into()
         } else {
-            unsafe { CStr::from_ptr(self.stream.msg) }.to_string_lossy().into_owned()
+            unsafe { CStr::from_ptr(self.stream.msg) }
+                .to_string_lossy()
+                .into_owned()
         };
         Failure {
             errno: self.err,
@@ -148,7 +171,9 @@ impl Codec {
         }
         let (data, length) = (self.dictionary.as_ptr(), self.dictionary.len() as c_uint);
         self.err = match self.mode {
-            Mode::Deflate | Mode::DeflateRaw => unsafe { deflateSetDictionary(&mut *self.stream, data, length) },
+            Mode::Deflate | Mode::DeflateRaw => unsafe {
+                deflateSetDictionary(&mut *self.stream, data, length)
+            },
             // Other inflate modes load the dictionary when inflate asks for it.
             Mode::InflateRaw => unsafe { inflateSetDictionary(&mut *self.stream, data, length) },
             _ => Z_OK,
@@ -164,13 +189,17 @@ impl Codec {
         if matches!(self.mode, Mode::Gzip) && !self.stream_complete && self.output_emitted {
             return Err(Failure {
                 errno: Z_STREAM_ERROR,
-                code: "ERR_ZLIB_INCOMPLETE_FRAME".into(),
+                code: crate::modules::codes::ZLIB_INCOMPLETE_FRAME.into(),
                 message: "Cannot reset a gzip stream with an incomplete member; end the stream or start a new gzip compressor".into(),
             });
         }
         self.err = match self.mode {
-            Mode::Deflate | Mode::DeflateRaw | Mode::Gzip => unsafe { deflateReset(&mut *self.stream) },
-            Mode::Inflate | Mode::InflateRaw | Mode::Gunzip => unsafe { inflateReset(&mut *self.stream) },
+            Mode::Deflate | Mode::DeflateRaw | Mode::Gzip => unsafe {
+                deflateReset(&mut *self.stream)
+            },
+            Mode::Inflate | Mode::InflateRaw | Mode::Gunzip => unsafe {
+                inflateReset(&mut *self.stream)
+            },
             _ => Z_OK,
         };
         if self.err != Z_OK {
@@ -204,7 +233,12 @@ impl Codec {
     }
 
     /// `DoThreadPoolWork` then `GetErrorInfo`.
-    pub(crate) fn write(&mut self, flush: i32, input: &[u8], output: &mut [u8]) -> Result<Step, Failure> {
+    pub(crate) fn write(
+        &mut self,
+        flush: i32,
+        input: &[u8],
+        output: &mut [u8],
+    ) -> Result<Step, Failure> {
         if input.len() > c_uint::MAX as usize || output.len() > c_uint::MAX as usize {
             self.err = Z_STREAM_ERROR;
             return Err(self.error("Compression buffer exceeds native range"));
@@ -233,36 +267,60 @@ impl Codec {
 
     fn process(&mut self, input: &[u8]) {
         if self.encoding {
-            let before = self.stream.avail_out;
-            self.err = unsafe { deflate(&mut *self.stream, self.flush) };
-            self.output_emitted |= before > self.stream.avail_out;
-            if self.err == Z_STREAM_END {
-                self.stream_complete = true;
-                self.output_emitted = false;
-            } else if self.err == Z_OK || self.err == Z_BUF_ERROR {
-                self.stream_complete = false;
-            }
+            self.deflate_chunk();
             return;
         }
         if matches!(self.mode, Mode::Unzip) {
-            // Detect the gzip magic across writes; anything else is a zlib stream.
-            let mut next = self.consumed(input);
-            while self.gzip_id_bytes_read < GZIP_HEADER.len() && next < input.len() {
-                if input[next] != GZIP_HEADER[self.gzip_id_bytes_read] {
-                    self.mode = Mode::Inflate;
-                    break;
-                }
-                self.gzip_id_bytes_read += 1;
-                next += 1;
-            }
-            if self.gzip_id_bytes_read == GZIP_HEADER.len() {
-                self.mode = Mode::Gunzip;
-            }
+            self.detect_gzip_magic(input);
         }
         self.err = unsafe { inflate(&mut *self.stream, self.flush) };
-        if !matches!(self.mode, Mode::InflateRaw) && self.err == Z_NEED_DICT && !self.dictionary.is_empty() {
+        self.retry_with_dictionary();
+        // Remaining bytes may start another member; trailing zero padding never does.
+        self.skip_trailing_members(input);
+    }
+
+    /// One `deflate` call, tracking whether a gzip member is open and whether output has
+    /// been emitted that a reset cannot take back.
+    fn deflate_chunk(&mut self) {
+        let before = self.stream.avail_out;
+        self.err = unsafe { deflate(&mut *self.stream, self.flush) };
+        self.output_emitted |= before > self.stream.avail_out;
+        if self.err == Z_STREAM_END {
+            self.stream_complete = true;
+            self.output_emitted = false;
+        } else if self.err == Z_OK || self.err == Z_BUF_ERROR {
+            self.stream_complete = false;
+        }
+    }
+
+    /// Detect the gzip magic across writes; anything else is a zlib stream.
+    fn detect_gzip_magic(&mut self, input: &[u8]) {
+        let mut next = self.consumed(input);
+        while self.gzip_id_bytes_read < GZIP_HEADER.len() && next < input.len() {
+            if input[next] != GZIP_HEADER[self.gzip_id_bytes_read] {
+                self.mode = Mode::Inflate;
+                break;
+            }
+            self.gzip_id_bytes_read += 1;
+            next += 1;
+        }
+        if self.gzip_id_bytes_read == GZIP_HEADER.len() {
+            self.mode = Mode::Gunzip;
+        }
+    }
+
+    /// A stream that asks for a dictionary gets the caller's, then inflates again.
+    fn retry_with_dictionary(&mut self) {
+        if !matches!(self.mode, Mode::InflateRaw)
+            && self.err == Z_NEED_DICT
+            && !self.dictionary.is_empty()
+        {
             self.err = unsafe {
-                inflateSetDictionary(&mut *self.stream, self.dictionary.as_ptr(), self.dictionary.len() as c_uint)
+                inflateSetDictionary(
+                    &mut *self.stream,
+                    self.dictionary.as_ptr(),
+                    self.dictionary.len() as c_uint,
+                )
             };
             if self.err == Z_OK {
                 self.err = unsafe { inflate(&mut *self.stream, self.flush) };
@@ -271,7 +329,10 @@ impl Codec {
                 self.err = Z_NEED_DICT;
             }
         }
-        // Remaining bytes may start another member; trailing zero padding never does.
+    }
+
+    /// After a complete gunzip member, inflate each further member the input starts.
+    fn skip_trailing_members(&mut self, input: &[u8]) {
         while self.stream.avail_in > 0
             && matches!(self.mode, Mode::Gunzip)
             && self.err == Z_STREAM_END

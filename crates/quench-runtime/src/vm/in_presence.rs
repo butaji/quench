@@ -37,41 +37,86 @@ impl Vm {
     /// Remembers that `key in object` for the key `atom` was `present`, where `object` is a direct object of a
     /// layout a shape names exactly and so is each prototype on its chain (a dictionary's layout is its own).
     pub(super) fn remember_presence(&mut self, object: Value, atom: Atom, present: bool) {
-        let Some(receiver) = self.heap.object_record(object) else { return };
-        let (shape, link, proto) = (receiver.exact_shape(), receiver.proto_link().bits(), receiver.proto());
+        let Some(receiver) = self.heap.object_record(object) else {
+            return;
+        };
+        let (shape, link, proto) = (
+            receiver.exact_shape(),
+            receiver.proto_link().bits(),
+            receiver.proto(),
+        );
         if self.shape_is_dictionary(receiver.shape()) {
             return;
         }
         let index = presence_index(shape, atom);
-        let current_answer = self.in_presences[index]
-            .is_some_and(|entry| (entry.atom, entry.shape, entry.link, entry.present) == (atom, shape, link, present) && entry.cell.holds());
-        if current_answer {
+        if self.presence_memoized(index, (atom, shape, link, present)) {
             return;
         }
-        let holder = self.heap.object_record(proto).map_or(shape, Object::exact_shape);
-        // Every link to the chain's end is a record a shape names exactly, so the chain's cell covers all the answer
-        // read.
+        let Some((holder, depth, cell)) = self.presence_chain(proto, shape) else {
+            return;
+        };
+        self.proof.in_presences[index] = Some(InPresence {
+            atom,
+            shape,
+            link,
+            present,
+            holder,
+            depth,
+            cell,
+        });
+    }
+
+    /// Whether the memo entry at `index` already holds the answer `(atom, shape, link, present)`
+    /// while its chain's cell holds.
+    fn presence_memoized(&self, index: usize, answer: (Atom, u32, u32, bool)) -> bool {
+        self.proof.in_presences[index].is_some_and(|entry| {
+            (entry.atom, entry.shape, entry.link, entry.present) == answer && entry.cell.holds()
+        })
+    }
+
+    /// The holder, depth and cell of an answer about a receiver of `shape` whose prototype is
+    /// `proto`. Every link to the chain's end is a record a shape names exactly, so the chain's
+    /// cell covers all the answer read; marking a link that was no prototype yet changes no layout.
+    fn presence_chain(
+        &mut self,
+        proto: Value,
+        shape: u32,
+    ) -> Option<(u32, u8, crate::heap::ChainCell)> {
+        let holder = self
+            .heap
+            .object_record(proto)
+            .map_or(shape, Object::exact_shape);
+        let depth = self.plain_chain_depth(proto)?;
+        let cell = self.chain_cell(proto, depth)?;
+        Some((holder, depth, cell))
+    }
+
+    /// The number of prototypes from `proto` to the chain's end, where none is a dictionary; `None`
+    /// where one is or the chain is too long to count.
+    fn plain_chain_depth(&self, proto: Value) -> Option<u8> {
         let mut current = proto;
         let mut depth = 0u8;
         while !current.is_null() {
-            let Some(data) = self.heap.object_record(current) else { return };
+            let data = self.heap.object_record(current)?;
             if self.shape_is_dictionary(data.shape()) {
-                return;
+                return None;
             }
             current = data.proto();
-            let Some(deeper) = depth.checked_add(1) else { return };
-            depth = deeper;
+            depth = depth.checked_add(1)?;
         }
-        // Marking a link that was no prototype yet changes no layout: the answer holds under the cell made after it.
-        let Some(cell) = self.chain_cell(proto, depth) else { return };
-        self.in_presences[index] = Some(InPresence { atom, shape, link, present, holder, depth, cell });
+        Some(depth)
     }
 
     /// What `key in object` answered for the key `atom` where exactly one receiver layout answered it and its answer
     /// still holds (no prototype has changed its layout since): the fact a code may hold under the dependency on the
     /// prototypes' values and layouts.
     pub fn presence_fact(&self, atom: Atom) -> Option<InPresence> {
-        let mut answers = self.in_presences.iter().flatten().filter(|entry| entry.atom == atom);
+        let mut answers = self
+            .proof
+            .in_presences
+            .iter()
+            .flatten()
+            .filter(|entry| entry.atom == atom);
         let only = answers.next().copied().filter(|entry| entry.cell.holds())?;
         answers.next().is_none().then_some(only)
     }

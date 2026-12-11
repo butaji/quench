@@ -1,4 +1,3 @@
-use super::object_descriptors::PropertyDescriptorRecord;
 use super::promise::PromiseState;
 use super::property_key::PropertyKey;
 use super::*;
@@ -37,19 +36,19 @@ mod iterator_in_place;
 #[allow(unused_imports)]
 pub use iterator_in_place::InPlaceStep;
 
-mod spread_collection;
-mod iterator_protocol;
-mod iterator_constructors;
-mod iterator_prototype_install;
+mod array_steps;
+mod async_sync_bridge;
 mod generator_install;
 mod helper_lifecycle;
 mod helper_operators;
+mod iterator_constructors;
+mod iterator_protocol;
+mod iterator_prototype_install;
 mod iterator_terminal;
+mod next_methods;
+mod spread_collection;
 mod zip_combinator;
 mod zip_inputs;
-mod async_sync_bridge;
-mod array_steps;
-mod next_methods;
 
 /// The stores `Vm::intact_iteration_kind` proves iterate by their own contents.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -132,6 +131,60 @@ pub(super) struct StepNativeProof {
 
 impl Default for StepNativeProof {
     fn default() -> Self {
-        Self { method: std::cell::Cell::new(u64::MAX), epoch: std::cell::Cell::new(0), realm: std::cell::Cell::new(Value::UNDEFINED) }
+        Self {
+            method: std::cell::Cell::new(u64::MAX),
+            epoch: std::cell::Cell::new(0),
+            realm: std::cell::Cell::new(Value::UNDEFINED),
+        }
+    }
+}
+
+impl Vm {
+    /// The attributes of a builtin method: writable and configurable, not enumerable.
+    pub(super) fn set_builtin_method_attributes(&mut self, object: Value, key: PropertyKey) {
+        self.set_property_attributes(
+            object,
+            key,
+            PropertyAttributes {
+                writable: true,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+    }
+
+    /// The attributes of a builtin constant: read-only and configurable, not enumerable.
+    pub(super) fn set_builtin_constant_attributes(&mut self, object: Value, key: PropertyKey) {
+        self.set_property_attributes(
+            object,
+            key,
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+    }
+
+    /// The attributes of a builtin fixed property: read-only and non-configurable, not enumerable.
+    pub(super) fn set_builtin_fixed_attributes(&mut self, object: Value, key: PropertyKey) {
+        self.set_property_attributes(
+            object,
+            key,
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
     }
 }

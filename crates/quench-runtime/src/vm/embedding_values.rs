@@ -13,7 +13,9 @@ pub enum Detach {
 impl Vm {
     /// A BigInt's sign (true when negative) and magnitude as little-endian 64-bit words.
     pub(crate) fn bigint_words_embedding(&self, value: Value) -> Option<(bool, Vec<u64>)> {
-        let Some(Cell::BigInt(integer)) = self.heap.get(value) else { return None };
+        let Some(Cell::BigInt(integer)) = self.heap.get(value) else {
+            return None;
+        };
         let (sign, words) = integer.to_num().to_u64_digits();
         Some((sign == num_bigint::Sign::Minus, words))
     }
@@ -22,8 +24,15 @@ impl Vm {
     pub(crate) fn bigint_from_words_embedding(&mut self, negative: bool, words: &[u64]) -> Value {
         let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
         let magnitude = num_bigint::BigUint::from_bytes_le(&bytes);
-        let sign = if negative { num_bigint::Sign::Minus } else { num_bigint::Sign::Plus };
-        self.heap.alloc(Cell::bigint(num_bigint::BigInt::from_biguint(sign, magnitude)))
+        let sign = if negative {
+            num_bigint::Sign::Minus
+        } else {
+            num_bigint::Sign::Plus
+        };
+        self.heap
+            .alloc(Cell::bigint(num_bigint::BigInt::from_biguint(
+                sign, magnitude,
+            )))
     }
 
     /// A Date with the realm's intrinsic prototype and time value TimeClip(`milliseconds`).
@@ -46,10 +55,17 @@ impl Vm {
     /// DetachArrayBuffer with an undefined key: shared, Wasm memory and keyed buffers refuse.
     pub(crate) fn detach_array_buffer_embedding(&mut self, value: Value) -> Detach {
         let (shared, detached, wasm_view) = match self.heap.get(value) {
-            Some(Cell::ArrayBuffer { shared, bytes, detached, .. }) => (*shared, *detached, bytes.is_wasm_view()),
+            Some(Cell::ArrayBuffer {
+                shared,
+                bytes,
+                detached,
+                ..
+            }) => (*shared, *detached, bytes.is_wasm_view()),
             _ => return Detach::NotArrayBuffer,
         };
-        let keyed = self.object_data(value).is_some_and(Object::is_structured_transfer_forbidden);
+        let keyed = self
+            .object_data(value)
+            .is_some_and(Object::is_structured_transfer_forbidden);
         if shared {
             return Detach::NotArrayBuffer;
         }

@@ -1,3 +1,8 @@
+use aliases::alias_declaration;
+mod aliases;
+mod annex_b;
+pub(super) use annex_b::*;
+mod strict;
 use oxc_ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, BindingPattern, CallExpression, Expression,
     FormalParameterKind, FormalParameters, Function, Program, SimpleAssignmentTarget, Statement,
@@ -7,6 +12,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::ScopeFlags;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
+use strict::validate_strict_statements;
 
 /// Labels preserve the enclosing declaration scope of an Annex B function.
 pub(super) fn statement_without_labels<'a, 's>(
@@ -193,9 +199,20 @@ pub(super) enum RegExpEarlyError {
 /// The early error of the last regular expression literal of `parsed` that has one, found
 /// from the literals the parser listed (`ParserReturn::regexp_literals`), lazily parsed
 /// bodies' included.
-pub(super) fn regexp_early_error(parsed: &oxc_parser::ParserReturn<'_>) -> Option<RegExpEarlyError> {
+pub(super) fn regexp_early_error(
+    parsed: &oxc_parser::ParserReturn<'_>,
+) -> Option<RegExpEarlyError> {
     let text = parsed.program.source_text;
-    parsed.regexp_literals.iter().filter_map(|span| super::regexp_memo::checked(text.get(span.start as usize..span.end as usize)?, regexp_literal_error_uncached)).next_back()
+    parsed
+        .regexp_literals
+        .iter()
+        .filter_map(|span| {
+            super::regexp_memo::checked(
+                text.get(span.start as usize..span.end as usize)?,
+                regexp_literal_error_uncached,
+            )
+        })
+        .next_back()
 }
 
 fn regexp_literal_error_uncached(text: &str) -> Option<RegExpEarlyError> {
@@ -206,7 +223,11 @@ fn regexp_literal_error_uncached(text: &str) -> Option<RegExpEarlyError> {
         return Some(RegExpEarlyError::Syntax(error));
     }
     let error = super::regexp::validate_pattern(pattern, flags).err()?;
-    Some(if quench_regexp::is_stack_exhaustion_message(&error) { RegExpEarlyError::StackExhausted } else { RegExpEarlyError::Syntax(error) })
+    Some(if quench_regexp::is_stack_exhaustion_message(&error) {
+        RegExpEarlyError::StackExhausted
+    } else {
+        RegExpEarlyError::Syntax(error)
+    })
 }
 
 /// V8's report for a regular expression whose modifier flags are malformed.
@@ -335,7 +356,6 @@ impl<'a> Visit<'a> for StrictOctalNumericEarlyError {
     }
 }
 
-
 /// Whether a function with these parameters and body can observe a binding of `name` its
 /// own scope would hold: a reference anywhere in them, or a direct eval, which can name it
 /// at run time; nested functions included, which see the binding too.
@@ -368,35 +388,43 @@ pub(super) fn function_may_reference(
     references.found
 }
 
+struct Reach<'n> {
+    bound: &'n [String],
+    reaches: bool,
+}
+impl<'a> Visit<'a> for Reach<'_> {
+    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
+        self.reaches |= identifier.name == "arguments"
+            || self
+                .bound
+                .iter()
+                .any(|name| identifier.name == name.as_str());
+    }
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        self.reaches |= is_direct_eval_call(call);
+        walk::walk_call_expression(self, call);
+    }
+    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {
+        self.reaches = true;
+    }
+    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {
+        self.reaches = true;
+    }
+    fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
+        self.reaches = true;
+    }
+}
+
 /// Whether a parameter list's patterns and defaults evaluate without reaching its parameter
 /// scope: no nested function or class, which would capture its bindings, no direct eval,
 /// which could name them, no `arguments`, and no reference to a binding of the list itself,
 /// whose dead zone a reference could reach (`bound` names them). Each argument's hidden slot
 /// then holds a value only the list's own bindings read, as a register can.
 pub(super) fn parameters_reach_no_scope(params: &FormalParameters<'_>, bound: &[String]) -> bool {
-    struct Reach<'n> {
-        bound: &'n [String],
-        reaches: bool,
-    }
-    impl<'a> Visit<'a> for Reach<'_> {
-        fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
-            self.reaches |= identifier.name == "arguments" || self.bound.iter().any(|name| identifier.name == name.as_str());
-        }
-        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-            self.reaches |= is_direct_eval_call(call);
-            walk::walk_call_expression(self, call);
-        }
-        fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {
-            self.reaches = true;
-        }
-        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {
-            self.reaches = true;
-        }
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {
-            self.reaches = true;
-        }
-    }
-    let mut reach = Reach { bound, reaches: false };
+    let mut reach = Reach {
+        bound,
+        reaches: false,
+    };
     reach.visit_formal_parameters(params);
     !reach.reaches
 }
@@ -446,7 +474,10 @@ pub(super) fn direct_eval_facts(
     body: &[Statement<'_>],
     expression: Option<&Expression<'_>>,
 ) -> DirectEvalFacts {
-    let mut finder = DirectEvalFinder { facts: DirectEvalFacts::default(), in_body: false };
+    let mut finder = DirectEvalFinder {
+        facts: DirectEvalFacts::default(),
+        in_body: false,
+    };
     if let Some(params) = params {
         finder.visit_formal_parameters(params);
     }
@@ -556,322 +587,359 @@ impl<'a> Visit<'a> for ClosureReach<'a> {
     }
 }
 
+struct Facts<'a> {
+    safe: bool,
+    arguments: ArgumentsUse,
+    bound_names: FxHashSet<&'a str>,
+    nested_written_names: FxHashSet<&'a str>,
+    first_pass: Option<u32>,
+    /// A pass inside a loop, or a destructuring pattern, leaves `first_pass` unordered.
+    unordered: bool,
+    loops: u32,
+    last_references: rustc_hash::FxHashMap<&'a str, u32>,
+    closures: Option<ClosureReach<'a>>,
+    /// Whether `closures` gathers what the functions and classes reach, or only that the
+    /// body makes one.
+    reaches: bool,
+    /// The body itself has a loop.
+    loops_seen: bool,
+}
+
+impl<'a> Facts<'a> {
+    fn new(reaches: bool) -> Self {
+        Self {
+            safe: true,
+            arguments: ArgumentsUse::None,
+            bound_names: FxHashSet::default(),
+            nested_written_names: FxHashSet::default(),
+            first_pass: None,
+            unordered: false,
+            loops: 0,
+            last_references: rustc_hash::FxHashMap::default(),
+            closures: None,
+            reaches,
+            loops_seen: false,
+        }
+    }
+
+    fn walk(mut self, body: &[Statement<'a>], expression: Option<&Expression<'a>>) -> Self {
+        for statement in body {
+            self.visit_statement(statement);
+        }
+        if let Some(expression) = expression {
+            self.visit_expression(expression);
+        }
+        self
+    }
+
+    /// A function or class the body makes: its name, when it declares one, binds in the
+    /// body, and what it reaches of the body's bindings joins `closures`.
+    fn make_closure(
+        &mut self,
+        name: Option<&oxc_ast::ast::BindingIdentifier<'a>>,
+        visit: impl FnOnce(&mut ClosureReach<'a>),
+    ) {
+        if let Some(name) = name {
+            self.bound_names.insert(name.name.as_str());
+        }
+        let reach = self.closures.get_or_insert_with(ClosureReach::default);
+        if self.reaches {
+            visit(reach);
+        }
+    }
+
+    /// Visits `x = e`, `x op= e` or `x++` standing as a whole statement or for-update:
+    /// the write to `x` follows every read in it, so only the operands are visited. A
+    /// chain `x = y = e` of plain assignments is the same: each link writes after `e`.
+    /// So is each part of a statement-level comma sequence, conditional or logical
+    /// expression whose value nothing reads: every earlier part's reads are consumed
+    /// before the next part runs (minifiers fold statements into these forms).
+    fn statement_level_write(&mut self, expression: &Expression<'a>) -> bool {
+        if self.statement_level_container(expression) {
+            return true;
+        }
+        let Some(target) = self.written_identifier(expression) else {
+            return false;
+        };
+        self.safe &= target.name != ARGUMENTS;
+        self.bound_names.insert(target.name.as_str());
+        true
+    }
+
+    fn statement_level_container(&mut self, expression: &Expression<'a>) -> bool {
+        let statement_level = |facts: &mut Self, part: &Expression<'a>| {
+            if !facts.statement_level_write(part) {
+                facts.visit_expression(part);
+            }
+        };
+        match expression {
+            Expression::ParenthesizedExpression(parenthesized) => {
+                statement_level(self, &parenthesized.expression)
+            }
+            Expression::SequenceExpression(sequence) => {
+                for part in &sequence.expressions {
+                    statement_level(self, part);
+                }
+            }
+            Expression::ConditionalExpression(conditional) => {
+                self.visit_expression(&conditional.test);
+                statement_level(self, &conditional.consequent);
+                statement_level(self, &conditional.alternate);
+            }
+            Expression::LogicalExpression(logical) => {
+                self.visit_expression(&logical.left);
+                statement_level(self, &logical.right);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn written_identifier<'e>(
+        &mut self,
+        expression: &'e Expression<'a>,
+    ) -> Option<&'e oxc_ast::ast::IdentifierReference<'a>> {
+        match expression {
+            Expression::AssignmentExpression(assignment) => match &assignment.left {
+                oxc_ast::ast::AssignmentTarget::AssignmentTargetIdentifier(target) => {
+                    let chained = assignment.operator
+                        == oxc_syntax::operator::AssignmentOperator::Assign
+                        && matches!(
+                            &assignment.right,
+                            Expression::AssignmentExpression(link)
+                                if link.operator
+                                    == oxc_syntax::operator::AssignmentOperator::Assign
+                        )
+                        && self.statement_level_write(&assignment.right);
+                    if !chained {
+                        self.visit_expression(&assignment.right);
+                    }
+                    Some(target)
+                }
+                _ => None,
+            },
+            Expression::UpdateExpression(update) => match &update.argument {
+                SimpleAssignmentTarget::AssignmentTargetIdentifier(target) => Some(target),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn use_arguments(&mut self, kind: ArgumentsUse) {
+        self.arguments = self.arguments.max(kind);
+    }
+}
+
+impl<'a> Visit<'a> for Facts<'a> {
+    fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
+        if identifier.name == ARGUMENTS {
+            self.use_arguments(ArgumentsUse::Passes);
+            self.unordered |= self.loops != 0;
+            self.first_pass.get_or_insert(identifier.span.start);
+        } else {
+            self.last_references
+                .insert(identifier.name.as_str(), identifier.span.start);
+        }
+    }
+
+    fn visit_binding_identifier(&mut self, identifier: &oxc_ast::ast::BindingIdentifier<'a>) {
+        self.bound_names.insert(identifier.name.as_str());
+    }
+
+    fn visit_static_member_expression(
+        &mut self,
+        member: &oxc_ast::ast::StaticMemberExpression<'a>,
+    ) {
+        if names_arguments(&member.object) && member.property.name == LENGTH_NAME {
+            self.use_arguments(ArgumentsUse::Reads);
+        } else {
+            walk::walk_static_member_expression(self, member);
+        }
+    }
+
+    fn visit_computed_member_expression(
+        &mut self,
+        member: &oxc_ast::ast::ComputedMemberExpression<'a>,
+    ) {
+        if names_arguments(&member.object) {
+            self.use_arguments(ArgumentsUse::Reads);
+            self.visit_expression(&member.expression);
+        } else {
+            walk::walk_computed_member_expression(self, member);
+        }
+    }
+
+    // A member of `arguments` as a callee or tag passes the object as the receiver.
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if call
+            .callee
+            .without_parentheses()
+            .as_member_expression()
+            .is_some_and(|member| names_arguments(member.object()))
+        {
+            self.use_arguments(ArgumentsUse::Escapes);
+        }
+        walk::walk_call_expression(self, call);
+    }
+
+    fn visit_tagged_template_expression(
+        &mut self,
+        tagged: &oxc_ast::ast::TaggedTemplateExpression<'a>,
+    ) {
+        if tagged
+            .tag
+            .without_parentheses()
+            .as_member_expression()
+            .is_some_and(|member| names_arguments(member.object()))
+        {
+            self.use_arguments(ArgumentsUse::Escapes);
+        }
+        walk::walk_tagged_template_expression(self, tagged);
+    }
+
+    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+        if let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = target {
+            self.nested_written_names.insert(identifier.name.as_str());
+            self.bound_names.insert(identifier.name.as_str());
+        }
+        if target
+            .as_member_expression()
+            .is_some_and(|member| names_arguments(member.object()))
+        {
+            self.use_arguments(ArgumentsUse::Escapes);
+        }
+        walk::walk_simple_assignment_target(self, target);
+    }
+
+    fn visit_assignment_target_property_identifier(
+        &mut self,
+        property: &oxc_ast::ast::AssignmentTargetPropertyIdentifier<'a>,
+    ) {
+        self.nested_written_names
+            .insert(property.binding.name.as_str());
+        self.bound_names.insert(property.binding.name.as_str());
+        walk::walk_assignment_target_property_identifier(self, property);
+    }
+
+    fn visit_expression_statement(&mut self, statement: &oxc_ast::ast::ExpressionStatement<'a>) {
+        if !self.statement_level_write(&statement.expression) {
+            walk::walk_expression_statement(self, statement);
+        }
+    }
+
+    fn visit_for_statement(&mut self, statement: &oxc_ast::ast::ForStatement<'a>) {
+        if let Some(init) = &statement.init {
+            self.visit_for_statement_init(init);
+        }
+        self.loops += 1;
+        self.loops_seen = true;
+        if let Some(test) = &statement.test {
+            self.visit_expression(test);
+        }
+        if let Some(update) = &statement.update
+            && !self.statement_level_write(update)
+        {
+            self.visit_expression(update);
+        }
+        self.visit_statement(&statement.body);
+        self.loops -= 1;
+    }
+
+    fn visit_with_statement(&mut self, _: &oxc_ast::ast::WithStatement<'a>) {
+        self.safe = false;
+    }
+
+    fn visit_while_statement(&mut self, statement: &oxc_ast::ast::WhileStatement<'a>) {
+        self.loops += 1;
+        self.loops_seen = true;
+        walk::walk_while_statement(self, statement);
+        self.loops -= 1;
+    }
+
+    fn visit_do_while_statement(&mut self, statement: &oxc_ast::ast::DoWhileStatement<'a>) {
+        self.loops += 1;
+        self.loops_seen = true;
+        walk::walk_do_while_statement(self, statement);
+        self.loops -= 1;
+    }
+
+    fn visit_for_in_statement(&mut self, statement: &oxc_ast::ast::ForInStatement<'a>) {
+        self.loops += 1;
+        self.loops_seen = true;
+        walk::walk_for_in_statement(self, statement);
+        self.loops -= 1;
+    }
+
+    fn visit_for_of_statement(&mut self, statement: &oxc_ast::ast::ForOfStatement<'a>) {
+        self.loops += 1;
+        self.loops_seen = true;
+        walk::walk_for_of_statement(self, statement);
+        self.loops -= 1;
+    }
+
+    // A destructuring target or binding evaluates its defaults and computed keys after
+    // the value it takes apart.
+    fn visit_array_assignment_target(&mut self, target: &oxc_ast::ast::ArrayAssignmentTarget<'a>) {
+        self.unordered = true;
+        walk::walk_array_assignment_target(self, target);
+    }
+
+    fn visit_object_assignment_target(
+        &mut self,
+        target: &oxc_ast::ast::ObjectAssignmentTarget<'a>,
+    ) {
+        self.unordered = true;
+        walk::walk_object_assignment_target(self, target);
+    }
+
+    fn visit_array_pattern(&mut self, pattern: &oxc_ast::ast::ArrayPattern<'a>) {
+        self.unordered = true;
+        walk::walk_array_pattern(self, pattern);
+    }
+
+    fn visit_object_pattern(&mut self, pattern: &oxc_ast::ast::ObjectPattern<'a>) {
+        self.unordered = true;
+        walk::walk_object_pattern(self, pattern);
+    }
+
+    fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
+        // Only `delete name` reaches a binding, and `delete arguments[k]` unmaps a
+        // parameter from a mapped `arguments`; deleting any other member (`delete o[k]`)
+        // leaves every local where it was.
+        if expression.operator == oxc_syntax::operator::UnaryOperator::Delete {
+            let reaches_binding = match expression.argument.without_parentheses() {
+                Expression::Identifier(_) => true,
+                expression => expression.as_member_expression().is_none_or(|member| {
+                    matches!(member.object().without_parentheses(), Expression::Identifier(object) if object.name == "arguments")
+                }),
+            };
+            if reaches_binding {
+                self.safe = false;
+            }
+        }
+        walk::walk_unary_expression(self, expression);
+    }
+
+    fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
+        self.make_closure(function.id.as_ref(), |reach| {
+            reach.visit_function(function, flags)
+        });
+    }
+
+    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) {
+        self.make_closure(None, |reach| reach.visit_arrow_function_expression(arrow));
+    }
+
+    fn visit_class(&mut self, class: &oxc_ast::ast::Class<'a>) {
+        self.make_closure(class.id.as_ref(), |reach| reach.visit_class(class));
+    }
+}
+
 pub(super) fn fixed_register_local_facts<'a>(
     body: &[Statement<'a>],
     expression: Option<&Expression<'a>>,
 ) -> FixedRegisterLocalFacts<'a> {
-    struct Facts<'a> {
-        safe: bool,
-        arguments: ArgumentsUse,
-        bound_names: FxHashSet<&'a str>,
-        nested_written_names: FxHashSet<&'a str>,
-        first_pass: Option<u32>,
-        /// A pass inside a loop, or a destructuring pattern, leaves `first_pass` unordered.
-        unordered: bool,
-        loops: u32,
-        last_references: rustc_hash::FxHashMap<&'a str, u32>,
-        closures: Option<ClosureReach<'a>>,
-        /// Whether `closures` gathers what the functions and classes reach, or only that the
-        /// body makes one.
-        reaches: bool,
-        /// The body itself has a loop.
-        loops_seen: bool,
-    }
-
-    impl<'a> Facts<'a> {
-        fn new(reaches: bool) -> Self {
-            Self {
-                safe: true,
-                arguments: ArgumentsUse::None,
-                bound_names: FxHashSet::default(),
-                nested_written_names: FxHashSet::default(),
-                first_pass: None,
-                unordered: false,
-                loops: 0,
-                last_references: rustc_hash::FxHashMap::default(),
-                closures: None,
-                reaches,
-                loops_seen: false,
-            }
-        }
-
-        fn walk(mut self, body: &[Statement<'a>], expression: Option<&Expression<'a>>) -> Self {
-            for statement in body {
-                self.visit_statement(statement);
-            }
-            if let Some(expression) = expression {
-                self.visit_expression(expression);
-            }
-            self
-        }
-
-        /// A function or class the body makes: its name, when it declares one, binds in the
-        /// body, and what it reaches of the body's bindings joins `closures`.
-        fn make_closure(&mut self, name: Option<&oxc_ast::ast::BindingIdentifier<'a>>, visit: impl FnOnce(&mut ClosureReach<'a>)) {
-            if let Some(name) = name {
-                self.bound_names.insert(name.name.as_str());
-            }
-            let reach = self.closures.get_or_insert_with(ClosureReach::default);
-            if self.reaches {
-                visit(reach);
-            }
-        }
-
-        /// Visits `x = e`, `x op= e` or `x++` standing as a whole statement or for-update:
-        /// the write to `x` follows every read in it, so only the operands are visited. A
-        /// chain `x = y = e` of plain assignments is the same: each link writes after `e`.
-        /// So is each part of a statement-level comma sequence, conditional or logical
-        /// expression whose value nothing reads: every earlier part's reads are consumed
-        /// before the next part runs (minifiers fold statements into these forms).
-        fn statement_level_write(&mut self, expression: &Expression<'a>) -> bool {
-            let statement_level = |facts: &mut Self, part: &Expression<'a>| {
-                if !facts.statement_level_write(part) {
-                    facts.visit_expression(part);
-                }
-            };
-            match expression {
-                Expression::ParenthesizedExpression(parenthesized) => {
-                    statement_level(self, &parenthesized.expression);
-                    return true;
-                }
-                Expression::SequenceExpression(sequence) => {
-                    for part in &sequence.expressions {
-                        statement_level(self, part);
-                    }
-                    return true;
-                }
-                Expression::ConditionalExpression(conditional) => {
-                    self.visit_expression(&conditional.test);
-                    statement_level(self, &conditional.consequent);
-                    statement_level(self, &conditional.alternate);
-                    return true;
-                }
-                Expression::LogicalExpression(logical) => {
-                    self.visit_expression(&logical.left);
-                    statement_level(self, &logical.right);
-                    return true;
-                }
-                _ => {}
-            }
-            let target = match expression {
-                Expression::AssignmentExpression(assignment) => match &assignment.left {
-                    oxc_ast::ast::AssignmentTarget::AssignmentTargetIdentifier(target) => {
-                        let chained = assignment.operator
-                            == oxc_syntax::operator::AssignmentOperator::Assign
-                            && matches!(
-                                &assignment.right,
-                                Expression::AssignmentExpression(link)
-                                    if link.operator
-                                        == oxc_syntax::operator::AssignmentOperator::Assign
-                            )
-                            && self.statement_level_write(&assignment.right);
-                        if !chained {
-                            self.visit_expression(&assignment.right);
-                        }
-                        target
-                    }
-                    _ => return false,
-                },
-                Expression::UpdateExpression(update) => match &update.argument {
-                    SimpleAssignmentTarget::AssignmentTargetIdentifier(target) => target,
-                    _ => return false,
-                },
-                _ => return false,
-            };
-            self.safe &= target.name != ARGUMENTS;
-            self.bound_names.insert(target.name.as_str());
-            true
-        }
-
-        fn use_arguments(&mut self, kind: ArgumentsUse) {
-            self.arguments = self.arguments.max(kind);
-        }
-    }
-
-    impl<'a> Visit<'a> for Facts<'a> {
-        fn visit_identifier_reference(
-            &mut self,
-            identifier: &oxc_ast::ast::IdentifierReference<'a>,
-        ) {
-            if identifier.name == ARGUMENTS {
-                self.use_arguments(ArgumentsUse::Passes);
-                self.unordered |= self.loops != 0;
-                self.first_pass.get_or_insert(identifier.span.start);
-            } else {
-                self.last_references.insert(identifier.name.as_str(), identifier.span.start);
-            }
-        }
-
-        fn visit_binding_identifier(&mut self, identifier: &oxc_ast::ast::BindingIdentifier<'a>) {
-            self.bound_names.insert(identifier.name.as_str());
-        }
-
-        fn visit_static_member_expression(&mut self, member: &oxc_ast::ast::StaticMemberExpression<'a>) {
-            if names_arguments(&member.object) && member.property.name == LENGTH_NAME {
-                self.use_arguments(ArgumentsUse::Reads);
-            } else {
-                walk::walk_static_member_expression(self, member);
-            }
-        }
-
-        fn visit_computed_member_expression(&mut self, member: &oxc_ast::ast::ComputedMemberExpression<'a>) {
-            if names_arguments(&member.object) {
-                self.use_arguments(ArgumentsUse::Reads);
-                self.visit_expression(&member.expression);
-            } else {
-                walk::walk_computed_member_expression(self, member);
-            }
-        }
-
-        // A member of `arguments` as a callee or tag passes the object as the receiver.
-        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-            if call.callee.without_parentheses().as_member_expression().is_some_and(|member| names_arguments(member.object())) {
-                self.use_arguments(ArgumentsUse::Escapes);
-            }
-            walk::walk_call_expression(self, call);
-        }
-
-        fn visit_tagged_template_expression(&mut self, tagged: &oxc_ast::ast::TaggedTemplateExpression<'a>) {
-            if tagged.tag.without_parentheses().as_member_expression().is_some_and(|member| names_arguments(member.object())) {
-                self.use_arguments(ArgumentsUse::Escapes);
-            }
-            walk::walk_tagged_template_expression(self, tagged);
-        }
-
-        fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
-            if let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) = target {
-                self.nested_written_names
-                    .insert(identifier.name.as_str());
-                self.bound_names.insert(identifier.name.as_str());
-            }
-            if target.as_member_expression().is_some_and(|member| names_arguments(member.object())) {
-                self.use_arguments(ArgumentsUse::Escapes);
-            }
-            walk::walk_simple_assignment_target(self, target);
-        }
-
-        fn visit_assignment_target_property_identifier(
-            &mut self,
-            property: &oxc_ast::ast::AssignmentTargetPropertyIdentifier<'a>,
-        ) {
-            self.nested_written_names
-                .insert(property.binding.name.as_str());
-            self.bound_names.insert(property.binding.name.as_str());
-            walk::walk_assignment_target_property_identifier(self, property);
-        }
-
-        fn visit_expression_statement(
-            &mut self,
-            statement: &oxc_ast::ast::ExpressionStatement<'a>,
-        ) {
-            if !self.statement_level_write(&statement.expression) {
-                walk::walk_expression_statement(self, statement);
-            }
-        }
-
-        fn visit_for_statement(&mut self, statement: &oxc_ast::ast::ForStatement<'a>) {
-            if let Some(init) = &statement.init {
-                self.visit_for_statement_init(init);
-            }
-            self.loops += 1;
-            self.loops_seen = true;
-            if let Some(test) = &statement.test {
-                self.visit_expression(test);
-            }
-            if let Some(update) = &statement.update
-                && !self.statement_level_write(update)
-            {
-                self.visit_expression(update);
-            }
-            self.visit_statement(&statement.body);
-            self.loops -= 1;
-        }
-
-        fn visit_with_statement(&mut self, _: &oxc_ast::ast::WithStatement<'a>) {
-            self.safe = false;
-        }
-
-        fn visit_while_statement(&mut self, statement: &oxc_ast::ast::WhileStatement<'a>) {
-            self.loops += 1;
-            self.loops_seen = true;
-            walk::walk_while_statement(self, statement);
-            self.loops -= 1;
-        }
-
-        fn visit_do_while_statement(&mut self, statement: &oxc_ast::ast::DoWhileStatement<'a>) {
-            self.loops += 1;
-            self.loops_seen = true;
-            walk::walk_do_while_statement(self, statement);
-            self.loops -= 1;
-        }
-
-        fn visit_for_in_statement(&mut self, statement: &oxc_ast::ast::ForInStatement<'a>) {
-            self.loops += 1;
-            self.loops_seen = true;
-            walk::walk_for_in_statement(self, statement);
-            self.loops -= 1;
-        }
-
-        fn visit_for_of_statement(&mut self, statement: &oxc_ast::ast::ForOfStatement<'a>) {
-            self.loops += 1;
-            self.loops_seen = true;
-            walk::walk_for_of_statement(self, statement);
-            self.loops -= 1;
-        }
-
-        // A destructuring target or binding evaluates its defaults and computed keys after
-        // the value it takes apart.
-        fn visit_array_assignment_target(&mut self, target: &oxc_ast::ast::ArrayAssignmentTarget<'a>) {
-            self.unordered = true;
-            walk::walk_array_assignment_target(self, target);
-        }
-
-        fn visit_object_assignment_target(&mut self, target: &oxc_ast::ast::ObjectAssignmentTarget<'a>) {
-            self.unordered = true;
-            walk::walk_object_assignment_target(self, target);
-        }
-
-        fn visit_array_pattern(&mut self, pattern: &oxc_ast::ast::ArrayPattern<'a>) {
-            self.unordered = true;
-            walk::walk_array_pattern(self, pattern);
-        }
-
-        fn visit_object_pattern(&mut self, pattern: &oxc_ast::ast::ObjectPattern<'a>) {
-            self.unordered = true;
-            walk::walk_object_pattern(self, pattern);
-        }
-
-        fn visit_unary_expression(&mut self, expression: &UnaryExpression<'a>) {
-            // Only `delete name` reaches a binding, and `delete arguments[k]` unmaps a
-            // parameter from a mapped `arguments`; deleting any other member (`delete o[k]`)
-            // leaves every local where it was.
-            if expression.operator == oxc_syntax::operator::UnaryOperator::Delete {
-                let reaches_binding = match expression.argument.without_parentheses() {
-                    Expression::Identifier(_) => true,
-                    expression => expression.as_member_expression().is_none_or(|member| {
-                        matches!(member.object().without_parentheses(), Expression::Identifier(object) if object.name == "arguments")
-                    }),
-                };
-                if reaches_binding {
-                    self.safe = false;
-                }
-            }
-            walk::walk_unary_expression(self, expression);
-        }
-
-        fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
-            self.make_closure(function.id.as_ref(), |reach| reach.visit_function(function, flags));
-        }
-
-        fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'a>) {
-            self.make_closure(None, |reach| reach.visit_arrow_function_expression(arrow));
-        }
-
-        fn visit_class(&mut self, class: &oxc_ast::ast::Class<'a>) {
-            self.make_closure(class.id.as_ref(), |reach| reach.visit_class(class));
-        }
-    }
-
     // What the body's functions and classes reach is read only for a safe body that reads its
     // `arguments` (`arguments_mapping_unobserved`), which few do: walking every nested function
     // again for each body that encloses it was most of this pass. Such a body is walked again,
@@ -879,7 +947,10 @@ pub(super) fn fixed_register_local_facts<'a>(
     let mut facts = Facts::new(false).walk(body, expression);
     // A body with a loop is walked again too: its parameters may stay in registers where no
     // function it makes names them (`closures_spare`), which keeps its loops compilable.
-    if facts.safe && facts.closures.is_some() && (matches!(facts.arguments, ArgumentsUse::Reads) || facts.loops_seen) {
+    if facts.safe
+        && facts.closures.is_some()
+        && (matches!(facts.arguments, ArgumentsUse::Reads) || facts.loops_seen)
+    {
         facts = Facts::new(true).walk(body, expression);
     }
     FixedRegisterLocalFacts {
@@ -907,10 +978,17 @@ impl FixedRegisterLocalFacts<'_> {
     /// body's `arguments` or binds dynamically: each parameter is then the body's alone, and
     /// stays in a register as in a body that makes none. Known only for a walk that gathered
     /// what they reach.
-    pub(super) fn closures_spare(&self, mut parameters: impl Iterator<Item = impl AsRef<str>>) -> bool {
+    pub(super) fn closures_spare(
+        &self,
+        mut parameters: impl Iterator<Item = impl AsRef<str>>,
+    ) -> bool {
         self.closures.as_ref().is_some_and(|reach| {
-            self.reached && !reach.observes_arguments
-                && parameters.all(|parameter| !reach.referenced.contains(parameter.as_ref()) && !reach.assigned.contains(parameter.as_ref()))
+            self.reached
+                && !reach.observes_arguments
+                && parameters.all(|parameter| {
+                    !reach.referenced.contains(parameter.as_ref())
+                        && !reach.assigned.contains(parameter.as_ref())
+                })
         })
     }
 
@@ -918,7 +996,10 @@ impl FixedRegisterLocalFacts<'_> {
     /// mapping: it only reads the object while no function it makes assigns a parameter,
     /// or, making none, it passes the object on after its last reference to any parameter,
     /// so what writes the object's elements finds no parameter read after it.
-    pub(super) fn arguments_mapping_unobserved(&self, mut parameters: impl Iterator<Item = impl AsRef<str>>) -> bool {
+    pub(super) fn arguments_mapping_unobserved(
+        &self,
+        mut parameters: impl Iterator<Item = impl AsRef<str>>,
+    ) -> bool {
         if !self.body_safe {
             return false;
         }
@@ -926,14 +1007,20 @@ impl FixedRegisterLocalFacts<'_> {
             // Only a write to a parameter could make a read differ from the value passed:
             // the functions the body makes may not assign one, nor observe the binding.
             ArgumentsUse::Reads => self.closures.as_ref().is_none_or(|reach| {
-                !reach.observes_arguments && parameters.all(|parameter| !reach.assigned.contains(parameter.as_ref()))
+                !reach.observes_arguments
+                    && parameters.all(|parameter| !reach.assigned.contains(parameter.as_ref()))
             }),
             // A function the body makes may read a parameter at any later time.
-            ArgumentsUse::Passes => self.closures.is_none() && self.first_pass.is_some_and(|pass| {
-                parameters.into_iter().all(|parameter| {
-                    self.last_references.get(parameter.as_ref()).is_none_or(|&reference| reference < pass)
-                })
-            }),
+            ArgumentsUse::Passes => {
+                self.closures.is_none()
+                    && self.first_pass.is_some_and(|pass| {
+                        parameters.into_iter().all(|parameter| {
+                            self.last_references
+                                .get(parameter.as_ref())
+                                .is_none_or(|&reference| reference < pass)
+                        })
+                    })
+            }
             ArgumentsUse::None | ArgumentsUse::Escapes => false,
         }
     }
@@ -973,7 +1060,10 @@ impl<'a> Visit<'a> for DirectEvalFinder {
 
     fn visit_unary_expression(&mut self, expression: &oxc_ast::ast::UnaryExpression<'a>) {
         if expression.operator == oxc_syntax::operator::UnaryOperator::Delete
-            && matches!(expression.argument.without_parentheses(), Expression::Identifier(_))
+            && matches!(
+                expression.argument.without_parentheses(),
+                Expression::Identifier(_)
+            )
         {
             self.mark_dynamic();
         }
@@ -1067,87 +1157,6 @@ impl ParameterEarlyErrors {
             self.error = Some("SyntaxError: lexical declaration conflicts with parameter".into());
         }
     }
-}
-
-fn validate_strict_statements(
-    statements: &[Statement<'_>],
-    inherited_strict: bool,
-) -> Option<String> {
-    for statement in statements {
-        match statement {
-            Statement::WithStatement(_) if inherited_strict => {
-                return Some("SyntaxError: with statement is not allowed in strict mode".into());
-            }
-            Statement::FunctionDeclaration(function)
-                if inherited_strict
-                    && function
-                        .id
-                        .as_ref()
-                        .is_some_and(|identifier| strict_reserved(identifier.name.as_str())) =>
-            {
-                return Some("SyntaxError: strict-reserved function name".into());
-            }
-            Statement::VariableDeclaration(declaration) if inherited_strict => {
-                let mut names = Vec::new();
-                for item in &declaration.declarations {
-                    collect_pattern_names(&item.id, &mut names);
-                }
-                if names.iter().any(|name| strict_reserved(name)) {
-                    return Some("SyntaxError: strict-reserved binding identifier".into());
-                }
-            }
-            Statement::FunctionDeclaration(function) => {
-                if let Some(body) = &function.body {
-                    let strict = inherited_strict
-                        || body
-                            .directives
-                            .iter()
-                            .any(|directive| directive.directive == "use strict");
-                    if let Some(error) = validate_strict_statements(&body.statements, strict) {
-                        return Some(error);
-                    }
-                }
-            }
-            Statement::TryStatement(statement) => {
-                if let Some(error) =
-                    validate_strict_statements(&statement.block.body, inherited_strict)
-                {
-                    return Some(error);
-                }
-                if let Some(handler) = &statement.handler {
-                    if inherited_strict && let Some(parameter) = &handler.param {
-                        let mut names = Vec::new();
-                        collect_pattern_names(&parameter.pattern, &mut names);
-                        if names.iter().any(|name| strict_reserved(name)) {
-                            return Some(
-                                "SyntaxError: strict-reserved catch binding identifier".into(),
-                            );
-                        }
-                    }
-                    if let Some(error) =
-                        validate_strict_statements(&handler.body.body, inherited_strict)
-                    {
-                        return Some(error);
-                    }
-                }
-                if let Some(finalizer) = &statement.finalizer
-                    && let Some(error) =
-                        validate_strict_statements(&finalizer.body, inherited_strict)
-                {
-                    return Some(error);
-                }
-            }
-            Statement::ExpressionStatement(statement) => {
-                if let Some(error) =
-                    validate_strict_expression(&statement.expression, inherited_strict)
-                {
-                    return Some(error);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 fn validate_strict_expression(
@@ -1347,230 +1356,6 @@ pub(super) fn collect_var_names(statements: &[Statement<'_>]) -> Vec<String> {
     names
 }
 
-/// The function declarations, by span start, whose names a lexical binding visible to them
-/// already takes, so Annex B does not hoist them: sorted, and usually none.
-#[derive(Clone, Debug, Default)]
-pub(super) struct AnnexBCollisions(Vec<u32>);
-
-impl AnnexBCollisions {
-    pub(super) fn contains(&self, start: u32) -> bool {
-        self.0.binary_search(&start).is_ok()
-    }
-}
-
-impl FromIterator<u32> for AnnexBCollisions {
-    fn from_iter<I: IntoIterator<Item = u32>>(starts: I) -> Self {
-        let mut starts: Vec<u32> = starts.into_iter().collect();
-        starts.sort_unstable();
-        starts.dedup();
-        Self(starts)
-    }
-}
-
-/// The collisions among `statements`' functions, and `known` ones (an eval caller's).
-pub(super) fn annex_b_lexical_collisions(statements: &[Statement<'_>], known: &AnnexBCollisions) -> AnnexBCollisions {
-    let mut visible = Vec::new();
-    push_lexical_names(statements, &mut visible);
-    let mut collisions = known.0.clone();
-    collect_annex_b_collisions(statements, &mut visible, &mut collisions);
-    collisions.into_iter().collect()
-}
-
-pub(super) fn annex_b_function_names(statements: &[Statement<'_>]) -> Vec<(u32, String)> {
-    #[derive(Default)]
-    struct Names(Vec<(u32, String)>);
-    impl<'a> Visit<'a> for Names {
-        fn visit_function(&mut self, function: &Function<'a>, _: ScopeFlags) {
-            if function.r#type == oxc_ast::ast::FunctionType::FunctionDeclaration
-                && let Some(name) = annex_b_function_name(function)
-            {
-                self.0.push((function.span.start, name.to_string()));
-            }
-            // Nested functions own their declarations, not this variable scope.
-        }
-        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
-        fn visit_class(&mut self, _: &oxc_ast::ast::Class<'a>) {}
-    }
-    let mut names = Names::default();
-    for statement in statements {
-        names.visit_statement(statement);
-    }
-    names.0
-}
-
-pub(super) fn annex_b_function_eligible(function: &oxc_ast::ast::Function<'_>) -> bool {
-    !function.r#async && !function.generator && function.id.is_some()
-}
-
-fn annex_b_function_name<'a>(function: &oxc_ast::ast::Function<'a>) -> Option<&'a str> {
-    annex_b_function_eligible(function)
-        .then(|| function.id.as_ref().expect("eligible Annex B function has a name").name.as_str())
-}
-
-/// Pushes the names `statements` declare with `let`, `const` or `class` onto `names`.
-fn push_lexical_names<'a>(statements: &[Statement<'a>], names: &mut Vec<&'a str>) {
-    for statement in statements {
-        match statement {
-            Statement::VariableDeclaration(declaration) if declaration.kind != VariableDeclarationKind::Var => {
-                declaration.declarations.iter().for_each(|item| pattern_names(&item.id, &mut |name| names.push(name)));
-            }
-            Statement::ClassDeclaration(class) => names.extend(class.id.as_ref().map(|identifier| identifier.name.as_str())),
-            _ => {}
-        }
-    }
-}
-
-/// Pushes the names of the Annex B functions `statements` declare directly onto `names`.
-fn push_block_function_names<'a>(statements: &[Statement<'a>], names: &mut Vec<&'a str>) {
-    names.extend(statements.iter().filter_map(|statement| match statement_without_labels(statement) {
-        Statement::FunctionDeclaration(function) => annex_b_function_name(function),
-        _ => None,
-    }));
-}
-
-/// Runs `walk` with `push`'s names visible on top of `visible`, which it leaves as found.
-fn with_names<'a>(
-    visible: &mut Vec<&'a str>,
-    push: impl FnOnce(&mut Vec<&'a str>),
-    walk: impl FnOnce(&mut Vec<&'a str>),
-) {
-    let depth = visible.len();
-    push(visible);
-    walk(visible);
-    visible.truncate(depth);
-}
-
-/// Records a function declaration whose name a lexical binding visible to it (`visible`)
-/// already takes.
-fn record_collision(function: &Function<'_>, visible: &[&str], collisions: &mut Vec<u32>) {
-    if let Some(identifier) = &function.id
-        && visible.contains(&identifier.name.as_str())
-    {
-        collisions.push(function.span.start);
-    }
-}
-
-fn collect_annex_b_collisions<'a>(
-    statements: &[Statement<'a>],
-    visible: &mut Vec<&'a str>,
-    collisions: &mut Vec<u32>,
-) {
-    for statement in statements {
-        match statement {
-            Statement::BlockStatement(block) => collect_block_collisions(&block.body, visible, collisions),
-            Statement::FunctionDeclaration(function) => record_collision(function, visible, collisions),
-            Statement::IfStatement(statement) => {
-                collect_annex_b_one(&statement.consequent, visible, collisions);
-                if let Some(alternate) = &statement.alternate {
-                    collect_annex_b_one(alternate, visible, collisions);
-                }
-            }
-            Statement::ForStatement(statement) => with_names(
-                visible,
-                |names| {
-                    if let Some(oxc_ast::ast::ForStatementInit::VariableDeclaration(declaration)) = &statement.init
-                        && declaration.kind != VariableDeclarationKind::Var
-                    {
-                        declaration.declarations.iter().for_each(|item| pattern_names(&item.id, &mut |name| names.push(name)));
-                    }
-                },
-                |visible| collect_annex_b_one(&statement.body, visible, collisions),
-            ),
-            Statement::ForInStatement(statement) => {
-                collect_loop_collisions(&statement.left, &statement.body, visible, collisions);
-            }
-            Statement::ForOfStatement(statement) => {
-                collect_loop_collisions(&statement.left, &statement.body, visible, collisions);
-            }
-            Statement::LabeledStatement(statement) => collect_annex_b_one(&statement.body, visible, collisions),
-            Statement::WithStatement(statement) => collect_annex_b_one(&statement.body, visible, collisions),
-            Statement::WhileStatement(statement) => collect_annex_b_one(&statement.body, visible, collisions),
-            Statement::DoWhileStatement(statement) => collect_annex_b_one(&statement.body, visible, collisions),
-            Statement::SwitchStatement(statement) => {
-                let cases = || statement.cases.iter().map(|case| &case.consequent[..]);
-                collect_scope_collisions(cases, visible, collisions);
-            }
-            Statement::TryStatement(statement) => {
-                collect_block_collisions(&statement.block.body, visible, collisions);
-                if let Some(handler) = &statement.handler {
-                    with_names(
-                        visible,
-                        |names| {
-                            if let Some(parameter) = &handler.param
-                                && !matches!(parameter.pattern, BindingPattern::BindingIdentifier(_))
-                            {
-                                pattern_names(&parameter.pattern, &mut |name| names.push(name));
-                            }
-                        },
-                        |visible| collect_block_collisions(&handler.body.body, visible, collisions),
-                    );
-                }
-                if let Some(finalizer) = &statement.finalizer {
-                    collect_block_collisions(&finalizer.body, visible, collisions);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn collect_block_collisions<'a>(
-    statements: &[Statement<'a>],
-    visible: &mut Vec<&'a str>,
-    collisions: &mut Vec<u32>,
-) {
-    collect_scope_collisions(|| std::iter::once(statements), visible, collisions);
-}
-
-/// The collisions in one block scope, a block's statements or a switch's cases (`lists`):
-/// a function declared directly in it collides with the scope's lexical names and those
-/// visible outside; nested statements also see the scope's own Annex B functions.
-fn collect_scope_collisions<'a, 's, L: Iterator<Item = &'s [Statement<'a>]>>(
-    lists: impl Fn() -> L,
-    visible: &mut Vec<&'a str>,
-    collisions: &mut Vec<u32>,
-) where
-    'a: 's,
-{
-    with_names(
-        visible,
-        |names| lists().for_each(|statements| push_lexical_names(statements, names)),
-        |visible| {
-            let lexical = visible.len();
-            lists().for_each(|statements| push_block_function_names(statements, visible));
-            for statement in lists().flatten().map(statement_without_labels) {
-                match statement {
-                    Statement::FunctionDeclaration(function) => record_collision(function, &visible[..lexical], collisions),
-                    _ => collect_annex_b_one(statement, visible, collisions),
-                }
-            }
-        },
-    );
-}
-
-fn collect_annex_b_one<'a>(statement: &Statement<'a>, visible: &mut Vec<&'a str>, collisions: &mut Vec<u32>) {
-    collect_annex_b_collisions(std::slice::from_ref(statement), visible, collisions);
-}
-
-fn collect_loop_collisions<'a>(
-    left: &oxc_ast::ast::ForStatementLeft<'a>,
-    body: &Statement<'a>,
-    visible: &mut Vec<&'a str>,
-    collisions: &mut Vec<u32>,
-) {
-    with_names(
-        visible,
-        |names| {
-            if let oxc_ast::ast::ForStatementLeft::VariableDeclaration(declaration) = left
-                && declaration.kind != VariableDeclarationKind::Var
-            {
-                declaration.declarations.iter().for_each(|item| pattern_names(&item.id, &mut |name| names.push(name)));
-            }
-        },
-        |visible| collect_annex_b_one(body, visible, collisions),
-    );
-}
-
 fn collect_nested_vars(statements: &[Statement<'_>], names: &mut FxHashSet<String>) {
     for statement in statements {
         match statement {
@@ -1654,7 +1439,9 @@ fn collect_var_declaration(
 }
 
 pub(super) fn collect_pattern_names(pattern: &BindingPattern<'_>, names: &mut impl Extend<String>) {
-    pattern_names(pattern, &mut |name| names.extend(std::iter::once(name.to_string())));
+    pattern_names(pattern, &mut |name| {
+        names.extend(std::iter::once(name.to_string()))
+    });
 }
 
 /// Calls `name` with each name `pattern` binds, borrowed from the source, in source order:
@@ -1664,12 +1451,23 @@ pub(super) fn pattern_names<'a>(pattern: &BindingPattern<'a>, name: &mut impl Fn
         BindingPattern::BindingIdentifier(identifier) => name(identifier.name.as_str()),
         BindingPattern::AssignmentPattern(pattern) => pattern_names(&pattern.left, name),
         BindingPattern::ArrayPattern(pattern) => {
-            pattern.elements.iter().flatten().for_each(|element| pattern_names(element, name));
-            if let Some(rest) = &pattern.rest { pattern_names(&rest.argument, name); }
+            pattern
+                .elements
+                .iter()
+                .flatten()
+                .for_each(|element| pattern_names(element, name));
+            if let Some(rest) = &pattern.rest {
+                pattern_names(&rest.argument, name);
+            }
         }
         BindingPattern::ObjectPattern(pattern) => {
-            pattern.properties.iter().for_each(|property| pattern_names(&property.value, name));
-            if let Some(rest) = &pattern.rest { pattern_names(&rest.argument, name); }
+            pattern
+                .properties
+                .iter()
+                .for_each(|property| pattern_names(&property.value, name));
+            if let Some(rest) = &pattern.rest {
+                pattern_names(&rest.argument, name);
+            }
         }
     }
 }
@@ -1693,7 +1491,11 @@ pub(super) fn program_early_errors(program: &Program<'_>, strict: bool) -> (usiz
         .restricted_assignment
         .map(|name| format!("SyntaxError: assignment to {name} is not allowed in strict mode"))
         .into_iter()
-        .chain(strict.then(|| strict_octal_numeric_early_error(program)).flatten())
+        .chain(
+            strict
+                .then(|| strict_octal_numeric_early_error(program))
+                .flatten(),
+        )
         .chain(block_early_error(program, strict))
         .chain(strict_binding_early_error(program, strict))
         .chain(facts.parameter_error)
@@ -1704,7 +1506,10 @@ pub(super) fn program_early_errors(program: &Program<'_>, strict: bool) -> (usiz
 pub(super) fn function_tree_facts(program: &Program<'_>, strict: bool) -> FunctionTreeFacts {
     let mut walk = FunctionTreeWalk {
         functions: 0,
-        restricted: StrictRestrictedAssignmentEarlyError { strict, found: None },
+        restricted: StrictRestrictedAssignmentEarlyError {
+            strict,
+            found: None,
+        },
         parameters: ParameterEarlyErrors {
             strict,
             in_parameters: false,
@@ -1758,16 +1563,23 @@ impl FunctionTreeWalk {
 }
 
 fn has_use_strict(directives: &[oxc_ast::ast::Directive<'_>]) -> bool {
-    directives.iter().any(|directive| directive.directive == "use strict")
+    directives
+        .iter()
+        .any(|directive| directive.directive == "use strict")
 }
 
 impl<'a> Visit<'a> for FunctionTreeWalk {
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
         self.functions += 1;
-        let own_strict = function.body.as_ref().is_some_and(|body| has_use_strict(&body.directives));
-        self.parameters.validate_function(&function.params, own_strict);
+        let own_strict = function
+            .body
+            .as_ref()
+            .is_some_and(|body| has_use_strict(&body.directives));
+        self.parameters
+            .validate_function(&function.params, own_strict);
         if let Some(body) = &function.body {
-            self.parameters.validate_parameter_body(&function.params, &body.statements);
+            self.parameters
+                .validate_parameter_body(&function.params, &body.statements);
         }
         let enclosing = self.enclosing();
         self.restricted.strict |= own_strict || flags.is_strict_mode();
@@ -1785,9 +1597,11 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
             oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) => has_use_strict(&body.directives),
             _ => false,
         };
-        self.parameters.validate_function(&function.params, own_strict);
+        self.parameters
+            .validate_function(&function.params, own_strict);
         if let oxc_ast::ast::ArrowFunctionBody::FunctionBody(body) = &function.body {
-            self.parameters.validate_parameter_body(&function.params, &body.statements);
+            self.parameters
+                .validate_parameter_body(&function.params, &body.statements);
         }
         let enclosing = self.enclosing();
         self.restricted.strict |= own_strict;
@@ -1810,7 +1624,8 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
         let parameters = &mut self.parameters;
         let name = identifier.name.as_str();
         if name == "yield"
-            && (parameters.strict || parameters.in_parameters && parameters.yield_parameters_forbidden)
+            && (parameters.strict
+                || parameters.in_parameters && parameters.yield_parameters_forbidden)
         {
             parameters.error = Some("SyntaxError: yield identifier is not allowed here".into());
         } else if name == "await" && parameters.in_parameters && parameters.async_parameters {
@@ -1834,7 +1649,8 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
 
     fn visit_update_expression(&mut self, expression: &UpdateExpression<'a>) {
         if self.restricted.strict
-            && let Some(name) = StrictRestrictedAssignmentEarlyError::restricted_target(&expression.argument)
+            && let Some(name) =
+                StrictRestrictedAssignmentEarlyError::restricted_target(&expression.argument)
         {
             self.restricted.found.get_or_insert(name);
         }
@@ -1845,7 +1661,8 @@ impl<'a> Visit<'a> for FunctionTreeWalk {
         if self.restricted.strict
             && expression.operator == oxc_syntax::operator::UnaryOperator::Delete
             && let Expression::Identifier(identifier) = &expression.argument
-            && let Some(name) = StrictRestrictedAssignmentEarlyError::restricted_name(identifier.name.as_str())
+            && let Some(name) =
+                StrictRestrictedAssignmentEarlyError::restricted_name(identifier.name.as_str())
         {
             self.restricted.found.get_or_insert(name);
         }
@@ -1884,25 +1701,15 @@ pub(super) fn arguments_alias<'a>(
     params: Option<&FormalParameters<'a>>,
     body: &[Statement<'a>],
 ) -> Option<String> {
-    let (declared_at, alias) = body.iter().find_map(|statement| {
-        let Statement::VariableDeclaration(declaration) = statement else {
-            return None;
-        };
-        let [declarator] = declaration.declarations.as_slice() else {
-            return None;
-        };
-        match (&declarator.id, &declarator.init) {
-            (BindingPattern::BindingIdentifier(name), Some(Expression::Identifier(init)))
-                if declaration.kind == VariableDeclarationKind::Var
-                    && init.name == ARGUMENTS
-                    && name.name != ARGUMENTS =>
-            {
-                Some((declarator.span.end, name.name.as_str()))
-            }
-            _ => None,
-        }
-    })?;
-    let mut uses = AliasUses { alias, declared_at, bindings: 0, references: 0, reads: 0, safe: true };
+    let (declared_at, alias) = alias_declaration(body)?;
+    let mut uses = AliasUses {
+        alias,
+        declared_at,
+        bindings: 0,
+        references: 0,
+        reads: 0,
+        safe: true,
+    };
     if let Some(params) = params {
         uses.visit_formal_parameters(params);
     }
@@ -1912,7 +1719,7 @@ pub(super) fn arguments_alias<'a>(
     (uses.safe && uses.bindings == 1 && uses.references == uses.reads).then(|| alias.to_owned())
 }
 
-pub(crate) const ARGUMENTS: &str = "arguments";
+pub(crate) const ARGUMENTS: &str = "arguments"; // AUDIT(TOD-2540 #36) open work order (do it, then delete this comment; never delete it unfixed): Make this the fixed well-known atom id for arguments; the compiler sets uses_arguments and contains_with so no string compare is needed.
 
 struct AliasUses<'s> {
     alias: &'s str,
@@ -2011,7 +1818,10 @@ mod regexp_modifier_tests {
     #[test]
     fn classes_hold_atoms_not_modifier_groups() {
         for pattern in [r"^[(?-i)y]$", r"[a(?-i)]", r"[\](?-i)]", r"(?i:a)[(?-m)]"] {
-            assert!(validate_modifier_groups(pattern, false).is_ok(), "{pattern}");
+            assert!(
+                validate_modifier_groups(pattern, false).is_ok(),
+                "{pattern}"
+            );
         }
         assert!(validate_modifier_groups(r"[[a]](?-i)", true).is_err());
         assert!(validate_modifier_groups(r"[a](?-i)", false).is_err());

@@ -2,8 +2,8 @@
 //! asynchronously, deferred or dynamically imported, and the namespaces they expose.
 
 use super::module::{ModuleEvaluationStack, ModuleOutcome, ModulePhase, ModuleRecord};
-use super::*;
 use super::promise::PromiseState;
+use super::*;
 use crate::{ModuleSource, module_identity::ModuleIdentity};
 use rustc_hash::FxHashSet;
 
@@ -23,7 +23,10 @@ mod static_links;
 mod static_programs;
 
 pub(super) fn module_cache_key(name: &str, module_type: &str) -> String {
-    format!("{}:{module_type}", crate::module_identity::normalized_text(name))
+    format!(
+        "{}:{module_type}",
+        crate::module_identity::normalized_text(name)
+    )
 }
 
 fn self_import_referrer(referrer: &str, resolved: &str) -> bool {
@@ -110,7 +113,14 @@ impl StaticModuleNode {
                     .or_insert(StaticExportSite::Reexport(index));
             }
         }
-        Rc::new(Self { locals, reexports, sites, dependencies: Default::default(), exported_names: Default::default(), stars: Default::default() })
+        Rc::new(Self {
+            locals,
+            reexports,
+            sites,
+            dependencies: Default::default(),
+            exported_names: Default::default(),
+            stars: Default::default(),
+        })
     }
 }
 
@@ -280,6 +290,7 @@ fn same_static_module_binding(left: &StaticModuleValue, right: &StaticModuleValu
     }
 }
 
+#[quench_macros::test_visible]
 #[derive(Clone, Debug)]
 pub(super) struct DynamicImportJob {
     pub(super) cache_key: String,
@@ -296,13 +307,11 @@ impl DynamicImportJob {
     }
 }
 
-/// The compile-cache part naming a static module's analysis (`Vm::static_module_analysis`).
-const STATIC_MODULE_ANALYSIS_GOAL: &str = "static-module-analysis";
-
 /// The slot of each atom among a function's locals: the first slot naming it, as a scan from
 /// the first local finds it. Module linking looks up every import, export and hoisted binding.
 fn local_slots(function: &crate::bytecode::Function) -> FxHashMap<Atom, usize> {
-    let mut slots = FxHashMap::with_capacity_and_hasher(function.local_atoms.len(), Default::default());
+    let mut slots =
+        FxHashMap::with_capacity_and_hasher(function.local_atoms.len(), Default::default());
     for (slot, atom) in function.local_atoms.iter().enumerate() {
         slots.entry(*atom).or_insert(slot);
     }

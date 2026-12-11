@@ -7,22 +7,21 @@ use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_instant_format::{DECIMAL_RADIX, MAX_FRACTIONAL_SECOND_DIGITS};
 use quench_runtime::units::NANOSECONDS_PER_SECOND;
 
+mod format;
+pub(crate) mod native;
 mod relative;
-mod total;
 mod round;
 mod round_relative;
 mod round_zoned;
-mod format;
+mod total;
 mod units;
-pub(crate) mod native;
+use format::*;
 use relative::{TemporalRelativeDate, TemporalRelativeVm, day_field_duration};
-use total::TemporalDurationTotalVm;
 use round::TemporalDurationRoundVm;
 use round_relative::TemporalDurationRoundRelativeVm;
 use round_zoned::TemporalDurationRoundZonedVm;
-use format::*;
+use total::TemporalDurationTotalVm;
 use units::*;
-
 
 const DURATION_MINUTES_FIELD: usize = 5;
 const DURATION_SECONDS_FIELD: usize = 6;
@@ -118,13 +117,10 @@ impl Vm {
     }
 
     fn install_duration_getters(&mut self, prototype: Value) -> Result<(), JsError> {
-        let getters = DURATION_FIELDS
-            .into_iter()
-            .zip(DURATION_GETTERS)
-            .chain([
-                ("sign", Native::TemporalDurationSignGetter),
-                ("blank", Native::TemporalDurationBlankGetter),
-            ]);
+        let getters = DURATION_FIELDS.into_iter().zip(DURATION_GETTERS).chain([
+            ("sign", Native::TemporalDurationSignGetter),
+            ("blank", Native::TemporalDurationBlankGetter),
+        ]);
         for (name, native) in getters {
             let getter = self.native_value(native);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
@@ -206,7 +202,7 @@ impl Vm {
         }
         self.validate_duration_fields(p, &fields)?;
         Ok(self.allocate_cell(Cell::TemporalDuration {
-            object: Box::new(Self::empty_object(self.object_proto)),
+            object: Box::new(Self::empty_object(self.proto.object)),
             fields: Box::new(fields),
         }))
     }
@@ -304,7 +300,7 @@ impl Vm {
         let prototype_atom = self.prototype_atom();
         let prototype = self.get_property(p, constructor, prototype_atom)?;
         let value = self.allocate_cell(Cell::TemporalDuration {
-            object: Box::new(Self::empty_object(self.object_proto)),
+            object: Box::new(Self::empty_object(self.proto.object)),
             fields: Box::new(fields),
         });
         if let Some(Cell::TemporalDuration { object, .. }) = self.library_cell_mut(value) {
@@ -320,5 +316,4 @@ impl Vm {
             .map(|(value, scale)| *value as i128 * scale)
             .sum()
     }
-
 }

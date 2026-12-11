@@ -37,6 +37,11 @@ macro_rules! number_relations {
                 }
             }
 
+            /// Whether the relation is an equality (`==`, `===`) or its negation.
+            pub(crate) fn is_equality(self) -> bool {
+                matches!(self, Self::Equal | Self::NotEqual)
+            }
+
             /// A relational operator's answer for totally ordered operands; `None` for equality.
             pub(crate) fn of_ordering(self, ordering: std::cmp::Ordering) -> Option<bool> {
                 Some(match self {
@@ -55,17 +60,20 @@ macro_rules! number_relations {
 #[macro_export]
 #[doc(hidden)]
 macro_rules! number_relation_rows {
-    ($consumer:ident) => { $consumer! {
-        Equal => [Equality "==", StrictEquality "==="], equal;
-        NotEqual => [Inequality "!=", StrictInequality "!=="], not_equal;
-        LessThan => [LessThan "<"], less_than;
-        LessEqual => [LessEqualThan "<="], less_equal;
-        GreaterThan => [GreaterThan ">"], greater_than;
-        GreaterEqual => [GreaterEqualThan ">="], greater_equal;
-    }};
+    ($consumer:ident) => {
+        $consumer! {
+            Equal => [Equality "==", StrictEquality "==="], equal;
+            NotEqual => [Inequality "!=", StrictInequality "!=="], not_equal;
+            LessThan => [LessThan "<"], less_than;
+            LessEqual => [LessEqualThan "<="], less_equal;
+            GreaterThan => [GreaterThan ">"], greater_than;
+            GreaterEqual => [GreaterEqualThan ">="], greater_equal;
+        }
+    };
 }
 #[allow(unused_imports)] // the stencil build's supernode rules (`supernode_rules.rs`) name it
 pub(crate) use number_relation_rows;
+
 number_relation_rows!(number_relations);
 
 /// The four IEEE Number arithmetic operations have one operator-to-method
@@ -163,10 +171,12 @@ macro_rules! number_unary {
 
 /// Each unary operation with the operator that denotes it; consumers take the table.
 macro_rules! number_unary_rows {
-    ($consumer:ident) => { $consumer! {
-        Plus => UnaryPlus, plus;
-        Negate => UnaryNegation, negate;
-    }};
+    ($consumer:ident) => {
+        $consumer! {
+            Plus => UnaryPlus, plus;
+            Negate => UnaryNegation, negate;
+        }
+    };
 }
 pub(crate) use number_unary_rows;
 self::number_unary_rows!(number_unary);
@@ -210,14 +220,16 @@ macro_rules! number_bitwise {
 #[macro_export]
 #[doc(hidden)]
 macro_rules! number_bitwise_rows {
-    ($consumer:ident) => { $consumer! {
-        And => BitwiseAnd, and, "&";
-        Or => BitwiseOR, or, "|";
-        Xor => BitwiseXOR, xor, "^";
-        ShiftLeft => ShiftLeft, shift_left, "<<";
-        ShiftRight => ShiftRight, shift_right, ">>";
-        ShiftRightUnsigned => ShiftRightZeroFill, shift_right_unsigned, ">>>";
-    }};
+    ($consumer:ident) => {
+        $consumer! {
+            And => BitwiseAnd, and, "&";
+            Or => BitwiseOR, or, "|";
+            Xor => BitwiseXOR, xor, "^";
+            ShiftLeft => ShiftLeft, shift_left, "<<";
+            ShiftRight => ShiftRight, shift_right, ">>";
+            ShiftRightUnsigned => ShiftRightZeroFill, shift_right_unsigned, ">>>";
+        }
+    };
 }
 pub(crate) use number_bitwise_rows;
 number_bitwise_rows!(number_bitwise);
@@ -225,6 +237,14 @@ number_bitwise_rows!(number_bitwise);
 pub(crate) struct I32BitwiseStage;
 
 crate::projection!(I32BitwiseStage => Concrete);
+
+impl NumberBitwise {
+    /// The operation on two int32 operands as the interpreter computes it (the Concrete stage), its result's bits:
+    /// a build folds the operation of two Static operands to this.
+    pub fn fold(self, left: i32, right: i32) -> i32 {
+        self.apply(&mut I32BitwiseStage, left, right)
+    }
+}
 
 impl NumberBitwiseStage<i32> for I32BitwiseStage {
     type Output = i32;
@@ -273,7 +293,11 @@ pub fn int32_bitwise_bits(operation: NumberBitwise, left: i32, right: i32) -> i3
 #[inline(always)]
 pub(crate) fn number_bitwise_f64_result(operation: NumberBitwise, left: i32, right: i32) -> f64 {
     let bits = operation.apply(&mut I32BitwiseStage, left, right);
-    if operation.keeps_int32(bits) { f64::from(bits) } else { f64::from(bits as u32) }
+    if operation.keeps_int32(bits) {
+        f64::from(bits)
+    } else {
+        f64::from(bits as u32)
+    }
 }
 
 pub struct NumberF64Stage;
@@ -378,6 +402,9 @@ impl<T: PartialOrd> NumberRelationStage<T> for PartialOrderStage {
 /// they admit the same operands.
 pub const SAFE_INTEGER_LIMIT: i64 = 1 << 53;
 
+/// The sign bit of a binary64 word, the one bit a zero remainder keeps from its dividend.
+const BINARY64_SIGN_BIT: u64 = 1 << 63;
+
 /// The truncation of a binary64 word to an i64, `i64::MIN` where it is out of range or NaN. `cvttsd2si` (SSE2, the x86-64
 /// baseline) is one instruction with no constant pool, so a stencil may hold it, as it may not a saturating `as`.
 #[cfg(target_arch = "x86_64")]
@@ -391,7 +418,11 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
 #[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) fn truncate_i64(value: f64) -> i64 {
-    if value.is_nan() || value.abs() >= 9.2e18 { i64::MIN } else { value as i64 }
+    if value.is_nan() || value.abs() >= PORTABLE_TRUNCATION_BOUND {
+        i64::MIN
+    } else {
+        value as i64
+    }
 }
 
 /// The integer the Number `value` is, of magnitude at most `SAFE_INTEGER_LIMIT` (`-0` as `0`): its
@@ -403,7 +434,8 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
 #[inline(always)]
 pub fn safe_integer(value: f64) -> Option<i64> {
     let integer = truncate_i64(value);
-    (integer as f64 == value && integer.unsigned_abs() <= SAFE_INTEGER_LIMIT as u64).then_some(integer)
+    (integer as f64 == value && integer.unsigned_abs() <= SAFE_INTEGER_LIMIT as u64)
+        .then_some(integer)
 }
 
 /// The remainder of two integral Numbers of magnitude at most `SAFE_INTEGER_LIMIT`, the
@@ -418,7 +450,11 @@ pub fn integral_remainder(left: f64, right: f64) -> Option<f64> {
         return None;
     }
     let remainder = dividend % divisor;
-    Some(if remainder == 0 { f64::from_bits(left.to_bits() & (1 << 63)) } else { remainder as f64 })
+    Some(if remainder == 0 {
+        f64::from_bits(left.to_bits() & BINARY64_SIGN_BIT)
+    } else {
+        remainder as f64
+    })
 }
 
 /// Number remainder after operand conversion, the slow path compiled code calls
@@ -438,163 +474,17 @@ pub extern "C" fn number_remainder(left: f64, right: f64) -> f64 {
 pub fn remainder(left: f64, right: f64) -> f64 {
     // Integral operands take the integer remainder (`integral_remainder`, ~15 instructions where
     // `fmod` costs ~170); everything else the float remainder.
-    integral_remainder(left, right).unwrap_or_else(#[inline(always)] || left % right)
+    integral_remainder(left, right).unwrap_or_else(
+        #[inline(always)]
+        || left % right,
+    )
 }
 
-/// The parser's binary and unary operator codes, as an instruction's operator field holds them
-/// (oxc's `BinaryOperator` and `UnaryOperator` discriminants), named as the parser names them.
-/// Plain numbers, so the rows that build or test an operator field read them in the stencil build
-/// too; `vm::operations` asserts each equals the parser's.
-#[allow(non_upper_case_globals)]
-pub mod binary_operator {
-    pub const Equality: u32 = 0;
-    pub const Inequality: u32 = 1;
-    pub const StrictEquality: u32 = 2;
-    pub const StrictInequality: u32 = 3;
-    pub const LessThan: u32 = 4;
-    pub const LessEqualThan: u32 = 5;
-    pub const GreaterThan: u32 = 6;
-    pub const GreaterEqualThan: u32 = 7;
-    pub const Addition: u32 = 8;
-    pub const Subtraction: u32 = 9;
-    pub const Multiplication: u32 = 10;
-    pub const Division: u32 = 11;
-    pub const Remainder: u32 = 12;
-    pub(crate) const Exponential: u32 = 13;
-    pub const ShiftLeft: u32 = 14;
-    pub const ShiftRight: u32 = 15;
-    pub const ShiftRightZeroFill: u32 = 16;
-    pub const BitwiseOR: u32 = 17;
-    pub const BitwiseXOR: u32 = 18;
-    pub const BitwiseAnd: u32 = 19;
-    pub(crate) const In: u32 = 20;
-    pub(crate) const Instanceof: u32 = 21;
-}
-
-/// The unary operator codes (`binary_operator`'s).
-#[allow(non_upper_case_globals)]
-pub(crate) mod unary_operator {
-    pub(crate) const UnaryPlus: u32 = 0;
-    pub(crate) const UnaryNegation: u32 = 1;
-    pub(crate) const LogicalNot: u32 = 2;
-    pub(crate) const BitwiseNot: u32 = 3;
-    pub(crate) const Typeof: u32 = 4;
-    pub(crate) const Void: u32 = 5;
-    pub(crate) const Delete: u32 = 6;
-}
-
-/// The relations' operator codes: the first of each group (`Equal` and `NotEqual` name two operators each,
-/// `==` and `===`, so a caller that needs one of them must not ask), and the relation a code denotes.
-macro_rules! number_relation_codes {
-    ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {
-        impl NumberRelation {
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$relation => [$(binary_operator::$operator),+][0],)+
-                }
-            }
-
-            #[inline(always)]
-            pub fn from_operator(op: u32) -> Option<Self> {
-                $(
-                    if $(op == binary_operator::$operator)||+ {
-                        return Some(Self::$relation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_relation_rows!(number_relation_codes);
-
-/// The arithmetic operations' operator codes, both ways.
-macro_rules! number_arithmetic_codes {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        impl NumberArithmetic {
-            /// The binary operator this arithmetic operation denotes (`from_operator`'s inverse).
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$operation => binary_operator::$operator,)+
-                }
-            }
-
-            #[inline(always)]
-            pub fn from_operator(operator: u32) -> Option<Self> {
-                $(
-                    if operator == binary_operator::$operator {
-                        return Some(Self::$operation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_arithmetic_rows!(number_arithmetic_codes);
-
-impl NumberArithmetic {
-    /// Whether the result of two integers is an integer: all but a division.
-    #[inline(always)]
-    pub const fn integral(self) -> bool {
-        !matches!(self, Self::Divide)
-    }
-}
-
-/// The bitwise operations' operator codes, both ways.
-macro_rules! number_bitwise_codes {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        impl NumberBitwise {
-            /// The binary operator this bitwise operation denotes (`from_operator`'s inverse).
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$operation => binary_operator::$operator,)+
-                }
-            }
-
-            #[inline]
-            pub fn from_operator(operator: u32) -> Option<Self> {
-                $(
-                    if operator == binary_operator::$operator {
-                        return Some(Self::$operation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_bitwise_rows!(number_bitwise_codes);
-
-/// Whether an equality operator is strict and whether it is negated; `None` for any other.
-#[inline(always)]
-pub fn equality_operator(op: u32) -> Option<(bool, bool)> {
-    const EQUALITY: u32 = binary_operator::Equality;
-    // The four operators are consecutive from an aligned first, each negation right after
-    // its test and the strict pair after the loose one, so two bits of the offset decide
-    // them, with no table of branches.
-    const NEGATED: u32 = binary_operator::Inequality - EQUALITY;
-    const STRICT: u32 = binary_operator::StrictEquality - EQUALITY;
-    const _: () = assert!(
-        NEGATED == 1
-            && STRICT == 2
-            && binary_operator::StrictInequality - EQUALITY == STRICT | NEGATED
-            && EQUALITY.is_multiple_of(STRICT << 1)
-    );
-    let offset = op.wrapping_sub(EQUALITY);
-    (offset <= STRICT | NEGATED).then_some((offset & STRICT != 0, offset & NEGATED != 0))
-}
-
-/// The equality operator code of `(strict, negated)` (`equality_operator`'s inverse).
-#[inline(always)]
-pub fn equality_binary_operator(strict: bool, negated: bool) -> u32 {
-    match (strict, negated) {
-        (false, false) => binary_operator::Equality,
-        (false, true) => binary_operator::Inequality,
-        (true, false) => binary_operator::StrictEquality,
-        (true, true) => binary_operator::StrictInequality,
-    }
-}
+#[path = "number_rows/operator_codes.rs"]
+mod operator_codes;
+#[path = "number_rows/row_kinds.rs"]
+mod row_kinds;
+pub(crate) use operator_codes::unary_operator;
+pub use operator_codes::{binary_operator, equality_binary_operator, equality_operator};
+#[allow(unused_imports)] // the stencil build's supernode rules name it
+pub(crate) use row_kinds::number_row_kinds;

@@ -5,18 +5,36 @@
 //! `Overflow::Wrap` with no overflow test (V8's word32 truncation). A fact of the code alone, read by
 //! every tier that lowers it, over whatever instructions it lowers (its own or with calls unfolded).
 
-use crate::bytecode::{for_each_instruction_successor, Op, WideInstruction};
-use crate::vm::operations::{NumberArithmetic, NumberBitwise};
+use crate::bitset::BitSet;
+use crate::bytecode::{
+    ConstructArguments, FieldBase, FieldLayout, ImmediateLayout, InstructionField, Register,
+    RegisterWindow, WideInstruction, for_each_instruction_successor,
+};
+use crate::staged::numeric::ArithmeticOperation;
+use crate::staged::{NumberOperation, Operation};
+use crate::vm::operations::NumberArithmetic;
 
-/// Per instruction of `code`, whether it is an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
-pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
-    let mut truncated: Vec<bool> = code.iter().map(|instruction| integral(*instruction)).collect();
-    let uses: Vec<Vec<usize>> = (0..code.len()).map(|pc| if truncated[pc] { uses(code, pc) } else { Vec::new() }).collect();
+/// The instructions of `code` that are an integer `+`, `-` or `*` (`Binary`) whose every use truncates.
+pub fn truncated(code: &[WideInstruction]) -> BitSet {
+    let mut truncated = BitSet::from_fn(code.len(), |pc| integral(code[pc]));
+    let uses: Vec<Vec<usize>> = (0..code.len())
+        .map(|pc| {
+            if truncated.contains(pc) {
+                uses(code, pc)
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
     loop {
         let mut changed = false;
         for pc in 0..code.len() {
-            if truncated[pc] && !uses[pc].iter().all(|at| truncates(code[*at]) || truncated[*at]) {
-                truncated[pc] = false;
+            if truncated.contains(pc)
+                && !uses[pc]
+                    .iter()
+                    .all(|at| truncates(code[*at]) || truncated.contains(*at))
+            {
+                truncated.remove(pc);
                 changed = true;
             }
         }
@@ -26,35 +44,99 @@ pub fn truncated(code: &[WideInstruction]) -> Vec<bool> {
     }
 }
 
-/// Whether `instruction` is a plain `+`, `-` or `*` of two operands.
+/// Whether `instruction` is a plain `+`, `-` or `*` of two operands, whatever opcode denotes it (`Operation::number_of`).
 fn integral(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::Binary && instruction.result_flags() == 0
-        && NumberArithmetic::from_operator(instruction.binary_operator()).is_some_and(|operation| operation != NumberArithmetic::Divide)
+    instruction.result_flags() == 0
+        && matches!(
+            Operation::<u64, ()>::number_of(instruction),
+            Some(NumberOperation::Arithmetic(ArithmeticOperation { operation, .. }))
+                if operation != NumberArithmetic::Divide
+        )
 }
 
-/// Whether `instruction` applies ToInt32 (or ToUint32, equal modulo 2^32) to each operand it reads: a bitwise operator.
+/// Whether `instruction` applies ToInt32 (or ToUint32, equal modulo 2^32) to each operand it reads: a bitwise operator,
+/// whatever completes its result (`return (a + b) | 0` is the bitwise record with its return flag).
 fn truncates(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::Binary && NumberBitwise::from_operator(instruction.binary_operator()).is_some()
+    matches!(
+        Operation::<u64, ()>::decode_completed(instruction, crate::staged::DecodeContext::EMPTY),
+        Some((Operation::Number(NumberOperation::Bitwise(_)), _))
+    )
 }
 
 /// The instructions that read the value the instruction at `pc` defines: every reader on a path from it
 /// before the register is written again.
 fn uses(code: &[WideInstruction], pc: usize) -> Vec<usize> {
     let register = code[pc].result_register();
-    let (mut seen, mut work, mut found) = (vec![false; code.len()], Vec::new(), Vec::new());
+    let (mut seen, mut work, mut found) = (BitSet::new(code.len()), Vec::new(), Vec::new());
     for_each_instruction_successor(pc, code[pc], |next| work.push(next));
     while let Some(at) = work.pop() {
-        if at >= code.len() || std::mem::replace(&mut seen[at], true) {
+        if at >= code.len() || !seen.insert(at) {
             continue;
         }
         let instruction = code[at];
-        if crate::bytecode::used_registers(instruction).contains(&register) {
+        if may_read(instruction, register) {
             found.push(at);
         }
-        if instruction.written_registers().any(|written| written == register) {
+        if instruction
+            .written_registers()
+            .any(|written| written == register)
+        {
             continue;
         }
         for_each_instruction_successor(at, instruction, |next| work.push(next));
     }
     found
+}
+
+/// Whether `instruction` may read `register`: in a register or operand field, its result register where it reads it,
+/// a field read's base, a window it passes (a field pair's, a call immediate's or a construction's), a register pair or
+/// a construction's spread list; and any register where its reads are a
+/// method site's or a superinstruction's, which the code alone does not tell.
+pub fn may_read(instruction: WideInstruction, register: Register) -> bool {
+    let op = instruction.op();
+    crate::bytecode::used_registers(instruction).contains(&register)
+        || (op.result_layout().reads_result_register() && instruction.result_register() == register)
+        || field_layout_reads(instruction, register)
+        || immediate_reads(instruction, register)
+}
+
+/// Whether a window, a field read's base or a construction's arguments named by a field of `instruction` hold
+/// `register`.
+fn field_layout_reads(instruction: WideInstruction, register: Register) -> bool {
+    let has = |layout: FieldLayout| {
+        InstructionField::ALL
+            .iter()
+            .any(|field| instruction.op().field_layout(*field) == layout)
+    };
+    (has(FieldLayout::RegisterWindowBase) && holds(instruction.register_window(), register))
+        || (instruction.op().field_layout(InstructionField::B) == FieldLayout::FieldBase
+            && FieldBase(instruction.b()).register_index() == Some(register))
+        || (has(FieldLayout::ConstructArguments)
+            && match instruction.construct_arguments() {
+                ConstructArguments::Registers(window) => holds(window, register),
+                ConstructArguments::Array(list) => list == register,
+            })
+}
+
+/// Whether the immediate of `instruction` names `register`: a call window or a register pair holds it, or its reads are
+/// a method site's or a superinstruction's, which the code alone does not tell.
+fn immediate_reads(instruction: WideInstruction, register: Register) -> bool {
+    let op = instruction.op();
+    let named = match op.immediate_layout() {
+        ImmediateLayout::CallWindow
+        | ImmediateLayout::CallWindowWithEvalFlags
+        | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
+            holds(instruction.call_window(), register)
+        }
+        ImmediateLayout::RegisterPair => {
+            let (first, second) = instruction.register_pair();
+            first == register || second == register
+        }
+        _ => false,
+    };
+    named || op.immediate_role().indexes_reads()
+}
+
+fn holds(window: RegisterWindow, register: Register) -> bool {
+    (window.base..window.base.saturating_add(window.count)).contains(&register)
 }

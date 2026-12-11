@@ -7,8 +7,8 @@ use crate::modules::js::{arg, get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 pub(super) const SLOT: &str = "domExceptionSlot";
-use crate::modules::keys::NAME;
 pub(crate) use crate::modules::keys::MESSAGE;
+use crate::modules::keys::NAME;
 const DEFAULT_NAME: &str = "Error";
 /// The receiver error of the getters, with Node's wording.
 const FOREIGN_RECEIVER: &str = "Value of \"this\" must be of DOMException";
@@ -45,7 +45,10 @@ const LEGACY_CODES: [(&str, &str); 25] = [
 const NO_LEGACY_CODE: f64 = 0.0;
 
 fn legacy_code(name: &str) -> f64 {
-    LEGACY_CODES.iter().position(|(legacy, _)| *legacy == name).map_or(NO_LEGACY_CODE, |index| (index + 1) as f64)
+    LEGACY_CODES
+        .iter()
+        .position(|(legacy, _)| *legacy == name)
+        .map_or(NO_LEGACY_CODE, |index| (index + 1) as f64)
 }
 
 /// What a getter reads (its function data).
@@ -62,9 +65,24 @@ impl View {
 }
 
 const MEMBERS: [Member; 3] = [
-    Member::Accessor(NAME, crate::host::shared_vm::marked_operation!("domExceptionGet"), None, View::Name as u8 as f64),
-    Member::Accessor(MESSAGE, crate::host::shared_vm::marked_operation!("domExceptionGet"), None, View::Message as u8 as f64),
-    Member::Accessor("code", crate::host::shared_vm::marked_operation!("domExceptionGet"), None, View::Code as u8 as f64),
+    Member::Accessor(
+        NAME,
+        crate::host::shared_vm::marked_operation!("domExceptionGet"),
+        None,
+        View::Name as u8 as f64,
+    ),
+    Member::Accessor(
+        MESSAGE,
+        crate::host::shared_vm::marked_operation!("domExceptionGet"),
+        None,
+        View::Message as u8 as f64,
+    ),
+    Member::Accessor(
+        "code",
+        crate::host::shared_vm::marked_operation!("domExceptionGet"),
+        None,
+        View::Code as u8 as f64,
+    ),
 ];
 
 /// The class, built once into the event group's data.
@@ -74,7 +92,10 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     if c.is_callable_rooted(cached)? {
         return Ok(cached);
     }
-    let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("domExceptionConstructor"), "DOMException")?;
+    let constructor = c.host_constructor_named(
+        crate::host::shared_vm::operation!("domExceptionConstructor"),
+        "DOMException",
+    )?;
     let prototype = get(c, constructor, "prototype")?;
     let global = c.global_root()?;
     let error = get(c, global, "Error")?;
@@ -93,35 +114,34 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// `new DOMException(message, name)`.
-pub(crate) fn create(c: &mut Context<'_>, message: RootId, name: RootId) -> Result<RootId, RootedError> {
+pub(crate) fn create(
+    c: &mut Context<'_>,
+    message: RootId,
+    name: RootId,
+) -> Result<RootId, RootedError> {
     let constructor = class(c)?;
     c.construct_rooted(constructor, constructor, &[message, name])
 }
 
 /// `new DOMException(message = '', options = 'Error')`: an options object gives `name` and
 /// `cause`, anything else is the name.
-pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn constructor(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     require_new(c, "DOMException")?;
     let message = arg(c, args, 0);
-    let message = if c.rooted_value(message).is_some_and(|value| value.is_undefined()) {
+    let message = if c
+        .rooted_value(message)
+        .is_some_and(|value| value.is_undefined())
+    {
         c.string_rooted("")
     } else {
         to_dom_string(c, message)?
     };
     let options = arg(c, args, 1);
-    let name = if c.rooted_value(options).is_some_and(|value| value.is_undefined()) {
-        c.string_rooted(DEFAULT_NAME)
-    } else if c.is_object_rooted(options)? && !c.is_callable_rooted(options)? {
-        let cause_key = c.string_rooted("cause");
-        if c.has_property_rooted(options, cause_key)? {
-            let cause = c.get_property_rooted(options, cause_key)?;
-            c.define_data_property_rooted(receiver, cause_key, cause, true, false, true)?;
-        }
-        let name = get(c, options, NAME)?;
-        to_dom_string(c, name)?
-    } else {
-        to_dom_string(c, options)?
-    };
+    let name = name_from_options(c, receiver, options)?;
     let state = c.null_object_rooted()?;
     put(c, state, NAME, name)?;
     put(c, state, MESSAGE, message)?;
@@ -133,8 +153,36 @@ pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]
     Ok(c.undefined())
 }
 
+/// The `name` an options argument gives: the default for `undefined`; for an object, its `name`
+/// and a `cause` copied onto `receiver`; anything else as text.
+fn name_from_options(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    options: RootId,
+) -> Result<RootId, RootedError> {
+    if c.rooted_value(options)
+        .is_some_and(|value| value.is_undefined())
+    {
+        return Ok(c.string_rooted(DEFAULT_NAME));
+    }
+    if !c.is_object_rooted(options)? || c.is_callable_rooted(options)? {
+        return to_dom_string(c, options);
+    }
+    let cause_key = c.string_rooted("cause");
+    if c.has_property_rooted(options, cause_key)? {
+        let cause = c.get_property_rooted(options, cause_key)?;
+        c.define_data_property_rooted(receiver, cause_key, cause, true, false, true)?;
+    }
+    let name = get(c, options, NAME)?;
+    to_dom_string(c, name)
+}
+
 /// The `name`, `message` and `code` getters.
-pub(crate) fn getter(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn getter(
+    c: &mut Context<'_>,
+    receiver: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let Some(state) = slot(c, receiver, SLOT)? else {
         return Err(invalid_this(c, FOREIGN_RECEIVER));
     };
@@ -151,7 +199,11 @@ pub(crate) fn getter(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> Res
 }
 
 /// The lazy global's initializer.
-pub(crate) fn initialize(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn initialize(
+    c: &mut Context<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
     let constructor = class(c)?;
     let global = c.global_root()?;
     let key = c.string_rooted("DOMException");

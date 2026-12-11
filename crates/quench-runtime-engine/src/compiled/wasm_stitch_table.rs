@@ -11,14 +11,15 @@
 //!
 //! A child of `wasm_stitch` (`#[path]`), so it names `wasm_stitch`'s helpers through `super`.
 
+use super::{Planned, World, leak, slot};
+use crate::compiled::CONTEXT_MEMORY_LENGTH;
+use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use crate::compiled::CONTEXT_MEMORY_LENGTH;
-use super::{Planned, World, leak, slot};
-use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::wasm_table_ops::TableOp;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
+use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::wasm_table_ops::TableOp;
 
 /// The OP bits of the callout row an operation takes: whether it writes a result, and whether
 /// that result is an i32 (`TableOp::Size`, `TableOp::Grow`, wrapped as the u-jit's `WrapI64`).
@@ -40,12 +41,17 @@ fn offset(register: Option<u16>) -> Option<u32> {
 
 /// Two 32-bit values in one hole: `low` in bits 0..32, `high` in 32..64.
 fn pack(low: u32, high: u32) -> u64 {
-    u64::from(low) | u64::from(high) << 32
+    u64::from(low) | u64::from(high) << HIGH_HALF_SHIFT
 }
 
 /// The rows of the table operation `op` at `pc` (`instruction`), or `None` where a binding the
 /// plan does not name, or an offset a 32-bit hole cannot hold, has no row.
-pub(crate) fn table(pc: usize, instruction: WideInstruction, op: TableOp, world: &World<'_>) -> Option<Vec<Planned>> {
+pub(crate) fn table(
+    pc: usize,
+    instruction: WideInstruction,
+    op: TableOp,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
     let (first, second) = match op {
         // The segment a drop names is its environment slot, the immediate.
         TableOp::SegmentDrop => (instruction.imm(), 0),
@@ -56,7 +62,9 @@ pub(crate) fn table(pc: usize, instruction: WideInstruction, op: TableOp, world:
     };
     // The request's binding fields are 16 bits wide (`table_op_callout`).
     let (first, second) = (u16::try_from(first).ok()?, u16::try_from(second).ok()?);
-    let request = op.tag() | u64::from(first) << 8 | u64::from(second) << 24;
+    let request = op.tag()
+        | u64::from(first) << REQUEST_IMM_SHIFT
+        | u64::from(second) << REQUEST_SECOND_SHIFT;
     let [w0, w1, w2] = op.words(instruction);
     let (a, b, c) = (offset(w0)?, offset(w1)?, offset(w2)?);
     let value = offset(op.value(instruction))?;
@@ -70,6 +78,20 @@ pub(crate) fn table(pc: usize, instruction: WideInstruction, op: TableOp, world:
         pack(value, length),
         request,
     ];
-    let name = leak(codes::wasm_name((codes::CALLOUT, flags, codes::W64, codes::REGISTER)));
-    Some(vec![Planned { stencil: name, holes: padded_holes(holes), taken: None }])
+    Some(vec![table_callout_row(flags, holes)])
+}
+
+/// The row of the table callout with `flags`, with its `holes`.
+fn table_callout_row(flags: u32, holes: [u64; 5]) -> Planned {
+    let name = leak(codes::wasm_name((
+        codes::CALLOUT,
+        flags,
+        codes::W64,
+        codes::REGISTER,
+    )));
+    Planned {
+        stencil: name,
+        holes: padded_holes(holes),
+        taken: None,
+    }
 }

@@ -14,15 +14,15 @@
 //! - the step's delivery (`step_yielded`, `step_finished`): the `done` word, and the value of a
 //!   step that yielded one, into those registers, with no result object.
 //!
-//! The interpreter runs them on `Concrete` (`dispatch_fast::iterator_step_reads_miss`,
-//! `iterator_step_binding_miss`, `generator_windows::lane_resume_generator`); every miss is the
-//! handler's own general step (`iterator_step_miss`, `generator_step_miss`, the native call).
+//! The interpreter runs them on `Concrete` (`generator_windows::lane_resume_generator`, and
+//! `step_iteration_reads_of` from the lane's for-of and destructuring steps); a step the lane
+//! neither makes in place nor resumes takes the general step.
 
 use super::call::admit_room;
 use super::region::Region;
-use super::{word_bytes, Stage};
-use crate::bytecode::{Register, RETURN_REGISTER};
+use super::{Stage, word_bytes};
 use crate::Value;
+use crate::bytecode::{RETURN_REGISTER, Register};
 
 /// The atoms the records after a step read of its result: `done` and `value`
 /// (`Vm::runtime_atoms`), as raw words a tier compares the reads' operands against.
@@ -55,7 +55,12 @@ pub const fn resumes_at_site(result: Register) -> bool {
 /// compare of `call::admit_room`. Yields `depth`, the new activation's index; leaves at `miss`
 /// where the activations are full. Reads and writes no memory.
 #[inline(always)]
-pub(crate) fn admit_resume<S: Stage>(stage: &mut S, depth: S::Word, limit: S::Word, miss: S::Miss) -> Option<S::Word> {
+pub(crate) fn admit_resume<S: Stage>(
+    stage: &mut S,
+    depth: S::Word,
+    limit: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
     let needed = stage.add_imm(depth, 1u64);
     admit_room(stage, limit, needed, miss)?;
     Some(depth)
@@ -64,14 +69,25 @@ pub(crate) fn admit_resume<S: Stage>(stage: &mut S, depth: S::Word, limit: S::Wo
 /// `admit_resume` on machine words, for the interpreter's own resume of a generator.
 #[inline(always)]
 pub fn concrete_admit_resume(depth: usize, limit: usize) -> Option<usize> {
-    admit_resume(&mut super::Concrete::new(std::ptr::null()), depth as u64, limit as u64, ()).map(|depth| depth as usize)
+    admit_resume(
+        &mut super::Concrete::new(std::ptr::null()),
+        depth as u64,
+        limit as u64,
+        (),
+    )
+    .map(|depth| depth as usize)
 }
 
 /// Whether the reads after a step, whose operands are the atoms `done` and `value`, read the
 /// step's `done` and `value` (`atoms`): only then may the step skip its result object. A
 /// condition, not a guard: a generator's step resumes whatever its reads are. Reads no memory.
 #[inline(always)]
-pub(crate) fn reads_step<S: Stage>(stage: &mut S, done: S::Word, value: S::Word, atoms: StepAtoms) -> S::Cond {
+pub(crate) fn reads_step<S: Stage>(
+    stage: &mut S,
+    done: S::Word,
+    value: S::Word,
+    atoms: StepAtoms,
+) -> S::Cond {
     let done = stage.eq_imm(done, atoms.done);
     let value = stage.eq_imm(value, atoms.value);
     stage.all(done, value)
@@ -80,7 +96,12 @@ pub(crate) fn reads_step<S: Stage>(stage: &mut S, done: S::Word, value: S::Word,
 /// `reads_step` on machine words: the reads' atom operands against the realm's atoms.
 #[inline(always)]
 pub fn concrete_reads_step(done: u32, value: u32, atoms: StepAtoms) -> bool {
-    reads_step(&mut super::Concrete::new(std::ptr::null()), u64::from(done), u64::from(value), atoms)
+    reads_step(
+        &mut super::Concrete::new(std::ptr::null()),
+        u64::from(done),
+        u64::from(value),
+        atoms,
+    )
 }
 
 /// Writes the done word `done` to the step's done register and, for a destructuring step, its
@@ -98,17 +119,31 @@ fn write_done<S: Stage>(stage: &mut S, registers: S::Word, reads: StepReads, don
 /// its value register in the window at `registers`. No result object is made: only those reads
 /// would have observed it. The tier continues past the step's last read.
 #[inline(always)]
-pub(crate) fn step_yielded<S: Stage>(stage: &mut S, registers: S::Word, reads: StepReads, value: S::Word) {
+pub(crate) fn step_yielded<S: Stage>(
+    stage: &mut S,
+    registers: S::Word,
+    reads: StepReads,
+    value: S::Word,
+) {
     let done = stage.constant(Value::FALSE.to_bits());
     write_done(stage, registers, reads, done);
-    stage.store_u64(Region::Frame.mutable(), registers, word_bytes(reads.value) as i32, value);
+    stage.store_u64(
+        Region::Frame.mutable(),
+        registers,
+        word_bytes(reads.value) as i32,
+        value,
+    );
 }
 
 /// A finished step: writes `true` to its done register (and flag) in the window at
 /// `registers`; the value register keeps its word. Yields the done word. The tier continues at
 /// the step's exit, the record that tests the `done` just written.
 #[inline(always)]
-pub(crate) fn step_finished<S: Stage>(stage: &mut S, registers: S::Word, reads: StepReads) -> S::Word {
+pub(crate) fn step_finished<S: Stage>(
+    stage: &mut S,
+    registers: S::Word,
+    reads: StepReads,
+) -> S::Word {
     let done = stage.constant(Value::TRUE.to_bits());
     write_done(stage, registers, reads, done);
     done
@@ -117,13 +152,94 @@ pub(crate) fn step_finished<S: Stage>(stage: &mut S, registers: S::Word, reads: 
 /// `step_yielded` on the interpreter's window `registers` (register 0's address).
 #[inline(always)]
 pub fn concrete_step_yielded(registers: *mut Value, reads: StepReads, value: Value) {
-    step_yielded(&mut super::Concrete::new(std::ptr::null()), registers.expose_provenance() as u64, reads, value.to_bits());
+    step_yielded(
+        &mut super::Concrete::new(std::ptr::null()),
+        registers.expose_provenance() as u64,
+        reads,
+        value.to_bits(),
+    );
 }
 
 /// `step_finished` on the interpreter's window `registers` (register 0's address).
 #[inline(always)]
 pub fn concrete_step_finished(registers: *mut Value, reads: StepReads) {
-    step_finished(&mut super::Concrete::new(std::ptr::null()), registers.expose_provenance() as u64, reads);
+    step_finished(
+        &mut super::Concrete::new(std::ptr::null()),
+        registers.expose_provenance() as u64,
+        reads,
+    );
+}
+
+/// The outcome of an iterator's step made in place (`IterationFrame::step_in_place`): the value
+/// it yielded, or its end.
+pub enum InPlace<W> {
+    Yielded(W),
+    Finished,
+}
+
+/// The records of an iteration step a tier delivers (`step_iteration_of`): the call's method and
+/// iterator registers, the atom operands of the reads after it, and the registers those reads write.
+#[derive(Clone, Copy)]
+pub struct StepSite {
+    pub method: Register,
+    pub iterator: Register,
+    pub done_atom: u32,
+    pub value_atom: u32,
+    pub reads: StepReads,
+}
+
+/// A frame the iteration row steps over: its registers, the realm's step atoms, the heap step of an
+/// iterator that runs no guest code, and where the step continues.
+pub trait IterationFrame<S: Stage> {
+    type Control;
+    /// The frame's register window: register 0's address.
+    fn window(&mut self, stage: &mut S) -> S::Word;
+    /// `register`'s tagged word.
+    fn register(&mut self, stage: &mut S, register: Register) -> S::Word;
+    /// The atoms `done` and `value` of the running realm.
+    fn atoms(&mut self) -> StepAtoms;
+    /// `iterator`'s step by `method` where it runs no guest code (an array, String, Map or Set
+    /// iterator over its intact `next`); `None` where the frame does not make it.
+    fn step_in_place(
+        &mut self,
+        stage: &mut S,
+        method: S::Word,
+        iterator: S::Word,
+    ) -> Option<InPlace<S::Word>>;
+    /// The continuation of a delivered step: past its value read where it `yielded`, else at its exit.
+    fn continues(&mut self, yielded: bool) -> Self::Control;
+}
+
+/// The iteration step's row: where the records after the step read its `done` and `value`
+/// (`reads_step`) and the frame steps the iterator in place, the step's delivery into those
+/// registers (`step_yielded`, `step_finished`) with no result object, then its continuation.
+/// Leaves at `miss` (`None`) for any other step, which the full call makes.
+#[inline(always)]
+pub fn step_iteration_of<S: Stage, F: IterationFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    site: StepSite,
+    miss: S::Miss,
+) -> Option<F::Control> {
+    let atoms = frame.atoms();
+    let done = stage.constant(u64::from(site.done_atom));
+    let value = stage.constant(u64::from(site.value_atom));
+    let reads = reads_step(stage, done, value, atoms);
+    stage.guard(reads, miss)?;
+    let method = frame.register(stage, site.method);
+    let iterator = frame.register(stage, site.iterator);
+    let step = frame.step_in_place(stage, method, iterator)?;
+    let window = frame.window(stage);
+    Some(match step {
+        InPlace::Yielded(value) => {
+            step_yielded(stage, window, site.reads, value);
+            frame.continues(true)
+        }
+        InPlace::Finished => {
+            step_finished(stage, window, site.reads);
+            frame.continues(false)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -149,11 +265,28 @@ mod tests {
     fn a_delivery_writes_done_and_flag_and_the_value_only_once_yielded() {
         let marker = Value::integer(77);
         let mut window = [marker; 4];
-        let reads = StepReads { done: 0, value: 2, flag: Some(1) };
+        let reads = StepReads {
+            done: 0,
+            value: 2,
+            flag: Some(1),
+        };
         concrete_step_yielded(window.as_mut_ptr(), reads, Value::integer(9));
-        assert_eq!(window, [Value::FALSE, Value::FALSE, Value::integer(9), marker]);
+        assert_eq!(
+            window,
+            [Value::FALSE, Value::FALSE, Value::integer(9), marker]
+        );
         let mut window = [marker; 4];
-        concrete_step_finished(window.as_mut_ptr(), StepReads { flag: None, ..reads });
-        assert_eq!(window, [Value::TRUE, marker, marker, marker], "a finished step leaves the value register");
+        concrete_step_finished(
+            window.as_mut_ptr(),
+            StepReads {
+                flag: None,
+                ..reads
+            },
+        );
+        assert_eq!(
+            window,
+            [Value::TRUE, marker, marker, marker],
+            "a finished step leaves the value register"
+        );
     }
 }

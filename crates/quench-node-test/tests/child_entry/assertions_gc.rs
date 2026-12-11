@@ -83,5 +83,7 @@ setTimeout(()=>{gc();console.log('timer',first.deref()===undefined);
 
 #[test]
 fn scalar_assertion_guards_preserve_aliases_metadata_success_effects_and_failure_policy() {
-    compare_node_stream_source(include_str!("../../node-tests/test-assert-scalar-guards.js"));
+    compare_node_stream_source(include_str!(
+        "../../node-tests/test-assert-scalar-guards.js"
+    ));
 }

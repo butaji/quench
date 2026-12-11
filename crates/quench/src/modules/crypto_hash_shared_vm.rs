@@ -8,7 +8,7 @@ use super::{
 };
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
-use crate::modules::js::{define, Context};
+use crate::modules::js::{define, node_state, Context};
 use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
 #[derive(Default)]
@@ -124,7 +124,7 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
 }
 fn register(c: &mut Context<'_>, receiver: RootId, value: Value) -> Result<RootId, RootedError> {
     let identity = c.host_weak_root(receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let index = {
         let mut shared = shared.borrow_mut();
         let state = &mut *shared.crypto_hashes;
@@ -156,7 +156,7 @@ fn resolve(
     name: &str,
     cached_id: Option<RootId>,
 ) -> Result<(Arc<Digest>, i32), DigestError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let id = cached_id
         .and_then(|root| c.rooted_value(root))
         .and_then(|value| value.as_number())
@@ -176,7 +176,9 @@ fn cache(
     cache: Option<RootId>,
 ) -> Result<(), RootedError> {
     if let Some(cache) = cache {
-        if c.rooted_value(cache).is_some_and(|value| value.is_undefined()) {
+        if c.rooted_value(cache)
+            .is_some_and(|value| value.is_undefined())
+        {
             return Ok(());
         }
         let key = c.string_rooted(name);
@@ -198,8 +200,12 @@ pub(crate) fn create_hash(
     let output_length = length(c, args.get(1).copied())?;
     let state = if c.is_object_rooted(algorithm)? {
         let index = index(c, algorithm)?;
-        let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-        let result = match &shared.borrow().crypto_hashes.handles[index].as_ref().expect("live hash slot").value {
+        let shared = node_state(c);
+        let result = match &shared.borrow().crypto_hashes.handles[index]
+            .as_ref()
+            .expect("live hash slot")
+            .value
+        {
             Value::Hash(state) => state.copy(output_length),
             _ => return Err(fail(c, "Invalid native hash copy source")),
         };
@@ -242,9 +248,11 @@ pub(crate) fn init_hmac(
         .map_err(|error| errors::throw(c, Operation::Hmac(&name), error))?;
     let result = HmacState::new(digest, &key);
     let state = result.map_err(|error| errors::throw(c, Operation::Hmac(&name), error))?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut state_ref = shared.borrow_mut();
-    let handle = state_ref.crypto_hashes.handles[index].as_mut().expect("live hash slot");
+    let handle = state_ref.crypto_hashes.handles[index]
+        .as_mut()
+        .expect("live hash slot");
     if !matches!(handle.value, Value::Hmac(_)) {
         drop(state_ref);
         return Err(fail(c, "Invalid native Hmac receiver"));
@@ -268,8 +276,12 @@ pub(crate) fn update(
         return Err(c.throw(root));
     }
     let index = index(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    let result = match &mut shared.borrow_mut().crypto_hashes.handles[index].as_mut().expect("live hash slot").value {
+    let shared = node_state(c);
+    let result = match &mut shared.borrow_mut().crypto_hashes.handles[index]
+        .as_mut()
+        .expect("live hash slot")
+        .value
+    {
         Value::Hash(state) => state.update(&bytes),
         Value::Hmac(Some(state)) => state.update(&bytes),
         Value::Hmac(None) => Ok(false),
@@ -283,8 +295,12 @@ pub(crate) fn digest(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let index = index(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    let result = match &mut shared.borrow_mut().crypto_hashes.handles[index].as_mut().expect("live hash slot").value {
+    let shared = node_state(c);
+    let result = match &mut shared.borrow_mut().crypto_hashes.handles[index]
+        .as_mut()
+        .expect("live hash slot")
+        .value
+    {
         Value::Hash(state) => state.digest(),
         Value::Hmac(Some(state)) => state.digest(),
         Value::Hmac(None) => Ok(Vec::new()),
@@ -339,7 +355,10 @@ const CLASSES: [(&str, MarkedOperation, &[(&str, MarkedOperation)]); 2] = [
     (
         "Hash",
         marked_operation!("cryptoNativeHashNew"),
-        &[("update", marked_operation!("cryptoNativeHashUpdate")), ("digest", marked_operation!("cryptoNativeHashDigest"))],
+        &[
+            ("update", marked_operation!("cryptoNativeHashUpdate")),
+            ("digest", marked_operation!("cryptoNativeHashDigest")),
+        ],
     ),
     (
         "Hmac",
@@ -352,7 +371,13 @@ const CLASSES: [(&str, MarkedOperation, &[(&str, MarkedOperation)]); 2] = [
     ),
 ];
 /// A class whose instances and methods share the slot key as function data.
-fn class(c: &mut Context<'_>, slot_key: RootId, name: &str, operation: MarkedOperation, methods: &[(&str, MarkedOperation)]) -> Result<RootId, RootedError> {
+fn class(
+    c: &mut Context<'_>,
+    slot_key: RootId,
+    name: &str,
+    operation: MarkedOperation,
+    methods: &[(&str, MarkedOperation)],
+) -> Result<RootId, RootedError> {
     let constructor = c.host_constructor_with_data(operation.id(), slot_key)?;
     let key = c.string_rooted("name");
     let text = c.string_rooted(name);
@@ -399,11 +424,14 @@ impl crate::host::Teardown for State {
     }
 
     fn prune_at_collection(context: &mut CollectionContext<'_>) {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let mut shared = shared.borrow_mut();
         let state = &mut *shared.crypto_hashes;
         for (index, slot) in state.handles.iter_mut().enumerate() {
-            if slot.as_ref().is_some_and(|handle| !context.host_weak_root_is_live(handle.identity)) {
+            if slot
+                .as_ref()
+                .is_some_and(|handle| !context.host_weak_root_is_live(handle.identity))
+            {
                 let handle = slot.take().expect("collected hash slot");
                 state.free.push(index);
                 context.release_host_weak_root(handle.identity);

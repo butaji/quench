@@ -24,7 +24,11 @@ pub fn unit_back<M: Machine>(machine: &mut M, test: M::Test, at: At<M>) -> Next<
 /// `capture_close` read backward: the open recorded the capture's end, the close is at its
 /// start.
 #[inline(always)]
-pub fn capture_close_back<M: Machine>(machine: &mut M, (capture, temporary): (u32, u32), at: At<M>) -> Next<M> {
+pub fn capture_close_back<M: Machine>(
+    machine: &mut M,
+    (capture, temporary): (u32, u32),
+    at: At<M>,
+) -> Next<M> {
     let end = machine.load(temporary);
     set_capture(machine, capture, (at.position, end));
     Step::Continue(at.next())
@@ -34,7 +38,11 @@ pub fn capture_close_back<M: Machine>(machine: &mut M, (capture, temporary): (u3
 /// and keeps a frame to give units back toward the position, lazy takes the fewest and keeps
 /// a frame to take more away from it.
 #[inline(always)]
-pub fn unit_repeat_back<M: Machine>(machine: &mut M, (test, min, max, greedy): (M::Test, u32, u32, bool), at: At<M>) -> Next<M> {
+pub fn unit_repeat_back<M: Machine>(
+    machine: &mut M,
+    (test, min, max, greedy): (M::Test, u32, u32, bool),
+    at: At<M>,
+) -> Next<M> {
     let least = machine.constant(min as usize);
     let short = machine.before(at.position, least);
     let fits = machine.not(short);
@@ -49,31 +57,63 @@ pub fn unit_repeat_back<M: Machine>(machine: &mut M, (test, min, max, greedy): (
     if !machine.require(enough) {
         return Step::Fail;
     }
-    let pc = at.pc + 1;
+    repeat_frame_back(machine, at.pc + 1, (test, greedy), (floor, deepest, end));
+    Step::Continue(at.then_at(end))
+}
+
+/// The choice frame of a backward repeat that ended at `end`: greedy keeps the units to give
+/// back toward `floor`, lazy the units to take more of, up to `deepest`.
+#[inline(always)]
+fn repeat_frame_back<M: Machine>(
+    machine: &mut M,
+    pc: u32,
+    (test, greedy): (M::Test, bool),
+    (floor, deepest, end): (M::Pos, M::Pos, M::Pos),
+) {
     if greedy {
         let more = machine.before(end, floor);
-        machine.when(more, #[inline(always)] |machine| machine.push_greedy_back(pc, floor, end));
+        machine.when(
+            more,
+            #[inline(always)]
+            |machine| machine.push_greedy_back(pc, floor, end),
+        );
     } else {
         let more = machine.before(deepest, end);
-        machine.when(more, #[inline(always)] |machine| machine.push_lazy_back(pc, test, deepest, end));
+        machine.when(
+            more,
+            #[inline(always)]
+            |machine| machine.push_lazy_back(pc, test, deepest, end),
+        );
     }
-    Step::Continue(at.then_at(end))
 }
 
 /// `give_back` read backward: the repeat before `pc` that started at `position` gives back a
 /// unit, toward `ceiling`, and stays while it can give back more.
 #[inline(always)]
-pub fn give_back_back<M: Machine>(machine: &mut M, pc: u32, (ceiling, position): (M::Pos, M::Pos)) -> Next<M> {
+pub fn give_back_back<M: Machine>(
+    machine: &mut M,
+    pc: u32,
+    (ceiling, position): (M::Pos, M::Pos),
+) -> Next<M> {
     let at = machine.offset(position, 1);
     let more = machine.before(at, ceiling);
-    machine.when(more, #[inline(always)] |machine| machine.keep_greedy_back(pc, ceiling, at));
+    machine.when(
+        more,
+        #[inline(always)]
+        |machine| machine.keep_greedy_back(pc, ceiling, at),
+    );
     Step::Continue(Cursor::at(pc, at))
 }
 
 /// `take_more` read backward: the repeat before `pc` that started at `position` takes the unit
 /// before it where `test` passes, and stays above `floor`.
 #[inline(always)]
-pub fn take_more_back<M: Machine>(machine: &mut M, pc: u32, test: M::Test, (floor, position): (M::Pos, M::Pos)) -> Next<M> {
+pub fn take_more_back<M: Machine>(
+    machine: &mut M,
+    pc: u32,
+    test: M::Test,
+    (floor, position): (M::Pos, M::Pos),
+) -> Next<M> {
     let at = machine.offset(position, -1);
     let unit = machine.unit_at(at);
     let passes = machine.passes(unit, test);
@@ -81,7 +121,11 @@ pub fn take_more_back<M: Machine>(machine: &mut M, pc: u32, test: M::Test, (floo
         return Step::Fail;
     }
     let more = machine.before(floor, at);
-    machine.when(more, #[inline(always)] |machine| machine.keep_lazy_back(pc, test, floor, at));
+    machine.when(
+        more,
+        #[inline(always)]
+        |machine| machine.keep_lazy_back(pc, test, floor, at),
+    );
     Step::Continue(Cursor::at(pc, at))
 }
 
@@ -90,7 +134,12 @@ pub fn take_more_back<M: Machine>(machine: &mut M, pc: u32, test: M::Test, (floo
 /// and trivially where no listed capture is set. An unset capture's bounds are both `unset`,
 /// so it spans no units: the match needs no branch for it.
 #[inline(always)]
-pub fn backreference<M: Machine>(machine: &mut M, (first, count): (u32, u32), flags: (bool, bool, bool), at: At<M>) -> Next<M> {
+pub fn backreference<M: Machine>(
+    machine: &mut M,
+    (first, count): (u32, u32),
+    flags: (bool, bool, bool),
+    at: At<M>,
+) -> Next<M> {
     if count == 0 {
         return Step::Continue(at.next());
     }
@@ -100,7 +149,11 @@ pub fn backreference<M: Machine>(machine: &mut M, (first, count): (u32, u32), fl
     // The first set capture of the list wins: read from the last, each set one taking over.
     for index in (first..last).rev() {
         let bound = start_register(machine.listed(index));
-        let (start, end, unset) = (machine.load(bound), machine.load(bound + 1), machine.unset());
+        let (start, end, unset) = (
+            machine.load(bound),
+            machine.load(bound + 1),
+            machine.unset(),
+        );
         let unset_here = machine.equal(start, unset);
         from = machine.pick(unset_here, from, start);
         to = machine.pick(unset_here, to, end);
@@ -111,7 +164,11 @@ pub fn backreference<M: Machine>(machine: &mut M, (first, count): (u32, u32), fl
 /// `Inst::ClassWidths`: a class of strings, read either way. Its longest match runs, the
 /// shorter ones kept as choices in order.
 #[inline(always)]
-pub fn class_widths<M: Machine>(machine: &mut M, (class, backward): (u32, bool), at: At<M>) -> Next<M> {
+pub fn class_widths<M: Machine>(
+    machine: &mut M,
+    (class, backward): (u32, bool),
+    at: At<M>,
+) -> Next<M> {
     let (found, end) = machine.class_ends(class, at.position, backward, at.pc + 1);
     if !machine.require(found) {
         return Step::Fail;
@@ -121,7 +178,12 @@ pub fn class_widths<M: Machine>(machine: &mut M, (class, backward): (u32, bool),
 
 /// The captured units `from..to` at the position (read `backward`, ending there).
 #[inline(always)]
-fn captured_units<M: Machine>(machine: &mut M, (from, to): (M::Pos, M::Pos), (ignore_case, unicode, backward): (bool, bool, bool), at: At<M>) -> Next<M> {
+fn captured_units<M: Machine>(
+    machine: &mut M,
+    (from, to): (M::Pos, M::Pos),
+    (ignore_case, unicode, backward): (bool, bool, bool),
+    at: At<M>,
+) -> Next<M> {
     let width = machine.minus(to, from);
     let (begin, after) = if backward {
         let short = machine.before(at.position, width);

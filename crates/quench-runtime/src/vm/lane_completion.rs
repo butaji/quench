@@ -28,7 +28,10 @@ impl LaneCompletion {
     /// Leaves `exit` for the code the lane exits to; a raise replaces a completion not taken.
     #[inline(always)]
     pub fn set(&mut self, exit: LaneCompletion) {
-        debug_assert!(matches!(self, Self::None) || matches!(exit, Self::Raised(_)), "two lane completions: {self:?} then {exit:?}");
+        debug_assert!(
+            matches!(self, Self::None) || matches!(exit, Self::Raised(_)),
+            "two lane completions: {self:?} then {exit:?}"
+        );
         *self = exit;
     }
 
@@ -87,7 +90,9 @@ impl LaneCompletion {
             return None;
         }
         match std::mem::take(self) {
-            Self::Returned(value) | Self::NativeReturned(value) | Self::Suspended(value) => Some(value),
+            Self::Returned(value) | Self::NativeReturned(value) | Self::Suspended(value) => {
+                Some(value)
+            }
             _ => None,
         }
     }

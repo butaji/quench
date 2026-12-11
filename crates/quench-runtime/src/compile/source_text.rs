@@ -20,7 +20,10 @@ pub(super) fn kept_or_provided(text: &str, eval: bool, provided: Option<SourceTe
     match provided {
         Some(provided)
             if provided.len() == text.len()
-                && (std::ptr::eq(provided.as_ptr(), text.as_ptr()) || *provided == *text) => provided,
+                && (std::ptr::eq(provided.as_ptr(), text.as_ptr()) || *provided == *text) =>
+        {
+            provided
+        }
         _ => kept(text, eval),
     }
 }

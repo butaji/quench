@@ -1,18 +1,28 @@
 //! Node's coded error prototypes and shared private brand.
 
-use crate::modules::js::get;
+pub(crate) mod codes;
+
+use crate::modules::js::{get, node_state};
 use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
 
-const INVALID_ARGUMENT_TYPE: &str = "ERR_INVALID_ARG_TYPE";
 pub(crate) struct NodeErrorApi {
     brand: RootId,
     prototypes: std::collections::HashMap<(&'static str, ErrorClass, ErrorPresentation), RootId>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum ErrorClass {
+pub(crate) enum ErrorClass {
     Error,
     TypeError,
     RangeError,
+}
+impl ErrorClass {
+    fn create(self, context: &mut NativeContext<'_>, message: &str) -> Result<RootId, RootedError> {
+        match self {
+            Self::Error => context.error_rooted(message),
+            Self::TypeError => context.type_error_rooted(message),
+            Self::RangeError => context.range_error_rooted(message),
+        }
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ErrorPresentation {
@@ -23,41 +33,74 @@ type PrototypeKey = (&'static str, ErrorClass, ErrorPresentation);
 
 /// The prototype already made for `key`, if any.
 fn known_prototype(context: &mut NativeContext<'_>, key: PrototypeKey) -> Option<RootId> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let state = state.borrow();
-    state.node_error_api.as_ref().and_then(|api| api.prototypes.get(&key)).copied()
+    state
+        .node_error_api
+        .as_ref()
+        .and_then(|api| api.prototypes.get(&key))
+        .copied()
 }
 
 /// Retains `prototype` as the one made for `key`.
-fn record_prototype(context: &mut NativeContext<'_>, key: PrototypeKey, prototype: RootId) -> Result<RootId, RootedError> {
+fn record_prototype(
+    context: &mut NativeContext<'_>,
+    key: PrototypeKey,
+    prototype: RootId,
+) -> Result<RootId, RootedError> {
     let prototype = context.retain(prototype)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
-    state.borrow_mut().node_error_api.as_mut().expect("initialized error API").prototypes.insert(key, prototype);
+    let state = node_state(context);
+    state
+        .borrow_mut()
+        .node_error_api
+        .as_mut()
+        .expect("initialized error API")
+        .prototypes
+        .insert(key, prototype);
     Ok(prototype)
 }
 
 /// Node's private brand (`kIsNodeError`), made with the error API on first use.
 fn node_error_brand(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if let Some(api) = state.borrow().node_error_api.as_ref() {
         return Ok(api.brand);
     }
     let brand = context.symbol_rooted(Some("kIsNodeError"));
     let brand = context.retain(brand)?;
-    state.borrow_mut().node_error_api = Some(NodeErrorApi { brand, prototypes: std::collections::HashMap::new() });
+    state.borrow_mut().node_error_api = Some(NodeErrorApi {
+        brand,
+        prototypes: std::collections::HashMap::new(),
+    });
     Ok(brand)
 }
 
 /// Defines a non-enumerable, configurable accessor reading `getter`.
-fn define_getter(context: &mut NativeContext<'_>, object: RootId, key: RootId, getter: RootId) -> Result<(), RootedError> {
-    context.define_property_fields_rooted(object, key, DescriptorFields {
-        get: Some(getter), enumerable: Some(false), configurable: Some(true), ..Default::default()
-    })?;
+fn define_getter(
+    context: &mut NativeContext<'_>,
+    object: RootId,
+    key: RootId,
+    getter: RootId,
+) -> Result<(), RootedError> {
+    context.define_property_fields_rooted(
+        object,
+        key,
+        DescriptorFields {
+            get: Some(getter),
+            enumerable: Some(false),
+            configurable: Some(true),
+            ..Default::default()
+        },
+    )?;
     Ok(())
 }
 
 /// The `constructor` getter that reports `constructor`.
-fn constructor_getter(context: &mut NativeContext<'_>, prototype: RootId, constructor: RootId) -> Result<(), RootedError> {
+fn constructor_getter(
+    context: &mut NativeContext<'_>,
+    prototype: RootId,
+    constructor: RootId,
+) -> Result<(), RootedError> {
     let getter = context.host_function_named_with_data(
         crate::host::shared_vm::operation!("nodeErrorConstructor"),
         "get constructor",
@@ -77,17 +120,16 @@ fn coded_error_prototype(
         return Ok(prototype);
     }
     let brand_key = node_error_brand(context)?;
-    let base_error = match class {
-        ErrorClass::Error => context.error_rooted("")?,
-        ErrorClass::TypeError => context.type_error_rooted("")?,
-        ErrorClass::RangeError => context.range_error_rooted("")?,
-    };
+    let base_error = class.create(context, "")?;
     let base_prototype = context.prototype_rooted(base_error)?;
     let base = get(context, base_prototype, "constructor")?;
     let prototype = context.object_rooted()?;
     context.set_prototype_rooted(prototype, base_prototype)?;
     constructor_getter(context, prototype, base)?;
-    let brand = context.host_function_named(crate::host::shared_vm::operation!("nodeErrorBrand"), "get [kIsNodeError]")?;
+    let brand = context.host_function_named(
+        crate::host::shared_vm::operation!("nodeErrorBrand"),
+        "get [kIsNodeError]",
+    )?;
     define_getter(context, prototype, brand_key, brand)?;
     let code_root = context.string_rooted(code);
     let string = context.host_function_named_with_data(
@@ -142,7 +184,7 @@ pub(super) fn decorate_argument_type(
     context: &mut NativeContext<'_>,
     error: RootId,
 ) -> Result<(), RootedError> {
-    decorate_type_error(context, error, INVALID_ARGUMENT_TYPE)
+    decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)
 }
 
 pub(crate) fn decorate_error(
@@ -161,15 +203,29 @@ pub(crate) fn decorate_type_error(
     decorate_coded_error(context, error, code, ErrorClass::TypeError, &[])
 }
 
-/// A thrown `Error` carrying Node's `code`.
-pub(crate) fn throw_coded_error(context: &mut NativeContext<'_>, code: &'static str, message: &str) -> RootedError {
-    match context.error_rooted(message) {
-        Ok(error) => match decorate_error(context, error, code) {
-            Ok(()) => context.throw(error),
-            Err(failure) => failure,
-        },
+/// A thrown Node error of `class` carrying `code`.
+pub(crate) fn throw_coded(
+    context: &mut NativeContext<'_>,
+    class: ErrorClass,
+    code: &'static str,
+    message: &str,
+) -> RootedError {
+    match class.create(context, message).and_then(|error| {
+        decorate_coded_error(context, error, code, class, &[])?;
+        Ok(error)
+    }) {
+        Ok(error) => context.throw(error),
         Err(failure) => failure,
     }
+}
+
+/// A thrown `Error` carrying Node's `code`.
+pub(crate) fn throw_coded_error(
+    context: &mut NativeContext<'_>,
+    code: &'static str,
+    message: &str,
+) -> RootedError {
+    throw_coded(context, ErrorClass::Error, code, message)
 }
 
 /// A thrown `TypeError` carrying Node's `code`.
@@ -178,13 +234,7 @@ pub(crate) fn throw_coded_type_error(
     code: &'static str,
     message: &str,
 ) -> RootedError {
-    match context.type_error_rooted(message) {
-        Ok(error) => match decorate_type_error(context, error, code) {
-            Ok(()) => context.throw(error),
-            Err(failure) => failure,
-        },
-        Err(failure) => failure,
-    }
+    throw_coded(context, ErrorClass::TypeError, code, message)
 }
 
 pub(super) fn decorate_range_error(
@@ -212,8 +262,7 @@ fn decorate_coded_error(
     let key = context.string_rooted("code");
     context.define_data_property_rooted(error, key, code, true, true, true)?;
     for &(name, value) in fields {
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(error, key, value, true, true, true)?;
+        context.define_named_data_property_rooted(error, name, value, true, true, true)?;
     }
     context.define_data_property_rooted(error, message_key, message, true, false, true)?;
     Ok(())
@@ -226,7 +275,6 @@ pub(crate) fn constructor(
 ) -> Result<RootId, RootedError> {
     context.host_function_data()
 }
-
 
 /// A coded error's `toString()`: `${name} [${code}]: ${message}`.
 pub(crate) fn to_string(
@@ -272,8 +320,7 @@ pub(crate) fn source_positions(
         ("lineNumber", line),
         ("startColumn", column),
     ] {
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(result, key, value, true, true, true)?;
+        context.define_named_data_property_rooted(result, name, value, true, true, true)?;
     }
     Ok(result)
 }
@@ -287,39 +334,38 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
 }
 
 fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+    use crate::host::shared_vm::operation as op;
     let binding = context.object_rooted()?;
-    let function = context.host_function_named(
-        crate::host::shared_vm::operation!("errorSourcePositions"),
-        "getErrorSourcePositions",
-    )?;
-    let key = context.string_rooted("getErrorSourcePositions");
-    context.define_data_property_rooted(binding, key, function, true, true, true)?;
-    let function = context.host_function_named(
-        crate::host::shared_vm::operation!("errorSetSourceMapsEnabled"),
-        "setSourceMapsEnabled",
-    )?;
-    let key = context.string_rooted("setSourceMapsEnabled");
-    context.define_data_property_rooted(binding, key, function, true, true, true)?;
-    let function = context.host_function_named(
-        crate::host::shared_vm::operation!("errorTriggerUncaughtException"),
-        "triggerUncaughtException",
-    )?;
-    let key = context.string_rooted("triggerUncaughtException");
-    context.define_data_property_rooted(binding, key, function, true, true, true)?;
+    for (name, operation) in [
+        ("getErrorSourcePositions", op!("errorSourcePositions")),
+        ("setSourceMapsEnabled", op!("errorSetSourceMapsEnabled")),
+        (
+            "triggerUncaughtException",
+            op!("errorTriggerUncaughtException"),
+        ),
+    ] {
+        let function = context.host_function_named(operation, name)?;
+        context.define_named_data_property_rooted(binding, name, function, true, true, true)?;
+    }
     let codes = context.object_rooted()?;
     for &(name, code) in super::node_protocol_constants::EXIT_CODES {
-        let key = context.string_rooted(name);
         let value = context.number(f64::from(code));
-        context.define_data_property_rooted(codes, key, value, false, true, false)?;
+        context.define_named_data_property_rooted(codes, name, value, false, true, false)?;
     }
-    let key = context.string_rooted("exitCodes");
-    context.define_data_property_rooted(binding, key, codes, false, true, true)?;
+    context.define_named_data_property_rooted(binding, "exitCodes", codes, false, true, true)?;
     Ok(binding)
 }
 
 /// `ErrorClass` and `ErrorPresentation` tags, in declaration order.
-const ERROR_CLASSES: [ErrorClass; 3] = [ErrorClass::Error, ErrorClass::TypeError, ErrorClass::RangeError];
-const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [ErrorPresentation::Direct, ErrorPresentation::HiddenStackFrames];
+const ERROR_CLASSES: [ErrorClass; 3] = [
+    ErrorClass::Error,
+    ErrorClass::TypeError,
+    ErrorClass::RangeError,
+];
+const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
+    ErrorPresentation::Direct,
+    ErrorPresentation::HiddenStackFrames,
+];
 
 impl crate::host::startup_snapshot::HostSnap for NodeErrorApi {
     fn write(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
@@ -328,11 +374,14 @@ impl crate::host::startup_snapshot::HostSnap for NodeErrorApi {
         writer.len(prototypes.len());
         for (&(code, class, presentation), prototype) in prototypes {
             writer.str(code);
-            writer.u8(ERROR_CLASSES.iter().position(|candidate| *candidate == class).expect("listed class") as u8);
-            writer.u8(
-                ERROR_PRESENTATIONS.iter().position(|candidate| *candidate == presentation).expect("listed presentation")
-                    as u8,
-            );
+            writer.u8(ERROR_CLASSES
+                .iter()
+                .position(|candidate| *candidate == class)
+                .expect("listed class") as u8);
+            writer.u8(ERROR_PRESENTATIONS
+                .iter()
+                .position(|candidate| *candidate == presentation)
+                .expect("listed presentation") as u8);
             writer.root(*prototype)?;
         }
         Ok(())
@@ -344,9 +393,12 @@ impl crate::host::startup_snapshot::HostSnap for NodeErrorApi {
             // Error codes are the program's own literals; a restored process names each one
             // the snapshot cached once, for the life of the process, as its literal would.
             let code: &'static str = Box::leak(reader.string()?.into_boxed_str());
-            let class = *ERROR_CLASSES.get(usize::from(reader.u8()?)).ok_or("invalid snapshot error class")?;
-            let presentation =
-                *ERROR_PRESENTATIONS.get(usize::from(reader.u8()?)).ok_or("invalid snapshot error presentation")?;
+            let class = *ERROR_CLASSES
+                .get(usize::from(reader.u8()?))
+                .ok_or("invalid snapshot error class")?;
+            let presentation = *ERROR_PRESENTATIONS
+                .get(usize::from(reader.u8()?))
+                .ok_or("invalid snapshot error presentation")?;
             prototypes.insert((code, class, presentation), reader.root()?);
         }
         Ok(Self { brand, prototypes })
@@ -396,7 +448,12 @@ pub(crate) enum Plain {
 
 /// An error of `class` saying `message` whose own enumerable `code` is `code`, the shape
 /// `Object.assign(new class(message), { code })` makes; further fields may follow.
-pub(crate) fn plain_coded(context: &mut NativeContext<'_>, class: Plain, code: &str, message: &str) -> Result<RootId, RootedError> {
+pub(crate) fn plain_coded(
+    context: &mut NativeContext<'_>,
+    class: Plain,
+    code: &str,
+    message: &str,
+) -> Result<RootId, RootedError> {
     let error = match class {
         Plain::Error => context.error_rooted(message),
         Plain::TypeError => context.type_error_rooted(message),
@@ -409,7 +466,12 @@ pub(crate) fn plain_coded(context: &mut NativeContext<'_>, class: Plain, code: &
 }
 
 /// `plain_coded`, thrown.
-pub(crate) fn throw_plain_coded(context: &mut NativeContext<'_>, class: Plain, code: &str, message: &str) -> RootedError {
+pub(crate) fn throw_plain_coded(
+    context: &mut NativeContext<'_>,
+    class: Plain,
+    code: &str,
+    message: &str,
+) -> RootedError {
     match plain_coded(context, class, code, message) {
         Ok(error) => context.throw(error),
         Err(failure) => failure,
@@ -417,7 +479,11 @@ pub(crate) fn throw_plain_coded(context: &mut NativeContext<'_>, class: Plain, c
 }
 
 /// Gives `error` its own enumerable `code` and throws it.
-pub(crate) fn throw_with_code(context: &mut NativeContext<'_>, error: RootId, code: &str) -> RootedError {
+pub(crate) fn throw_with_code(
+    context: &mut NativeContext<'_>,
+    error: RootId,
+    code: &str,
+) -> RootedError {
     let code = context.string_rooted(code);
     match crate::modules::js::define(context, error, "code", code) {
         Ok(()) => context.throw(error),

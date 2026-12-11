@@ -5,15 +5,15 @@
 //! `UNSUPPORTED_*` symbol, which `build.rs` rejects, so a row cannot silently use one.
 
 use crate::layout::{
-    JS_STEP_FUNCTION_MARK_BLOCKS, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_PROPERTY_BUFFER, JS_STEP_STORE_WATCH,
-    JS_STEP_STORES_SPECIALIZED,
-    LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
+    JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
+    JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
+    JS_STEP_STORE_WATCH, JS_STEP_STORES_SPECIALIZED, LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
 };
-use crate::staged::barrier::{held_unlogged, store_unlogged, MarkList};
-use crate::staged::{Passed, StagedRecordSpace, Stage, Table};
-use crate::words::{hole, HOLE_FIFTH, HOLE_FOURTH, HOLE_SEVENTH, HOLE_SIXTH, HOLE_THIRD, MAX_HOLE};
-use crate::typed_ir::Type;
+use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
+use crate::staged::{Passed, Stage, StagedRecordSpace, Table};
+use crate::typed_ir::Type;
+use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I32, hole};
 
 // Statics, not functions: an operation with no stencil form reads one, so its relocation fails the
 // build as a call's would, but the path holds no call, which would keep LLVM from unrolling a loop
@@ -49,25 +49,41 @@ impl StencilStage {
     /// A stage whose first `site` is hole `first`.
     #[inline(always)]
     pub(crate) fn from_hole(first: u8) -> Self {
-        Self { sites: first, values: 0, payload: 0 }
+        Self {
+            sites: first,
+            values: 0,
+            payload: 0,
+        }
     }
 
     /// As `from_hole`, for a row whose operations address a process table through `payload`.
     #[inline(always)]
     pub(crate) fn with_payload(first: u8, payload: u64) -> Self {
-        Self { sites: first, values: 0, payload }
+        Self {
+            sites: first,
+            values: 0,
+            payload,
+        }
     }
 
     /// As `from_hole`, with the property arena's value base (`Table::PropertyValues`).
     #[inline(always)]
     pub(crate) fn with_values(first: u8, values: u64) -> Self {
-        Self { sites: first, values, payload: 0 }
+        Self {
+            sites: first,
+            values,
+            payload: 0,
+        }
     }
 
     /// As `with_values`, for a row that stores through the dispatch payload at `payload`.
     #[inline(always)]
     pub(crate) fn storing(first: u8, values: u64, payload: usize) -> Self {
-        Self { sites: first, values, payload: payload as u64 }
+        Self {
+            sites: first,
+            values,
+            payload: payload as u64,
+        }
     }
 
     /// The `T` at `base + offset`, which need not be aligned (a typed array's bytes).
@@ -88,7 +104,11 @@ impl StencilStage {
     /// wrappers are never used here.
     #[inline(always)]
     pub(crate) fn new(_property_values: *const crate::Value) -> Self {
-        Self { sites: 0, values: 0, payload: 0 }
+        Self {
+            sites: 0,
+            values: 0,
+            payload: 0,
+        }
     }
 }
 
@@ -97,7 +117,11 @@ impl StencilStage {
     /// `slot_store::store_admitted` tests it.
     #[inline(always)]
     pub(crate) fn stores_specialized(&mut self, payload: u64) -> u64 {
-        self.load_u64(Region::Dispatch.mutable(), payload, JS_STEP_STORES_SPECIALIZED as i32)
+        self.load_u64(
+            Region::Dispatch.mutable(),
+            payload,
+            JS_STEP_STORES_SPECIALIZED as i32,
+        )
     }
 }
 
@@ -128,10 +152,7 @@ impl Stage for StencilStage {
                 1 => hole::<1>() as u64,
                 HOLE_THIRD => hole::<HOLE_THIRD>() as u64,
                 HOLE_FOURTH => hole::<HOLE_FOURTH>() as u64,
-                HOLE_FIFTH => hole::<HOLE_FIFTH>() as u64,
-                HOLE_SIXTH => hole::<HOLE_SIXTH>() as u64,
-                HOLE_SEVENTH => hole::<HOLE_SEVENTH>() as u64,
-                MAX_HOLE => hole::<MAX_HOLE>() as u64,
+                LAST_HOLE => hole::<LAST_HOLE>() as u64,
                 _ => unsupported!(UNSUPPORTED_site),
             }
         }
@@ -147,7 +168,9 @@ impl Stage for StencilStage {
         unsupported!(UNSUPPORTED_shape_in) != 0
     }
     #[inline(always)]
-    fn constant(&mut self, bits: u64) -> u64 { bits }
+    fn constant(&mut self, bits: u64) -> u64 {
+        bits
+    }
     #[inline(always)]
     fn load_u32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
         // SAFETY: a staged operation loads only from a live record or table at a layout offset.
@@ -169,21 +192,18 @@ impl Stage for StencilStage {
         u64::from(unsafe { (base.wrapping_add(offset as i64 as u64) as *const u16).read() })
     }
     #[inline(always)]
-    fn load_table(&mut self, at: Access, address: u64) -> u64 { self.load_u64(at, address, 0) }
+    fn load_table(&mut self, at: Access, address: u64) -> u64 {
+        self.load_u64(at, address, 0)
+    }
     crate::staged::word_ops::word_stage_ops!();
     /// A plain Rust loop: a stencil holds no call, and the body runs on the state until it says the loop ends.
     #[inline(always)]
-    fn loop_words<const N: usize>(&mut self, init: [u64; N], mut body: impl FnMut(&mut Self, [u64; N]) -> (bool, [u64; N]))
-        -> [u64; N] {
-        let mut state = init;
-        loop {
-            let (go_on, next) = body(self, state);
-            state = next;
-            if !go_on {
-                break;
-            }
-        }
-        state
+    fn loop_words<const N: usize>(
+        &mut self,
+        init: [u64; N],
+        body: impl FnMut(&mut Self, [u64; N]) -> (bool, [u64; N]),
+    ) -> [u64; N] {
+        crate::staged::run_words_loop(self, init, body)
     }
     #[inline(always)]
     fn uextend32(&mut self, a: u64) -> u64 {
@@ -203,15 +223,29 @@ impl Stage for StencilStage {
         unsafe { (base.wrapping_add(offset as i64 as u64) as *mut u64).write(value) }
     }
     #[inline(always)]
-    fn load_i8(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<i8>(base, offset) as i32 as u32) }
+    fn load_i8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<i8>(base, offset) as i32 as u32)
+    }
     #[inline(always)]
-    fn load_i16(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<i16>(base, offset) as i32 as u32) }
+    fn load_i16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<i16>(base, offset) as i32 as u32)
+    }
     #[inline(always)]
-    fn load_i32(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<u32>(base, offset)) }
+    fn load_i32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<u32>(base, offset))
+    }
     #[inline(always)]
-    fn load_f32(&mut self, _at: Access, base: u64, offset: i32) -> u64 { u64::from(self.read::<u32>(base, offset)) }
+    fn load_f32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        u64::from(self.read::<u32>(base, offset))
+    }
     #[inline(always)]
-    fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 { self.read::<u64>(base, offset) }
+    fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+        self.read::<u64>(base, offset)
+    }
+    #[inline(always)]
+    fn f64_from_bits(&mut self, bits: u64) -> u64 {
+        bits
+    }
     #[inline(always)]
     fn box_number(&mut self, number: crate::staged::Float64<u64>) -> u64 {
         // `Value::number` (`words::canonical`): its truncation is the target's own instruction, where
@@ -219,36 +253,80 @@ impl Stage for StencilStage {
         crate::words::canonical(f64::from_bits(number.word()))
     }
     #[inline(always)]
-    fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value as u8) }
+    fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value as u8)
+    }
     #[inline(always)]
-    fn store_u16(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value as u16) }
+    fn store_u16(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value as u16)
+    }
     #[inline(always)]
-    fn store_f32(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value as u32) }
+    fn store_f32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value as u32)
+    }
     #[inline(always)]
-    fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) { self.write(base, offset, value) }
+    fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+        self.write(base, offset, value)
+    }
     #[inline(always)]
-    fn f32_to_f64(&mut self, a: u64) -> u64 { f64::from(f32::from_bits(a as u32)).to_bits() }
+    fn f32_to_f64(&mut self, a: u64) -> u64 {
+        f64::from(f32::from_bits(a as u32)).to_bits()
+    }
     #[inline(always)]
-    fn f64_to_f32(&mut self, a: u64) -> u64 { u64::from((f64::from_bits(a) as f32).to_bits()) }
+    fn f64_to_f32(&mut self, a: u64) -> u64 {
+        u64::from((f64::from_bits(a) as f32).to_bits())
+    }
     #[inline(always)]
-    fn clamp_u8(&mut self, a: u64) -> u64 { crate::units::clamp_u8(a) }
+    fn clamp_u8(&mut self, a: u64) -> u64 {
+        crate::units::clamp_u8(a)
+    }
     #[inline(always)]
     fn store_gate(&mut self, space: StagedRecordSpace, record_id: u64, value: u64) -> bool {
         let list = match space {
-            StagedRecordSpace::Object => MarkList { blocks: JS_STEP_OBJECT_MARK_BLOCKS, count: JS_STEP_OBJECT_MARK_BLOCK_COUNT },
-            StagedRecordSpace::Function => MarkList { blocks: JS_STEP_FUNCTION_MARK_BLOCKS, count: JS_STEP_FUNCTION_MARK_BLOCK_COUNT },
+            StagedRecordSpace::Object => MarkList {
+                blocks: JS_STEP_OBJECT_MARK_BLOCKS,
+                count: JS_STEP_OBJECT_MARK_BLOCK_COUNT,
+            },
+            StagedRecordSpace::Function => MarkList {
+                blocks: JS_STEP_FUNCTION_MARK_BLOCKS,
+                count: JS_STEP_FUNCTION_MARK_BLOCK_COUNT,
+            },
         };
         let payload = self.payload;
-        store_unlogged(self, payload, JS_STEP_STORE_WATCH, list, record_id, value, ()).is_some()
+        store_unlogged(
+            self,
+            payload,
+            JS_STEP_STORE_WATCH,
+            list,
+            record_id,
+            value,
+            (),
+        )
+        .is_some()
     }
     #[inline(always)]
     fn held_store_gate(&mut self, space: StagedRecordSpace, record_id: u64, value: u64) -> bool {
         let list = match space {
-            StagedRecordSpace::Object => MarkList { blocks: JS_STEP_OBJECT_MARK_BLOCKS, count: JS_STEP_OBJECT_MARK_BLOCK_COUNT },
-            StagedRecordSpace::Function => MarkList { blocks: JS_STEP_FUNCTION_MARK_BLOCKS, count: JS_STEP_FUNCTION_MARK_BLOCK_COUNT },
+            StagedRecordSpace::Object => MarkList {
+                blocks: JS_STEP_OBJECT_MARK_BLOCKS,
+                count: JS_STEP_OBJECT_MARK_BLOCK_COUNT,
+            },
+            StagedRecordSpace::Function => MarkList {
+                blocks: JS_STEP_FUNCTION_MARK_BLOCKS,
+                count: JS_STEP_FUNCTION_MARK_BLOCK_COUNT,
+            },
         };
         let payload = self.payload;
-        held_unlogged(self, payload, (JS_STEP_STORE_WATCH, crate::layout::STORE_WATCH_COUNTS), list, record_id, value, ()).is_some()
+        held_unlogged(
+            self,
+            payload,
+            (JS_STEP_STORE_WATCH, crate::layout::STORE_WATCH_COUNTS),
+            list,
+            record_id,
+            value,
+            (),
+        )
+        .is_some()
     }
     #[inline(always)]
     fn immediate_store_open(&mut self) -> bool {
@@ -272,14 +350,23 @@ impl Stage for StencilStage {
         unsupported!(UNSUPPORTED_shape_in) != 0
     }
     #[inline(always)]
-    fn choose(&mut self, cond: bool, then: impl FnOnce(&mut Self) -> u64, otherwise: impl FnOnce(&mut Self) -> u64) -> u64 {
+    fn choose(
+        &mut self,
+        cond: bool,
+        then: impl FnOnce(&mut Self) -> u64,
+        otherwise: impl FnOnce(&mut Self) -> u64,
+    ) -> u64 {
         if cond { then(self) } else { otherwise(self) }
     }
     /// The branch `cond` takes, its leaving kept as its `None`: the default's `Cell` flag
     /// leaves a closure the row cannot inline (a call, which a stencil may not make).
     #[inline(always)]
-    fn choose_leaving(&mut self, cond: bool, then: impl FnOnce(&mut Self) -> Option<u64>,
-        otherwise: impl FnOnce(&mut Self) -> Option<u64>) -> Option<u64> {
+    fn choose_leaving(
+        &mut self,
+        cond: bool,
+        then: impl FnOnce(&mut Self) -> Option<u64>,
+        otherwise: impl FnOnce(&mut Self) -> Option<u64>,
+    ) -> Option<u64> {
         if cond { then(self) } else { otherwise(self) }
     }
     #[inline(always)]
@@ -293,25 +380,51 @@ impl Stage for StencilStage {
     }
     #[inline(always)]
     #[inline(always)]
-    fn effect_if_both(&mut self, first: bool, second: impl FnOnce(&mut Self) -> bool, then: impl FnOnce(&mut Self), cold: impl FnOnce(&mut Self)) {
-        if first && second(self) { then(self) } else { cold(self) }
+    fn effect_if_both(
+        &mut self,
+        first: bool,
+        second: impl FnOnce(&mut Self) -> bool,
+        then: impl FnOnce(&mut Self),
+        cold: impl FnOnce(&mut Self),
+    ) {
+        if first && second(self) {
+            then(self)
+        } else {
+            cold(self)
+        }
     }
-    fn known(&self, _cond: bool) -> Option<bool> { None }
+    fn known(&self, _cond: bool) -> Option<bool> {
+        None
+    }
     #[inline(always)]
     fn table(&mut self, table: Table) -> u64 {
         match table {
             // The arena's header is the allocator's own, whose base native code reads each time.
             Table::PropertyValues if self.values != 0 => self.values,
             Table::PropertyValues => {
-                let header = self.load_u64(Region::Dispatch.mutable(), self.payload, JS_STEP_PROPERTY_BUFFER as i32);
-                self.load_u64(Region::HeapMeta.mutable(), header, PROPERTY_BUFFER_BASE as i32)
+                let header = self.load_u64(
+                    Region::Dispatch.mutable(),
+                    self.payload,
+                    JS_STEP_PROPERTY_BUFFER as i32,
+                );
+                self.load_u64(
+                    Region::HeapMeta.mutable(),
+                    header,
+                    PROPERTY_BUFFER_BASE as i32,
+                )
             }
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,
         }
     }
     #[inline(always)]
-    fn walk_prototypes(&mut self, records: u64, object: u64, target: u64, max_depth: u32) -> (bool, bool) {
+    fn walk_prototypes(
+        &mut self,
+        records: u64,
+        object: u64,
+        target: u64,
+        max_depth: u32,
+    ) -> (bool, bool) {
         crate::staged::object::walk_prototypes_loop(self, records, object, target, max_depth)
     }
     /// `fill_by_rows` with volatile stores: the window's prefix, the arguments it holds room for,
@@ -319,28 +432,62 @@ impl Stage for StencilStage {
     /// call, which a stencil may not make. The window's `registers` words lie at the lane stack's
     /// top, which admission proved free.
     #[inline(always)]
-    fn fill_window(&mut self, top: u64, undefined: u64, prefix: &[u64], passed: Passed<'_, u64>, registers: u16) {
-        let store = |index: usize, value: u64| {
-            // SAFETY: as above; `index` is below `registers`.
-            unsafe { (top.wrapping_add((index * 8) as u64) as *mut u64).write_volatile(value) }
-        };
+    fn fill_window(
+        &mut self,
+        top: u64,
+        undefined: u64,
+        prefix: &[u64],
+        passed: Passed<'_, u64>,
+        registers: u16,
+    ) {
         let mut next = 0_usize;
         for bits in prefix.iter().take(usize::from(registers)) {
-            store(next, *bits);
+            store_window_word(top, next, *bits);
             next += 1;
         }
-        for index in 0..passed.count().min(usize::from(registers) - next) {
-            let value = match passed {
-                Passed::Window { arguments, .. } => self.load_u64(Region::Frame.mutable(), arguments, (index * 8) as i32),
-                Passed::List { file, registers: indices } => self.load_u64(Region::Frame.mutable(), file, i32::from(indices[index]) * 8),
-            };
-            store(next, value);
-            next += 1;
-        }
+        next = store_passed(self, top, passed, registers, next);
         for register in next..usize::from(registers) {
-            store(register, undefined);
+            store_window_word(top, register, undefined);
         }
     }
+}
+
+/// Writes `value` to the window's word `index` (bytes from `top`), volatile as `fill_window` needs.
+#[inline(always)]
+fn store_window_word(top: u64, index: usize, value: u64) {
+    // SAFETY: as `fill_window`; `index` is below `registers`.
+    unsafe { (top.wrapping_add((index * WORD_BYTES) as u64) as *mut u64).write_volatile(value) }
+}
+
+/// The arguments the window holds room for, stored from word `next` on; returns the next free word.
+#[inline(always)]
+fn store_passed(
+    stage: &mut StencilStage,
+    top: u64,
+    passed: Passed<'_, u64>,
+    registers: u16,
+    mut next: usize,
+) -> usize {
+    for index in 0..passed.count().min(usize::from(registers) - next) {
+        let value = match passed {
+            Passed::Window { arguments, .. } => stage.load_u64(
+                Region::Frame.mutable(),
+                arguments,
+                (index * WORD_BYTES) as i32,
+            ),
+            Passed::List {
+                file,
+                registers: indices,
+            } => stage.load_u64(
+                Region::Frame.mutable(),
+                file,
+                i32::from(indices[index]) * WORD_BYTES_I32,
+            ),
+        };
+        store_window_word(top, next, value);
+        next += 1;
+    }
+    next
 }
 
 const _: fn(Access, Type) = |_, _| {};

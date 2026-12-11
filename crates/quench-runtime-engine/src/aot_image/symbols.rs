@@ -1,5 +1,5 @@
 //! The image's symbol space: every run-time address its code names. It extends
-//! `lane_region::relocs::RelocKind` (classes A and B: entry cells, descriptors, capture words,
+//! `region_facts::RelocKind` (classes A and B: entry cells, descriptors, capture words,
 //! the invalidation word, helpers, the constant pool, atoms) with the base body's PC entries,
 //! the semantic entries and operand records of the generic row, the call records of the calls the
 //! closed world proves (`Symbol::CallRecord`), and classes C and D: heap values and shapes, which
@@ -10,15 +10,21 @@
 //! Owner: relocation classes C/D (heap values, shapes) and the table; base and join add their
 //! kinds through `SymbolTable::intern`.
 
+use super::AotImage;
+use crate::compiled::RelocKind;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::AotImage;
-use quench_runtime::bytecode::ResidualProgram;
-use crate::compiled::RelocKind;
-use quench_runtime::vm::{DataAttributes, PropertyKey, Vm};
 use quench_runtime::Value;
+use quench_runtime::bytecode::ResidualProgram;
+use quench_runtime::vm::{DataAttributes, PropertyKey, Vm};
 use rustc_hash::FxHashMap;
 use std::hash::Hash;
+#[path = "symbols/guards.rs"]
+mod guards;
+use guards::{GUARD_ACCESS_SHIFT, GUARD_SLOT_BITS, NO_LAYOUT};
+pub(crate) use guards::{
+    GuardAccess, guard_read_type, guard_recipe, guarded_layout, guarded_shape,
+};
 
 /// The namespace of `Symbol::BasePc`, whose key is its label in the image's label list: the first number after the `RelocKind` ones.
 const BASE_PC_NAMESPACE: u32 = RelocKind::GuardLayout as u32 + 1;
@@ -31,7 +37,7 @@ const ATTENTION_NAMESPACE: u32 = NARROW_WORDS_NAMESPACE + 1;
 
 /// The id a guarded shape resolves to where the VM builds none: no record's shape word holds it
 /// (a shape id is below `ic::SYMBOLIC_SHAPE`, and dictionary storage only adds the top bit).
-pub(crate) const NO_SHAPE: u32 = u32::MAX;
+pub(crate) const UNBUILT_SHAPE: u32 = u32::MAX;
 
 /// The attribute bits of a `ShapeRecipe` field, as `DataAttributes` reads them.
 pub(crate) const ATTRIBUTE_WRITABLE: u8 = 1 << 0;
@@ -49,11 +55,18 @@ pub(crate) enum Symbol {
     ConstantPool(u32),
     Atom(u32),
     /// The base body of `function` entered at record `pc` (a lane leave's continuation).
-    BasePc { function: u32, pc: u32 },
+    BasePc {
+        function: u32,
+        pc: u32,
+    },
     /// The record (`CallRecord`) the direct call of record `pc` of `function` to `callee` reads, a call the closed
     /// world proves (`AotFacts::call_targets`): data the linker places and binds (`AotImage::calls`). A call of a
     /// closed set has one per function of the set.
-    CallRecord { function: u32, pc: u32, callee: u32 },
+    CallRecord {
+        function: u32,
+        pc: u32,
+        callee: u32,
+    },
     /// The narrow decode's upper-word table (`NarrowLayout::upper_words`): a process address, which a
     /// base body's field and element reads take as a hole. The object carries its own copy.
     NarrowUpperWords,
@@ -63,7 +76,7 @@ pub(crate) enum Symbol {
     HeapValue(u32),
     /// Class D: shape number `key` of `AotImage::shapes`.
     Shape(u32),
-    /// The shape of a field read's guard, keyed by its recipe and slot (`guard_key`): `NO_SHAPE`
+    /// The shape of a field read's guard, keyed by its recipe and slot (`guard_key`): `UNBUILT_SHAPE`
     /// where the VM builds none, or where the slot's words are not tagged (`guarded_shape`).
     GuardShape(u32),
     /// The prototype link of the holder a prototype method read guards by holder guard key `key`
@@ -89,7 +102,10 @@ struct Interned<T> {
 
 impl<T> Default for Interned<T> {
     fn default() -> Self {
-        Self { values: Vec::new(), keys: FxHashMap::default() }
+        Self {
+            values: Vec::new(),
+            keys: FxHashMap::default(),
+        }
     }
 }
 
@@ -129,8 +145,13 @@ impl SymbolTable {
     /// and a recipe's field name carry (atom numbers are per VM, texts are not).
     pub(crate) fn new(program: &ResidualProgram) -> Self {
         let atoms = program.atoms.iter().map(Box::<str>::from).collect();
-        Self { shapes: Interned::default(), heap_values: Interned::default(), atoms, labels: Interned::default(),
-            calls: Interned::default() }
+        Self {
+            shapes: Interned::default(),
+            heap_values: Interned::default(),
+            atoms,
+            labels: Interned::default(),
+            calls: Interned::default(),
+        }
     }
 
     /// The `(namespace, key)` pair code emits for `symbol`; a base PC's key is its interned label,
@@ -138,50 +159,51 @@ impl SymbolTable {
     pub(crate) fn intern(&mut self, symbol: Symbol) -> (u32, u32) {
         match symbol {
             Symbol::BasePc { function, pc } => (BASE_PC_NAMESPACE, self.labels.key((function, pc))),
-            Symbol::CallRecord { function, pc, callee } => (CALL_RECORD_NAMESPACE, self.calls.key((function, pc, callee))),
+            Symbol::CallRecord {
+                function,
+                pc,
+                callee,
+            } => (
+                CALL_RECORD_NAMESPACE,
+                self.calls.key((function, pc, callee)),
+            ),
             other => (other.namespace(), other.key()),
         }
-    }
-
-    /// The image atom of `text`: a program atom with that text, or a text added past them.
-    pub(crate) fn text_atom(&mut self, text: &str) -> u32 {
-        let at = self.atoms.iter().position(|atom| &**atom == text).unwrap_or_else(|| {
-            self.atoms.push(text.into());
-            self.atoms.len() - 1
-        });
-        at as u32
-    }
-
-    pub(crate) fn heap_value(&mut self, recipe: HeapValueRecipe) -> Symbol {
-        Symbol::HeapValue(self.heap_values.key(recipe))
-    }
-
-    pub(crate) fn shape(&mut self, recipe: ShapeRecipe) -> Symbol {
-        Symbol::Shape(self.shapes.key(recipe))
-    }
-
-    /// The key of the guard of `access` of `slot` of an object of `recipe` (`Symbol::GuardShape`):
-    /// the recipe's number in the same table as `shape`, the access and the slot, in one key
-    /// (`guard_key`).
-    pub(crate) fn guard_shape(&mut self, recipe: ShapeRecipe, slot: u16, access: GuardAccess) -> Option<u32> {
-        guard_key(self.shapes.key(recipe), slot, access)
     }
 
     /// The symbol `(namespace, key)` names in `image`, the inverse of `intern`.
     pub(crate) fn decode(image: &AotImage, namespace: u32, key: u32) -> Option<Symbol> {
         match namespace {
-            BASE_PC_NAMESPACE => image.labels.get(key as usize).map(|&(function, pc)| Symbol::BasePc { function, pc }),
-            CALL_RECORD_NAMESPACE => image.calls.get(key as usize).map(|call| Symbol::CallRecord { function: call.function, pc: call.pc, callee: call.callee }),
+            BASE_PC_NAMESPACE => image
+                .labels
+                .get(key as usize)
+                .map(|&(function, pc)| Symbol::BasePc { function, pc }),
+            CALL_RECORD_NAMESPACE => image
+                .calls
+                .get(key as usize)
+                .map(|call| Symbol::CallRecord {
+                    function: call.function,
+                    pc: call.pc,
+                    callee: call.callee,
+                }),
             NARROW_WORDS_NAMESPACE => (key == 0).then_some(Symbol::NarrowUpperWords),
             ATTENTION_NAMESPACE => (key == 0).then_some(Symbol::Attention),
-            _ => KEYED.iter().find(|(kind, _)| *kind == namespace).map(|(_, make)| make(key)),
+            _ => KEYED
+                .iter()
+                .find(|(kind, _)| *kind == namespace)
+                .map(|(_, make)| make(key)),
         }
     }
 
     /// The recipe tables, the label list and the call sites the image carries.
     pub(crate) fn finish(self) -> Finished {
-        Finished { shapes: self.shapes.values, heap_values: self.heap_values.values, atoms: self.atoms, labels: self.labels.values,
-            calls: self.calls.values }
+        Finished {
+            shapes: self.shapes.values,
+            heap_values: self.heap_values.values,
+            atoms: self.atoms,
+            labels: self.labels.values,
+            calls: self.calls.values,
+        }
     }
 }
 
@@ -210,6 +232,17 @@ fn invalidation(_key: u32) -> Symbol {
 impl Symbol {
     fn namespace(self) -> u32 {
         match self {
+            Self::BasePc { .. } => BASE_PC_NAMESPACE,
+            Self::CallRecord { .. } => CALL_RECORD_NAMESPACE,
+            Self::NarrowUpperWords => NARROW_WORDS_NAMESPACE,
+            Self::Attention => ATTENTION_NAMESPACE,
+            _ => self.reloc_namespace(),
+        }
+    }
+
+    /// The namespace of a relocation-class symbol: the `RelocKind` discriminant.
+    fn reloc_namespace(self) -> u32 {
+        match self {
             Self::EntryCell(_) => RelocKind::EntryCell as u32,
             Self::Descriptor(_) => RelocKind::Descriptor as u32,
             Self::CaptureWords(_) => RelocKind::CaptureWords as u32,
@@ -217,28 +250,44 @@ impl Symbol {
             Self::Helper(_) => RelocKind::Helper as u32,
             Self::ConstantPool(_) => RelocKind::ConstantPool as u32,
             Self::Atom(_) => RelocKind::Atom as u32,
+            _ => self.guard_reloc_namespace(),
+        }
+    }
+
+    /// The namespace of a heap value, shape or guard symbol: the `RelocKind` discriminant.
+    fn guard_reloc_namespace(self) -> u32 {
+        match self {
             Self::HeapValue(_) => RelocKind::HeapValue as u32,
             Self::Shape(_) => RelocKind::Shape as u32,
             Self::GuardShape(_) => RelocKind::GuardShape as u32,
             Self::HolderLink(_) => RelocKind::HolderLink as u32,
             Self::HolderValue(_) => RelocKind::HolderValue as u32,
             Self::GuardLayout(_) => RelocKind::GuardLayout as u32,
-            Self::BasePc { .. } => BASE_PC_NAMESPACE,
-            Self::CallRecord { .. } => CALL_RECORD_NAMESPACE,
-            Self::NarrowUpperWords => NARROW_WORDS_NAMESPACE,
-            Self::Attention => ATTENTION_NAMESPACE,
+            _ => {
+                unreachable!("a base PC, a call record and the sentinels have their own namespaces")
+            }
         }
     }
 
     /// The key of a symbol keyed by its own number (a base PC is keyed by its label, `intern`).
     fn key(self) -> u32 {
         match self {
-            Self::EntryCell(key) | Self::Descriptor(key) | Self::CaptureWords(key) | Self::Helper(key)
-                | Self::ConstantPool(key) | Self::Atom(key) | Self::HeapValue(key) | Self::Shape(key) | Self::GuardShape(key)
-                | Self::HolderLink(key) | Self::HolderValue(key) | Self::GuardLayout(key) => key,
+            Self::EntryCell(key)
+            | Self::Descriptor(key)
+            | Self::CaptureWords(key)
+            | Self::Helper(key)
+            | Self::ConstantPool(key)
+            | Self::Atom(key)
+            | Self::HeapValue(key)
+            | Self::Shape(key)
+            | Self::GuardShape(key)
+            | Self::HolderLink(key)
+            | Self::HolderValue(key)
+            | Self::GuardLayout(key) => key,
             Self::Invalidation | Self::NarrowUpperWords | Self::Attention => 0,
-            Self::BasePc { .. } | Self::CallRecord { .. } =>
-                unreachable!("a base PC or a call record is keyed by its site (`intern`)"),
+            Self::BasePc { .. } | Self::CallRecord { .. } => {
+                unreachable!("a base PC or a call record is keyed by its site (`intern`)")
+            }
         }
     }
 }
@@ -252,10 +301,20 @@ pub(crate) fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> O
     match symbol {
         Symbol::HeapValue(key) => Some(heap_value(image, vm, key)?.to_bits()),
         Symbol::Shape(key) => Some(u64::from(shape(image, vm, key)?)),
-        Symbol::GuardShape(key) => Some(u64::from(guarded_shape(image, vm, key).map_or(NO_SHAPE, |(shape, _, _)| shape))),
-        Symbol::HolderLink(key) => Some(holder_constant(image, vm, key).map_or(NO_LINK, |(_, link, _)| u64::from(link))),
-        Symbol::HolderValue(key) => Some(holder_constant(image, vm, key).map_or(Value::UNDEFINED, |(_, _, value)| value).to_bits()),
-        Symbol::GuardLayout(key) => Some(u64::from(guarded_layout(image, vm, key).unwrap_or(NO_LAYOUT))),
+        Symbol::GuardShape(key) => Some(u64::from(
+            guarded_shape(image, vm, key).map_or(UNBUILT_SHAPE, |(shape, _, _)| shape),
+        )),
+        Symbol::HolderLink(key) => {
+            Some(holder_constant(image, vm, key).map_or(NO_LINK, |(_, link, _)| u64::from(link)))
+        }
+        Symbol::HolderValue(key) => Some(
+            holder_constant(image, vm, key)
+                .map_or(Value::UNDEFINED, |(_, _, value)| value)
+                .to_bits(),
+        ),
+        Symbol::GuardLayout(key) => Some(u64::from(
+            guarded_layout(image, vm, key).unwrap_or(NO_LAYOUT),
+        )),
         _ => None,
     }
 }
@@ -263,7 +322,9 @@ pub(crate) fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> O
 /// The value of heap value recipe `key`, in `vm`.
 fn heap_value(image: &AotImage, vm: &mut Vm, key: u32) -> Option<Value> {
     match *image.heap_values.get(key as usize)? {
-        HeapValueRecipe::Intrinsic(id) => Some(vm.native_value(*quench_runtime::tier_surface::Native::ALL.get(id as usize)?)),
+        HeapValueRecipe::Intrinsic(id) => {
+            Some(vm.native_value(*quench_runtime::tier_surface::Native::ALL.get(id as usize)?))
+        }
         HeapValueRecipe::Global(atom) => {
             let atom = vm.intern_atom(image.atoms.get(atom as usize)?);
             let globals = vm.realm.globals;
@@ -282,7 +343,7 @@ fn heap_value(image: &AotImage, vm: &mut Vm, key: u32) -> Option<Value> {
 /// top-level function, recorded as `Vm::cached_functions` finds it): with several, no one closure
 /// is the function's, so the recipe resolves to none.
 fn closure_of(vm: &Vm, function: u32) -> Option<Value> {
-    let mut closures = vm.cached_functions(vm.active_program, function);
+    let mut closures = vm.cached_functions(vm.active.program, function);
     let closure = closures.next()?;
     closures.next().is_none().then_some(closure)
 }
@@ -291,7 +352,8 @@ fn closure_of(vm: &Vm, function: u32) -> Option<Value> {
 fn prototype_of(vm: &mut Vm, function: u32) -> Option<Value> {
     let closure = closure_of(vm, function)?;
     let atom = vm.prototype_atom();
-    vm.own_property(closure, atom).filter(|prototype| prototype.is_heap())
+    vm.own_property(closure, atom)
+        .filter(|prototype| prototype.is_heap())
 }
 
 /// The shape of shape recipe `key`: the empty object of its prototype, as its constructor's
@@ -309,14 +371,19 @@ fn shape(image: &AotImage, vm: &mut Vm, key: u32) -> Option<u32> {
     }
     for &(atom, attributes) in recipe.fields.iter() {
         let atom = vm.intern_atom(image.atoms.get(atom as usize)?);
-        shape = vm.transition_data_property_shape(shape, PropertyKey::string(atom), data_attributes(attributes));
+        shape = vm.transition_data_property_shape(
+            shape,
+            PropertyKey::string(atom),
+            data_attributes(attributes),
+        );
     }
     Some(shape)
 }
 
 /// The link a holder that does not resolve names (`Symbol::HolderLink`): bits outside the link
 /// field, so no receiver's masked link equals it and the read asks the VM's caches.
-const NO_LINK: u64 = !quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.proto_mask as u64 & 0xffff_ffff;
+const NO_LINK: u64 =
+    !quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.proto_mask as u64 & 0xffff_ffff;
 const _: () = assert!(NO_LINK != 0);
 
 /// The prototype method fact of holder guard key `key` (`GuardAccess::Holder`), proven in `vm`
@@ -324,173 +391,36 @@ const _: () = assert!(NO_LINK != 0);
 /// where the holder holds the name as a plain data field at the key's slot. The holder is marked a
 /// prototype, so a write of its values retires the code that took the value
 /// (`ahead_images::holder_dependencies` subscribes it under the shape).
-pub(crate) fn holder_constant(image: &AotImage, vm: &mut Vm, key: u32) -> Option<(u32, u32, Value)> {
+pub(crate) fn holder_constant(
+    image: &AotImage,
+    vm: &mut Vm,
+    key: u32,
+) -> Option<(u32, u32, Value)> {
     let slot = (key & ((1 << GUARD_ACCESS_SHIFT) - 1)) as u16;
-    let access = *GuardAccess::ALL.get(((key >> GUARD_ACCESS_SHIFT) & ((1 << GuardAccess::BITS) - 1)) as usize)?;
-    if access != GuardAccess::Holder { return None; }
+    let access = *GuardAccess::ALL
+        .get(((key >> GUARD_ACCESS_SHIFT) & ((1 << GuardAccess::BITS) - 1)) as usize)?;
+    if access != GuardAccess::Holder {
+        return None;
+    }
     let recipe = image.shapes.get((key >> GUARD_SLOT_BITS) as usize)?;
-    let (Some(holder), [(atom, _)]) = (recipe.prototype, &recipe.fields[..]) else { return None };
+    let (Some(holder), [(atom, _)]) = (recipe.prototype, &recipe.fields[..]) else {
+        return None;
+    };
     let holder = heap_value(image, vm, holder)?;
     let atom = vm.intern_atom(image.atoms.get(*atom as usize)?);
     let (shape, at) = vm.holder_data_field(holder, atom)?;
-    if at != usize::from(slot) { return None; }
-    let value = vm.own_property(holder, atom).filter(|value| !value.is_deleted())?;
+    if at != usize::from(slot) {
+        return None;
+    }
+    let value = vm
+        .own_property(holder, atom)
+        .filter(|value| !value.is_deleted())?;
     vm.mark_prototype(holder);
-    Some((shape, quench_runtime::tier_surface::ProtoLink::of(holder).bits(), value))
-}
-
-/// The bits of a guard key below its recipe (`guard_key`): the access, then the slot.
-const GUARD_SLOT_BITS: u32 = 12;
-/// The bits of a guard key below its access (`GuardAccess`): the slot.
-const GUARD_ACCESS_SHIFT: u32 = GUARD_SLOT_BITS - GuardAccess::BITS;
-
-/// What the access a shape guard admits needs of its slot (`guarded_shape`): a read reads any
-/// tagged word; a store writes in place, with no join of the slot's type, only the values of one
-/// class (`StoreArm::of` of the slot typed `GuardAccess::stored`), so its guard resolves only where
-/// the slot's type holds every value of that class. A prototype read guards two shapes: its
-/// receiver's (`Inherited`), which owns no field of the name, and its holder's (`Holder`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum GuardAccess {
-    Read,
-    /// A store of an int32.
-    StoreInt32,
-    /// A store of a direct object or `null`.
-    StoreReference,
-    /// A store of any tagged word: the slot is admitted to every value (`ahead_images::fields`).
-    StoreTagged,
-    /// The receiver of a read its prototype answers: the recipe's shape, whatever its slots hold.
-    Inherited,
-    /// The holder of a prototype read: the shape the object the recipe's `prototype` names has
-    /// now, where the slot holds the recipe's one field, the name read, as a plain data field
-    /// (`Vm::holder_data_field`). The recipe names no shape of its own: it carries the holder and
-    /// the name.
-    Holder,
-    /// A read of a slot every store of which writes an int32 (`AotFacts::field_type`): the read
-    /// hands the value on as an int32, which it proves once where it reads it (`prove_held_slot`'s
-    /// tag test), never by the slot's recorded type: a slot's words are one class only where the VM
-    /// keeps slot representations, which an image cannot prove at link time.
-    ReadInt32,
-    /// A read of a slot every store of which writes a direct object or `null`, as `ReadInt32`.
-    ReadReference,
-}
-
-impl GuardAccess {
-    /// The bits of the access in a guard key.
-    const BITS: u32 = 3;
-    const ALL: [Self; 8] = [Self::Read, Self::StoreInt32, Self::StoreReference, Self::StoreTagged, Self::Inherited, Self::Holder,
-        Self::ReadInt32, Self::ReadReference];
-
-    /// The type the slot's type must hold for the access: `None` for a read.
-    pub(crate) fn stored(self) -> Option<quench_runtime::typed_ir::Type> {
-        use quench_runtime::typed_ir::Type;
-        match self {
-            Self::Read | Self::Inherited | Self::Holder | Self::ReadInt32 | Self::ReadReference => None,
-            Self::StoreInt32 => Some(Type::INT32),
-            Self::StoreReference => Some(Type::DIRECT_OBJECT_FAMILY.join(Type::language(quench_runtime::ValueType::Null))),
-            Self::StoreTagged => Some(Type::ANY),
-        }
-    }
-
-    /// The type a typed read takes its slot's words as, which the read proves where it reads them.
-    pub(crate) fn read(self) -> Option<quench_runtime::typed_ir::Type> {
-        use quench_runtime::typed_ir::Type;
-        match self {
-            Self::ReadInt32 => Some(Type::INT32),
-            Self::ReadReference => Some(Type::NULLABLE_DIRECT_OBJECT),
-            _ => None,
-        }
-    }
-
-    /// The accesses of a field whose stores all write values of type `ty` (`AotFacts::field_type`):
-    /// its reads' and its stores', typed by the one class `ty` is within, or any tagged word.
-    pub(crate) fn of_field(ty: quench_runtime::typed_ir::Type) -> (Self, Self) {
-        use quench_runtime::typed_ir::Type;
-        if ty == Type::NEVER { (Self::Read, Self::StoreTagged) }
-        else if ty.is_subtype(Type::INT32) { (Self::ReadInt32, Self::StoreInt32) }
-        else if ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT) { (Self::ReadReference, Self::StoreReference) }
-        else { (Self::Read, Self::StoreTagged) }
-    }
-}
-
-/// The shape recipe guard key `key` guards a slot of (`guard_key`).
-pub(crate) fn guard_recipe(key: u32) -> u32 {
-    key >> GUARD_SLOT_BITS
-}
-
-/// The key of the guard of `access` of `slot` of shape recipe `recipe`: the recipe above the
-/// access and the slot. `None` where either does not fit.
-fn guard_key(recipe: u32, slot: u16, access: GuardAccess) -> Option<u32> {
-    (u32::from(slot) < 1 << GUARD_ACCESS_SHIFT && recipe < 1 << (u32::BITS - GUARD_SLOT_BITS))
-        .then_some(recipe << GUARD_SLOT_BITS | (access as u32) << GUARD_ACCESS_SHIFT | u32::from(slot))
-}
-
-/// The shape guard key `key` names in `vm`, its slot and the type an access of the slot depends on
-/// (`Vm::tagged_slot_type`), a store's class joined in: `None` where `vm` builds no such shape,
-/// where the slot's words are not tagged values, which the access compiled for
-/// (`ahead_images::fields`) does not decode, or for a store's guard where the slot's type does not
-/// hold every value the store writes with no join of its type (`GuardAccess::stored`).
-pub(crate) fn guarded_shape(image: &AotImage, vm: &mut Vm, key: u32) -> Option<(u32, u16, quench_runtime::typed_ir::Type)> {
-    let slot = (key & ((1 << GUARD_ACCESS_SHIFT) - 1)) as u16;
-    let access = *GuardAccess::ALL.get(((key >> GUARD_ACCESS_SHIFT) & ((1 << GuardAccess::BITS) - 1)) as usize)?;
-    let recipe = key >> GUARD_SLOT_BITS;
-    match access {
-        GuardAccess::Holder => return holder_shape(image, vm, recipe, slot),
-        // The receiver's shape owns no field of the name it reads (`ahead_images::fields`).
-        GuardAccess::Inherited => return shape(image, vm, recipe).map(|shape| (shape, slot, quench_runtime::typed_ir::Type::ANY)),
-        _ => {}
-    }
-    let shape = shape(image, vm, recipe);
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!("aot-lanes: guard {key:#x} ({access:?}) resolves to shape {shape:?}, slot {slot} type {:?}", shape.map(|shape| vm.tagged_slot_type(shape, slot)));
-    }
-    let shape = shape?;
-    // A store's class joins the slot's type before the store is exposed (`Vm::admit_slot_writes_as`),
-    // as a JIT body's writer's domain does: a field the construction made `null` holds objects
-    // once the run stores one, which the image's store does in place from its first run. A
-    // widening retires the slot's readers; one that would make the words raw refuses below.
-    // A typed read joins the class it reads there too, and proves it at the read (`prove_held_slot`
-    // tests the value's tag, or an untagged slot's own observation holds it): the slot's recorded
-    // type settles which of the two, never whether the read resolves.
-    if let Some(stored) = access.stored().or(access.read()) { vm.admit_slot_writes_as(shape, usize::from(slot), stored, false); }
-    let ty = vm.tagged_slot_type(shape, slot)?;
-    access.stored().is_none_or(|stored| stored.is_subtype(ty)).then_some((shape, slot, ty))
-}
-
-/// The layout id no record has (`Symbol::GuardLayout`): past the layout table's capacity.
-const NO_LAYOUT: u32 = u32::MAX;
-const _: () = assert!(NO_LAYOUT as usize >= quench_runtime::tier_surface::layouts::LAYOUT_CAPACITY);
-
-/// The layout id of the objects of field guard key `key`'s construction (`guarded_shape`): its
-/// exact shape, its values a plain arena run, under the link of its recipe's prototype
-/// (`ProtoLink::arena_layout`). A construction of more fields than inline storage holds keeps its
-/// values in that run, so the id is the class's one representation, and a compare of a record's
-/// own word with it proves the shape, the form and the link. `None` where the guard does not
-/// resolve, or the recipe is of a construction whose fields may stay inline.
-pub(crate) fn guarded_layout(image: &AotImage, vm: &mut Vm, key: u32) -> Option<u32> {
-    let (shape, _, _) = guarded_shape(image, vm, key)?;
-    let recipe = image.shapes.get((key >> GUARD_SLOT_BITS) as usize)?;
-    if recipe.fields.len() <= quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count { return None; }
-    let prototype = heap_value(image, vm, recipe.prototype?)?;
-    let layout = quench_runtime::tier_surface::ProtoLink::of(prototype).arena_layout(shape);
-    if quench_runtime::trace::Channel::AotLanes.on() { eprintln!("aot-lanes: layout {key:#x} of shape {shape} -> {layout}"); }
-    Some(layout)
-}
-
-/// The holder guard of recipe `recipe` at `slot` (`GuardAccess::Holder`): the shape the object its
-/// `prototype` names has now, where that shape holds its one field's name at `slot` as a plain
-/// data field of tagged words; `None` otherwise, so the guard resolves to `NO_SHAPE`.
-fn holder_shape(image: &AotImage, vm: &mut Vm, recipe: u32, slot: u16) -> Option<(u32, u16, quench_runtime::typed_ir::Type)> {
-    let recipe = image.shapes.get(recipe as usize)?;
-    let (Some(holder), [(atom, _)]) = (recipe.prototype, &recipe.fields[..]) else { return None };
-    let holder = heap_value(image, vm, holder)?;
-    let atom = vm.intern_atom(image.atoms.get(*atom as usize)?);
-    let found = vm.holder_data_field(holder, atom);
-    if quench_runtime::trace::Channel::AotLanes.on() {
-        eprintln!("aot-lanes: holder guard of slot {slot} finds {found:?}");
-    }
-    let (shape, at) = found?;
-    let ty = vm.tagged_slot_type(shape, slot)?;
-    (at == usize::from(slot)).then_some((shape, slot, ty))
+    Some((
+        shape,
+        quench_runtime::tier_surface::ProtoLink::of(holder).bits(),
+        value,
+    ))
 }
 
 /// The data attributes of a field's attribute bits.

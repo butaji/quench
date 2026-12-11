@@ -1,7 +1,7 @@
 //! Supplementary groups: `process.getgroups`, `setgroups` and `initgroups`.
 
-use crate::modules::node_errors_shared_vm::throw_with_code;
 use super::*;
+use crate::modules::node_errors_shared_vm::throw_with_code;
 
 pub(crate) fn setgroups(
     context: &mut NativeContext<'_>,
@@ -54,7 +54,10 @@ pub(crate) fn initgroups(
     Ok(context.undefined())
 }
 
-pub(super) fn is_array(context: &mut NativeContext<'_>, value: RootId) -> Result<bool, RootedError> {
+pub(super) fn is_array(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+) -> Result<bool, RootedError> {
     let global = context.global_root()?;
     let array_key = context.string_rooted("Array");
     let array = context.get_property_rooted(global, array_key)?;
@@ -83,7 +86,11 @@ fn parse_group_id(
                 "The value of \"{label}\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, "ERR_OUT_OF_RANGE"));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::OUT_OF_RANGE,
+            ));
         }
         return Ok(number as u32);
     }
@@ -118,7 +125,11 @@ fn credential_user_name(
                 "The value of \"user\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, "ERR_OUT_OF_RANGE"));
+            return Err(throw_with_code(
+                context,
+                error,
+                crate::modules::codes::OUT_OF_RANGE,
+            ));
         }
         let Some(name) = credential_name_by_uid(number as u32) else {
             return Err(unknown_credential(context, "User", &number.to_string())?);
@@ -130,10 +141,7 @@ fn credential_user_name(
     name.ok_or_else(|| RootedError::host("invalid process initgroups user name"))
 }
 
-fn apply_groups(
-    context: &mut NativeContext<'_>,
-    groups: &[u32],
-) -> Result<RootId, RootedError> {
+fn apply_groups(context: &mut NativeContext<'_>, groups: &[u32]) -> Result<RootId, RootedError> {
     if let Err(error) = setgroups_syscall(groups) {
         return Err(throw_os_process_error(context, "setgroups", error)?);
     }
@@ -204,7 +212,7 @@ fn groups_type_error(
     throw_process_error(
         context,
         &format!("The \"groups\" argument must be an instance of Array. Received {received}"),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -220,7 +228,7 @@ fn user_argument_type_error(
     throw_process_error(
         context,
         &format!("The \"user\" argument must be one of type number or string. Received {received}"),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -238,7 +246,7 @@ fn extra_group_type_error(
         &format!(
             "The \"extraGroup\" argument must be one of type number or string. Received {received}"
         ),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -255,7 +263,7 @@ fn group_argument_type_error(
         &format!(
             "The \"{label}\" argument must be one of type number or string. Received {received}"
         ),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -267,24 +275,7 @@ pub(crate) fn getgroups(
 ) -> Result<RootId, RootedError> {
     #[cfg(unix)]
     {
-        let query = || {
-            let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
-            if count < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            let mut groups = vec![0 as libc::gid_t; count as usize];
-            let count = unsafe { libc::getgroups(count, groups.as_mut_ptr()) };
-            if count < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            groups.truncate(count as usize);
-            let effective = unsafe { libc::getegid() };
-            if !groups.contains(&effective) {
-                groups.push(effective);
-            }
-            Ok(groups)
-        };
-        match query() {
+        match supplementary_groups() {
             Ok(groups) => {
                 let values = groups
                     .into_iter()
@@ -292,20 +283,47 @@ pub(crate) fn getgroups(
                     .collect::<Vec<_>>();
                 context.array_rooted(&values)
             }
-            Err(error) => {
-                let errno = error.raw_os_error().unwrap_or(libc::EIO);
-                let code = super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno));
-                let error = context.error_rooted(&format!("getgroups {code}"))?;
-                let number = context.number(-f64::from(errno));
-                install(context, error, "errno", number)?;
-                let code = context.string_rooted(&code);
-                install(context, error, "code", code)?;
-                let syscall = context.string_rooted("getgroups");
-                install(context, error, "syscall", syscall)?;
-                Err(context.throw(error))
-            }
+            Err(error) => getgroups_failure(context, error),
         }
     }
     #[cfg(not(unix))]
     context.array_rooted(&[])
+}
+
+/// The process's supplementary groups, with its effective group added when absent.
+#[cfg(unix)]
+fn supplementary_groups() -> Result<Vec<libc::gid_t>, std::io::Error> {
+    let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+    if count < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut groups = vec![0 as libc::gid_t; count as usize];
+    let count = unsafe { libc::getgroups(count, groups.as_mut_ptr()) };
+    if count < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    groups.truncate(count as usize);
+    let effective = unsafe { libc::getegid() };
+    if !groups.contains(&effective) {
+        groups.push(effective);
+    }
+    Ok(groups)
+}
+
+/// The `getgroups` system error, installed on the thrown error with its errno and code.
+#[cfg(unix)]
+fn getgroups_failure(
+    context: &mut NativeContext<'_>,
+    error: std::io::Error,
+) -> Result<RootId, RootedError> {
+    let errno = error.raw_os_error().unwrap_or(libc::EIO);
+    let code = super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno));
+    let error = context.error_rooted(&format!("getgroups {code}"))?;
+    let number = context.number(-f64::from(errno));
+    install(context, error, "errno", number)?;
+    let code = context.string_rooted(&code);
+    install(context, error, "code", code)?;
+    let syscall = context.string_rooted("getgroups");
+    install(context, error, "syscall", syscall)?;
+    Err(context.throw(error))
 }

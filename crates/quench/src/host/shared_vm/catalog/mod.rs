@@ -1,8 +1,8 @@
 //! The host-operation catalog, one part per domain. Each part appends its families and
 //! passes the catalog on (`stream!` through `fs!`); `node_bindings!` projects the whole.
 
-use super::operation_index::{self, bootstrap_abi, operation_abi, operation_bits};
 use super::marked_operation;
+use super::operation_index::{self, bootstrap_abi, operation_abi, operation_bits};
 use quench_runtime::{HostCallback, HostFunctionDescriptor};
 
 mod crypto;
@@ -25,15 +25,32 @@ macro_rules! host_row {
 
 /// Pushes a `global` operation's identity, by its mark; a `method` names no global.
 macro_rules! global_operation {
-    (global $name:literal, $globals:ident) => { $globals.push(marked_operation!($name).id()) };
+    (global $name:literal, $globals:ident) => {
+        $globals.push(marked_operation!($name).id())
+    };
     (method $name:literal, $globals:ident) => {};
 }
 
 /// Whether an operation runs beside a lane's frameless activations
 /// (`host_function_runs_beside_activations`): the `beside` mark after its length.
 macro_rules! beside_flag {
-    () => { false };
-    (beside) => { true };
+    () => {
+        false
+    };
+    (beside) => {
+        true
+    };
+}
+
+/// `callbacks`, each linked (`Some`): the operation table of a host that keeps every operation.
+const fn linked_all<const N: usize>(callbacks: &[HostCallback]) -> [Option<HostCallback>; N] {
+    let mut table = [None; N];
+    let mut index = 0;
+    while index < N {
+        table[index] = Some(callbacks[index]);
+        index += 1;
+    }
+    table
 }
 
 /// The host-operation catalog's projections. Each `family ROOT { .. }` names the module its
@@ -69,6 +86,11 @@ macro_rules! node_bindings {
         pub const OPERATION_CALLBACKS: &[HostCallback] = &[
             $($($(#[$attribute])* { use $root as family; family::$($callback)::+ as HostCallback }),*),*
         ];
+
+        /// Every operation linked: the operation table of a host that keeps them all
+        /// (`HostCapabilities::all`).
+        pub const ALL_OPERATIONS: &[Option<HostCallback>] =
+            &linked_all::<{ OPERATION_CALLBACKS.len() }>(OPERATION_CALLBACKS);
 
         /// The operations the runtime installs as globals, each marked (`marked_operation!`).
         pub(in crate::host::shared_vm) fn global_operations() -> Vec<quench_runtime::HostFunctionId> {

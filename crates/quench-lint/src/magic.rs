@@ -12,7 +12,7 @@ use syn::visit::Visit;
 
 use crate::shape::Measures;
 
-/// Records, by `magic <subject>`, how many unnamed numbers a function's body spells.
+/// Records, by `magic <subject>`, how many unnamed numbers a function's body spells.  // AUDIT(TOD-2537 #61) open work order (do it, then delete this comment; never delete it unfixed): literals inside macro calls (vec!, assert!, json!) escape the zero-magic law; parse expression-like macro arguments with syn.
 pub fn scan(subject: &str, body: &syn::Block, measures: &mut Measures) {
     if crate::in_test_path(subject) {
         return;
@@ -30,7 +30,9 @@ struct Literals(usize);
 fn is_identity(literal: &syn::Lit) -> bool {
     match literal {
         syn::Lit::Int(int) => int.base10_parse::<u128>().is_ok_and(|value| value <= 1),
-        syn::Lit::Float(float) => float.base10_parse::<f64>().is_ok_and(|value| value == 0.0 || value == 1.0),
+        syn::Lit::Float(float) => float
+            .base10_parse::<f64>()
+            .is_ok_and(|value| value == 0.0 || value == 1.0),
         _ => true,
     }
 }

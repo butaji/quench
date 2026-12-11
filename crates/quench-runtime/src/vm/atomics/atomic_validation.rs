@@ -52,7 +52,11 @@ impl Vm {
         Ok(())
     }
 
-    pub(super) fn atomic_require_writable(&mut self, p: &ResidualProgram, view: Value) -> Result<(), JsError> {
+    pub(super) fn atomic_require_writable(
+        &mut self,
+        p: &ResidualProgram,
+        view: Value,
+    ) -> Result<(), JsError> {
         if let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(view)
             && matches!(
                 self.heap.get(*buffer),

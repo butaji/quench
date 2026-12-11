@@ -9,6 +9,8 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 pub(crate) use quench_runtime::vm::engine_types::Views;
+/// The hints tried, one span apart, when a near free span is searched for.
+const NEAR_TEXT_STEPS: usize = 16;
 
 #[quench_macros::ext(ViewsOps1)]
 impl Views {
@@ -42,29 +44,55 @@ impl Views {
         // body's PC-relative call or load of a helper or static (an image's REL32 hole, a stencil's
         // call) reaches it: a non-PIE executable's text is near address zero, an anonymous mapping near the top.
         let near = Self::near_text(bytes);
+        let Ok(exec) = Self::reserve_exec_alias(write, bytes, near) else {
+            // SAFETY: the mapping created above, not yet shared.
+            unsafe { libc::munmap(write, bytes) };
+            return Err("code region alias failed".into());
+        };
+        Ok(Self {
+            exec: exec.cast(),
+            write: write.cast(),
+        })
+    }
+
+    fn reserve_exec_alias(
+        write: *mut libc::c_void,
+        bytes: usize,
+        near: Option<*mut libc::c_void>,
+    ) -> Result<*mut libc::c_void, ()> {
         // SAFETY: an old size of zero on a shared mapping maps the same pages a second time, over the placeholder if any.
-        let mut exec = unsafe { match near {
-            Some(at) => libc::mremap(write, 0, bytes, libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED, at),
-            None => libc::mremap(write, 0, bytes, libc::MREMAP_MAYMOVE),
-        } };
+        let mut exec = unsafe {
+            match near {
+                Some(at) => libc::mremap(
+                    write,
+                    0,
+                    bytes,
+                    libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED,
+                    at,
+                ),
+                None => libc::mremap(write, 0, bytes, libc::MREMAP_MAYMOVE),
+            }
+        };
         if exec == libc::MAP_FAILED {
             // Valgrind rejects an old size of zero (EINVAL), which left every body without
             // code memory: alias through a memfd instead, from which both views map.
             // SAFETY: a fresh memfd sized to the region; the result is checked.
             exec = unsafe { Self::alias_through_memfd(write, bytes, near) };
         }
-        // SAFETY: the alias just created, `bytes` long.
-        if exec == libc::MAP_FAILED
-            || unsafe { libc::mprotect(exec, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0
-        {
-            // SAFETY: the mapping created above, not yet shared.
-            unsafe { libc::munmap(write, bytes) };
-            return Err("code region alias failed".into());
+        if exec == libc::MAP_FAILED {
+            if let Some(at) = near {
+                // SAFETY: the placeholder created above, unused after alias failure.
+                unsafe { libc::munmap(at, bytes) };
+            }
+            return Err(());
         }
-        Ok(Self {
-            exec: exec.cast(),
-            write: write.cast(),
-        })
+        // SAFETY: the alias just created, `bytes` long.
+        if unsafe { libc::mprotect(exec, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
+            // SAFETY: the executable mapping created above.
+            unsafe { libc::munmap(exec, bytes) };
+            return Err(());
+        }
+        Ok(exec)
     }
 
     /// A free span of `bytes` within a rel32 displacement of this executable's code, reserved
@@ -76,14 +104,26 @@ impl Views {
         const ALIGN: usize = 2 << 20;
         let anchor = Self::reserve as fn(usize) -> Result<Self, String> as usize;
         let span = bytes.next_multiple_of(ALIGN);
-        (0..16).find_map(|step| {
+        (0..NEAR_TEXT_STEPS).find_map(|step| {
             let hint = (anchor + START + step * span).next_multiple_of(ALIGN);
             // SAFETY: a fresh private inaccessible mapping at a hint, not fixed: it never replaces one; the result is checked.
-            let at = unsafe { libc::mmap(hint as *mut libc::c_void, bytes, libc::PROT_NONE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
-            if at == libc::MAP_FAILED { return None; }
+            let at = unsafe {
+                libc::mmap(
+                    hint as *mut libc::c_void,
+                    bytes,
+                    libc::PROT_NONE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                    -1,
+                    0,
+                )
+            };
+            if at == libc::MAP_FAILED {
+                return None;
+            }
             let end = at as usize + bytes;
-            if end.abs_diff(anchor) < REACH && (at as usize).abs_diff(anchor) < REACH { return Some(at); }
+            if end.abs_diff(anchor) < REACH && (at as usize).abs_diff(anchor) < REACH {
+                return Some(at);
+            }
             // SAFETY: the mapping just made, out of reach.
             unsafe { libc::munmap(at, bytes) };
             None
@@ -96,22 +136,57 @@ impl Views {
     /// # Safety
     /// `write` is a mapping of `bytes` bytes owned by the caller and not yet shared; `near`, if any, the
     /// caller's placeholder of `bytes` bytes (`near_text`), which the executable view replaces.
-    unsafe fn alias_through_memfd(write: *mut libc::c_void, bytes: usize, near: Option<*mut libc::c_void>) -> *mut libc::c_void {
+    unsafe fn alias_through_memfd(
+        write: *mut libc::c_void,
+        bytes: usize,
+        near: Option<*mut libc::c_void>,
+    ) -> *mut libc::c_void {
         // SAFETY: plain system calls on the descriptor created here, which is closed on exit.
         unsafe {
             let fd = libc::memfd_create(c"quench-code".as_ptr(), libc::MFD_CLOEXEC);
-            if fd < 0 { return libc::MAP_FAILED; }
+            if fd < 0 {
+                return libc::MAP_FAILED;
+            }
             let alias = if libc::ftruncate(fd, bytes as libc::off_t) == 0
-                && libc::mmap(write, bytes, libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_SHARED | libc::MAP_FIXED | libc::MAP_NORESERVE, fd, 0) == write
+                && libc::mmap(
+                    write,
+                    bytes,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_SHARED | libc::MAP_FIXED | libc::MAP_NORESERVE,
+                    fd,
+                    0,
+                ) == write
             {
-                libc::mmap(near.unwrap_or(std::ptr::null_mut()), bytes, libc::PROT_READ | libc::PROT_EXEC,
-                    libc::MAP_SHARED | libc::MAP_NORESERVE | if near.is_some() { libc::MAP_FIXED } else { 0 }, fd, 0)
+                Self::map_exec_alias(fd, bytes, near)
             } else {
                 libc::MAP_FAILED
             };
             libc::close(fd);
             alias
+        }
+    }
+
+    /// The executable view of the memfd `fd`, `bytes` long: mapped over the placeholder `near` where one was reserved.
+    ///
+    /// # Safety
+    /// `fd` is a memfd of `bytes` bytes, and `near`, if any, a placeholder of `bytes` bytes that this view replaces.
+    unsafe fn map_exec_alias(
+        fd: libc::c_int,
+        bytes: usize,
+        near: Option<*mut libc::c_void>,
+    ) -> *mut libc::c_void {
+        // SAFETY: the contract above; the caller checks the result against `MAP_FAILED`.
+        unsafe {
+            libc::mmap(
+                near.unwrap_or(std::ptr::null_mut()),
+                bytes,
+                libc::PROT_READ | libc::PROT_EXEC,
+                libc::MAP_SHARED
+                    | libc::MAP_NORESERVE
+                    | if near.is_some() { libc::MAP_FIXED } else { 0 },
+                fd,
+                0,
+            )
         }
     }
 
@@ -171,12 +246,17 @@ impl Views {
     /// Runs `fill` with this thread's view of JIT memory writable; other threads keep
     /// executing.
     pub(crate) fn writing<T>(fill: impl FnOnce() -> T) -> T {
+        struct WriteProtectGuard;
+        impl Drop for WriteProtectGuard {
+            fn drop(&mut self) {
+                // SAFETY: restores this thread's JIT write protection on return or unwind.
+                unsafe { libc::pthread_jit_write_protect_np(1) };
+            }
+        }
         // SAFETY: toggles only this thread's JIT write protection, restored below.
         unsafe { libc::pthread_jit_write_protect_np(0) };
-        let result = fill();
-        // SAFETY: as above.
-        unsafe { libc::pthread_jit_write_protect_np(1) };
-        result
+        let _guard = WriteProtectGuard;
+        fill()
     }
 
     pub(crate) fn retire_writer(&self, _: usize, _: usize) {}
@@ -237,14 +317,15 @@ mod aarch64 {
     /// `CTR_EL0` encodes each cache's line size as log2 of its words.
     const DMIN_LINE_SHIFT: u64 = 16;
     const LINE_FIELD_MASK: u64 = 0xf;
-    const WORD_BYTES: usize = 4;
+    /// Bytes in the words `CTR_EL0` counts a line in.
+    const CTR_WORD_BYTES: usize = 4;
 
     pub(crate) fn flush(start: usize, bytes: usize) {
         let ctr: u64;
         // SAFETY: `CTR_EL0` is readable at EL0 on Linux.
         unsafe { core::arch::asm!("mrs {}, ctr_el0", out(reg) ctr) };
-        let data_line = WORD_BYTES << ((ctr >> DMIN_LINE_SHIFT) & LINE_FIELD_MASK);
-        let instruction_line = WORD_BYTES << (ctr & LINE_FIELD_MASK);
+        let data_line = CTR_WORD_BYTES << ((ctr >> DMIN_LINE_SHIFT) & LINE_FIELD_MASK);
+        let instruction_line = CTR_WORD_BYTES << (ctr & LINE_FIELD_MASK);
         let end = start + bytes;
         for line in (start & !(data_line - 1)..end).step_by(data_line) {
             // SAFETY: cleans a readable line of the executable view.

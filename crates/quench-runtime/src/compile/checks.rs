@@ -59,7 +59,14 @@ pub(super) fn walk(program: &Program<'_>, passes: Passes) -> Findings {
     if !needed {
         return Findings::default();
     }
-    let mut visitor = Walk { passes, budget, depth: 0, exhausted: false, callables: 0, findings: Findings::default() };
+    let mut visitor = Walk {
+        passes,
+        budget,
+        depth: 0,
+        exhausted: false,
+        callables: 0,
+        findings: Findings::default(),
+    };
     visitor.visit_program(program);
     visitor.findings.stack_exhausted = visitor.exhausted;
     visitor.findings
@@ -84,7 +91,11 @@ impl Walk {
             return;
         }
         let depth = self.depth;
-        if self.budget.as_ref().is_some_and(|budget| !budget.admits(depth)) {
+        if self
+            .budget
+            .as_ref()
+            .is_some_and(|budget| !budget.admits(depth))
+        {
             self.exhausted = true;
             return;
         }
@@ -95,7 +106,9 @@ impl Walk {
 
     fn decorated(&mut self, decorators: &[Decorator<'_>], span: Span) {
         if self.passes.decorators && !decorators.is_empty() {
-            self.findings.decorator.get_or_insert((span, "TypeScript decorators need a runtime meaning"));
+            self.findings
+                .decorator
+                .get_or_insert((span, "TypeScript decorators need a runtime meaning"));
         }
     }
 }
@@ -164,9 +177,15 @@ impl<'a> Visit<'a> for Walk {
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
         if self.passes.targets
             && assignment.operator.is_logical()
-            && assignment.left.as_simple_assignment_target().and_then(call_target).is_some()
+            && assignment
+                .left
+                .as_simple_assignment_target()
+                .and_then(call_target)
+                .is_some()
         {
-            self.findings.invalid_target.get_or_insert_with(|| assignment.left.span());
+            self.findings
+                .invalid_target
+                .get_or_insert_with(|| assignment.left.span());
         }
         walk::walk_assignment_expression(self, assignment);
     }
@@ -174,14 +193,18 @@ impl<'a> Visit<'a> for Walk {
     fn visit_assignment_target_maybe_default(&mut self, target: &AssignmentTargetMaybeDefault<'a>) {
         if self.passes.targets {
             let binding = match target {
-                AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(default) => Some(&default.binding),
+                AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(default) => {
+                    Some(&default.binding)
+                }
                 _ => target.as_assignment_target(),
             };
             if let Some(call) = binding
                 .and_then(|binding| binding.as_simple_assignment_target())
                 .and_then(call_target)
             {
-                self.findings.invalid_target.get_or_insert_with(|| call.span());
+                self.findings
+                    .invalid_target
+                    .get_or_insert_with(|| call.span());
             }
         }
         walk::walk_assignment_target_maybe_default(self, target);
@@ -189,9 +212,14 @@ impl<'a> Visit<'a> for Walk {
 
     fn visit_assignment_target_rest(&mut self, rest: &AssignmentTargetRest<'a>) {
         if self.passes.targets
-            && let Some(call) = rest.target.as_simple_assignment_target().and_then(call_target)
+            && let Some(call) = rest
+                .target
+                .as_simple_assignment_target()
+                .and_then(call_target)
         {
-            self.findings.invalid_target.get_or_insert_with(|| call.span());
+            self.findings
+                .invalid_target
+                .get_or_insert_with(|| call.span());
         }
         walk::walk_assignment_target_rest(self, rest);
     }

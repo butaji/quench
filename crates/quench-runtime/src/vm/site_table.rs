@@ -39,6 +39,8 @@ impl SiteEntry for u32 {
 
 /// The granule a table's mapping is sized by: the smallest page size of the supported
 /// hosts.
+/// A grown table doubles its capacity.
+const TABLE_GROWTH_FACTOR: usize = 2;
 pub(super) const MAPPING_GRANULE_BYTES: usize = 4096;
 
 #[cfg(unix)]
@@ -48,9 +50,8 @@ pub(in crate::vm) mod storage {
     /// A private anonymous mapping of `bytes` zero bytes.
     pub(in crate::vm) fn map_zeroed(bytes: usize) -> NonNull<u8> {
         // SAFETY: a fresh anonymous private mapping aliases no existing memory.
-        let base = unsafe {
-            quench_alloc::map_anonymous(bytes, libc::PROT_READ | libc::PROT_WRITE, 0)
-        };
+        let base =
+            unsafe { quench_alloc::map_anonymous(bytes, libc::PROT_READ | libc::PROT_WRITE, 0) };
         assert!(base != libc::MAP_FAILED, "cache site table mapping failed");
         NonNull::new(base.cast()).expect("mmap returned a mapping")
     }
@@ -71,7 +72,8 @@ pub(in crate::vm) mod storage {
     use std::ptr::NonNull;
 
     fn layout(bytes: usize) -> Layout {
-        Layout::from_size_align(bytes, super::MAPPING_GRANULE_BYTES).expect("cache site table layout")
+        Layout::from_size_align(bytes, super::MAPPING_GRANULE_BYTES)
+            .expect("cache site table layout")
     }
 
     pub(in crate::vm) fn map_zeroed(bytes: usize) -> NonNull<u8> {
@@ -88,6 +90,33 @@ pub(in crate::vm) mod storage {
     }
 }
 
+/// Releases the whole pages inside the `bytes` at `start` to the kernel, which reads them as
+/// empty entries again, and zeroes the partial pages at either end. Returns `false`, writing
+/// nothing, when the range holds no whole page or the kernel refuses the release.
+#[cfg(target_os = "linux")]
+fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
+    let page = page_size();
+    let address = start as usize;
+    let head = address.next_multiple_of(page) - address;
+    let tail = (address + bytes) / page * page - address;
+    if head >= tail {
+        return false;
+    }
+    // SAFETY: whole pages inside the table's own private anonymous mapping, every entry of
+    // which lies in the range and empties.
+    let released =
+        unsafe { libc::madvise(start.add(head).cast(), tail - head, libc::MADV_DONTNEED) };
+    if released != 0 {
+        return false;
+    }
+    // SAFETY: the partial pages at either end lie in the range.
+    unsafe {
+        start.write_bytes(0, head);
+        start.add(tail).write_bytes(0, bytes - tail);
+    }
+    true
+}
+
 /// The host's page size, which `madvise` ranges align to.
 #[cfg(target_os = "linux")]
 fn page_size() -> usize {
@@ -95,7 +124,10 @@ fn page_size() -> usize {
     *PAGE.get_or_init(|| {
         // SAFETY: a plain query.
         let bytes = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        usize::try_from(bytes).ok().filter(|bytes| bytes.is_power_of_two()).unwrap_or(MAPPING_GRANULE_BYTES)
+        usize::try_from(bytes)
+            .ok()
+            .filter(|bytes| bytes.is_power_of_two())
+            .unwrap_or(MAPPING_GRANULE_BYTES)
     })
 }
 
@@ -113,7 +145,11 @@ unsafe impl<T: SiteEntry + Send> Send for CacheSiteTable<T> {}
 
 impl<T: SiteEntry> Default for CacheSiteTable<T> {
     fn default() -> Self {
-        Self { base: std::ptr::NonNull::dangling(), len: 0, capacity: 0 }
+        Self {
+            base: std::ptr::NonNull::dangling(),
+            len: 0,
+            capacity: 0,
+        }
     }
 }
 
@@ -136,12 +172,6 @@ impl<T: SiteEntry> CacheSiteTable<T> {
     #[inline(always)]
     pub(super) fn len(&self) -> usize {
         self.len
-    }
-
-    /// Entries the table holds before it next moves.
-    #[cfg(feature = "profile-memory")]
-    pub(super) fn capacity(&self) -> usize {
-        self.capacity
     }
 
     /// Mapped bytes, resident or not.
@@ -217,33 +247,25 @@ impl<T: SiteEntry> CacheSiteTable<T> {
     /// was emptied, made each page of the range resident, though most sites of a large
     /// bundle never record.
     pub(super) fn empty_range(&mut self, range: std::ops::Range<usize>) {
-        assert!(range.start <= range.end && range.end <= self.len, "cache site range out of range");
+        assert!(
+            range.start <= range.end && range.end <= self.len,
+            "cache site range out of range"
+        );
         if range.is_empty() {
             return;
         }
         // SAFETY: the range lies inside the table's mapping.
-        let start = unsafe { self.base.as_ptr().cast::<u8>().add(range.start * Self::ENTRY_BYTES) };
+        let start = unsafe {
+            self.base
+                .as_ptr()
+                .cast::<u8>()
+                .add(range.start * Self::ENTRY_BYTES)
+        };
         let bytes = range.len() * Self::ENTRY_BYTES;
         #[cfg(target_os = "linux")]
         {
-            let page = page_size();
-            let address = start as usize;
-            let head = address.next_multiple_of(page) - address;
-            let tail = (address + bytes) / page * page - address;
-            if head < tail {
-                // SAFETY: whole pages inside the table's own private anonymous mapping, every
-                // entry of which lies in the range and empties.
-                let released = unsafe {
-                    libc::madvise(start.add(head).cast(), tail - head, libc::MADV_DONTNEED)
-                };
-                if released == 0 {
-                    // SAFETY: the partial pages at either end lie in the range.
-                    unsafe {
-                        start.write_bytes(0, head);
-                        start.add(tail).write_bytes(0, bytes - tail);
-                    }
-                    return;
-                }
+            if release_whole_pages(start, bytes) {
+                return;
             }
         }
         // SAFETY: the range lies inside the mapping; zero bytes store empty entries.
@@ -256,7 +278,8 @@ impl<T: SiteEntry> CacheSiteTable<T> {
         self.set(self.len - 1, value);
     }
 
-    #[cfg(any(test, feature = "profile-memory"))]
+    #[quench_macros::test_visible]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn iter(&self) -> impl Iterator<Item = T> + '_ {
         (0..self.len).map(|index| self.get(index))
     }
@@ -309,7 +332,7 @@ impl<T: SiteEntry> CacheSiteTable<T> {
 
     /// Moves the entries to a mapping of at least `wanted` entries.
     fn grow(&mut self, wanted: usize) {
-        let capacity = wanted.max(self.capacity * 2);
+        let capacity = wanted.max(self.capacity * TABLE_GROWTH_FACTOR);
         let bytes = (capacity * Self::ENTRY_BYTES).next_multiple_of(MAPPING_GRANULE_BYTES);
         let base = match self.capacity {
             0 => storage::map_zeroed(bytes),

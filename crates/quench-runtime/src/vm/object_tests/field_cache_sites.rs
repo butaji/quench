@@ -5,9 +5,9 @@ use super::*;
 #[test]
 fn third_receiver_promotes_field_site_to_megamorphic() {
     let mut vm = Vm::new(TestHost::default());
-    vm.field_caches.push(EMPTY_CACHE);
+    vm.field.caches.push(EMPTY_CACHE);
     vm.refresh_active_field_entries();
-    vm.megamorphic_field_indices.push(NO_MEGAMORPHIC_FIELD);
+    vm.field.megamorphic_indices.push(NO_MEGAMORPHIC_FIELD);
     for receiver in 1..=4 {
         vm.record_field_cache(
             0,
@@ -19,10 +19,10 @@ fn third_receiver_promotes_field_site_to_megamorphic() {
             },
         );
     }
-    let table = &vm.megamorphic_fields[0];
+    let table = &vm.field.megamorphic[0];
     assert_eq!(table.len(), 4);
     assert!(table.get(1, NO_FIELD_HOLDER).is_some() && table.get(4, NO_FIELD_HOLDER).is_some());
-    assert_eq!(vm.megamorphic_field_indices.iter().collect::<Vec<_>>(), [0]);
+    assert_eq!(vm.field.megamorphic_indices.iter().collect::<Vec<_>>(), [0]);
 }
 
 #[test]
@@ -112,17 +112,12 @@ fn exhausted_field_cache_preserves_generic_reads() {
         );
         assert_eq!(output.borrow().as_slice(), [expected.as_str()], "{mode}");
         if vm.specialized {
+            let sets = &vm.field.megamorphic;
             assert!(
-                vm.megamorphic_fields
-                    .iter()
-                    .any(|set| set.len() == FIELD_MEGAMORPHIC_LIMIT),
+                sets.iter().any(|set| set.len() == FIELD_MEGAMORPHIC_LIMIT),
                 "test must exhaust the existing per-site shape budget"
             );
-            assert!(
-                vm.megamorphic_fields
-                    .iter()
-                    .all(|set| set.len() <= FIELD_MEGAMORPHIC_LIMIT)
-            );
+            assert!(sets.iter().all(|set| set.len() <= FIELD_MEGAMORPHIC_LIMIT));
         }
     }
 }
@@ -132,7 +127,12 @@ fn an_empty_field_cache_stores_as_zero_words() {
     use super::super::site_table::SiteEntry;
     assert_eq!(
         EMPTY_CACHE.store(),
-        crate::staged::field_cache_layout::FieldCacheWords { receiver: 0, holder: 0, slot: 0, holder_id: 0 }
+        crate::staged::field_cache_layout::FieldCacheWords {
+            receiver: 0,
+            holder: 0,
+            slot: 0,
+            holder_id: 0
+        }
     );
     assert_eq!(NO_MEGAMORPHIC_FIELD.store(), 0);
     assert_eq!(NO_FIELD_ADD_SET.store(), 0);

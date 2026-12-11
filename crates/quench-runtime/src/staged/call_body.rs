@@ -20,7 +20,11 @@ pub(crate) fn body_this<S: Stage>(stage: &mut S, receiver: S::Word, lexical: S::
 /// `body_this` on machine words, for the interpreter's body calls.
 #[inline(always)]
 pub fn concrete_body_this(receiver: u64, lexical: bool) -> u64 {
-    body_this(&mut super::Concrete::new(std::ptr::null()), receiver, lexical)
+    body_this(
+        &mut super::Concrete::new(std::ptr::null()),
+        receiver,
+        lexical,
+    )
 }
 
 /// Which activation a lane body's call makes of its target, as three exclusive conditions (`none`
@@ -38,8 +42,13 @@ pub struct CallActivation<C> {
 /// activation needs the entry to activate and `fixed`; a keeping one takes any other activating
 /// or forwarding entry; the environment form takes the rest.
 #[inline(always)]
-pub(crate) fn activation<S: Stage>(stage: &mut S, activates: S::Cond, forwards: S::Cond, fixed: S::Cond, environment: S::Cond)
-    -> CallActivation<S::Cond> {
+pub(crate) fn activation<S: Stage>(
+    stage: &mut S,
+    activates: S::Cond,
+    forwards: S::Cond,
+    fixed: S::Cond,
+    environment: S::Cond,
+) -> CallActivation<S::Cond> {
     let plain = stage.all(activates, fixed);
     let not_plain = stage.not(plain);
     let either = stage.any(activates, forwards);
@@ -47,20 +56,39 @@ pub(crate) fn activation<S: Stage>(stage: &mut S, activates: S::Cond, forwards: 
     let not_keeping = stage.not(keeping);
     let rest = stage.all(not_plain, not_keeping);
     let environment = stage.all(rest, environment);
-    CallActivation { plain, keeping, environment }
+    CallActivation {
+        plain,
+        keeping,
+        environment,
+    }
 }
 
 /// `activation` on machine words, for the interpreter's body calls.
 #[inline(always)]
-pub fn concrete_activation(activates: bool, forwards: bool, fixed: bool, environment: bool) -> CallActivation<bool> {
-    activation(&mut super::Concrete::new(std::ptr::null()), activates, forwards, fixed, environment)
+pub fn concrete_activation(
+    activates: bool,
+    forwards: bool,
+    fixed: bool,
+    environment: bool,
+) -> CallActivation<bool> {
+    activation(
+        &mut super::Concrete::new(std::ptr::null()),
+        activates,
+        forwards,
+        fixed,
+        environment,
+    )
 }
 
 /// Whether a lane body's call admits a target the VM resolved (`resolve_script_call_target`):
 /// a callee of the running program, whose records the body's view reads; another program's
 /// callee takes the crossing call instead. Reads the two program words; writes nothing.
 #[inline(always)]
-pub(crate) fn admits_target_program<S: Stage>(stage: &mut S, target_program: S::Word, running_program: S::Word) -> S::Cond {
+pub(crate) fn admits_target_program<S: Stage>(
+    stage: &mut S,
+    target_program: S::Word,
+    running_program: S::Word,
+) -> S::Cond {
     let differs = stage.sub(target_program, running_program);
     stage.eq_imm(differs, 0u64)
 }
@@ -68,7 +96,11 @@ pub(crate) fn admits_target_program<S: Stage>(stage: &mut S, target_program: S::
 /// `admits_target_program` on machine words.
 #[inline(always)]
 pub fn concrete_admits_target_program(target_program: u32, running_program: u32) -> bool {
-    admits_target_program(&mut super::Concrete::new(std::ptr::null()), u64::from(target_program), u64::from(running_program))
+    admits_target_program(
+        &mut super::Concrete::new(std::ptr::null()),
+        u64::from(target_program),
+        u64::from(running_program),
+    )
 }
 
 #[cfg(test)]
@@ -84,7 +116,10 @@ mod tests {
     #[test]
     fn a_lexical_or_marked_this_is_the_deleted_marker() {
         assert_eq!(concrete_body_this(7, true), Value::DELETED.to_bits());
-        assert_eq!(concrete_body_this(Value::DELETED.to_bits(), false), Value::DELETED.to_bits());
+        assert_eq!(
+            concrete_body_this(Value::DELETED.to_bits(), false),
+            Value::DELETED.to_bits()
+        );
         assert_eq!(concrete_body_this(7, false), 7);
     }
 

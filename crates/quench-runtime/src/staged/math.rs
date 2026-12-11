@@ -1,33 +1,56 @@
 //! Math functions of Number arguments that a machine runs inline: their value once, for the
 //! interpreter (`Concrete`, `vm::number`) and for native code (`Emit`).
-use super::numeric::{Domain, NumericStage};
 use super::Concrete;
-use crate::vm::operations::{NumberArithmetic, NumberRelation};
+use super::numeric::{Domain, NumericStage};
 #[cfg(not(stencil_build))]
 use crate::float_layout::{BINARY16, BINARY64, power_of_two};
+use crate::vm::operations::{NumberArithmetic, NumberRelation};
+
+/// The mask that clears a float's sign bit (`abs`).
+#[cfg(stencil_build)]
+const ABS_SIGN_CLEAR_MASK: u64 = !(1 << 63);
 // The fdlibm and libm bodies of `atan`, `atan2` and `cbrt`; the stencil build has no libm.
 #[cfg(not(stencil_build))]
 #[path = "fdlibm.rs"]
 mod fdlibm;
 #[cfg(not(stencil_build))]
 pub(crate) use fdlibm::{atan, atan2, cbrt};
+// `Math.log` and `Number ** Number` (`Math.pow`): V8's fdlibm bodies, core alone, so a residual image's edge rows
+// run the same file (`aot::replay_support`).
+#[cfg(not(stencil_build))]
+#[path = "fdlibm_exponential.rs"]
+mod fdlibm_exponential;
+#[cfg(not(stencil_build))]
+pub(crate) use fdlibm_exponential::{log, power};
 
 /// The `f64` rounding and root operations as machine primitives: the standard library's methods in the
 /// runtime, `core`'s float math in the stencil build, which has no standard library.
 #[cfg(all(not(stencil_build), not(target_arch = "x86_64")))]
 mod machine {
     #[inline(always)]
-    pub(super) fn floor(value: f64) -> f64 { value.floor() }
+    pub(super) fn floor(value: f64) -> f64 {
+        value.floor()
+    }
     #[inline(always)]
-    pub(super) fn ceil(value: f64) -> f64 { value.ceil() }
+    pub(super) fn ceil(value: f64) -> f64 {
+        value.ceil()
+    }
     #[inline(always)]
-    pub(super) fn trunc(value: f64) -> f64 { value.trunc() }
+    pub(super) fn trunc(value: f64) -> f64 {
+        value.trunc()
+    }
     #[inline(always)]
-    pub(super) fn sqrt(value: f64) -> f64 { value.sqrt() }
+    pub(super) fn sqrt(value: f64) -> f64 {
+        value.sqrt()
+    }
     #[inline(always)]
-    pub(super) fn abs(value: f64) -> f64 { value.abs() }
+    pub(super) fn abs(value: f64) -> f64 {
+        value.abs()
+    }
     #[inline(always)]
-    pub(super) fn constant(value: f64) -> f64 { value }
+    pub(super) fn constant(value: f64) -> f64 {
+        value
+    }
 }
 /// Baseline x86-64 has no `roundsd` (SSE4.1), so the standard library's rounding is a libm
 /// call (~23 instructions for `floor`). Below 2^52 in magnitude a value truncates exactly
@@ -48,49 +71,86 @@ mod machine {
     }
     #[inline(always)]
     pub(super) fn floor(value: f64) -> f64 {
-        if !(value.abs() < INTEGRAL) { return value; }
+        if !(value.abs() < INTEGRAL) {
+            return value;
+        }
         let truncated = truncated(value);
-        (if truncated > value { truncated - 1.0 } else { truncated }).copysign(value)
+        (if truncated > value {
+            truncated - 1.0
+        } else {
+            truncated
+        })
+        .copysign(value)
     }
     #[inline(always)]
     pub(super) fn ceil(value: f64) -> f64 {
-        if !(value.abs() < INTEGRAL) { return value; }
+        if !(value.abs() < INTEGRAL) {
+            return value;
+        }
         let truncated = truncated(value);
-        (if truncated < value { truncated + 1.0 } else { truncated }).copysign(value)
+        (if truncated < value {
+            truncated + 1.0
+        } else {
+            truncated
+        })
+        .copysign(value)
     }
     #[inline(always)]
     pub(super) fn trunc(value: f64) -> f64 {
-        if !(value.abs() < INTEGRAL) { return value; }
+        if !(value.abs() < INTEGRAL) {
+            return value;
+        }
         truncated(value).copysign(value)
     }
     #[inline(always)]
-    pub(super) fn sqrt(value: f64) -> f64 { value.sqrt() }
+    pub(super) fn sqrt(value: f64) -> f64 {
+        value.sqrt()
+    }
     #[inline(always)]
-    pub(super) fn abs(value: f64) -> f64 { value.abs() }
+    pub(super) fn abs(value: f64) -> f64 {
+        value.abs()
+    }
     #[inline(always)]
-    pub(super) fn constant(value: f64) -> f64 { value }
+    pub(super) fn constant(value: f64) -> f64 {
+        value
+    }
 }
 #[cfg(stencil_build)]
 mod machine {
+    use super::ABS_SIGN_CLEAR_MASK;
     #[inline(always)]
-    pub(super) fn floor(value: f64) -> f64 { core::f64::math::floor(value) }
+    pub(super) fn floor(value: f64) -> f64 {
+        core::f64::math::floor(value)
+    }
     #[inline(always)]
-    pub(super) fn ceil(value: f64) -> f64 { core::f64::math::ceil(value) }
+    pub(super) fn ceil(value: f64) -> f64 {
+        core::f64::math::ceil(value)
+    }
     #[inline(always)]
-    pub(super) fn trunc(value: f64) -> f64 { core::f64::math::trunc(value) }
+    pub(super) fn trunc(value: f64) -> f64 {
+        core::f64::math::trunc(value)
+    }
     #[inline(always)]
-    pub(super) fn sqrt(value: f64) -> f64 { core::f64::math::sqrt(value) }
+    pub(super) fn sqrt(value: f64) -> f64 {
+        core::f64::math::sqrt(value)
+    }
     /// The magnitude: the sign bit cleared through a mask in a register, which LLVM would otherwise load
     /// from a constant pool a stencil cannot reach.
     #[inline(always)]
-    pub(super) fn abs(value: f64) -> f64 { f64::from_bits(value.to_bits() & constant_bits(!(1 << 63))) }
+    pub(super) fn abs(value: f64) -> f64 {
+        f64::from_bits(value.to_bits() & constant_bits(ABS_SIGN_CLEAR_MASK))
+    }
     /// `value` materialized as an immediate (`movabs`): a stencil holds no constant pool.
     #[inline(always)]
-    pub(super) fn constant(value: f64) -> f64 { f64::from_bits(constant_bits(value.to_bits())) }
+    pub(super) fn constant(value: f64) -> f64 {
+        f64::from_bits(constant_bits(value.to_bits()))
+    }
     #[inline(always)]
     fn constant_bits(mut bits: u64) -> u64 {
         // SAFETY: an empty template: the value passes through a register unchanged, opaque to constant folding.
-        unsafe { core::arch::asm!("/* {0} */", inout(reg) bits, options(pure, nomem, nostack, preserves_flags)) };
+        unsafe {
+            core::arch::asm!("/* {0} */", inout(reg) bits, options(pure, nomem, nostack, preserves_flags))
+        };
         bits
     }
 }
@@ -114,10 +174,15 @@ pub enum FloatUnary {
 /// The value of `operation` on `value`: the machine rows (`float_primitive`), and `Math.round` and
 /// `Math.sign` as their generic bodies run on `Concrete`.
 #[inline(always)]
-pub(crate) fn float_unary(operation: FloatUnary, value: f64) -> f64 {
+pub fn float_unary(operation: FloatUnary, value: f64) -> f64 {
     match operation {
-        FloatUnary::Round => f64::from_bits(round(&mut Concrete::new(core::ptr::null()), value.to_bits())),
-        FloatUnary::Sign => f64::from_bits(sign(&mut Concrete::new(core::ptr::null()), value.to_bits())),
+        FloatUnary::Round => f64::from_bits(round(
+            &mut Concrete::new(core::ptr::null()),
+            value.to_bits(),
+        )),
+        FloatUnary::Sign => {
+            f64::from_bits(sign(&mut Concrete::new(core::ptr::null()), value.to_bits()))
+        }
         primitive => float_primitive(primitive, value),
     }
 }
@@ -211,9 +276,17 @@ pub(crate) fn float_extreme(maximum: bool, left: f64, right: f64) -> f64 {
         } else {
             left.is_sign_negative() || right.is_sign_negative()
         };
-        return if negative { machine::constant(-0.0) } else { machine::constant(0.0) };
+        return if negative {
+            machine::constant(-0.0)
+        } else {
+            machine::constant(0.0)
+        };
     }
-    if maximum { left.max(right) } else { left.min(right) }
+    if maximum {
+        left.max(right)
+    } else {
+        left.min(right)
+    }
 }
 
 /// `Math.imul`: the one wrapping int32 product every family shares (`int_math`).
@@ -223,17 +296,26 @@ pub(crate) use super::int_math::int_multiply;
 /// root of the sum of squares, scaled by the largest magnitude so the squares do not overflow.
 #[cfg(not(stencil_build))]
 pub(crate) fn hypot(values: &[f64]) -> f64 {
-    if values.iter().any(|value| value.is_infinite()) {
+    let (mut infinite, mut nan, mut largest) = (false, false, 0.0_f64);
+    for value in values {
+        infinite |= value.is_infinite();
+        nan |= value.is_nan();
+        largest = largest.max(value.abs());
+    }
+    if infinite {
         return f64::INFINITY;
     }
-    if values.iter().any(|value| value.is_nan()) {
+    if nan {
         return f64::NAN;
     }
-    let largest = values.iter().copied().map(f64::abs).fold(0.0, f64::max);
     if largest == 0.0 {
         return 0.0;
     }
-    let squares = values.iter().map(|value| value / largest).map(|ratio| ratio * ratio).sum::<f64>();
+    let squares = values
+        .iter()
+        .map(|value| value / largest)
+        .map(|ratio| ratio * ratio)
+        .sum::<f64>();
     largest * squares.sqrt()
 }
 
@@ -264,7 +346,12 @@ pub fn multiply<S: NumericStage>(stage: &mut S, left: S::Word, right: S::Word) -
 
 /// `Math.max` (`maximum`) or `Math.min` of two binary64 words, on `stage`.
 #[inline(always)]
-pub fn extreme<S: NumericStage>(stage: &mut S, maximum: bool, left: S::Word, right: S::Word) -> S::Word {
+pub fn extreme<S: NumericStage>(
+    stage: &mut S,
+    maximum: bool,
+    left: S::Word,
+    right: S::Word,
+) -> S::Word {
     stage.float_extreme(maximum, left, right)
 }
 
@@ -299,77 +386,6 @@ pub(crate) fn atanh(value: f64) -> f64 {
     (ATANH_LOG_SCALE * argument.ln_1p()).copysign(value)
 }
 
-#[cfg(not(stencil_build))]
-const EXPONENTIATION_ZERO: f64 = 0.0;
-#[cfg(not(stencil_build))]
-const EXPONENTIATION_ONE: f64 = 1.0;
-#[cfg(not(stencil_build))]
-const EXPONENTIATION_TWO: f64 = 2.0;
-#[cfg(not(stencil_build))]
-const ODD_INTEGER_PARITY: f64 = 1.0;
-
-/// `Number ** Number` (`Math.pow`): NaN for a NaN exponent or an infinite exponent with a base
-/// of ±1, `1` for a zero exponent, and the signed infinities and zeros of the base at the edges.
-#[cfg(not(stencil_build))]
-pub(crate) fn power(base: f64, exponent: f64) -> f64 {
-    if exponent.is_nan() {
-        return f64::NAN;
-    }
-    if exponent == EXPONENTIATION_ZERO {
-        return EXPONENTIATION_ONE;
-    }
-    if base.is_nan() || base.abs() == EXPONENTIATION_ONE && exponent.is_infinite() {
-        return f64::NAN;
-    }
-    if base.is_infinite() {
-        return infinite_power(base, exponent);
-    }
-    if base == EXPONENTIATION_ZERO {
-        return zero_power(base, exponent);
-    }
-    base.powf(exponent)
-}
-
-/// The power of an infinite base: infinity for a positive exponent, zero otherwise, signed by the base.
-#[cfg(not(stencil_build))]
-fn infinite_power(base: f64, exponent: f64) -> f64 {
-    let magnitude = if exponent.is_sign_positive() {
-        f64::INFINITY
-    } else {
-        EXPONENTIATION_ZERO
-    };
-    signed_power_magnitude(base, exponent, magnitude)
-}
-
-/// The power of a zero base: zero for a positive exponent, infinity otherwise, signed by the base.
-#[cfg(not(stencil_build))]
-fn zero_power(base: f64, exponent: f64) -> f64 {
-    let magnitude = if exponent.is_sign_positive() {
-        EXPONENTIATION_ZERO
-    } else {
-        f64::INFINITY
-    };
-    signed_power_magnitude(base, exponent, magnitude)
-}
-
-/// `magnitude`, negated when the base is negative and the exponent an odd integer.
-#[cfg(not(stencil_build))]
-fn signed_power_magnitude(base: f64, exponent: f64, magnitude: f64) -> f64 {
-    if base.is_sign_negative() && is_odd_integer(exponent) {
-        -magnitude
-    } else {
-        magnitude
-    }
-}
-
-/// Whether `value` is a finite integer with an odd magnitude.
-#[cfg(not(stencil_build))]
-fn is_odd_integer(value: f64) -> bool {
-    value.is_finite()
-        && value.fract() == EXPONENTIATION_ZERO
-        && value.abs() % EXPONENTIATION_TWO == ODD_INTEGER_PARITY
-}
-
 /// `Math.f16round`: the nearest binary16, as a double.
 #[cfg(not(stencil_build))]
 pub(crate) fn f16_round(value: f64) -> f64 {
@@ -378,6 +394,15 @@ pub(crate) fn f16_round(value: f64) -> f64 {
 
 /// The binary16 bits of `value`, rounded to nearest with ties to even; the conversion that
 /// Float16Array and DataView share with `Math.f16round`.
+/// The binary16 magnitude bits of an `absolute` below the smallest normal: rounded to a subnormal, or to the smallest normal.
+#[cfg(not(stencil_build))]
+fn half_subnormal_bits(absolute: f64) -> u16 {
+    let half = BINARY16;
+    // Rounding up past the subnormals gives the smallest normal.
+    let rounded = round_half(absolute * power_of_two(-half.subnormal_exponent()));
+    rounded.min(half.implicit_bit() as u16)
+}
+
 #[cfg(not(stencil_build))]
 pub(crate) fn f64_to_half(value: f64) -> u16 {
     let (wide, half) = (BINARY64, BINARY16);
@@ -390,13 +415,15 @@ pub(crate) fn f64_to_half(value: f64) -> u16 {
     if exponent == wide.exponent_mask() {
         // A NaN keeps its top payload bits, and at least one so it stays a NaN.
         return sign
-            | if fraction == 0 { infinity } else { infinity | ((fraction >> narrowing) as u16).max(1) };
+            | if fraction == 0 {
+                infinity
+            } else {
+                infinity | ((fraction >> narrowing) as u16).max(1)
+            };
     }
     let absolute = value.abs();
     if absolute < power_of_two(half.min_normal_exponent()) {
-        // Rounding up past the subnormals gives the smallest normal.
-        let rounded = round_half(absolute * power_of_two(-half.subnormal_exponent()));
-        return sign | rounded.min(half.implicit_bit() as u16);
+        return sign | half_subnormal_bits(absolute);
     }
     let unbiased = exponent as i32 - wide.bias();
     if unbiased > half.bias() {
@@ -431,7 +458,8 @@ pub(crate) fn half_to_f64(bits: u16) -> f64 {
     let magnitude = bits & !(1 << half.sign_shift());
     let magnitude = if magnitude >= half.infinity() {
         // Infinity and NaN keep their payload in the top fraction bits.
-        let payload = (magnitude & half.fraction_mask()) << (wide.fraction_bits - half.fraction_bits);
+        let payload =
+            (magnitude & half.fraction_mask()) << (wide.fraction_bits - half.fraction_bits);
         f64::from_bits(wide.infinity() | payload)
     } else {
         let (significand, exponent) = half.parts(magnitude);
@@ -441,25 +469,4 @@ pub(crate) fn half_to_f64(bits: u16) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extremes_order_signed_zeros_and_propagate_nan() {
-        assert!(float_extreme(true, f64::NAN, 1.0).is_nan());
-        assert!(float_extreme(false, 1.0, f64::NAN).is_nan());
-        assert!(float_extreme(false, 0.0, -0.0).is_sign_negative());
-        assert!(float_extreme(true, 0.0, -0.0).is_sign_positive());
-        assert!(float_extreme(true, -0.0, -0.0).is_sign_negative());
-        assert_eq!(float_extreme(true, 1.0, 2.0), 2.0);
-        assert_eq!(float_extreme(false, 1.0, 2.0), 1.0);
-    }
-
-    #[test]
-    fn round_takes_halves_up_and_keeps_negative_zero() {
-        assert_eq!(float_unary(FloatUnary::Round, 2.5), 3.0);
-        assert_eq!(float_unary(FloatUnary::Round, -2.5), -2.0);
-        assert!(float_unary(FloatUnary::Round, -0.2).is_sign_negative());
-        assert!(float_unary(FloatUnary::Round, f64::NAN).is_nan());
-    }
-}
+mod tests;

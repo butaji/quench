@@ -36,7 +36,9 @@ impl Vm {
             return Ok(());
         }
         // A program's atom ids are the VM's, so the name's atom is known without interning.
-        let before = self.object_data(function).map(|data| (data.shape(), data.layout_id()));
+        let before = self
+            .object_data(function)
+            .map(|data| (data.shape(), data.layout_id()));
         let value = self
             .inferred_function_name_slot(function)
             .map(|slot| (slot, self.atom_string(name)));
@@ -51,13 +53,15 @@ impl Vm {
     /// The word of the empty string every anonymous closure starts with as its name
     /// (`closure_in_realm`), `DELETED` before any exists, which no name slot holds.
     pub fn empty_string_word(&self) -> Value {
-        self.heap.atom_string(self.runtime_atoms.empty, true).unwrap_or(Value::DELETED)
+        self.heap
+            .atom_string(self.atom.runtime.empty, true)
+            .unwrap_or(Value::DELETED)
     }
 
     /// The string value spelling `atom`, shared for program atoms and the anonymous name.
     /// Other dynamic atoms grow with guest input, so their strings stay collectable.
     pub fn atom_string(&mut self, atom: Atom) -> Value {
-        let keep = (atom as usize) < self.atom_text.len() || atom == self.runtime_atoms.empty;
+        let keep = (atom as usize) < self.atom.text.len() || atom == self.atom.runtime.empty;
         self.atom_string_kept(atom, keep)
     }
 
@@ -85,7 +89,7 @@ impl Vm {
             return;
         }
         let name = match self.heap.get(key) {
-            _ if let Some(value) = self.heap.string(key)  => value.to_string(),
+            _ if let Some(value) = self.heap.string(key) => value.to_string(),
             _ if let Some(description) = self.heap.symbol_data(key) => description
                 .as_ref()
                 .map_or_else(String::new, |description| format!("[{}]", description)),
@@ -115,9 +119,15 @@ impl Vm {
         if !self.heap.is_function_value(function) {
             return None;
         }
-        let name_atom = self.runtime_atoms.name;
-        let current = self.own_property(function, name_atom).unwrap_or(Value::UNDEFINED);
-        if !self.heap.string(current).is_some_and(|value| value.units().is_empty()) {
+        let name_atom = self.atom.runtime.name;
+        let current = self
+            .own_property(function, name_atom)
+            .unwrap_or(Value::UNDEFINED);
+        if !self
+            .heap
+            .string(current)
+            .is_some_and(|value| value.units().is_empty())
+        {
             return None;
         }
         self.shape_slot(self.object_data(function)?.shape(), name_atom)

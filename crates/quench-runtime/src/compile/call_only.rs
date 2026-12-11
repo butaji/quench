@@ -16,13 +16,14 @@ pub(in crate::compile) mod deferred;
 pub(super) use deferred::{compiles_at_load, invoked_where_made};
 
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget, CallExpression, Expression,
-    ExpressionStatement, Function, IdentifierReference, SequenceExpression, VariableDeclarator,
+    ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentTarget,
+    CallExpression, Expression, ExpressionStatement, Function, IdentifierReference,
+    SequenceExpression, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_semantic::{ReferenceId, Semantic, SymbolId};
+use oxc_semantic::{ReferenceId, Scoping, Semantic, SymbolId};
 use oxc_span::Span;
-use oxc_syntax::scope::ScopeFlags;
+use oxc_syntax::scope::{ScopeFlags, ScopeId};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// How one identifier reference uses its binding.
@@ -43,6 +44,15 @@ enum Initial {
     Other,
 }
 
+/// The scopes a direct `eval` reads: each one that holds a direct `eval`, and the scopes around it.
+fn direct_eval_scopes(scoping: &Scoping) -> FxHashSet<ScopeId> {
+    scoping
+        .scope_descendants_from_root()
+        .filter(|scope| scoping.scope_flags(*scope).contains(ScopeFlags::DirectEval))
+        .flat_map(|scope| scoping.scope_ancestors(scope))
+        .collect()
+}
+
 /// The source starts of the function expressions whose `prototype` is unobservable.
 pub(super) fn prototype_unobservable_functions<'a>(
     semantic: &Semantic<'a>,
@@ -50,19 +60,16 @@ pub(super) fn prototype_unobservable_functions<'a>(
     reached: &FxHashSet<Box<str>>,
 ) -> FxHashSet<u32> {
     let scoping = semantic.scoping();
-    // A direct `eval` reads any binding of the scopes around it.
-    let evaluated: FxHashSet<_> = scoping
-        .scope_descendants_from_root()
-        .filter(|scope| scoping.scope_flags(*scope).contains(ScopeFlags::DirectEval))
-        .flat_map(|scope| scoping.scope_ancestors(scope))
-        .collect();
+    let evaluated = direct_eval_scopes(scoping);
     let mut uses = References::default();
     uses.visit_program(program);
     let root = scoping.root_scope_id();
     let mut found = FxHashSet::default();
     for (symbol, initial) in &uses.declarators {
         let scope = scoping.symbol_scope_id(*symbol);
-        if scope == root || evaluated.contains(&scope) || !scoping.symbol_redeclarations(*symbol).is_empty()
+        if scope == root
+            || evaluated.contains(&scope)
+            || !scoping.symbol_redeclarations(*symbol).is_empty()
             || reached.contains(scoping.symbol_name(*symbol))
         {
             continue;
@@ -72,21 +79,36 @@ pub(super) fn prototype_unobservable_functions<'a>(
             Initial::Function(start) => vec![*start],
             Initial::Other => continue,
         };
-        let only_called = scoping.get_resolved_reference_ids(*symbol).iter().all(|reference| {
-            match uses.references.get(reference) {
-                Some(Use::Callee) => true,
-                Some(Use::StoresFunction(start)) => {
-                    stored.push(*start);
-                    true
-                }
-                Some(Use::Other) | None => false,
-            }
-        });
-        if only_called {
-            found.extend(stored.into_iter().filter(|start| uses.plain_functions.contains(start)));
+        if only_called(scoping, &uses, *symbol, &mut stored) {
+            found.extend(
+                stored
+                    .into_iter()
+                    .filter(|start| uses.plain_functions.contains(start)),
+            );
         }
     }
     found
+}
+
+/// Whether every reference to `symbol` is a call of it or a discarded store of a function
+/// expression, whose start `stored` collects for each such store.
+fn only_called(
+    scoping: &Scoping,
+    uses: &References,
+    symbol: SymbolId,
+    stored: &mut Vec<u32>,
+) -> bool {
+    scoping
+        .get_resolved_reference_ids(symbol)
+        .iter()
+        .all(|reference| match uses.references.get(reference) {
+            Some(Use::Callee) => true,
+            Some(Use::StoresFunction(start)) => {
+                stored.push(*start);
+                true
+            }
+            Some(Use::Other) | None => false,
+        })
 }
 
 /// One walk of the program: each identifier reference's use, each simple declarator's
@@ -144,7 +166,10 @@ impl<'a> Visit<'a> for References {
         walk::walk_program(self, it);
         let reads = std::mem::take(&mut self.arguments_reads);
         for function in std::mem::take(&mut self.functions) {
-            if !reads.iter().any(|read| function.start <= read.start && read.end <= function.end) {
+            if !reads
+                .iter()
+                .any(|read| function.start <= read.start && read.end <= function.end)
+            {
                 self.plain_functions.insert(function.start);
             }
         }

@@ -25,37 +25,80 @@ impl ValueArena {
         if young && self.reserved_room(*vector, capacity + 1) {
             return;
         }
-        // The predicted tail is bumped from the nursery's room only, so it never grows the arena.
         let in_place = young && vector.start() + capacity == self.nursery.top;
-        let room = if in_place { vector.start() } else { self.nursery.top };
-        let predicted = young && want > class && room + want <= self.nursery.end;
-        let next = if predicted { want } else { class };
-        if in_place && vector.start() + next <= self.nursery.end {
-            self.nursery.top = vector.start() + next;
-            self.reserve_predicted_run(vector.start(), next, class);
+        let (next, predicted) = self.grown_target(*vector, in_place, young, class, want);
+        if in_place && self.bump_in_nursery(*vector, next, class) {
             return;
         }
-        let start = if young { self.young_run(next) } else { self.allocate(next, max_start) };
-        let Some(start) = start else {
-            let values = if self.has_compact_range(*vector) {
-                self.decoded_run(vector.start(), len)
-            } else {
-                vec![Value::UNDEFINED; len]
-            };
-            self.release(*vector);
-            let id = self.allocate_dictionary(values);
-            vector.use_dictionary(id);
+        let Some(start) = self.take_run(young, next, max_start) else {
+            self.grow_to_dictionary(vector, len);
             return;
         };
         if predicted {
             self.reserve_predicted_run(start, next, class);
         }
+        self.relocate_values(*vector, start, len);
+        vector.start = start as u32 | (vector.start & !START_MASK);
+    }
+
+    /// The capacity a grow takes, and whether it is the predicted `want` (`predicted`): the
+    /// predicted tail is bumped from the nursery's room only, so it never grows the arena.
+    fn grown_target(
+        &self,
+        vector: ValueVec,
+        in_place: bool,
+        young: bool,
+        class: usize,
+        want: usize,
+    ) -> (usize, bool) {
+        let room = if in_place {
+            vector.start()
+        } else {
+            self.nursery.top
+        };
+        let predicted = young && want > class && room + want <= self.nursery.end;
+        (if predicted { want } else { class }, predicted)
+    }
+
+    /// Extends the young run of `vector` in place to `next` values when the nursery has the
+    /// room past it, and reserves the predicted tail (`reserve_predicted_run`).
+    fn bump_in_nursery(&mut self, vector: ValueVec, next: usize, class: usize) -> bool {
+        if vector.start() + next > self.nursery.end {
+            return false;
+        }
+        self.nursery.top = vector.start() + next;
+        self.reserve_predicted_run(vector.start(), next, class);
+        true
+    }
+
+    /// A new range of `next` values: a young run from the nursery, else an ordinary one.
+    fn take_run(&mut self, young: bool, next: usize, max_start: usize) -> Option<usize> {
+        if young {
+            self.young_run(next)
+        } else {
+            self.allocate(next, max_start)
+        }
+    }
+
+    /// Moves the first `len` values of `vector` to `start`, releasing its old range.
+    fn relocate_values(&mut self, vector: ValueVec, start: usize, len: usize) {
         if len != 0 {
             self.values
                 .copy_within(vector.start()..vector.start() + len, start);
-            self.release(*vector);
+            self.release(vector);
         }
-        vector.start = start as u32 | (vector.start & !START_MASK);
+    }
+
+    /// Gives `vector` up for a dictionary of its `len` values when no range can hold them.
+    fn grow_to_dictionary(&mut self, vector: &mut ValueVec, len: usize) {
+        let values = if self.has_compact_range(*vector) {
+            self.values[vector.start()..vector.start() + len].to_vec()
+        } else {
+            vec![Value::UNDEFINED; len]
+        };
+        self.release(*vector);
+        let id = self.allocate_dictionary(values);
+        vector.use_dictionary(id);
     }
 
     /// Records the young run at `start` as `capacity` values long, past its `class`, so its owner
@@ -65,9 +108,33 @@ impl ValueArena {
     #[inline(always)]
     pub(super) fn reserve_predicted_run(&mut self, start: usize, capacity: usize, class: usize) {
         if capacity > class {
-            self.reservations[Reservation::index(start)] =
-                Reservation { start: start as u32, end: (start + capacity) as u32, cycle: self.reservation_cycle };
+            self.reservations[Reservation::index(start)] = Reservation {
+                start: start as u32,
+                end: (start + capacity) as u32,
+                cycle: self.reservation_cycle,
+            };
         }
+    }
+
+    /// A young run for a new object holding `values`, its unused tail `undefined`, of
+    /// their class or, where `slots` exceeds it, reserved for `slots` values
+    /// (`young_reserved_run`). `None`, taking nothing, where the nursery lacks the room. Its owner
+    /// must be a direct object record, as for every young run.
+    #[inline]
+    pub(crate) fn young_literal_run(&mut self, values: &[Value], slots: usize) -> Option<u32> {
+        let len = values.len();
+        let class = capacity_class(len);
+        let (start, capacity) = if slots > class {
+            (
+                self.young_reserved_run(slots)? as usize,
+                capacity_class(slots),
+            )
+        } else {
+            (self.young_run(class)?, class)
+        };
+        self.values[start..start + len].copy_from_slice(values);
+        self.values[start + len..start + capacity].fill(Value::UNDEFINED);
+        Some(start as u32)
     }
 
     #[cfg(test)]
@@ -81,7 +148,8 @@ impl ValueArena {
 
     /// The address of the first arena value, which a flat run's position offsets
     /// (`staged::Table::PropertyValues`). Valid until the arena grows or compacts.
-    #[inline(always)] pub(crate) fn values_base(&self) -> *const Value {
+    #[inline(always)]
+    pub(crate) fn values_base(&self) -> *const Value {
         self.values.as_ptr()
     }
 
@@ -90,8 +158,12 @@ impl ValueArena {
         self.shape_lengths[vector.auxiliary() as usize] as usize
     }
 
-    #[inline] pub(crate) fn assert_shape_length(&self, shape: u32, length: usize) {
-        debug_assert_eq!(length, self.shape_lengths[shape as usize] as usize, "property values must match shape");
+    #[inline]
+    pub(crate) fn assert_shape_length(&self, shape: u32, length: usize) {
+        debug_assert_eq!(
+            length, self.shape_lengths[shape as usize] as usize,
+            "property values must match shape"
+        );
     }
 
     pub(crate) fn capacity(&self, vector: ValueVec) -> usize {
@@ -110,7 +182,11 @@ impl ValueArena {
     #[inline(always)]
     pub(super) fn ordered_capacity(vector: ValueVec, len: usize) -> usize {
         // A narrow run's capacity is in words, the class of the words its values fill.
-        let len = if vector.is_narrow() { narrow_words(len) } else { len };
+        let len = if vector.is_narrow() {
+            narrow_words(len)
+        } else {
+            len
+        };
         match (len, vector.start() != EMPTY_START as usize) {
             (0, false) => 0,
             (0, true) => MIN_CAPACITY,
@@ -123,14 +199,16 @@ impl ValueArena {
     /// derives from the length, is the same for one value fewer.
     pub(crate) fn drops_last_in_place(vector: ValueVec, len: usize) -> bool {
         vector.has_inline_property_storage()
-            || (!vector.is_dictionary() && !vector.is_narrow()
+            || (!vector.is_dictionary()
+                && !vector.is_narrow()
                 && len > 0
                 && Self::ordered_capacity(vector, len - 1) == Self::ordered_capacity(vector, len))
     }
 
     /// Whether `vector`, an arena vector outside dictionary storage of `len` values, has room
     /// for one more value without moving its range (`push`'s `grow`).
-    #[inline(always)] pub(crate) fn appends_in_place(vector: ValueVec, len: usize) -> bool {
+    #[inline(always)]
+    pub(crate) fn appends_in_place(vector: ValueVec, len: usize) -> bool {
         !vector.is_narrow() && len < Self::ordered_capacity(vector, len)
     }
 
@@ -141,11 +219,11 @@ impl ValueArena {
     /// `vector` is an arena vector outside dictionary storage of `len` values, whose range has
     /// room for one more (`appends_in_place`).
     #[inline(always)]
-    pub(crate) unsafe fn push_in_place(&mut self, vector: ValueVec, len: usize, value: Value, shape: u32) {
+    pub(crate) unsafe fn push_in_place(&mut self, vector: ValueVec, len: usize, value: Value) {
         debug_assert!(!vector.has_inline_property_storage() && !vector.is_dictionary());
         debug_assert!(len == self.len(vector) && Self::appends_in_place(vector, len));
         // SAFETY: the range from `start` holds its capacity, past `len`, reserved in `values`.
-        unsafe { self.set_flat_at(vector.start(), len, value, self.word_type(shape, len)) };
+        unsafe { self.set_flat_at(vector.start(), len, value) };
     }
 
     /// `push` of `value` to `vector` of `len` values, moving to `shape`, where its reservation
@@ -155,10 +233,10 @@ impl ValueArena {
     /// `vector` is a young arena run outside dictionary storage of `len` values whose
     /// reservation holds the capacity of `len + 1`.
     #[inline(always)]
-    pub(crate) unsafe fn push_reserved(&mut self, vector: ValueVec, len: usize, value: Value, shape: u32) {
+    pub(crate) unsafe fn push_reserved(&mut self, vector: ValueVec, len: usize, value: Value) {
         debug_assert!(len == self.len(vector) && self.reserved_room(vector, len + 1));
         // SAFETY: the reservation holds the range from `start` past `len`, reserved in `values`.
-        unsafe { self.set_flat_at(vector.start(), len, value, self.word_type(shape, len)) };
+        unsafe { self.set_flat_at(vector.start(), len, value) };
     }
 
     /// A range of `capacity`: a released one of its size class, else, out of line, one past
@@ -180,7 +258,9 @@ impl ValueArena {
             return None;
         }
         let required = start.checked_add(capacity)?;
-        if !self.values.resize(required) { return None; }
+        if !self.values.resize(required) {
+            return None;
+        }
         Some(start)
     }
 
@@ -211,13 +291,20 @@ impl ValueArena {
     /// then four per doubling, the power of two and the quarter steps above it.
     #[inline(always)]
     pub(super) fn bucket(capacity: usize) -> usize {
-        debug_assert_eq!(capacity_class(capacity), capacity, "a range capacity is a size class");
-        let bucket = if capacity < 2 * MIN_CAPACITY {
+        debug_assert_eq!(
+            capacity_class(capacity),
+            capacity,
+            "a range capacity is a size class"
+        );
+        let bucket = if capacity < CLASS_DOUBLING * MIN_CAPACITY {
             usize::from(capacity != MIN_CAPACITY)
         } else {
             let octave = capacity.ilog2();
             let floor = 1usize << octave;
-            2 + 4 * (octave - (2 * MIN_CAPACITY).ilog2()) as usize + (capacity - floor) / (floor / 4)
+            FIRST_OCTAVE_BUCKET
+                + CLASS_BUCKETS_PER_OCTAVE
+                    * (octave - (CLASS_DOUBLING * MIN_CAPACITY).ilog2()) as usize
+                + (capacity - floor) / (floor / CLASS_BUCKETS_PER_OCTAVE)
         };
         assert!(bucket < BUCKETS, "property arena bucket overflow");
         bucket
@@ -225,14 +312,18 @@ impl ValueArena {
 
     /// The size class `bucket` holds: the inverse of `bucket`, so a released run's length
     /// follows from its list alone.
-    #[inline] pub(super) fn bucket_capacity(bucket: usize) -> usize {
+    #[inline]
+    pub(super) fn bucket_capacity(bucket: usize) -> usize {
         match bucket {
             0 => MIN_CAPACITY,
-            1 => MIN_CAPACITY + MIN_CAPACITY / 2,
+            1 => MIN_CAPACITY + MIN_CAPACITY / CLASS_DOUBLING,
             _ => {
-                let octave = 3 + (bucket - 2) / 4;
+                let octave =
+                    FIRST_OCTAVE + (bucket - FIRST_OCTAVE_BUCKET) / CLASS_BUCKETS_PER_OCTAVE;
                 let floor = 1usize << octave;
-                floor + (bucket - 2) % 4 * (floor / 4)
+                floor
+                    + (bucket - FIRST_OCTAVE_BUCKET) % CLASS_BUCKETS_PER_OCTAVE
+                        * (floor / CLASS_BUCKETS_PER_OCTAVE)
             }
         }
     }
@@ -244,7 +335,9 @@ impl ValueArena {
     /// (`FreeRuns::unreleased`).
     pub(crate) fn return_free_pages(&mut self) {
         let bytes = self.values.capacity() * size_of::<Value>();
-        if bytes < FREE_PAGES_MIN_BYTES || self.released_values * 2 <= self.values.len() {
+        if bytes < FREE_PAGES_MIN_BYTES
+            || self.released_values * RETURN_PAGES_RELEASED_FACTOR <= self.values.len()
+        {
             return;
         }
         for bucket in 0..BUCKETS {

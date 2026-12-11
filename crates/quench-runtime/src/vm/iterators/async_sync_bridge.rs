@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The slot of an async-from-sync value's environment that holds whether a rejection closes the iterator.
+const ASYNC_FROM_SYNC_CLOSE_SLOT: usize = 2;
+
 impl Vm {
     pub(in crate::vm) fn get_async_iterator(
         &mut self,
@@ -25,7 +28,7 @@ impl Vm {
         }
         let iterator = self.get_iterator(p, source)?;
         Ok(self.heap.alloc_iterator(IteratorRecord {
-            object: Self::empty_object(self.async_from_sync_iterator_proto),
+            object: Self::empty_object(self.proto.async_from_sync_iterator),
             source: iterator,
             kind: IteratorKind::AsyncFromSync,
             index: 0,
@@ -46,17 +49,8 @@ impl Vm {
                 self.type_error(p, "async-from-sync iterator result is not an object".into());
             return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
         }
-        let value_atom = self.runtime_atoms.value;
-        let done_atom = self.runtime_atoms.done;
-        let done = match self.get_property(p, result, done_atom) {
-            Ok(done) => done,
-            Err(error) => {
-                return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
-            }
-        };
-        let done = self.truthy(done);
-        let value = match self.get_property(p, result, value_atom) {
-            Ok(value) => value,
+        let (done, value) = match self.sync_result_parts(p, result) {
+            Ok(parts) => parts,
             Err(error) => {
                 return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
             }
@@ -67,23 +61,58 @@ impl Vm {
                 return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
             }
         };
-        let env = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                vec![
-                    if done { Value::TRUE } else { Value::FALSE },
-                    iterator,
-                    if close_on_rejection {
-                        Value::TRUE
-                    } else {
-                        Value::FALSE
-                    },
-                ],
-            ));
-        let natives = [Native::AsyncFromSyncValue, Native::AsyncFromSyncValueRejected];
-        self.then_with_natives(p, value_promise, natives, env, super::super::promise::ThenCapability::Resolving)
+        let env = self.async_from_sync_env(done, iterator, close_on_rejection);
+        let natives = [
+            Native::AsyncFromSyncValue,
+            Native::AsyncFromSyncValueRejected,
+        ];
+        self.then_with_natives(
+            p,
+            value_promise,
+            natives,
+            env,
+            super::super::promise::ThenCapability::Resolving,
+        )
     }
 
-    pub(in crate::vm) fn async_from_sync_value(&mut self, args: &[Value]) -> Result<Value, JsError> {
+    /// The `done` flag and the `value` of a sync iterator result, read in that order.
+    fn sync_result_parts(
+        &mut self,
+        p: &ResidualProgram,
+        result: Value,
+    ) -> Result<(bool, Value), JsError> {
+        let done_atom = self.atom.runtime.done;
+        let done = self.get_property(p, result, done_atom)?;
+        let done = self.truthy(done);
+        let value_atom = self.atom.runtime.value;
+        let value = self.get_property(p, result, value_atom)?;
+        Ok((done, value))
+    }
+
+    fn async_from_sync_env(
+        &mut self,
+        done: bool,
+        iterator: Value,
+        close_on_rejection: bool,
+    ) -> Value {
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.proto.array),
+            vec![
+                if done { Value::TRUE } else { Value::FALSE },
+                iterator,
+                if close_on_rejection {
+                    Value::TRUE
+                } else {
+                    Value::FALSE
+                },
+            ],
+        ))
+    }
+
+    pub(in crate::vm) fn async_from_sync_value(
+        &mut self,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let env = self.active_native_env().unwrap_or(Value::UNDEFINED);
         let (done, iterator) =
@@ -95,10 +124,9 @@ impl Vm {
                         elements.get(1).unwrap_or(Value::UNDEFINED),
                     )
                 });
-        if done
-            && let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
-                *done = true;
-            }
+        if done && let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(iterator) {
+            *done = true;
+        }
         self.iterator_result(value, done)
     }
 
@@ -115,7 +143,9 @@ impl Vm {
                 .map_or((Value::UNDEFINED, false), |elements| {
                     (
                         elements.get(1).unwrap_or(Value::UNDEFINED),
-                        elements.get(2).is_some_and(|close| self.truthy(close)),
+                        elements
+                            .get(ASYNC_FROM_SYNC_CLOSE_SLOT)
+                            .is_some_and(|close| self.truthy(close)),
                     )
                 });
         if close_on_rejection {

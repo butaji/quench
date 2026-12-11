@@ -5,7 +5,7 @@ use super::*;
 impl Vm {
     pub(in crate::vm) fn primitive_prototype(&self, value: Value) -> Option<Value> {
         if self.heap.is_string(value) {
-            return Some(self.string_proto);
+            return Some(self.proto.string);
         }
         let native = match self.heap.get(value) {
             _ if self.heap.is_symbol(value) => Native::Symbol,
@@ -36,8 +36,15 @@ impl Vm {
     /// A string's, or its wrapper's, own integer index (String exotic [[GetOwnProperty]]): the
     /// one-unit string at `index`, or `None` past its end, where lookup continues on the
     /// prototype.
-    pub(in crate::vm) fn string_index_value(&mut self, string: Value, index: usize) -> Option<Value> {
-        let text = self.heap.string(string).or_else(|| self.heap.string(self.string_wrapper_primitive(string)?))?;
+    pub(in crate::vm) fn string_index_value(
+        &mut self,
+        string: Value,
+        index: usize,
+    ) -> Option<Value> {
+        let text = self
+            .heap
+            .string(string)
+            .or_else(|| self.heap.string(self.string_wrapper_primitive(string)?))?;
         let unit = text.unit_at(index)?;
         // An ASCII unit's string is shared (`ascii_unit_string`), as `charAt`'s is.
         Some(match self.ascii_unit_string(unit) {
@@ -58,9 +65,9 @@ impl Vm {
             let byte = *bytes.get(usize::try_from(index).ok()?)?;
             return Some(self.ascii_byte_string(byte));
         }
-        let index = key
-            .as_number()
-            .filter(|number| number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(number))?;
+        let index = key.as_number().filter(|number| {
+            number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(number)
+        })?;
         self.string_index_value(string, index as usize)
     }
 
@@ -121,30 +128,50 @@ impl Vm {
         let mut current = base;
         loop {
             let data = self.object_data(current)?;
-            if data.has_indexed_descriptors()
-                || data.is_arguments_object()
-                || data.boxed_primitive().is_some()
-                || data.is_module_namespace()
-                || data.deferred_module().is_some()
-                || self.heap.sparse_get(current, index).is_some_and(|value| !value.is_deleted())
-                || self.shape_names_index(data.shape(), index)
-            {
-                return None;
-            }
-            match self.heap.array(current) {
-                Some(array) if array.elements().get(index).is_some_and(|value| !value.is_deleted()) => {
-                    return None;
-                }
-                Some(_) => {}
-                None => {
-                    self.heap.ordinary_object(current)?;
-                }
-            }
+            self.own_element_absent(current, data, index)?;
             let base_checked = current == base;
             current = data.proto();
             // Past the base, its prototype chain is proved once or walked.
             if current.is_null() || (base_checked && self.chain_holds_no_index(current)) {
                 return Some(Value::UNDEFINED);
+            }
+        }
+    }
+
+    /// Whether the own state of `current` that is not an element settles a read of `index` by
+    /// itself: indexed descriptors, exotic behaviour, or a property keyed by the index's atom.
+    fn own_state_decides_index(&self, current: Value, data: &Object, index: usize) -> bool {
+        data.has_indexed_descriptors()
+            || data.is_arguments_object()
+            || data.boxed_primitive().is_some()
+            || data.is_module_namespace()
+            || data.deferred_module().is_some()
+            || self
+                .heap
+                .sparse_get(current, index)
+                .is_some_and(|value| !value.is_deleted())
+            || self.shape_names_index(data.shape(), index)
+    }
+
+    /// `Some(())` when `current` holds no present element or decisive own state at `index`;
+    /// `None` declines the read.
+    fn own_element_absent(&self, current: Value, data: &Object, index: usize) -> Option<()> {
+        if self.own_state_decides_index(current, data, index) {
+            return None;
+        }
+        match self.heap.array(current) {
+            Some(array)
+                if array
+                    .elements()
+                    .get(index)
+                    .is_some_and(|value| !value.is_deleted()) =>
+            {
+                None
+            }
+            Some(_) => Some(()),
+            None => {
+                self.heap.ordinary_object(current)?;
+                Some(())
             }
         }
     }
@@ -157,7 +184,6 @@ impl Vm {
         object
             .elements()
             .get(index)
-            
             .filter(|value| !value.is_deleted())
     }
 }

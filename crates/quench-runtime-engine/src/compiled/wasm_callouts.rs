@@ -16,7 +16,7 @@ pub(super) fn native_entry_sample_due(entry_count: u64) -> bool {
     entry_count > 0 && entry_count.is_multiple_of(JIT_NATIVE_ENTRY_SAMPLE_INTERVAL)
 }
 
-unsafe fn note_import_callout_target(
+pub(super) unsafe fn note_import_callout_target(
     counters: *const std::cell::Cell<u64>,
     counter_count: usize,
     function: u64,
@@ -44,7 +44,10 @@ pub(super) fn refresh_memory_length(context: &mut CallContext, vm: &Vm) {
 /// Publishes the Wasm GC record range's base (`CallContext::wasm_gc_records`) after a callout that may
 /// have reserved it: the base is fixed once reserved, so zero means the range is not yet made.
 pub(crate) fn refresh_wasm_gc_records(context: &mut CallContext, vm: &Vm) {
-    context.wasm_gc_records = vm.heap_reads().wasm_gc_record_base().map_or(0, |base| base as usize);
+    context.wasm_gc_records = vm
+        .heap_reads()
+        .wasm_gc_record_base()
+        .map_or(0, |base| base as usize);
 }
 
 pub(super) fn finish_callout(
@@ -93,9 +96,20 @@ pub(super) unsafe extern "C" fn import_callout(
     } else {
         context.import_callouts
     });
-    if !defined && !context.import_callout_counts.is_null() {
-        // SAFETY: this pointer is non-null only when the owning compiled
-        // program enabled diagnostic counters for the full native call.
+    if !defined {
+        note_import_target(context, function);
+    }
+    let called = unsafe { call_import_guarded(vm, context, function, args, out) };
+    refresh_memory_length(context, vm);
+    refresh_wasm_gc_records(context, vm);
+    finish_callout(context, called)
+}
+
+/// Notes the import `function` that a compiled call reaches, where its program counts those.
+fn note_import_target(context: &CallContext, function: u64) {
+    // SAFETY: this pointer is non-null only when the owning compiled
+    // program enabled diagnostic counters for the full native call.
+    if !context.import_callout_counts.is_null() {
         unsafe {
             note_import_callout_target(
                 context.import_callout_counts,
@@ -104,6 +118,17 @@ pub(super) unsafe extern "C" fn import_callout(
             );
         }
     }
+}
+
+/// Makes the VM's import call `function` for a compiled call, with no active context while the VM
+/// runs, and catches a panic.
+unsafe fn call_import_guarded(
+    vm: &mut Vm,
+    context: &CallContext,
+    function: u64,
+    args: *const u64,
+    out: *mut u64,
+) -> std::thread::Result<Result<(), JsError>> {
     // The VM's own code runs outside compiled code: no guard fault is ours.
     let active = ACTIVE_CONTEXT.with(|current| current.replace(std::ptr::null_mut()));
     let program = context.program;
@@ -126,7 +151,5 @@ pub(super) unsafe extern "C" fn import_callout(
         }
     }));
     ACTIVE_CONTEXT.with(|current| current.set(active));
-    refresh_memory_length(context, vm);
-    refresh_wasm_gc_records(context, vm);
-    finish_callout(context, called)
+    called
 }

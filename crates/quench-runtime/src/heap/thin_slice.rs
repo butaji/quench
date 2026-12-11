@@ -27,6 +27,28 @@ pub struct ThinBoxSlice<T, const P: usize = 0> {
     marker: std::marker::PhantomData<T>,
 }
 
+/// Owns the allocation and its initialized prefix until every element exists.
+struct PartialSlice<T> {
+    raw: *mut u8,
+    layout: Layout,
+    elements: *mut T,
+    initialized: usize,
+}
+
+impl<T> Drop for PartialSlice<T> {
+    fn drop(&mut self) {
+        // SAFETY: the prefix is initialized and the allocation came from `alloc` with
+        // this layout.
+        unsafe {
+            std::ptr::drop_in_place(std::ptr::slice_from_raw_parts_mut(
+                self.elements,
+                self.initialized,
+            ));
+            dealloc(self.raw, self.layout);
+        }
+    }
+}
+
 impl<T, const P: usize> ThinBoxSlice<T, P> {
     /// The allocation's header, stable while this storage remains live and unchanged.
     #[inline(always)]
@@ -42,7 +64,10 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     /// owner or change its header. Element borrows must obey the usual aliasing rules.
     #[inline(always)]
     pub(crate) unsafe fn borrow_storage(header: NonNull<usize>) -> std::mem::ManuallyDrop<Self> {
-        std::mem::ManuallyDrop::new(Self { header, marker: std::marker::PhantomData })
+        std::mem::ManuallyDrop::new(Self {
+            header,
+            marker: std::marker::PhantomData,
+        })
     }
 
     fn layout(len: usize) -> (Layout, usize) {
@@ -53,13 +78,17 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     /// the prefix and the header.
     fn try_layout(len: usize) -> Option<(Layout, usize)> {
         let () = Self::PREFIX_FITS;
-        let (layout, offset) = Layout::array::<usize>(P + 1).ok()?.extend(Layout::array::<T>(len).ok()?).ok()?;
+        let (layout, offset) = Layout::array::<usize>(P + 1)
+            .ok()?
+            .extend(Layout::array::<T>(len).ok()?)
+            .ok()?;
         Some((layout.pad_to_align(), offset))
     }
 
     /// The prefix words fit the shared empty header's and keep the elements where an
     /// unprefixed slice's are relative to the header.
-    const PREFIX_FITS: () = assert!(P <= MAX_PREFIX_WORDS && (P == 0 || align_of::<T>() <= size_of::<usize>()));
+    const PREFIX_FITS: () =
+        assert!(P <= MAX_PREFIX_WORDS && (P == 0 || align_of::<T>() <= size_of::<usize>()));
 
     /// The bytes the prefix takes before the header.
     const PREFIX_BYTES: usize = P * size_of::<usize>();
@@ -80,7 +109,10 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     /// The allocation that holds the header.
     #[inline(always)]
     fn raw(&self) -> *mut u8 {
-        self.header.as_ptr().cast::<u8>().wrapping_sub(Self::PREFIX_BYTES)
+        self.header
+            .as_ptr()
+            .cast::<u8>()
+            .wrapping_sub(Self::PREFIX_BYTES)
     }
 
     /// The prefix words before the header at `header`, of a slice of this type with any
@@ -106,9 +138,18 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
         if self.is_empty() {
             return NonNull::dangling().as_ptr();
         }
-        debug_assert_eq!(Self::layout(self.len()).1, Self::PREFIX_BYTES + Self::ELEMENTS_OFFSET);
+        debug_assert_eq!(
+            Self::layout(self.len()).1,
+            Self::PREFIX_BYTES + Self::ELEMENTS_OFFSET
+        );
         // SAFETY: the allocation spans the header and `len` elements from `ELEMENTS_OFFSET`.
-        unsafe { self.header.as_ptr().cast::<u8>().add(Self::ELEMENTS_OFFSET).cast::<T>() }
+        unsafe {
+            self.header
+                .as_ptr()
+                .cast::<u8>()
+                .add(Self::ELEMENTS_OFFSET)
+                .cast::<T>()
+        }
     }
 
     /// Where the elements start and how many there are, for a reader that tests its index
@@ -117,7 +158,16 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     #[inline(always)]
     pub(crate) fn run(&self) -> (*const T, usize) {
         // SAFETY: an offset within the header's allocation, or one past the static empty header.
-        (unsafe { self.header.as_ptr().cast::<u8>().add(Self::ELEMENTS_OFFSET).cast::<T>() }, self.len())
+        (
+            unsafe {
+                self.header
+                    .as_ptr()
+                    .cast::<u8>()
+                    .add(Self::ELEMENTS_OFFSET)
+                    .cast::<T>()
+            },
+            self.len(),
+        )
     }
 
     #[inline(always)]
@@ -135,7 +185,11 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     /// Extent including the header and padding; the shared empty header owns no bytes.
     /// For an in-place view this describes storage within its owner, not another allocation.
     pub(crate) fn allocated_bytes(&self) -> usize {
-        if self.is_empty() { 0 } else { Self::layout(self.len()).0.size() }
+        if self.is_empty() {
+            0
+        } else {
+            Self::layout(self.len()).0.size()
+        }
     }
 
     #[inline(always)]
@@ -164,24 +218,10 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
 
     /// A slice of `len` elements made in place by `element(index)`, or `None` when one is
     /// missing, which drops those made before it, or when no room is left for them.
-    pub(crate) fn try_from_fn(len: usize, mut element: impl FnMut(usize) -> Option<T>) -> Option<Self> {
-        /// Owns the allocation and its initialized prefix until every element exists.
-        struct Partial<T> {
-            raw: *mut u8,
-            layout: Layout,
-            elements: *mut T,
-            initialized: usize,
-        }
-        impl<T> Drop for Partial<T> {
-            fn drop(&mut self) {
-                // SAFETY: the prefix is initialized and the allocation came from `alloc` with
-                // this layout.
-                unsafe {
-                    std::ptr::drop_in_place(std::ptr::slice_from_raw_parts_mut(self.elements, self.initialized));
-                    dealloc(self.raw, self.layout);
-                }
-            }
-        }
+    pub(crate) fn try_from_fn(
+        len: usize,
+        mut element: impl FnMut(usize) -> Option<T>,
+    ) -> Option<Self> {
         if len == 0 {
             return Some(Self::empty());
         }
@@ -193,7 +233,7 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
         }
         // SAFETY: a new allocation of this layout.
         let header = NonNull::new(unsafe { Self::header_in(raw) })?;
-        let mut partial = Partial {
+        let mut partial = PartialSlice {
             raw,
             layout,
             // SAFETY: the allocation spans the header and `len` elements from `offset`.
@@ -219,7 +259,10 @@ impl<T, const P: usize> ThinBoxSlice<T, P> {
     pub(crate) fn from_exact_iter(mut values: impl ExactSizeIterator<Item = T>) -> Self {
         let slice = Self::try_from_fn(values.len(), |_| values.next())
             .expect("exact-size iterator yielded less than its length");
-        assert!(values.next().is_none(), "exact-size iterator yielded more than its length");
+        assert!(
+            values.next().is_none(),
+            "exact-size iterator yielded more than its length"
+        );
         slice
     }
 
@@ -319,7 +362,10 @@ impl<const P: usize> ThinBoxSlice<u8, P> {
         // SAFETY: a new zeroed allocation of this layout; the header slot follows the prefix.
         let header = unsafe { Self::header_in(raw) };
         unsafe { header.write(len) };
-        Some(Self { header: NonNull::new(header)?, marker: std::marker::PhantomData })
+        Some(Self {
+            header: NonNull::new(header)?,
+            marker: std::marker::PhantomData,
+        })
     }
 }
 
@@ -408,71 +454,4 @@ impl<T: std::fmt::Debug, const P: usize> std::fmt::Debug for ThinBoxSlice<T, P> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::ThinBoxSlice;
-
-    #[test]
-    fn empty_thin_slices_share_the_static_header() {
-        let empty: ThinBoxSlice<std::rc::Rc<i32>> = Vec::new().into_boxed_slice().into();
-        let other = ThinBoxSlice::<std::rc::Rc<i32>>::from_exact_iter(std::iter::empty());
-        assert!(empty.is_empty() && other.is_empty());
-        assert_eq!(empty.allocated_bytes(), 0);
-        assert_eq!(empty.header, other.header);
-        let copy = empty;
-        assert_eq!(copy.len(), 0);
-        let built: ThinBoxSlice<i32> = ThinBoxSlice::from_exact_iter([1, 2, 3].into_iter());
-        assert_eq!(&*built, &[1, 2, 3]);
-    }
-
-    #[test]
-    fn thin_slices_round_trip_and_drop_their_elements() {
-        let shared = std::rc::Rc::new(7);
-        let slice: ThinBoxSlice<std::rc::Rc<i32>> = vec![shared.clone(), shared.clone()]
-            .into_boxed_slice()
-            .into();
-        assert_eq!(slice.len(), 2);
-        assert_eq!(std::rc::Rc::strong_count(&shared), 3);
-        let copy = slice.clone();
-        assert_eq!(std::rc::Rc::strong_count(&shared), 5);
-        drop(slice);
-        drop(copy);
-        assert_eq!(std::rc::Rc::strong_count(&shared), 1);
-        let made: ThinBoxSlice<_> = ThinBoxSlice::try_from_fn(3, |_| Some(shared.clone())).unwrap();
-        assert_eq!(std::rc::Rc::strong_count(&shared), 4);
-        drop(made);
-        assert!(ThinBoxSlice::<_>::try_from_fn(3, |index| (index < 2).then(|| shared.clone())).is_none());
-        assert_eq!(std::rc::Rc::strong_count(&shared), 1);
-        let empty: ThinBoxSlice<u64> = Vec::new().into_boxed_slice().into();
-        assert!(empty.is_empty());
-        assert_eq!(size_of::<ThinBoxSlice<u64>>(), size_of::<usize>());
-    }
-
-    #[test]
-    fn allocation_extent_includes_header_padding_and_ignores_mark() {
-        #[repr(align(32))]
-        #[derive(Clone, Copy)]
-        struct Aligned(u8);
-        let mut slice: ThinBoxSlice<Aligned> = ThinBoxSlice::from_slice(&[Aligned(7); 3]);
-        assert_eq!(slice.allocated_bytes(), 4 * size_of::<Aligned>());
-        slice.mark();
-        assert_eq!(slice.allocated_bytes(), 4 * size_of::<Aligned>());
-        assert_eq!(slice[2].0, 7);
-    }
-
-    #[test]
-    fn prefixed_slices_zero_their_prefix_and_keep_the_header_layout() {
-        let slice: ThinBoxSlice<u64, 2> = ThinBoxSlice::from_slice(&[5, 6, 7]);
-        let prefix = ThinBoxSlice::<u64, 2>::prefix(slice.storage());
-        // SAFETY: the prefix words precede the live slice's header.
-        unsafe { assert_eq!((*prefix, *prefix.add(1)), (0, 0)) };
-        assert_eq!(&*slice, &[5, 6, 7]);
-        assert_eq!(slice.allocated_bytes(), 6 * size_of::<u64>());
-        let empty: ThinBoxSlice<u64, 2> = ThinBoxSlice::default();
-        let prefix = ThinBoxSlice::<u64, 2>::prefix(empty.storage());
-        // SAFETY: an empty slice's prefix is the shared empty header's zeros.
-        unsafe { assert_eq!((*prefix, *prefix.add(1)), (0, 0)) };
-        let copy = slice.clone();
-        drop(slice);
-        assert_eq!(&*copy, &[5, 6, 7]);
-    }
-}
+mod tests;

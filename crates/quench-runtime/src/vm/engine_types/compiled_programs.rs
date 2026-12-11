@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The quote marks around a JSON string: `json_string` adds one at each end.
+const JSON_STRING_QUOTES: usize = 2;
+
 /// A program's compiled functions, sharing one code mapping and one call table.
 pub struct CompiledProgram {
     pub _code: CodeMemory,
@@ -165,7 +168,6 @@ pub struct CompiledFunction {
 }
 
 impl CompiledJsFunction {
-
     #[inline]
 
     pub fn mapped_bytes(&self) -> usize {
@@ -175,10 +177,14 @@ impl CompiledJsFunction {
 
 impl CompiledProgram {
     #[inline]
-    pub fn has_function(&self, function: usize) -> bool { self.function(function).is_some() }
+    pub fn has_function(&self, function: usize) -> bool {
+        self.function(function).is_some()
+    }
     /// The functions it holds code for.
     #[inline]
-    pub fn held_functions(&self) -> impl Iterator<Item = usize> + '_ { (0..self.positions.len()).filter(|&function| self.has_function(function)) }
+    pub fn held_functions(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.positions.len()).filter(|&function| self.has_function(function))
+    }
 
     #[inline]
 
@@ -201,7 +207,6 @@ impl CompiledProgram {
 }
 
 impl CodeMemory {
-
     /// The bytes the zone holds for the body: its length rounded to the zone's granule.
     #[inline]
     pub fn length(&self) -> usize {
@@ -210,7 +215,6 @@ impl CodeMemory {
 }
 
 impl CompiledProgram {
-
     /// Module function `index`'s compiled code, if this artifact holds it.
     #[inline]
     pub fn function(&self, index: usize) -> Option<&CompiledFunction> {
@@ -219,11 +223,13 @@ impl CompiledProgram {
 }
 
 impl SidePayload {
-
     /// A forwarder frame's skipped constructor; `None` for a native frame's, its descriptor's.
     #[inline]
     pub fn forwarder(self) -> Option<SkippedForwarder> {
-        match self { Self::Forwarder(skipped) => Some(skipped), _ => None }
+        match self {
+            Self::Forwarder(skipped) => Some(skipped),
+            _ => None,
+        }
     }
 }
 
@@ -232,88 +238,19 @@ impl Drop for CompiledProgram {
         let Some(stats) = &self.diagnostics else {
             return;
         };
-        let entries = stats
-            .native_entry_requests
-            .iter()
-            .enumerate()
-            .filter_map(|(function, count)| {
-                let count = count.get();
-                (count > 0).then(|| format!("[{function},{count}]"))
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let native_entry_samples = stats
-            .native_entry_samples
-            .iter()
-            .zip(&stats.native_entry_sampled_ns)
-            .enumerate()
-            .filter_map(|(function, (samples, elapsed_ns))| {
-                let samples = samples.get();
-                let elapsed_ns = elapsed_ns.get();
-                (samples > 0).then(|| format!("[{function},{samples},{elapsed_ns}]"))
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let fallbacks = stats
-            .interpreter_fallback_entries
-            .iter()
-            .enumerate()
-            .filter_map(|(function, count)| {
-                let count = count.get();
-                (count > 0).then(|| format!("[{function},{count}]"))
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let reference_sites = stats
-            .reference_call_sites
-            .iter()
-            .filter_map(|site| {
-                let counts = site.counts.get();
-                (counts.total > 0).then(|| {
-                    format!(
-                        "[{},{},{},{},{}]",
-                        site.function, site.pc, counts.total, counts.native, counts.fallback
-                    )
-                })
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let mut reference_targets = Vec::new();
-        for site in &stats.reference_call_sites {
-            for target in site.targets.borrow().iter() {
-                if target.total > 0 {
-                    reference_targets.push(format!(
-                        "[{},{},{},{},{},{}]",
-                        site.function,
-                        site.pc,
-                        target.function,
-                        target.total,
-                        target.native,
-                        target.same_artifact_native
-                    ));
-                }
-            }
-        }
-        let reference_targets = reference_targets.join(",");
-        let import_callout_targets = format_import_callout_targets(
-            &stats.import_callout_names,
-            &stats.import_callout_counts,
-        );
-        let attributed_import_callouts = stats
-            .import_callout_counts
-            .iter()
-            .map(std::cell::Cell::get)
-            .fold(0u64, u64::saturating_add);
+        let entries = nonzero_counts_text(&stats.native_entry_requests);
+        let native_entry_samples = native_entry_samples_text(stats);
+        let fallbacks = nonzero_counts_text(&stats.interpreter_fallback_entries);
+        let reference_sites = reference_sites_text(stats);
+        let reference_targets = reference_targets_text(stats);
+        let import_callout_targets = import_callout_targets_text(stats);
+        let attributed_import_callouts = attributed_import_callout_total(stats);
         debug_assert_eq!(
             attributed_import_callouts,
             stats.compiled_import_callouts.get(),
             "per-import attribution must account for every compiled import callout"
         );
-        let same_artifact_direct_hits = stats
-            .reference_call_sites
-            .iter()
-            .map(|site| site.counts.get().same_artifact_direct)
-            .fold(0u64, u64::saturating_add);
+        let same_artifact_direct_hits = same_artifact_direct_hit_total(stats);
         eprintln!(
             "QUENCH_WASM_JIT_STATS {{\"program\":{},\"compile_attempts\":1,\"compiled_functions\":{},\"total_functions\":{},\"code_bytes\":{},\"mapped_bytes\":{},\"compile_ns\":{},\"native_entry_requests\":[{}],\"native_entry_sampling_interval\":{},\"native_entry_samples\":[{}],\"interpreter_fallback_entries\":[{}],\"compiled_to_vm_callouts\":{},\"compiled_import_callouts\":{},\"compiled_known_callouts\":{},\"compiled_reference_callouts\":{},\"import_callout_targets\":[{}],\"emscripten_memcpy_fast_path_hits\":{},\"reference_call_sites\":[{}],\"same_artifact_direct_reference_hits\":{},\"reference_call_targets\":[{}]}}",
             stats.program,
@@ -339,13 +276,102 @@ impl Drop for CompiledProgram {
     }
 }
 
-unsafe extern "Rust" {
-    safe fn quench_engine_drop_code_memory(memory: &mut CodeMemory);
+/// The `[index,count]` pairs of the nonzero counts, comma-joined, for the JIT statistics line.
+fn nonzero_counts_text(counts: &[std::cell::Cell<u64>]) -> String {
+    counts
+        .iter()
+        .enumerate()
+        .filter_map(|(function, count)| {
+            let count = count.get();
+            (count > 0).then(|| format!("[{function},{count}]"))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The `[index,samples,elapsed_ns]` triples of the sampled native entries, comma-joined.
+fn native_entry_samples_text(stats: &WasmJitDiagnostics) -> String {
+    stats
+        .native_entry_samples
+        .iter()
+        .zip(&stats.native_entry_sampled_ns)
+        .enumerate()
+        .filter_map(|(function, (samples, elapsed_ns))| {
+            let samples = samples.get();
+            let elapsed_ns = elapsed_ns.get();
+            (samples > 0).then(|| format!("[{function},{samples},{elapsed_ns}]"))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The reference call sites that were called, comma-joined for the JIT statistics line.
+fn reference_sites_text(stats: &WasmJitDiagnostics) -> String {
+    stats
+        .reference_call_sites
+        .iter()
+        .filter_map(|site| {
+            let counts = site.counts.get();
+            (counts.total > 0).then(|| {
+                format!(
+                    "[{},{},{},{},{}]",
+                    site.function, site.pc, counts.total, counts.native, counts.fallback
+                )
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The reference call targets that were called, comma-joined for the JIT statistics line.
+fn reference_targets_text(stats: &WasmJitDiagnostics) -> String {
+    let mut reference_targets = Vec::new();
+    for site in &stats.reference_call_sites {
+        for target in site.targets.borrow().iter() {
+            if target.total > 0 {
+                reference_targets.push(format!(
+                    "[{},{},{},{},{},{}]",
+                    site.function,
+                    site.pc,
+                    target.function,
+                    target.total,
+                    target.native,
+                    target.same_artifact_native
+                ));
+            }
+        }
+    }
+    reference_targets.join(",")
+}
+
+/// The per-import callout targets, for the JIT statistics line.
+fn import_callout_targets_text(stats: &WasmJitDiagnostics) -> String {
+    format_import_callout_targets(&stats.import_callout_names, &stats.import_callout_counts)
+}
+
+/// The sum of the per-import callout counts.
+fn attributed_import_callout_total(stats: &WasmJitDiagnostics) -> u64 {
+    stats
+        .import_callout_counts
+        .iter()
+        .map(std::cell::Cell::get)
+        .fold(0u64, u64::saturating_add)
+}
+
+/// The sum of the same-artifact direct hits over every reference call site.
+fn same_artifact_direct_hit_total(stats: &WasmJitDiagnostics) -> u64 {
+    stats
+        .reference_call_sites
+        .iter()
+        .map(|site| site.counts.get().same_artifact_direct)
+        .fold(0u64, u64::saturating_add)
 }
 
 impl Drop for CodeMemory {
     #[inline]
-    fn drop(&mut self) { quench_engine_drop_code_memory(self) }
+    fn drop(&mut self) {
+        crate::vm::layer_hooks::drop_code_memory(self)
+    }
 }
 
 /// One reserved region: where code runs from and where the compiler writes it.
@@ -356,7 +382,7 @@ pub struct Views {
 }
 
 pub fn json_string(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len() + 2);
+    let mut escaped = String::with_capacity(value.len() + JSON_STRING_QUOTES);
     escaped.push('"');
     for character in value.chars() {
         match character {
@@ -382,5 +408,7 @@ pub fn json_string(value: &str) -> String {
 /// Whether the frame header below `window` carries a side record.
 #[inline(always)]
 pub fn header_sided(window: Registers) -> bool {
-    !crate::staged::call_complete::concrete_frame_completes_plainly(window.0.expose_provenance() as u64)
+    !crate::staged::call_complete::concrete_frame_completes_plainly(
+        window.0.expose_provenance() as u64
+    )
 }

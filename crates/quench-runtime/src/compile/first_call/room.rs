@@ -92,7 +92,11 @@ impl ChunkRoom {
         let room = u16::try_from(self.cache_sites()).unwrap_or(u16::MAX);
         let wanted = used.saturating_add(room);
         // A program whose chunks run out of unique sites spans the whole site space.
-        if !self.reserves() || wanted < crate::bytecode::UNIQUE_CACHE_SITES { used.max(wanted) } else { crate::bytecode::SHARED_UNCACHED_SITE + 1 }
+        if !self.reserves() || wanted < crate::bytecode::UNIQUE_CACHE_SITES {
+            used.max(wanted)
+        } else {
+            crate::bytecode::SHARED_UNCACHED_SITE + 1
+        }
     }
 
     /// The instructions the stubs' functions may compile to, whose rewrites add the sites the

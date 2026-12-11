@@ -4,7 +4,13 @@ use crate::intl_prelude::*;
 #[quench_macros::ext(IntlConstructorTailVm)]
 impl Vm {
     /// Intl.Locale, Intl.RelativeTimeFormat and Intl.Segmenter; the Temporal constructors follow.
-    fn intl_constructor_tail(&mut self, p: &ResidualProgram, native: Native, args: &[Value], new_target: Value) -> Result<Value, JsError> {
+    fn intl_constructor_tail(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+        new_target: Value,
+    ) -> Result<Value, JsError> {
         match native {
             Native::IntlLocale => self.intl_namespace_construct(p, native, args, new_target),
             Native::IntlRelativeTimeFormat => {
@@ -16,7 +22,13 @@ impl Vm {
     }
 
     /// The Temporal constructors.
-    fn temporal_constructor(&mut self, p: &ResidualProgram, native: Native, args: &[Value], new_target: Value) -> Result<Value, JsError> {
+    fn temporal_constructor(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        args: &[Value],
+        new_target: Value,
+    ) -> Result<Value, JsError> {
         match native {
             Native::TemporalDuration => self.temporal_duration_construct(p, args),
             Native::TemporalPlainTime => self.temporal_plain_time_construct(p, args),

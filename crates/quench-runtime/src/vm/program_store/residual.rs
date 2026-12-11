@@ -28,8 +28,15 @@ impl Residual {
         }
     }
 
-    pub(super) fn encoded(sites: crate::bytecode::CacheSiteCounts, encoded: EncodedResidual) -> Self {
-        Self { sites, decoded: std::cell::OnceCell::new(), encoded: std::cell::Cell::new(Some(Box::new(encoded))) }
+    pub(super) fn encoded(
+        sites: crate::bytecode::CacheSiteCounts,
+        encoded: EncodedResidual,
+    ) -> Self {
+        Self {
+            sites,
+            decoded: std::cell::OnceCell::new(),
+            encoded: std::cell::Cell::new(Some(Box::new(encoded))),
+        }
     }
 }
 
@@ -58,14 +65,21 @@ impl Residual {
     #[inline(never)]
     fn decode(&self) -> &Rc<ResidualProgram> {
         self.decoded.get_or_init(|| {
-            let EncodedResidual { bytes, text, atoms } =
-                *self.encoded.take().expect("a residual is decoded or holds its encoding");
+            let EncodedResidual { bytes, text, atoms } = *self
+                .encoded
+                .take()
+                .expect("a residual is decoded or holds its encoding");
             let program = ResidualProgram::decode_snapshot(bytes, text, &atoms)
                 .expect("a snapshot program whose checksum held decodes");
             // The caches were laid out for the counts the snapshot recorded, which include the
             // room its program kept for chunks; an encoding keeps the sites alone, so the decoded
             // program fits within them (`ChunkAppend::has_room_for` declines chunks past it).
-            debug_assert!(program.cache_site_counts().fits_within(self.sites), "{:?} within {:?}", program.cache_site_counts(), self.sites);
+            debug_assert!(
+                program.cache_site_counts().fits_within(self.sites),
+                "{:?} within {:?}",
+                program.cache_site_counts(),
+                self.sites
+            );
             program.prime_loop_decoding();
             Rc::new(program)
         })

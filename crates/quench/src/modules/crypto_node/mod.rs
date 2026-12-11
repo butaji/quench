@@ -19,11 +19,31 @@ pub(crate) mod sign;
 pub(crate) mod web;
 pub(crate) mod x509;
 
-use crate::host::NodeHost;
+#[path = "args.rs"]
+mod args;
+#[path = "globals.rs"]
+mod globals;
+#[path = "handles.rs"]
+mod handles;
+
+pub(crate) use args::{
+    accepts, binary_like, buffer_bytes, callback_argument, canonical_encoding, encode_output,
+    integer_argument, is_any_buffer, is_view, object_argument, option, string_argument,
+    string_bytes, update_data,
+};
+pub(crate) use globals::{
+    get_fips, get_random_values_getter, install_global, secure_heap_used, set_engine, set_fips,
+    subtle_getter, web_class_globals, webcrypto, webcrypto_getter,
+};
+pub(crate) use handles::{attach, with_native, with_variant};
+
+use crate::{host::NodeHost, modules::js::node_state};
 use errors::CryptoError;
 use quench_runtime::{BuiltinBrand, DescriptorFields, HostWeakRoot, RootId, RootedError, Runtime};
 
-use crate::modules::js::{arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome};
+use crate::modules::js::{
+    arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
+};
 pub(crate) use crate::modules::stream_shared_vm::{attempt, inherit};
 
 /// The module's constructors, kept so instances made natively share them.
@@ -66,7 +86,13 @@ pub(crate) struct Intrinsics {
     webcrypto: RootId,
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Intrinsics { handle, key_type, classes, module, webcrypto });
+crate::host::startup_snapshot::host_snap_struct!(Intrinsics {
+    handle,
+    key_type,
+    classes,
+    module,
+    webcrypto
+});
 
 /// The native state behind one guest object.
 pub(crate) enum Native {
@@ -97,244 +123,33 @@ pub(crate) struct State {
     pub(crate) experimental_warned: Vec<web::Algorithm>,
 }
 
-/// The table sweeps no earlier than this many live handles.
-const SWEEP_FLOOR: usize = 64;
-
-impl State {
-    fn live(&self) -> usize {
-        self.handles.len() - self.vacant.len()
-    }
-
-    fn release(&mut self, index: usize) -> Option<HostWeakRoot> {
-        let handle = self.handles.get_mut(index)?.take()?;
-        self.vacant.push(index);
-        Some(handle.owner)
-    }
-
-    fn dead(&self, is_live: impl Fn(HostWeakRoot) -> bool) -> Vec<usize> {
-        let entries = self.handles.iter().enumerate();
-        entries.filter_map(|(index, handle)| handle.as_ref().filter(|handle| !is_live(handle.owner)).map(|_| index)).collect()
-    }
-
-    /// A snapshot holds the module a preload built (its intrinsics), never a native handle:
-    /// the handle table must be empty, and a restored process starts its own.
-    pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::SnapshotWriter<'_>) -> Result<(), String> {
-        crate::host::startup_snapshot::require_quiescent(self.live() == 0, "crypto state")?;
-        crate::host::startup_snapshot::HostSnap::write(&self.intrinsics, writer)
-    }
-
-    pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::SnapshotReader<'_, '_>) -> Result<(), String> {
-        self.intrinsics = crate::host::startup_snapshot::HostSnap::read(reader)?;
-        Ok(())
-    }
-}
-
 fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>> {
-    c.host_as::<crate::host::NodeHost>().shared_state()
+    node_state(c)
 }
 
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
     if state(c).borrow().crypto.intrinsics.is_none() {
         exports::module(c)?;
     }
-    state(c).borrow().crypto.intrinsics.ok_or_else(|| RootedError::host("crypto module is not initialized"))
+    state(c)
+        .borrow()
+        .crypto
+        .intrinsics
+        .ok_or_else(|| RootedError::host("crypto module is not initialized"))
 }
 
 /// Class `class`, once the module is built: every key and key class is the built module's,
 /// so a value is no key of a module not yet built.
 pub(crate) fn built_class(c: &mut Context<'_>, class: Class) -> Option<RootId> {
-    state(c).borrow().crypto.intrinsics.map(|intrinsics| intrinsics.classes[class as usize])
+    state(c)
+        .borrow()
+        .crypto
+        .intrinsics
+        .map(|intrinsics| intrinsics.classes[class as usize])
 }
 
 pub(crate) fn class(c: &mut Context<'_>, class: Class) -> Outcome {
     Ok(intrinsics(c)?.classes[class as usize])
-}
-
-/// Gives `object` its native state.
-pub(crate) fn attach(c: &mut Context<'_>, object: RootId, native: Native) -> Result<(), RootedError> {
-    let symbol = intrinsics(c)?.handle;
-    let shared = state(c);
-    let sweep = {
-        let table = &shared.borrow().crypto;
-        table.live() >= SWEEP_FLOOR.max(table.live_after_sweep * 2)
-    };
-    if sweep {
-        let dead = shared.borrow().crypto.dead(|owner| c.host_weak_root_is_live(owner));
-        for index in dead {
-            let owner = shared.borrow_mut().crypto.release(index);
-            if let Some(owner) = owner {
-                c.release_host_weak_root(owner);
-            }
-        }
-        let live = shared.borrow().crypto.live();
-        shared.borrow_mut().crypto.live_after_sweep = live;
-    }
-    let owner = c.host_weak_root(object)?;
-    let index = {
-        let table = &mut shared.borrow_mut().crypto;
-        let handle = Some(Handle { owner, native });
-        match table.vacant.pop() {
-            Some(index) => {
-                table.handles[index] = handle;
-                index
-            }
-            None => {
-                table.handles.push(handle);
-                table.handles.len() - 1
-            }
-        }
-    };
-    let index = c.number(index as f64);
-    c.define_data_property_rooted(object, symbol, index, false, false, false)?;
-    Ok(())
-}
-
-/// The handle index `object` carries, if it is one of the module's stateful objects.
-fn handle_index(c: &mut Context<'_>, object: RootId) -> Result<Option<usize>, RootedError> {
-    if !c.is_object_rooted(object)? {
-        return Ok(None);
-    }
-    let symbol = intrinsics(c)?.handle;
-    let Some(fields) = c.own_property_fields_rooted(object, symbol)? else {
-        return Ok(None);
-    };
-    let index = fields.value.and_then(|value| c.rooted_value(value)).and_then(|value| value.as_number());
-    Ok(index.map(|index| index as usize))
-}
-
-/// Runs `f` over `object`'s native state; `None` when it has none.
-pub(crate) fn with_native<R>(
-    c: &mut Context<'_>,
-    object: RootId,
-    f: impl FnOnce(&mut Native) -> R,
-) -> Result<Option<R>, RootedError> {
-    let Some(index) = handle_index(c, object)? else {
-        return Ok(None);
-    };
-    let shared = state(c);
-    let mut table = shared.borrow_mut();
-    Ok(table.crypto.handles.get_mut(index).and_then(Option::as_mut).map(|handle| f(&mut handle.native)))
-}
-
-
-/// Releases every handle at shutdown.
-impl crate::host::Teardown for State {
-    fn teardown(runtime: &mut Runtime<NodeHost>) {
-        let shared = runtime.host_mut().shared_state();
-        let handles = std::mem::take(&mut shared.borrow_mut().crypto.handles);
-        shared.borrow_mut().crypto.vacant.clear();
-        for handle in handles.into_iter().flatten() {
-            runtime.release_host_weak_root(handle.owner);
-        }
-    }
-
-    /// Releases the state of objects the collector reclaimed (the idle hook).
-    fn prune(runtime: &mut Runtime<NodeHost>) {
-        let shared = runtime.host_mut().shared_state();
-        let dead = shared.borrow().crypto.dead(|owner| runtime.host_weak_root_is_live(owner));
-        for index in dead {
-            let owner = shared.borrow_mut().crypto.release(index);
-            if let Some(owner) = owner {
-                runtime.release_host_weak_root(owner);
-            }
-        }
-    }
-}
-
-// ---- Argument conversion -------------------------------------------------------------
-
-/// Node's formatted lists of the types an argument accepts.
-pub(crate) mod accepts {
-    pub(crate) const DATA: &str = "of type string or an instance of Buffer, TypedArray, or DataView";
-    pub(crate) const BINARY_LIKE: &str =
-        "of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView";
-    pub(crate) const BUFFER_SOURCE: &str = "an instance of ArrayBuffer, Buffer, TypedArray, or DataView";
-    pub(crate) const KEY_LIKE: &str =
-        "of type string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey";
-    pub(crate) const VIEW: &str = "an instance of Buffer, TypedArray, or DataView";
-}
-
-pub(crate) fn is_view(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
-    c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)
-}
-
-pub(crate) fn is_any_buffer(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
-    c.has_builtin_brand_rooted(value, BuiltinBrand::AnyArrayBuffer)
-}
-
-/// The bytes of an ArrayBuffer, SharedArrayBuffer or view.
-pub(crate) fn buffer_bytes(c: &Context<'_>, value: RootId) -> Option<Vec<u8>> {
-    c.with_buffer_bytes_rooted(value, <[u8]>::to_vec)
-}
-
-/// A string's bytes as `Buffer.from(string, encoding)` makes them; `'buffer'` means UTF-8.
-pub(crate) fn string_bytes(c: &mut Context<'_>, value: RootId, encoding: RootId) -> Result<Vec<u8>, RootedError> {
-    let encoding = match c.string_text(encoding)? {
-        Some(name) if name == "buffer" => None,
-        _ => Some(encoding),
-    };
-    crate::modules::buffer_shared_vm::encode_bytes(c, value, encoding)
-}
-
-/// Node's `getArrayBufferOrView`: a string (under `encoding`), an ArrayBuffer or a view.
-pub(crate) fn binary_like(c: &mut Context<'_>, value: RootId, name: &str, encoding: RootId) -> Result<Vec<u8>, RootedError> {
-    if is_string(c, value) {
-        return string_bytes(c, value, encoding);
-    }
-    match buffer_bytes(c, value) {
-        Some(bytes) => Ok(bytes),
-        None => Err(errors::invalid_type(c, value, name, accepts::BINARY_LIKE)),
-    }
-}
-
-/// Node's `validateEncoding`: hex input must have an even length.
-pub(crate) fn validate_encoding(c: &mut Context<'_>, data: RootId, encoding: RootId) -> Result<(), RootedError> {
-    let Some(name) = c.string_text(encoding)? else {
-        return Ok(());
-    };
-    let length = c.string_code_units(data)?.map_or(0, |units| units.len());
-    if canonical_encoding(&name) == Some("hex") && length % 2 != 0 {
-        let message = format!("is invalid for data of length {length}");
-        return Err(errors::invalid_value(c, encoding, "encoding", &message));
-    }
-    Ok(())
-}
-
-pub(crate) fn canonical_encoding(name: &str) -> Option<&'static str> {
-    crate::modules::buffer_codec::canonical_encoding(name)
-}
-
-/// The `update(data, encoding)` input shared by Hash, Hmac, Sign and Verify: a string under
-/// `encoding`, or a view's bytes.
-pub(crate) fn update_data(c: &mut Context<'_>, data: RootId, encoding: RootId) -> Result<Vec<u8>, RootedError> {
-    if is_string(c, data) {
-        validate_encoding(c, data, encoding)?;
-        let units = c.string_code_units(data)?.unwrap_or_default();
-        let canonical = match c.string_text(encoding)? {
-            Some(name) => canonical_encoding(&name).unwrap_or("utf8"),
-            None => "utf8",
-        };
-        return Ok(crate::modules::buffer_codec::encode_units(&units, canonical));
-    }
-    if !is_view(c, data)? {
-        return Err(errors::invalid_type(c, data, "data", accepts::DATA));
-    }
-    Ok(buffer_bytes(c, data).unwrap_or_default())
-}
-
-/// Bytes as the native layer returns them: a Buffer, or a string under a known encoding.
-pub(crate) fn encode_output(c: &mut Context<'_>, bytes: Vec<u8>, encoding: RootId) -> Outcome {
-    let canonical = match c.string_text(encoding)? {
-        Some(name) => canonical_encoding(&name),
-        None => None,
-    };
-    match canonical {
-        Some(canonical) => {
-            let units = crate::modules::buffer_codec::decode_units(&bytes, canonical);
-            Ok(c.string_units_rooted(&units))
-        }
-        None => buffer(c, bytes),
-    }
 }
 
 /// The object tables OpenSSL registers algorithm names in.
@@ -344,25 +159,50 @@ pub(crate) enum Registry {
     Ciphers,
 }
 
-type NameCallback<T> = Option<unsafe extern "C" fn(*const T, *const std::ffi::c_char, *const std::ffi::c_char, *mut std::ffi::c_void)>;
+type NameCallback<T> = Option<
+    unsafe extern "C" fn(
+        *const T,
+        *const std::ffi::c_char,
+        *const std::ffi::c_char,
+        *mut std::ffi::c_void,
+    ),
+>;
 
 unsafe extern "C" {
-    fn EVP_MD_do_all_sorted(callback: NameCallback<openssl_sys::EVP_MD>, argument: *mut std::ffi::c_void);
-    fn EVP_CIPHER_do_all_sorted(callback: NameCallback<openssl_sys::EVP_CIPHER>, argument: *mut std::ffi::c_void);
+    fn EVP_MD_do_all_sorted(
+        callback: NameCallback<openssl_sys::EVP_MD>,
+        argument: *mut std::ffi::c_void,
+    );
+    fn EVP_CIPHER_do_all_sorted(
+        callback: NameCallback<openssl_sys::EVP_CIPHER>,
+        argument: *mut std::ffi::c_void,
+    );
 }
 
-unsafe extern "C" fn collect_name<T>(_: *const T, from: *const std::ffi::c_char, _: *const std::ffi::c_char, names: *mut std::ffi::c_void) {
+unsafe extern "C" fn collect_name<T>(
+    _: *const T,
+    from: *const std::ffi::c_char,
+    _: *const std::ffi::c_char,
+    names: *mut std::ffi::c_void,
+) {
     if from.is_null() {
         return;
     }
     // SAFETY: `names` is the vector `registered_names` passed; `from` is a NUL-terminated name.
     let names = unsafe { &mut *names.cast::<Vec<String>>() };
-    names.push(unsafe { std::ffi::CStr::from_ptr(from) }.to_string_lossy().into_owned());
+    names.push(
+        unsafe { std::ffi::CStr::from_ptr(from) }
+            .to_string_lossy()
+            .into_owned(),
+    );
 }
 
 /// The names a registry holds that `available` accepts, sorted and unique
 /// (`getHashes()`, `getCiphers()`).
-pub(crate) fn registered_names(registry: Registry, available: impl Fn(&str) -> bool) -> Vec<String> {
+pub(crate) fn registered_names(
+    registry: Registry,
+    available: impl Fn(&str) -> bool,
+) -> Vec<String> {
     openssl::init();
     let mut names = Vec::<String>::new();
     let argument = (&mut names as *mut Vec<String>).cast();
@@ -393,46 +233,6 @@ pub(crate) fn array_buffer(c: &mut Context<'_>, bytes: Vec<u8>) -> Outcome {
     get(c, view, "buffer")
 }
 
-/// `validateString`.
-pub(crate) fn string_argument(c: &mut Context<'_>, value: RootId, name: &str) -> Result<String, RootedError> {
-    match c.string_text(value)? {
-        Some(text) => Ok(text),
-        None => Err(errors::invalid_type(c, value, name, "of type string")),
-    }
-}
-
-/// `validateFunction`.
-pub(crate) fn callback_argument(c: &mut Context<'_>, value: RootId, name: &str) -> Result<RootId, RootedError> {
-    if c.is_callable_rooted(value)? {
-        Ok(value)
-    } else {
-        Err(errors::invalid_type(c, value, name, "of type function"))
-    }
-}
-
-/// `validateObject` (null and arrays rejected, functions accepted only where Node does).
-pub(crate) fn object_argument(c: &mut Context<'_>, value: RootId, name: &str) -> Result<RootId, RootedError> {
-    if c.is_object_rooted(value)? && !c.is_array_rooted(value)? {
-        Ok(value)
-    } else {
-        Err(errors::invalid_type(c, value, name, "of type object"))
-    }
-}
-
-/// `validateInt32`/`validateUint32`/`validateInteger` with Node's bounds.
-pub(crate) fn integer_argument(c: &mut Context<'_>, value: RootId, name: &str, minimum: f64, maximum: f64) -> Result<f64, RootedError> {
-    let maximum = c.number(maximum);
-    crate::modules::util_shared_vm::validate_integer(c, value, name, minimum, maximum)
-}
-
-/// A member of an options object; `undefined` when the options are nullish.
-pub(crate) fn option(c: &mut Context<'_>, options: RootId, name: &str) -> Outcome {
-    if is_nullish(c, options) || !c.is_object_rooted(options)? {
-        return Ok(c.undefined());
-    }
-    get(c, options, name)
-}
-
 /// How an asynchronous operation reports its completion.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Completion {
@@ -446,11 +246,20 @@ pub(crate) enum Completion {
 }
 
 /// An asynchronous operation's completion: `callback(error)`, or success with `values`.
-pub(crate) fn complete_as(c: &mut Context<'_>, callback: RootId, result: Result<Vec<RootId>, RootedError>, completion: Completion) -> Outcome {
+pub(crate) fn complete_as(
+    c: &mut Context<'_>,
+    callback: RootId,
+    result: Result<Vec<RootId>, RootedError>,
+    completion: Completion,
+) -> Outcome {
     let mut args = Vec::new();
     match result {
         Ok(values) => {
-            args.push(if completion == Completion::Job { c.null() } else { c.undefined() });
+            args.push(if completion == Completion::Job {
+                c.null()
+            } else {
+                c.undefined()
+            });
             args.extend(values);
         }
         Err(error) => args.push(errors::caught(error)?),
@@ -465,7 +274,11 @@ pub(crate) fn complete_as(c: &mut Context<'_>, callback: RootId, result: Result<
     Ok(undefined)
 }
 
-pub(crate) fn complete(c: &mut Context<'_>, callback: RootId, result: Result<Vec<RootId>, RootedError>) -> Outcome {
+pub(crate) fn complete(
+    c: &mut Context<'_>,
+    callback: RootId,
+    result: Result<Vec<RootId>, RootedError>,
+) -> Outcome {
     complete_as(c, callback, result, Completion::Job)
 }
 
@@ -501,7 +314,14 @@ pub(crate) fn define_methods(
     for &(name, operation) in methods {
         let function = c.host_function_named(operation.id(), name)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(target, key, function, true, members == Members::Assigned, true)?;
+        c.define_data_property_rooted(
+            target,
+            key,
+            function,
+            true,
+            members == Members::Assigned,
+            true,
+        )?;
     }
     Ok(())
 }
@@ -528,25 +348,27 @@ pub(crate) fn define_getters(
 }
 
 /// A constructor whose prototype inherits from `parent`'s (and the constructor from it).
-pub(crate) fn subclass(c: &mut Context<'_>, operation: crate::host::shared_vm::MarkedOperation, name: &str, parent: RootId) -> Outcome {
+pub(crate) fn subclass(
+    c: &mut Context<'_>,
+    operation: crate::host::shared_vm::MarkedOperation,
+    name: &str,
+    parent: RootId,
+) -> Outcome {
     let constructor = c.host_constructor_named(operation.id(), name)?;
     inherit(c, constructor, parent)?;
     Ok(constructor)
 }
 
-/// `Symbol.toStringTag` on a prototype, as WebIDL classes define it.
-pub(crate) fn to_string_tag(c: &mut Context<'_>, prototype: RootId, tag: &str) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let key = get(c, symbol, "toStringTag")?;
-    let value = c.string_rooted(tag);
-    c.define_data_property_rooted(prototype, key, value, false, false, true)?;
-    Ok(())
-}
+pub(crate) use crate::modules::js::define_to_string_tag as to_string_tag;
 
 /// The receiver as a constructor sees it: `this` under `new`, else a fresh instance (the
 /// legacy factories `Hash(...)` and friends allow calls without `new`).
-pub(crate) fn construct_if_called(c: &mut Context<'_>, this: RootId, class_id: Class, args: &[RootId]) -> Result<Option<RootId>, RootedError> {
+pub(crate) fn construct_if_called(
+    c: &mut Context<'_>,
+    this: RootId,
+    class_id: Class,
+    args: &[RootId],
+) -> Result<Option<RootId>, RootedError> {
     if c.new_target_rooted().is_some() {
         return Ok(None);
     }
@@ -567,95 +389,5 @@ pub(crate) fn alias_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     let name = c.host_function_data()?;
     let value = arg(c, args, 0);
     c.define_data_property_rooted(this, name, value, true, true, true)?;
-    Ok(c.undefined())
-}
-
-pub(crate) fn webcrypto(c: &mut Context<'_>) -> Outcome {
-    Ok(intrinsics(c)?.webcrypto)
-}
-
-/// `crypto.webcrypto` (and `globalThis.crypto`).
-pub(crate) fn webcrypto_getter(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    webcrypto(c)
-}
-
-/// `crypto.subtle`.
-pub(crate) fn subtle_getter(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let crypto = webcrypto(c)?;
-    get(c, crypto, "subtle")
-}
-
-/// `crypto.getRandomValues`: a function that needs no `Crypto` receiver.
-pub(crate) fn get_random_values_getter(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    c.host_function_named(crate::host::shared_vm::operation!("cryptoGetRandomValuesUnbound"), "getRandomValues")
-}
-
-/// `crypto.secureHeapUsed()`: no secure heap is configured.
-pub(crate) fn secure_heap_used(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let result = c.object_rooted()?;
-    for name in ["total", "used", "utilization", "min"] {
-        let zero = c.number(0.0);
-        put(c, result, name, zero)?;
-    }
-    Ok(result)
-}
-
-/// `crypto.getFips()`.
-pub(crate) fn get_fips(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let enabled = crate::modules::crypto_provider_facts::fips_enabled();
-    Ok(c.number(f64::from(u8::from(enabled))))
-}
-
-/// `crypto.setFips(enabled)`.
-pub(crate) fn set_fips(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let value = arg(c, args, 0);
-    let enable = c.truthy_rooted(value)?;
-    if enable && !crate::modules::crypto_provider_facts::set_fips(true) {
-        return Err(errors::throw(c, CryptoError::FeatureUnavailable("OpenSSL FIPS mode")));
-    }
-    if !enable {
-        crate::modules::crypto_provider_facts::set_fips(false);
-    }
-    Ok(c.undefined())
-}
-
-/// `crypto.setEngine(id[, flags])`: no engine is loadable under OpenSSL 3's providers.
-pub(crate) fn set_engine(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (id, flags) = (arg(c, args, 0), arg(c, args, 1));
-    let id = string_argument(c, id, "id")?;
-    if c.truthy_rooted(flags)? && c.rooted_value(flags).and_then(|value| value.as_number()).is_none() {
-        return Err(errors::invalid_type(c, flags, "flags", "of type number"));
-    }
-    Err(errors::throw(c, CryptoError::EngineUnknown(&id)))
-}
-
-/// Installs `globalThis.crypto` and the lazy WebCrypto class globals.
-pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let exceptions = c.host_function(crate::host::shared_vm::operation!("webDomExceptionInitialize"))?;
-    c.define_lazy_data_properties_rooted(global, &["DOMException"], false, exceptions)?;
-    let initialize = c.host_function(crate::host::shared_vm::operation!("cryptoWebClassGlobals"))?;
-    c.define_lazy_data_properties_rooted(global, &["Crypto", "SubtleCrypto", "CryptoKey"], false, initialize)?;
-    let getter = c.host_function_named(crate::host::shared_vm::operation!("get crypto"), "get crypto")?;
-    let key = c.string_rooted("crypto");
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(c.undefined()),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(global, key, fields)?;
-    Ok(())
-}
-
-/// The lazy `Crypto`, `SubtleCrypto` and `CryptoKey` globals' initializer.
-pub(crate) fn web_class_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let global = c.global_root()?;
-    for (name, class_id) in [("Crypto", Class::Crypto), ("SubtleCrypto", Class::SubtleCrypto), ("CryptoKey", Class::CryptoKey)] {
-        let constructor = class(c, class_id)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(global, key, constructor, true, false, true)?;
-    }
     Ok(c.undefined())
 }

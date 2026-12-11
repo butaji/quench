@@ -1,8 +1,8 @@
 //! Calls a body inlines: a callee's rows in the caller's body, its guards and its resumes.
 
+use super::{assert_bodies_never_leave, run_both};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{assert_bodies_never_leave, run_both};
 
 /// A call of a small callee runs as the callee's rows in the caller's body. A guard that fails
 /// inside it (an operand that is no Number) leaves the body, so the output is the interpreter's
@@ -52,7 +52,10 @@ fn a_callee_with_a_loop_and_two_returns_runs_inlined() {
     );
     assert_eq!(interpreted, compiled);
     assert!(runs > 100, "the bodies ran {runs} times");
-    assert!(crate::compiled::base_region::inlined_sites() > before, "the callee's site was inlined");
+    assert!(
+        crate::compiled::base_region::inlined_sites() > before,
+        "the callee's site was inlined"
+    );
 }
 
 /// A guard that fails in the middle of an inlined callee (a double or a string where the loop
@@ -83,7 +86,10 @@ fn a_global_callee_is_inlined_without_a_guard_and_completes() {
          var t = 0; for (var k = 0; k < 300; k++) t = (t + f(k % 9)) | 0;
          print(t);",
     );
-    assert!(crate::compiled::base_region::inlined_sites() > before, "the callee's site was inlined");
+    assert!(
+        crate::compiled::base_region::inlined_sites() > before,
+        "the callee's site was inlined"
+    );
 }
 
 /// Redefining the global that held the inlined callee retires the body that folded it: the next

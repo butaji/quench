@@ -14,16 +14,16 @@
 //! The push and the restore are the staged rules (`staged::wasm_roots`), which the stencil runs
 //! over its own roots too: this file is the `WasmRoots` of the Cranelift emitter.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::instance_context::NativeRoots;
 use super::wasm_stage::infallible;
 use super::{CONTEXT_NATIVE_ROOTS, Emitter, Kind, invariant};
+#[allow(unused_imports)]
+use crate::ext_traits::*;
+use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::staged::machine::{MachineAccess, MachineStage};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_roots::{WasmRoots, push, restore};
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
-use cranelift_codegen::ir::{self, MemFlagsData};
 
 /// The bytes of one native root.
 const ROOT: usize = size_of::<quench_runtime::Value>();
@@ -39,7 +39,10 @@ impl Emitter<'_, '_> {
             return None;
         }
         // A reference's Wasm bits are its Value bits, the `I64` view of the register.
-        let values: Vec<ir::Value> = registers.iter().map(|register| self.read(*register, Kind::Reference)).collect();
+        let values: Vec<ir::Value> = registers
+            .iter()
+            .map(|register| self.read(*register, Kind::Reference))
+            .collect();
         Some(infallible(push(self, &values)))
     }
 
@@ -63,11 +66,21 @@ impl WasmRoots for Emitter<'_, '_> {
     }
 
     fn root_depth(&mut self, roots: ir::Value) -> ir::Value {
-        self.load_word(Width::I64, MemFlagsData::trusted(), roots, NativeRoots::DEPTH)
+        self.load_word(
+            Width::I64,
+            MemFlagsData::trusted(),
+            roots,
+            NativeRoots::DEPTH,
+        )
     }
 
     fn root_capacity(&mut self, roots: ir::Value) -> ir::Value {
-        self.load_word(Width::I64, MemFlagsData::trusted(), roots, NativeRoots::CAPACITY)
+        self.load_word(
+            Width::I64,
+            MemFlagsData::trusted(),
+            roots,
+            NativeRoots::CAPACITY,
+        )
     }
 
     fn store_root(&mut self, roots: ir::Value, depth: ir::Value, index: usize, value: ir::Value) {

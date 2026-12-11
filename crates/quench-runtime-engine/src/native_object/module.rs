@@ -1,13 +1,13 @@
 //! The module an AOT image or a Cranelift program publishes: its native functions and data, the
 //! entry table, and the already-compiled code (`NativeCode`) an image relocates by declaration.
 
+use super::{NativeData, NativeFunction};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{NativeData, NativeFunction};
-use quench_runtime::bytecode::{ProgramKind, ResidualProgram};
 use cranelift_codegen::{binemit::Reloc, ir};
 use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
 use cranelift_object::ObjectModule;
+use quench_runtime::bytecode::{ProgramKind, ResidualProgram};
 
 /// Code already compiled position-independent, with its relocations to module symbols.
 pub struct NativeCode {
@@ -36,8 +36,16 @@ pub struct NativeJsModule {
 }
 
 impl NativeJsModule {
-    pub(crate) fn of(functions: Vec<NativeFunction>, data: Vec<NativeData>, entry_table: usize) -> Self {
-        Self { functions, data, entry_table }
+    pub(crate) fn of(
+        functions: Vec<NativeFunction>,
+        data: Vec<NativeData>,
+        entry_table: usize,
+    ) -> Self {
+        Self {
+            functions,
+            data,
+            entry_table,
+        }
     }
 
     /// Linker symbol for the ABI header followed by function-ID-ordered entries.
@@ -47,13 +55,24 @@ impl NativeJsModule {
 }
 
 /// Lowers every function of `program` as one AOT image for the default target.
-pub fn lower_native_js_module(program: &ResidualProgram, namespace: &str) -> Result<NativeJsModule, String> {
-    lower_native_js_module_for(program, namespace, &quench_runtime::vm::jit_backend::NativeTarget::default())
+pub fn lower_native_js_module(
+    program: &ResidualProgram,
+    namespace: &str,
+) -> Result<NativeJsModule, String> {
+    lower_native_js_module_for(
+        program,
+        namespace,
+        &quench_runtime::vm::jit_backend::NativeTarget::default(),
+    )
 }
 
 /// Lowers every function of `program` as one AOT image for `target` and emits it as a module
 /// whose symbols the system linker resolves (`aot_image::object`).
-pub fn lower_native_js_module_for(program: &ResidualProgram, namespace: &str, target: &quench_runtime::vm::jit_backend::NativeTarget) -> Result<NativeJsModule, String> {
+pub fn lower_native_js_module_for(
+    program: &ResidualProgram,
+    namespace: &str,
+    target: &quench_runtime::vm::jit_backend::NativeTarget,
+) -> Result<NativeJsModule, String> {
     if program.kind == ProgramKind::Wasm {
         return Err("JavaScript native graph requires a JS or TS program".into());
     }
@@ -68,13 +87,25 @@ pub fn lower_native_js_module_for(program: &ResidualProgram, namespace: &str, ta
 }
 
 /// Defines `code` as the already-compiled body of `id`, its relocations named by declaration.
-pub(crate) fn define_code(module: &mut ObjectModule, id: FuncId, code: NativeCode) -> Result<(), String> {
-    let relocations = code.relocations.iter().map(|reloc| ModuleReloc {
-        kind: reloc.kind,
-        offset: reloc.offset,
-        name: ModuleRelocTarget::User { namespace: reloc.namespace, index: reloc.index },
-        addend: reloc.addend,
-    }).collect::<Vec<_>>();
-    module.define_function_bytes(id, code.alignment, &code.code, &relocations)
+pub(crate) fn define_code(
+    module: &mut ObjectModule,
+    id: FuncId,
+    code: NativeCode,
+) -> Result<(), String> {
+    let relocations = code
+        .relocations
+        .iter()
+        .map(|reloc| ModuleReloc {
+            kind: reloc.kind,
+            offset: reloc.offset,
+            name: ModuleRelocTarget::User {
+                namespace: reloc.namespace,
+                index: reloc.index,
+            },
+            addend: reloc.addend,
+        })
+        .collect::<Vec<_>>();
+    module
+        .define_function_bytes(id, code.alignment, &code.code, &relocations)
         .map_err(|error| format!("{}: {error}", code.name))
 }

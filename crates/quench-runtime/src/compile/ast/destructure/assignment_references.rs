@@ -3,48 +3,18 @@
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
-    pub(in crate::compile::ast) fn load_assignment_reference(&mut self, reference: AssignmentReference) -> Register {
+    pub(in crate::compile::ast) fn load_assignment_reference(
+        &mut self,
+        reference: AssignmentReference,
+    ) -> Register {
         match reference {
             AssignmentReference::Abrupt(result) => result,
             AssignmentReference::Name { atom, environment } => {
-                if let Some(environment) = environment {
-                    let value = self.reg();
-                    self.emit(
-                        Op::LoadResolvedName,
-                        value,
-                        environment,
-                        u16::from(self.strict),
-                        atom,
-                    );
-                    value
-                } else {
-                    self.load_atom(atom)
-                }
+                self.load_name_reference(atom, environment)
             }
-            AssignmentReference::ThisField(atom) => {
-                let object = self.load_this_value();
-                let value = self.reg();
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    value,
-                    FieldBase::register(object).0,
-                    cache,
-                    atom,
-                );
-                value
-            }
+            AssignmentReference::ThisField(atom) => self.load_field(self.this_field_base(), atom),
             AssignmentReference::Field { object, atom, .. } => {
-                let value = self.reg();
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    value,
-                    FieldBase::register(object).0,
-                    cache,
-                    atom,
-                );
-                value
+                self.load_field(FieldBase::register(object), atom)
             }
             AssignmentReference::SuperField {
                 base,
@@ -52,22 +22,9 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => self.super_get(base, key, receiver),
             AssignmentReference::PrivateField { object, atom } => {
-                let value = self.reg();
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    value,
-                    FieldBase::register(object).0,
-                    cache,
-                    atom,
-                );
-                value
+                self.load_field(FieldBase::register(object), atom)
             }
-            AssignmentReference::Index { object, key } => {
-                let value = self.reg();
-                self.emit(Op::GetIndex, value, object, key, 0);
-                value
-            }
+            AssignmentReference::Index { object, key } => self.load_index(object, key),
             AssignmentReference::SuperIndex {
                 base,
                 key,
@@ -76,7 +33,42 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    pub(super) fn assignment_identifier_name(&mut self, target: &AssignmentTarget<'_>) -> Option<Atom> {
+    /// Reads the binding `atom` into a fresh register: through the resolved `environment` when the name
+    /// resolves at run time, otherwise as an ordinary name.
+    fn load_name_reference(&mut self, atom: Atom, environment: Option<Register>) -> Register {
+        let Some(environment) = environment else {
+            return self.load_atom(atom);
+        };
+        let value = self.reg();
+        self.emit(
+            Op::LoadResolvedName,
+            value,
+            environment,
+            u16::from(self.strict),
+            atom,
+        );
+        value
+    }
+
+    /// Reads the element `key` of the object `object` into a fresh register.
+    fn load_index(&mut self, object: Register, key: Register) -> Register {
+        let value = self.reg();
+        self.emit(Op::GetIndex, value, object, key, 0);
+        value
+    }
+
+    /// Reads the field `atom` of the object `base` names into a fresh register.
+    fn load_field(&mut self, base: FieldBase, atom: Atom) -> Register {
+        let value = self.reg();
+        let cache = self.owner.cache_site();
+        self.emit(Op::GetField, value, base.0, cache, atom);
+        value
+    }
+
+    pub(super) fn assignment_identifier_name(
+        &mut self,
+        target: &AssignmentTarget<'_>,
+    ) -> Option<Atom> {
         let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) =
             target.as_simple_assignment_target()?
         else {
@@ -160,22 +152,7 @@ impl FunctionCompiler<'_, '_> {
                 self.prepare_assignment_name_settled(atom, settled)
             }
             SimpleAssignmentTarget::StaticMemberExpression(member) => {
-                let atom = self.owner.atom(member.property.name.as_str());
-                if matches!(&member.object, Expression::Super(_)) {
-                    let base = self.expression(&member.object);
-                    let receiver = self.load_this_value();
-                    let key = self.literal(Constant::String(member.property.name.as_str().into()));
-                    AssignmentReference::SuperField {
-                        base,
-                        key,
-                        receiver,
-                    }
-                } else if matches!(&member.object, Expression::ThisExpression(_)) {
-                    AssignmentReference::ThisField(atom)
-                } else {
-                    let object = self.expression(&member.object);
-                    AssignmentReference::Field { object, atom }
-                }
+                self.static_member_reference(member)
             }
             SimpleAssignmentTarget::PrivateFieldExpression(member) => {
                 let atom = self.owner.private_name_atom(member.field.span);
@@ -184,29 +161,68 @@ impl FunctionCompiler<'_, '_> {
             }
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
                 if matches!(&member.object, Expression::Super(_)) {
-                    let receiver = self.load_this_value();
-                    let key = self.expression(&member.expression);
-                    // Evaluate the key expression before GetSuperBase, but
-                    // retain the resulting base before ToPropertyKey (which
-                    // occurs when the reference is consumed).
-                    let base = self.expression(&member.object);
-                    AssignmentReference::SuperIndex {
-                        base,
-                        key,
-                        receiver,
-                    }
+                    self.super_index_reference(member)
                 } else {
                     self.computed_reference(member)
                 }
             }
-            _ => {
-                self.owner
-                    .reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
-                AssignmentReference::Name {
-                    atom: self.owner.atom("undefined"),
-                    environment: None,
-                }
+            _ => self.unsupported_assignment_target(target),
+        }
+    }
+
+    /// A target that is not assignable: rejected, with a reference to `undefined` in its place.
+    fn unsupported_assignment_target(
+        &mut self,
+        target: &SimpleAssignmentTarget<'_>,
+    ) -> AssignmentReference {
+        self.owner
+            .reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
+        AssignmentReference::Name {
+            atom: self.owner.atom("undefined"),
+            environment: None,
+        }
+    }
+
+    /// The reference of a static member `object.name`: a `super` base, a `this` receiver, or an
+    /// object read before the field's store.
+    fn static_member_reference(
+        &mut self,
+        member: &StaticMemberExpression<'_>,
+    ) -> AssignmentReference {
+        let atom = self.owner.atom(member.property.name.as_str());
+        if matches!(&member.object, Expression::Super(_)) {
+            let base = self.expression(&member.object);
+            let receiver = self.load_this_value();
+            let key = self.literal(Constant::String(member.property.name.as_str().into()));
+            AssignmentReference::SuperField {
+                base,
+                key,
+                receiver,
             }
+        } else if matches!(&member.object, Expression::ThisExpression(_)) {
+            AssignmentReference::ThisField(atom)
+        } else {
+            let object = self.expression(&member.object);
+            AssignmentReference::Field { object, atom }
+        }
+    }
+
+    /// The reference of a `super[key]` member: the key is evaluated before the base, which is
+    /// retained before its property key is converted (when the reference is consumed).
+    fn super_index_reference(
+        &mut self,
+        member: &ComputedMemberExpression<'_>,
+    ) -> AssignmentReference {
+        let receiver = self.load_this_value();
+        let key = self.expression(&member.expression);
+        // Evaluate the key expression before GetSuperBase, but
+        // retain the resulting base before ToPropertyKey (which
+        // occurs when the reference is consumed).
+        let base = self.expression(&member.object);
+        AssignmentReference::SuperIndex {
+            base,
+            key,
+            receiver,
         }
     }
 
@@ -266,12 +282,16 @@ impl FunctionCompiler<'_, '_> {
         self.prepare_assignment_name_settled(atom, false)
     }
 
-    pub(super) fn prepare_assignment_name_settled(&mut self, atom: Atom, settled: bool) -> AssignmentReference {
+    pub(super) fn prepare_assignment_name_settled(
+        &mut self,
+        atom: Atom,
+        settled: bool,
+    ) -> AssignmentReference {
         let capture_global_reference = !settled && self.needs_strict_global_reference_capture(atom);
         // RHS eval can introduce a nearer binding, but PutValue must retain
         // the environment selected by the LHS. Own local slots are stable.
-        let capture_eval_reference = self.dynamic_eval
-            && !self.local_slots.contains_key(&self.resolve_lexical(atom));
+        let capture_eval_reference =
+            self.dynamic_eval && !self.local_slots.contains_key(&self.resolve_lexical(atom));
         let resolve_reference =
             self.with_depth != 0 || capture_global_reference || capture_eval_reference;
         let environment = if resolve_reference {

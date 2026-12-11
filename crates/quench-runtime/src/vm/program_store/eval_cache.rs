@@ -23,11 +23,18 @@ impl ProgramStore {
     }
 
     /// The code of the latest live strict direct eval of `key`'s text and caller facts.
-    pub(in crate::vm) fn cached_strict_direct_eval_code(&self, key: &DirectEvalKey) -> Option<Rc<ResidualProgram>> {
+    pub(in crate::vm) fn cached_strict_direct_eval_code(
+        &self,
+        key: &DirectEvalKey,
+    ) -> Option<Rc<ResidualProgram>> {
         self.get(*self.strict_direct_eval_code.get(key)?)
     }
 
-    pub(in crate::vm) fn cache_strict_direct_eval_code(&mut self, key: DirectEvalKey, program: ProgramId) {
+    pub(in crate::vm) fn cache_strict_direct_eval_code(
+        &mut self,
+        key: DirectEvalKey,
+        program: ProgramId,
+    ) {
         self.strict_direct_eval_code.insert(key, program);
     }
 
@@ -38,6 +45,10 @@ impl ProgramStore {
         self.global_eval_programs.retain(|_, id| live(id));
         self.direct_eval_programs.retain(|_, id| live(id));
         self.strict_direct_eval_code.retain(|_, id| live(id));
-        self.owned_scripts.retain(|source, _| live(source));
+        for (index, slot) in self.owned_scripts.iter_mut().enumerate() {
+            if ProgramId::from_index(index).is_some_and(|source| !live(&source)) {
+                *slot = None;
+            }
+        }
     }
 }

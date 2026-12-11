@@ -587,13 +587,15 @@ dependencies = [
 [[package]]
 name = "cranelift-object"
 version = "0.137.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c38304b64d440315410ae0229340dd2087bed7d7e8411a7bb72b4b6a2132db05"
 dependencies = [
  "anyhow",
  "cranelift-codegen",
  "cranelift-control",
  "cranelift-module",
  "log",
- "object 0.40.0",
+ "object",
  "target-lexicon",
 ]
 
@@ -1595,15 +1597,6 @@ dependencies = [
 
 [[package]]
 name = "object"
-version = "0.39.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
-dependencies = [
- "memchr",
-]
-
-[[package]]
-name = "object"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
@@ -2108,9 +2101,7 @@ dependencies = [
  "base64",
  "brotli",
  "chrono",
- "crc32fast",
  "encoding_rs",
- "foldhash",
  "foreign-types",
  "hex",
  "idna",
@@ -2118,7 +2109,7 @@ dependencies = [
  "libm",
  "libz-rs-sys",
  "memchr",
- "object 0.39.1",
+ "object",
  "openssl",
  "openssl-sys",
  "oxc_allocator",
@@ -2131,10 +2122,9 @@ dependencies = [
  "oxc_syntax",
  "pkg-config",
  "quench-alloc",
- "quench-js-check",
  "quench-layers",
+ "quench-regexp",
  "quench-runtime",
- "quench-runtime-engine",
  "quench-stack",
  "quench-wasm",
  "regex",
@@ -2142,11 +2132,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "smallvec",
  "socket2",
  "sysinfo",
  "turso_core",
  "turso_parser",
- "unicode-normalization",
  "url",
  "zstd",
 ]
@@ -2173,9 +2163,15 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
- "libc",
- "object 0.39.1",
+ "object",
  "quench-stencils",
+]
+
+[[package]]
+name = "quench-fuzz"
+version = "0.1.0"
+dependencies = [
+ "quench-tier-corpus",
 ]
 
 [[package]]
@@ -2202,16 +2198,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quench-js-check"
-version = "0.1.0"
-dependencies = [
- "oxc_allocator",
- "oxc_parser",
- "oxc_span",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "quench-layers"
 version = "0.1.0"
 dependencies = [
@@ -2226,6 +2212,7 @@ name = "quench-lint"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
+ "quench-tier-corpus",
  "quote",
  "syn 2.0.119",
 ]
@@ -2252,7 +2239,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "url",
- "wait-timeout",
  "wast",
 ]
 
@@ -2271,15 +2257,11 @@ dependencies = [
 name = "quench-runtime"
 version = "0.1.0"
 dependencies = [
- "bitflags",
  "chrono",
  "chrono-tz",
  "cranelift-codegen",
  "cranelift-frontend",
- "cranelift-module",
  "cranelift-native",
- "cranelift-object",
- "foldhash",
  "hashbrown 0.16.1",
  "indexmap",
  "itoa",
@@ -2288,7 +2270,7 @@ dependencies = [
  "memchr",
  "num-bigint 0.4.8",
  "num-traits",
- "object 0.39.1",
+ "object",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
@@ -2317,7 +2299,6 @@ dependencies = [
  "target-lexicon",
  "unicode-normalization",
  "unicode-segmentation",
- "utf8_iter",
  "wasmparser",
 ]
 
@@ -2328,13 +2309,11 @@ dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
  "cranelift-module",
- "cranelift-native",
  "cranelift-object",
  "iced-x86",
  "libc",
- "object 0.39.1",
+ "object",
  "oxc_ast",
- "quench-alloc",
  "quench-bjit",
  "quench-macros",
  "quench-regexp",
@@ -2345,7 +2324,6 @@ dependencies = [
  "quench-tier-corpus",
  "rustc-hash",
  "smallvec",
- "target-lexicon",
  "wasmparser",
 ]
 
@@ -2355,7 +2333,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
- "libm",
  "quench-intl",
  "quench-macros",
  "quench-runtime",
@@ -2373,7 +2350,7 @@ name = "quench-stencils"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
- "object 0.39.1",
+ "object",
  "quench-bjit",
 ]
 
@@ -2393,7 +2370,6 @@ dependencies = [
  "oxc_syntax",
  "quench-layers",
  "quench-runtime",
- "serde",
  "serde_json",
  "tempfile",
  "wait-timeout",

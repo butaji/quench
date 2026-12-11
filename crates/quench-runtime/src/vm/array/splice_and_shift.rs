@@ -15,6 +15,18 @@ impl Vm {
         }
         let object = self.box_object_or_type_error(p, this)?;
         let length = self.array_like_length(p, object)?;
+        self.reverse_array_like(p, object, length)?;
+        Ok(object)
+    }
+
+    /// The generic reverse of `object`'s `length` elements: a pair both present swaps, and a pair
+    /// with one present moves that value across and deletes the other slot.
+    fn reverse_array_like(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        length: usize,
+    ) -> Result<(), JsError> {
         let (mut lower, mut upper) = (0, length.saturating_sub(1));
         while lower < upper {
             let lower_key = Value::number(lower as f64);
@@ -45,7 +57,7 @@ impl Vm {
             lower += 1;
             upper -= 1;
         }
-        Ok(object)
+        Ok(())
     }
 
     pub(in crate::vm) fn array_shift_native(
@@ -90,7 +102,10 @@ impl Vm {
             .checked_add(args.len())
             .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
             .ok_or_else(|| self.type_error(p, "array-like length exceeds safe integer".into()))?;
-        if self.splice_dense_elements(object, length, 0, 0, args).is_some() {
+        if self
+            .splice_dense_elements(object, length, 0, 0, args)
+            .is_some()
+        {
             return Ok(Value::number(new_length as f64));
         }
         if !args.is_empty() {
@@ -122,49 +137,16 @@ impl Vm {
         let length = self.array_like_length(p, object)?;
         let (start, delete_count) = self.splice_window(p, args, length)?;
         let removed = self.array_species_create(p, object, delete_count)?;
-        let items = args.get(2..).unwrap_or_default();
+        let items = args.get(ITEMS_START_ARGUMENT..).unwrap_or_default();
         if self.array_splice_dense(object, length, start, delete_count, items, removed) {
             return Ok(removed);
         }
         // `removed` is held only here while guest code (getters, traps) can collect.
         self.with_call_roots([removed], |vm| {
-            for offset in 0..delete_count {
-                let source_index = start + offset;
-                let source = Value::number(source_index as f64);
-                if vm.has_property(p, object, source)? {
-                    let value = vm.get_index(p, object, source)?;
-                    vm.create_data_property_or_throw(p, removed, offset, value)?;
-                }
-            }
+            vm.splice_copy_removed(p, object, start, delete_count, removed)?;
             vm.set_array_like_length(p, removed, delete_count)?;
-
-            let new_length = length
-                .checked_sub(delete_count)
-                .and_then(|length| length.checked_add(items.len()))
-                .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
-                .ok_or_else(|| vm.type_error(p, "splice result exceeds safe integer".into()))?;
-            if items.len() < delete_count {
-                for index in start..(length - delete_count) {
-                    vm.move_array_like_property(
-                        p,
-                        object,
-                        index + items.len(),
-                        index + delete_count,
-                    )?;
-                }
-                for index in (new_length..length).rev() {
-                    vm.delete_array_like_property(p, object, Value::number(index as f64))?;
-                }
-            } else if items.len() > delete_count {
-                for index in (start..(length - delete_count)).rev() {
-                    vm.move_array_like_property(
-                        p,
-                        object,
-                        index + items.len(),
-                        index + delete_count,
-                    )?;
-                }
-            }
+            let new_length =
+                vm.splice_move_tail(p, object, length, start, delete_count, items.len())?;
             for (offset, value) in items.iter().copied().enumerate() {
                 vm.set_index_mode(
                     p,
@@ -177,6 +159,58 @@ impl Vm {
             vm.set_array_like_length(p, object, new_length)?;
             Ok(removed)
         })
+    }
+
+    /// The removed elements of `splice`: each present element of the window is read and stored at
+    /// its offset in `removed`.
+    fn splice_copy_removed(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        start: usize,
+        delete_count: usize,
+        removed: Value,
+    ) -> Result<(), JsError> {
+        for offset in 0..delete_count {
+            let source = Value::number((start + offset) as f64);
+            if self.has_property(p, object, source)? {
+                let value = self.get_index(p, object, source)?;
+                self.create_data_property_or_throw(p, removed, offset, value)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The tail move of `splice`: `inserted` items grow the array by shifting its tail up, or the
+    /// gap closes by shifting the tail down and deleting the vacated top indices. Returns the new
+    /// length.
+    fn splice_move_tail(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        length: usize,
+        start: usize,
+        delete_count: usize,
+        inserted: usize,
+    ) -> Result<usize, JsError> {
+        let new_length = length
+            .checked_sub(delete_count)
+            .and_then(|length| length.checked_add(inserted))
+            .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
+            .ok_or_else(|| self.type_error(p, "splice result exceeds safe integer".into()))?;
+        if inserted < delete_count {
+            for index in start..(length - delete_count) {
+                self.move_array_like_property(p, object, index + inserted, index + delete_count)?;
+            }
+            for index in (new_length..length).rev() {
+                self.delete_array_like_property(p, object, Value::number(index as f64))?;
+            }
+        } else if inserted > delete_count {
+            for index in (start..(length - delete_count)).rev() {
+                self.move_array_like_property(p, object, index + inserted, index + delete_count)?;
+            }
+        }
+        Ok(new_length)
     }
 
     /// `splice` of a dense array (`dense_array_length`) as one vector splice, once every
@@ -207,7 +241,8 @@ impl Vm {
         if !removed_holds_holes {
             return false;
         }
-        let Some(taken) = self.splice_dense_elements(this, length, start, delete_count, items) else {
+        let Some(taken) = self.splice_dense_elements(this, length, start, delete_count, items)
+        else {
             return false;
         };
         let Some(removed_object) = self.heap.array_mut(removed) else {
@@ -298,7 +333,10 @@ impl Vm {
         args: &[Value],
     ) -> Option<Value> {
         if !self.is_current_realm_native(callee, Native::ArraySplice)
-            || args.iter().take(2).any(|value| value.as_number().is_none())
+            || args
+                .iter()
+                .take(SPLICE_WINDOW_ARGUMENTS)
+                .any(|value| value.as_number().is_none())
             || !self.array_species_is_intrinsic(this)
         {
             return None;
@@ -306,7 +344,7 @@ impl Vm {
         let length = self.dense_array_length(this)?;
         let (start, delete_count) = self.splice_window(p, args, length).ok()?;
         let removed = self.array_create(p, delete_count).ok()?;
-        let items = args.get(2..).unwrap_or_default();
+        let items = args.get(ITEMS_START_ARGUMENT..).unwrap_or_default();
         self.array_splice_dense(this, length, start, delete_count, items, removed)
             .then_some(removed)
     }

@@ -12,10 +12,8 @@
 //! is not stranded in one class. Pages are small (one base page) to keep the per-class
 //! floor small: a heap touches at most one partly used page per class. Sizes above
 //! `MAX_SMALL_BYTES`, alignments above `GRANULE_BYTES`, and any request after reservation
-//! fails go to the system allocator, except a large zeroed request, which comes from zero
-//! pages the kernel faults in as they are touched (`zero`). Every chunk comes from one
-//! reservation made once per process (at most `REGION_BYTES`, halved until the host grants
-//! it), so whether a block is
+//! fails go to the system allocator. Every chunk comes from one reservation made once per
+//! process (at most `REGION_BYTES`, halved until the host grants it), so whether a block is
 //! this allocator's is one address-range compare
 //! (`owns`): a free goes to whichever allocator holds the block. That lets a process serve
 //! everything from the system allocator until it chooses this one (`QuenchAlloc::enable`),
@@ -32,21 +30,28 @@
 mod dump;
 mod fixed_space;
 mod fixed_thread;
-pub use fixed_thread::{run_fixed as run_on_fixed_stack, STACK_BASE as FIXED_STACK_BASE};
 pub use dump::{align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump, DUMP_BASE};
+pub use fixed_thread::{run_fixed as run_on_fixed_stack, STACK_BASE as FIXED_STACK_BASE};
 mod large;
+mod release;
 mod scratch;
-mod zero;
-pub use fixed_space::{fixed_layout_held, fixed_space_next, fixed_space_range, map_anonymous, resume_fixed_space};
-pub use scratch::{adopt as adopt_scratch_thread, leave as leave_scratch_thread, release as release_scratch, release_phase as release_scratch_phase};
+pub use fixed_space::{
+    fixed_layout_held, fixed_space_next, fixed_space_range, map_anonymous, resume_fixed_space,
+};
+pub use scratch::{
+    adopt as adopt_scratch_thread, leave as leave_scratch_thread, release as release_scratch,
+    release_phase as release_scratch_phase,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, UnsafeCell};
 use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
 mod filing;
+mod remote;
 use filing::PageState;
+use remote::{free_remote, is_quiescent};
 
 /// One allocator page: the unit a size class takes and returns.
 pub const PAGE_BYTES: usize = 4096;
@@ -112,9 +117,11 @@ struct Page {
     /// Blocks freed back to this page by its owner.
     free: *mut FreeBlock,
     /// Offset of the first never-used block.
-    bump: u32,
+    bump: u16,
     /// Blocks handed out and not freed back to the owner (remote frees count until merged).
-    used: u32,
+    used: u16,
+    /// Remote frees currently pushing onto `remote_free` or linking onto `owner.remote_pages`.
+    remote_inflight: AtomicU32,
     class: u8,
     state: PageState,
     /// Linked into the owner's `remote_pages`, so another remote free need not link it.
@@ -221,7 +228,9 @@ struct ThreadExit;
 
 impl Drop for ThreadExit {
     fn drop(&mut self) {
-        let heap = HEAP.replace(ptr::null_mut());
+        let heap = HEAP
+            .try_with(|h| h.replace(ptr::null_mut()))
+            .unwrap_or(ptr::null_mut());
         if !heap.is_null() {
             with_abandoned(|head| {
                 // SAFETY: the exiting thread no longer uses its heap.
@@ -346,14 +355,20 @@ fn take_chunk() -> Option<usize> {
     if base == 0 {
         return None;
     }
-    let offset = REGION_NEXT.fetch_add(CHUNK_BYTES, Ordering::Relaxed);
-    if offset >= REGION_LEN.load(Ordering::Relaxed) {
-        return None;
-    }
+    let len = REGION_LEN.load(Ordering::Relaxed);
+    let offset = REGION_NEXT
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |offset| {
+            (offset < len).then(|| offset + CHUNK_BYTES)
+        })
+        .ok()?;
     let chunk = base + offset;
     // SAFETY: a chunk of the reservation no heap has taken; pages fault in on first touch.
     let protected = unsafe {
-        libc::mprotect(chunk as *mut libc::c_void, CHUNK_BYTES, libc::PROT_READ | libc::PROT_WRITE)
+        libc::mprotect(
+            chunk as *mut libc::c_void,
+            CHUNK_BYTES,
+            libc::PROT_READ | libc::PROT_WRITE,
+        )
     };
     (protected == 0).then_some(chunk)
 }
@@ -375,7 +390,7 @@ pub fn release_empty_pages() {
 #[inline(always)]
 pub fn owns(block: *const u8) -> bool {
     // A block of the reservation reached this thread after its length was stored.
-    let base = REGION_BASE.load(Ordering::Relaxed);
+    let base = REGION_BASE.load(Ordering::Acquire);
     base != 0 && (block as usize).wrapping_sub(base) < REGION_LEN.load(Ordering::Relaxed)
 }
 
@@ -396,7 +411,7 @@ impl QuenchAlloc {
         if dump::DUMPING.load(Ordering::Relaxed) {
             return;
         }
-        ENABLED.store(true, Ordering::Relaxed);
+        ENABLED.store(true, Ordering::Release);
     }
 
     fn small_class(layout: Layout) -> Option<usize> {
@@ -409,8 +424,8 @@ impl QuenchAlloc {
     /// Whether a block this allocator does not own stays the system allocator's when resized to
     /// `new_layout`: no small class takes it and no scratch region does.
     fn system_keeps(block: *mut u8, new_layout: Layout) -> bool {
-        let moves_here = ENABLED.load(Ordering::Relaxed) && Self::small_class(new_layout).is_some();
-        !moves_here && !scratch::owns(block) && !scratch::applies(new_layout) && !zero::owns(block)
+        let moves_here = ENABLED.load(Ordering::Acquire) && Self::small_class(new_layout).is_some();
+        !moves_here && !scratch::owns(block) && !scratch::applies(new_layout)
     }
 
     /// `alloc` once the switch is on: a small request from its class, any other (or one no
@@ -491,7 +506,8 @@ impl Heap {
     }
 
     /// Frees a block of one of this heap's pages, on its owner's thread.
-    #[inline(always)] unsafe fn free(&mut self, page: *mut Page, block: *mut u8) {
+    #[inline(always)]
+    unsafe fn free(&mut self, page: *mut Page, block: *mut u8) {
         // SAFETY: the block came from `allocate` for the page's class, and the page is ours.
         unsafe {
             let free = block.cast::<FreeBlock>();
@@ -502,40 +518,19 @@ impl Heap {
         }
     }
 
-    /// Merges the blocks other threads freed to this heap's pages.
-    unsafe fn collect_remote(&mut self) {
-        let mut page = self.remote_pages.swap(ptr::null_mut(), Ordering::Acquire);
-        while !page.is_null() {
-            // SAFETY: queued pages are this heap's; the queue link is read before the page
-            // may be queued again.
-            unsafe {
-                let next = (*page).remote_next.load(Ordering::Relaxed);
-                // Cleared before the blocks are taken: a free pushed after the swap below
-                // queues the page again.
-                (*page).remote_queued.store(false, Ordering::SeqCst);
-                let mut block = (*page).remote_free.swap(ptr::null_mut(), Ordering::SeqCst);
-                if !block.is_null() {
-                    while !block.is_null() {
-                        let following = (*block).next;
-                        (*block).next = (*page).free;
-                        (*page).free = block;
-                        (*page).used -= 1;
-                        block = following;
-                    }
-                    self.settle(page);
-                }
-                page = next;
-            }
-        }
-    }
-
     unsafe fn new_page(&mut self) -> *mut Page {
         self.taken += 1;
-        if !self.empty.is_null() {
-            let page = self.empty;
-            // SAFETY: empty pages are linked through `next`.
-            self.empty = unsafe { (*page).next };
-            return page;
+        let mut link: *mut *mut Page = &mut self.empty;
+        // SAFETY: empty pages are linked through `next`.
+        unsafe {
+            while !(*link).is_null() {
+                let page = *link;
+                if is_quiescent(page) {
+                    *link = (*page).next;
+                    return page;
+                }
+                link = &mut (*page).next;
+            }
         }
         if self.decommitted_len > 0 {
             self.decommitted_len -= 1;
@@ -554,69 +549,10 @@ impl Heap {
         self.chunk_next += PAGE_BYTES;
         page
     }
-
-    /// Returns the empty pool's pages past those the last two intervals took to the kernel,
-    /// recording them in `decommitted`, unless this heap returned pages less than
-    /// `PURGE_DELAY` before `now`. Two intervals, as a full collection's boundaries release
-    /// back to back: the second interval took almost nothing, and the cycle's own pages would
-    /// leave with the burst's. Adjacent pages leave in one call.
-    unsafe fn release_empty(&mut self, now: Instant) {
-        if self.released_at.is_some_and(|last| now.duration_since(last) < PURGE_DELAY) {
-            return;
-        }
-        self.released_at = Some(now);
-        let keep = self.taken.max(self.taken_before);
-        self.taken_before = self.taken;
-        self.taken = 0;
-        if self.decommitted.is_null() {
-            // SAFETY: a fresh anonymous mapping for the address stack, faulted as it grows.
-            let mapped = unsafe {
-                libc::mmap(
-                    ptr::null_mut(),
-                    DECOMMITTED_CAPACITY * std::mem::size_of::<usize>(),
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                    -1,
-                    0,
-                )
-            };
-            if mapped == libc::MAP_FAILED {
-                return;
-            }
-            self.decommitted = mapped.cast();
-        }
-        let first_returned = self.decommitted_len;
-        let mut kept = 0;
-        let mut link: *mut *mut Page = &mut self.empty;
-        // SAFETY: empty pages are linked through `next` and none is in use.
-        unsafe {
-            while !(*link).is_null() {
-                let page = *link;
-                if kept < keep || self.decommitted_len == DECOMMITTED_CAPACITY {
-                    kept += 1;
-                    link = &mut (*page).next;
-                    continue;
-                }
-                *link = (*page).next;
-                *self.decommitted.add(self.decommitted_len) = page as usize;
-                self.decommitted_len += 1;
-            }
-        }
-        // SAFETY: the entries from `first_returned` were written above.
-        let returned = unsafe {
-            std::slice::from_raw_parts_mut(self.decommitted.add(first_returned), self.decommitted_len - first_returned)
-        };
-        returned.sort_unstable();
-        // An empty pool's page has no block in use, so the kernel may take its contents; it
-        // comes back zeroed, and `init_page` writes its header before any block is used.
-        for run in returned.chunk_by(|page, next| page + PAGE_BYTES == *next) {
-            // SAFETY: a run of whole, adjacent empty pages of this heap.
-            unsafe { libc::madvise(run[0] as *mut libc::c_void, run.len() * PAGE_BYTES, libc::MADV_DONTNEED) };
-        }
-    }
 }
 
-#[inline(always)] fn page_of(block: *mut u8) -> *mut Page {
+#[inline(always)]
+fn page_of(block: *mut u8) -> *mut Page {
     (block as usize & !(PAGE_BYTES - 1)) as *mut Page
 }
 
@@ -625,8 +561,9 @@ unsafe fn init_page(page: *mut Page, class: usize, owner: *mut Heap) {
     unsafe {
         page.write(Page {
             free: ptr::null_mut(),
-            bump: PAGE_HEADER_BYTES as u32,
+            bump: PAGE_HEADER_BYTES as u16,
             used: 0,
+            remote_inflight: AtomicU32::new(0),
             class: class as u8,
             state: PageState::Full,
             remote_queued: AtomicBool::new(false),
@@ -636,40 +573,6 @@ unsafe fn init_page(page: *mut Page, class: usize, owner: *mut Heap) {
             remote_free: AtomicPtr::new(ptr::null_mut()),
             remote_next: AtomicPtr::new(ptr::null_mut()),
         });
-    }
-}
-
-/// Frees a block of a page another heap owns: the block joins the page's `remote_free`, and
-/// the page its owner's `remote_pages` unless it is queued already.
-unsafe fn free_remote(page: *mut Page, block: *mut u8) {
-    // SAFETY: the block is allocated from `page`, whose owner heap outlives its pages.
-    unsafe {
-        let free = block.cast::<FreeBlock>();
-        let mut head = (*page).remote_free.load(Ordering::Relaxed);
-        loop {
-            (*free).next = head;
-            match (*page).remote_free.compare_exchange_weak(
-                head,
-                free,
-                Ordering::SeqCst,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => break,
-                Err(actual) => head = actual,
-            }
-        }
-        if (*page).remote_queued.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let pages = &(*(*page).owner).remote_pages;
-        let mut head = pages.load(Ordering::Relaxed);
-        loop {
-            (*page).remote_next.store(head, Ordering::Relaxed);
-            match pages.compare_exchange_weak(head, page, Ordering::Release, Ordering::Relaxed) {
-                Ok(_) => break,
-                Err(actual) => head = actual,
-            }
-        }
     }
 }
 
@@ -717,7 +620,7 @@ unsafe fn take_block(page: *mut Page, class: usize) -> *mut u8 {
         if bump + size > PAGE_BYTES {
             return ptr::null_mut();
         }
-        (*page).bump = (bump + size) as u32;
+        (*page).bump = (bump + size) as u16;
         (*page).used += 1;
         page.cast::<u8>().add(bump)
     }
@@ -728,7 +631,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // The switch first, and the enabled path out of line: until the switch is on, a
         // request costs one load and a jump to the system allocator, with no frame of its own.
-        if ENABLED.load(Ordering::Relaxed) {
+        if ENABLED.load(Ordering::Acquire) {
             // SAFETY: forwarded unchanged.
             return unsafe { Self::alloc_enabled(layout) };
         }
@@ -741,7 +644,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
 
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if ENABLED.load(Ordering::Relaxed) {
+        if ENABLED.load(Ordering::Acquire) {
             let block = scratch::alloc_for(layout);
             if !block.is_null() {
                 // SAFETY: the block holds at least `layout.size()` bytes.
@@ -758,18 +661,11 @@ unsafe impl GlobalAlloc for QuenchAlloc {
                 }
             }
         }
+        // The system allocator's zeroed allocation: a large one maps fresh zero pages
+        // instead of writing every byte resident.
         if dump::DUMPING.load(Ordering::Relaxed) {
             // The arena's pages are fresh and never reused, so already zero.
             return dump::alloc(layout);
-        }
-        // A large zeroed block is zero pages the kernel hands out as they are touched, never
-        // a fill of pages it recycled.
-        if ENABLED.load(Ordering::Relaxed) {
-            // SAFETY: forwarded unchanged.
-            let block = unsafe { zero::alloc(layout) };
-            if !block.is_null() {
-                return block;
-            }
         }
         // SAFETY: forwarded unchanged.
         unsafe { System.alloc_zeroed(layout) }
@@ -778,7 +674,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         // Until the switch is on, no block is this allocator's.
-        if ENABLED.load(Ordering::Relaxed) && owns(block) {
+        if ENABLED.load(Ordering::Acquire) && owns(block) {
             // SAFETY: a block in this allocator's pages came from `alloc`, which took it
             // from its page.
             unsafe { free(block) };
@@ -796,7 +692,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let owned = owns(block);
-        if !owned && !ENABLED.load(Ordering::Relaxed) && !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed) {
+        if !owned && !ENABLED.load(Ordering::Acquire) && outside_dump(block) {
             // SAFETY: the system allocator's block, and it serves every request.
             return unsafe { System.realloc(block, layout, new_size) };
         }
@@ -806,7 +702,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
         if owned && Self::small_class(layout) == Self::small_class(new_layout) {
             return block;
         }
-        if !owned && !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed) && Self::system_keeps(block, new_layout) {
+        if !owned && outside_dump(block) && Self::system_keeps(block, new_layout) {
             // SAFETY: both sides are the system allocator's.
             return unsafe { System.realloc(block, layout, new_size) };
         }
@@ -822,256 +718,12 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The allocator under test, serving small requests.
-    fn enabled() -> QuenchAlloc {
-        QuenchAlloc::enable();
-        QuenchAlloc::new()
-    }
-
-    #[test]
-    fn a_dump_serves_every_request_and_never_frees() {
-        // Runs before anything enables the small-object allocator in this test binary only if
-        // first; otherwise the dump refuses, which this asserts too.
-        let allocator = QuenchAlloc::new();
-        if !begin_dump() {
-            assert!(ENABLED.load(Ordering::Relaxed));
-            return;
-        }
-        let layout = Layout::from_size_align(5000, 64).unwrap();
-        let block = unsafe { allocator.alloc(layout) };
-        assert!(owns_dump(block) && block as usize % 64 == 0);
-        let grown = unsafe { allocator.realloc(block, layout, 9000) };
-        assert!(owns_dump(grown) && grown != block);
-        let (base, used) = end_dump();
-        assert!(base == dump::DUMP_BASE && used >= 14000);
-        // After the dump, its blocks are dropped on free and copied out on realloc.
-        unsafe { allocator.dealloc(grown, Layout::from_size_align(9000, 64).unwrap()) };
-        let moved = unsafe { allocator.realloc(block, layout, 6000) };
-        assert!(!owns_dump(moved));
-        unsafe { allocator.dealloc(moved, Layout::from_size_align(6000, 64).unwrap()) };
-    }
-
-    #[test]
-    fn classes_cover_every_small_size_exactly_once() {
-        let mut previous = 0;
-        for size in 1..=MAX_SMALL_BYTES {
-            let class = granule_class_of(size).unwrap();
-            assert!(CLASS_SIZES[class] >= size);
-            assert!(class == 0 || CLASS_SIZES[class - 1] < size);
-            assert!(class >= previous);
-            previous = class;
-        }
-        assert_eq!(granule_class_of(MAX_SMALL_BYTES + 1), None);
-        assert!(CLASS_SIZES.iter().all(|size| size % GRANULE_BYTES == 0));
-    }
-
-    #[test]
-    fn blocks_are_reused_and_empty_pages_change_class() {
-        let allocator = enabled();
-        let small = Layout::from_size_align(24, 8).unwrap();
-        let blocks: Vec<*mut u8> = (0..1000)
-            .map(|index| unsafe {
-                let block = allocator.alloc(small);
-                assert!(!block.is_null());
-                assert_eq!(block as usize % GRANULE_BYTES, 0);
-                block.write_bytes(index as u8, small.size());
-                block
-            })
-            .collect();
-        for (index, block) in blocks.iter().enumerate() {
-            assert!(unsafe { std::slice::from_raw_parts(*block, small.size()) }
-                .iter()
-                .all(|byte| *byte == index as u8));
-        }
-        for block in &blocks {
-            unsafe { allocator.dealloc(*block, small) };
-        }
-        let state = unsafe { &*thread_heap() };
-        let reserved_before = state.chunk_next;
-        // Every page but the current one went back to the empty pool, so another class
-        // takes them without reserving more.
-        let large = Layout::from_size_align(1000, 16).unwrap();
-        let pages_freed = blocks.len() / ((PAGE_BYTES - PAGE_HEADER_BYTES) / 32) - 1;
-        let reused: Vec<*mut u8> = (0..pages_freed * ((PAGE_BYTES - PAGE_HEADER_BYTES) / 1024))
-            .map(|_| unsafe { allocator.alloc(large) })
-            .collect();
-        let state = unsafe { &*thread_heap() };
-        assert_eq!(state.chunk_next, reserved_before);
-        for block in reused {
-            unsafe { allocator.dealloc(block, large) };
-        }
-    }
-
-    #[test]
-    fn released_empty_pages_return_zeroed_before_fresh_ones() {
-        let allocator = enabled();
-        let layout = Layout::from_size_align(512, 16).unwrap();
-        let per_page = (PAGE_BYTES - PAGE_HEADER_BYTES) / 512;
-        let blocks: Vec<*mut u8> = (0..per_page * 8)
-            .map(|_| unsafe {
-                let block = allocator.alloc(layout);
-                block.write_bytes(0xa5, layout.size());
-                block
-            })
-            .collect();
-        for block in &blocks {
-            unsafe { allocator.dealloc(*block, layout) };
-        }
-        let empty_pages = |state: &Heap| {
-            let mut count = 0;
-            let mut page = state.empty;
-            while !page.is_null() {
-                count += 1;
-                page = unsafe { (*page).next };
-            }
-            count
-        };
-        let state = unsafe { &*thread_heap() };
-        let (empty_before, returned_before) = (empty_pages(state), state.decommitted_len);
-        assert!(empty_before > 1);
-        // The interval that took these pages, and the one after it, keep them for the next.
-        let release = |at: Instant| unsafe { (*thread_heap()).release_empty(at) };
-        let start = Instant::now();
-        release(start);
-        release(start + PURGE_DELAY);
-        let state = unsafe { &*thread_heap() };
-        assert_eq!(empty_pages(state), empty_before);
-        // A release within the purge delay keeps them and closes no interval.
-        release(start + PURGE_DELAY + PURGE_DELAY / 2);
-        let state = unsafe { &*thread_heap() };
-        assert_eq!(empty_pages(state), empty_before);
-        // Two intervals that took none return them all.
-        release(start + PURGE_DELAY * 2);
-        let state = unsafe { &*thread_heap() };
-        assert_eq!(empty_pages(state), 0);
-        assert_eq!(state.decommitted_len, returned_before + empty_before);
-        // The returned pages serve the next pages a class takes, zeroed, and the chunk's
-        // untouched remainder stays untouched.
-        let reserved_before = state.chunk_next;
-        let other = Layout::from_size_align(256, 16).unwrap();
-        let reused: Vec<*mut u8> = (0..empty_before * ((PAGE_BYTES - PAGE_HEADER_BYTES) / 256))
-            .map(|_| unsafe { allocator.alloc(other) })
-            .collect();
-        let state = unsafe { &*thread_heap() };
-        assert_eq!(state.chunk_next, reserved_before);
-        // Every block of a returned page reads as zero.
-        let zeroed = reused
-            .iter()
-            .filter(|block| unsafe { std::slice::from_raw_parts(**block, other.size()) }.iter().all(|byte| *byte == 0))
-            .count();
-        assert!(zeroed >= (empty_before - 1) * ((PAGE_BYTES - PAGE_HEADER_BYTES) / 256));
-        assert_eq!(state.taken, empty_before);
-        for block in &reused {
-            unsafe { allocator.dealloc(*block, other) };
-        }
-    }
-
-    #[test]
-    fn blocks_freed_on_other_threads_return_to_their_owner() {
-        let allocator = enabled();
-        let layout = Layout::from_size_align(64, 8).unwrap();
-        let blocks: Vec<usize> = (0..2000)
-            .map(|_| unsafe { allocator.alloc(layout) } as usize)
-            .collect();
-        // Served by this thread's heap, not the system allocator: otherwise their frees could
-        // not come back to it.
-        assert!(blocks.iter().all(|block| owns(*block as *const u8)));
-        let reserved = unsafe { (*thread_heap()).chunk_next };
-        std::thread::scope(|scope| {
-            for part in blocks.chunks(500) {
-                scope.spawn(move || {
-                    for block in part {
-                        unsafe { QuenchAlloc::new().dealloc(*block as *mut u8, layout) };
-                    }
-                });
-            }
-        });
-        // Every block came back through the remote lists, so the owner reuses them without
-        // reserving more.
-        let again: Vec<*mut u8> = (0..2000).map(|_| unsafe { allocator.alloc(layout) }).collect();
-        assert_eq!(unsafe { (*thread_heap()).chunk_next }, reserved);
-        for block in again {
-            unsafe { allocator.dealloc(block, layout) };
-        }
-    }
-
-    #[test]
-    fn exited_threads_hand_their_heap_on() {
-        QuenchAlloc::enable();
-        let layout = Layout::from_size_align(32, 8).unwrap();
-        let kept = std::thread::spawn(move || unsafe { QuenchAlloc::new().alloc(layout) } as usize)
-            .join()
-            .unwrap();
-        // The block outlives its thread; freeing it here goes to the abandoned heap.
-        unsafe { QuenchAlloc::new().dealloc(kept as *mut u8, layout) };
-        let reused = std::thread::spawn(move || unsafe {
-            let block = QuenchAlloc::new().alloc(layout);
-            QuenchAlloc::new().dealloc(block, layout);
-            block as usize
-        })
-        .join()
-        .unwrap();
-        assert_ne!(reused, 0);
-    }
-
-    #[test]
-    fn realloc_moves_between_classes_and_the_system_allocator() {
-        let allocator = enabled();
-        let layout = Layout::from_size_align(40, 8).unwrap();
-        unsafe {
-            let block = allocator.alloc(layout);
-            block.write_bytes(7, 40);
-            let same = allocator.realloc(block, layout, 48);
-            assert_eq!(same, block);
-            let grown = allocator.realloc(same, Layout::from_size_align(48, 8).unwrap(), 4000);
-            assert!(std::slice::from_raw_parts(grown, 40)
-                .iter()
-                .all(|byte| *byte == 7));
-            let shrunk = allocator.realloc(grown, Layout::from_size_align(4000, 8).unwrap(), 100);
-            assert!(std::slice::from_raw_parts(shrunk, 40)
-                .iter()
-                .all(|byte| *byte == 7));
-            allocator.dealloc(shrunk, Layout::from_size_align(100, 8).unwrap());
-        }
-    }
-
-    #[test]
-    fn zeroed_blocks_are_zero_in_either_allocator() {
-        let allocator = enabled();
-        for size in [24, 4000] {
-            let layout = Layout::from_size_align(size, 8).unwrap();
-            unsafe {
-                let block = allocator.alloc(layout);
-                block.write_bytes(9, size);
-                allocator.dealloc(block, layout);
-                let zeroed = allocator.alloc_zeroed(layout);
-                assert!(std::slice::from_raw_parts(zeroed, size).iter().all(|byte| *byte == 0));
-                allocator.dealloc(zeroed, layout);
-            }
-        }
-    }
-
-    #[test]
-    fn frees_go_to_the_allocator_that_holds_the_block() {
-        let layout = Layout::from_size_align(48, 8).unwrap();
-        unsafe {
-            // A system block, as a request made before `enable` gets.
-            let system = System.alloc(layout);
-            assert!(!owns(system));
-            let allocator = enabled();
-            let here = allocator.alloc(layout);
-            assert!(owns(here));
-            // Grown in place of the system block: it moves here, keeping its bytes.
-            system.write_bytes(5, 48);
-            let moved = allocator.realloc(system, layout, 64);
-            assert!(owns(moved));
-            assert!(std::slice::from_raw_parts(moved, 48).iter().all(|byte| *byte == 5));
-            allocator.dealloc(moved, Layout::from_size_align(64, 8).unwrap());
-            allocator.dealloc(here, layout);
-        }
-    }
+/// Whether `block` is outside the dump arena and no dump is running: the system allocator's
+/// block, as far as `realloc` is concerned.
+fn outside_dump(block: *mut u8) -> bool {
+    !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed)
 }
+
+#[cfg(test)]
+#[path = "lib/tests.rs"]
+mod tests;

@@ -3,14 +3,29 @@ use crate::ratchet::RATCHET_ENGINE;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-pub fn variant_report_path(root: &std::path::Path, path: &std::path::Path) -> Option<std::path::PathBuf> {
+pub fn variant_report_path(
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> Option<std::path::PathBuf> {
     let directory = std::env::var_os("TEST262_CASE_REPORT_DIR")?;
-    Some(std::path::PathBuf::from(directory).join(crate::ratchet::relative_test_path(path, &root.join("test"))).with_extension("json"))
+    Some(
+        std::path::PathBuf::from(directory)
+            .join(crate::ratchet::relative_test_path(path, &root.join("test")))
+            .with_extension("json"),
+    )
 }
 
-pub fn write_variant_report(root: &std::path::Path, path: &std::path::Path, outcomes: &[crate::VariantOutcome]) -> Result<(), String> {
-    let Some(report) = variant_report_path(root, path) else { return Ok(()); };
-    if let Some(parent) = report.parent() { std::fs::create_dir_all(parent).map_err(|error| error.to_string())?; }
+pub fn write_variant_report(
+    root: &std::path::Path,
+    path: &std::path::Path,
+    outcomes: &[crate::VariantOutcome],
+) -> Result<(), String> {
+    let Some(report) = variant_report_path(root, path) else {
+        return Ok(());
+    };
+    if let Some(parent) = report.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
     let variants: Vec<_> = outcomes.iter().map(|record| {
         let (outcome, reason) = match &record.outcome {
             crate::TestOutcome::Pass => ("pass", None),
@@ -23,7 +38,11 @@ pub fn write_variant_report(root: &std::path::Path, path: &std::path::Path, outc
             "dynamic_source":record.compilation.as_ref().map(|compilation| compilation.dynamic_source),
             "native_rejections":record.compilation.as_ref().map(|compilation| compilation.rejections)})
     }).collect();
-    std::fs::write(report, serde_json::to_vec(&variants).map_err(|error| error.to_string())?).map_err(|error| error.to_string())
+    std::fs::write(
+        report,
+        serde_json::to_vec(&variants).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub fn normalize_failure(reason: &str) -> String {
@@ -232,22 +251,29 @@ mod tests {
     #[test]
     fn clusters_message_without_debug_heap_identity() {
         for value in [17, 92] {
-            let reason = format!("JsError {{ text: \"Expected SameValue(«{value}», «false») at 'fixture-{value}.js'\", thrown: Some(heap({value})) }}");
+            let reason = format!(
+                "JsError {{ text: \"Expected SameValue(«{value}», «false») at 'fixture-{value}.js'\", thrown: Some(heap({value})) }}"
+            );
             assert_eq!(
                 normalize_failure(&reason),
                 "Expected SameValue(«…», «…») at '…'"
             );
         }
     }
-    #[test]
-    fn report_comparison_detects_failures_timeouts_crashes_and_missing_passes() {
-        let before = outcome_report(
+    /// The report of two passing tests, `a` and `b`, from the before run.
+    fn two_passing_report() -> Value {
+        outcome_report(
             &[
                 json!({"path":"a","stage":"114","outcome":"pass"}),
                 json!({"path":"b","stage":"114","outcome":"pass"}),
             ],
             json!({"source_revision":"before"}),
-        );
+        )
+    }
+
+    #[test]
+    fn report_comparison_detects_failures_timeouts_crashes_and_missing_passes() {
+        let before = two_passing_report();
         for outcome in ["failed", "timed_out", "crashed"] {
             let after = outcome_report(
                 &[json!({"path":"a","stage":"114","outcome":outcome,"reason":"failure 42"})],
@@ -262,6 +288,11 @@ mod tests {
         let mut duplicate = before.clone();
         duplicate["outcomes"][1] = duplicate["outcomes"][0].clone();
         assert!(compare_reports(&before, &duplicate).is_err());
+    }
+
+    #[test]
+    fn report_comparison_detects_lost_failures_and_inconsistent_counts() {
+        let before = two_passing_report();
         let failed = json!({"path":"c","stage":"114","outcome":"failed","reason":"known failure"});
         let with_failure = outcome_report(
             &[

@@ -1,7 +1,13 @@
 //! Native TCP binding over Transport's actual socket ownership.
+#[cfg(unix)]
+use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{define, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
+
+#[path = "tcp_binding/natives.rs"]
+mod natives;
+use self::natives::{define_native_surface, native_prototypes};
 const LIBUV_PROTOTYPE: &str = "\0native:LibuvStreamWrapPrototype";
 const TCP_PROTOTYPE: &str = "\0native:TCPPrototype";
 const HANDLE_PROTOTYPE: &str = "\0native:HandleWrapPrototype";
@@ -22,92 +28,50 @@ fn status(c: &mut Context<'_>, r: std::io::Result<()>) -> RootId {
             .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EINVAL)) as f64,
     )
 }
+/// `UV_TCP_IPV6ONLY`: the bind flag that restricts a server to IPv6.
+const UV_TCP_IPV6ONLY: u32 = 1;
+/// `UV_TCP_REUSEPORT`: the bind flag that shares a port between sockets.
+const UV_TCP_REUSEPORT: u32 = 2;
+
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:tcp_wrap", |c| {
-        let b = c.object_rooted()?;
-        let tcp = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeTcpConstruct"),
-            "TCP",
-        )?;
-        crate::host::shared_vm::commonjs::cached_native_binding(
-            c,
-            "\0native:TCPConstructor",
-            |_| Ok(tcp),
-        )?;
-        let tp = get(c, tcp, "prototype")?;
-        let libuv = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeAsyncWrapConstruct"),
-            "LibuvStreamWrap",
-        )?;
-        let lp = get(c, libuv, "prototype")?;
-        let handle = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeAsyncWrapConstruct"),
-            "HandleWrap",
-        )?;
-        let hp = get(c, handle, "prototype")?;
-        crate::host::shared_vm::commonjs::cached_native_binding(c, TCP_PROTOTYPE, |_| Ok(tp))?;
-        crate::host::shared_vm::commonjs::cached_native_binding(c, LIBUV_PROTOTYPE, |_| Ok(lp))?;
-        crate::host::shared_vm::commonjs::cached_native_binding(c, HANDLE_PROTOTYPE, |_| Ok(hp))?;
-        c.set_prototype_rooted(tp, lp)?;
-        c.set_prototype_rooted(lp, hp)?;
-        let ap = super::native_async_wrap::prototype(c)?;
-        c.set_prototype_rooted(hp, ap)?;
-        for (p, n, op) in [
-            (tp, "connect", crate::host::shared_vm::marked_operation!("nativeStreamConnect")),
-            (tp, "connect6", crate::host::shared_vm::marked_operation!("nativeStreamConnect6")),
-            (lp, "shutdown", crate::host::shared_vm::marked_operation!("nativeStreamShutdown")),
-            (lp, "writeBuffer", crate::host::shared_vm::marked_operation!("nativeStreamWriteBuffer")),
-            (lp, "readStart", crate::host::shared_vm::marked_operation!("nativeStreamReadStart")),
-            (lp, "readStop", crate::host::shared_vm::marked_operation!("nativeStreamReadStop")),
-            (tp, "bind", crate::host::shared_vm::marked_operation!("nativeTcpBind")),
-            (tp, "bind6", crate::host::shared_vm::marked_operation!("nativeTcpBind6")),
-            (tp, "listen", crate::host::shared_vm::marked_operation!("nativeTcpListen")),
-            (tp, "getsockname", crate::host::shared_vm::marked_operation!("nativeTcpName")),
-            (hp, "close", crate::host::shared_vm::marked_operation!("nativeTcpClose")),
-            (hp, "ref", crate::host::shared_vm::marked_operation!("nativeTcpRef")),
-            (hp, "unref", crate::host::shared_vm::marked_operation!("nativeTcpUnref")),
-            (hp, "hasRef", crate::host::shared_vm::marked_operation!("nativeTcpHasRef")),
-        ] {
-            let f = c.host_function_named(op.id(), n)?;
-            define(c, p, n, f)?;
-        }
-        let getter = c.host_function(crate::host::shared_vm::operation!("nativeTcpFd"))?;
-        let descriptor = c.null_object_rooted()?;
-        define(c, descriptor, "get", getter)?;
-        let yes = c.boolean(true);
-        define(c, descriptor, "enumerable", yes)?;
-        let key = c.string_rooted("fd");
-        c.define_property_descriptor_rooted(tp, key, descriptor)?;
-        let getter = c.host_function(crate::host::shared_vm::operation!("nativeTcpQueue"))?;
-        let d = c.null_object_rooted()?;
-        define(c, d, "get", getter)?;
-        let yes = c.boolean(true);
-        define(c, d, "enumerable", yes)?;
-        let k = c.string_rooted("writeQueueSize");
-        c.define_property_descriptor_rooted(lp, k, d)?;
-        define(c, b, "TCP", tcp)?;
-        let connect = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nativeStreamConnectWrap"),
-            "TCPConnectWrap",
-        )?;
-        let connect_prototype = get(c, connect, "prototype")?;
-        let async_prototype = super::native_async_wrap::prototype(c)?;
-        c.set_prototype_rooted(connect_prototype, async_prototype)?;
-        define(c, b, "TCPConnectWrap", connect)?;
-        let constants = c.object_rooted()?;
-        for (n, v) in [
-            ("SOCKET", SOCKET),
-            ("SERVER", SERVER),
-            ("UV_TCP_IPV6ONLY", 1),
-            ("UV_TCP_REUSEPORT", 2),
-        ] {
-            let v = c.number(v as f64);
-            define(c, constants, n, v)?;
-        }
-        define(c, b, "constants", constants)?;
-        Ok(b)
-    })
+    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:tcp_wrap", build_binding)
 }
+
+/// The `tcp_wrap` binding: the `TCP` and `TCPConnectWrap` classes and the socket constants.
+fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
+    let b = c.object_rooted()?;
+    let tcp = c.host_constructor_named(
+        crate::host::shared_vm::operation!("nativeTcpConstruct"),
+        "TCP",
+    )?;
+    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0native:TCPConstructor", |_| {
+        Ok(tcp)
+    })?;
+    let (tp, lp, hp) = native_prototypes(c, tcp)?;
+    define_native_surface(c, tp, lp, hp)?;
+    define(c, b, "TCP", tcp)?;
+    let connect = c.host_constructor_named(
+        crate::host::shared_vm::operation!("nativeStreamConnectWrap"),
+        "TCPConnectWrap",
+    )?;
+    let connect_prototype = get(c, connect, "prototype")?;
+    let async_prototype = super::native_async_wrap::prototype(c)?;
+    c.set_prototype_rooted(connect_prototype, async_prototype)?;
+    define(c, b, "TCPConnectWrap", connect)?;
+    let constants = c.object_rooted()?;
+    for (n, v) in [
+        ("SOCKET", SOCKET),
+        ("SERVER", SERVER),
+        ("UV_TCP_IPV6ONLY", UV_TCP_IPV6ONLY),
+        ("UV_TCP_REUSEPORT", UV_TCP_REUSEPORT),
+    ] {
+        let v = c.number(v as f64);
+        define(c, constants, n, v)?;
+    }
+    define(c, b, "constants", constants)?;
+    Ok(b)
+}
+
 /// Original native-template prototypes have host ownership independent of
 /// guest edits to a constructor's public prototype property or prototype chain.
 fn canonical_prototype(c: &mut Context<'_>, key: &'static str) -> Result<RootId, RootedError> {
@@ -139,7 +103,7 @@ pub(crate) fn construct(
         let e = c.type_error_rooted("Invalid TCP socket type")?;
         return Err(c.throw(e));
     }
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let endpoint = net::native_tcp_create(&mut shared.borrow_mut().tcp)
         .map_err(|e| RootedError::host(e.to_string()))?;
     super::net_reference_shared_vm::register_identity(c, receiver, endpoint)?;
@@ -177,7 +141,7 @@ fn bind(
     } else {
         0
     };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_bind(
         &mut shared.borrow_mut().tcp,
         endpoint,
@@ -200,13 +164,14 @@ pub(crate) fn listen(
     let endpoint = id(c, receiver)?;
     let backlog = args.first().copied().unwrap_or_else(|| c.undefined());
     let backlog = net::convert_listen_backlog(c, backlog)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_listen(&mut shared.borrow_mut().tcp, endpoint, backlog);
-    if result.is_ok() && !shared.borrow().native_tcp_listeners.contains_key(&endpoint) {
+    if result.is_ok() && !shared.borrow().native.tcp_listeners.contains_key(&endpoint) {
         let root = c.retain(receiver)?;
         shared
             .borrow_mut()
-            .native_tcp_listeners
+            .native
+            .tcp_listeners
             .insert(endpoint, root);
     }
     Ok(status(c, result))
@@ -217,7 +182,7 @@ pub(crate) fn name(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_address(&shared.borrow().tcp, endpoint);
     match result {
         Ok(a) => {
@@ -239,7 +204,7 @@ pub(crate) fn queue(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let n = net::socket_write_queue_size(&shared.borrow().tcp, endpoint);
     Ok(c.number((n as u32) as f64))
 }
@@ -264,13 +229,11 @@ pub(crate) fn close(
             && c.is_object_rooted(owner)?
             && super::net_shared_vm::socket_id(c, owner).ok() == Some(endpoint)
         {
-            super::child_process_ipc_shared_vm::destroy_transferred_public_socket(
-                c, owner, endpoint,
-            )?;
+            destroy_transferred_public_socket(c, owner, endpoint)?;
             return Ok(c.undefined());
         }
     }
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if !net::native_tcp_is_open(&shared.borrow().tcp, endpoint) {
         return Ok(c.undefined());
     }
@@ -283,11 +246,12 @@ pub(crate) fn close(
     let root = c.retain(receiver)?;
     shared
         .borrow_mut()
-        .net_handle_close_callbacks
+        .net
+        .handle_close_callbacks
         .insert(endpoint, root);
     super::stream_binding::release_reader(c, endpoint);
     net::native_tcp_close(&mut shared.borrow_mut().tcp, endpoint);
-    let listening = shared.borrow_mut().native_tcp_listeners.remove(&endpoint);
+    let listening = shared.borrow_mut().native.tcp_listeners.remove(&endpoint);
     if let Some(root) = listening {
         c.release_root(root);
     }
@@ -298,7 +262,7 @@ fn reference(c: &mut Context<'_>, receiver: RootId, value: bool) -> Result<RootI
         return super::udp_binding::reference(c, receiver, value);
     }
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     net::native_tcp_reference(&mut shared.borrow_mut().tcp, endpoint, value);
     Ok(c.undefined())
 }
@@ -325,7 +289,7 @@ pub(crate) fn has_ref(
         return super::udp_binding::has_ref(c, receiver);
     }
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let v = net::native_tcp_has_ref(&shared.borrow().tcp, endpoint);
     Ok(c.boolean(v))
 }
@@ -336,7 +300,7 @@ pub(crate) fn fd(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let fd = net::native_tcp_fd(&shared.borrow().tcp, id);
     Ok(c.number(fd as f64))
 }
@@ -348,7 +312,7 @@ pub(crate) fn duplicate_descriptor(
 ) -> Result<std::os::fd::OwnedFd, RootedError> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let endpoint = id(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let fd = net::native_tcp_fd(&shared.borrow().tcp, endpoint);
     if fd < 0 {
         return Err(RootedError::host("TCP descriptor owner is closed"));
@@ -396,7 +360,7 @@ pub(crate) fn from_owned_descriptor(
     let kind = c.number(SOCKET as f64);
     let handle = c.construct_rooted(ctor, ctor, &[kind])?;
     let endpoint = id(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_receive(&mut shared.borrow_mut().tcp, endpoint, fd);
     if let Err(error) = result {
         let _ = close(c, handle, &[]);

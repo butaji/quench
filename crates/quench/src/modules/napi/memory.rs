@@ -174,7 +174,7 @@ node_api! {
             let source = storage_of(env, c, array_buffer, is_array_buffer)?;
             if offset.checked_add(length).is_none_or(|end| end > source.byte_length) {
                 // Node returns the status of the throw itself here: napi_ok.
-                throw_range_error(env, c, "ERR_OUT_OF_RANGE", "The byte offset + length is out of range");
+                throw_range_error(env, c, crate::modules::codes::OUT_OF_RANGE, "The byte offset + length is out of range");
                 return Ok(());
             }
             let constructor = crate::modules::buffer_shared_vm::fast_buffer_constructor(c).napi(env, c)?;
@@ -243,11 +243,11 @@ node_api! {
             let width = c.to_number(width).napi(env, c)? as usize;
             if width > 1 && !offset.is_multiple_of(width) {
                 let message = format!("start offset of {name} should be a multiple of {width}");
-                return Err(throw_range_error(env, c, "ERR_NAPI_INVALID_TYPEDARRAY_ALIGNMENT", &message));
+                return Err(throw_range_error(env, c, crate::modules::codes::NAPI_INVALID_TYPEDARRAY_ALIGNMENT, &message));
             }
             let end = length.checked_mul(width).and_then(|bytes| bytes.checked_add(offset));
             if end.is_none_or(|end| end > buffer.byte_length) {
-                return Err(throw_range_error(env, c, "ERR_NAPI_INVALID_TYPEDARRAY_LENGTH", "Invalid typed array length"));
+                return Err(throw_range_error(env, c, crate::modules::codes::NAPI_INVALID_TYPEDARRAY_LENGTH, "Invalid typed array length"));
             }
             let (offset, length) = (c.number(offset as f64), c.number(length as f64));
             let array = c.construct_rooted(constructor, constructor, &[buffer.buffer, offset, length]).napi(env, c)?;
@@ -273,7 +273,7 @@ node_api! {
             let buffer = storage_of(env, c, array_buffer, accept)?;
             if length.checked_add(offset).is_none_or(|end| end > buffer.byte_length) {
                 let message = "byte_offset + byte_length should be less than or equal to the size in bytes of the array passed in";
-                return Err(throw_range_error(env, c, "ERR_NAPI_INVALID_DATAVIEW_ARGS", message));
+                return Err(throw_range_error(env, c, crate::modules::codes::NAPI_INVALID_DATAVIEW_ARGS, message));
             }
             let constructor = intrinsic(env, c, &["DataView"])?;
             let (offset, length) = (c.number(offset as f64), c.number(length as f64));

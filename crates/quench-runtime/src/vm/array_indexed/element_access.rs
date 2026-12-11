@@ -16,7 +16,9 @@ impl Vm {
             Native::ArrayIndexOf => self.array_index_of_native(p, this, args),
             Native::ArrayCopyWithin => self.array_copy_within_native(p, this, args),
             Native::ArrayWith => self.array_copy_native(p, native, this, args),
-            native if native.is_array_callback() => self.array_callback_native(p, native, this, args),
+            native if native.is_array_callback() => {
+                self.array_callback_native(p, native, this, args)
+            }
             Native::ArrayGroup | Native::ArrayGroupToMap => {
                 self.array_group_native(p, native, this, args)
             }
@@ -54,26 +56,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let object = self.box_object_or_type_error(p, this)?;
         let length = self.array_like_length(p, object)?;
-        let target = args
-            .first()
-            .map(|value| self.to_relative_index(p, *value, length))
-            .transpose()?
-            .unwrap_or(0);
-        let source = args
-            .get(1)
-            .map(|value| self.to_relative_index(p, *value, length))
-            .transpose()?
-            .unwrap_or(0);
-        let end = args
-            .get(2)
-            .copied()
-            .filter(|value| !value.is_undefined())
-            .map(|value| self.to_relative_index(p, value, length))
-            .transpose()?
-            .unwrap_or(length);
-        let count = end
-            .saturating_sub(source)
-            .min(length.saturating_sub(target));
+        let (target, source, count) = self.copy_within_range(p, args, length)?;
         for offset in 0..count {
             let from = if target <= source {
                 source + offset
@@ -97,6 +80,37 @@ impl Vm {
         Ok(object)
     }
 
+    /// The target, source and element count `copyWithin` reads from its arguments: the count is
+    /// clamped so that neither range leaves the array.
+    fn copy_within_range(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        length: usize,
+    ) -> Result<(usize, usize, usize), JsError> {
+        let target = args
+            .first()
+            .map(|value| self.to_relative_index(p, *value, length))
+            .transpose()?
+            .unwrap_or(0);
+        let source = args
+            .get(1)
+            .map(|value| self.to_relative_index(p, *value, length))
+            .transpose()?
+            .unwrap_or(0);
+        let end = args
+            .get(END_ARGUMENT)
+            .copied()
+            .filter(|value| !value.is_undefined())
+            .map(|value| self.to_relative_index(p, value, length))
+            .transpose()?
+            .unwrap_or(length);
+        let count = end
+            .saturating_sub(source)
+            .min(length.saturating_sub(target));
+        Ok((target, source, count))
+    }
+
     pub fn array_like_length(
         &mut self,
         p: &ResidualProgram,
@@ -105,7 +119,7 @@ impl Vm {
         if let Some(length) = self.own_array_length(object) {
             return Ok(length);
         }
-        let length_atom = self.length_atom;
+        let length_atom = self.atom.length;
         let value = self.get_property(p, object, length_atom)?;
         let number = self.to_number(p, value)?;
         Ok(crate::units::to_length(number))
@@ -114,7 +128,11 @@ impl Vm {
     /// The first element a reducer called without an initial value visits
     /// (`ArrayIteration::advance`), skipping what HasProperty finds absent: its accumulator.
     /// `None` when every element is absent.
-    pub(super) fn array_first_present(&mut self, p: &ResidualProgram, iteration: &mut ArrayIteration) -> Result<Option<Value>, JsError> {
+    pub(super) fn array_first_present(
+        &mut self,
+        p: &ResidualProgram,
+        iteration: &mut ArrayIteration,
+    ) -> Result<Option<Value>, JsError> {
         while let Some(index) = iteration.advance() {
             let key = Value::length(index);
             if iteration.typed_array || self.has_property(p, iteration.receiver, key)? {

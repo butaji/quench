@@ -17,6 +17,15 @@ pub(crate) const DIGIT_BITS: u32 = Digit::BITS;
 /// eight-digit (512-bit) operands' product fits.
 pub(crate) const STACK_DIGITS: usize = 16;
 
+/// One digit, as a length in the fixed-size division dispatch.
+const ONE_DIGIT: usize = 1;
+/// Two digits, as a length in the fixed-size division dispatch.
+const PAIR_DIGITS: usize = 2;
+/// A 256-bit field element's digit count.
+const FIELD_DIGITS: usize = 4;
+/// Digits of a field element times another: the wider operand of `(a * b) % p`.
+const FIELD_PRODUCT_DIGITS: usize = 8;
+
 /// `f` over `len` zeroed digits of scratch.
 #[inline(always)]
 pub(crate) fn with_scratch<R>(len: usize, f: impl FnOnce(&mut [Digit]) -> R) -> R {
@@ -31,7 +40,10 @@ pub(crate) fn with_scratch<R>(len: usize, f: impl FnOnce(&mut [Digit]) -> R) -> 
 /// The length of `digits` without its zero top digits.
 #[inline(always)]
 pub(crate) fn normalized_len(digits: &[Digit]) -> usize {
-    digits.iter().rposition(|&digit| digit != 0).map_or(0, |top| top + 1)
+    digits
+        .iter()
+        .rposition(|&digit| digit != 0)
+        .map_or(0, |top| top + 1)
 }
 
 #[inline(always)]
@@ -45,7 +57,9 @@ fn join(high: Digit, low: Digit) -> Wide {
 }
 
 pub(crate) fn cmp(a: &[Digit], b: &[Digit]) -> Ordering {
-    a.len().cmp(&b.len()).then_with(|| a.iter().rev().cmp(b.iter().rev()))
+    a.len()
+        .cmp(&b.len())
+        .then_with(|| a.iter().rev().cmp(b.iter().rev()))
 }
 
 /// `a + b` into `out`, `a.len() >= b.len()`, `out.len() > a.len()`.
@@ -88,20 +102,44 @@ pub(crate) fn mul(a: &[Digit], b: &[Digit], out: &mut [Digit]) -> usize {
             }
         };
     }
-    fixed!((1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2), (2, 3), (2, 4),
-        (3, 1), (3, 2), (3, 3), (3, 4), (4, 1), (4, 2), (4, 3), (4, 4))
+    fixed!(
+        (1, 1),
+        (1, 2),
+        (1, 3),
+        (1, 4),
+        (2, 1),
+        (2, 2),
+        (2, 3),
+        (2, 4),
+        (3, 1),
+        (3, 2),
+        (3, 3),
+        (3, 4),
+        (4, 1),
+        (4, 2),
+        (4, 3),
+        (4, 4)
+    )
 }
 
 /// `mul` of factors of `M` and `N` digits, or of any lengths for 0.
 #[inline(always)]
-fn mul_digits<const M: usize, const N: usize>(a: &[Digit], b: &[Digit], out: &mut [Digit]) -> usize {
-    let (a, b) = (&a[..if M == 0 { a.len() } else { M }], &b[..if N == 0 { b.len() } else { N }]);
+fn mul_digits<const M: usize, const N: usize>(
+    a: &[Digit],
+    b: &[Digit],
+    out: &mut [Digit],
+) -> usize {
+    let (a, b) = (
+        &a[..if M == 0 { a.len() } else { M }],
+        &b[..if N == 0 { b.len() } else { N }],
+    );
     for (shift, &factor) in b.iter().enumerate() {
         let row = &mut out[shift..=shift + a.len()];
         let mut carry: Digit = 0;
         for (slot, &digit) in row.iter_mut().zip(a) {
-            let (low, high) =
-                split(Wide::from(digit) * Wide::from(factor) + Wide::from(*slot) + Wide::from(carry));
+            let (low, high) = split(
+                Wide::from(digit) * Wide::from(factor) + Wide::from(*slot) + Wide::from(carry),
+            );
             *slot = low;
             carry = high;
         }
@@ -143,7 +181,9 @@ pub(crate) fn shr(a: &[Digit], bits: usize, out: &mut [Digit]) -> (usize, bool) 
     } else {
         lost |= kept[0] << (DIGIT_BITS - part) != 0;
         for index in 0..kept.len() {
-            let next = kept.get(index + 1).map_or(0, |&digit| digit << (DIGIT_BITS - part));
+            let next = kept
+                .get(index + 1)
+                .map_or(0, |&digit| digit << (DIGIT_BITS - part));
             out[index] = (kept[index] >> part) | next;
         }
     }
@@ -211,7 +251,11 @@ impl DoubleDivisor {
                 reciprocal = reciprocal.wrapping_sub(1);
             }
         }
-        Self { high, low, reciprocal }
+        Self {
+            high,
+            low,
+            reciprocal,
+        }
     }
 
     /// (`u2`:`u1`:`u0`) / d as the quotient digit and the two-digit remainder,
@@ -242,9 +286,14 @@ impl DoubleDivisor {
 /// smallest shapes, a one-digit divisor and two-digit operands, take a copy of the loops for
 /// their lengths, which the compiler unrolls; every other shape runs the runtime-sized loops
 /// (`div_rem_digits::<0, 0>`), one copy instead of a copy per shape.
-pub(crate) fn div_rem(a: &[Digit], b: &[Digit], quotient: &mut [Digit], remainder: &mut [Digit]) -> (usize, usize) {
+pub(crate) fn div_rem(
+    a: &[Digit],
+    b: &[Digit],
+    quotient: &mut [Digit],
+    remainder: &mut [Digit],
+) -> (usize, usize) {
     macro_rules! fixed {
-        ($(($m:literal, $n:literal)),*) => {
+        ($(($m:ident, $n:ident)),*) => {
             match (a.len(), b.len()) {
                 $(($m, $n) => div_rem_digits::<$m, $n>(a, b, quotient, remainder),)*
                 _ => div_rem_digits::<0, 0>(a, b, quotient, remainder),
@@ -255,9 +304,17 @@ pub(crate) fn div_rem(a: &[Digit], b: &[Digit], quotient: &mut [Digit], remainde
     // Ed25519's `(a * b) % p` divides, const-sized so the loops unroll and no length tests stay.
     // Their bodies stay out of line, so `div_rem` keeps the size the other arms gave it.
     match (a.len(), b.len()) {
-        (4, 4) => field_div_rem::<4, 4>(a, b, quotient, remainder),
-        (8, 4) => field_div_rem::<8, 4>(a, b, quotient, remainder),
-        _ => fixed!((1, 1), (2, 1), (2, 2)),
+        (FIELD_DIGITS, FIELD_DIGITS) => {
+            field_div_rem::<FIELD_DIGITS, FIELD_DIGITS>(a, b, quotient, remainder)
+        }
+        (FIELD_PRODUCT_DIGITS, FIELD_DIGITS) => {
+            field_div_rem::<FIELD_PRODUCT_DIGITS, FIELD_DIGITS>(a, b, quotient, remainder)
+        }
+        _ => fixed!(
+            (ONE_DIGIT, ONE_DIGIT),
+            (PAIR_DIGITS, ONE_DIGIT),
+            (PAIR_DIGITS, PAIR_DIGITS)
+        ),
     }
 }
 
@@ -281,7 +338,10 @@ fn div_rem_digits<const M: usize, const N: usize>(
     quotient: &mut [Digit],
     remainder: &mut [Digit],
 ) -> (usize, usize) {
-    let (m, n) = (if M == 0 { a.len() } else { M }, if N == 0 { b.len() } else { N });
+    let (m, n) = (
+        if M == 0 { a.len() } else { M },
+        if N == 0 { b.len() } else { N },
+    );
     let (a, b) = (&a[..m], &b[..n]);
     let shift = b[n - 1].leading_zeros();
     // Each shifted operand takes one more digit, which stays zero for the divisor.
@@ -291,41 +351,80 @@ fn div_rem_digits<const M: usize, const N: usize>(
         normalize(b, shift, v);
         let v = &v[..n];
         if n == 1 {
-            let divisor = Divisor::new(v[0]);
-            // The shift's carry digit is below the shifted divisor.
-            let mut rest = u[m];
-            for index in (0..m).rev() {
-                (quotient[index], rest) = divisor.div(rest, u[index]);
-            }
-            remainder[0] = rest >> shift;
-            return (normalized_len(&quotient[..m]), usize::from(remainder[0] != 0));
+            return divide_by_digit(u, m, shift, v[0], quotient, remainder);
         }
         let divisor = DoubleDivisor::new(v[n - 1], v[n - 2]);
-        // Each step divides the window's top digits, below the divisor times the digit base,
-        // and leaves the window's remainder in its low `n` digits, the next window's top.
-        for j in (0..=m - n).rev() {
-            let window = &mut u[j..=j + n];
-            if window[n] == divisor.high && window[n - 1] == divisor.low {
-                // The quotient digit is B − 1, which the three-by-two division cannot give.
-                sub_mul(&mut window[..n], v, Digit::MAX);
-                quotient[j] = Digit::MAX;
-                continue;
-            }
-            let (mut estimate, rest) = divisor.div(window[n], window[n - 1], window[n - 2]);
-            let borrow = sub_mul(&mut window[..n - 2], &v[..n - 2], estimate);
-            let (rest, borrowed) = rest.overflowing_sub(Wide::from(borrow));
-            (window[n - 2], window[n - 1]) = split(rest);
-            if borrowed {
-                // The estimate was one too large: add the divisor back once.
-                let carry = add_into(&mut window[..n], v);
-                debug_assert!(carry);
-                estimate -= 1;
-            }
-            quotient[j] = estimate;
-        }
+        divide_by_divisor(u, v, m, divisor, quotient);
         denormalize(&u[..n], shift, remainder);
-        (normalized_len(&quotient[..=m - n]), normalized_len(&remainder[..n]))
+        (
+            normalized_len(&quotient[..=m - n]),
+            normalized_len(&remainder[..n]),
+        )
     })
+}
+
+/// Divides the normalized `m + 1`-digit dividend `u` by one normalized digit: the quotient
+/// goes to `quotient[..m]`, the remainder, unshifted, to `remainder[0]`.
+#[inline]
+fn divide_by_digit(
+    u: &[Digit],
+    m: usize,
+    shift: u32,
+    divisor: Digit,
+    quotient: &mut [Digit],
+    remainder: &mut [Digit],
+) -> (usize, usize) {
+    let divisor = Divisor::new(divisor);
+    // The shift's carry digit is below the shifted divisor.
+    let mut rest = u[m];
+    for index in (0..m).rev() {
+        (quotient[index], rest) = divisor.div(rest, u[index]);
+    }
+    remainder[0] = rest >> shift;
+    (
+        normalized_len(&quotient[..m]),
+        usize::from(remainder[0] != 0),
+    )
+}
+
+/// Algorithm D's quotient loop over the normalized dividend `u` and the `n`-digit normalized
+/// divisor `v` (`n >= 2`): the quotient goes to `quotient[..=m - n]`, the remainder stays in
+/// the low `n` digits of `u`.
+#[inline]
+fn divide_by_divisor(
+    u: &mut [Digit],
+    v: &[Digit],
+    m: usize,
+    divisor: DoubleDivisor,
+    quotient: &mut [Digit],
+) {
+    let n = v.len();
+    // Each step divides the window's top digits, below the divisor times the digit base,
+    // and leaves the window's remainder in its low `n` digits, the next window's top.
+    for j in (0..=m - n).rev() {
+        let window = &mut u[j..=j + n];
+        if window[n] == divisor.high && window[n - 1] == divisor.low {
+            // The quotient digit is B − 1, which the three-by-two division cannot give.
+            sub_mul(&mut window[..n], v, Digit::MAX);
+            quotient[j] = Digit::MAX;
+            continue;
+        }
+        let (mut estimate, rest) = divisor.div(window[n], window[n - 1], window[n - PAIR_DIGITS]);
+        let borrow = sub_mul(
+            &mut window[..n - PAIR_DIGITS],
+            &v[..n - PAIR_DIGITS],
+            estimate,
+        );
+        let (rest, borrowed) = rest.overflowing_sub(Wide::from(borrow));
+        (window[n - PAIR_DIGITS], window[n - 1]) = split(rest);
+        if borrowed {
+            // The estimate was one too large: add the divisor back once.
+            let carry = add_into(&mut window[..n], v);
+            debug_assert!(carry);
+            estimate -= 1;
+        }
+        quotient[j] = estimate;
+    }
 }
 
 /// `a << shift` into `out[..=a.len()]`, `shift < DIGIT_BITS`: Algorithm D's normalization.
@@ -345,7 +444,9 @@ fn normalize(a: &[Digit], shift: u32, out: &mut [Digit]) {
 #[inline(always)]
 fn denormalize(a: &[Digit], shift: u32, out: &mut [Digit]) {
     for (index, slot) in out[..a.len()].iter_mut().enumerate() {
-        let next = a.get(index + 1).map_or(0, |&digit| (digit << 1) << (DIGIT_BITS - 1 - shift));
+        let next = a
+            .get(index + 1)
+            .map_or(0, |&digit| (digit << 1) << (DIGIT_BITS - 1 - shift));
         *slot = (a[index] >> shift) | next;
     }
 }

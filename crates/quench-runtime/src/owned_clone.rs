@@ -77,11 +77,7 @@ struct Capture {
     nodes: Vec<Option<Node>>,
 }
 impl Capture {
-    fn value(
-        &mut self,
-        c: &mut NativeContext<'_>,
-        r: RootId,
-    ) -> Result<Value, RootedError> {
+    fn value(&mut self, c: &mut NativeContext<'_>, r: RootId) -> Result<Value, RootedError> {
         let v = c
             .rooted_value(r)
             .ok_or_else(|| RootedError::host("invalid clone root"))?;

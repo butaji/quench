@@ -11,6 +11,8 @@
 
 use super::buffer_bytes::buffer_relocations;
 use super::cell::{TYPED_ARRAYS, TypedArrayKind};
+use crate::staged::layout_offsets as L;
+pub use crate::staged::layout_offsets::NATIVE_TYPED_ARRAY_LAYOUT;
 use crate::staged::record_heads::NativeViewHead;
 
 /// The kind byte of a view that is no typed array (a DataView): no native element has it.
@@ -58,7 +60,17 @@ impl Clone for NativeView {
 
 impl NativeView {
     fn unpublished(kind: u8) -> Self {
-        Self { head: NativeViewHead { data: 0, stamp: u64::MAX, length: 0, kind, detached: 1, unshared: 0, home: std::ptr::null_mut() } }
+        Self {
+            head: NativeViewHead {
+                data: 0,
+                stamp: u64::MAX,
+                length: 0,
+                kind,
+                detached: 1,
+                unshared: 0,
+                home: std::ptr::null_mut(),
+            },
+        }
     }
 
     /// Publishes the view's elements: `length` of them from `data`, over bytes `unshared` or not.
@@ -68,6 +80,7 @@ impl NativeView {
     }
 
     /// The kind of a typed array's view; a DataView's has none.
+    #[quench_macros::test_visible]
     #[inline]
     pub(crate) fn kind(&self) -> TypedArrayKind {
         TYPED_ARRAYS[usize::from(self.kind)].kind
@@ -112,105 +125,39 @@ impl Drop for NativeView {
 /// Entries a page of `TypedViewTable` holds, a power of two so a slot is a page and an entry by shift and mask.
 const PAGE_ENTRIES: usize = 1 << PAGE_SHIFT;
 const PAGE_SHIFT: u32 = crate::staged::layout_offsets::TYPED_PAGE_SHIFT;
-/// A page of entries is one memory page, the unit the kernel faulting it in names.
-const _: () = assert!(PAGE_ENTRIES * std::mem::size_of::<usize>() == quench_alloc::PAGE_BYTES);
 
 /// The view records of a heap's typed arrays, by legacy slot, in zeroed pages of `PAGE_ENTRIES`
 /// words behind a directory of page addresses: zero where the slot is no typed array. Its
 /// cost is one word per slot up to the highest slot a typed array has taken, in whole pages.
-/// The directory spans every page the slot table's `LEGACY_SLOT_CAPACITY` slots can name, and
-/// is mapped at the first typed array as kernel-zero pages it faults in one at a time, so a
-/// heap whose typed arrays stay in low slots commits few directory pages. It never moves:
-/// native code that read its base reads a live directory whatever ran since, and a stale page
-/// count only sends it out of line. Pages never move either, so a record's entry stays where
-/// its `home` names it.
+/// The directory is reserved whole at the first typed array (one word per page a `u32` slot can
+/// name, zeroed by the allocator's untouched pages), so it never moves: native code that read its
+/// base reads a live directory whatever ran since, and a stale page count only sends it out of line.
+/// Pages never move either, so a record's entry stays where its `home` names it.
+#[derive(Default)]
 pub(super) struct TypedViewTable {
     pages: Vec<Box<[usize]>>,
-    directory: Directory,
+    directory: Box<[usize]>,
 }
 
-impl Default for TypedViewTable {
-    fn default() -> Self {
-        Self { pages: Vec::new(), directory: Directory::unmapped() }
-    }
-}
-
-/// The pages a heap's slots can name: the slot table reserves `LEGACY_SLOT_CAPACITY` slots
-/// (`heap::cell`), so no slot names a directory page past these.
-const DIRECTORY_PAGES: usize = super::LEGACY_SLOT_CAPACITY >> PAGE_SHIFT;
-const DIRECTORY_BYTES: usize = DIRECTORY_PAGES * std::mem::size_of::<usize>();
-const _: () = assert!(DIRECTORY_BYTES.is_multiple_of(quench_alloc::PAGE_BYTES));
-
-/// The directory's one mapping: `DIRECTORY_PAGES` words, zero from the kernel and faulted a
-/// page at a time as the slots that page covers first take an entry, so a range of slots no
-/// typed array uses is never resident. Its address never changes, as native code holds it.
-struct Directory {
-    base: *mut usize,
-}
-
-impl Directory {
-    const fn unmapped() -> Self {
-        Self { base: std::ptr::null_mut() }
-    }
-
-    /// Maps the directory once; `false` where the host refuses it, which leaves every typed
-    /// array on the VM's path rather than the native one.
-    fn map(&mut self) -> bool {
-        if !self.base.is_null() {
-            return true;
-        }
-        // SAFETY: a fresh anonymous mapping; a word past the slots a view took reads zero,
-        // which names no record.
-        let mapped = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                DIRECTORY_BYTES,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                -1,
-                0,
-            )
-        };
-        if mapped == libc::MAP_FAILED {
-            return false;
-        }
-        self.base = mapped.cast();
-        true
-    }
-
-    /// The directory's base; a dangling address while unmapped, which no reader may index.
-    fn base(&self) -> *const usize {
-        if self.base.is_null() { std::ptr::NonNull::<usize>::dangling().as_ptr() } else { self.base }
-    }
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        if !self.base.is_null() {
-            // SAFETY: the pair `map` made, and no reader holds it once the heap goes.
-            unsafe { libc::munmap(self.base.cast(), DIRECTORY_BYTES) };
-        }
-    }
-}
+/// The pages a `u32` slot can name: the directory's fixed length.
+const DIRECTORY_PAGES: usize = 1 << (u32::BITS - PAGE_SHIFT);
 
 impl TypedViewTable {
     /// The directory's base and its page count.
     #[inline]
     pub(super) fn directory(&self) -> (*const usize, usize) {
-        (self.directory.base(), self.pages.len())
+        (self.directory.as_ptr(), self.pages.len())
     }
 
     /// Names the record `view` of the typed array in legacy slot `slot`.
     pub(super) fn register(&mut self, slot: u32, view: &mut NativeView) {
         let page = slot as usize >> PAGE_SHIFT;
-        debug_assert!(page < DIRECTORY_PAGES, "a legacy slot lies within the slot table");
-        if !self.directory.map() {
-            return;
+        if self.directory.is_empty() {
+            self.directory = vec![0_usize; DIRECTORY_PAGES].into_boxed_slice();
         }
         while self.pages.len() <= page {
             let mut entries = vec![0_usize; PAGE_ENTRIES].into_boxed_slice();
-            // SAFETY: a page below `DIRECTORY_PAGES`, in the mapping's `DIRECTORY_PAGES` words.
-            unsafe { *self.directory.base.add(self.pages.len()) = entries.as_mut_ptr().addr() };
+            self.directory[self.pages.len()] = entries.as_mut_ptr().addr();
             self.pages.push(entries);
         }
         let entry = &mut self.pages[page][slot as usize & (PAGE_ENTRIES - 1)];
@@ -218,38 +165,6 @@ impl TypedViewTable {
         *entry = std::ptr::from_mut(view).addr();
     }
 }
-
-/// The native reader's view of a typed array's record: the table entry holds the record's
-/// address (`entry_size` bytes), a slot's page is `slot >> page_shift` of the directory and its
-/// entry `slot & page_mask` of that page, and these are the byte offsets of the prefix's fields
-/// from the record. A consumer resolves a typed array's value to its entry by the slot index, proves the
-/// record's kind, that its `stamp` is the current `buffer_relocations` and that it is not
-/// `detached`, and reads `data` and `length`; a store also requires the bytes `unshared`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeTypedArrayLayout {
-    pub entry_size: usize,
-    pub page_shift: u32,
-    pub page_mask: usize,
-    pub kind_offset: usize,
-    pub detached_offset: usize,
-    pub unshared_offset: usize,
-    pub data_offset: usize,
-    pub length_offset: usize,
-    pub stamp_offset: usize,
-}
-
-/// Layout facts for code generators which read a typed array's elements in place.
-pub const NATIVE_TYPED_ARRAY_LAYOUT: NativeTypedArrayLayout = NativeTypedArrayLayout {
-    entry_size: std::mem::size_of::<usize>(),
-    page_shift: PAGE_SHIFT,
-    page_mask: PAGE_ENTRIES - 1,
-    kind_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, kind),
-    detached_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, detached),
-    unshared_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, unshared),
-    data_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, data),
-    length_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, length),
-    stamp_offset: super::cell::NATIVE_VIEW_OFFSET + std::mem::offset_of!(NativeView, head) + std::mem::offset_of!(NativeViewHead, stamp),
-};
 
 #[cfg(test)]
 mod tests {
@@ -264,13 +179,35 @@ mod tests {
         };
         let layout = NATIVE_TYPED_ARRAY_LAYOUT;
         let at = |offset: usize| (std::ptr::from_ref(&record).addr() + offset) as *const u8;
-        assert_eq!(std::ptr::from_ref(&record.native).addr(), std::ptr::from_ref(&record).addr(), "the prefix is first");
-        assert_eq!(at(layout.kind_offset), std::ptr::from_ref(&record.native.kind));
-        assert_eq!(at(layout.detached_offset), std::ptr::from_ref(&record.native.detached));
-        assert_eq!(at(layout.unshared_offset), std::ptr::from_ref(&record.native.unshared));
-        assert_eq!(at(layout.data_offset), std::ptr::from_ref(&record.native.data).cast());
-        assert_eq!(at(layout.length_offset), std::ptr::from_ref(&record.native.length).cast());
-        assert_eq!(at(layout.stamp_offset), std::ptr::from_ref(&record.native.stamp).cast());
+        assert_eq!(
+            std::ptr::from_ref(&record.native).addr(),
+            std::ptr::from_ref(&record).addr(),
+            "the prefix is first"
+        );
+        assert_eq!(
+            at(layout.kind_offset),
+            std::ptr::from_ref(&record.native.kind)
+        );
+        assert_eq!(
+            at(layout.detached_offset),
+            std::ptr::from_ref(&record.native.detached)
+        );
+        assert_eq!(
+            at(layout.unshared_offset),
+            std::ptr::from_ref(&record.native.unshared)
+        );
+        assert_eq!(
+            at(layout.data_offset),
+            std::ptr::from_ref(&record.native.data).cast()
+        );
+        assert_eq!(
+            at(layout.length_offset),
+            std::ptr::from_ref(&record.native.length).cast()
+        );
+        assert_eq!(
+            at(layout.stamp_offset),
+            std::ptr::from_ref(&record.native.stamp).cast()
+        );
     }
 
     #[test]
@@ -281,7 +218,11 @@ mod tests {
         let slot = PAGE_ENTRIES as u32 + 7;
         table.register(slot, &mut view);
         assert_eq!(table.directory().1, 2, "the pages up to the slot's");
-        let entry = || unsafe { (table.directory().0.add(1).read() as *const usize).add(7).read() };
+        let entry = || unsafe {
+            (table.directory().0.add(1).read() as *const usize)
+                .add(7)
+                .read()
+        };
         assert_eq!(entry(), std::ptr::from_ref(&*view).addr());
         assert_eq!(view.kind(), TypedArrayKind::Float64);
         let copy = view.clone();
@@ -297,9 +238,53 @@ mod tests {
         let mut view = NativeView::default();
         assert_eq!(view.detached, 1, "a new view is unpublished");
         view.publish(bytes.as_mut_ptr(), 2, true);
-        assert_eq!((view.detached, view.unshared, view.length, view.data), (0, 1, 2, bytes.as_ptr().addr()));
+        assert_eq!(
+            (view.detached, view.unshared, view.length, view.data),
+            (0, 1, 2, bytes.as_ptr().addr())
+        );
         assert_eq!(view.stamp, buffer_relocations());
         view.retract();
         assert_eq!(view.detached, 1);
     }
 }
+
+// The shared layout numbers (`staged::layout_offsets`) are this build's own.
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.entry_size == std::mem::size_of::<usize>());
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_shift == PAGE_SHIFT);
+const _: () = assert!(L::NATIVE_TYPED_ARRAY_LAYOUT.page_mask == PAGE_ENTRIES - 1);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.kind_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, kind)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.detached_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, detached)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.unshared_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, unshared)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.data_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, data)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.length_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, length)
+);
+const _: () = assert!(
+    L::NATIVE_TYPED_ARRAY_LAYOUT.stamp_offset
+        == super::cell::NATIVE_VIEW_OFFSET
+            + std::mem::offset_of!(NativeView, head)
+            + std::mem::offset_of!(NativeViewHead, stamp)
+);

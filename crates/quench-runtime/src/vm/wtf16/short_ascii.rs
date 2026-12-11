@@ -1,5 +1,5 @@
 //! Inline ASCII text: read as a `str`, and joined without leaving its inline form.
-use super::{ShortAscii, SHORT_ASCII_CAPACITY};
+use super::{SHORT_ASCII_CAPACITY, ShortAscii};
 
 /// The bytes of one word of an inline-text comparison, and the words that cover the text.
 const COMPARED_WORD: usize = size_of::<u64>();
@@ -24,20 +24,28 @@ impl ShortAscii {
             }
             words
         };
-        words(self).cmp(&words(other)).then(self.length.cmp(&other.length))
+        words(self)
+            .cmp(&words(other))
+            .then(self.length.cmp(&other.length))
     }
 
     /// This text then `tail`, when both fit inline: whole fixed-size copies, as both pad their
     /// unused bytes with zero.
     #[inline(always)]
     pub(super) fn joined(&self, tail: &Self) -> Option<Self> {
-        let (head_length, length) = (usize::from(self.length), usize::from(self.length) + usize::from(tail.length));
+        let (head_length, length) = (
+            usize::from(self.length),
+            usize::from(self.length) + usize::from(tail.length),
+        );
         if length > SHORT_ASCII_CAPACITY {
             return None;
         }
         let mut bytes = [0; SHORT_ASCII_CAPACITY + SHORT_ASCII_CAPACITY];
         bytes[..SHORT_ASCII_CAPACITY].copy_from_slice(&self.bytes);
         bytes[head_length..head_length + SHORT_ASCII_CAPACITY].copy_from_slice(&tail.bytes);
-        Some(Self { length: length as u8, bytes: bytes[..SHORT_ASCII_CAPACITY].try_into().ok()? })
+        Some(Self {
+            length: length as u8,
+            bytes: bytes[..SHORT_ASCII_CAPACITY].try_into().ok()?,
+        })
     }
 }

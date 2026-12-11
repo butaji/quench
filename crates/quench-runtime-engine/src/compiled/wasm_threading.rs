@@ -1,6 +1,9 @@
 //! Jump threading and unrolling: copies of a path to a branch table along a known selector, and unrollable loops.
 
 use super::*;
+use quench_runtime::bitset::BitSet;
+/// The smallest unroll factor that is worth a loop's copies.
+const MIN_UNROLL_FACTOR: usize = 2;
 
 /// Where a threaded copy continues once its path is done.
 #[derive(Clone, Copy)]
@@ -47,36 +50,22 @@ pub(super) struct UnrolledLoop {
 /// Whether `op` may sit in an unrolled body: no call, and no operation that calls out to the
 /// VM or ends the body other than by a branch out of the loop.
 fn unrollable_op(op: Op) -> bool {
-    !op.traits().has(quench_runtime::bytecode::Traits::UNROLL_EXCLUDED)
+    !op.traits()
+        .has(quench_runtime::bytecode::Traits::UNROLL_EXCLUDED)
 }
 
 /// The innermost loops to unroll, by latch: a back edge from `latch` to `header` whose body
 /// `header..=latch` runs straight through but for branches that leave the loop, has no other
 /// entry, and fits the budget at least twice.
-pub(super) fn unrollable_loops(instructions: &[WideInstruction], plan: &Plan) -> Vec<Option<UnrolledLoop>> {
-    let mut entered = vec![false; instructions.len() + 1];
-    for (pc, instruction) in instructions.iter().enumerate() {
-        if !plan.reachable(pc) {
-            continue;
-        }
-        match instruction.op().control_flow_layout() {
-            ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
-                entered[instruction.jump_target() as usize] = true;
-            }
-            ControlFlowLayout::BranchTable => {
-                for entry in quench_runtime::bytecode::branch_table_entries(pc, *instruction) {
-                    entered[instructions[entry].jump_target() as usize] = true;
-                }
-            }
-            _ => {}
-        }
-    }
+pub(super) fn unrollable_loops(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+) -> Vec<Option<UnrolledLoop>> {
+    let entered = entered_targets(instructions, plan);
     let mut loops = vec![None; instructions.len()];
     for (latch, instruction) in instructions.iter().enumerate() {
         let layout = instruction.op().control_flow_layout();
-        if !plan.reachable(latch)
-            || !layout.jumps()
-        {
+        if !plan.reachable(latch) || !layout.jumps() {
             continue;
         }
         let header = instruction.jump_target() as usize;
@@ -85,25 +74,59 @@ pub(super) fn unrollable_loops(instructions: &[WideInstruction], plan: &Plan) ->
         }
         let length = latch - header + 1;
         let factor = (UNROLL_BUDGET / length).min(MAX_UNROLL_FACTOR);
-        if factor < 2 {
+        if factor < MIN_UNROLL_FACTOR {
             continue;
         }
-        let straight = (header..latch).all(|pc| {
-            let body = instructions[pc];
-            plan.reachable(pc)
-                && unrollable_op(body.op())
-                && !wasm_call_stage::is_tail_call(body)
-                && match body.op().control_flow_layout() {
-                    ControlFlowLayout::Fallthrough => true,
-                    ControlFlowLayout::ConditionalJump => body.jump_target() as usize > latch,
-                    _ => false,
-                }
-        });
-        if straight && !entered[header + 1..=latch].iter().any(|&entered| entered) {
+        if straight_body(instructions, plan, header, latch)
+            && !(header + 1..=latch).any(|pc| entered.contains(pc))
+        {
             loops[latch] = Some(UnrolledLoop { header, factor });
         }
     }
     loops
+}
+
+/// Per PC (and past the last), whether a reachable jump or branch-table entry leads to it.
+fn entered_targets(instructions: &[WideInstruction], plan: &Plan) -> BitSet {
+    let mut entered = BitSet::new(instructions.len() + 1);
+    for (pc, instruction) in instructions.iter().enumerate() {
+        if !plan.reachable(pc) {
+            continue;
+        }
+        match instruction.op().control_flow_layout() {
+            ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
+                entered.insert(instruction.jump_target() as usize);
+            }
+            ControlFlowLayout::BranchTable => {
+                for entry in quench_runtime::bytecode::branch_table_entries(pc, *instruction) {
+                    entered.insert(instructions[entry].jump_target() as usize);
+                }
+            }
+            _ => {}
+        }
+    }
+    entered
+}
+
+/// Whether the body `header..latch` runs straight through: each instruction is unrollable, not a
+/// tail call, and falls through or branches out past the latch.
+fn straight_body(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    header: usize,
+    latch: usize,
+) -> bool {
+    (header..latch).all(|pc| {
+        let body = instructions[pc];
+        plan.reachable(pc)
+            && unrollable_op(body.op())
+            && !wasm_call_stage::is_tail_call(body)
+            && match body.op().control_flow_layout() {
+                ControlFlowLayout::Fallthrough => true,
+                ControlFlowLayout::ConditionalJump => body.jump_target() as usize > latch,
+                _ => false,
+            }
+    })
 }
 
 /// A copy of the instructions from a jump target to a branch table, for a
@@ -144,7 +167,11 @@ fn writes_register(instruction: WideInstruction, register: u16) -> bool {
 
 /// Whether conditional jump `instruction` is taken when `register` holds
 /// `value`, if that alone decides it.
-pub(super) fn decided_branch(instruction: WideInstruction, register: u16, value: i32) -> Option<bool> {
+pub(super) fn decided_branch(
+    instruction: WideInstruction,
+    register: u16,
+    value: i32,
+) -> Option<bool> {
     if instruction.a() != register {
         return None;
     }
@@ -179,74 +206,8 @@ pub(super) fn thread_path(
     selector: u16,
     value: i32,
 ) -> Option<Thread> {
-    fn walk(
-        instructions: &[WideInstruction],
-        plan: &Plan,
-        pc: usize,
-        selector: u16,
-        value: i32,
-        path: &mut Vec<usize>,
-    ) -> Option<ThreadEnd> {
-        if path.len() == THREAD_BUDGET || !plan.reachable(pc) {
-            return None;
-        }
-        let instruction = *instructions.get(pc)?;
-        // A tail call ends its function: a copy cannot continue past it.
-        if writes_register(instruction, selector) || wasm_call_stage::is_tail_call(instruction) {
-            return None;
-        }
-        path.push(pc);
-        let end = match instruction.op().control_flow_layout() {
-            ControlFlowLayout::BranchTable if instruction.a() == selector => {
-                let entries: Vec<usize> = quench_runtime::bytecode::branch_table_entries(pc, instruction)
-                    .map(|entry| instructions[entry].jump_target() as usize)
-                    .collect();
-                let (default, cases) = entries.split_last()?;
-                let case = usize::try_from(value as u32).ok();
-                Some(ThreadEnd::Case(
-                    *case.and_then(|case| cases.get(case)).unwrap_or(default),
-                ))
-            }
-            ControlFlowLayout::Fallthrough => {
-                walk(instructions, plan, pc + 1, selector, value, path)
-            }
-            ControlFlowLayout::Jump => walk(
-                instructions,
-                plan,
-                instruction.jump_target() as usize,
-                selector,
-                value,
-                path,
-            ),
-            ControlFlowLayout::ConditionalJump => {
-                let target = instruction.jump_target() as usize;
-                match decided_branch(instruction, selector, value) {
-                    Some(taken) => {
-                        let next = if taken { target } else { pc + 1 };
-                        let length = path.len();
-                        walk(instructions, plan, next, selector, value, path).or_else(|| {
-                            path.truncate(length);
-                            Some(ThreadEnd::Exit(next))
-                        })
-                    }
-                    None => [target, pc + 1].into_iter().find_map(|next| {
-                        let length = path.len();
-                        walk(instructions, plan, next, selector, value, path).or_else(|| {
-                            path.truncate(length);
-                            None
-                        })
-                    }),
-                }
-            }
-            _ => None,
-        };
-        if end.is_none() {
-            path.pop();
-        }
-        end
-    }
     let mut path = Vec::new();
-    let end = walk(instructions, plan, start, selector, value, &mut path)?;
+    let end = thread_walk(instructions, plan, start, selector, value, &mut path)?;
     Some(Thread {
         selector,
         value,
@@ -255,10 +216,127 @@ pub(super) fn thread_path(
     })
 }
 
+/// `thread_path`'s walk from `pc`, the instructions it has passed in `path`.
+fn thread_walk(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    pc: usize,
+    selector: u16,
+    value: i32,
+    path: &mut Vec<usize>,
+) -> Option<ThreadEnd> {
+    if path.len() == THREAD_BUDGET || !plan.reachable(pc) {
+        return None;
+    }
+    let instruction = *instructions.get(pc)?;
+    // A tail call ends its function: a copy cannot continue past it.
+    if writes_register(instruction, selector) || wasm_call_stage::is_tail_call(instruction) {
+        return None;
+    }
+    path.push(pc);
+    let end = match instruction.op().control_flow_layout() {
+        ControlFlowLayout::BranchTable if instruction.a() == selector => {
+            return branch_table_end(instructions, pc, instruction, value);
+        }
+        layout => thread_successor(
+            instructions,
+            plan,
+            (pc, instruction, layout),
+            (selector, value),
+            path,
+        ),
+    };
+    if end.is_none() {
+        path.pop();
+    }
+    end
+}
+
+/// The end of a thread through a `pc` that is not a branch table on the selector: its fall-through, jump or
+/// conditional successor.
+fn thread_successor(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    (pc, instruction, layout): (usize, WideInstruction, ControlFlowLayout),
+    (selector, value): (u16, i32),
+    path: &mut Vec<usize>,
+) -> Option<ThreadEnd> {
+    match layout {
+        ControlFlowLayout::Fallthrough => {
+            thread_walk(instructions, plan, pc + 1, selector, value, path)
+        }
+        ControlFlowLayout::Jump => thread_walk(
+            instructions,
+            plan,
+            instruction.jump_target() as usize,
+            selector,
+            value,
+            path,
+        ),
+        ControlFlowLayout::ConditionalJump => {
+            conditional_end(instructions, plan, pc, instruction, selector, value, path)
+        }
+        _ => None,
+    }
+}
+
+/// The end of a threaded copy at the branch table `instruction` at `pc`, on a selector holding
+/// `value`: the case it takes, or its default.
+fn branch_table_end(
+    instructions: &[WideInstruction],
+    pc: usize,
+    instruction: WideInstruction,
+    value: i32,
+) -> Option<ThreadEnd> {
+    let entries: Vec<usize> = quench_runtime::bytecode::branch_table_entries(pc, instruction)
+        .map(|entry| instructions[entry].jump_target() as usize)
+        .collect();
+    let (default, cases) = entries.split_last()?;
+    let case = usize::try_from(value as u32).ok();
+    Some(ThreadEnd::Case(
+        *case.and_then(|case| cases.get(case)).unwrap_or(default),
+    ))
+}
+
+/// The end of a threaded copy at the conditional jump `instruction` at `pc`: the branch the value
+/// decides, else whichever branch a copy reaches first.
+fn conditional_end(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    pc: usize,
+    instruction: WideInstruction,
+    selector: u16,
+    value: i32,
+    path: &mut Vec<usize>,
+) -> Option<ThreadEnd> {
+    let target = instruction.jump_target() as usize;
+    match decided_branch(instruction, selector, value) {
+        Some(taken) => {
+            let next = if taken { target } else { pc + 1 };
+            let length = path.len();
+            thread_walk(instructions, plan, next, selector, value, path).or_else(|| {
+                path.truncate(length);
+                Some(ThreadEnd::Exit(next))
+            })
+        }
+        None => [target, pc + 1].into_iter().find_map(|next| {
+            let length = path.len();
+            thread_walk(instructions, plan, next, selector, value, path).or_else(|| {
+                path.truncate(length);
+                None
+            })
+        }),
+    }
+}
+
 /// The straight-line copy from jump target `start` to the branch table it
 /// reaches, within the threading budget; the table is the path's last
 /// instruction.
-pub(super) fn dispatch_path(instructions: &[WideInstruction], plan: &Plan, start: usize) -> Option<Thread> {
+pub(super) fn dispatch_path(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    start: usize,
+) -> Option<Thread> {
     let mut path = Vec::new();
     let mut pc = start;
     loop {

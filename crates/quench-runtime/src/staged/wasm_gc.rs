@@ -48,11 +48,23 @@ pub trait WasmGc: MachineStage {
     fn field_slot(&mut self, reference: Self::Word, index: Self::Word) -> Self::Word;
     /// `field_slot` for a struct field read, at the field's static payload `offset` where the lowering
     /// carried it. A stage computes the address inline from `offset` when it can; the default is `field_slot`.
-    fn struct_slot(&mut self, reference: Self::Word, index: Self::Word, _offset: Option<u32>) -> Self::Word {
+    fn struct_slot(
+        &mut self,
+        reference: Self::Word,
+        index: Self::Word,
+        _offset: Option<u32>,
+    ) -> Self::Word {
         self.field_slot(reference, index)
     }
     /// `field_slot` for an array element read, which a stage may compute inline at the element's stride.
-    fn element_slot(&mut self, reference: Self::Word, index: Self::Word, _field: GcField) -> Self::Word { self.field_slot(reference, index) }
+    fn element_slot(
+        &mut self,
+        reference: Self::Word,
+        index: Self::Word,
+        _field: GcField,
+    ) -> Self::Word {
+        self.field_slot(reference, index)
+    }
     /// `field_slot` for a store into the field: the same address, past the write barrier a store
     /// into the object requires. Reads never take it, so a read of a field is barrier-free.
     fn field_slot_for_write(&mut self, reference: Self::Word, index: Self::Word) -> Self::Word;
@@ -70,10 +82,21 @@ pub trait WasmGc: MachineStage {
     /// The flag that the elements of array `source` are storable in array `destination`.
     fn storage_admits(&mut self, source: Self::Word, destination: Self::Word) -> Self::Word;
     /// The flag that `extent` fields from `index` pass the end of the object `reference`'s fields.
-    fn fields_exceed(&mut self, reference: Self::Word, index: Self::Word, extent: Self::Word) -> Self::Word;
+    fn fields_exceed(
+        &mut self,
+        reference: Self::Word,
+        index: Self::Word,
+        extent: Self::Word,
+    ) -> Self::Word;
     /// Stores the value bits `value` in `extent` elements of the array `reference` from `index`,
     /// each in the element storage.
-    fn fill_fields(&mut self, reference: Self::Word, index: Self::Word, extent: Self::Word, value: Self::Word);
+    fn fill_fields(
+        &mut self,
+        reference: Self::Word,
+        index: Self::Word,
+        extent: Self::Word,
+        value: Self::Word,
+    );
     /// Copies `extent` stored fields of `source` from `input` into `destination` from `output`.
     fn copy_fields(
         &mut self,
@@ -84,179 +107,20 @@ pub trait WasmGc: MachineStage {
         extent: Self::Word,
     );
     /// The flag that `reference` passes a cast to `target`, a type of `declarations`.
-    fn admits(&mut self, reference: Self::Word, target: ReferenceTarget, declarations: &WasmTypes) -> Self::Word;
+    fn admits(
+        &mut self,
+        reference: Self::Word,
+        target: ReferenceTarget,
+        declarations: &WasmTypes,
+    ) -> Self::Word;
     /// Continues where `flag` is 0; where it is 1, rejects with `reason`: a validation failure of
     /// the module, which the rules never reach for a validated one.
     fn reject_when(&mut self, flag: Self::Word, reason: &'static str) -> Result<(), Self::Exit>;
 }
 
-/// The flag of the negation of `flag`.
-#[inline(always)]
-fn negated<S: MachineStage>(stage: &mut S, flag: S::Word) -> S::Word {
-    stage.operate_unary(Unary::EqualZero, Width::I32, flag)
-}
-
-/// The checks of a reference to an aggregate before its field `index` is read or written: a null
-/// reference traps as its aggregate's null trap, then a struct's missing field is rejected or an
-/// array's element past the end traps. A struct read a stage proves (`PROVEN_STRUCT_READS`) has no
-/// missing-field test. The field's address, which the access then uses.
-#[inline(always)]
-fn locate<S: WasmGc>(
-    stage: &mut S,
-    aggregate: Aggregate,
-    reference: S::Word,
-    index: S::Word,
-    field: GcField,
-    offset: Option<u32>,
-    write: bool,
-) -> Result<S::Word, S::Exit> {
-    let null = stage.is_null(reference);
-    stage.trap_when(null, aggregate.null_trap())?;
-    let slot = if write { stage.field_slot_for_write(reference, index) }
-        else if aggregate == Aggregate::Array { stage.element_slot(reference, index, field) }
-        else { stage.struct_slot(reference, index, offset) };
-    if aggregate == Aggregate::Struct && !write && S::PROVEN_STRUCT_READS {
-        // Validation proved the field present, and the stage's address needs no test.
-        return Ok(slot);
-    }
-    let missing = stage.operate_unary(Unary::EqualZero, Width::I64, slot);
-    match aggregate {
-        Aggregate::Struct => stage.reject_when(missing, "invalid Wasm aggregate reference")?,
-        Aggregate::Array => stage.trap_when(missing, WasmTrap::OutOfBoundsArray)?,
-    }
-    Ok(slot)
-}
-
-/// The field `index` of `reference` as a `struct.get` or `array.get` reads it: a signed packed read
-/// sign-extends the packed bits (shifted to the top and back down arithmetically); the others return
-/// the stored word. `offset` is a struct field's static payload offset where the lowering carried it.
-#[inline(always)]
-pub fn field_read<S: WasmGc>(
-    stage: &mut S,
-    aggregate: Aggregate,
-    reference: S::Word,
-    index: S::Word,
-    field: GcField,
-    access: GcFieldAccess,
-    offset: Option<u32>,
-) -> Result<S::Word, S::Exit> {
-    let slot = locate(stage, aggregate, reference, index, field, offset, false)?;
-    let stored = stage.read_slot(slot, field);
-    let bits = match (access, field.packed_bits()) {
-        (GcFieldAccess::ReadSigned, Some(bits)) => bits,
-        _ => return Ok(stored),
-    };
-    let shift = stage.constant(Width::I64, i64::from(u64::BITS - bits));
-    let high = stage.operate(Binary::ShiftLeft, Width::I64, stored, shift);
-    Ok(stage.operate(Binary::ShiftRightSigned, Width::I64, high, shift))
-}
-
-/// The field `index` of `reference` as a `struct.set` or `array.set` writes it (`offset` as `field_read`).
-#[inline(always)]
-pub fn field_write<S: WasmGc>(
-    stage: &mut S,
-    aggregate: Aggregate,
-    reference: S::Word,
-    index: S::Word,
-    field: GcField,
-    value: S::Word,
-    offset: Option<u32>,
-) -> Result<(), S::Exit> {
-    let slot = locate(stage, aggregate, reference, index, field, offset, true)?;
-    stage.write_slot(slot, field, value);
-    Ok(())
-}
-
-/// The length of the array `reference`: a null traps, and a reference that is no array traps
-/// past the end, like an element access does.
-#[inline(always)]
-pub fn array_length<S: WasmGc>(stage: &mut S, reference: S::Word) -> Result<S::Word, S::Exit> {
-    let null = stage.is_null(reference);
-    stage.trap_when(null, WasmTrap::NullArrayReference)?;
-    let object = stage.is_object(reference);
-    let missing = negated(stage, object);
-    stage.trap_when(missing, WasmTrap::OutOfBoundsArray)?;
-    Ok(stage.field_count(reference))
-}
-
-/// The array operand of a bulk operation: a null traps, and a reference that is no array is
-/// rejected, since validation proved it one.
-fn array_operand<S: WasmGc>(stage: &mut S, reference: S::Word) -> Result<(), S::Exit> {
-    let null = stage.is_null(reference);
-    stage.trap_when(null, WasmTrap::NullArrayReference)?;
-    let object = stage.is_object(reference);
-    let missing = negated(stage, object);
-    stage.reject_when(missing, "invalid Wasm array reference")
-}
-
-/// `array.fill`: `extent` elements of `destination` from `output` become `value`. The destination
-/// must be mutable, then its range must lie within it.
-#[inline(always)]
-pub fn array_fill<S: WasmGc>(
-    stage: &mut S,
-    destination: S::Word,
-    output: S::Word,
-    value: S::Word,
-    extent: S::Word,
-) -> Result<(), S::Exit> {
-    array_operand(stage, destination)?;
-    let mutable = stage.array_mutable(destination);
-    let immutable = negated(stage, mutable);
-    stage.reject_when(immutable, "immutable Wasm array fill destination")?;
-    let exceeds = stage.fields_exceed(destination, output, extent);
-    stage.trap_when(exceeds, WasmTrap::OutOfBoundsArray)?;
-    stage.fill_fields(destination, output, extent, value);
-    Ok(())
-}
-
-/// `array.copy`: `extent` elements of `source` from `input` go to `destination` from `output`. Both
-/// arrays are checked for null and kind, then the destination's mutability and the storage
-/// compatibility; both complete ranges, including empty ones, are checked before any write.
-#[inline(always)]
-pub fn array_copy<S: WasmGc>(
-    stage: &mut S,
-    destination: S::Word,
-    output: S::Word,
-    source: S::Word,
-    input: S::Word,
-    extent: S::Word,
-) -> Result<(), S::Exit> {
-    array_operand(stage, destination)?;
-    array_operand(stage, source)?;
-    let mutable = stage.array_mutable(destination);
-    let admitted = stage.storage_admits(source, destination);
-    let accepted = stage.operate(Binary::And, Width::I32, mutable, admitted);
-    let rejected = negated(stage, accepted);
-    stage.reject_when(rejected, "incompatible Wasm array copy storage")?;
-    let exceeds = stage.fields_exceed(destination, output, extent);
-    stage.trap_when(exceeds, WasmTrap::OutOfBoundsArray)?;
-    let exceeds = stage.fields_exceed(source, input, extent);
-    stage.trap_when(exceeds, WasmTrap::OutOfBoundsArray)?;
-    stage.copy_fields(destination, output, source, input, extent);
-    Ok(())
-}
-
-/// `ref.as_non_null`: the reference, or `trap` where it is null.
-#[inline(always)]
-pub fn non_null<S: WasmGc>(stage: &mut S, reference: S::Word, trap: WasmTrap) -> Result<S::Word, S::Exit> {
-    let null = stage.is_null(reference);
-    stage.trap_when(null, trap)?;
-    Ok(reference)
-}
-
-/// `ref.cast`: the reference, or a cast failure where `target` does not admit it.
-#[inline(always)]
-pub fn reference_cast<S: WasmGc>(
-    stage: &mut S,
-    reference: S::Word,
-    target: ReferenceTarget,
-    declarations: &WasmTypes,
-) -> Result<S::Word, S::Exit> {
-    let admitted = stage.admits(reference, target, declarations);
-    let refused = negated(stage, admitted);
-    stage.trap_when(refused, WasmTrap::CastFailure)?;
-    Ok(reference)
-}
+#[path = "wasm_gc/rules.rs"]
+mod rules;
+pub use rules::*;
 
 /// What a Wasm GC instruction is, for the tiers (`Step::Gc`): the groups whose rules and
 /// primitives differ. The call targets (`ref.func`, an indirect target) are `Step::Call`.
@@ -455,7 +319,10 @@ const fn read_signed(access: GcFieldAccess) -> Option<bool> {
 #[inline(always)]
 pub const fn gc_value_op(op: Op) -> bool {
     GcStep::of(op).is_some()
-        || matches!(super::wasm_call::Call::of(op), Some(super::wasm_call::Call::IndirectTarget | super::wasm_call::Call::RefFunc))
+        || matches!(
+            super::wasm_call::Call::of(op),
+            Some(super::wasm_call::Call::IndirectTarget | super::wasm_call::Call::RefFunc)
+        )
 }
 
 impl GcStep {
@@ -477,20 +344,30 @@ impl GcStep {
         match (aggregate, access) {
             (Aggregate::Struct, GcFieldAccess::Write) => Self::StructSet,
             (Aggregate::Array, GcFieldAccess::Write) => Self::ArraySet,
-            (Aggregate::Struct, access) => Self::StructGet { signed: read_signed(access) },
-            (Aggregate::Array, access) => Self::ArrayGet { signed: read_signed(access) },
+            (Aggregate::Struct, access) => Self::StructGet {
+                signed: read_signed(access),
+            },
+            (Aggregate::Array, access) => Self::ArrayGet {
+                signed: read_signed(access),
+            },
         }
     }
 
     /// The group the tiers match: the coarse `GcOp` of this step.
     pub(crate) const fn group(self) -> GcOp {
         match self {
-            Self::StructGet { .. } | Self::StructSet | Self::ArrayGet { .. } | Self::ArraySet => GcOp::Field,
+            Self::StructGet { .. } | Self::StructSet | Self::ArrayGet { .. } | Self::ArraySet => {
+                GcOp::Field
+            }
             Self::ArrayLen => GcOp::ArrayLength,
             Self::IsNull | Self::AsNonNull => GcOp::Null,
             Self::Equal => GcOp::Equal,
-            Self::Test { descriptor: false, .. } => GcOp::Test,
-            Self::Test { descriptor: true, .. }
+            Self::Test {
+                descriptor: false, ..
+            } => GcOp::Test,
+            Self::Test {
+                descriptor: true, ..
+            }
             | Self::ArrayNew { .. }
             | Self::ArraySegment { .. }
             | Self::ArrayFill

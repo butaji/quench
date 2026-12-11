@@ -2,7 +2,7 @@
 //! jump and store twins of a row (`negated_jump`, `strict_variant`), and per-op tables built
 //! from rows (`op_table!`, `row_ops!`). Every set is a `const` over the rows, so no list of
 //! opcodes sits beside the table.
-use super::{InstructionField, Op, OPCODE_COUNT, Traits};
+use super::{InstructionField, OPCODE_COUNT, Op, Traits};
 
 /// The one op a role trait names. A rewrite spells its ops through these roles, never by name, so
 /// each role must be carried by exactly one row: a second carrier fails the compile-time evaluation.
@@ -48,7 +48,10 @@ pub(crate) const fn negated_jump(op: Op) -> Option<Op> {
     let mut index = 0;
     while index < Op::COUNT {
         if let Some(candidate) = Op::from_index(index) {
-            if candidate.traits().0 == swapped && candidate.traits().1 == op.traits().1 && same_encoding(candidate, op) {
+            if candidate.traits().0 == swapped
+                && candidate.traits().1 == op.traits().1
+                && same_encoding(candidate, op)
+            {
                 assert!(found.is_none(), "a jump has one negation");
                 found = Some(candidate);
             }
@@ -93,15 +96,25 @@ macro_rules! op_table {
     }};
 }
 
-/// A per-op set: `true` where the row predicate holds.
-pub(crate) type OpSet = [bool; OPCODE_COUNT];
+/// A per-op set: bit `op as usize` is set where the row predicate holds.
+pub(crate) type OpSet = crate::bitset::ConstBitSet<{ crate::bitset::words_for(OPCODE_COUNT) }>;
 
 /// Builds an `OpSet` from a predicate over each op's rows. The predicate is a `const` expression,
 /// so every set is fixed at compile time and no list of ops can fall behind the rows.
 macro_rules! row_ops {
-    ($op:ident => $row:expr) => {
-        $crate::bytecode::op_table!(false, $op => $row)
-    };
+    ($op:ident => $row:expr) => {{
+        let mut set = $crate::bytecode::OpSet::empty();
+        let mut index = 0usize;
+        while index < $crate::bytecode::OPCODE_COUNT {
+            if let Some($op) = $crate::bytecode::Op::from_index(index) {
+                if $row {
+                    set.insert(index);
+                }
+            }
+            index += 1;
+        }
+        set
+    }};
 }
 
 /// Roles emitted by more than one compile file. Each names the one op its trait selects.
@@ -123,7 +136,10 @@ mod role_tests {
     #[test]
     fn roles_select_the_ops_they_replaced() {
         assert_eq!(the_op(Traits::TDZ_INITIALIZE), Op::InitializeTdz);
-        assert_eq!(the_op(Traits::CLASS_HERITAGE_CHECK), Op::ValidateClassHeritage);
+        assert_eq!(
+            the_op(Traits::CLASS_HERITAGE_CHECK),
+            Op::ValidateClassHeritage
+        );
         assert_eq!(the_op(Traits::MAKES_CLOSURE), Op::MakeClosure);
         assert_eq!(the_op(Traits::FIELD_LEAF), Op::GetField);
         assert_eq!(the_op(Traits::PRIVATE_NAME_MARK), Op::MarkPrivateName);
@@ -131,18 +147,37 @@ mod role_tests {
         assert_eq!(the_op(Traits::UNCONDITIONAL_JUMP), Op::Jump);
         assert_eq!(the_op(Traits::REGISTER_COPY), Op::Move);
         assert_eq!(the_op(Traits::PROPERTY_KEY_CONVERT), Op::ToPropertyKey);
-        assert_eq!(the_op(Traits::FUNCTION_NAME_KEY_SET), Op::SetFunctionNameKey);
+        assert_eq!(
+            the_op(Traits::FUNCTION_NAME_KEY_SET),
+            Op::SetFunctionNameKey
+        );
         assert_eq!(the_op(Traits::CALL_INVOKE), Op::Call);
         assert_eq!(the_op(Traits::ELEMENT_STORE), Op::SetIndex);
         assert_eq!(the_op(Traits::OBJECT_FIELD_STORE), Op::SetField);
         assert_eq!(the_op(Traits::PRIVATE_FIELD_DEFINE), Op::DefinePrivateField);
-        assert_eq!(the_op(Traits::COMPUTED_FIELD_DEFINE), Op::DefineComputedField);
+        assert_eq!(
+            the_op(Traits::COMPUTED_FIELD_DEFINE),
+            Op::DefineComputedField
+        );
         assert_eq!(the_op(Traits::FIELD_DEFINE), Op::DefineField);
+    }
+
+    #[test]
+    fn roles_select_the_ops_of_bindings_and_literals() {
         assert_eq!(the_op(Traits::LOCAL_BINDING_STORE), Op::StoreLocal);
-        assert_eq!(the_op(Traits::PROPERTY_RECORD_DEFINE), Op::DefinePropertyRecord);
+        assert_eq!(
+            the_op(Traits::PROPERTY_RECORD_DEFINE),
+            Op::DefinePropertyRecord
+        );
         assert_eq!(the_op(Traits::THIS_LEAF), Op::LoadThis);
-        assert_eq!(the_op(Traits::TEMPLATE_CACHE_LOAD), Op::LoadCachedTemplateObject);
-        assert_eq!(the_op(Traits::TEMPLATE_CACHE_STORE), Op::CacheTemplateObject);
+        assert_eq!(
+            the_op(Traits::TEMPLATE_CACHE_LOAD),
+            Op::LoadCachedTemplateObject
+        );
+        assert_eq!(
+            the_op(Traits::TEMPLATE_CACHE_STORE),
+            Op::CacheTemplateObject
+        );
         assert_eq!(the_op(Traits::ARRAY_MAKE), Op::MakeArray);
         assert_eq!(the_op(Traits::OBJECT_MAKE), Op::MakeObject);
         assert_eq!(the_op(Traits::RETURNING_UNARY), Op::Unary);
@@ -150,5 +185,18 @@ mod role_tests {
         assert_eq!(the_op(Traits::STRING_CONCAT), Op::StringConcat);
         assert_eq!(the_op(Traits::RETURN_VALUE), Op::Return);
         assert_eq!(the_op(Traits::FIRST_CALL_CHUNK), Op::CallFirstChunk);
+    }
+
+    #[test]
+    fn op_set_packs_bits_per_opcode() {
+        const SET: OpSet = row_ops!(op => matches!(op, Op::LoadConst | Op::Return));
+        assert!(SET.contains(Op::LoadConst as usize));
+        assert!(SET.contains(Op::Return as usize));
+        assert!(!SET.contains(Op::Move as usize));
+        assert!(!SET.contains(OPCODE_COUNT));
+        assert_eq!(
+            size_of::<OpSet>(),
+            crate::bitset::words_for(OPCODE_COUNT) * size_of::<u64>()
+        );
     }
 }

@@ -1,0 +1,234 @@
+//! Lane instruction, loop-site, indirect-slot and lane-view operations: the fields a record packs.
+
+use super::*;
+
+pub(super) const NOT_LEAF: LeafForm = quench_runtime::staged::call_leaf::NOT_LEAF;
+
+/// Neither its receiver nor its captures (`CallEntry::Leaf`): it runs in its caller's context.
+pub(super) const PLAIN_LEAF: LeafForm = quench_runtime::staged::call_leaf::PLAIN_LEAF;
+
+/// Its captures and not its receiver (`CallEntry::CaptureLeaf`): the call makes the
+/// environment its own and binds no receiver unless the leaf materializes.
+pub(super) const CAPTURE_LEAF: LeafForm = quench_runtime::staged::call_leaf::CAPTURE_LEAF;
+
+/// Its receiver, and maybe its captures (`CallEntry::ContextLeaf`): the call makes the
+/// receiver and the environment its own.
+pub(super) const CONTEXT_LEAF: LeafForm = quench_runtime::staged::call_leaf::CONTEXT_LEAF;
+
+/// Its receiver and not its captures (`CallEntry::ThisLeaf`): the call binds the receiver
+/// and keeps the caller's environment, which only a materialization makes the callee's.
+pub(super) const THIS_LEAF: LeafForm = quench_runtime::staged::call_leaf::THIS_LEAF;
+
+/// The bit of a call link the plain call proved (`script_call_prove_miss`): its target activates
+/// plainly and takes the site's argument count, so `script_call_prove_miss` tests only the callee's
+/// identity. The index is the link without it (`link_index`); a link without the bit is out of
+/// range for `script_call_prove_miss`, which proves it first.
+pub(super) const PLAIN_LINK: u16 = 1 << 15;
+
+const _: () = assert!(
+    SCRIPT_CALL_TARGETS[0] < PLAIN_LINK as usize && SCRIPT_CALL_TARGETS[1] < PLAIN_LINK as usize
+);
+
+const _: () = assert!(std::mem::size_of::<LaneInstruction>() == 4 * std::mem::size_of::<u64>());
+
+const _: () = assert!(
+    std::mem::offset_of!(LaneInstruction, a) == 8
+        && std::mem::offset_of!(LaneInstruction, call_link) + 2 <= 16
+);
+
+/// A `CallOperand::memo` that names no slot: no table holds this many.
+pub(super) const NO_READ_MEMO: u32 = u32::MAX;
+
+/// The `FieldOperand::shape` of a record whose hint is an inherited entry
+/// (`Vm::inherited_hint_operands`): no object's exact shape (`Object::exact_shape`, whose id
+/// bits never all hold), so an own-field hint read (`LaneInstruction::field_hint`) misses it.
+pub(super) const INHERITED_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 1;
+
+/// The `FieldOperand::shape` of a polymorphic read's record whose hint is a prototype-held
+/// read (`Vm::holder_hint_hit`), as `INHERITED_HINT` no object's exact shape.
+pub(super) const HOLDER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 2;
+
+/// The `FieldOperand::shape` of a read's record whose hint is an own constant
+/// (`Vm::own_constant_operands`), as `INHERITED_HINT` no object's exact shape.
+pub(super) const OWN_CONSTANT_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
+
+/// The bits a loop site's address spans: the record keeps its low 16 bits in `a`, the next in `b`,
+/// the next in `c`, and the rest must be zero (`set_loop_site`).
+pub(super) const LOOP_SITE_B_SHIFT: u32 = 16;
+
+pub(super) const LOOP_SITE_C_SHIFT: u32 = 32;
+
+pub(super) const LOOP_SITE_HIGH_SHIFT: u32 = 48;
+
+#[quench_macros::ext(LaneInstructionOps1)]
+impl LaneInstruction {
+    /// The own-field hint of a `GetField` or `SetField` record: an exact receiver shape and the
+    /// slot of its own data field, as the site's primary entry proved it
+    /// (`row_get_field_own_refresh`) or a polymorphic store hit it (`POLY_SITE`).
+    /// Between shape compactions, which clear every hint (`LaneView::invalidate_shape_bindings`), a
+    /// shape's slots never change, so the pair holds whatever the entry holds now.
+    #[inline(always)]
+    fn field_hint(&self) -> quench_runtime::vm::FieldCache {
+        // SAFETY: the view writes `field` for every `GetField` and `SetField` record, the only
+        // records whose handlers read the hint.
+        quench_runtime::vm::FieldCache::own(
+            unsafe { self.operand.field.shape },
+            self.call_link.get(),
+        )
+    }
+
+    #[inline(always)]
+    fn imm(&self) -> u32 {
+        // SAFETY: the view writes `imm` for every role other than a jump
+        // target or constant index, and only those handlers read it.
+        unsafe { self.operand.imm }
+    }
+
+    #[inline(always)]
+    fn jump(&self) -> isize {
+        // SAFETY: the view writes `jump` for every jump-target immediate.
+        unsafe { self.operand.jump }
+    }
+
+    #[inline(always)]
+    fn constant(&self) -> Value {
+        // SAFETY: the view writes `constant` for every constant index.
+        unsafe { self.operand.constant }
+    }
+
+    /// The loop site of a loop's backward jump record (`set_loop_site`): its address, split over
+    /// `a`, `b` and `c`, which a jump record leaves unused, so the operand keeps the jump's distance.
+    #[inline(always)]
+    fn loop_site(&self) -> &LoopSite {
+        let address = u64::from(self.a)
+            | u64::from(self.b) << LOOP_SITE_B_SHIFT
+            | u64::from(self.c) << LOOP_SITE_C_SHIFT;
+        // SAFETY: `install_loop_sites` writes the address of a live site of the view, which holds this record.
+        unsafe { &*(address as usize as *const LoopSite) }
+    }
+
+    /// Records `site` as this jump record's loop site; false where its address needs more than 48
+    /// bits, which the install then keeps from having sites.
+    fn set_loop_site(&mut self, site: &LoopSite) -> bool {
+        let address = site as *const LoopSite as usize as u64;
+        if address >> LOOP_SITE_HIGH_SHIFT != 0 {
+            return false;
+        }
+        self.a = address as u16;
+        self.b = (address >> LOOP_SITE_B_SHIFT) as u16;
+        self.c = (address >> LOOP_SITE_C_SHIFT) as u16;
+        true
+    }
+
+    #[inline(always)]
+    fn vector_region(&self) -> *const vector_region::VectorRegion {
+        // SAFETY: the view writes `region` for the records it gives `vector_region_row`, the
+        // only handler that reads it.
+        unsafe { self.operand.region }
+    }
+}
+
+#[quench_macros::ext(LoopSiteOps1)]
+impl LoopSite {
+    /// Counts an attempt that entered nothing for `reason`. Under `QUENCH_TRACE=js-jit` the first
+    /// of each reason on the site is printed.
+    fn count_decline(&self, reason: RegionDecline) {
+        let count = &self.declines[reason.index()];
+        if count.get() == 0 && self.diagnostics {
+            eprintln!(
+                "QUENCH_JS_JIT_REGION_DECLINE function={} header={} reason={}",
+                self.function,
+                self.header,
+                reason.name()
+            );
+        }
+        count.set(count.get().saturating_add(1));
+    }
+
+    /// Counts an attempt that entered nothing for `reason`, and returns the interpreter's jump at the header.
+    fn declined(&self, reason: RegionDecline) -> LoopContinuation {
+        self.count_decline(reason);
+        LoopContinuation::Jump
+    }
+}
+
+#[quench_macros::ext(LoopSiteOps2)]
+impl LoopSite {
+    pub(crate) fn function(&self) -> u32 {
+        self.function
+    }
+
+    /// Whether native code may still run the loop: its runs have paid for their entries, its
+    /// entries are not declining, and it has code or may compile it. A site without it
+    /// retires at its next backward jump (`loop_retire_in_lane`).
+    fn may_run_natively(&self, policy: quench_runtime::MemoryPolicy) -> bool {
+        self.enters() && self.tier.borrow().may_run(self.tiers, policy)
+    }
+
+    fn enters(&self) -> bool {
+        self.entering.get()
+    }
+
+    /// Whether its loop runs in a region entered from the lane: a closed one that still enters and
+    /// has run natively (a region that never ran makes none of the loop's work native).
+    pub(crate) fn runs_region(&self) -> bool {
+        self.call_boundary_pcs.is_empty()
+            && self.active_region().is_some()
+            && self.enters()
+            && self.tier.borrow().runs() > 0
+    }
+}
+
+#[quench_macros::ext(IndirectSlotOps1)]
+impl IndirectSlot {
+    const NONE: Self = Self {
+        next: std::ptr::null(),
+        register: 0,
+        reference: 0,
+        entry: 0,
+        instance: 0,
+    };
+}
+
+#[quench_macros::ext(LaneViewOps1)]
+impl LaneView {
+    /// Gives each return record of a leaf's records (`leaf_body`) its leaf form (`LeafForm`),
+    /// which completes a running leaf call (`complete_leaf_in_lane`), so no other function's
+    /// return tests for one, and a leaf's return restores only what its call replaced.
+    fn specialize_leaf_returns(&self, form: LeafForm) {
+        // An execution-only runtime never dispatches records: no leaf return runs.
+        #[cfg(not(feature = "jit"))]
+        {
+            let _ = form;
+        }
+        #[cfg(feature = "jit")]
+        {
+            let forms = match form {
+                CONTEXT_LEAF => forms!(CONTEXT_LEAF),
+                CAPTURE_LEAF => forms!(CAPTURE_LEAF),
+                THIS_LEAF => forms!(THIS_LEAF),
+                _ => forms!(PLAIN_LEAF),
+            };
+            for record in self.records.iter() {
+                // SAFETY: as `requicken`: the lane runs on the view's thread, and no reference to
+                // the handler field is live.
+                let record = unsafe { &mut *record.get() };
+                if let Some((_, leaf)) = forms
+                    .iter()
+                    .find(|(plain, _)| *plain as *const () == record.handler)
+                {
+                    record.handler = *leaf as *const ();
+                }
+            }
+        }
+    }
+}
+
+pub(crate) const WINDOW_CAPTURED: u16 = 2;
+
+/// Conservative admission granule retained from block initialization. Padding stays
+/// spare capacity; logical register counts own initialization and materialization.
+pub(super) const ACTIVATION_FILL_BLOCK: usize = 8;
+
+/// Script activation admission groups two base granules.
+pub(super) const SCRIPT_FILL_BLOCK: usize = 2 * ACTIVATION_FILL_BLOCK;

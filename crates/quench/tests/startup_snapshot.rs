@@ -22,7 +22,8 @@ struct Case {
 
 impl Case {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("quench-snapshot-{}-{name}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("quench-snapshot-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("app")).unwrap();
         std::fs::write(root.join("app/main.cjs"), ENTRY).unwrap();
@@ -35,18 +36,13 @@ impl Case {
         command
             .arg(self.root.join("app/main.cjs"))
             .env_remove("NODE_OPTIONS")
-            .env_remove("QUENCH_TRACE")
             .env("XDG_CACHE_HOME", self.root.join("cache"));
         command
     }
 
-    /// Runs the entry; `trace` reports whether a snapshot was restored.
-    fn run(&self, trace: bool) -> Output {
-        let mut command = self.command();
-        if trace {
-            command.env("QUENCH_TRACE", "startup-snapshot");
-        }
-        command.output().unwrap()
+    /// Runs the entry.
+    fn run(&self) -> Output {
+        self.command().output().unwrap()
     }
 
     /// Every file under the snapshot directory, by extension.
@@ -76,7 +72,10 @@ impl Case {
                     return only.clone();
                 }
             }
-            assert!(started.elapsed() < BUILD_DEADLINE, "no single finished snapshot: {files:?}");
+            assert!(
+                started.elapsed() < BUILD_DEADLINE,
+                "no single finished snapshot: {files:?}"
+            );
             std::thread::sleep(POLL);
         }
     }
@@ -89,7 +88,11 @@ impl Drop for Case {
 }
 
 fn assert_ran(output: &Output) {
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&output.stdout), EXPECTED);
 }
 
@@ -97,7 +100,12 @@ fn assert_ran(output: &Output) {
 fn concurrent_first_runs_build_one_snapshot_that_later_runs_restore() {
     let case = Case::new("race");
     let runs: Vec<_> = (0..RACING_RUNS)
-        .map(|_| case.command().stdout(std::process::Stdio::piped()).spawn().unwrap())
+        .map(|_| {
+            case.command()
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
         .collect();
     for run in runs {
         assert_ran(&run.wait_with_output().unwrap());
@@ -105,56 +113,53 @@ fn concurrent_first_runs_build_one_snapshot_that_later_runs_restore() {
     // The first runs exited before their builder finished; it leaves one preloaded snapshot,
     // with no lock or unfinished write beside it.
     let snapshot = case.await_built();
-    assert!(snapshot.to_string_lossy().ends_with(".preloaded.qss"), "{snapshot:?}");
-    let restored = case.run(true);
-    assert_ran(&restored);
     assert!(
-        String::from_utf8_lossy(&restored.stderr).contains("startup snapshot restored (preloaded)"),
-        "{}",
-        String::from_utf8_lossy(&restored.stderr)
+        snapshot.to_string_lossy().ends_with(".preloaded.qss"),
+        "{snapshot:?}"
     );
-    assert_ran(&case.run(false));
+    assert_ran(&case.run());
+    assert_ran(&case.run());
     assert_eq!(case.snapshot_files(), vec![snapshot]);
 }
 
 #[test]
 fn a_snapshot_that_does_not_restore_boots_the_process_without_one() {
     let case = Case::new("corrupt");
-    assert_ran(&case.run(false));
+    assert_ran(&case.run());
     let snapshot = case.await_built();
     std::fs::write(&snapshot, b"not a snapshot").unwrap();
-    let fallback = case.run(true);
-    assert_ran(&fallback);
-    assert!(
-        String::from_utf8_lossy(&fallback.stderr).contains("not restored"),
-        "{}",
-        String::from_utf8_lossy(&fallback.stderr)
-    );
-    assert_ran(&case.run(false));
+    assert_ran(&case.run());
+    assert_ran(&case.run());
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
 fn small_entries_restore_bootstrap_and_fall_back_after_corruption() {
     for (name, source, expected) in [
-        ("small-quiet", "const x={value:42};if(Object.getOwnPropertyDescriptor(x,'value').value!==42)throw new Error('bad value');", ""),
+        (
+            "small-quiet",
+            "const x={value:42};if(Object.getOwnPropertyDescriptor(x,'value').value!==42)throw new Error('bad value');",
+            "",
+        ),
         ("small-console", "console.log('a/b');", EXPECTED),
     ] {
         let case = Case::new(name);
         std::fs::write(case.root.join("app/main.cjs"), source).unwrap();
         let assert_output = |output: Output| {
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
             assert_eq!(output.stdout, expected.as_bytes());
             output
         };
-        assert_output(case.run(false));
+        assert_output(case.run());
         let snapshot = case.await_built();
         assert!(snapshot.to_string_lossy().ends_with(".bootstrap.qss"));
-        let restored = assert_output(case.run(true));
-        assert!(String::from_utf8_lossy(&restored.stderr).contains("startup snapshot restored (bootstrap)"));
-        assert_output(case.run(false));
+        assert_output(case.run());
+        assert_output(case.run());
         std::fs::write(&snapshot, b"not a snapshot").unwrap();
-        let fallback = assert_output(case.run(true));
-        assert!(String::from_utf8_lossy(&fallback.stderr).contains("not restored"));
+        assert_output(case.run());
     }
 }

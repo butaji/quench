@@ -7,33 +7,124 @@
 //! a row still emits jumps to the frame's miss block, and a projection with a reachable miss is no
 //! Jones-optimal residual: it is refused, so the caller keeps nothing a Static fact decides.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use super::*;
 use crate::compiled::object_slots::Emit;
+#[allow(unused_imports)]
+use crate::ext_traits::*;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
 use quench_runtime::staged::NumericStage as _;
-use quench_runtime::staged::{self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation};
+use quench_runtime::staged::{
+    self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
+};
+
+mod element_grow;
+pub use element_grow::ElementGrow;
+use element_grow::{store_past_length, write_element};
+mod elements;
+mod frame;
+mod frame_rows;
+mod numeric;
+mod plans;
+mod sealed;
+mod step;
+
+pub use numeric::number;
+pub use plans::{
+    Absence, Absent, ClosedPlans, ElementAt, ElementStore, ElementWrite, FieldAt, SlotAt, StepAt,
+    StoreAt,
+};
+pub use sealed::{
+    cell_bump, cell_next, element, element_read, element_write, field_read, field_write, record_or,
+    suffix, unit_or_nan, wide_unit,
+};
+pub use step::{Stepped, step};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
-/// `i32`, a binary64 as `f64`, an object's address (or 0 for `null`) as a word, a boolean as a byte; a
-/// value the build knows, or one no single word holds, is no register word at all (`Static`).
+/// `i32`, a binary64 as `f64`, an int32 or `undefined`/`null` as a word (`Optional`: the int32 sign-extended, absent
+/// `closed_code::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
+/// build knows, or one no single word holds, is no register word at all (`Static`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rep { Int32, Float64, Word, Byte, Static }
+pub enum Rep {
+    Int32,
+    Float64,
+    Optional,
+    Word,
+    Byte,
+    Static,
+}
 
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
 pub trait Homes {
     /// The representation `register` holds before the step.
     fn fact(&self, register: Register) -> Rep;
+    /// The type `register`'s value is proven to have where its representation does not name it (an object's
+    /// address, a string the build holds whole), `None` where nothing finer than the representation is known.
+    fn proven_type(&self, _register: Register) -> Option<quench_runtime::typed_ir::Type> {
+        None
+    }
     /// `operand`'s value and representation (a register's, or a constant's), `None` where no word holds it.
-    fn read(&mut self, builder: &mut FunctionBuilder<'_>, operand: Operand) -> Option<(ir::Value, Rep)>;
+    fn read(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        operand: Operand,
+    ) -> Option<(ir::Value, Rep)>;
     /// Defines `register` as `value` of representation `rep`.
-    fn write(&mut self, builder: &mut FunctionBuilder<'_>, register: Register, value: ir::Value, rep: Rep);
+    fn write(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        register: Register,
+        value: ir::Value,
+        rep: Rep,
+    );
     /// Defines `destination` as whatever `source` holds, in every word it takes: the word copied, `None`
     /// where it is no single word.
-    fn copy(&mut self, builder: &mut FunctionBuilder<'_>, destination: Register, source: Register) -> Option<ir::Value>;
+    fn copy(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        destination: Register,
+        source: Register,
+    ) -> Option<ir::Value>;
+    /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
+    fn this(&mut self, _builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> {
+        None
+    }
+    /// Environment local `slot`, which the caller keeps in a frame slot (a closed function's environment,
+    /// scalar-replaced): its word and representation (`Rep::Static` and no meaningful word for a value the
+    /// build holds whole), `None` where it keeps no such slot.
+    fn local_load(
+        &mut self,
+        _builder: &mut FunctionBuilder<'_>,
+        _slot: u16,
+    ) -> Option<(ir::Value, Rep)> {
+        None
+    }
+    /// Copies register `source` into local `slot`'s frame slot, with every fact it carries: the word copied
+    /// (no meaningful word for a value the build holds whole).
+    fn local_store(
+        &mut self,
+        _builder: &mut FunctionBuilder<'_>,
+        _slot: u16,
+        _source: Register,
+    ) -> Option<ir::Value> {
+        None
+    }
+    /// Defines local `slot`'s frame slot as `value`, in the representation the slot's fact after the step
+    /// names (nothing for a slot that holds no word, as one in its temporal dead zone).
+    fn local_define(
+        &mut self,
+        _builder: &mut FunctionBuilder<'_>,
+        _slot: u16,
+        _value: ir::Value,
+    ) -> Option<()> {
+        None
+    }
+    /// Calls the growth edge of a growing array's store past its length (`ElementGrow`), which makes room for the key
+    /// and stores `word` (the element's 64-bit word) there; the headers the call may have moved are reloaded.
+    fn grow(&mut self, builder: &mut FunctionBuilder<'_>, grow: ElementGrow, word: ir::Value);
+    /// The values word of the growing array in `register`, read where the store writes (after any `grow`).
+    fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, register: Register) -> ir::Value;
 }
 
 /// A guard a row emitted on a Static fact: the projection leaves residue.
@@ -43,152 +134,139 @@ pub struct Residue;
 /// Where a step's control goes, which the caller's blocks realize: the jump target, the jump target
 /// where a condition holds (else the next instruction), or out of the function with a register.
 #[derive(Debug, Clone, Copy)]
-pub enum Flow { Jump, Branch(ir::Value), Return(Register) }
-
-/// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
-/// homes, its facts their representations, Static. A row that reads a register no word holds marks
-/// the frame `residue`.
-struct ClosedFrame<'h, H: Homes> {
-    homes: &'h mut H,
-    miss: ir::Block,
-    residue: bool,
-}
-
-impl<H: Homes> ClosedFrame<'_, H> {
-    fn operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<(ir::Value, Rep)> {
-        self.homes.read(stage.builder, operand)
-    }
-    /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
-    fn word(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
-        match self.operand(stage, Operand::register(register)) {
-            Some((word, _)) => word,
-            None => { self.residue = true; stage.constant(0) }
-        }
-    }
+pub enum Flow {
+    Jump,
+    Branch(ir::Value),
+    Return(Register),
+    /// `Throw` of the value in the register, which the caller raises to its handler.
+    Raise(Register),
+    /// A branch table (`WasmBranchTable`): the int32 selector picks one of the entries, the jump records after the
+    /// table, the last one for any selector past the cases (`table`, which the caller realizes).
+    Table(ir::Value, u32),
 }
 
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
     match value.as_number() {
-        Some(number) if number == f64::from(number as i32) && !(number == 0.0 && number.is_sign_negative()) =>
-            (stage.builder.ins().iconst(ir::types::I32, i64::from(number as i32)), Rep::Int32),
+        Some(number)
+            if number == f64::from(number as i32)
+                && !(number == 0.0 && number.is_sign_negative()) =>
+        {
+            (
+                stage
+                    .builder
+                    .ins()
+                    .iconst(ir::types::I32, i64::from(number as i32)),
+                Rep::Int32,
+            )
+        }
         Some(number) => (stage.builder.ins().f64const(number), Rep::Float64),
         None if value.is_null() => (stage.constant(0), Rep::Word),
+        None if value.is_undefined() => (
+            stage.constant(closed_code::UNDEFINED_WORD as u64),
+            Rep::Word,
+        ),
         None => (stage.constant(0), Rep::Static),
     }
 }
 
-impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    type Fact = Rep;
-    type Control = Flow;
-
-    fn fact(&self, register: Register) -> Rep { self.homes.fact(register) }
-    fn read(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value { self.word(stage, register) }
-    fn write(&mut self, stage: &mut Emit<'_, '_>, register: Register, word: ir::Value, fact: Rep) {
-        self.homes.write(stage.builder, register, word, fact);
-    }
-    fn move_register(&mut self, stage: &mut Emit<'_, '_>, destination: Register, source: Register) -> ir::Value {
-        match self.homes.copy(stage.builder, destination, source) {
-            Some(word) => word,
-            None => stage.constant(0),
+/// The truthiness of an operand's `(word, representation)`: a boolean's byte, a word's (an object's address, 0 for `null`)
+/// and an int32's whether it is not 0; a binary64's whether it is neither 0 nor NaN (`number_machine::number_truthy`); a
+/// value the build holds whole has no word here.
+fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Value> {
+    match operand {
+        (word, Rep::Byte) => Some(word),
+        (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
+        // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
+        (word, Rep::Optional) => {
+            let int32 = stage.builder.ins().ireduce(ir::types::I32, word);
+            Some(stage.ne_imm(int32, 0u64))
         }
+        (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
+            stage, number,
+        )),
+        (_, Rep::Static) => None,
     }
-    fn this(&mut self, _stage: &mut Emit<'_, '_>) -> ir::Value { unreachable!("a closed register row reads no this") }
-    fn define_this(&mut self, _stage: &mut Emit<'_, '_>, _destination: Register, _this: ir::Value) { unreachable!("a closed register row reads no this") }
-    fn constant(&mut self, stage: &mut Emit<'_, '_>, constant: staged::Constant) -> (ir::Value, Rep) { constant_word(stage, constant.value) }
-    /// A boolean's truthiness is its byte; any other representation's is no Static fact here.
-    fn truthiness(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> Option<ir::Value> {
-        match self.operand(stage, Operand::register(register))? {
-            (word, Rep::Byte) => Some(word),
-            _ => None,
+}
+
+/// The int32 word of an operand's `(word, representation)` by its fact: an int32 as itself, a binary64 by ToInt32 (the
+/// truncation alone where `truncated`, else the total conversion), an int32-or-absent by its low half.
+fn int32_word(
+    stage: &mut Emit<'_, '_>,
+    truncated: bool,
+    operand: (ir::Value, Rep),
+) -> Option<ir::Value> {
+    Some(match operand {
+        (word, Rep::Int32) => word,
+        (word, Rep::Float64) if truncated => {
+            quench_runtime::staged::int32::truncated_int32(stage, word)
         }
-    }
-    fn branch(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> Flow { Flow::Branch(condition) }
-    fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Flow { Flow::Jump }
-    fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Rep) { (condition, Rep::Byte) }
-    fn ret(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> Option<Flow> { Some(Flow::Return(register)) }
+        (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
+        // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
+        (word, Rep::Optional) => stage.builder.ins().ireduce(ir::types::I32, word),
+        _ => return None,
+    })
 }
 
-impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
-impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
-impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
-impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    type Plans = staged::NoPlans;
-    fn plans(&self) -> staged::NoPlans { staged::NoPlans }
-}
-
-impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
-    /// asks for one leaves (the caller's facts named the wrong domain).
-    fn int_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Int32<ir::Value>> {
-        match self.operand(stage, operand)? {
-            (word, Rep::Int32) => Some(Int32::by_fact(word, IntFact::int32_home())),
-            _ => None,
+/// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the
+/// test that it is present.
+fn optional_int_of(
+    stage: &mut Emit<'_, '_>,
+    operand: (ir::Value, Rep),
+) -> Option<(ir::Value, Option<ir::Value>)> {
+    match operand {
+        (word, Rep::Int32) => Some((word, None)),
+        (word, Rep::Optional) => {
+            let present = closed_code::optional_present(stage.builder, word);
+            Some((
+                stage.builder.ins().ireduce(ir::types::I32, word),
+                Some(present),
+            ))
         }
-    }
-    /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.
-    fn number_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Float64<ir::Value>> {
-        let word = match self.operand(stage, operand)? {
-            (word, Rep::Int32) => stage.i32_to_f64(word),
-            (word, Rep::Float64) => word,
-            _ => return None,
-        };
-        Some(Float64::by_fact(word, NumberFact::float64_home()))
-    }
-    fn prove_number(&mut self, _stage: &mut Emit<'_, '_>, _register: Register, _miss: ir::Block) -> Option<()> { Some(()) }
-    fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
-        let (word, rep) = self.operand(stage, operand)?;
-        (rep == Rep::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
-    }
-    fn miss(&self) -> ir::Block { self.miss }
-    fn int_fact(&self) -> Rep { Rep::Int32 }
-    fn number_fact(&self) -> Rep { Rep::Float64 }
-}
-
-/// `operation` emitted into `builder` by its staged Number row (`staged::numeric::step`) over the caller's
-/// `homes`, its word (a relation's condition, which defines no register): `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller
-/// must not keep (it declines the function, whose builder then holds a jump to a miss with no code).
-pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operation: NumberOperation) -> Result<ir::Value, Residue> {
-    let miss = builder.create_block();
-    let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false };
-    let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, operation);
-    let residue = frame.residue;
-    match step {
-        staged::Step::Value(word) if !residue && !has_predecessor(builder, miss) => Ok(word),
-        _ => Err(Residue),
+        _ => None,
     }
 }
 
-/// What a register or flow step did: defined its registers, or ended in control the caller realizes.
-#[derive(Debug, Clone, Copy)]
-pub enum Stepped { Value, Control(Flow) }
+/// An int32 `value` as a place of `held` keeps it where the place is wider: a binary64 place its Number, a word place
+/// (an int32-or-absent's, `Rep::Optional`) its int32 sign-extended.
+fn widened(stage: &mut Emit<'_, '_>, value: ir::Value, held: staged::sealed::Held) -> ir::Value {
+    match held {
+        staged::sealed::Held::Word => closed_code::sign_extended(stage.builder, value),
+        _ => stage.i32_to_f64(value),
+    }
+}
 
-/// `instruction` emitted into `builder` by its staged row (`staged::step`, decoded by `Operation::decode`
-/// over `context`) over the caller's `homes`, where it is a register move, a constant, a jump or a
-/// return, the rows this frame answers whole: `Ok(None)` for any other instruction (no code emitted),
-/// `Err(Residue)` where the row read a register no word holds or reached the miss.
-pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, instruction: WideInstruction, context: DecodeContext<'_>) -> Result<Option<Stepped>, Residue> {
-    use staged::Operation as O;
-    let Some(operation @ (O::Move { .. } | O::LoadConst { .. } | O::Jump | O::JumpIf { .. } | O::Return { .. } | O::Nop)) =
-        staged::Operation::<ir::Value, EmitProof>::decode(instruction, context) else { return Ok(None) };
-    let miss = builder.create_block();
-    let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false };
-    let step = staged::step(&mut stage, &mut frame, operation);
-    if frame.residue || has_predecessor(builder, miss) { return Err(Residue) }
-    match step {
-        staged::Step::Value(_) => Ok(Some(Stepped::Value)),
-        staged::Step::Control(flow) => Ok(Some(Stepped::Control(flow))),
-        _ => Err(Residue),
+/// `word` in the representation `rep` names: a boolean a field's byte load widened to a word is its byte again
+/// (the condition a comparison defines, `Rep::Byte`).
+fn byte_of(builder: &mut FunctionBuilder<'_>, word: ir::Value, rep: Rep) -> ir::Value {
+    if rep == Rep::Byte && builder.func.dfg.value_type(word) != ir::types::I8 {
+        return builder
+            .ins()
+            .icmp_imm_u(ir::condcodes::IntCC::NotEqual, word, 0);
+    }
+    word
+}
+
+/// The representation a sealed word is held in.
+fn held_rep(held: staged::sealed::Held) -> Rep {
+    match held {
+        staged::sealed::Held::Int32 => Rep::Int32,
+        staged::sealed::Held::Float64 => Rep::Float64,
+        staged::sealed::Held::Word => Rep::Word,
+        staged::sealed::Held::Byte => Rep::Byte,
     }
 }
 
 /// Branches to `taken` where `condition` holds, else to `on` (a `Flow::Branch` the caller realizes). A
 /// condition that is a word's test for zero (`Stage::not`, a row's negation) branches on the word itself
 /// with the targets swapped, so the code keeps the polarity of the word's own test.
-pub fn branch(builder: &mut FunctionBuilder<'_>, condition: ir::Value, taken: ir::Block, on: ir::Block) {
+pub fn branch(
+    builder: &mut FunctionBuilder<'_>,
+    condition: ir::Value,
+    taken: ir::Block,
+    on: ir::Block,
+) {
     if let Some(word) = zero_test(&builder.func.dfg, condition) {
         builder.ins().brif(word, on, &[], taken, &[]);
         return;
@@ -196,38 +274,55 @@ pub fn branch(builder: &mut FunctionBuilder<'_>, condition: ir::Value, taken: ir
     builder.ins().brif(condition, taken, &[], on, &[]);
 }
 
+/// Goes to `entries[index]`, or to the last entry for an index past them (a `Flow::Table` the caller realizes).
+pub fn table(builder: &mut FunctionBuilder<'_>, index: ir::Value, entries: &[ir::Block]) {
+    let Some((last, cases)) = entries.split_last() else {
+        return;
+    };
+    let pool = &mut builder.func.dfg.value_lists;
+    let default = ir::BlockCall::new(*last, [], pool);
+    let cases: Vec<ir::BlockCall> = cases
+        .iter()
+        .map(|block| ir::BlockCall::new(*block, [], pool))
+        .collect();
+    let jump_table = builder.create_jump_table(ir::JumpTableData::new(default, &cases));
+    builder.ins().br_table(index, jump_table);
+}
+
 /// The word `condition` tests for zero (`icmp eq word, 0`), if it is such a test.
 fn zero_test(dfg: &ir::DataFlowGraph, condition: ir::Value) -> Option<ir::Value> {
-    let ir::ValueDef::Result(inst, 0) = dfg.value_def(condition) else { return None };
-    let ir::InstructionData::IntCompare { cond: ir::condcodes::IntCC::Equal, args: [word, zero], .. } = dfg.insts[inst] else { return None };
-    let ir::ValueDef::Result(constant, 0) = dfg.value_def(zero) else { return None };
+    let ir::ValueDef::Result(inst, 0) = dfg.value_def(condition) else {
+        return None;
+    };
+    let ir::InstructionData::IntCompare {
+        cond: ir::condcodes::IntCC::Equal,
+        args: [word, zero],
+        ..
+    } = dfg.insts[inst]
+    else {
+        return None;
+    };
+    let ir::ValueDef::Result(constant, 0) = dfg.value_def(zero) else {
+        return None;
+    };
     matches!(dfg.insts[constant], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm } if imm.bits() == 0).then_some(word)
 }
 
-/// Whether any instruction jumps to `block`.
-fn has_predecessor(builder: &FunctionBuilder<'_>, block: ir::Block) -> bool {
-    builder.func.layout.blocks().any(|from| builder.func.layout.block_insts(from).any(|inst| {
-        builder.func.dfg.insts[inst].branch_destination(&builder.func.dfg.jump_tables, &builder.func.dfg.exception_tables)
-            .iter().any(|call| call.block(&builder.func.dfg.value_lists) == block)
-    }))
+/// A block for a row's miss, and the count of instructions before it: only one emitted since can jump to it.
+fn miss_block(builder: &mut FunctionBuilder<'_>) -> (ir::Block, usize) {
+    (builder.create_block(), builder.func.dfg.num_insts())
 }
 
-/// The Emit stage over `builder` for a row that needs no frame: a sealed record's place, read or written.
-fn stage<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
-    Emit { builder, property_values: None, gate: None, payload: None }
-}
-
-/// The field at `place` of the sealed record `record` (`staged::sealed::read`).
-pub fn field_read(builder: &mut FunctionBuilder<'_>, record: ir::Value, place: staged::sealed::Place) -> ir::Value {
-    staged::sealed::read(&mut stage(builder), record, place)
-}
-
-/// Writes `value` to the field at `place` of the sealed record `record` (`staged::sealed::write`).
-pub fn field_write(builder: &mut FunctionBuilder<'_>, record: ir::Value, place: staged::sealed::Place, value: ir::Value) {
-    staged::sealed::write(&mut stage(builder), record, place, value)
-}
-
-/// The address of the word at the non-negative int32 `index` of the words at `base` (`staged::sealed::element`).
-pub fn element(builder: &mut FunctionBuilder<'_>, base: ir::Value, index: ir::Value) -> ir::Value {
-    staged::sealed::element(&mut stage(builder), base, index)
+/// Whether an instruction emitted since the miss `block` was made jumps to it (`miss_block`).
+fn has_predecessor(builder: &FunctionBuilder<'_>, (block, since): (ir::Block, usize)) -> bool {
+    let func = &builder.func;
+    (since..func.dfg.num_insts())
+        .map(<ir::Inst as cranelift_codegen::entity::EntityRef>::new)
+        .any(|inst| {
+            func.layout.inst_block(inst).is_some()
+                && func.dfg.insts[inst]
+                    .branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables)
+                    .iter()
+                    .any(|call| call.block(&func.dfg.value_lists) == block)
+        })
 }

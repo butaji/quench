@@ -3,7 +3,9 @@
 //! storage behind these accessors can move without touching a single call site. Each of
 //! them is a record of its own family (`Heap::collection_records`, `Heap::symbol_records`).
 
-use super::super::{CollectionRecord, CollectionStorage, Entries, Heap, Object, SymbolData, WasmGcRecord};
+use super::super::{
+    CollectionRecord, CollectionStorage, Entries, Heap, Object, SymbolData, WasmGcRecord,
+};
 use crate::value::Value;
 
 impl Heap {
@@ -20,25 +22,41 @@ impl Heap {
     pub(crate) fn collection_mut(&mut self, value: Value) -> Option<&mut CollectionRecord> {
         let record_id = value.direct_collection_index()?;
         // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
-        Some(unsafe { self.collection_records.get_live_mut(record_id, &self.properties) })
+        Some(unsafe { self.collection_records.get_live_mut(record_id) })
     }
 
     /// The entries of a Map or Set, mutably, past the write barrier.
     #[inline(always)]
-    pub(crate) fn collection_storage_mut(&mut self, value: Value) -> Option<&mut CollectionStorage> {
-        self.collection_mut(value).map(|collection| &mut collection.entries)
+    pub(crate) fn collection_storage_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<&mut CollectionStorage> {
+        self.collection_mut(value)
+            .map(|collection| &mut collection.entries)
     }
 
     /// Whether `value` is a Map.
     #[inline(always)]
     pub fn is_map(&self, value: Value) -> bool {
-        matches!(self.collection(value), Some(CollectionRecord { entries: CollectionStorage::Map(_), .. }))
+        matches!(
+            self.collection(value),
+            Some(CollectionRecord {
+                entries: CollectionStorage::Map(_),
+                ..
+            })
+        )
     }
 
     /// Whether `value` is a Set.
     #[inline(always)]
     pub fn is_set(&self, value: Value) -> bool {
-        matches!(self.collection(value), Some(CollectionRecord { entries: CollectionStorage::Set(_), .. }))
+        matches!(
+            self.collection(value),
+            Some(CollectionRecord {
+                entries: CollectionStorage::Set(_),
+                ..
+            })
+        )
     }
 
     /// Whether `value` is a Symbol.
@@ -99,17 +117,22 @@ impl Heap {
     }
 
     /// A Symbol's data.
+    #[quench_macros::test_visible]
     #[inline(always)]
     pub(crate) fn symbol_data(&self, value: Value) -> Option<&SymbolData> {
         let record_id = value.direct_symbol_index()?;
-        self.symbol_records.is_live(record_id).then(|| unsafe { self.symbol_records.get_live(record_id) })
+        self.symbol_records
+            .is_live(record_id)
+            .then(|| unsafe { self.symbol_records.get_live(record_id) })
     }
 
     /// The Wasm GC object `value` names, read without the write barrier: reads take no barrier.
     #[inline(always)]
     pub(crate) fn wasm_gc(&self, value: Value) -> Option<&WasmGcRecord> {
         let record_id = value.direct_wasm_gc_index()?;
-        self.wasm_gc_records.is_live(record_id).then(|| unsafe { self.wasm_gc_records.get_live(record_id) })
+        self.wasm_gc_records
+            .is_live(record_id)
+            .then(|| unsafe { self.wasm_gc_records.get_live(record_id) })
     }
 
     /// The Wasm GC object `value` names, mutably, past the write barrier: for a write into its payload.
@@ -120,19 +143,25 @@ impl Heap {
             return None;
         }
         // SAFETY: a live direct Wasm GC Value names an initialized record; `&mut self` is exclusive.
-        Some(unsafe { self.wasm_gc_records.get_live_mut(record_id, &self.properties) })
+        Some(unsafe { self.wasm_gc_records.get_live_mut(record_id) })
     }
 
     /// A new Map with `object` as its ordinary object part and `entries`.
     #[inline]
     pub(crate) fn alloc_map(&mut self, object: Object, entries: Entries<(Value, Value)>) -> Value {
-        self.alloc_collection(CollectionRecord { object, entries: CollectionStorage::Map(entries) })
+        self.alloc_collection(CollectionRecord {
+            object,
+            entries: CollectionStorage::Map(entries),
+        })
     }
 
     /// A new Set with `object` as its ordinary object part and `entries`.
     #[inline]
     pub(crate) fn alloc_set(&mut self, object: Object, entries: Entries<Value>) -> Value {
-        self.alloc_collection(CollectionRecord { object, entries: CollectionStorage::Set(entries) })
+        self.alloc_collection(CollectionRecord {
+            object,
+            entries: CollectionStorage::Set(entries),
+        })
     }
 
     /// A new Map or Set record, admitted and charged as an object record is, with its entries'
@@ -140,13 +169,6 @@ impl Heap {
     /// `COLLECTION_RECORD_CAPACITY` (2^28) records, so a full space is a panic.
     fn alloc_collection(&mut self, record: CollectionRecord) -> Value {
         let payload = record.entries.payload_bytes();
-        #[cfg(feature = "profile-aggregate")]
-        let (kind, variant) = match record.entries {
-            CollectionStorage::Map(_) => (super::super::CellKind::Map, "map"),
-            CollectionStorage::Set(_) => (super::super::CellKind::Set, "set"),
-        };
-        #[cfg(feature = "profile-aggregate")]
-        let bytes = record.object.allocated_extra_bytes() + payload;
         self.admit_object_contents(&record.object);
         self.mark_prototype(record.object.proto());
         self.allocated += 1;
@@ -154,15 +176,7 @@ impl Heap {
             panic!("collection records exhausted: the collection space holds 2^28 records");
         };
         let value = Value::direct_collection(record_id);
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.profile_record_allocation(kind, variant, bytes);
-            self.charge_allocation(payload, 0);
-        }
-        #[cfg(not(feature = "profile-aggregate"))]
         self.charge_payload_growth(payload);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 
@@ -176,8 +190,6 @@ impl Heap {
             panic!("Wasm GC records exhausted: the space holds 2^28 records");
         };
         let value = Value::direct_wasm_gc(record_id);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 
@@ -185,14 +197,15 @@ impl Heap {
     /// cell's are (`charge_allocation`), and uncharged when the record is swept.
     #[inline]
     pub fn alloc_symbol(&mut self, symbol: SymbolData) -> Value {
-        let description = symbol.description.as_ref().map_or(0, |description| description.len());
+        let description = symbol
+            .description
+            .as_ref()
+            .map_or(0, |description| description.len());
         self.charge_allocation(0, description);
         let Ok(record_id) = self.symbol_records.try_insert(symbol) else {
             panic!("symbol records exhausted: the symbol space holds 2^27 records");
         };
         let value = Value::direct_symbol(record_id);
-        #[cfg(feature = "profile-memory")]
-        self.profile_allocation(value);
         value
     }
 }

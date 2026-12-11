@@ -25,13 +25,35 @@
 //! The rules are the ones the interpreter runs (`staged::wasm_gc`, on `HeapStage`), so both tiers
 //! share the checks, their order and their traps.
 
+use super::{CallContext, JsError, ProgramId, Vm, finish_callout};
+use crate::compiled::wasm_stitch::REQUEST_IMM_SHIFT;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{CallContext, JsError, ProgramId, Vm, finish_callout};
-use quench_runtime::staged::wasm_gc::{Aggregate, WasmGc, array_length, field_read, field_write, non_null};
+use quench_runtime::staged::wasm_gc::{
+    Aggregate, WasmGc, array_length, field_read, field_write, non_null,
+};
+use quench_runtime::vm::wasm_gc::stage::HeapStage;
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
 use quench_runtime::wasm::reference::{NonNullCheck, ReferenceTarget};
-use quench_runtime::vm::wasm_gc::stage::HeapStage;
+/// Every GC operation, indexed by its tag (its discriminant).
+const CALLS: [GcCall; 12] = [
+    GcCall::ArrayLength,
+    GcCall::IsNull,
+    GcCall::AsNonNull,
+    GcCall::RefEq,
+    GcCall::RefTest,
+    GcCall::RefCast,
+    GcCall::StructGet,
+    GcCall::StructGetSigned,
+    GcCall::ArrayGet,
+    GcCall::ArrayGetSigned,
+    GcCall::StructSet,
+    GcCall::ArraySet,
+];
+/// The mask of a callout request's immediate, once shifted down.
+const REQUEST_IMM_MASK: u64 = 0xffff_ffff;
+/// The mask of a callout request's tag, its low byte.
+const REQUEST_TAG_MASK: u64 = 0xff;
 
 /// The GC operation a callout runs: its tag is the request's low byte (`wasm_stitch_gc.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,21 +85,7 @@ impl GcCall {
     }
 
     fn from_tag(tag: u64) -> Option<Self> {
-        Some(match tag {
-            0 => Self::ArrayLength,
-            1 => Self::IsNull,
-            2 => Self::AsNonNull,
-            3 => Self::RefEq,
-            4 => Self::RefTest,
-            5 => Self::RefCast,
-            6 => Self::StructGet,
-            7 => Self::StructGetSigned,
-            8 => Self::ArrayGet,
-            9 => Self::ArrayGetSigned,
-            10 => Self::StructSet,
-            11 => Self::ArraySet,
-            _ => return None,
-        })
+        CALLS.get(usize::try_from(tag).ok()?).copied()
     }
 }
 
@@ -90,12 +98,24 @@ fn field_of(imm: u32) -> Result<GcField, JsError> {
 /// zero-extended (a packed one's sign-extended integer is truncated to its 32 bits), else the
 /// word itself, the field's bits as stored.
 fn read_bits(field: GcField, word: u64) -> u64 {
-    if field.value() == GcFieldValue::Narrow { word as u32 as u64 } else { word }
+    if field.value() == GcFieldValue::Narrow {
+        word as u32 as u64
+    } else {
+        word
+    }
 }
 
 /// The result word of `call` over its operands, which the rules check (a trap or validation error
 /// raised by a rule propagates). The casts read `program`'s declarations.
-fn run(vm: &mut Vm, program: ProgramId, call: GcCall, imm: u32, a: u64, b: u64, c: u64) -> Result<u64, JsError> {
+fn run(
+    vm: &mut Vm,
+    program: ProgramId,
+    call: GcCall,
+    imm: u32,
+    a: u64,
+    b: u64,
+    c: u64,
+) -> Result<u64, JsError> {
     match call {
         GcCall::ArrayLength => array_length(&mut HeapStage { vm }, a),
         GcCall::IsNull => Ok(WasmGc::is_null(&mut HeapStage { vm }, a)),
@@ -105,33 +125,72 @@ fn run(vm: &mut Vm, program: ProgramId, call: GcCall, imm: u32, a: u64, b: u64, 
             non_null(&mut HeapStage { vm }, a, check.trap())
         }
         GcCall::RefEq => Ok(u64::from(a == b)),
-        GcCall::RefTest | GcCall::RefCast => {
-            vm.wasm_ref_test_or_cast(program, ReferenceTarget::validated(imm), a, call == GcCall::RefCast)
-        }
+        GcCall::RefTest | GcCall::RefCast => vm.wasm_ref_test_or_cast(
+            program,
+            ReferenceTarget::validated(imm),
+            a,
+            call == GcCall::RefCast,
+        ),
         GcCall::StructGet | GcCall::StructGetSigned | GcCall::ArrayGet | GcCall::ArrayGetSigned => {
-            let field = field_of(imm)?;
-            let structure = matches!(call, GcCall::StructGet | GcCall::StructGetSigned);
-            let signed = matches!(call, GcCall::StructGetSigned | GcCall::ArrayGetSigned);
-            let (aggregate, index) = if structure {
-                (Aggregate::Struct, u64::from(field.index()))
-            } else {
-                (Aggregate::Array, b)
-            };
-            let access = if signed { GcFieldAccess::ReadSigned } else { GcFieldAccess::Read };
-            let word = field_read(&mut HeapStage { vm: &mut *vm }, aggregate, a, index, field, access, None)?;
-            Ok(read_bits(field, word))
+            read_field_call(vm, call, imm, a, b)
         }
-        GcCall::StructSet | GcCall::ArraySet => {
-            let field = field_of(imm)?;
-            let (aggregate, index) = if call == GcCall::StructSet {
-                (Aggregate::Struct, u64::from(field.index()))
-            } else {
-                (Aggregate::Array, b)
-            };
-            field_write(&mut HeapStage { vm: &mut *vm }, aggregate, a, index, field, c, None)?;
-            Ok(0)
-        }
+        GcCall::StructSet | GcCall::ArraySet => write_field_call(vm, call, imm, a, b, c),
     }
+}
+
+/// A struct or array field read (`struct.get`, `array.get`, and their sign-extending forms): the
+/// read field's Wasm bits.
+fn read_field_call(vm: &mut Vm, call: GcCall, imm: u32, a: u64, b: u64) -> Result<u64, JsError> {
+    let field = field_of(imm)?;
+    let structure = matches!(call, GcCall::StructGet | GcCall::StructGetSigned);
+    let signed = matches!(call, GcCall::StructGetSigned | GcCall::ArrayGetSigned);
+    let (aggregate, index) = if structure {
+        (Aggregate::Struct, u64::from(field.index()))
+    } else {
+        (Aggregate::Array, b)
+    };
+    let access = if signed {
+        GcFieldAccess::ReadSigned
+    } else {
+        GcFieldAccess::Read
+    };
+    let word = field_read(
+        &mut HeapStage { vm: &mut *vm },
+        aggregate,
+        a,
+        index,
+        field,
+        access,
+        None,
+    )?;
+    Ok(read_bits(field, word))
+}
+
+/// A struct or array field write (`struct.set`, `array.set`): the write's result is 0.
+fn write_field_call(
+    vm: &mut Vm,
+    call: GcCall,
+    imm: u32,
+    a: u64,
+    b: u64,
+    c: u64,
+) -> Result<u64, JsError> {
+    let field = field_of(imm)?;
+    let (aggregate, index) = if call == GcCall::StructSet {
+        (Aggregate::Struct, u64::from(field.index()))
+    } else {
+        (Aggregate::Array, b)
+    };
+    field_write(
+        &mut HeapStage { vm: &mut *vm },
+        aggregate,
+        a,
+        index,
+        field,
+        c,
+        None,
+    )?;
+    Ok(0)
 }
 
 /// The GC callout of the b-jit's rows (`CallContext` holds the VM and the program): decodes the
@@ -150,8 +209,8 @@ pub(crate) unsafe extern "C" fn wasm_gc_callout(
     let context = unsafe { &mut *context };
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
     let program = context.program;
-    let imm = ((request >> 8) & 0xffff_ffff) as u32;
-    let result = GcCall::from_tag(request & 0xff)
+    let imm = ((request >> REQUEST_IMM_SHIFT) & REQUEST_IMM_MASK) as u32;
+    let result = GcCall::from_tag(request & REQUEST_TAG_MASK)
         .ok_or_else(|| JsError::validation("invalid Wasm GC callout".into()))
         .and_then(|call| run(vm, program, call, imm, a, b, c));
     match result {

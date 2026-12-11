@@ -23,17 +23,32 @@ pub enum ExitFact {
 }
 
 impl ExitFact {
-    pub const NAMES: [&'static str; 6] = ["number-kind", "shape", "callee", "element", "global", "unclassified"];
+    pub const NAMES: [&'static str; 6] = [
+        "number-kind",
+        "shape",
+        "callee",
+        "element",
+        "global",
+        "unclassified",
+    ];
 
     /// The fact a leave at `instruction` was missing, by the instruction's meaning.
     pub fn of(instruction: &WideInstruction) -> Self {
-        use crate::staged::meaning::{means, Meaning as M};
+        use crate::staged::meaning::{Meaning as M, means};
         let any = |meanings: &[M]| meanings.iter().any(|m| means(instruction, *m));
         if any(&[M::Call, M::Construct, M::MethodCall]) {
             Self::Callee
         } else if any(&[M::NamedFieldAccess]) {
             Self::Shape
-        } else if any(&[M::Binary, M::Unary, M::IncDec, M::ConditionalJump, M::NumericBinary, M::NumericUnary, M::NumericArithmetic]) {
+        } else if any(&[
+            M::Binary,
+            M::Unary,
+            M::IncDec,
+            M::ConditionalJump,
+            M::NumericBinary,
+            M::NumericUnary,
+            M::NumericArithmetic,
+        ]) {
             Self::NumberKind
         } else {
             Self::Unclassified

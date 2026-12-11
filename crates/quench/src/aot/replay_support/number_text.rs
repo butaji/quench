@@ -5,8 +5,8 @@
 
 /// Powers of ten a binary64 holds exactly.
 const EXACT_POWERS: [f64; 23] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
-    1e20, 1e21, 1e22,
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 /// Significant digits a decimal keeps: past 768 only whether the rest is zero decides a tie,
 /// which one sticky digit keeps.
@@ -15,12 +15,9 @@ const MOST_DIGITS: usize = 768;
 const LIMBS: usize = 140;
 /// Bits of a binary64 significand, with its hidden bit.
 const SIGNIFICAND_BITS: i32 = 53;
-/// Bits of a binary64 fraction field: its significand less the hidden bit.
-pub(super) const FRACTION_BITS: u32 = 52;
-/// The mask of a binary64 fraction field.
-pub(super) const FRACTION_MASK: u64 = (1 << FRACTION_BITS) - 1;
+pub(super) use super::number_format::{FRACTION_BITS, FRACTION_MASK};
 /// The all-ones biased exponent that marks infinity.
-const INFINITE_EXPONENT: u64 = 2047;
+pub(super) const INFINITE_EXPONENT: u64 = 2047;
 /// The exponent bias of binary64: the biased exponent of 2^0.
 pub(super) const EXPONENT_BIAS: i32 = 1023;
 /// The unbiased exponent of the smallest normal binary64, 2^-1022.
@@ -68,15 +65,38 @@ pub(super) fn parse(text: &[u8]) -> f64 {
         Some((b'+', rest)) => (false, rest),
         _ => (false, text),
     };
-    let magnitude = if body == b"Infinity" { f64::INFINITY } else { decimal(body).unwrap_or(f64::NAN) };
-    if negative { -magnitude } else { magnitude }
+    let magnitude = if body == b"Infinity" {
+        f64::INFINITY
+    } else {
+        decimal(body).unwrap_or(f64::NAN)
+    };
+    if negative {
+        -magnitude
+    } else {
+        magnitude
+    }
 }
 
 /// The UTF-8 encodings of the white space and line terminators past ASCII that StringToNumber trims.
 const WIDE_SPACE: [&[u8]; 18] = [
-    b"\xc2\xa0", b"\xef\xbb\xbf", b"\xe1\x9a\x80", b"\xe2\x80\x80", b"\xe2\x80\x81", b"\xe2\x80\x82", b"\xe2\x80\x83",
-    b"\xe2\x80\x84", b"\xe2\x80\x85", b"\xe2\x80\x86", b"\xe2\x80\x87", b"\xe2\x80\x88", b"\xe2\x80\x89", b"\xe2\x80\x8a",
-    b"\xe2\x80\xa8", b"\xe2\x80\xa9", b"\xe2\x80\xaf", b"\xe2\x81\x9f",
+    b"\xc2\xa0",
+    b"\xef\xbb\xbf",
+    b"\xe1\x9a\x80",
+    b"\xe2\x80\x80",
+    b"\xe2\x80\x81",
+    b"\xe2\x80\x82",
+    b"\xe2\x80\x83",
+    b"\xe2\x80\x84",
+    b"\xe2\x80\x85",
+    b"\xe2\x80\x86",
+    b"\xe2\x80\x87",
+    b"\xe2\x80\x88",
+    b"\xe2\x80\x89",
+    b"\xe2\x80\x8a",
+    b"\xe2\x80\xa8",
+    b"\xe2\x80\xa9",
+    b"\xe2\x80\xaf",
+    b"\xe2\x81\x9f",
 ];
 
 /// The length of the white space `text` starts with, if it starts with one.
@@ -87,8 +107,17 @@ fn space_at(text: &[u8], end: bool) -> usize {
         return 1;
     }
     let ideographic: &[u8] = b"\xe3\x80\x80";
-    WIDE_SPACE.iter().copied().chain(core::iter::once(ideographic))
-        .find(|space| if end { text.ends_with(space) } else { text.starts_with(space) })
+    WIDE_SPACE
+        .iter()
+        .copied()
+        .chain(core::iter::once(ideographic))
+        .find(|space| {
+            if end {
+                text.ends_with(space)
+            } else {
+                text.starts_with(space)
+            }
+        })
         .map_or(0, <[u8]>::len)
 }
 
@@ -115,7 +144,9 @@ fn radix_literal(text: &[u8]) -> Option<f64> {
     let shift = radix.trailing_zeros();
     let (mut value, mut dropped) = (0u128, 0i32);
     for &byte in digits {
-        let Some(digit) = (byte as char).to_digit(radix) else { return Some(f64::NAN) };
+        let Some(digit) = (byte as char).to_digit(radix) else {
+            return Some(f64::NAN);
+        };
         if value >> (u128::BITS - shift) != 0 {
             // Full: the digit only scales the value, and a nonzero one sets the sticky bit.
             value |= u128::from(digit != 0);
@@ -133,7 +164,11 @@ fn radix_literal(text: &[u8]) -> Option<f64> {
     // The top 64 bits, from the value's highest set bit, and whether any bit below them is set.
     let (word, lead) = (WORD_BITS, value.leading_zeros() as i32);
     let normalized = value << lead;
-    Some(assemble((normalized >> word) as u64, normalized as u64 != 0, word - lead + dropped))
+    Some(assemble(
+        (normalized >> word) as u64,
+        normalized as u64 != 0,
+        word - lead + dropped,
+    ))
 }
 
 /// The significant digits of a decimal and the power of ten that scales them.
@@ -144,8 +179,12 @@ struct Digits {
 }
 
 /// A StrUnsignedDecimalLiteral's value, `None` for any other text.
-fn decimal(text: &[u8]) -> Option<f64> {
-    let mut parsed = Digits { digits: [0; MOST_DIGITS + 1], count: 0, exponent: 0 };
+pub(super) fn decimal(text: &[u8]) -> Option<f64> {
+    let mut parsed = Digits {
+        digits: [0; MOST_DIGITS + 1],
+        count: 0,
+        exponent: 0,
+    };
     let (mut at, mut seen) = (0, false);
     let take = |byte: u8, fraction: bool, parsed: &mut Digits| {
         if parsed.count == 0 && byte == b'0' {
@@ -202,17 +241,35 @@ fn exponent_part(text: &[u8], exponent: &mut i64) -> Option<usize> {
 }
 
 /// The correctly rounded value of `parsed`.
+/// The value of the digits when they and the exponent are exact in `f64`: the significand scaled
+/// by an exact power of ten, `None` otherwise.
+fn exact_digits_value(parsed: &Digits) -> Option<f64> {
+    let significand = parsed
+        .digits
+        .iter()
+        .take(parsed.count)
+        .fold(0u64, |value, &digit| {
+            value * u64::from(DECIMAL_BASE) + u64::from(digit)
+        });
+    let power = usize::try_from(parsed.exponent.unsigned_abs())
+        .ok()
+        .and_then(|at| EXACT_POWERS.get(at));
+    let &power = power.filter(|_| significand < 1 << SIGNIFICAND_BITS)?;
+    Some(if parsed.exponent < 0 {
+        significand as f64 / power
+    } else {
+        significand as f64 * power
+    })
+}
+
 fn digits_value(parsed: &mut Digits) -> f64 {
     if parsed.count == 0 {
         return 0.0;
     }
     let sticky = parsed.digits[MOST_DIGITS] != 0;
     if parsed.count <= EXACT_DIGITS && !sticky {
-        let significand = parsed.digits.iter().take(parsed.count)
-            .fold(0u64, |value, &digit| value * u64::from(DECIMAL_BASE) + u64::from(digit));
-        let power = usize::try_from(parsed.exponent.unsigned_abs()).ok().and_then(|at| EXACT_POWERS.get(at));
-        if let Some(&power) = power.filter(|_| significand < 1 << SIGNIFICAND_BITS) {
-            return if parsed.exponent < 0 { significand as f64 / power } else { significand as f64 * power };
+        if let Some(value) = exact_digits_value(parsed) {
+            return value;
         }
     }
     if let Some(digit) = parsed.digits.get_mut(parsed.count).filter(|_| sticky) {
@@ -227,7 +284,10 @@ fn digits_value(parsed: &mut Digits) -> f64 {
     if decimal_exponent < MIN_DECIMAL_EXPONENT {
         return 0.0;
     }
-    slow(parsed.digits.get(..parsed.count).unwrap_or_default(), parsed.exponent as i32)
+    slow(
+        parsed.digits.get(..parsed.count).unwrap_or_default(),
+        parsed.exponent as i32,
+    )
 }
 
 /// A fixed-size unsigned big integer, little-endian 32-bit limbs.
@@ -249,12 +309,22 @@ impl Big {
     }
 
     fn bits(&self) -> i32 {
-        self.limbs.iter().enumerate().rev().find(|(_, limb)| **limb != 0)
-            .map_or(0, |(top, limb)| top as i32 * LIMB_BITS + LIMB_BITS - limb.leading_zeros() as i32)
+        self.limbs
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, limb)| **limb != 0)
+            .map_or(0, |(top, limb)| {
+                top as i32 * LIMB_BITS + LIMB_BITS - limb.leading_zeros() as i32
+            })
     }
 
     fn bit(&self, at: i32) -> bool {
-        at >= 0 && self.limbs.get((at / LIMB_BITS) as usize).is_some_and(|limb| limb >> (at % LIMB_BITS) & 1 != 0)
+        at >= 0
+            && self
+                .limbs
+                .get((at / LIMB_BITS) as usize)
+                .is_some_and(|limb| limb >> (at % LIMB_BITS) & 1 != 0)
     }
 
     fn shifted_left(&self, by: i32) -> Self {
@@ -263,7 +333,9 @@ impl Big {
         for (at, limb) in out.limbs.iter_mut().enumerate().skip(words) {
             let low = self.limbs.get(at - words).copied().unwrap_or_default();
             let below = if bits > 0 && at > words {
-                self.limbs.get(at - words - 1).map_or(0, |limb| limb >> (LIMB_BITS - bits))
+                self.limbs
+                    .get(at - words - 1)
+                    .map_or(0, |limb| limb >> (LIMB_BITS - bits))
             } else {
                 0
             };
@@ -338,12 +410,18 @@ fn slow(digits: &[u8], exponent: i32) -> f64 {
     }
     let top = quotient.bits();
     let (bits, sticky) = top_bits(&quotient, top);
-    assemble(bits, sticky || !remainder.is_zero(), top - WORD_BITS - shift)
+    assemble(
+        bits,
+        sticky || !remainder.is_zero(),
+        top - WORD_BITS - shift,
+    )
 }
 
 /// The 64 bits of `value` below its bit `top` (its length), and whether any lower bit is set.
 fn top_bits(value: &Big, top: i32) -> (u64, bool) {
-    let bits = (0..WORD_BITS).fold(0u64, |bits, at| (bits << 1) | u64::from(value.bit(top - 1 - at)));
+    let bits = (0..WORD_BITS).fold(0u64, |bits, at| {
+        (bits << 1) | u64::from(value.bit(top - 1 - at))
+    });
     let sticky = (0..(top - WORD_BITS).max(0)).any(|at| value.bit(at));
     (bits, sticky)
 }
@@ -371,10 +449,18 @@ fn assemble(bits: u64, sticky: bool, exponent: i32) -> f64 {
 /// says a nonzero bit lies below `bits`.
 fn round_to(bits: u64, sticky: bool, drop: i32) -> u64 {
     let (kept, half, below) = if drop < WORD_BITS {
-        (bits >> drop, bits >> (drop - 1) & 1 != 0, sticky || bits & ((1u64 << (drop - 1)) - 1) != 0)
+        (
+            bits >> drop,
+            bits >> (drop - 1) & 1 != 0,
+            sticky || bits & ((1u64 << (drop - 1)) - 1) != 0,
+        )
     } else {
         // Every bit is dropped: the top one is the half bit, and the rest lie below it.
-        (0, drop == WORD_BITS && bits >> (WORD_BITS - 1) != 0, sticky || drop > WORD_BITS || bits << 1 != 0)
+        (
+            0,
+            drop == WORD_BITS && bits >> (WORD_BITS - 1) != 0,
+            sticky || drop > WORD_BITS || bits << 1 != 0,
+        )
     };
     kept + u64::from(half && (below || kept & 1 != 0))
 }

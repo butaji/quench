@@ -1,5 +1,10 @@
 use super::*;
 
+#[path = "format/sign.rs"]
+mod sign;
+
+use sign::apply_sign_display;
+
 /// The factor that turns a fraction into a percentage.
 const PERCENT_SCALE: f64 = 100.0;
 /// The bound a fraction digit count is clamped to after scaling.
@@ -103,7 +108,8 @@ fn digit_plan(scaled: f64, style: &str, settings: &FormatSettings) -> DigitPlan 
             .minimum_significant_digits
             .map(|_| NUMBER_FORMAT_MAX_SIGNIFICANT_DIGITS as usize)
     });
-    let significant = significant_maximum.map(|digits| significant_fractions(scaled, settings, digits));
+    let significant =
+        significant_maximum.map(|digits| significant_fractions(scaled, settings, digits));
     let use_significant = match (settings.rounding_priority.as_str(), significant) {
         (_, None) => false,
         ("auto", Some(_)) => true,
@@ -145,7 +151,12 @@ fn fit_fraction_digits(text: String, minimum: usize) -> String {
 }
 
 /// The unit, currency and percent decorations a number's text takes for its style.
-fn decorate_number_text(text: String, style: &str, locale: &str, settings: &FormatSettings) -> String {
+fn decorate_number_text(
+    text: String,
+    style: &str,
+    locale: &str,
+    settings: &FormatSettings,
+) -> String {
     if style == "percent" {
         format!("{text}%")
     } else if style == "unit" {
@@ -168,56 +179,6 @@ fn decorate_number_text(text: String, style: &str, locale: &str, settings: &Form
     }
 }
 
-fn unsigned_text(text: &str) -> String {
-    text.trim_start_matches('-')
-        .trim_start_matches('(')
-        .trim_end_matches(')')
-        .to_owned()
-}
-
-/// Whether a formatted number's digits are all zero.
-fn has_only_zero_digits(text: &str) -> bool {
-    let digits = text
-        .chars()
-        .filter(|character| character.is_ascii_digit())
-        .collect::<String>();
-    !digits.is_empty() && digits.chars().all(|character| character == '0')
-}
-
-/// Whether `signDisplay` drops the sign of a formatted number.
-fn strips_sign(sign_display: &str, negative: bool, rounded_zero: bool) -> bool {
-    match sign_display {
-        "never" => true,
-        "negative" => negative && rounded_zero,
-        "exceptZero" => rounded_zero && negative,
-        _ => false,
-    }
-}
-
-/// Whether `signDisplay` adds a plus sign to a formatted number.
-fn adds_plus(sign_display: &str, negative: bool, nan: bool, rounded_zero: bool, signed: bool) -> bool {
-    match sign_display {
-        "always" => !negative && !signed,
-        "exceptZero" => !nan && !rounded_zero && !negative,
-        _ => false,
-    }
-}
-
-/// The sign a formatted number shows under the `signDisplay` option.
-fn apply_sign_display(formatted: String, sign_display: &str) -> String {
-    let negative = formatted.starts_with('-') || formatted.starts_with('(');
-    let nan = formatted.ends_with("NaN") || formatted == "非數值";
-    let rounded_zero = has_only_zero_digits(&formatted);
-    if strips_sign(sign_display, negative, rounded_zero) {
-        return unsigned_text(&formatted);
-    }
-    if adds_plus(sign_display, negative, nan, rounded_zero, formatted.starts_with('+')) {
-        return format!("+{formatted}");
-    }
-    formatted
-}
-
-/// The power of ten a number is scaled by for scientific or engineering notation.
 /// The exponent or compact suffix a number's text takes for its notation.
 fn notation_text(
     text: String,
@@ -229,7 +190,10 @@ fn notation_text(
     match exponent {
         Some(exponent) => exponent_text(text, exponent, locale),
         None if compact_scale != 0 => {
-            format!("{text}{}", compact_suffix(compact_scale, locale, compact_display))
+            format!(
+                "{text}{}",
+                compact_suffix(compact_scale, locale, compact_display)
+            )
         }
         None => text,
     }
@@ -253,7 +217,12 @@ fn scaled_magnitude(absolute: f64, exponent: Option<i32>, compact_scale: i32) ->
 }
 
 /// The scaled number rounded to its digit plan, with its fraction padded or trimmed.
-fn rounded_text(scaled: f64, plan: &DigitPlan, settings: &FormatSettings, negative: bool) -> String {
+fn rounded_text(
+    scaled: f64,
+    plan: &DigitPlan,
+    settings: &FormatSettings,
+    negative: bool,
+) -> String {
     let maximum = plan.precision.max(0) as usize;
     let text = if plan.use_significant && scaled.abs() >= NUMBER_FORMAT_LARGE_DECIMAL_THRESHOLD {
         format_significant_integer(
@@ -349,23 +318,36 @@ impl Vm {
     }
 
     /// Reads the formatter's hidden slots that shape the digits, with their defaults.
-    /// Reads the formatter's hidden slots that shape the digits, with their defaults.
     fn format_settings(&self, this: Value) -> FormatSettings {
         FormatSettings {
-            minimum_fraction_digits: self.slot_number(this, NUMBER_FORMAT_MIN_FRACTION_SLOT).unwrap_or_default() as usize,
-            maximum_fraction_digits: self.slot_number(this, NUMBER_FORMAT_MAX_FRACTION_SLOT).map(|digits| digits as usize),
+            minimum_fraction_digits: self
+                .slot_number(this, NUMBER_FORMAT_MIN_FRACTION_SLOT)
+                .unwrap_or_default() as usize,
+            maximum_fraction_digits: self
+                .slot_number(this, NUMBER_FORMAT_MAX_FRACTION_SLOT)
+                .map(|digits| digits as usize),
             rounding_mode: self.slot_text(this, NUMBER_FORMAT_ROUNDING_MODE_SLOT, "halfExpand"),
-            maximum_significant_digits: self.slot_number(this, NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT).map(|digits| digits as usize),
-            minimum_significant_digits: self.slot_number(this, NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT).map(|digits| digits as usize),
-            rounding_increment: self.slot_number(this, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT).unwrap_or(1.0) as usize,
+            maximum_significant_digits: self
+                .slot_number(this, NUMBER_FORMAT_MAX_SIGNIFICANT_SLOT)
+                .map(|digits| digits as usize),
+            minimum_significant_digits: self
+                .slot_number(this, NUMBER_FORMAT_MIN_SIGNIFICANT_SLOT)
+                .map(|digits| digits as usize),
+            rounding_increment: self
+                .slot_number(this, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT)
+                .unwrap_or(1.0) as usize,
             notation: self.slot_text(this, NUMBER_FORMAT_NOTATION_SLOT, "standard"),
             compact_display: self.slot_text(this, NUMBER_FORMAT_COMPACT_DISPLAY_SLOT, "short"),
             numbering_system: self.slot_text(this, NUMBER_FORMAT_NUMBERING_SYSTEM_SLOT, "latn"),
             grouping_mode: self.slot_text(this, NUMBER_FORMAT_GROUPING_MODE_SLOT, "auto"),
-            minimum_integer_digits: self.slot_number(this, NUMBER_FORMAT_MIN_INTEGER_SLOT).unwrap_or(1.0) as usize,
+            minimum_integer_digits: self
+                .slot_number(this, NUMBER_FORMAT_MIN_INTEGER_SLOT)
+                .unwrap_or(1.0) as usize,
             unit: self.hidden_string(this, NUMBER_FORMAT_UNIT_SLOT),
             unit_display: self.slot_text(this, NUMBER_FORMAT_UNIT_DISPLAY_SLOT, "short"),
-            currency: self.hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT).filter(|currency| !currency.is_empty()),
+            currency: self
+                .hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
+                .filter(|currency| !currency.is_empty()),
             currency_display: self.slot_text(this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT, "symbol"),
             currency_sign: self.slot_text(this, NUMBER_FORMAT_CURRENCY_SIGN_SLOT, "standard"),
             rounding_priority: self.slot_text(this, NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT, "auto"),
@@ -375,7 +357,8 @@ impl Vm {
 
     /// The string a hidden slot holds, or `fallback` when the slot is missing.
     fn slot_text(&self, this: Value, slot: &str, fallback: &str) -> String {
-        self.hidden_string(this, slot).unwrap_or_else(|| fallback.into())
+        self.hidden_string(this, slot)
+            .unwrap_or_else(|| fallback.into())
     }
 
     /// The number a hidden slot holds, if it holds one.
@@ -470,15 +453,31 @@ impl Vm {
         let plan = digit_plan(scaled, style, settings);
         let rounded = rounded_text(scaled, &plan, settings, negative);
         let (integer, fraction) = rounded.split_once('.').unwrap_or((&rounded, ""));
-        let integer = format!(
-            "{:0>width$}",
-            integer,
-            width = settings.minimum_integer_digits
-        );
-        let integer = group_integer_for_notation(integer, absolute, compact_scale, locale, settings);
+        let integer = notation_integer(integer, absolute, compact_scale, locale, settings);
         let text = signed_number_text(&integer, fraction, negative, locale);
-        let text = notation_text(text, exponent, compact_scale, locale, &settings.compact_display);
+        let text = notation_text(
+            text,
+            exponent,
+            compact_scale,
+            locale,
+            &settings.compact_display,
+        );
         let text = decorate_number_text(text, style, locale, settings);
         quench_intl::localize_digits(text, &settings.numbering_system)
     }
+}
+
+/// The integer digits of a rounded number, padded to the minimum and grouped for its notation.
+fn notation_integer(
+    integer: &str,
+    absolute: f64,
+    compact_scale: i32,
+    locale: &str,
+    settings: &FormatSettings,
+) -> String {
+    let padded = format!(
+        "{integer:0>width$}",
+        width = settings.minimum_integer_digits
+    );
+    group_integer_for_notation(padded, absolute, compact_scale, locale, settings)
 }

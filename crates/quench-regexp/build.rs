@@ -5,9 +5,15 @@ include!("src/canonical.rs");
 fn main() {
     println!("cargo:rerun-if-changed=src/canonical.rs");
     let mut tables = String::new();
-    for (name, unicode) in [("CANONICAL_PREIMAGES_BMP", false), ("CANONICAL_PREIMAGES_UNICODE", true)] {
+    for (name, unicode) in [
+        ("CANONICAL_PREIMAGES_BMP", false),
+        ("CANONICAL_PREIMAGES_UNICODE", true),
+    ] {
         let preimages = preimages(unicode);
-        tables.push_str(&format!("static {name}: [(u32, u32); {}] = [", preimages.len()));
+        tables.push_str(&format!(
+            "static {name}: [(u32, u32); {}] = [",
+            preimages.len()
+        ));
         for (form, member) in preimages {
             tables.push_str(&format!("({form},{member}),"));
         }

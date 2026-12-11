@@ -1,8 +1,8 @@
 //! By-name reads whose scope the compiler left open: the probe that asks the general path
 //! where the name lands, and the record it quickens to.
+use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::*;
 
 script_handler! {
     /// A `LoadName` whose scope the compiler left open (an eval's code, which runs in its
@@ -14,7 +14,7 @@ script_handler! {
     fn name_probe_miss<KIND: u8>(cx, r, ip, i, view) {
         materialize_running_leaf_in_lane(cx);
         let vm = unsafe { vm(cx) };
-        vm.scope_names.probe = Some(quench_runtime::vm::name_scope::NameProbe {
+        vm.scope.names.probe = Some(quench_runtime::vm::name_scope::NameProbe {
             program: unsafe { (*cx).program },
             function: running_function_in_lane(cx),
             pc: unsafe { record_pc(cx, ip) } as u32,
@@ -29,7 +29,9 @@ pub(crate) fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool
     let handler = match (lands, quench_runtime::staged::name_load(op)) {
         (false, _) => exit_lane as Handler,
         (true, Some(load)) => name_row::<FLAG_NAME_GLOBAL_SCOPED>(load),
-        (true, None) => name_row::<FLAG_NAME_GLOBAL_SCOPED>(quench_runtime::staged::NameLoad::Typeof),
+        (true, None) => {
+            name_row::<FLAG_NAME_GLOBAL_SCOPED>(quench_runtime::staged::NameLoad::Typeof)
+        }
     };
     // SAFETY: `pc` is a record of the view, whose records live while its program does.
     requicken(unsafe { view.records().add(pc) }, handler);

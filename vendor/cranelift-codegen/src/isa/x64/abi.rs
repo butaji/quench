@@ -964,12 +964,12 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         // Compute clobber size.
         let clobber_size = compute_clobber_size(&regs);
 
-        // Compute setup area size. Quench: a leaf that keeps nothing on the stack (no calls,
-        // no saved registers, no spills or slots, no stack arguments) runs on its caller's
-        // frame, with no `push %rbp; mov %rsp, %rbp` and no restore: its return address is all
-        // it adds, as in a C leaf.
+        // Compute setup area size. Quench: a leaf that keeps nothing on the stack (no calls but
+        // tail calls, no saved registers, no spills or slots, no stack arguments) runs on its
+        // caller's frame, with no `push %rbp; mov %rsp, %rbp` and no restore: its return address
+        // is all it adds, as in a C leaf, and a tail call jumps on with that address in place.
         let frameless = !flags.preserve_frame_pointers()
-            && function_calls == FunctionCalls::None
+            && function_calls != FunctionCalls::Regular
             && clobber_size == 0
             && fixed_frame_storage_size == 0
             && stackslots_size == 0
