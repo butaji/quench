@@ -1,0 +1,67 @@
+//! The kind a Number row defines, read off the row: the row run on the abstract stage over the
+//! slots its operands' kinds prove (`kind_slots`), so a kind is what the one semantics computes and
+//! no rule restates it. A row whose operands leave a guard undecided may leave at its miss, which a
+//! closed image has no edge for: it defines no kind.
+
+use super::super::kind_slots::{kind_of, operand_slot};
+use super::super::kinds::Val;
+use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::numeric::{BitwiseOperation, Domain, UnaryOperation};
+use quench_runtime::staged::{NumberOperation, Operation, step};
+use quench_runtime::vm::operations::{NumberBitwise, NumberUnary};
+
+/// Where the row reads its operands and writes its result.
+const LEFT: Register = 0;
+const RIGHT: Register = 1;
+const RESULT: Register = 2;
+const REGISTERS: usize = 3;
+
+/// The kind the row of `operation` (reading `LEFT` and `RIGHT`, defining `RESULT`) defines over the
+/// slots `operands`, where they decide every guard it runs.
+fn row_kind(operation: NumberOperation, operands: [Slot; 2]) -> Option<Val> {
+    let mut frame = AbstractFrame::new(REGISTERS, Slot::ANY);
+    frame.slots[usize::from(LEFT)] = operands[0];
+    frame.slots[usize::from(RIGHT)] = operands[1];
+    let mut stage = Abstract::default();
+    step(&mut stage, &mut frame, Operation::Number(operation));
+    match stage.missed() {
+        true => None,
+        false => kind_of(frame.slots[usize::from(RESULT)]),
+    }
+}
+
+/// The kind bitwise `operation` defines on operands of `kinds`, or the Numbers `constants` the build holds.
+pub(in crate::aot::residual) fn bitwise(
+    operation: NumberBitwise,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<Val> {
+    let row = NumberOperation::Bitwise(BitwiseOperation {
+        destination: RESULT,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        operation,
+    });
+    let operands = [
+        operand_slot(kinds.0, constants[0]),
+        operand_slot(kinds.1, constants[1]),
+    ];
+    row_kind(row, operands)
+}
+
+/// The kind `-x` defines on an operand of kind `kind`: the int32 row's, where its operand decides
+/// that the negation is an int32 (no zero, no `i32::MIN`), else the binary64 row's.
+pub(in crate::aot::residual) fn negation(kind: &Val) -> Option<Val> {
+    let row = |domain| {
+        NumberOperation::Unary(UnaryOperation {
+            destination: RESULT,
+            source: Operand::register(LEFT),
+            operation: NumberUnary::Negate,
+            domain,
+        })
+    };
+    let operands = [operand_slot(kind, None), Slot::ANY];
+    row_kind(row(Domain::Int32), operands).or_else(|| row_kind(row(Domain::Float64), operands))
+}

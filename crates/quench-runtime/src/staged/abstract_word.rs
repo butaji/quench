@@ -429,10 +429,16 @@ impl AbstractWord {
                 ((bits as u32 as i32) >> (shift & SHIFT_32)) as u32,
             ));
         }
+        let shift = shift & SHIFT_32;
         if low.high < SIGN_32 {
-            return low.shr(Self::constant(u64::from(shift & SHIFT_32)));
+            return low.shr(Self::constant(u64::from(shift)));
         }
-        Self::width(u32::BITS)
+        // Negative int32s stay negative and keep their order.
+        let shifted = |bits: u64| u64::from(((bits as u32 as i32) >> shift) as u32);
+        match low.low >= SIGN_32 {
+            true => Self::interval(shifted(low.low), shifted(low.high)),
+            false => Self::width(u32::BITS),
+        }
     }
 
     /// Whether `self` is below `other`, unsigned.

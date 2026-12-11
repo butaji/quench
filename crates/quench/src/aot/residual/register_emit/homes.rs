@@ -1,7 +1,7 @@
 //! The registers as the closed frame's homes: each register or local is read in the representation its kind names, and
 //! written in the kinds after the step (`Registers`, `closed::Homes`).
 use super::super::kind_slots;
-use super::super::kinds::{RANK_INT32, RANK_OPTIONAL, Val};
+use super::super::kinds::Val;
 use super::super::lower::Variables;
 use super::super::ops;
 use super::slots::{grown_values_of, read_slot, reload_headers, write_slot};
@@ -38,24 +38,6 @@ pub(super) struct Registers<'v> {
     pub(super) null_zero: bool,
     /// Whether the step is arithmetic that reads a text the build holds as its Number (`ops::reads_text_as_number`).
     pub(super) text_numbers: bool,
-}
-
-impl Registers<'_> {
-    /// The representation a register or local of kind `kind` holds its value in.
-    fn fact_of(&self, kind: &Val) -> Rep {
-        match kind {
-            kind if kind.held_pair() => Rep::Static,
-            Val::Null => Rep::Word,
-            kind if kind.is_pointer() => Rep::Word,
-            Val::Boolean | Val::StringProbe(_) => Rep::Byte,
-            kind => match kind.held_rank() {
-                Some(RANK_INT32) => Rep::Int32,
-                Some(RANK_OPTIONAL) => Rep::Optional,
-                Some(_) => Rep::Float64,
-                None => Rep::Static,
-            },
-        }
-    }
 }
 
 /// The word of the Number StringToNumber reads `text` as (`ops::text_number`): an int32's, else a binary64's.
@@ -102,7 +84,7 @@ impl Homes for Registers<'_> {
     fn fact(&self, register: Register) -> Rep {
         self.before
             .get(usize::from(register))
-            .map_or(Rep::Static, |kind| self.fact_of(kind))
+            .map_or(Rep::Static, |kind| kind_slots::rep_of(kind))
     }
     fn register_count(&self) -> usize {
         self.before.len()
@@ -229,7 +211,7 @@ impl Homes for Registers<'_> {
             self.vars,
             at,
             kind,
-            held_of(value, self.fact_of(kind)),
+            held_of(value, kind_slots::rep_of(kind)),
         );
         Some(())
     }

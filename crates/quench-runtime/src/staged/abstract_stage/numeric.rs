@@ -343,7 +343,7 @@ impl NumericStage for super::Abstract {
             NumberBitwise::And => a.and(b),
             NumberBitwise::Or => a.or(b),
             NumberBitwise::Xor => a.xor(b),
-            _ => AbstractWord::width(u32::BITS),
+            shift => shifted(shift, a, b),
         })
     }
     fn i32_is_zero(&mut self, value: AbstractValue) -> AbstractCond {
@@ -368,6 +368,21 @@ impl NumericStage for super::Abstract {
         }
     }
     fn guard_false(&mut self, cond: AbstractCond, _miss: ()) -> Option<()> {
+        self.missable |= cond.known().is_none();
         (cond != AbstractCond::True).then_some(())
+    }
+}
+
+/// The bits of an int32 shift of `a` by the count `count` holds (modulo 32, as the operator takes
+/// it): a constant count shifts the word domain; any other count may give any bits.
+fn shifted(shift: NumberBitwise, a: AbstractWord, count: AbstractWord) -> AbstractWord {
+    let Some(count) = count.as_constant() else {
+        return AbstractWord::width(u32::BITS);
+    };
+    let count = (count as u32) & (u32::BITS - 1);
+    match shift {
+        NumberBitwise::ShiftRight => a.sar32(count),
+        NumberBitwise::ShiftRightUnsigned => a.shr(AbstractWord::constant(u64::from(count))),
+        _ => a.shl(count).low32(),
     }
 }

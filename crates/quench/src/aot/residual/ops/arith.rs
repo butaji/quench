@@ -33,22 +33,9 @@ pub(in crate::aot::residual) fn number(
                 .unwrap_or((decoded, Val::Number)),
         ),
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
-            Some((decoded, bitwise_kind(operation, kinds, constants)?))
+            Some((decoded, super::rows::bitwise(operation, kinds, constants)?))
         }
         _ => None,
-    }
-}
-
-/// The kind of a bitwise operation: the int32 its folded operands are, else the range the bitwise operator bounds.
-fn bitwise_kind(
-    operation: NumberBitwise,
-    kinds: (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<Val> {
-    match folded_bitwise(operation, kinds, constants) {
-        Some(value) => Some(Val::Int(IntRange::singleton(value))),
-        None => reals::bitwise_range(operation, kinds, constants)
-            .or_else(|| bitwise(operation, constants)),
     }
 }
 

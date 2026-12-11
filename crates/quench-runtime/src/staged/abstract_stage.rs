@@ -48,11 +48,19 @@ pub struct Abstract {
     bindings: super::abstract_bindings::Bindings,
     /// The relation the running row compared and did not decide, for its jump (`refine`).
     pending: Option<refine::Pending>,
+    /// Whether a guard the words did not decide ran since the driver last asked (`Abstract::missed`):
+    /// the row may leave at its miss on some run.
+    missable: bool,
 }
 
 crate::projection!(Abstract => Emit);
 
 impl Abstract {
+    /// Whether a guard the words did not decide ran since the last ask: the row may leave at its miss.
+    pub fn missed(&mut self) -> bool {
+        std::mem::take(&mut self.missable)
+    }
+
     /// Whether the running row is inside an arm whose condition the stage did not decide.
     pub fn undecided(&self) -> bool {
         self.undecided > 0
@@ -429,6 +437,7 @@ impl Stage for Abstract {
     /// Leaves only where the condition fails on every run; else the row goes on, as the code the
     /// facts are for goes on past its guard.
     fn guard(&mut self, cond: AbstractCond, _miss: ()) -> Option<()> {
+        self.missable |= cond.known().is_none();
         (cond != AbstractCond::False).then_some(())
     }
     fn known(&self, cond: AbstractCond) -> Option<bool> {

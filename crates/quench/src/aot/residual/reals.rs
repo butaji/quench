@@ -8,7 +8,7 @@ use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::{Domain, NumberOperation};
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::NumberUnary;
-use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
+use quench_runtime::vm::operations::NumberArithmetic;
 
 /// The open bounds a binary64's truncation is its ToInt32 within: a finite number strictly between them truncates to
 /// an int32 (`staged::int32`'s exact range), so its truncation needs no range or exactness test.
@@ -214,26 +214,4 @@ pub(super) fn int32_range(kind: &Val) -> Option<IntRange> {
 /// with no range or exactness test (`staged::int32::truncated_int32`).
 pub(super) fn truncates(kind: &Val) -> bool {
     int32_range(kind).is_some()
-}
-
-/// The int32 range `x | 0` (or `0 | x`) defines for a binary64 interval `x`: its ToInt32, which `int32_range` bounds.
-/// `None` for another operator or operands; an int32 `x` keeps the bitwise row's own range (`ops::bitwise`), which
-/// settles across recursion where the operand's range would grow by a round each.
-pub(super) fn bitwise_range(
-    operation: NumberBitwise,
-    (left, right): (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<Val> {
-    if operation != NumberBitwise::Or {
-        return None;
-    }
-    let other = match constants {
-        [Some(0.0), None] => right,
-        [None, Some(0.0)] => left,
-        _ => return None,
-    };
-    match other {
-        Val::Real(..) => int32_range(other).map(Val::Int),
-        _ => None,
-    }
 }
