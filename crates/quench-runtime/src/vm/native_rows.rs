@@ -15,7 +15,7 @@ use crate::heap::Native;
 use crate::property_names::same_text;
 
 /// The object whose own property a row's function is.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Holder {
     /// `Array.prototype`.
     ArrayPrototype,
@@ -85,6 +85,12 @@ pub(super) const MATH: u8 = 1 << 0;
 pub(super) const PURE_STRING: u8 = 1 << 1;
 /// A method a compiled lane runs inline by name (`lane_sites`): `charCodeAt`, `charAt`, `push`, `pop`, and the fixed-width DataView getters and setters.
 pub(super) const LANE_METHOD: u8 = 1 << 2;
+/// Adds its arguments to the receiver's elements and answers the new length, running no guest code
+/// (`Native::adds_elements`).
+pub(super) const ELEMENTS_IN: u8 = 1 << 3;
+/// Removes one of the receiver's elements and answers it, or `undefined`, running no guest code
+/// (`Native::takes_element`).
+pub(super) const ELEMENT_OUT: u8 = 1 << 4;
 
 /// A row's `length`: stated, or shared with an Array native. The `%TypedArray%.prototype` callbacks
 /// run the Array method of the same name, which the spec gives the same length: `SameAs` names it.
@@ -139,9 +145,12 @@ macro_rules! row_table {
 
 mod base;
 mod collections;
+mod globals;
 mod objects;
 mod promises;
 mod typed;
+
+pub use globals::{GLOBAL_HOLDERS, Global, MATH_CONSTANTS};
 
 /// The rows of every table, one table per module, in table order.
 const TABLES: [&[NativeRow]; 5] = [
@@ -398,7 +407,20 @@ impl Native {
         NATIVE_FLAGS[self as usize] & PURE_STRING != 0
     }
 
+    /// `Array.prototype` methods that add their arguments to the receiver's elements (`ELEMENTS_IN`).
+    #[inline]
+    pub const fn adds_elements(self) -> bool {
+        NATIVE_FLAGS[self as usize] & ELEMENTS_IN != 0
+    }
+
+    /// `Array.prototype` methods that remove one element of the receiver and answer it (`ELEMENT_OUT`).
+    #[inline]
+    pub const fn takes_element(self) -> bool {
+        NATIVE_FLAGS[self as usize] & ELEMENT_OUT != 0
+    }
+
     /// The functions of the `Math` object: the natives of `Math`'s rows (`MATH_FUNCTIONS`).
+    #[inline]
     pub const fn is_math_function(self) -> bool {
         NATIVE_FLAGS[self as usize] & MATH != 0
     }

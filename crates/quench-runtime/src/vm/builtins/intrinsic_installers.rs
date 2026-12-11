@@ -137,7 +137,7 @@ impl Vm {
             super::super::native_rows::Holder::Json,
             realm,
         )?;
-        self.set_builtin_value_named(global, "JSON", json)
+        self.set_builtin_value_named(global, crate::vm::native_rows::Holder::Json.global_name(), json)
     }
 
     pub(in crate::vm) fn install_reflect(
@@ -148,7 +148,7 @@ impl Vm {
         self.install_native_rows(program, reflect, super::super::native_rows::Holder::Reflect)?;
         self.install_builtin_to_string_tag(reflect, "Reflect")?;
         self.seal_initialized_intrinsic(reflect);
-        self.global(program, "Reflect", reflect)
+        self.global(program, crate::vm::native_rows::Holder::Reflect.global_name(), reflect)
     }
 
     pub(in crate::vm) fn install_math(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
@@ -158,20 +158,11 @@ impl Vm {
         for (name, native) in MATH_FUNCTIONS {
             self.set_builtin_named(program, math, name, *native)?;
         }
-        for (name, value) in [
-            ("E", std::f64::consts::E),
-            ("LN10", std::f64::consts::LN_10),
-            ("LN2", std::f64::consts::LN_2),
-            ("LOG10E", std::f64::consts::LOG10_E),
-            ("LOG2E", std::f64::consts::LOG2_E),
-            ("PI", std::f64::consts::PI),
-            ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2),
-            ("SQRT2", std::f64::consts::SQRT_2),
-        ] {
+        for (name, value) in crate::vm::native_rows::MATH_CONSTANTS {
             self.set_named_constant(program, math, name, Value::number(value))?;
         }
         self.seal_initialized_intrinsic(math);
-        self.global(program, "Math", math)
+        self.global(program, crate::vm::native_rows::Holder::Math.global_name(), math)
     }
 
     /// Installs `constructor[@@species]`, the accessor every species-reading constructor

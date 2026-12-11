@@ -147,7 +147,10 @@ impl Abstract {
         let stored = self.bindings().cells.get(&binding).copied();
         let start = match self.bindings().scopes.initial(binding) {
             _ if self.escaped() => return Slot::ANY,
-            Initial::Host => return Slot::ANY,
+            Initial::Host => match binding {
+                Binding::Name(atom) => return self.realm_global(atom).unwrap_or(Slot::ANY),
+                Binding::Slot { .. } => return Slot::ANY,
+            },
             Initial::Nothing => Slot::UNSET,
             Initial::Undefined => {
                 let (value, ty) = constant_word(Constant::untyped(Value::UNDEFINED));

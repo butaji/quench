@@ -25,17 +25,8 @@ pub(in crate::aot::residual) fn math_edge(
     Some((*edge, usize::from(*reads)))
 }
 
-/// The value properties of the intrinsic `Math` (non-writable, non-configurable): Numbers the build holds.
-pub(in crate::aot::residual) const MATH_CONSTANTS: [(&str, f64); 8] = [
-    ("E", std::f64::consts::E),
-    ("LN10", std::f64::consts::LN_10),
-    ("LN2", std::f64::consts::LN_2),
-    ("LOG10E", std::f64::consts::LOG10_E),
-    ("LOG2E", std::f64::consts::LOG2_E),
-    ("PI", std::f64::consts::PI),
-    ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2),
-    ("SQRT2", std::f64::consts::SQRT_2),
-];
+/// The value properties of the intrinsic `Math`: Numbers the build holds, as the realm installs them.
+pub(in crate::aot::residual) use quench_runtime::vm::native_rows::MATH_CONSTANTS;
 
 /// The methods of `Number.prototype` a residual image calls as edge rows, by name: the row, the least and most
 /// argument it takes (`toFixed` takes 0..=100 fraction digits, `toPrecision` 1..=100 significant ones, `toString` a

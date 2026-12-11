@@ -77,7 +77,7 @@ impl Vm {
         self.install_array_species()?;
         self.install_array_unscopables(self.proto.array)?;
         self.install_abstract_module_source(program)?;
-        self.global(program, "Symbol", symbol)?;
+        self.global(program, crate::vm::native_rows::Holder::SymbolConstructor.global_name(), symbol)?;
         self.install_family_symbols(program)?;
         // After the well-known symbols: `BigInt.prototype[Symbol.toStringTag]`.
         if self

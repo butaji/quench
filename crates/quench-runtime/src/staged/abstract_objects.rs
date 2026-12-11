@@ -9,26 +9,23 @@ use super::abstract_frame::{AbstractFrame, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
 use super::{Allocation, Constant, Frame, NamedStore};
 use crate::bytecode::{FieldBase, FieldLookup, Register};
+use crate::heap::Native;
 use crate::typed_ir::Type;
+use crate::vm::native_rows::Holder;
 use crate::{ResidualProgram, Value, ValueType};
 use std::collections::HashMap;
 
-/// Where a site's records come from: an instruction's allocation, a construction's receiver, or
-/// the prototype object the functions of a closure site carry.
+/// Where a site's records come from: an instruction's allocation, a construction's receiver, the
+/// prototype object the functions of a closure site carry, a realm object a holder's rows
+/// install on (`native_rows::GLOBAL_HOLDERS`), or a realm function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Position {
     Allocation(u32, u32),
     Construction(u32, u32),
     Prototype(Site),
+    Intrinsic(Holder),
+    Native(Native),
 }
-
-/// The atoms `Object.prototype` and `Function.prototype` hold: a read that reaches the end of a
-/// plain object's or a function's chain at one of them reads any value.
-const INHERITED: [&str; 17] = [
-    "constructor", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString",
-    "toLocaleString", "valueOf", "__proto__", "__defineGetter__", "__defineSetter__",
-    "__lookupGetter__", "__lookupSetter__", "call", "apply", "bind", "name", "length",
-];
 
 /// The cell key of every element of an array site's records: no atom names it, since the atom
 /// table is indexed below its length.
@@ -51,52 +48,44 @@ pub struct Objects {
     entries: Vec<u32>,
     /// Each literal site's atoms, in the order its registers hold their values.
     literals: Vec<Vec<u32>>,
-    prototype: Option<u32>,
-    length: Option<u32>,
-    inherited: Vec<u32>,
+    pub(super) prototype: Option<u32>,
+    pub(super) length: Option<u32>,
+    /// The program's atom texts, by atom: what a realm member's row names.
+    pub(super) names: Vec<std::rc::Rc<str>>,
 }
 
 impl Objects {
     /// The objects of `program`, none stored yet.
     #[cold]
     pub fn of(program: &ResidualProgram) -> Self {
-        let atom = |name: &str| program.atoms.iter().position(|text| text == name).map(|at| at as u32);
+        let atom = |name: &str| {
+            program
+                .atoms
+                .iter()
+                .position(|text| text == name)
+                .map(|at| at as u32)
+        };
         Self {
-            literals: (&program.object_sites).into_iter().map(|site| site.atoms.to_vec()).collect(),
+            literals: (&program.object_sites)
+                .into_iter()
+                .map(|site| site.atoms.to_vec())
+                .collect(),
             prototype: atom("prototype"),
             length: atom("length"),
-            inherited: INHERITED.iter().filter_map(|name| atom(name)).collect(),
+            names: program.atoms.iter().map(std::rc::Rc::from).collect(),
             ..Self::default()
         }
     }
 }
 
-/// How a site's chain ends: at `Object.prototype`, at `Function.prototype`, or at a realm
-/// prototype the solve does not model (an array's, a regexp's), whose every atom reads any value.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum End {
-    Object,
-    Function,
-    Opaque,
-}
-
-fn end_of(allocation: Allocation, position: Position) -> End {
-    match (allocation, position) {
-        (_, Position::Construction(..) | Position::Prototype(_)) => End::Object,
-        (Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }, _) => End::Object,
-        (Allocation::Closure { .. }, _) => End::Function,
-        _ => End::Opaque,
-    }
-}
-
-fn undefined() -> Slot {
+pub(super) fn undefined() -> Slot {
     let (value, ty) = constant_word(Constant::untyped(Value::UNDEFINED));
     Slot { value, ty }
 }
 
 /// Whether every value `slot` holds is a record of a site it names, or `null` or `undefined`,
 /// whose named access raises, so the access goes on only on a record.
-fn records(stage: &Abstract, slot: Slot) -> bool {
+pub(super) fn records(stage: &Abstract, slot: Slot) -> bool {
     let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
     slot.ty.is_subtype(objects.join(Type::NULLISH)) && !stage.sites(slot.value).is_empty()
 }
@@ -133,7 +122,7 @@ impl Abstract {
 
     /// The read of `atom` from the records of `site`: its own cell, then what its link reads.
     #[cold]
-    fn site_load(&mut self, site: Site, atom: u32, seen: &mut Vec<Site>) -> Slot {
+    pub(super) fn site_load(&mut self, site: Site, atom: u32, seen: &mut Vec<Site>) -> Slot {
         if seen.contains(&site) {
             return Slot::UNSET;
         }
@@ -142,7 +131,12 @@ impl Abstract {
             return Slot::ANY;
         }
         let (position, allocation) = self.sites[site as usize];
-        let own = self.objects.cells.get(&(site, atom)).copied().unwrap_or(Slot::UNSET);
+        let own = self
+            .objects
+            .cells
+            .get(&(site, atom))
+            .copied()
+            .unwrap_or(Slot::UNSET);
         if self.objects.definite.contains(&(site, atom)) {
             return own;
         }
@@ -155,25 +149,15 @@ impl Abstract {
                 })
             }
             Some(_) => Slot::ANY,
-            None => self.chain_end(site, (position, allocation), atom),
+            None => self.chain_end(site, (position, allocation), atom, seen),
         };
         own.join(self, inherited)
     }
 
-    /// What a read of `atom` finds at the end of `site`'s chain.
-    fn chain_end(&mut self, site: Site, (position, allocation): (Position, Allocation), atom: u32) -> Slot {
-        let objects = &self.objects;
-        match end_of(allocation, position) {
-            End::Function if Some(atom) == objects.prototype => {
-                let prototype = self.site_at(Position::Prototype(site), Allocation::Empty);
-                let value = self.record_of(prototype, super::abstract_word::AbstractWord::TOP);
-                Slot { value, ty: Type::language(ValueType::Object) }
-            }
-            End::Opaque if Some(atom) == objects.length => Slot { ty: Type::NUMBER, ..Slot::ANY },
-            End::Opaque => Slot::ANY,
-            _ if objects.inherited.contains(&atom) => Slot::ANY,
-            _ => undefined(),
-        }
+    /// One of `base`'s elements, or `undefined` past them.
+    pub fn element_of(&mut self, base: Slot) -> Slot {
+        let read = self.named_load(base, ELEMENTS);
+        read.join(self, undefined())
     }
 
     /// The VM's named store or definition of `value` as `atom` of `base`: joined into each site's
@@ -211,7 +195,10 @@ impl Abstract {
     /// only released records, so reading any value through it stays sound.
     #[cold]
     pub fn release(&mut self, values: impl IntoIterator<Item = Slot>) {
-        let mut work: Vec<Site> = values.into_iter().flat_map(|slot| self.sites(slot.value).to_vec()).collect();
+        let mut work: Vec<Site> = values
+            .into_iter()
+            .flat_map(|slot| self.sites(slot.value).to_vec())
+            .collect();
         while let Some(site) = work.pop() {
             if self.objects.released.contains(&site) {
                 continue;
@@ -221,7 +208,12 @@ impl Abstract {
             if let Allocation::Closure { function } = self.sites[site as usize].1 {
                 self.objects.entries.push(function);
             }
-            let held: Vec<Slot> = self.objects.cells.iter().filter(|((at, _), _)| *at == site).map(|(_, slot)| *slot)
+            let held: Vec<Slot> = self
+                .objects
+                .cells
+                .iter()
+                .filter(|((at, _), _)| *at == site)
+                .map(|(_, slot)| *slot)
                 .chain(self.objects.links.get(&site).copied())
                 .collect();
             for slot in held {
@@ -260,20 +252,33 @@ impl Abstract {
             Some(atom) => self.named_load(callee, atom),
             None => Slot::ANY,
         };
-        let old = self.objects.links.get(&site).copied().unwrap_or(Slot::UNSET);
+        let old = self
+            .objects
+            .links
+            .get(&site)
+            .copied()
+            .unwrap_or(Slot::UNSET);
         let new = old.join(self, link);
         if new != old {
             self.objects.links.insert(site, new);
             self.mark_grown();
         }
         let value = self.record_of(site, super::abstract_word::AbstractWord::TOP);
-        Slot { value, ty: Type::language(ValueType::Object) }
+        Slot {
+            value,
+            ty: Type::language(ValueType::Object),
+        }
     }
 
     /// A literal of `site`'s shape holding `values`: each its atom's cell.
     #[cold]
     pub(super) fn literal(&mut self, record: Slot, site: u32, values: &[Slot]) {
-        let atoms = self.objects.literals.get(site as usize).cloned().unwrap_or_default();
+        let atoms = self
+            .objects
+            .literals
+            .get(site as usize)
+            .cloned()
+            .unwrap_or_default();
         if atoms.len() != values.len() {
             self.release(values.iter().copied());
             return;
@@ -298,11 +303,17 @@ impl AbstractFrame {
     #[cold]
     pub(super) fn fill(&self, stage: &mut Abstract, record: Slot, allocation: Allocation) {
         match allocation {
-            Allocation::ObjectPair { site, first, second } => {
+            Allocation::ObjectPair {
+                site,
+                first,
+                second,
+            } => {
                 stage.literal(record, site, &[self.slot(first), self.slot(second)]);
             }
             Allocation::ObjectLiteral { site, window } => {
-                let values: Vec<Slot> = (0..window.count).map(|at| self.slot(window.base + at)).collect();
+                let values: Vec<Slot> = (0..window.count)
+                    .map(|at| self.slot(window.base + at))
+                    .collect();
                 stage.literal(record, site, &values);
             }
             Allocation::ArrayOf { elements, .. } => {
@@ -333,11 +344,14 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
         [base, _key]: [crate::bytecode::Operand; 2],
         _destination: Register,
     ) -> Option<(AbstractValue, Type)> {
-        let base = self.operand_slot(base).unwrap_or(Slot::ANY);
-        let read = stage.named_load(base, ELEMENTS).join(stage, undefined());
+        let read = stage.element_of(self.operand_slot(base).unwrap_or(Slot::ANY));
         Some((read.value, read.ty))
     }
-    fn element_store(&mut self, stage: &mut Abstract, store: super::KeyedStore) -> Option<AbstractValue> {
+    fn element_store(
+        &mut self,
+        stage: &mut Abstract,
+        store: super::KeyedStore,
+    ) -> Option<AbstractValue> {
         stage.named_store(self.slot(store.object), ELEMENTS, self.slot(store.value));
         Some(AbstractValue::TOP)
     }
@@ -393,8 +407,14 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
         _index: u32,
         value: AbstractValue,
     ) -> Option<()> {
-        let value = self.tagged.filter(|slot| slot.value == value).unwrap_or(Slot { value, ..Slot::ANY });
-        let array = Slot { value: array, ty: Type::language(ValueType::Object) };
+        let value = self
+            .tagged
+            .filter(|slot| slot.value == value)
+            .unwrap_or(Slot { value, ..Slot::ANY });
+        let array = Slot {
+            value: array,
+            ty: Type::language(ValueType::Object),
+        };
         stage.named_store(array, ELEMENTS, value);
         Some(())
     }

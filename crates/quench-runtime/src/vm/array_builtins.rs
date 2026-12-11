@@ -49,7 +49,7 @@ impl Vm {
         for &(name, native) in ARRAY_STATIC_METHODS {
             self.set_builtin_named(program, array, name, native)?;
         }
-        self.global(program, "Array", array)
+        self.global(program, crate::vm::native_rows::Holder::ArrayConstructor.global_name(), array)
     }
 
     pub(super) fn install_array_for_realm(
