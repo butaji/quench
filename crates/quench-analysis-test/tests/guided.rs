@@ -2,10 +2,13 @@
 //! half decides takes its own path on the inner stage, and the inner stage's arms run only where
 //! the abstract half leaves them undecided.
 
+use quench_runtime::Value;
+use quench_runtime::bytecode::{Op, WideInstruction};
+use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot, constant_word};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::abstract_word::AbstractCond;
-use quench_runtime::staged::guided::Guided;
-use quench_runtime::staged::{Concrete, Stage};
+use quench_runtime::staged::guided::{Guided, GuidedFrame};
+use quench_runtime::staged::{Concrete, Constant, DecodeContext, Frame, Operation, Stage, step};
 use std::cell::{Cell, RefCell};
 
 fn concrete() -> Concrete {
@@ -50,4 +53,61 @@ fn choose_the_abstract_half_decides_runs_one_arm_only() {
     assert_eq!(then_runs.get(), 0);
     assert_eq!(otherwise_runs.get(), 1);
     assert_eq!(word.0, 2);
+}
+
+/// A register of the number `number`, as the abstract frame holds a constant register.
+fn number_slot(number: f64) -> Slot {
+    let (value, ty) = constant_word(Constant::untyped(Value::number(number)));
+    Slot { value, ty }
+}
+
+#[test]
+fn an_int32_add_of_two_slots_writes_the_slot_of_their_sum() {
+    let mut inner = AbstractFrame::new(3, Slot::ANY);
+    inner.slots = vec![number_slot(2.0), number_slot(3.0), Slot::UNSET];
+    let mut frame = GuidedFrame {
+        inner: &mut inner,
+        slots: vec![number_slot(2.0), number_slot(3.0), Slot::UNSET],
+    };
+    let mut stage = Abstract::default();
+    let facts = RefCell::new(Abstract::default());
+    let add = WideInstruction::new(Op::NumericAdd, 2, 0, 1, 0);
+    Guided::run(&mut stage, &facts, |guided| {
+        let operation: Operation<_, _> =
+            Operation::decode(add, DecodeContext::EMPTY).expect("the add decodes");
+        step(guided, &mut frame, operation)
+    });
+    // The row runs as a binary64 add (the operator's domain), so its sum is the constant 5.0.
+    assert_eq!(
+        frame.slots[2].value.word.as_constant(),
+        Some(5.0_f64.to_bits())
+    );
+}
+
+#[test]
+fn a_guard_the_slots_decide_never_reaches_the_inner_stage() {
+    // The inner register holds 3 and the slot 2: the inner half would refuse `== 2`, the slot proves
+    // it holds, so the inner guard is never asked.
+    let mut inner = AbstractFrame::new(1, Slot::ANY);
+    inner.slots = vec![number_slot(3.0)];
+    let mut frame = GuidedFrame {
+        inner: &mut inner,
+        slots: vec![number_slot(2.0)],
+    };
+    let mut stage = Abstract::default();
+    let facts = RefCell::new(Abstract::default());
+    let decided = Guided::run(&mut stage, &facts, |guided| {
+        let word = frame.read(guided, 0);
+        let holds = guided.eq_imm(word, 2_u32);
+        guided.guard(holds, ())
+    });
+    assert_eq!(decided, Some(()));
+    // Without the slot's proof the inner half decides alone, and it refuses.
+    frame.slots[0] = Slot::ANY;
+    let undecided = Guided::run(&mut stage, &facts, |guided| {
+        let word = frame.read(guided, 0);
+        let holds = guided.eq_imm(word, 2_u32);
+        guided.guard(holds, ())
+    });
+    assert_eq!(undecided, None);
 }
