@@ -6,7 +6,7 @@ use super::*;
 const SHARD_HASH_MULTIPLIER: u64 = 31;
 /// The shard modules of each many-instance row handler (`generated_rows_*`, `sharded_handler!`): about 30 row
 /// instances per codegen unit, as one unit's LLVM memory bounds how many units build at once.
-pub(crate) const ROW_SHARDS: usize = 40;
+pub(crate) const ROW_SHARDS: usize = FAMILY_RUNS[FAMILY_RUNS.len() - 1];
 
 /// Drops the storage pointers a lane context resolved before a collection, as
 /// `after_nested_collection_in_lane` does after an in-place operation collected: the run's
@@ -398,26 +398,10 @@ enum ShardFamily {
     WasmOther,
 }
 
-/// Each family's weight in the shard count beyond one shard per family (`row_shard`), from its rows' code size.
-const SHARD_FAMILIES: [(ShardFamily, usize); 9] = [
-    (ShardFamily::Numeric, 8),
-    (ShardFamily::Names, 6),
-    (ShardFamily::Property, 2),
-    (ShardFamily::Keyed, 1),
-    (ShardFamily::Literal, 1),
-    (ShardFamily::Plain, 3),
-    (ShardFamily::WasmInt, 5),
-    (ShardFamily::WasmMemory, 4),
-    (ShardFamily::WasmOther, 1),
-];
-
-const _: () = {
-    let mut k = 0;
-    while k < SHARD_FAMILIES.len() {
-        assert!(SHARD_FAMILIES[k].0 as usize == k, "SHARD_FAMILIES lists the families in order");
-        k += 1;
-    }
-};
+/// Where each family's run of shards starts, in `ShardFamily` order, and the end of the last: a family's run is
+/// sized by its rows' code size (Numeric 9, Names 7, Property 3, Keyed 2, Literal 2, Plain 4, WasmInt 6,
+/// WasmMemory 5, WasmOther 2).
+const FAMILY_RUNS: [usize; 10] = [0, 9, 16, 19, 21, 23, 27, 33, 38, 40];
 
 /// The shard family of opcode `op`'s row.
 const fn shard_family(op: quench_runtime::bytecode::Op) -> ShardFamily {
@@ -454,26 +438,11 @@ const fn ops_family(ops: &[u16]) -> ShardFamily {
     family
 }
 
-/// The shard among `ROW_SHARDS` modules of a row instance over opcodes `ops` with const parameters `params`: each
-/// family owns a run of shards (one, plus its weight's share of the shards past one per family), and the
-/// parameters' hash picks one within it.
+/// The shard among `ROW_SHARDS` modules of a row instance over opcodes `ops` with const parameters `params`: the
+/// parameters' hash picks one within the run of its family (`FAMILY_RUNS`).
 pub(crate) const fn row_shard(ops: &[u16], params: &[u64]) -> usize {
     let family = ops_family(ops) as usize;
-    let mut total = 0;
-    let mut k = 0;
-    while k < SHARD_FAMILIES.len() {
-        total += SHARD_FAMILIES[k].1;
-        k += 1;
-    }
-    let spare = ROW_SHARDS - SHARD_FAMILIES.len();
-    let mut weight = 0;
-    k = 0;
-    while k < family {
-        weight += SHARD_FAMILIES[k].1;
-        k += 1;
-    }
-    let start = family + weight * spare / total;
-    let end = family + 1 + (weight + SHARD_FAMILIES[family].1) * spare / total;
+    let (start, end) = (FAMILY_RUNS[family], FAMILY_RUNS[family + 1]);
     let mut hash = 0u64;
     let mut index = 0;
     while index < params.len() {

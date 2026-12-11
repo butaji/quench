@@ -156,26 +156,23 @@ macro_rules! sharded_handler {
         pub(crate) mod $mods { $(pub(crate) mod $shard { #[allow(unused_imports)] use super::super::*; sharded_handler!(@item $item); })* }
     };
     (@item { $($item:tt)* }) => { $($item)* };
-    ($kind:ident, $mods:ident, $handler:ident, [$($op:ident),+]; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($($arg:ident),*) $body:block) => {
-        sharded_handler!(@mods $mods [
-            s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19
-            s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39
-        ] { $kind! { $(#[$meta])* pub(crate) fn $name<$($param: $ty),*>($($arg),*) $body } });
+    (@instance $mods:ident $shard:ident $name:ident [$($param:ident),*]) => { $mods::$shard::$name::<$($param),*> };
+    (@all [$($shard:ident)*] $kind:ident, $mods:ident, $handler:ident, [$($op:ident),+]; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($($arg:ident),*) $body:block) => {
+        sharded_handler!(@mods $mods [$($shard)*] { $kind! { $(#[$meta])* pub(crate) fn $name<$($param: $ty),*>($($arg),*) $body } });
         $vis const fn $handler<$(const $param: $ty),*>() -> Handler {
-            let shards: [Handler; crate::dispatch_fast::ROW_SHARDS] = [
-                $mods::s0::$name::<$($param),*>, $mods::s1::$name::<$($param),*>, $mods::s2::$name::<$($param),*>, $mods::s3::$name::<$($param),*>,
-                $mods::s4::$name::<$($param),*>, $mods::s5::$name::<$($param),*>, $mods::s6::$name::<$($param),*>, $mods::s7::$name::<$($param),*>,
-                $mods::s8::$name::<$($param),*>, $mods::s9::$name::<$($param),*>, $mods::s10::$name::<$($param),*>, $mods::s11::$name::<$($param),*>,
-                $mods::s12::$name::<$($param),*>, $mods::s13::$name::<$($param),*>, $mods::s14::$name::<$($param),*>, $mods::s15::$name::<$($param),*>,
-                $mods::s16::$name::<$($param),*>, $mods::s17::$name::<$($param),*>, $mods::s18::$name::<$($param),*>, $mods::s19::$name::<$($param),*>,
-                $mods::s20::$name::<$($param),*>, $mods::s21::$name::<$($param),*>, $mods::s22::$name::<$($param),*>, $mods::s23::$name::<$($param),*>,
-                $mods::s24::$name::<$($param),*>, $mods::s25::$name::<$($param),*>, $mods::s26::$name::<$($param),*>, $mods::s27::$name::<$($param),*>,
-                $mods::s28::$name::<$($param),*>, $mods::s29::$name::<$($param),*>, $mods::s30::$name::<$($param),*>, $mods::s31::$name::<$($param),*>,
-                $mods::s32::$name::<$($param),*>, $mods::s33::$name::<$($param),*>, $mods::s34::$name::<$($param),*>, $mods::s35::$name::<$($param),*>,
-                $mods::s36::$name::<$($param),*>, $mods::s37::$name::<$($param),*>, $mods::s38::$name::<$($param),*>, $mods::s39::$name::<$($param),*>,
-            ];
+            let shards: [Handler; crate::dispatch_fast::ROW_SHARDS] =
+                sharded_handler!(@table $mods $name [$($shard)*] [$($param),*]);
             shards[crate::dispatch_fast::row_shard(&[$($op),+], &[$($param as u64),*])]
         }
+    };
+    (@table $mods:ident $name:ident [$($shard:ident)*] $params:tt) => {
+        [$(sharded_handler!(@instance $mods $shard $name $params)),*]
+    };
+    ($($handler:tt)*) => {
+        sharded_handler!(@all [
+            s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19
+            s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39
+        ] $($handler)*);
     };
 }
 
