@@ -1,0 +1,6 @@
+ticks: 250001
+worker processed: 250000, acc: 66150
+handler 4 processed: 125000, total: 807411
+handler 5 processed: 125000, total: 790356
+device 6 requests: 41866, total: 367637
+device 7 requests: 41780, total: 674864

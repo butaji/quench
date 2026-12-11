@@ -1,0 +1,5 @@
+hits: 200000, misses: 200000
+lookup sum: 99900000
+pairs count: 200000, pairs sum: 99900000
+after delete count: 100000, sum: 49900000
+distinct words: 5000, max count: 60
