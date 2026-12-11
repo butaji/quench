@@ -33,9 +33,6 @@ env QUENCH_LINK_OUTPUT readers=crates/quench/build.rs writers=-
 env QUENCH_NARROW_UPPER_WORDS readers=crates/quench-runtime-engine/src/aot_image/object.rs,crates/quench/src/aot/compiler/catalog.rs writers=-
 env QUENCH_NATIVE_BOOTSTRAP readers=crates/quench/src/aot/image_driver.rs writers=crates/quench-runtime/src/native_link/link.rs
 env QUENCH_NATIVE_CATALOG readers=crates/quench/src/aot/image_driver.rs,crates/quench/src/aot/image_driver_core.rs writers=crates/quench-runtime/src/native_link/link.rs
-env QUENCH_NATIVE_JS_METADATA readers=crates/quench-runtime/tests/native-image/driver.rs writers=crates/quench-runtime/tests/native-image.rs
-env QUENCH_NATIVE_RUNTIME_RLIB readers=crates/quench-runtime/tests/native-image.rs writers=-
-env QUENCH_NATIVE_TS_METADATA readers=crates/quench-runtime/tests/native-image/driver.rs writers=crates/quench-runtime/tests/native-image.rs
 env QUENCH_NODE_TEST_CASE_ID readers=crates/quench-node-test/src/case_process.rs writers=crates/quench-node-test/src/case_process.rs
 env QUENCH_NODE_TEST_CASE_RESULT readers=crates/quench-node-test/src/case_process.rs,crates/quench/src/bin/quench.rs,crates/quench/src/modules/process_shared_vm.rs,crates/quench/src/modules/process_shared_vm/env.rs writers=crates/quench-node-test/src/case_process.rs
 env QUENCH_NODE_TEST_EXECUTABLE readers=crates/quench-node-test/src/bin/run-parallel.rs,crates/quench-node-test/src/case_process.rs,crates/quench/src/modules/child_process_stdio_shared_vm/descriptors.rs,crates/quench/src/modules/process_shared_vm/identity.rs,crates/quench/src/shared_run.rs writers=crates/quench/src/modules/child_process_stdio_shared_vm/descriptors.rs
@@ -53,7 +50,6 @@ env QUENCH_STENCIL_CALL_ROWS readers=crates/quench-bjit/build/shard.rs,crates/qu
 env QUENCH_STENCIL_INSTANCES readers=crates/quench-bjit/build/shard.rs,crates/quench-bjit/stencils/rows.rs writers=crates/quench-bjit/build/inputs.rs
 env QUENCH_STENCIL_WORKERS readers=crates/quench-bjit/build/shard_compile.rs writers=-
 env QUENCH_SUPERNODES readers=crates/quench-bjit/stencils/supernodes.rs writers=crates/quench-bjit/build.rs
-env QUENCH_SYNTAX_CORPUS readers=crates/quench-runtime/src/compile/lazy_bodies/tests.rs writers=-
 env QUENCH_TEST_BUILD_SNAPSHOT readers=crates/quench/src/host/node_host/snapshot/tests.rs writers=crates/quench/src/host/node_host/snapshot/tests.rs
 env QUENCH_TEST_DARWIN_FAULT_FORWARDING readers=crates/quench-runtime-engine/src/compiled/guard_aarch64.rs writers=-
 env QUENCH_TEST_MODULE_PATH_SNAPSHOT readers=crates/quench/src/host/node_host/snapshot/tests.rs,crates/quench/src/modules/native_async_wrap.rs,crates/quench/src/modules/worker_shared_vm/api.rs,crates/quench/src/modules/worker_shared_vm/api/classes.rs,crates/quench/src/modules/worker_shared_vm/api/thread_module.rs,crates/quench/src/modules/worker_shared_vm/api/worker_thread.rs writers=crates/quench/src/host/node_host/snapshot/tests.rs

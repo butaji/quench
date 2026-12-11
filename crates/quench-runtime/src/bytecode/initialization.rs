@@ -108,8 +108,8 @@ pub(crate) fn initialized_before_reads(
         },
         entry: entry_bits(&dense, uninitialized_at_entry, words),
         proven,
-        targets: vec![Vec::new(); blocks.starts.len()],
-        sent: vec![Vec::new(); blocks.starts.len()],
+        abrupt: Vec::new(),
+        exits: vec![Exits::default(); blocks.starts.len()],
     };
     // States are kept per basic block, not per instruction: a row per instruction grows with
     // code length times candidates (lucide-react's 1.2 MB bundle: tens of MiB, TOD-140).
@@ -122,19 +122,29 @@ struct Definite<'a> {
     inputs: SweepInputs<'a>,
     entry: Vec<u64>,
     proven: BitSet,
-    targets: Vec<Vec<usize>>,
-    sent: Vec<Vec<Vec<u64>>>,
+    abrupt: Vec<u64>,
+    exits: Vec<Exits>,
+}
+
+/// What one block's walk sends along its edges, in the order the walk takes them: each edge's
+/// target, and for an edge whose state is not the block's output, the offset of that state in
+/// `snapshots`.
+#[derive(Clone, Default)]
+struct Exits {
+    targets: Vec<usize>,
+    carried: Vec<Option<usize>>,
+    snapshots: Vec<u64>,
 }
 
 impl crate::dataflow::Dataflow for Definite<'_> {
     type State = Vec<u64>;
 
     fn blocks(&self) -> usize {
-        self.targets.len()
+        self.exits.len()
     }
 
     fn edges(&self, block: usize) -> &[usize] {
-        &self.targets[block]
+        &self.exits[block].targets
     }
 
     fn entry_state(&self, block: usize) -> Option<Vec<u64>> {
@@ -161,13 +171,17 @@ impl crate::dataflow::Dataflow for Definite<'_> {
             block,
             state,
             &mut self.proven,
-            &mut self.targets[block],
-            &mut self.sent[block],
+            &mut self.abrupt,
+            &mut self.exits[block],
         )
     }
 
-    fn transfer_edge_at(&self, block: usize, index: usize, _out: &Vec<u64>) -> Vec<u64> {
-        self.sent[block][index].clone()
+    fn transfer_edge_at(&self, block: usize, index: usize, out: &Vec<u64>) -> Vec<u64> {
+        let exits = &self.exits[block];
+        match exits.carried[index] {
+            None => out.clone(),
+            Some(offset) => exits.snapshots[offset..offset + out.len()].to_vec(),
+        }
     }
 }
 
@@ -194,39 +208,53 @@ fn entry_bits(dense: &[Option<usize>], uninitialized_at_entry: &BitSet, words: u
 }
 
 /// One walk of the block `block` from `state`: its instructions' accesses to the states, and the
-/// candidates they prove read-initialized. Records each edge the walk takes into `targets` with
-/// the state it carries in `sent`; returns the state at the block's end.
+/// candidates they prove read-initialized. Records each edge the walk takes into `exits`, with a
+/// snapshot of the state it carries unless that is the block's output: a handler edge's abrupt
+/// state, or a normal edge taken while the walk goes on. Returns the state at the block's end.
 fn sweep_block(
     inputs: &SweepInputs,
     block: usize,
     state: &[u64],
     proven: &mut BitSet,
-    targets: &mut Vec<usize>,
-    sent: &mut Vec<Vec<u64>>,
+    abrupt: &mut Vec<u64>,
+    exits: &mut Exits,
 ) -> Vec<u64> {
     let blocks = inputs.blocks;
-    targets.clear();
-    sent.clear();
+    exits.targets.clear();
+    exits.carried.clear();
+    exits.snapshots.clear();
     let mut state = state.to_vec();
-    let mut abrupt = vec![0; state.len()];
+    abrupt.clear();
+    abrupt.resize(state.len(), 0);
     let mut pc = blocks.starts[block];
     while let Some(&instruction) = inputs.decoded.get(pc) {
-        apply_instruction(inputs, pc, instruction, proven, &mut state, &mut abrupt);
-        let mut falls_through = false;
-        blocks.successors.at(pc).for_each(|(successor, edge)| {
+        apply_instruction(inputs, pc, instruction, proven, &mut state, abrupt);
+        let falls_through = blocks
+            .successors
+            .at(pc)
+            .any(|(successor, edge)| blocks.continues(pc, successor, edge));
+        for (successor, edge) in blocks.successors.at(pc) {
             if blocks.continues(pc, successor, edge) {
-                falls_through = true;
-                return;
+                continue;
             }
-            let incoming = match edge {
-                ControlEdge::Normal => &state,
-                ControlEdge::Handler => &abrupt,
+            let Some(target) = blocks.at(successor) else {
+                continue;
             };
-            if let Some(target) = blocks.at(successor) {
-                targets.push(target);
-                sent.push(incoming.clone());
-            }
-        });
+            let carried = if falls_through || edge == ControlEdge::Handler {
+                let offset = exits.snapshots.len();
+                let incoming = if edge == ControlEdge::Handler {
+                    abrupt.as_slice()
+                } else {
+                    state.as_slice()
+                };
+                exits.snapshots.extend_from_slice(incoming);
+                Some(offset)
+            } else {
+                None
+            };
+            exits.targets.push(target);
+            exits.carried.push(carried);
+        }
         if !falls_through {
             break;
         }

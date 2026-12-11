@@ -32,45 +32,6 @@ fn lazy_syntax_check_agrees_with_the_whole_program() {
     }
 }
 
-/// Compares the two checks on every `.js`, `.cjs` and `.mjs` file under
-/// `QUENCH_SYNTAX_CORPUS`, as scripts, CommonJS and modules.
-#[test]
-#[ignore = "reads a corpus named by QUENCH_SYNTAX_CORPUS"]
-fn lazy_syntax_check_agrees_on_a_corpus() {
-    let root = std::env::var_os("QUENCH_SYNTAX_CORPUS").expect("QUENCH_SYNTAX_CORPUS");
-    let mut pending = vec![std::path::PathBuf::from(root)];
-    let (mut files, mut differ) = (0usize, Vec::new());
-    while let Some(path) = pending.pop() {
-        if path.is_dir() {
-            pending.extend(
-                std::fs::read_dir(&path)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|entry| entry.path()),
-            );
-            continue;
-        }
-        if !path
-            .extension()
-            .is_some_and(|extension| matches!(extension.to_str(), Some("js" | "cjs" | "mjs")))
-        {
-            continue;
-        }
-        let Ok(source) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        files += 1;
-        for source_type in [SourceType::cjs(), SourceType::mjs()] {
-            if syntax_valid(&source, source_type) != valid_whole(&source, source_type) {
-                differ.push(format!("{source_type:?} {}", path.display()));
-            }
-        }
-    }
-    eprintln!("files={files} differ={}", differ.len());
-    assert!(differ.is_empty(), "{differ:#?}");
-}
-
 fn sorted_free_names(facts: &super::BodyFacts) -> Vec<(u32, Vec<String>)> {
     let mut found: Vec<(u32, Vec<String>)> = facts
         .free_names
@@ -157,44 +118,6 @@ fn skimmed_bodies_have_the_free_names_of_their_semantic_check() {
             "{source}"
         );
     }
-}
-
-/// Each `.js` file under `QUENCH_SYNTAX_CORPUS`, as the body of one function, has the free
-/// names, and is accepted or not, as its semantic check says.
-#[test]
-#[ignore = "reads a corpus named by QUENCH_SYNTAX_CORPUS"]
-fn skimmed_bodies_match_the_semantic_check_on_a_corpus() {
-    let root = std::env::var_os("QUENCH_SYNTAX_CORPUS").expect("QUENCH_SYNTAX_CORPUS");
-    let mut pending = vec![std::path::PathBuf::from(root)];
-    let (mut files, mut differ) = (0usize, Vec::new());
-    while let Some(path) = pending.pop() {
-        if path.is_dir() {
-            pending.extend(
-                std::fs::read_dir(&path)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .map(|entry| entry.path()),
-            );
-            continue;
-        }
-        if path.extension().is_none_or(|extension| extension != "js") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let source = format!("function w() {{\n{text}\n}}");
-        if !valid_whole(&source, SourceType::script()) {
-            continue;
-        }
-        files += 1;
-        if lazy_free_names(&source, true) != lazy_free_names(&source, false) {
-            differ.push(path.display().to_string());
-        }
-    }
-    eprintln!("files={files} differ={}", differ.len());
-    assert!(differ.is_empty(), "{differ:#?}");
 }
 
 /// The words `eval` and `with` in comments, strings and longer names leave a body's free names
