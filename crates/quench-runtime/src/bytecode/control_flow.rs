@@ -84,6 +84,16 @@ pub fn for_each_instruction_successor(
     }
 }
 
+/// The ordinary successors `for_each_instruction_successor` visits, collected in visit order.
+pub fn instruction_successors(
+    pc: usize,
+    instruction: WideInstruction,
+) -> smallvec::SmallVec<[usize; 2]> {
+    let mut targets = smallvec::SmallVec::new();
+    for_each_instruction_successor(pc, instruction, |target| targets.push(target));
+    targets
+}
+
 /// The PCs of `instructions` control reaches from `starts` by ordinary successors.
 pub fn reachable_from(
     instructions: &[WideInstruction],

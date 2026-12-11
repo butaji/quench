@@ -89,7 +89,7 @@ pub(crate) fn initialized_before_reads(
     uninitialized_at_entry: &BitSet,
     flow: &FlowCell,
 ) -> BitSet {
-    let mut proven = candidates.clone();
+    let proven = candidates.clone();
     let dense = dense_indices(candidates);
     let count = dense.iter().flatten().count();
     if count == 0 {
@@ -98,44 +98,76 @@ pub(crate) fn initialized_before_reads(
     let words = count.div_ceil(u64::BITS as usize);
     let decoded: Vec<WideInstruction> = function.instructions().collect();
     let blocks = flow.get_or_init(|| BasicBlocks::of(function, &decoded));
+    let mut problem = Definite {
+        inputs: SweepInputs {
+            decoded: &decoded,
+            blocks,
+            dense: &dense,
+            superinstructions,
+            uninitialized_at_entry,
+        },
+        entry: entry_bits(&dense, uninitialized_at_entry, words),
+        proven,
+        targets: vec![Vec::new(); blocks.starts.len()],
+        sent: vec![Vec::new(); blocks.starts.len()],
+    };
     // States are kept per basic block, not per instruction: a row per instruction grows with
     // code length times candidates (lucide-react's 1.2 MB bundle: tens of MiB, TOD-140).
-    let mut maybe_uninitialized = crate::bitset::BitRows::new(blocks.count, count);
-    maybe_uninitialized.join(0, &entry_bits(&dense, uninitialized_at_entry, words));
-    let inputs = SweepInputs {
-        decoded: &decoded,
-        blocks,
-        dense: &dense,
-        superinstructions,
-        uninitialized_at_entry,
-    };
-    sweep_to_fixpoint(&inputs, &mut maybe_uninitialized, &mut proven, words);
-    proven
+    crate::dataflow::solve(&mut problem);
+    problem.proven
 }
 
-/// Sweeps every block of `inputs` until a sweep changes no block's states.
-fn sweep_to_fixpoint(
-    inputs: &SweepInputs<'_>,
-    maybe_uninitialized: &mut crate::bitset::BitRows,
-    proven: &mut BitSet,
-    words: usize,
-) {
-    let mut state = vec![0; words];
-    let mut abrupt = vec![0; words];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (block, &start) in inputs.blocks.starts.iter().enumerate() {
-            changed |= sweep_block(
-                inputs,
-                block,
-                start,
-                maybe_uninitialized,
-                proven,
-                &mut state,
-                &mut abrupt,
-            );
+/// Definite initialization as a forward problem over the basic blocks (`initialized_before_reads`).
+struct Definite<'a> {
+    inputs: SweepInputs<'a>,
+    entry: Vec<u64>,
+    proven: BitSet,
+    targets: Vec<Vec<usize>>,
+    sent: Vec<Vec<Vec<u64>>>,
+}
+
+impl crate::dataflow::Dataflow for Definite<'_> {
+    type State = Vec<u64>;
+
+    fn blocks(&self) -> usize {
+        self.targets.len()
+    }
+
+    fn edges(&self, block: usize) -> &[usize] {
+        &self.targets[block]
+    }
+
+    fn entry_state(&self, block: usize) -> Option<Vec<u64>> {
+        Some(if block == 0 {
+            self.entry.clone()
+        } else {
+            vec![0; self.entry.len()]
+        })
+    }
+
+    fn join(&self, into: &mut Vec<u64>, incoming: &Vec<u64>) -> bool {
+        let mut grew = false;
+        for (word, &bits) in into.iter_mut().zip(incoming) {
+            let next = *word | bits;
+            grew |= next != *word;
+            *word = next;
         }
+        grew
+    }
+
+    fn transfer(&mut self, block: usize, state: &Vec<u64>) -> Vec<u64> {
+        sweep_block(
+            &self.inputs,
+            block,
+            state,
+            &mut self.proven,
+            &mut self.targets[block],
+            &mut self.sent[block],
+        )
+    }
+
+    fn transfer_edge_at(&self, block: usize, index: usize, _out: &Vec<u64>) -> Vec<u64> {
+        self.sent[block][index].clone()
     }
 }
 
@@ -161,45 +193,59 @@ fn entry_bits(dense: &[Option<usize>], uninitialized_at_entry: &BitSet, words: u
     entry
 }
 
-/// One pass over the block at `(block, start)`: its instructions' accesses to the states, and
-/// the candidates they prove read-initialized. Returns whether a block gained uninitialized
-/// bits that a later sweep must propagate.
+/// One walk of the block `block` from `state`: its instructions' accesses to the states, and the
+/// candidates they prove read-initialized. Records each edge the walk takes into `targets` with
+/// the state it carries in `sent`; returns the state at the block's end.
 fn sweep_block(
     inputs: &SweepInputs,
     block: usize,
-    start: usize,
-    maybe_uninitialized: &mut crate::bitset::BitRows,
+    state: &[u64],
     proven: &mut BitSet,
-    state: &mut [u64],
-    abrupt: &mut [u64],
-) -> bool {
+    targets: &mut Vec<usize>,
+    sent: &mut Vec<Vec<u64>>,
+) -> Vec<u64> {
     let blocks = inputs.blocks;
-    let mut changed = false;
-    state.copy_from_slice(maybe_uninitialized.row(block));
-    let mut pc = start;
+    targets.clear();
+    sent.clear();
+    let mut state = state.to_vec();
+    let mut abrupt = vec![0; state.len()];
+    let mut pc = blocks.starts[block];
     while let Some(&instruction) = inputs.decoded.get(pc) {
-        apply_instruction(inputs, pc, instruction, proven, state, abrupt);
-        let mut falls_through = false;
-        blocks.successors.at(pc).for_each(|(successor, edge)| {
-            if blocks.continues(pc, successor, edge) {
-                falls_through = true;
-                return;
-            }
-            let incoming = match edge {
-                ControlEdge::Normal => &*state,
-                ControlEdge::Handler => &*abrupt,
-            };
-            // A later block takes its gain in this sweep; only a loop asks for another.
-            if let Some(target) = blocks.at(successor) {
-                changed |= maybe_uninitialized.join(target, incoming) & (target <= block);
-            }
-        });
-        if !falls_through {
+        apply_instruction(inputs, pc, instruction, proven, &mut state, &mut abrupt);
+        if !send_exits(inputs, pc, (&state, &abrupt), targets, sent) {
             break;
         }
         pc += 1;
     }
-    changed
+    state
+}
+
+/// Sends the states leaving `pc` to the blocks its edges enter (the normal state on a normal
+/// edge, the abrupt one on a handler edge); whether `pc` falls through to the next instruction.
+fn send_exits(
+    inputs: &SweepInputs,
+    pc: usize,
+    (state, abrupt): (&[u64], &[u64]),
+    targets: &mut Vec<usize>,
+    sent: &mut Vec<Vec<u64>>,
+) -> bool {
+    let blocks = inputs.blocks;
+    let mut falls_through = false;
+    blocks.successors.at(pc).for_each(|(successor, edge)| {
+        if blocks.continues(pc, successor, edge) {
+            falls_through = true;
+            return;
+        }
+        let incoming = match edge {
+            ControlEdge::Normal => state,
+            ControlEdge::Handler => abrupt,
+        };
+        if let Some(target) = blocks.at(successor) {
+            targets.push(target);
+            sent.push(incoming.to_vec());
+        }
+    });
+    falls_through
 }
 
 /// Applies the instruction at `pc` to the states: an abrupt exit takes the state it leaves,
@@ -276,11 +322,11 @@ fn dense_indices(candidates: &BitSet) -> Vec<Option<usize>> {
 /// that does not only fall through, so control enters a block only at its start and the
 /// states inside it are the forward walk from there.
 pub(crate) struct BasicBlocks {
-    /// The first pc of each block, ascending; the entry is block 0.
+    /// The first pc of each block, ascending; the entry is block 0. The function's end, a join point
+    /// no instruction follows, is the last block, with no instruction to walk.
     starts: Vec<usize>,
     /// The block starting at each pc, with one entry past the end for the function's end.
     block_at: Vec<Option<u32>>,
-    count: usize,
     /// Every pc's successors, listed once for all the passes over the blocks.
     successors: super::Successors,
 }
@@ -296,13 +342,9 @@ impl BasicBlocks {
             block_at[pc] = Some(starts.len() as u32);
             starts.push(pc);
         }
-        let count = starts.len();
-        // The function's end is a join point no instruction follows.
-        starts.retain(|&pc| pc < end);
         Self {
             starts,
             block_at,
-            count,
             successors,
         }
     }

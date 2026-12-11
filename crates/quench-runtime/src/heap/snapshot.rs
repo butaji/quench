@@ -24,7 +24,7 @@ impl Heap {
         }
         self.write_object_records(writer)?;
         self.write_remaining_records(writer)?;
-        self.properties.write_snapshot(writer, self.tracked_runs());
+        self.properties.write_snapshot(writer);
         self.roots.write_snapshot(writer);
         self.write_sparse_arrays(writer);
         Ok(())

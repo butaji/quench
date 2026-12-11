@@ -58,7 +58,7 @@ pub(crate) fn leaders(instructions: &[WideInstruction]) -> BitSet {
             // Every successor of a branch (a branch table's `Jump` rows included) starts a block,
             // and so does the instruction after a jump.
             let jump = layout.jumps().then_some(pc + 1);
-            for target in successors(pc, *instruction)
+            for target in quench_runtime::bytecode::instruction_successors(pc, *instruction)
                 .into_iter()
                 .chain(jump)
                 .filter(|t| *t < instructions.len())
@@ -68,18 +68,6 @@ pub(crate) fn leaders(instructions: &[WideInstruction]) -> BitSet {
         }
     }
     leaders
-}
-
-/// The PCs control may reach from the instruction at `pc`.
-pub(crate) fn successors(
-    pc: usize,
-    instruction: WideInstruction,
-) -> smallvec::SmallVec<[usize; 2]> {
-    let mut targets = smallvec::SmallVec::new();
-    quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |target| {
-        targets.push(target)
-    });
-    targets
 }
 
 /// The registers `instruction` writes.

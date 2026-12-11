@@ -93,9 +93,8 @@ pub(crate) fn guard_recipe(key: u32) -> u32 {
 
 /// The shape guard key `key` names in `vm`, its slot and the type an access of the slot depends on
 /// (`Vm::tagged_slot_type`), a store's class joined in: `None` where `vm` builds no such shape,
-/// where the slot's words are not tagged values, which the access compiled for
-/// (`ahead_images::fields`) does not decode, or for a store's guard where the slot's type does not
-/// hold every value the store writes with no join of its type (`GuardAccess::stored`).
+/// or for a store's guard where the slot's type does not hold every value the store writes with
+/// no join of its type (`GuardAccess::stored`).
 pub(crate) fn guarded_shape(
     image: &AotImage,
     vm: &mut Vm,
@@ -116,10 +115,10 @@ pub(crate) fn guarded_shape(
     }
     let shape = shape(image, vm, recipe);
     let shape = shape?;
-    // A store's class joins the slot's type before the store is exposed (`Vm::admit_slot_writes_as`),
+    // A store's class joins the slot's type before the store is exposed (`Vm::admit_slot_writes`),
     // as a JIT body's writer's domain does: a field the construction made `null` holds objects
     // once the run stores one, which the image's store does in place from its first run. A
-    // widening retires the slot's readers; one that would make the words raw refuses below.
+    // widening retires the slot's readers.
     // A typed read admits the class its field's stores write, as their guards do: the slot then holds
     // that class from its first store, and a read resolves only where it holds nothing wider.
     admit_access_class(vm, shape, slot, access);
@@ -131,7 +130,7 @@ pub(crate) fn guarded_shape(
 
 fn admit_access_class(vm: &mut Vm, shape: u32, slot: u16, access: GuardAccess) {
     if let Some(stored) = access.stored().or_else(|| access.read()) {
-        vm.admit_slot_writes_as(shape, usize::from(slot), stored, false);
+        vm.admit_slot_writes(shape, usize::from(slot), stored);
     }
 }
 

@@ -16,7 +16,6 @@ pub(crate) use quench_runtime::vm::engine_types::InstanceContext;
 pub(crate) use std::rc::Rc;
 mod catch_tests;
 mod dispatch_frame;
-mod float_slot_tests;
 mod generator;
 mod jit_backend;
 mod lane_entry_tests;

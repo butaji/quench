@@ -1,8 +1,6 @@
 use crate::Value;
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
-use crate::typed_ir::Representation;
 use crate::typed_ir::SlotType;
-use crate::vm::switches;
 use rustc_hash::FxHashMap;
 
 mod buffer;
@@ -13,9 +11,7 @@ pub use buffer::NATIVE_PROPERTY_BUFFER_LAYOUT;
 use buffer::PropertyBuffer;
 #[path = "value_vec/slot_words.rs"]
 mod slot_words;
-use slot_words::{NARROW_VALUES_PER_WORD, narrow_slot, narrow_words, read_type};
-pub use slot_words::{decode_float_word, decode_staged_word};
-pub(crate) use slot_words::{decode_slot, encode_slot};
+use slot_words::{NARROW_VALUES_PER_WORD, narrow_slot, narrow_words};
 
 // The storage-form and integrity bits are the shared object encoding (`staged::object_encoding`).
 pub use crate::staged::object_encoding::{
@@ -432,11 +428,6 @@ pub(crate) struct ValueArena {
     /// Whether writes join their values' classes (`ValueArena::track`): only a runtime whose
     /// native code reads representations keeps them.
     tracking: bool,
-    /// Whether a slot whose owner's type is Number holds its Number as a raw double
-    /// (`encode_slot`): tracking under `switches::float_slots`. The words of an owner that left or
-    /// entered that type wait in `widened` for the heap to recode them (`recode_owned_run`).
-    float: bool,
-    widened: Vec<u32>,
     /// Bumped whenever an owner's type or shape assignment changes: slots of two shapes encode
     /// alike only under one epoch, as `encodings_match` proved them.
     owner_epoch: u64,
@@ -467,8 +458,6 @@ impl Default for ValueArena {
             slot_readers: crate::code_dependencies::CodeReaders::default(),
             shape_readers: crate::code_dependencies::CodeReaders::default(),
             tracking: false,
-            float: false,
-            widened: Vec::new(),
             owner_epoch: 0,
             dictionaries: FxHashMap::default(),
             free_dictionaries: Vec::new(),

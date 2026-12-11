@@ -11,7 +11,6 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
         ty: quench_runtime::typed_ir::Type::ANY,
         inherited: None,
         function_shape: false,
-        raw_double: false,
         formed: None,
         holder_id: None,
     };

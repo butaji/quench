@@ -69,10 +69,7 @@ impl Heap {
         len: usize,
     ) -> Value {
         self.properties.assert_shape_length(header.shape(), len);
-        match self
-            .properties
-            .young_run_padded(values, len, header.shape())
-        {
+        match self.properties.young_run_padded(values, len) {
             Some(start) => self.alloc_object_of(Object::from_run_header(header, start), prototype),
             None => self.alloc_object_with_properties(prototype, header.shape(), &values[..len]),
         }
@@ -174,9 +171,7 @@ impl Heap {
         len: usize,
     ) -> Option<Object> {
         self.properties.assert_shape_length(header.shape(), len);
-        let start = self
-            .properties
-            .young_run_padded(values, len, header.shape())?;
+        let start = self.properties.young_run_padded(values, len)?;
         self.young_function_runs = true;
         Some(Object::from_run_header(header, start))
     }
@@ -242,7 +237,6 @@ impl Heap {
     pub(super) fn admit_object_contents(&mut self, object: &Object) {
         if self.properties.tracks() {
             join_object_slot_values(object, &mut self.properties);
-            self.recode_new_object(object);
         }
     }
 }

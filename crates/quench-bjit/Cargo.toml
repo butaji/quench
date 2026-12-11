@@ -22,7 +22,7 @@ test-support = []
 iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"] }
 # The object-format constants (ELF and Mach-O numbers) `build/elf.rs` and `build/macho.rs` read; the version
 # quench-runtime locks, so Cargo.lock already has it.
-object = { version = "=0.39.1", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 
 [lints]
 workspace = true

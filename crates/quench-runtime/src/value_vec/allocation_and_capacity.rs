@@ -92,7 +92,7 @@ impl ValueArena {
     /// Gives `vector` up for a dictionary of its `len` values when no range can hold them.
     fn grow_to_dictionary(&mut self, vector: &mut ValueVec, len: usize) {
         let values = if self.has_compact_range(*vector) {
-            self.decoded_run(vector.start(), len)
+            self.values[vector.start()..vector.start() + len].to_vec()
         } else {
             vec![Value::UNDEFINED; len]
         };
@@ -116,17 +116,12 @@ impl ValueArena {
         }
     }
 
-    /// A young run for a new object of `shape` holding `values`, its unused tail `undefined`, of
+    /// A young run for a new object holding `values`, its unused tail `undefined`, of
     /// their class or, where `slots` exceeds it, reserved for `slots` values
     /// (`young_reserved_run`). `None`, taking nothing, where the nursery lacks the room. Its owner
     /// must be a direct object record, as for every young run.
     #[inline]
-    pub(crate) fn young_literal_run(
-        &mut self,
-        shape: u32,
-        values: &[Value],
-        slots: usize,
-    ) -> Option<u32> {
+    pub(crate) fn young_literal_run(&mut self, values: &[Value], slots: usize) -> Option<u32> {
         let len = values.len();
         let class = capacity_class(len);
         let (start, capacity) = if slots > class {
@@ -139,7 +134,6 @@ impl ValueArena {
         };
         self.values[start..start + len].copy_from_slice(values);
         self.values[start + len..start + capacity].fill(Value::UNDEFINED);
-        self.recode_run(start, shape, len);
         Some(start as u32)
     }
 
@@ -225,17 +219,11 @@ impl ValueArena {
     /// `vector` is an arena vector outside dictionary storage of `len` values, whose range has
     /// room for one more (`appends_in_place`).
     #[inline(always)]
-    pub(crate) unsafe fn push_in_place(
-        &mut self,
-        vector: ValueVec,
-        len: usize,
-        value: Value,
-        shape: u32,
-    ) {
+    pub(crate) unsafe fn push_in_place(&mut self, vector: ValueVec, len: usize, value: Value) {
         debug_assert!(!vector.has_inline_property_storage() && !vector.is_dictionary());
         debug_assert!(len == self.len(vector) && Self::appends_in_place(vector, len));
         // SAFETY: the range from `start` holds its capacity, past `len`, reserved in `values`.
-        unsafe { self.set_flat_at(vector.start(), len, value, self.word_type(shape, len)) };
+        unsafe { self.set_flat_at(vector.start(), len, value) };
     }
 
     /// `push` of `value` to `vector` of `len` values, moving to `shape`, where its reservation
@@ -245,16 +233,10 @@ impl ValueArena {
     /// `vector` is a young arena run outside dictionary storage of `len` values whose
     /// reservation holds the capacity of `len + 1`.
     #[inline(always)]
-    pub(crate) unsafe fn push_reserved(
-        &mut self,
-        vector: ValueVec,
-        len: usize,
-        value: Value,
-        shape: u32,
-    ) {
+    pub(crate) unsafe fn push_reserved(&mut self, vector: ValueVec, len: usize, value: Value) {
         debug_assert!(len == self.len(vector) && self.reserved_room(vector, len + 1));
         // SAFETY: the reservation holds the range from `start` past `len`, reserved in `values`.
-        unsafe { self.set_flat_at(vector.start(), len, value, self.word_type(shape, len)) };
+        unsafe { self.set_flat_at(vector.start(), len, value) };
     }
 
     /// A range of `capacity`: a released one of its size class, else, out of line, one past

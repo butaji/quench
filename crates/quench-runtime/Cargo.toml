@@ -34,7 +34,7 @@ tier-stress = []
 
 [dependencies]
 quench-alloc = { path = "../quench-alloc" }
-object = { version = "=0.39.1", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 serde_json = "1"
 quench-macros = { path = "../quench-macros" }
 quench-stack = { path = "../quench-stack" }

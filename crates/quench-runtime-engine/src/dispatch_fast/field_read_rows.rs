@@ -261,19 +261,13 @@ script_handler! {
                 match base.and_then(|object| (unsafe { vm(cx) }).cell_own_hint(object, i.c)) {
                     Some((layout, slot)) if !holds_loop_site(ip) => {
                         set_record_hint(ip, layout, slot);
-                        // A tagged arena run is a fixed form: the row folds the layout's form test and the slot decode.
+                        // A tagged arena run is a fixed form: the row folds the layout's form test and the slot load.
                         use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
                         let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
                         let run = form == 0;
-                        Some(if run && !quench_runtime::vm::switches::float_slots() {
+                        Some(if run {
                             single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS),
                                 generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER), general_handler(i.b))
-                        } else if run {
-                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_RUN_THIS),
-                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_RUN_REGISTER), general_handler(i.b))
-                        } else if form == EXTRAS_FORM && quench_runtime::vm::switches::float_slots() {
-                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_EXTRAS_THIS),
-                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_EXTRAS_REGISTER), general_handler(i.b))
                         } else if form == EXTRAS_FORM {
                             single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS),
                                 generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER), general_handler(i.b))

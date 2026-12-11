@@ -154,8 +154,6 @@ fn bound_and_entry_plans_reach_their_frame_callouts_and_a_bound_join_completes_w
         shape,
         slot: 0,
         holds: None,
-        raw_double: false,
-        unformed: false,
         layout: false,
     }]));
     let plan = StorePlan::of(arms, StoreJoin::Bound);

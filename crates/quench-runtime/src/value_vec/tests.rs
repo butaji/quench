@@ -30,9 +30,9 @@ fn only_a_widening_for_a_value_keeps_the_shape_wide() {
     assert!(arena.narrow_into_released(wide).is_none());
 }
 
-/// The calls that reach arena words without a decode: a flat read or write at a run's start, the
-/// arena's base address, or the address of a slot. Outside `staged` and `value_vec`, each is a
-/// second reader of the encoding `encode_slot` and `decode_slot` own.
+/// The calls that reach arena words directly: a flat read or write at a run's start, the arena's
+/// base address, or the address of a slot. Outside `staged` and `value_vec`, each is a second
+/// reader of the arena's word layout.
 const RAW_WORD_ACCESS: &[&str] = &[
     "get_flat_at(",
     "set_flat_at(",
@@ -45,7 +45,7 @@ const RAW_WORD_ACCESS: &[&str] = &[
 ];
 
 /// Raw arena word accesses per production file outside `staged` and `value_vec`. The counts only
-/// go down; a new access belongs in `staged` or `value_vec`, or goes through `decode_slot`.
+/// go down; a new access belongs in `staged` or `value_vec`, or goes through the arena's accessors.
 const RAW_WORD_ACCESS_ALLOWED: &[(&str, usize)] = &[
     ("heap.rs", 5),
     ("heap/access.rs", 2),
@@ -124,7 +124,6 @@ fn end_of_cycle_expires_reservations(arena: &mut ValueArena) {
                     Value::UNDEFINED,
                 ],
                 1,
-                1,
             )
             .unwrap();
     }
@@ -154,7 +153,7 @@ fn young_values(n: f64) -> [Value; 4] {
 /// A young run of `young_values(n)` padded to the nursery's class, owned by one survivor slot.
 fn young_run(arena: &mut ValueArena, n: f64) -> ValueVec {
     ValueVec {
-        start: arena.young_run_padded(&young_values(n), 3, 1).unwrap(),
+        start: arena.young_run_padded(&young_values(n), 3).unwrap(),
         auxiliary: 1,
     }
 }

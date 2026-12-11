@@ -469,4 +469,3 @@ fn feedback_admits(
         }
     }
 }
-

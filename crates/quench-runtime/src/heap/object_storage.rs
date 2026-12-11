@@ -62,7 +62,7 @@ impl Heap {
             return self.alloc_object_with_properties(proto, shape, values);
         }
         self.properties.assert_shape_length(shape, values.len());
-        match self.properties.young_literal_run(shape, values, slots) {
+        match self.properties.young_literal_run(values, slots) {
             Some(start) => self.alloc_object_of(Object::from_run_header(header, start), proto),
             None => self.alloc_object_with_properties(proto, shape, values),
         }
@@ -99,7 +99,6 @@ impl Heap {
             .expect("property owner is an object")
             .is_array();
         self.properties.note_shape_values(shape, values);
-        self.settle_widened();
         let (properties, inline_properties) = self.initial_object_storage(shape, values, inline);
         let previous = {
             let (object, arena) = self
@@ -154,6 +153,28 @@ impl Heap {
         self.properties.track();
         self.refresh_store_watch();
         self.register_shape_layouts(layouts);
+    }
+
+    /// Visits every live object-bearing record and legacy cell with the property arena.
+    pub(super) fn visit_live_objects(&mut self, mut visit: impl FnMut(&Object, &mut ValueArena)) {
+        let properties = &mut self.properties;
+        self.object_records
+            .for_each_live(|_, object| visit(object, properties));
+        self.array_records
+            .for_each_live(|_, array| visit(array, properties));
+        self.function_records
+            .for_each_live(|_, function| visit(&function.object, properties));
+        self.promise_records
+            .for_each_live(|_, promise| visit(&promise.object, properties));
+        self.iterator_records
+            .for_each_live(|_, iterator| visit(&iterator.object, properties));
+        self.collection_records
+            .for_each_live(|_, collection| visit(&collection.object, properties));
+        for slot in self.slots.iter() {
+            if let Some(object) = slot.cell.as_ref().and_then(Cell::object) {
+                visit(object, properties);
+            }
+        }
     }
 
     /// Joins named properties across every live object-bearing record and legacy cell.
