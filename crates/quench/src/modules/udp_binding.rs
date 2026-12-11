@@ -118,6 +118,7 @@ fn bind(
     let shared = node_state(c);
     let result = shared
         .borrow_mut()
+        .modules
         .udp
         .endpoints
         .get_mut(&id)
@@ -221,7 +222,7 @@ fn send(
         callback,
         resource,
     };
-    let result = if let Some(socket) = shared.borrow_mut().udp.endpoints.get_mut(&id) {
+    let result = if let Some(socket) = shared.borrow_mut().modules.udp.endpoints.get_mut(&id) {
         socket.io.submit(token, bytes, destination, mode)
     } else {
         Err((token, std::io::Error::from_raw_os_error(libc::EBADF)))
@@ -322,7 +323,7 @@ pub(crate) fn poll(
     let mut reads = Vec::new();
     {
         let mut state = shared.borrow_mut();
-        for (&id, socket) in &mut state.udp.endpoints {
+        for (&id, socket) in &mut state.modules.udp.endpoints {
             if let Some((token, size, result)) = socket.io.poll_send() {
                 sends.push((token, size, result));
             }
@@ -353,7 +354,7 @@ pub(crate) fn queue_close(
     id: u64,
 ) -> Result<bool, String> {
     let Some(Closed::WaitingNativeClose { handle, pending }) =
-        shared.borrow_mut().udp.closed.remove(&id)
+        shared.borrow_mut().modules.udp.closed.remove(&id)
     else {
         return Ok(false);
     };
@@ -381,7 +382,7 @@ fn queue_handle_close(
     receiver: RootId,
 ) -> Result<(), String> {
     let mut state = shared.borrow_mut();
-    state.udp.closed.insert(id, Closed::Dispatching);
+    state.modules.udp.closed.insert(id, Closed::Dispatching);
     let resource = copy_root(runtime, receiver)?;
     let symbol = state
         .net
@@ -421,6 +422,7 @@ pub(crate) fn buffer_size(
     } else {
         shared
             .borrow()
+            .modules
             .udp
             .endpoints
             .get(&id)

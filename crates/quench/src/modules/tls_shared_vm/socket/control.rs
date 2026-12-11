@@ -12,6 +12,7 @@ pub(crate) fn start(
     let index = crate::modules::tls_shared_vm::sessions::owner(context, socket)?;
     if let Some(pending) = node_state(context)
         .borrow_mut()
+        .modules
         .tls_contexts
         .sessions
         .entries[index]
@@ -46,7 +47,7 @@ fn start_for_write(context: &mut NativeContext<'_>, socket: RootId) -> Result<()
     let shared = node_state(context);
     let needed = {
         let state = shared.borrow();
-        state.tls_contexts.sessions.entries[index]
+        state.modules.tls_contexts.sessions.entries[index]
             .pending
             .as_ref()
             .is_some_and(|pending| !pending.start_requested)
@@ -71,7 +72,7 @@ pub(crate) fn enable_keylog(
     };
     let session = crate::modules::tls_shared_vm::sessions::owner(context, socket)?;
     let shared = node_state(context);
-    if let Some(pending) = &shared.borrow().tls_contexts.sessions.entries[session].pending {
+    if let Some(pending) = &shared.borrow().modules.tls_contexts.sessions.entries[session].pending {
         enable(&pending.ssl);
         return Ok(());
     }
@@ -140,12 +141,19 @@ pub(crate) fn transport_error(
     let stack = {
         let mut state = shared.borrow_mut();
         let index = state
+            .modules
             .tls_contexts
             .transport_errors
             .iter()
             .position(|(owner, _)| *owner == id)
             .ok_or_else(|| RootedError::host("TLS error unavailable"))?;
-        state.tls_contexts.transport_errors.remove(index).unwrap().1
+        state
+            .modules
+            .tls_contexts
+            .transport_errors
+            .remove(index)
+            .unwrap()
+            .1
     };
     let error = crate::modules::crypto_error_shared_vm::create(context, &stack, true)?;
     call_method(context, socket, "destroy", &[error])?;

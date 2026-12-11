@@ -18,7 +18,7 @@ pub(crate) fn upgrade(
     }
     let pending = {
         let mut state = shared.borrow_mut();
-        let session = &mut state.tls_contexts.sessions.entries[index];
+        let session = &mut state.modules.tls_contexts.sessions.entries[index];
         session
             .pending
             .take()

@@ -153,13 +153,14 @@ fn is_object_like(c: &Context<'_>, value: RootId) -> bool {
 }
 
 fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
-    node_state(c).borrow().builtin_cache.get(key).copied()
+    node_state(c).borrow().apis.builtin_cache.get(key).copied()
 }
 
 fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Result<(), RootedError> {
     let retained = c.retain(value)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(key.into(), retained);
     Ok(())

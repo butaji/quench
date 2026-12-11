@@ -37,7 +37,7 @@ fn define_host_function(
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0binding:icu";
     let shared = node_state(c);
-    if let Some(value) = shared.borrow().builtin_cache.get(CACHE).copied() {
+    if let Some(value) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
         return Ok(value);
     }
     let result = c.object_rooted()?;
@@ -73,6 +73,7 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead = shared
         .borrow()
+        .modules
         .icu_converters
         .entries
         .iter()
@@ -80,15 +81,36 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
         .filter_map(|(i, e)| (!runtime.host_weak_root_is_live(e.identity)).then_some(i))
         .collect::<Vec<_>>();
     for i in dead.into_iter().rev() {
-        let entry = shared.borrow_mut().icu_converters.entries.remove(i);
+        let entry = shared.borrow_mut().modules.icu_converters.entries.remove(i);
         runtime.release_host_weak_root(entry.identity);
     }
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().icu_converters.entries);
+    let entries = std::mem::take(&mut shared.borrow_mut().modules.icu_converters.entries);
     for entry in entries {
         runtime.release_host_weak_root(entry.identity);
+    }
+}
+/// Drops the converter entries whose JavaScript objects have been collected.
+fn prune_converters(c: &mut Context<'_>) {
+    let shared = node_state(c);
+    let identities = shared
+        .borrow()
+        .modules
+        .icu_converters
+        .entries
+        .iter()
+        .map(|e| e.identity)
+        .collect::<Vec<_>>();
+    let dead = identities
+        .iter()
+        .enumerate()
+        .filter_map(|(i, id)| c.resolve_host_weak_root(*id).is_none().then_some(i))
+        .collect::<Vec<_>>();
+    for i in dead.into_iter().rev() {
+        let e = shared.borrow_mut().modules.icu_converters.entries.remove(i);
+        c.release_host_weak_root(e.identity);
     }
 }
 pub(crate) fn get_converter(
@@ -101,29 +123,19 @@ pub(crate) fn get_converter(
     let Ok(converter) = Converter::new(&name, flags & FATAL != 0, flags & IGNORE_BOM != 0) else {
         return Ok(c.undefined());
     };
-    let shared = node_state(c);
-    let identities = shared
-        .borrow()
-        .icu_converters
-        .entries
-        .iter()
-        .map(|e| e.identity)
-        .collect::<Vec<_>>();
-    let dead = identities
-        .iter()
-        .enumerate()
-        .filter_map(|(i, id)| c.resolve_host_weak_root(*id).is_none().then_some(i))
-        .collect::<Vec<_>>();
-    for i in dead.into_iter().rev() {
-        let e = shared.borrow_mut().icu_converters.entries.remove(i);
-        c.release_host_weak_root(e.identity);
-    }
+    prune_converters(c);
     let object = c.object_rooted()?;
     let identity = c.host_weak_root(object)?;
-    shared.borrow_mut().icu_converters.entries.push(Entry {
-        identity,
-        converter,
-    });
+    let shared = node_state(c);
+    shared
+        .borrow_mut()
+        .modules
+        .icu_converters
+        .entries
+        .push(Entry {
+            identity,
+            converter,
+        });
     Ok(object)
 }
 pub(crate) fn decode(
@@ -143,6 +155,7 @@ pub(crate) fn decode(
     let shared = node_state(c);
     let identities = shared
         .borrow()
+        .modules
         .icu_converters
         .entries
         .iter()
@@ -150,7 +163,7 @@ pub(crate) fn decode(
         .collect::<Vec<_>>();
     let owner = weak_position(c, identities, handle)?;
     let i = owner.ok_or_else(|| RootedError::host("ICU converter handle is not live"))?;
-    let result = shared.borrow_mut().icu_converters.entries[i]
+    let result = shared.borrow_mut().modules.icu_converters.entries[i]
         .converter
         .decode(&bytes, flags & FLUSH != 0);
     match result {

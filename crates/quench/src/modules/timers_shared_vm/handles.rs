@@ -1,7 +1,7 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
 use super::*;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use quench_runtime::HostFunctionId;
 
 #[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #39) open work order (do it, then delete this comment; never delete it unfixed): the scheduler owns ref state as Rust data; derive the JS refed property from it and delete the read-back via api.refed_key.
@@ -17,11 +17,7 @@ impl HandleRefState {
             .rooted_value(value)
             .and_then(|value| value.as_bool())
             .map_or(Self::Settled, |refed| {
-                if refed {
-                    Self::Refed
-                } else {
-                    Self::Unrefed
-                }
+                if refed { Self::Refed } else { Self::Unrefed }
             })
     }
 
@@ -124,13 +120,13 @@ pub(crate) fn handle_has_ref(
 pub(crate) fn timer_handle_api(
     context: &mut NativeContext<'_>,
 ) -> Result<TimerHandleApi, RootedError> {
-    if let Some(api) = node_state(context).borrow().timer_handle_api {
+    if let Some(api) = node_state(context).borrow().apis.timer_handle_api {
         return Ok(api);
     }
     // Built on first timer use, with the startup intrinsics in place, so the captured
     // Reflect and String are the originals whatever a script has done to them.
     let api = context.with_startup_intrinsics(build_timer_handle_api)?;
-    node_state(context).borrow_mut().timer_handle_api = Some(api);
+    node_state(context).borrow_mut().apis.timer_handle_api = Some(api);
     Ok(api)
 }
 

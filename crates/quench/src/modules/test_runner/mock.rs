@@ -1,8 +1,8 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
-use super::{accessor, function, with_state, NodeId};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{define, get, node_state, Context};
+use super::{NodeId, accessor, function, with_state};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, define, get, node_state};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 
@@ -98,7 +98,13 @@ pub(super) fn test_tracker(c: &mut Context<'_>, id: NodeId) -> Result<RootId, Ro
 
 fn context_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0quench:test:mockContextPrototype";
-    if let Some(prototype) = node_state(c).borrow().builtin_cache.get(CACHE).copied() {
+    if let Some(prototype) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CACHE)
+        .copied()
+    {
         return Ok(prototype);
     }
     let prototype = prototype(
@@ -108,6 +114,7 @@ fn context_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     )?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE.to_owned(), prototype);
     Ok(prototype)

@@ -41,7 +41,7 @@ fn shared_module_cache_roots_survive_collection_and_expire_on_fresh_execution() 
         if let Some(previous) = previous {
             assert!(!runtime.root_is_live(previous));
         }
-        let cache = match roots.borrow().commonjs_cache.unwrap() {
+        let cache = match roots.borrow().loader.commonjs_cache.unwrap() {
             crate::host::node_host::CommonJsCache::Bootstrap(cache) => cache,
             crate::host::node_host::CommonJsCache::Module(module) => {
                 rooted_property(&mut runtime, module, "_cache").1

@@ -3,8 +3,8 @@
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{node_state, Context, Outcome};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, Outcome, node_state};
 
 use super::{module, utils};
 
@@ -15,7 +15,7 @@ type Member = (&'static str, MarkedOperation, &'static str);
 pub(super) fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
     let key = format!("\0stream:{relative}");
     let shared = node_state(c);
-    if let Some(module) = shared.borrow().builtin_cache.get(&key).copied() {
+    if let Some(module) = shared.borrow().apis.builtin_cache.get(&key).copied() {
         return Ok(module);
     }
     let stream = module(c)?;
@@ -35,7 +35,7 @@ pub(super) fn internal_module(c: &mut Context<'_>, relative: &str) -> Outcome {
     }
     define_extras(c, relative, module, stream)?;
     let retained = c.retain(module)?;
-    shared.borrow_mut().builtin_cache.insert(key, retained);
+    shared.borrow_mut().apis.builtin_cache.insert(key, retained);
     Ok(module)
 }
 

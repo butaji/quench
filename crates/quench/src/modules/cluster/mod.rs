@@ -8,8 +8,8 @@
 pub(crate) mod child;
 pub(crate) mod primary;
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{call_method, get, node_state, set, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, call_method, get, node_state, set};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -71,7 +71,7 @@ pub(crate) struct State {
 fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
     let shared = node_state(c);
     let mut shared = shared.borrow_mut();
-    f(&mut shared.cluster)
+    f(&mut shared.modules.cluster)
 }
 
 fn function(

@@ -14,6 +14,7 @@ fn option(
     let shared = node_state(c);
     let result = shared
         .borrow()
+        .modules
         .udp
         .endpoints
         .get(&id)
@@ -81,6 +82,7 @@ fn membership(
     let shared = node_state(c);
     let result = shared
         .borrow_mut()
+        .modules
         .udp
         .endpoints
         .get_mut(&id)
@@ -155,6 +157,7 @@ pub(crate) fn multicast_interface(
     let shared = node_state(c);
     let result = shared
         .borrow()
+        .modules
         .udp
         .endpoints
         .get(&id)

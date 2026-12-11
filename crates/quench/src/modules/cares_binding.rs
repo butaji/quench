@@ -1,6 +1,6 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{define, node_state, Context};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 use std::cell::RefCell;
 use std::sync::mpsc;
@@ -36,7 +36,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
     let factory = c.retain(factory)?;
-    node_state(c).borrow_mut().dns.array_factory = Some(factory);
+    node_state(c).borrow_mut().modules.dns.array_factory = Some(factory);
     let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
     define(c, object, "GetAddrInfoReqWrap", request)?;
     let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
@@ -179,7 +179,7 @@ fn submit(
         crate::host::node_host::PollSlot::Cares,
         |runtime, program, _| poll(runtime, program),
     );
-    state.borrow_mut().dns.pending.push(Pending {
+    state.borrow_mut().modules.dns.pending.push(Pending {
         request,
         async_id,
         receiver,
@@ -211,12 +211,12 @@ fn take_completed(
     shared: &RefCell<SharedNodeState>,
 ) -> Result<Option<(Pending, Completion)>, String> {
     let mut state = shared.borrow_mut();
-    for index in 0..state.dns.pending.len() {
-        match state.dns.pending[index].receiver.try_recv() {
-            Ok(result) => return Ok(Some((state.dns.pending.remove(index), result))),
+    for index in 0..state.modules.dns.pending.len() {
+        match state.modules.dns.pending[index].receiver.try_recv() {
+            Ok(result) => return Ok(Some((state.modules.dns.pending.remove(index), result))),
             Err(mpsc::TryRecvError::Empty) => {}
             Err(mpsc::TryRecvError::Disconnected) => {
-                let pending = state.dns.pending.remove(index);
+                let pending = state.modules.dns.pending.remove(index);
                 drop(state);
                 super::async_hooks_shared_vm::complete_runtime_context(runtime, pending.async_id);
                 runtime.release_root(pending.request);
@@ -292,6 +292,7 @@ fn address_args(
     }
     let factory = shared
         .borrow()
+        .modules
         .dns
         .array_factory
         .expect("DNS array factory initialized");
@@ -373,8 +374,8 @@ pub(crate) fn cleanup(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let (pending, factory) = {
         let mut state = shared.borrow_mut();
         (
-            std::mem::take(&mut state.dns.pending),
-            state.dns.array_factory.take(),
+            std::mem::take(&mut state.modules.dns.pending),
+            state.modules.dns.array_factory.take(),
         )
     };
     for pending in pending {
@@ -391,7 +392,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             array_factory,
             pending,

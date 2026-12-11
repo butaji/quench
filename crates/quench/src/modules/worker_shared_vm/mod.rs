@@ -25,7 +25,7 @@ pub(crate) const NATIVE_ENTRY_UNAVAILABLE: &str =
     "native worker entry is not linked into this image";
 
 use crate::host::NodeHost;
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 pub(crate) use api::{
     broadcast_close, broadcast_constructor, broadcast_inspect, broadcast_name,
     broadcast_post_message, broadcast_ref, broadcast_unref, channel_constructor,
@@ -42,7 +42,7 @@ use ports::{Endpoint, Message};
 use quench_runtime::{RootId, RootedError};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-pub(crate) use thread::{capture_error, capture_fatal, WorkerContext};
+pub(crate) use thread::{WorkerContext, capture_error, capture_fatal};
 use workers::{set_worker_referenced, start_worker, terminate_worker, worker_exited};
 
 /// A port this VM holds: its endpoint and its JavaScript object, retained while open.
@@ -113,6 +113,7 @@ fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::Sha
 fn built_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     state(c)
         .borrow()
+        .modules
         .messaging
         .api
         .ok_or_else(|| RootedError::host("worker_threads API is not built"))
@@ -120,12 +121,12 @@ fn built_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// The messaging API object, built on first use.
 fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = state(c).borrow().messaging.api {
+    if let Some(api) = state(c).borrow().modules.messaging.api {
         return Ok(api);
     }
     let api = api::build(c)?;
     let api = c.retain(api)?;
-    state(c).borrow_mut().messaging.api = Some(api);
+    state(c).borrow_mut().modules.messaging.api = Some(api);
     Ok(api)
 }
 
@@ -150,7 +151,7 @@ fn adopt(c: &mut Context<'_>, endpoint: Arc<Endpoint>) -> Result<RootId, RootedE
     let object = api::create_port(c, id)?;
     c.require_transfer_rooted(object)?;
     let retained = c.retain(object)?;
-    if let Some(port) = state(c).borrow_mut().messaging.ports.get_mut(&id) {
+    if let Some(port) = state(c).borrow_mut().modules.messaging.ports.get_mut(&id) {
         port.object = retained;
     }
     Ok(object)
@@ -168,8 +169,8 @@ fn register(
     let placeholder = c.undefined();
     let shared = state(c);
     let mut shared = shared.borrow_mut();
-    shared.messaging.next_port += 1;
-    let id = shared.messaging.next_port;
+    shared.modules.messaging.next_port += 1;
+    let id = shared.modules.messaging.next_port;
     let referenced = broadcast.is_some();
     let port = LocalPort {
         endpoint,
@@ -179,13 +180,13 @@ fn register(
         closing: false,
         broadcast,
     };
-    shared.messaging.ports.insert(id, port);
+    shared.modules.messaging.ports.insert(id, port);
     shared.poll_on(crate::host::node_host::PollSlot::Worker, poll);
     Ok(id)
 }
 
 fn with_port(c: &mut Context<'_>, id: u64, update: impl FnOnce(&mut LocalPort)) {
-    if let Some(port) = state(c).borrow_mut().messaging.ports.get_mut(&id) {
+    if let Some(port) = state(c).borrow_mut().modules.messaging.ports.get_mut(&id) {
         update(port);
     }
 }
@@ -221,6 +222,7 @@ fn validate_transfer_ports(
         }
         let usable = state(c)
             .borrow()
+            .modules
             .messaging
             .ports
             .get(id)
@@ -241,6 +243,7 @@ fn detach_ports(c: &mut Context<'_>, ports: Vec<(RootId, u64)>) -> Vec<Arc<Endpo
     for (_, id) in ports {
         let port = state(c)
             .borrow_mut()
+            .modules
             .messaging
             .ports
             .remove(&id)
@@ -301,6 +304,7 @@ fn post(
     let message = serialize(c, value, transfers, Some(id))?;
     let endpoint = state(c)
         .borrow()
+        .modules
         .messaging
         .ports
         .get(&id)
@@ -316,6 +320,7 @@ fn post(
 fn receive(c: &mut Context<'_>, id: u64) -> Result<RootId, RootedError> {
     let endpoint = state(c)
         .borrow()
+        .modules
         .messaging
         .ports
         .get(&id)
@@ -333,6 +338,7 @@ fn receive(c: &mut Context<'_>, id: u64) -> Result<RootId, RootedError> {
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let worker = state(c)
         .borrow_mut()
+        .modules
         .messaging
         .context
         .as_mut()
@@ -396,7 +402,7 @@ fn main_thread_facts(c: &mut Context<'_>) -> api::ThreadFacts {
 pub(crate) fn has_work(
     shared_state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
 ) -> bool {
-    shared_state.borrow().messaging.has_work()
+    shared_state.borrow().modules.messaging.has_work()
 }
 
 /// Event-loop source: deliver pending messaging events; `true` when any ran.
@@ -420,7 +426,7 @@ impl State {
         &self,
         writer: &mut quench_runtime::SnapshotWriter<'_>,
     ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
         let Self {
             ports,
             workers,

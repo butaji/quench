@@ -5,7 +5,7 @@
 //! list of listener records in registration order, as Node keeps them: a removed record
 //! keeps its `next`, so a dispatch walking the list continues past it, and a listener added
 //! during a dispatch is reached unless it follows the record running.
-use crate::modules::js::{arg, get, is_nullish, is_undefined, node_state, put, Context};
+use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, node_state, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "event_target_shared_vm/class.rs"]
@@ -26,7 +26,7 @@ mod registry;
 mod target;
 
 pub(crate) use class::install;
-pub(super) use class::{custom_inspect, install_members, install_tag_and_inspect, Member, Shallow};
+pub(super) use class::{Member, Shallow, custom_inspect, install_members, install_tag_and_inspect};
 pub(super) use dispatch::{dispatch, queue_uncaught};
 pub(crate) use dispatch::{
     dispatch_event, hybrid_dispatch, queue_listener_error, rethrow_listener_error,
@@ -126,6 +126,7 @@ pub(super) fn is_object_like(c: &mut Context<'_>, value: RootId) -> Result<bool,
 pub(super) fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventTarget API missing"))
 }

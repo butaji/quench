@@ -42,7 +42,7 @@ use errors::CryptoError;
 use quench_runtime::{BuiltinBrand, DescriptorFields, HostWeakRoot, RootId, RootedError, Runtime};
 
 use crate::modules::js::{
-    arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
+    Context, Outcome, arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put,
 };
 pub(crate) use crate::modules::stream_shared_vm::{attempt, inherit};
 
@@ -128,11 +128,12 @@ fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::Sha
 }
 
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
-    if state(c).borrow().crypto.intrinsics.is_none() {
+    if state(c).borrow().modules.crypto.intrinsics.is_none() {
         exports::module(c)?;
     }
     state(c)
         .borrow()
+        .modules
         .crypto
         .intrinsics
         .ok_or_else(|| RootedError::host("crypto module is not initialized"))
@@ -143,6 +144,7 @@ pub(crate) fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError>
 pub(crate) fn built_class(c: &mut Context<'_>, class: Class) -> Option<RootId> {
     state(c)
         .borrow()
+        .modules
         .crypto
         .intrinsics
         .map(|intrinsics| intrinsics.classes[class as usize])

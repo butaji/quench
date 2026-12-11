@@ -97,6 +97,7 @@ fn watch_abort(
     let shared = node_state(context);
     let events = shared
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("event API missing"))?;
     let options = get(context, events, "abortListenerOptions")?;

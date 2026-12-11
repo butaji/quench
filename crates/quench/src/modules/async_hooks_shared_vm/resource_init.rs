@@ -6,8 +6,8 @@ use crate::modules::js::get;
 /// Records a timer's async-begin trace event while the `node.async_hooks` category is enabled.
 fn trace_timeout_init(state: &RefCell<crate::host::SharedNodeState>, async_id: u64, trigger: i64) {
     let mut shared = state.borrow_mut();
-    if shared.trace.category_enabled("node.async_hooks") {
-        shared.trace.record(
+    if shared.modules.trace.category_enabled("node.async_hooks") {
+        shared.modules.trace.record(
             "node,node.async_hooks",
             "Timeout",
             crate::modules::trace_state::Phase::AsyncBegin,

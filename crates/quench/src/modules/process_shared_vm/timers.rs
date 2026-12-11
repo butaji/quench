@@ -34,6 +34,7 @@ fn run_timer(
     let _span = crate::modules::trace_state::EnvironmentSpan::enter(shared_state, "RunTimers");
     let api = shared_state
         .borrow()
+        .apis
         .timer_handle_api
         .expect("queued timer handle API");
     let (primitive_id, callback_result) = invoke_timer(runtime, program, api, &timer);
@@ -262,33 +263,45 @@ fn settle_immediate_reference(
         crate::modules::shared_event_loop::SharedImmediateOwner::Host
         | crate::modules::shared_event_loop::SharedImmediateOwner::Worker => Ok(()),
         crate::modules::shared_event_loop::SharedImmediateOwner::Guest => {
-            mark_timer_destroyed(runtime, handle)
-                .map_err(|error| runtime.format_error(program, &error.error))?;
-            let refed_key = shared_state
-                .borrow()
-                .timer_handle_api
-                .map(|api| api.refed_key)
-                .ok_or_else(|| "shared Immediate handle state is unavailable".to_owned())?;
-            let refed = runtime
-                .get_property_rooted(handle, refed_key)
-                .map_err(|error| runtime.format_error(program, &error.error))?;
-            let was_refed = runtime.truthy_rooted(refed);
-            runtime.release_root(refed);
-            if was_refed.map_err(|error| runtime.format_error(program, &error))? {
-                shared_state
-                    .borrow_mut()
-                    .scheduler
-                    .transition_shared_immediate_ref(false);
-            }
-            let settled = runtime.root(Value::NULL);
-            let result = runtime.set_property_rooted(handle, refed_key, settled, handle);
-            runtime.release_root(settled);
-            match result {
-                Ok(true) => Ok(()),
-                Ok(false) => Err("cannot settle Immediate reference state".to_owned()),
-                Err(error) => Err(runtime.format_error(program, &error.error)),
-            }
+            settle_guest_immediate(runtime, program, shared_state, handle)
         }
+    }
+}
+
+/// Destroys a guest-owned Immediate handle and settles its `refed` property to null, releasing
+/// the shared ref it held.
+fn settle_guest_immediate(
+    runtime: &mut quench_runtime::Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
+    handle: RootId,
+) -> Result<(), String> {
+    mark_timer_destroyed(runtime, handle)
+        .map_err(|error| runtime.format_error(program, &error.error))?;
+    let refed_key = shared_state
+        .borrow()
+        .apis
+        .timer_handle_api
+        .map(|api| api.refed_key)
+        .ok_or_else(|| "shared Immediate handle state is unavailable".to_owned())?;
+    let refed = runtime
+        .get_property_rooted(handle, refed_key)
+        .map_err(|error| runtime.format_error(program, &error.error))?;
+    let was_refed = runtime.truthy_rooted(refed);
+    runtime.release_root(refed);
+    if was_refed.map_err(|error| runtime.format_error(program, &error))? {
+        shared_state
+            .borrow_mut()
+            .scheduler
+            .transition_shared_immediate_ref(false);
+    }
+    let settled = runtime.root(Value::NULL);
+    let result = runtime.set_property_rooted(handle, refed_key, settled, handle);
+    runtime.release_root(settled);
+    match result {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("cannot settle Immediate reference state".to_owned()),
+        Err(error) => Err(runtime.format_error(program, &error.error)),
     }
 }
 

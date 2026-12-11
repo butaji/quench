@@ -48,11 +48,11 @@ pub(crate) fn initialize(
     let shared = node_state(context);
     let id = {
         let mut shared = shared.borrow_mut();
-        let id = shared.trace.next_handle;
+        let id = shared.modules.trace.next_handle;
         if id > MAX_SAFE_HANDLE {
             return Err(RootedError::host("tracing handle space exhausted"));
         }
-        shared.trace.next_handle += 1;
+        shared.modules.trace.next_handle += 1;
         id
     };
     let api = context.host_function_data()?;
@@ -75,7 +75,7 @@ pub(crate) fn enable(
     let state = brand(context, object, "enabled")?;
     let id = handle(context, state)?;
     let shared = node_state(context);
-    if shared.borrow().trace.enabled.contains_key(&id) {
+    if shared.borrow().modules.trace.enabled.contains_key(&id) {
         return Ok(absent);
     }
     let snapshot = get(context, state, "snapshot")?;
@@ -83,9 +83,9 @@ pub(crate) fn enable(
     let retained = context.retain(object)?;
     if !categories.is_empty() {
         let directory = shared.borrow().cwd.path();
-        shared.borrow_mut().trace.activate(&directory);
+        shared.borrow_mut().modules.trace.activate(&directory);
     }
-    shared.borrow_mut().trace.enabled.insert(
+    shared.borrow_mut().modules.trace.enabled.insert(
         id,
         EnabledTracing {
             retained,
@@ -93,7 +93,7 @@ pub(crate) fn enable(
         },
     );
     refresh_category_buffers(context)?;
-    if shared.borrow().trace.enabled.len() > MAX_ENABLED_TRACING_WITHOUT_WARNING {
+    if shared.borrow().modules.trace.enabled.len() > MAX_ENABLED_TRACING_WITHOUT_WARNING {
         let global = context.global_root()?;
         let process = get(context, global, "process")?;
         let message = context.string_rooted("Possible trace_events memory leak detected. There are more than 10 enabled Tracing objects.");
@@ -111,7 +111,7 @@ pub(crate) fn disable(
     let state = brand(context, object, "enabled")?;
     let id = handle(context, state)?;
     let shared = node_state(context);
-    let removed = shared.borrow_mut().trace.enabled.remove(&id);
+    let removed = shared.borrow_mut().modules.trace.enabled.remove(&id);
     if let Some(entry) = removed {
         context.release_root(entry.retained);
     }
@@ -126,7 +126,12 @@ pub(crate) fn enabled(
 ) -> Result<RootId, RootedError> {
     let state = brand(context, object, "enabled")?;
     let id = handle(context, state)?;
-    let enabled = node_state(context).borrow().trace.enabled.contains_key(&id);
+    let enabled = node_state(context)
+        .borrow()
+        .modules
+        .trace
+        .enabled
+        .contains_key(&id);
     Ok(context.boolean(enabled))
 }
 
@@ -148,7 +153,11 @@ pub(crate) fn get_enabled_categories(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let categories = node_state(context).borrow().trace.enabled_categories();
+    let categories = node_state(context)
+        .borrow()
+        .modules
+        .trace
+        .enabled_categories();
     Ok(match categories {
         Some(text) => context.string_rooted(&text),
         None => context.undefined(),
@@ -189,6 +198,7 @@ pub(crate) fn category_enabled(
     let category = required_string(context, args.first().copied().unwrap_or(absent), "category")?;
     let enabled = node_state(context)
         .borrow()
+        .modules
         .trace
         .category_enabled(&category);
     Ok(context.boolean(enabled))
@@ -203,12 +213,14 @@ pub(crate) fn category_buffer(
     let category = required_string(context, args.first().copied().unwrap_or(absent), "category")?;
     let enabled = node_state(context)
         .borrow()
+        .modules
         .trace
         .category_enabled(&category);
     let buffer = context.uint8_array_rooted(&[u8::from(enabled)])?;
     let weak = context.host_weak_root(buffer)?;
     node_state(context)
         .borrow_mut()
+        .modules
         .trace
         .category_buffers
         .push((category, weak));
@@ -217,7 +229,7 @@ pub(crate) fn category_buffer(
 
 pub(super) fn refresh_category_buffers(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let shared = node_state(context);
-    let mut buffers = std::mem::take(&mut shared.borrow_mut().trace.category_buffers);
+    let mut buffers = std::mem::take(&mut shared.borrow_mut().modules.trace.category_buffers);
     let key = context.string_rooted("0");
     let mut result = Ok(());
     buffers.retain(|(category, weak)| {
@@ -227,7 +239,7 @@ pub(super) fn refresh_category_buffers(context: &mut NativeContext<'_>) -> Resul
             return true;
         }
         if let Some(buffer) = context.resolve_host_weak_root(*weak) {
-            let enabled = shared.borrow().trace.category_enabled(category);
+            let enabled = shared.borrow().modules.trace.category_enabled(category);
             let value = context.number(f64::from(u8::from(enabled)));
             result = context
                 .set_property_rooted(buffer, key, value, buffer)
@@ -238,6 +250,6 @@ pub(super) fn refresh_category_buffers(context: &mut NativeContext<'_>) -> Resul
             false
         }
     });
-    shared.borrow_mut().trace.category_buffers = buffers;
+    shared.borrow_mut().modules.trace.category_buffers = buffers;
     result
 }

@@ -58,7 +58,13 @@ fn function(
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(value) = node_state(c).borrow().builtin_cache.get(CACHE).copied() {
+    if let Some(value) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CACHE)
+        .copied()
+    {
         return Ok(value);
     }
     let state = c.null_object_rooted()?;
@@ -81,6 +87,7 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let root = c.retain(state)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE.into(), root);
     Ok(state)

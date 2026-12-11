@@ -6,11 +6,11 @@ use super::{
     crypto_asymmetric_operations::SignatureOptions,
     crypto_signature_state::{Error, State as Signature},
 };
-use crate::host::shared_vm::marked_operation;
 use crate::host::NodeHost;
+use crate::host::shared_vm::marked_operation;
 use crate::modules::js::weak_position;
-use crate::modules::js::{define, functions, node_state, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{Context, define, functions, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
 pub(crate) struct State {
@@ -65,6 +65,7 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
     let shared = node_state(c);
     let identities = shared
         .borrow()
+        .modules
         .crypto_signatures
         .handles
         .iter()
@@ -88,6 +89,7 @@ pub(crate) fn new(
     let shared = node_state(c);
     let dead = shared
         .borrow()
+        .modules
         .crypto_signatures
         .handles
         .iter()
@@ -99,14 +101,24 @@ pub(crate) fn new(
         })
         .collect::<Vec<_>>();
     for index in dead.into_iter().rev() {
-        let handle = shared.borrow_mut().crypto_signatures.handles.remove(index);
+        let handle = shared
+            .borrow_mut()
+            .modules
+            .crypto_signatures
+            .handles
+            .remove(index);
         c.release_host_weak_root(handle.identity);
     }
     let identity = c.host_weak_root(receiver)?;
-    shared.borrow_mut().crypto_signatures.handles.push(Handle {
-        identity,
-        value: Signature::default(),
-    });
+    shared
+        .borrow_mut()
+        .modules
+        .crypto_signatures
+        .handles
+        .push(Handle {
+            identity,
+            value: Signature::default(),
+        });
     Ok(receiver)
 }
 pub(crate) fn init(
@@ -117,7 +129,7 @@ pub(crate) fn init(
     let index = index(c, receiver)?;
     let name = c.to_string(args[0])?;
     let shared = node_state(c);
-    let result = shared.borrow_mut().crypto_signatures.handles[index]
+    let result = shared.borrow_mut().modules.crypto_signatures.handles[index]
         .value
         .initialize(&name);
     result.map_err(|failure| error(c, failure))?;
@@ -131,7 +143,7 @@ pub(crate) fn update(
     let index = index(c, receiver)?;
     let bytes = super::crypto_hash_shared_vm::input(c, args[0], args.get(1).copied())?;
     let shared = node_state(c);
-    let result = shared.borrow_mut().crypto_signatures.handles[index]
+    let result = shared.borrow_mut().modules.crypto_signatures.handles[index]
         .value
         .update(&bytes);
     result.map_err(|failure| error(c, failure))?;
@@ -174,7 +186,7 @@ pub(crate) fn sign(
     let key = super::crypto_asymmetric_shared_vm::import_input(c, KeyKind::Private, &input)?;
     let options = options(c, args, 5)?;
     let shared = node_state(c);
-    let result = shared.borrow_mut().crypto_signatures.handles[index]
+    let result = shared.borrow_mut().modules.crypto_signatures.handles[index]
         .value
         .sign(&key, &options);
     let bytes = result.map_err(|failure| error(c, failure))?;
@@ -194,7 +206,7 @@ pub(crate) fn verify(
         .ok_or_else(|| RootedError::host("Native signature is not a BufferSource"))?;
     let options = options(c, args, 6)?;
     let shared = node_state(c);
-    let result = shared.borrow_mut().crypto_signatures.handles[index]
+    let result = shared.borrow_mut().modules.crypto_signatures.handles[index]
         .value
         .verify(&key, &signature, &options);
     let result = result.map_err(|failure| error(c, failure))?;
@@ -236,7 +248,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        let handles = std::mem::take(&mut shared.borrow_mut().crypto_signatures.handles);
+        let handles = std::mem::take(&mut shared.borrow_mut().modules.crypto_signatures.handles);
         for handle in handles {
             runtime.release_host_weak_root(handle.identity);
         }
@@ -246,6 +258,7 @@ impl crate::host::Teardown for State {
         let shared = runtime.host_mut().shared_state();
         let dead = shared
             .borrow()
+            .modules
             .crypto_signatures
             .handles
             .iter()
@@ -255,7 +268,12 @@ impl crate::host::Teardown for State {
             })
             .collect::<Vec<_>>();
         for index in dead.into_iter().rev() {
-            let handle = shared.borrow_mut().crypto_signatures.handles.remove(index);
+            let handle = shared
+                .borrow_mut()
+                .modules
+                .crypto_signatures
+                .handles
+                .remove(index);
             runtime.release_host_weak_root(handle.identity);
         }
     }

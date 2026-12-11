@@ -10,7 +10,7 @@ pub(crate) fn close(
 ) -> Result<RootId, RootedError> {
     let id = id(c, receiver)?;
     let shared = node_state(c);
-    if !shared.borrow().udp.endpoints.contains_key(&id) {
+    if !shared.borrow().modules.udp.endpoints.contains_key(&id) {
         return Ok(c.undefined());
     }
     let key = crate::modules::net_reference_shared_vm::onclose_symbol(c)?;
@@ -21,6 +21,7 @@ pub(crate) fn close(
     }
     let mut socket = shared
         .borrow_mut()
+        .modules
         .udp
         .endpoints
         .remove(&id)
@@ -30,7 +31,7 @@ pub(crate) fn close(
     if let Some(reader) = socket.reader {
         c.release_root(reader);
     }
-    shared.borrow_mut().udp.closed.insert(
+    shared.borrow_mut().modules.udp.closed.insert(
         id,
         Closed::WaitingNativeClose {
             handle: Some(socket.owner),
@@ -61,21 +62,21 @@ pub(super) fn retire_dead_identities(
     runtime: &mut Runtime<NodeHost>,
     shared: &Rc<RefCell<SharedNodeState>>,
 ) {
-    let identities = std::mem::take(&mut shared.borrow_mut().udp.identities);
+    let identities = std::mem::take(&mut shared.borrow_mut().modules.udp.identities);
     let mut live = Vec::new();
     for (weak, id) in identities {
         if runtime.host_weak_root_is_live(weak) {
             live.push((weak, id));
         } else {
             runtime.release_host_weak_root(weak);
-            let socket = shared.borrow_mut().udp.endpoints.remove(&id);
+            let socket = shared.borrow_mut().modules.udp.endpoints.remove(&id);
             if let Some(mut socket) = socket {
                 debug_assert!(
                     socket.reader.is_none() && socket.io.pending.is_empty(),
                     "active UDP ownership must retain its guest wrapper"
                 );
                 let referenced = socket.io.referenced;
-                shared.borrow_mut().udp.closed.insert(
+                shared.borrow_mut().modules.udp.closed.insert(
                     id,
                     Closed::WaitingNativeClose {
                         handle: None,
@@ -90,7 +91,7 @@ pub(super) fn retire_dead_identities(
             }
         }
     }
-    shared.borrow_mut().udp.identities = live;
+    shared.borrow_mut().modules.udp.identities = live;
 }
 
 /// Drops the SendWrap brands whose guest objects the collector released.
@@ -98,7 +99,7 @@ pub(super) fn retire_dead_brands(
     runtime: &mut Runtime<NodeHost>,
     shared: &Rc<RefCell<SharedNodeState>>,
 ) {
-    let brands = std::mem::take(&mut shared.borrow_mut().udp.send_brands);
+    let brands = std::mem::take(&mut shared.borrow_mut().modules.udp.send_brands);
     let mut live = Vec::new();
     for brand in brands {
         if runtime.host_weak_root_is_live(brand.weak) {
@@ -107,7 +108,7 @@ pub(super) fn retire_dead_brands(
             runtime.release_host_weak_root(brand.weak);
         }
     }
-    shared.borrow_mut().udp.send_brands = live;
+    shared.borrow_mut().modules.udp.send_brands = live;
 }
 
 /// Delivers one observed native read: a message to `onmessage`, or the error that stopped it.

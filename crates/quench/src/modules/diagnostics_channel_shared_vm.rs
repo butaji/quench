@@ -20,9 +20,9 @@ mod traces;
 mod tracing;
 
 use super::event_target_shared_vm::{queue_uncaught, require_new};
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::{
-    host::shared_vm::{marked_operation, MarkedOperation},
+    host::shared_vm::{MarkedOperation, marked_operation},
     modules::js::node_state,
 };
 use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
@@ -149,7 +149,7 @@ const THIS_ARGUMENT: usize = 2;
 const FORWARDED_ARGUMENTS: usize = 3;
 
 fn shared_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let api = node_state(c).borrow().diagnostics.api;
+    let api = node_state(c).borrow().modules.diagnostics.api;
     match api {
         Some(api) => Ok(api),
         None => {
@@ -162,6 +162,7 @@ fn shared_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn api_data(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     node_state(c)
         .borrow()
+        .modules
         .diagnostics
         .api
         .ok_or_else(|| RootedError::host("diagnostics_channel data missing"))

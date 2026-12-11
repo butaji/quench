@@ -293,7 +293,7 @@ impl NodeHost {
         path: &std::path::Path,
         name: &str,
     ) {
-        if let Some(state) = self.shared_state.borrow_mut().hmr.as_mut() {
+        if let Some(state) = self.shared_state.borrow_mut().loader.hmr.as_mut() {
             match referrer_location(referrer) {
                 Ok((_, importer)) => state.record_dependency(&importer, path, Some(specifier)),
                 Err(_) => state.record_module(path),

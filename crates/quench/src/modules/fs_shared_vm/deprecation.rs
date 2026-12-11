@@ -13,6 +13,7 @@ pub(crate) fn emit_deprecation(
     let shared = node_state(c);
     if shared
         .borrow()
+        .modules
         .fs_classes
         .deprecations
         .iter()
@@ -22,9 +23,20 @@ pub(crate) fn emit_deprecation(
     }
     shared
         .borrow_mut()
+        .modules
         .fs_classes
         .deprecations
         .push(code.to_owned());
+    emit_warning(c, message, code, deprecated)
+}
+
+/// Emits the `DeprecationWarning` through `process.emitWarning`, unless `process.noDeprecation` is set.
+fn emit_warning(
+    c: &mut Context<'_>,
+    message: &str,
+    code: &str,
+    deprecated: RootId,
+) -> Result<(), RootedError> {
     let global = c.global_root()?;
     let process = get(c, global, "process")?;
     let silenced = get(c, process, "noDeprecation")?;

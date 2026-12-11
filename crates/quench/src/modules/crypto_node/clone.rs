@@ -8,7 +8,7 @@ use super::keys::{self, Key};
 use super::web;
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
-use crate::modules::js::{get, put, Context};
+use crate::modules::js::{Context, get, put};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ pub(crate) fn structured_clone(
 ) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let value = args.first().copied().unwrap_or(undefined);
-    if super::state(c).borrow().crypto.intrinsics.is_none() {
+    if super::state(c).borrow().modules.crypto.intrinsics.is_none() {
         return Ok(undefined);
     }
     if contains_nested_key(c, value)? {

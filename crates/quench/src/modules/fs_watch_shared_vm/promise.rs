@@ -9,6 +9,7 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let parent = shared
         .borrow()
+        .modules
         .fs_watch
         .api
         .ok_or_else(|| RootedError::host("watch API missing"))?;
@@ -248,6 +249,7 @@ fn cancel_on_abort(
     let shared = node_state(context);
     let events = shared
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("event API missing"))?;
     let once = get(context, events, "abortListenerOptions")?;

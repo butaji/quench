@@ -29,7 +29,7 @@ fn discard(c: &mut Context<'_>, error: RootedError) -> Result<(), RootedError> {
     Ok(())
 }
 pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let name = if node_state(c).borrow().messaging.is_worker() {
+    let name = if node_state(c).borrow().modules.messaging.is_worker() {
         "workerOnGlobalUncaughtException"
     } else {
         ""

@@ -2,11 +2,11 @@
 
 use super::cursor::{movement_text, parameter};
 use super::{
-    invalid_type, is_function, text, thrown, units_of, CLEAR_LINE, CLEAR_SCREEN_DOWN,
-    CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END,
+    CLEAR_LINE, CLEAR_SCREEN_DOWN, CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END, invalid_type,
+    is_function, text, thrown, units_of,
 };
 use crate::modules::js::{
-    arg, call_method, closure, get, is_undefined, node_state, Context, Outcome,
+    Context, Outcome, arg, call_method, closure, get, is_undefined, node_state,
 };
 use crate::modules::stream_shared_vm::truthy_member;
 use quench_runtime::{RootId, RootedError};
@@ -42,12 +42,16 @@ pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[Ro
 fn private_key(c: &mut Context<'_>, name: &'static str) -> Outcome {
     let cache = format!("\0readline:{name}");
     let shared = node_state(c);
-    if let Some(key) = shared.borrow().builtin_cache.get(&cache).copied() {
+    if let Some(key) = shared.borrow().apis.builtin_cache.get(&cache).copied() {
         return Ok(key);
     }
     let key = c.private_symbol_rooted(Some(name));
     let retained = c.retain(key)?;
-    shared.borrow_mut().builtin_cache.insert(cache, retained);
+    shared
+        .borrow_mut()
+        .apis
+        .builtin_cache
+        .insert(cache, retained);
     Ok(key)
 }
 

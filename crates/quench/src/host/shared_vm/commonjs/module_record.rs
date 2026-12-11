@@ -6,7 +6,7 @@ use super::*;
 /// The weak keys preserve Node's private first-parent relation independently of
 /// the mutable public module.parent projection.
 pub(super) fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = node_state(context).borrow().module_parent_api {
+    if let Some(api) = node_state(context).borrow().apis.module_parent_api {
         return Ok(api);
     }
     let global = context.global_root()?;
@@ -35,7 +35,7 @@ pub(super) fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, Roo
         set(context, api, key, method)?;
     }
     let api = context.retain(api)?;
-    node_state(context).borrow_mut().module_parent_api = Some(api);
+    node_state(context).borrow_mut().apis.module_parent_api = Some(api);
     Ok(api)
 }
 
@@ -69,14 +69,14 @@ pub(super) fn delete_relative_resolution(
 pub(crate) fn commonjs_cache(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     use crate::host::node_host::CommonJsCache;
     let shared = node_state(context);
-    let owner = shared.borrow().commonjs_cache;
+    let owner = shared.borrow().loader.commonjs_cache;
     match owner {
         Some(CommonJsCache::Bootstrap(cache)) => Ok(cache),
         Some(CommonJsCache::Module(module)) => get(context, module, "_cache"),
         None => {
             let cache = context.null_object_rooted()?;
             let cache = context.retain(cache)?;
-            shared.borrow_mut().commonjs_cache = Some(CommonJsCache::Bootstrap(cache));
+            shared.borrow_mut().loader.commonjs_cache = Some(CommonJsCache::Bootstrap(cache));
             Ok(cache)
         }
     }
@@ -92,6 +92,7 @@ pub(crate) fn attach_module_cache(
     let owner = context.retain(module)?;
     let previous = node_state(context)
         .borrow_mut()
+        .loader
         .commonjs_cache
         .replace(CommonJsCache::Module(owner));
     if let Some(CommonJsCache::Bootstrap(root) | CommonJsCache::Module(root)) = previous {
@@ -306,8 +307,8 @@ fn install_hot_handle(
     module: RootId,
     filename: &Path,
 ) -> Result<(), RootedError> {
-    let hot =
-        node_state(context).borrow().hmr.is_some() && crate::host::hmr::HmrState::watches(filename);
+    let hot = node_state(context).borrow().loader.hmr.is_some()
+        && crate::host::hmr::HmrState::watches(filename);
     if hot {
         let hot = crate::host::hmr::create_hot(context, &filename.to_string_lossy())?;
         set(context, module, "hot", hot)?;

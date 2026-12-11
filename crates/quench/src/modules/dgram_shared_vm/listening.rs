@@ -71,36 +71,42 @@ pub(super) fn enqueue(
     let state = state(c, socket)?;
     let queue = get(c, state, "queue")?;
     let queue = if is_undefined(c, queue) {
-        let queue = c.array_rooted(&[])?;
-        put(c, state, "queue", queue)?;
-        let emitter_api = node_state(c)
-            .borrow()
-            .event_targets_api
-            .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
-        let emitter = get(c, emitter_api, "emitterCtor")?;
-        let monitor = get(c, emitter, "errorMonitor")?;
-        let success = closure(
-            c,
-            crate::host::shared_vm::operation!("dgramListenSuccess"),
-            &[socket, monitor],
-        )?;
-        let failure = closure(
-            c,
-            crate::host::shared_vm::operation!("dgramListenError"),
-            &[socket, success],
-        )?;
-        put(c, state, "queueFailure", failure)?;
-        if c.is_symbol_rooted(monitor)? {
-            call_method(c, socket, "once", &[monitor, failure])?;
-        }
-        let event = c.string_rooted("listening");
-        call_method(c, socket, "once", &[event, success])?;
-        queue
+        create_queue(c, socket, state)?
     } else {
         queue
     };
     call_method(c, queue, "push", &[entry])?;
     Ok(())
+}
+
+/// Creates the queue of a socket that is not listening yet, and hooks its listen outcome.
+fn create_queue(c: &mut Context<'_>, socket: RootId, state: RootId) -> Result<RootId, RootedError> {
+    let queue = c.array_rooted(&[])?;
+    put(c, state, "queue", queue)?;
+    let emitter_api = node_state(c)
+        .borrow()
+        .apis
+        .event_targets_api
+        .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
+    let emitter = get(c, emitter_api, "emitterCtor")?;
+    let monitor = get(c, emitter, "errorMonitor")?;
+    let success = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramListenSuccess"),
+        &[socket, monitor],
+    )?;
+    let failure = closure(
+        c,
+        crate::host::shared_vm::operation!("dgramListenError"),
+        &[socket, success],
+    )?;
+    put(c, state, "queueFailure", failure)?;
+    if c.is_symbol_rooted(monitor)? {
+        call_method(c, socket, "once", &[monitor, failure])?;
+    }
+    let event = c.string_rooted("listening");
+    call_method(c, socket, "once", &[event, success])?;
+    Ok(queue)
 }
 
 pub(crate) fn listen_success(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {

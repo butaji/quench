@@ -95,6 +95,7 @@ const FORMAT_SPECIFIER: char = '%';
 fn cached(context: &mut NativeContext<'_>, name: &str) -> Option<RootId> {
     node_state(context)
         .borrow()
+        .apis
         .builtin_cache
         .get(name)
         .copied()
@@ -104,6 +105,7 @@ fn cache(context: &mut NativeContext<'_>, name: &str, value: RootId) -> Result<(
     let value = context.retain(value)?;
     node_state(context)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(name.into(), value);
     Ok(())

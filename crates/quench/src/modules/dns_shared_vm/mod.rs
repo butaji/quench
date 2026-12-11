@@ -14,10 +14,10 @@ mod transport;
 mod wire;
 
 use crate::host::NodeHost;
-use crate::modules::js::{arg, node_state, Context};
-use answers::{Answer, Item, QueryKind, Reply, Status, QUERIES};
+use crate::modules::js::{Context, arg, node_state};
+use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
 use quench_runtime::{RootId, RootedError, Value};
-use requests::{push, Completion, Completions, Pending};
+use requests::{Completion, Completions, Pending, push};
 use std::collections::HashMap;
 use std::net::IpAddr;
 use system::Source;
@@ -60,7 +60,12 @@ fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::Sha
 pub(crate) fn has_work(
     shared_state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
 ) -> bool {
-    !shared_state.borrow().dns_channels.pending.is_empty()
+    !shared_state
+        .borrow()
+        .modules
+        .dns_channels
+        .pending
+        .is_empty()
 }
 
 /// Event-loop source: deliver finished queries.
@@ -71,8 +76,9 @@ pub(crate) fn poll(
 ) -> Result<bool, String> {
     let ready = {
         let state = shared_state.borrow();
-        !state.dns_channels.pending.is_empty()
+        !state.modules.dns_channels.pending.is_empty()
             && !state
+                .modules
                 .dns_channels
                 .completions
                 .lock()
@@ -240,13 +246,14 @@ fn register(
     let request = c.retain(request)?;
     let shared = state(c);
     let mut shared = shared.borrow_mut();
-    let id = shared.dns_channels.allocate();
+    let id = shared.modules.dns_channels.allocate();
     shared
+        .modules
         .dns_channels
         .pending
         .insert(id, Pending { request, channel });
     shared.poll_on(crate::host::node_host::PollSlot::Dns, poll);
-    Ok((id, shared.dns_channels.completions.clone()))
+    Ok((id, shared.modules.dns_channels.completions.clone()))
 }
 
 /// `canonicalizeIP(ip)`: libuv's text for a parsed address, otherwise undefined.
@@ -299,8 +306,8 @@ pub(crate) fn channel(
     let config = Config::new(int32(c, args, 0)?, int32(c, args, 1)?, int32(c, args, 2)?);
     let shared = state(c);
     let mut shared = shared.borrow_mut();
-    let id = shared.dns_channels.allocate();
-    shared.dns_channels.channels.insert(id, config);
+    let id = shared.modules.dns_channels.allocate();
+    shared.modules.dns_channels.channels.insert(id, config);
     Ok(c.number(id as f64))
 }
 
@@ -321,6 +328,7 @@ fn with_channel<T>(
     let shared = state(c);
     let mut shared = shared.borrow_mut();
     let config = shared
+        .modules
         .dns_channels
         .channels
         .get_mut(&id)
@@ -335,7 +343,12 @@ pub(crate) fn channel_release(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = channel_id(c, args)?;
-    state(c).borrow_mut().dns_channels.channels.remove(&id);
+    state(c)
+        .borrow_mut()
+        .modules
+        .dns_channels
+        .channels
+        .remove(&id);
     Ok(c.undefined())
 }
 
@@ -437,6 +450,7 @@ pub(crate) fn cancel(
     let shared = state(c);
     let shared = shared.borrow();
     let mut requests: Vec<u64> = shared
+        .modules
         .dns_channels
         .pending
         .iter()
@@ -446,7 +460,7 @@ pub(crate) fn cancel(
     requests.sort_unstable();
     for request in requests {
         push(
-            &shared.dns_channels.completions,
+            &shared.modules.dns_channels.completions,
             Completion {
                 request,
                 outcome: Err(Status::Cancelled),

@@ -3,7 +3,7 @@ use crate::modules::js::{get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(api) = shared.borrow().tls_contexts.api {
+    if let Some(api) = shared.borrow().modules.tls_contexts.api {
         return Ok(api);
     }
     let api = super::surface::context_facades(context)?;
@@ -13,7 +13,7 @@ pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
     let prototype = get(context, native, "prototype")?;
     install_context_methods(context, prototype)?;
     let api = context.retain(api)?;
-    shared.borrow_mut().tls_contexts.api = Some(api);
+    shared.borrow_mut().modules.tls_contexts.api = Some(api);
     Ok(api)
 }
 /// Gives a host function the `name` Node's function of that name reports.

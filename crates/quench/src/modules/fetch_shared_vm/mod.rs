@@ -10,7 +10,7 @@ pub(crate) mod request;
 pub(crate) mod response;
 
 use crate::modules::host_members::Members;
-use crate::modules::js::{get, node_state, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{RootId, RootedError};
 
@@ -189,7 +189,13 @@ pub(crate) fn iterator_class<M: Members>(c: &mut Context<'_>, next: M, tag_name:
 
 /// The fetch classes, by name, built once.
 pub(crate) fn classes(c: &mut Context<'_>) -> Outcome {
-    if let Some(table) = node_state(c).borrow().builtin_cache.get(CLASSES).copied() {
+    if let Some(table) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CLASSES)
+        .copied()
+    {
         return Ok(table);
     }
     let table = c.with_startup_intrinsics(|c| {
@@ -197,6 +203,7 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Outcome {
         let retained = c.retain(table)?;
         node_state(c)
             .borrow_mut()
+            .apis
             .builtin_cache
             .insert(CLASSES.to_owned(), retained);
         let built = (|| {
@@ -210,7 +217,11 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Outcome {
             put(c, table, table::RESPONSE, response)
         })();
         if built.is_err() {
-            node_state(c).borrow_mut().builtin_cache.remove(CLASSES);
+            node_state(c)
+                .borrow_mut()
+                .apis
+                .builtin_cache
+                .remove(CLASSES);
         }
         built.map(|()| table)
     })?;

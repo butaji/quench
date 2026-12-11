@@ -29,8 +29,15 @@ fn rsa_cipher_request(
     args: &[RootId],
 ) -> Result<RsaCipherRequest, RootedError> {
     let missing = c.undefined();
-    let [mode_arg, cipher_arg, handle_arg, data_arg, variant_arg, digest_arg, label_arg]: [RootId;
-        7] = arguments(args, missing);
+    let [
+        mode_arg,
+        cipher_arg,
+        handle_arg,
+        data_arg,
+        variant_arg,
+        digest_arg,
+        label_arg,
+    ]: [RootId; 7] = arguments(args, missing);
     let encrypt = cipher_direction(c, mode_arg, cipher_arg, "RSA")?;
     let key = rsa_key(c, handle_arg, encrypt)?;
     let data = c

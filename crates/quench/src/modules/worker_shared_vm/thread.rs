@@ -278,6 +278,7 @@ pub(crate) fn capture_fatal(
         .host_mut()
         .shared_state()
         .borrow()
+        .modules
         .messaging
         .context
         .is_none()
@@ -307,6 +308,7 @@ pub(crate) fn capture_error(
     let exception = args.first().copied().unwrap_or_else(|| c.undefined());
     let control = node_state(c)
         .borrow()
+        .modules
         .messaging
         .context
         .as_ref()
