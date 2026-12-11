@@ -22,19 +22,19 @@ pub(super) enum Reservation {
 
 /// Maps the address range of `layout`, lazily backed. On Linux the mapping is `MAP_NORESERVE`, so
 /// the kernel's overcommit heuristic does not charge the whole range against memory: only the
-/// pages a block touches are backed. Elsewhere the global allocator stands in.
+/// pages a block touches are backed. On other Unix targets anonymous mappings are demand-paged.
 ///
 /// # Safety
 /// `layout` is nonzero-sized, and the range is released only by `unmap_range` with the same layout.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 unsafe fn map_range(layout: Layout) -> Option<NonNull<u8>> {
+    #[cfg(target_os = "linux")]
+    let flags = libc::MAP_NORESERVE;
+    #[cfg(not(target_os = "linux"))]
+    let flags = 0;
     // SAFETY: an anonymous private mapping at an address nothing else names.
     let mapped = unsafe {
-        quench_alloc::map_anonymous(
-            layout.size(),
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_NORESERVE,
-        )
+        quench_alloc::map_anonymous(layout.size(), libc::PROT_READ | libc::PROT_WRITE, flags)
     };
     if mapped == libc::MAP_FAILED {
         return None;
@@ -44,27 +44,27 @@ unsafe fn map_range(layout: Layout) -> Option<NonNull<u8>> {
 
 /// # Safety
 /// `base` and `layout` are the pair `map_range` returned.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 unsafe fn unmap_range(base: NonNull<u8>, layout: Layout) {
     // SAFETY: the pair names a mapping `map_range` made, which no reference still uses.
     unsafe { libc::munmap(base.as_ptr().cast(), layout.size()) };
 }
 
 /// The kernel's page size: `return_pages` ranges are whole pages of it.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub(super) fn page_bytes() -> usize {
     // SAFETY: `sysconf` reads a constant of the system.
     usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(PAGE_BYTES_FALLBACK)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 pub(super) fn page_bytes() -> usize {
     PAGE_BYTES_FALLBACK
 }
 
-/// Gives the pages of `[start, start + bytes)` back to the kernel (`MADV_DONTNEED`): they stay
-/// mapped and read back as zero, and the next write faults them in again. Elsewhere it does
-/// nothing, and the pages stay resident.
+/// Gives the pages of `[start, start + bytes)` back to the kernel (`MADV_DONTNEED` on Linux,
+/// `MADV_FREE_REUSABLE` on macOS): they stay mapped and the next write faults them cleanly.
+/// Elsewhere it does nothing, and the pages stay resident.
 ///
 /// # Safety
 /// `start` is page aligned, `bytes` is a multiple of the page size, and the range lies within a
@@ -77,13 +77,21 @@ pub(super) unsafe fn return_pages(start: *mut u8, bytes: usize) {
 }
 
 /// # Safety
+/// As `return_pages` (on macOS `MADV_FREE_REUSABLE` releases physical pages while keeping the map).
+#[cfg(target_os = "macos")]
+pub(super) unsafe fn return_pages(start: *mut u8, bytes: usize) {
+    // SAFETY: the caller's contract names whole pages of this space's mapping, none of them live.
+    unsafe { libc::madvise(start.cast(), bytes, libc::MADV_FREE_REUSABLE) };
+}
+
+/// # Safety
 /// As `return_pages` (on this platform the call does nothing).
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) unsafe fn return_pages(_start: *mut u8, _bytes: usize) {}
 
 /// # Safety
 /// `layout` is nonzero-sized.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 unsafe fn map_range(layout: Layout) -> Option<NonNull<u8>> {
     // SAFETY: the layout is nonzero-sized (`ensure_reserved`), and `unmap_range` frees it.
     NonNull::new(unsafe { std::alloc::alloc(layout) })
@@ -91,11 +99,120 @@ unsafe fn map_range(layout: Layout) -> Option<NonNull<u8>> {
 
 /// # Safety
 /// `base` and `layout` are the pair `map_range` returned.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 unsafe fn unmap_range(base: NonNull<u8>, layout: Layout) {
     // SAFETY: the pair names a block `map_range` allocated with this layout.
     unsafe { std::alloc::dealloc(base.as_ptr(), layout) };
 }
+
+/// A demand-paged vector backed by `map_range` so multi-megabyte metadata reservations never enter
+/// the C heap (`DefaultMallocZone` on macOS) and keep stable addresses once reserved.
+pub(super) struct MappedVec<T> {
+    base: NonNull<T>,
+    len: usize,
+    capacity: usize,
+}
+
+impl<T> MappedVec<T> {
+    pub(super) const fn new() -> Self {
+        Self {
+            base: NonNull::dangling(),
+            len: 0,
+            capacity: 0,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub(super) fn reserve_exact(&mut self, capacity: usize) {
+        if capacity <= self.capacity {
+            return;
+        }
+        let new_layout = Layout::array::<T>(capacity).expect("mapped vector capacity overflows");
+        // SAFETY: `capacity > self.capacity >= 0` makes `new_layout` nonzero (when `size_of::<T>() > 0`).
+        let mapped = unsafe { map_range(new_layout) }.expect("record block table mapping failed");
+        if self.len > 0 {
+            // SAFETY: `mapped` holds at least `self.len` elements and does not alias `self.base`.
+            unsafe {
+                std::ptr::copy_nonoverlapping(self.base.as_ptr(), mapped.as_ptr().cast(), self.len);
+            }
+        }
+        if self.capacity > 0 {
+            let old_layout = Layout::array::<T>(self.capacity).expect("old mapped layout valid");
+            // SAFETY: `self.base` and `old_layout` came from `map_range`.
+            unsafe { unmap_range(self.base.cast(), old_layout) };
+        }
+        self.base = mapped.cast();
+        self.capacity = capacity;
+    }
+
+    pub(super) fn push(&mut self, value: T) {
+        assert!(self.len < self.capacity, "mapped vector capacity exceeded");
+        // SAFETY: `self.len < self.capacity` lies inside the mapped backing range.
+        unsafe { self.base.as_ptr().add(self.len).write(value) };
+        self.len += 1;
+    }
+}
+
+impl<T> std::ops::Deref for MappedVec<T> {
+    type Target = [T];
+
+    #[inline(always)]
+    fn deref(&self) -> &[T] {
+        // SAFETY: `0..self.len` elements are initialized in `self.base`.
+        unsafe { std::slice::from_raw_parts(self.base.as_ptr(), self.len) }
+    }
+}
+
+impl<T> std::ops::DerefMut for MappedVec<T> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut [T] {
+        // SAFETY: `0..self.len` elements are initialized and `&mut self` grants exclusive access.
+        unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr(), self.len) }
+    }
+}
+
+impl<'a, T> IntoIterator for &'a MappedVec<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &'a mut MappedVec<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+impl<T> Drop for MappedVec<T> {
+    fn drop(&mut self) {
+        if self.capacity == 0 {
+            return;
+        }
+        if std::mem::needs_drop::<T>() && self.len > 0 {
+            let live = std::ptr::slice_from_raw_parts_mut(self.base.as_ptr(), self.len);
+            // SAFETY: `0..self.len` are initialized and dropped once here.
+            unsafe { std::ptr::drop_in_place(live) };
+        }
+        let layout = Layout::array::<T>(self.capacity).expect("mapped vector layout was validated");
+        // SAFETY: `self.base` and `layout` came from `map_range`.
+        unsafe { unmap_range(self.base.cast(), layout) };
+    }
+}
+
+// SAFETY: `MappedVec<T>` uniquely owns its backing range just like `Vec<T>`.
+unsafe impl<T: Send> Send for MappedVec<T> {}
+// SAFETY: shared references only expose `&[T]`.
+unsafe impl<T: Sync> Sync for MappedVec<T> {}
 
 /// The fewest records a space reserves where its whole range cannot be mapped: the prototype
 /// link window (`staged::object_encoding::PROTO_RECORD_WINDOW`), which every space kept before

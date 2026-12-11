@@ -26,8 +26,11 @@ impl Vm {
         let entry = self.call.learned_receivers[index];
         if entry.new_target != constructor
             || entry.samples < super::super::tier_policy::LEARNED_RECEIVER_SAMPLES
-            || !self.call.receiver_edges[index]
+            || !self
+                .call
+                .receiver_edges
                 .as_ref()
+                .and_then(|edges| edges[index].as_ref())
                 .is_some_and(|watch| watch.is_published())
         {
             return None;
@@ -76,7 +79,11 @@ impl Vm {
             }
             None => watch.retire(),
         }
-        self.call.receiver_edges[index] = Some(watch);
+        self.call
+            .receiver_edges
+            .get_or_insert_with(|| {
+                Box::new([const { None }; preshaped_receiver::LEARNED_RECEIVER_ENTRIES])
+            })[index] = Some(watch);
         self.call.learned_receivers[index]
     }
 
@@ -103,6 +110,8 @@ impl Vm {
     /// Forgets every allocation edge: a collection may renumber the shapes and free the
     /// prototypes their headers name.
     pub(super) fn forget_receiver_edges(&mut self) {
-        self.call.receiver_edges.fill(None);
+        if let Some(edges) = self.call.receiver_edges.as_deref_mut() {
+            edges.fill(None);
+        }
     }
 }

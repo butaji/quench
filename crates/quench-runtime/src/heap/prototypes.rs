@@ -41,7 +41,7 @@ const CHUNKS: usize = 1 << 12;
 /// Overflow entries the table can hold.
 pub(super) const OVERFLOW_ENTRIES: usize = CHUNK_ENTRIES * CHUNKS;
 
-static TABLE: [OnceLock<Box<[AtomicU64]>>; CHUNKS] = [const { OnceLock::new() }; CHUNKS];
+static TABLE: OnceLock<Box<[OnceLock<Box<[AtomicU64]>>]>> = OnceLock::new();
 static INTERNED: Mutex<Option<HashMap<u64, u32>>> = Mutex::new(None);
 
 /// The overflow index naming the `Value` with bits `bits`, interned on first use; `None` when
@@ -58,7 +58,8 @@ pub(super) fn intern(bits: u64, limit: usize) -> Option<u32> {
     if index >= limit.min(OVERFLOW_ENTRIES) {
         return None;
     }
-    let chunk = TABLE[index / CHUNK_ENTRIES]
+    let table = TABLE.get_or_init(|| (0..CHUNKS).map(|_| OnceLock::new()).collect());
+    let chunk = table[index / CHUNK_ENTRIES]
         .get_or_init(|| (0..CHUNK_ENTRIES).map(|_| AtomicU64::new(0)).collect());
     chunk[index % CHUNK_ENTRIES].store(bits, Ordering::Release);
     let index = index as u32;
@@ -70,7 +71,9 @@ pub(super) fn intern(bits: u64, limit: usize) -> Option<u32> {
 #[inline]
 pub(super) fn bits(index: u32) -> u64 {
     let index = index as usize;
-    TABLE[index / CHUNK_ENTRIES]
+    TABLE
+        .get()
+        .expect("an overflow prototype link names an interned entry")[index / CHUNK_ENTRIES]
         .get()
         .expect("an overflow prototype link names an interned entry")[index % CHUNK_ENTRIES]
         .load(Ordering::Acquire)

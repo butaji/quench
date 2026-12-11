@@ -26,9 +26,13 @@ BENCHMARKS = [
 ]
 
 
-def run_once(cmd):
+def run_once(cmd, extra_env=None):
+    env = None
+    if extra_env:
+        env = dict(os.environ)
+        env.update(extra_env)
     t0 = time.perf_counter_ns()
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     _, status, rusage = os.wait4(proc.pid, 0)
     t1 = time.perf_counter_ns()
     out = proc.stdout.read().decode("utf-8", errors="replace")
@@ -44,14 +48,14 @@ def run_once(cmd):
     return ms, rss_kib, out
 
 
-def measure(cmd, is_startup):
+def measure(cmd, is_startup, extra_env=None):
     runs = 15 if is_startup else 5
     # 1 warmup run
-    _, _, expected_out = run_once(cmd)
+    _, _, expected_out = run_once(cmd, extra_env)
     times = []
     rss_list = []
     for _ in range(runs):
-        ms, rss_kib, out = run_once(cmd)
+        ms, rss_kib, out = run_once(cmd, extra_env)
         if out != expected_out:
             raise RuntimeError(f"Non-deterministic stdout for {' '.join(cmd)}")
         times.append(ms)
@@ -130,21 +134,21 @@ def run_lua_suite(quench_bin, quench_lua_bin):
 
 def run_js_suite(quench_bin):
     runners = {
-        "node": lambda path: ["node", str(path)],
-        "bun": lambda path: ["bun", str(path)],
-        "qjs": lambda path: ["qjs", str(path)],
+        "node-nojit": (lambda path: ["node", "--jitless", str(path)], None),
+        "bun-nojit": (lambda path: ["bun", str(path)], {"BUN_JSC_useJIT": "0"}),
+        "qjs": (lambda path: ["qjs", str(path)], None),
     }
     if quench_bin.exists():
-        runners["quench-nojit"] = lambda path: [str(quench_bin), "--no-jit", str(path)]
+        runners["quench-nojit"] = (lambda path: [str(quench_bin), "--no-jit", str(path)], None)
 
     results = {}
     for bench, is_startup in BENCHMARKS:
         path = ROOT / "js" / f"{bench}.js"
         ref_out = None
-        for name, make_cmd in runners.items():
+        for name, (make_cmd, extra_env) in runners.items():
             cmd = make_cmd(path)
             try:
-                ms, rss, out = measure(cmd, is_startup)
+                ms, rss, out = measure(cmd, is_startup, extra_env)
                 if ref_out is None:
                     ref_out = out
                 elif out != ref_out:

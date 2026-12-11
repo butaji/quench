@@ -280,8 +280,7 @@ impl Vm {
         {
             entry = self.sample_learned_receiver(index, this, new_target);
         }
-        if preshaped == 0 && constructor == new_target && self.call.receiver_edges[index].is_none()
-        {
+        if preshaped == 0 && constructor == new_target && self.call.receiver_edge_empty(index) {
             entry = self.learn_receiver_edge(index, new_target, this);
         }
         let slots = usize::from(entry.slots);
@@ -315,7 +314,7 @@ impl Vm {
         entry.template = layout;
         entry.header = header;
         // An edge holds the template it learned (`allocation_edge`); this one learns again.
-        self.call.receiver_edges[index] = None;
+        self.call.clear_receiver_edge(index);
         self.heap.reserve_receiver_run(this, layout, header, slots)
     }
 
@@ -337,7 +336,7 @@ impl Vm {
                 new_target,
                 ..LearnedReceiver::EMPTY
             };
-            self.call.receiver_edges[index] = None;
+            self.call.clear_receiver_edge(index);
         }
         let last = std::mem::replace(&mut entry.last, this);
         // A receiver that holds no values tells nothing of what the constructor builds: one a

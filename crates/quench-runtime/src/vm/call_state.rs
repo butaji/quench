@@ -40,9 +40,9 @@ pub struct CallState {
         { preshaped_receiver::LEARNED_RECEIVER_ENTRIES },
     >,
     /// Per learned entry, the watch its allocation edge holds (`Vm::edge_receiver`); forgotten
-    /// by every collection.
-    pub(super) receiver_edges: Box<
-        [Option<crate::heap::PrototypeValueWatch>; preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
+    /// by every collection, and allocated lazily when the first edge is learned.
+    pub(super) receiver_edges: Option<
+        Box<[Option<crate::heap::PrototypeValueWatch>; preshaped_receiver::LEARNED_RECEIVER_ENTRIES]>,
     >,
     // Weak identities; captured environments remain authoritative in function cells.
     pub(super) function_values: function_cache::FunctionValues,
@@ -68,11 +68,21 @@ impl CallState {
             learned_receivers: lazy_table::LazyEntries::new(
                 preshaped_receiver::LearnedReceiver::EMPTY,
             ),
-            receiver_edges: Box::new(
-                [const { None }; preshaped_receiver::LEARNED_RECEIVER_ENTRIES],
-            ),
+            receiver_edges: None,
             function_values: Default::default(),
             construct_target: None,
+        }
+    }
+
+    pub(super) fn receiver_edge_empty(&self, index: usize) -> bool {
+        self.receiver_edges
+            .as_ref()
+            .is_none_or(|edges| edges[index].is_none())
+    }
+
+    pub(super) fn clear_receiver_edge(&mut self, index: usize) {
+        if let Some(edges) = self.receiver_edges.as_deref_mut() {
+            edges[index] = None;
         }
     }
 }
