@@ -38,28 +38,6 @@ pub(in crate::aot::residual) fn checked_int32(
     checked && int32_words(kinds) && super::super::heap::assume()
 }
 
-/// `a % b` of a dividend in `0..` and a divisor in `1..`, as the int32 remainder below both.
-pub(in crate::aot::residual) fn integral_remainder(
-    destination: Register,
-    (left, right): (Operand, Operand),
-    kinds: (&Val, &Val),
-    constants: [Option<f64>; 2],
-) -> Option<(NumberOperation, Val)> {
-    let (dividend, divisor) = (range(kinds.0, constants[0])?, range(kinds.1, constants[1])?);
-    (dividend.min >= 0 && divisor.min >= 1 && dividend.fits_int32() && divisor.fits_int32())
-        .then_some(())?;
-    let kind = Val::Int(IntRange::bounds(0, dividend.max.min(divisor.max - 1))?);
-    let remainder = NumberOperation::Remainder(numeric::RemainderOperation {
-        destination,
-        left,
-        right,
-        domain: Domain::Int32,
-        zero: NegativeZero::Ignore,
-        divisor_nonzero: true,
-    });
-    Some((remainder, kind))
-}
-
 /// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
 /// reads each operand's integers.
 pub(in crate::aot::residual) fn integer_range(

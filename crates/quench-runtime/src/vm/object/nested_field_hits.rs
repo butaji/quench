@@ -33,7 +33,7 @@ impl Vm {
             Some(value) => value,
             None => self
                 .field_step_entry_hit(p, base, site.first, rehint)
-                .or_else(|| self.plain_named_get(base, site.first.0))?,
+                .or_else(|| self.plain_step_filling(p, base, site.first))?,
         };
         match site.second {
             None => Some(first),
@@ -43,8 +43,24 @@ impl Vm {
                 .or_else(|| self.megamorphic_field_hit(p, first, atom, cache))
                 // A read no entry holds (an absent key, a shape the site has not met) that the
                 // shapes alone decide.
-                .or_else(|| self.plain_named_get(first, atom)),
+                .or_else(|| self.plain_step_filling(p, first, (atom, cache))),
         }
+    }
+
+    /// A step no entry holds that the shapes alone decide (`plain_named_get`), read through its
+    /// site's cache ladder (`get_field_cached`), which records the entry the next read hits: an
+    /// answer that left the site cold would take this lookup on every read. Runs no guest code,
+    /// as `plain_named_get` found a data property or none. Out of line: a miss.
+    #[cold]
+    #[inline(never)]
+    fn plain_step_filling(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        (atom, cache): (Atom, u16),
+    ) -> Option<Value> {
+        self.plain_named_get(object, atom)?;
+        self.get_field_cached(p, object, atom, cache).ok()
     }
 
     /// One step's value through its site's primary own entry, else the stub cache's and the

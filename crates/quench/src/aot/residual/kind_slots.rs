@@ -62,6 +62,21 @@ pub(super) fn kind_of(slot: Slot) -> Option<Val> {
     slot.ty.is_subtype(Type::NUMBER).then(|| reals_kind(reals))
 }
 
+/// The Numbers an operand of kind `kind` widens to: an int32's integers, a binary64 kind's Numbers,
+/// or every Number.
+pub(super) fn number_reals(kind: &Val) -> Reals {
+    match *kind {
+        Val::Int(range) => Reals::of_ints(range),
+        ref kind => reals_of(kind).unwrap_or(Reals::ANY),
+    }
+}
+
+/// The kind of a Number result that is one of `reals`: an int32 where every member is one, else its
+/// binary64 kind.
+pub(super) fn number_kind(reals: Reals) -> Val {
+    reals.int32().map_or_else(|| reals_kind(reals), Val::Int)
+}
+
 /// The kind of a binary64 that is one of `reals`: every Number, the integers (or infinities) its
 /// saturating conversion bounds (`Val::Integer`), or its interval.
 fn reals_kind(reals: Reals) -> Val {

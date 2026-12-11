@@ -77,8 +77,10 @@ impl CaptureStores {
 pub(super) struct Decisions(pub(super) *mut LaneContext);
 
 impl Decisions {
-    /// The relation `operator` of `left` and `right` the VM decides without guest code.
-    #[inline(always)]
+    /// The relation `operator` of `left` and `right` the VM decides without guest code. Out of line, over
+    /// values: the row's leaving path, which takes no frame.
+    #[cold]
+    #[inline(never)]
     pub(super) fn decide(self, operator: u32, left: Value, right: Value) -> Option<bool> {
         // SAFETY: the running lane's context, live for the row's step.
         unsafe { vm(self.0) }.relation_without_guest(operator, left, right)

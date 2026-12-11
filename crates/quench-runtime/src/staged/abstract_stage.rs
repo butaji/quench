@@ -14,6 +14,8 @@ use super::{Stage, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
+#[path = "abstract_stage/math_reals.rs"]
+mod math_reals;
 #[path = "abstract_stage/numeric.rs"]
 mod numeric;
 #[path = "abstract_stage/points.rs"]
