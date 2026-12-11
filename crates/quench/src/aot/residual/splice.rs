@@ -122,7 +122,7 @@ fn unfolded_call(
         .as_ref()?
         .states
         .get(pc)?;
-    let planned = call_site(facts, &state, analysis.bodies.code(function)[pc], base)?;
+    let planned = call_site(facts, &state, (function, pc), analysis.bodies.code(function)[pc], base)?;
     splice(cx, planned.callee, spliced);
     let callee = callee_body(analysis, planned.callee, spliced);
     let done = unfold_planned(program, analysis, (function, &callee), &planned)?;
@@ -209,6 +209,7 @@ struct Planned {
 fn call_site(
     facts: &CalleeFacts,
     state: &[Val],
+    at: (u32, usize),
     instruction: WideInstruction,
     base: Register,
 ) -> Option<Planned> {
@@ -225,6 +226,7 @@ fn call_site(
     let fact = SiteFact {
         callee,
         receiver_is_pointer: receiver.is_pointer(),
+        at,
     };
     inline::inlines(facts, &fact).then(|| Planned {
         callee,

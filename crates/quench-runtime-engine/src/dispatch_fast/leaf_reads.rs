@@ -47,7 +47,9 @@ impl FieldHit {
     #[inline(always)]
     pub(super) fn of(kind: RowKind, cache: u16) -> Option<Self> {
         if own_bound_handlers().iter().any(|row| row.kind() == kind)
-            || math_field_call_handlers().iter().any(|row| row.kind() == kind)
+            || math_field_call_handlers()
+                .iter()
+                .any(|row| row.kind() == kind)
         {
             Some(Self::Own(cache))
         } else if kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS).kind()
@@ -98,7 +100,11 @@ impl LeafRead {
     /// The leaf read of a record that is not an element read: nested, private, or a returning field
     /// read of its kind.
     #[inline(always)]
-    fn of_record(target: &ScriptCallTarget, kind: RowKind, entry: &LaneInstruction) -> Option<Self> {
+    fn of_record(
+        target: &ScriptCallTarget,
+        kind: RowKind,
+        entry: &LaneInstruction,
+    ) -> Option<Self> {
         if kind
             == returning_row_of!(
                 quench_runtime::bytecode::FIELD_READ,
@@ -128,7 +134,7 @@ impl LeafRead {
         Some(Self::Field {
             base: entry.b,
             kind: returning_field_kind(kind)?,
-            cache: entry.c,
+            cache_site: entry.c,
         })
     }
 
@@ -168,8 +174,8 @@ impl LeafRead {
             Self::Field {
                 base: field_base,
                 kind,
-                cache,
-            } => field_read(vm, code, base(field_base)?, kind, cache),
+                cache_site,
+            } => field_read(vm, code, base(field_base)?, kind, cache_site),
         }
     }
 }
@@ -302,7 +308,10 @@ impl ForwardRead {
         // SAFETY: as the function's contract; the pair's records are the view's first two.
         let (field, method) = unsafe { (&*records, &*records.add(1)) };
         let (field_kind, method_kind) = unsafe {
-            (record_kind(records, records), record_kind(records, records.add(1)))
+            (
+                record_kind(records, records),
+                record_kind(records, records.add(1)),
+            )
         };
         Some(Self {
             base: field.b,
@@ -336,7 +345,11 @@ pub(in crate::dispatch_fast) enum LeafRead {
     /// Its returning `GetField` (`returning_miss` of `kind`) on the object `base` names: the
     /// kind's hit (`returning_field_hit`), or for a holder a record prototype's method read
     /// with no call.
-    Field { base: u16, kind: u8, cache: u16 },
+    Field {
+        base: u16,
+        kind: u8,
+        cache_site: u16,
+    },
     /// Its nested own read (`nested_own_field_hit`) of field site `site`.
     Nested { site: u32 },
     /// Its field record's hit, then the dense element the parameter `index` names.

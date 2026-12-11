@@ -1,11 +1,12 @@
 //! The calls of a residual function: its edge rows (`lower::EDGES`) and the known functions it calls, a direct call's
 //! arguments, as each parameter of the callee holds them, and its value, as its return holds it.
 use super::emit::{Emitter, Held};
-use super::kinds::{self, Val};
+use super::kinds::{self, Analysis, Val};
 use super::lower::Edge;
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed_code::{self as code, ir};
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::RegisterWindow;
+use quench_runtime::ResidualProgram;
 
 /// The values a call passes: the registers of its window, or the arguments its function was called with (a forwarding
 /// call's, `f.apply(t, arguments)`), its saved parameters at its count.
@@ -324,23 +325,24 @@ impl<'a> Emitter<'a, '_> {
     }
 }
 
-impl Emitter<'_, '_> {
-    /// The function a construction of the class `body` runs as its constructor, where that is not `body` itself: a
-    /// constructor that is `this.<method>.apply(this, arguments)` and returns `undefined`
-    /// (`Function::forwarded_this_method`, Prototype's `Class.create`) whose solve names the one closure its
-    /// forwarding call runs. That closure's call with the new object as `this` and the construction's own arguments
-    /// is the constructor's whole effect, so the construction makes it in its place and returns the object as before.
-    pub(super) fn forwarded_constructor(&self, body: u32) -> Option<u32> {
-        let (program, analysis) = (self.module.program, self.module.analysis);
-        let forwarded = program
-            .function(analysis.bodies.origin(body))
-            .forwarded_this_method(&program.constants)?;
-        let pc = forwarded.call_pc as usize;
-        let call = *analysis.bodies.code(body).get(pc)?;
-        let kinds = analysis.functions.get(body as usize)?.as_ref()?;
-        match kinds.states.slot(pc, usize::from(call.register_b()))? {
-            Val::Apply(method) => Some(analysis.bodies.callee(body, pc, *method)),
-            _ => None,
-        }
+/// The function a construction of the class `body` runs as its constructor, where that is not `body` itself: a
+/// constructor that is `this.<method>.apply(this, arguments)` and returns `undefined`
+/// (`Function::forwarded_this_method`, Prototype's `Class.create`) whose solve names the one closure its
+/// forwarding call runs. That closure's call with the new object as `this` and the construction's own arguments
+/// is the constructor's whole effect, so the construction makes it in its place and returns the object as before.
+pub(super) fn forwarded_constructor(
+    program: &ResidualProgram,
+    analysis: &Analysis,
+    body: u32,
+) -> Option<u32> {
+    let forwarded = program
+        .function(analysis.bodies.origin(body))
+        .forwarded_this_method(&program.constants)?;
+    let pc = forwarded.call_pc as usize;
+    let call = *analysis.bodies.code(body).get(pc)?;
+    let kinds = analysis.functions.get(body as usize)?.as_ref()?;
+    match kinds.states.slot(pc, usize::from(call.register_b()))? {
+        Val::Apply(method) => Some(analysis.bodies.callee(body, pc, *method)),
+        _ => None,
     }
 }

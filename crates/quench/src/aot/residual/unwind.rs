@@ -142,7 +142,8 @@ impl Table {
     /// Where a fault at `pc` resumes, the frame pointer `fp` there: the handler of the frame's caller chain; `None`
     /// for a fault outside the image's code. A leaf keeps no frame record, so its return address is `leaf_return` (the
     /// word at its stack pointer on x86-64, the link register on AArch64) and the frame pointer is its caller's; any
-    /// other function's frame pointer is its own. A leaf that may fault has its span, which says so (`code_sites`).
+    /// other function's frame pointer is its own. Every function that keeps no frame record has its span, which says so
+    /// (`code_sites`).
     ///
     /// # Safety
     /// `pc`, `leaf_return` and `fp` must be a faulting instruction's in the image's code.

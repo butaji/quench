@@ -36,7 +36,14 @@ impl Emitter<'_, '_> {
         let body = self.module.analysis.bodies.callee(self.index, pc, class);
         // A bound construction runs its own constructor: its record is the forwarded method's maker, not the class's.
         let constructor = record.map_or_else(
-            || self.forwarded_constructor(body).unwrap_or(body),
+            || {
+                super::super::call_emit::forwarded_constructor(
+                    self.module.program,
+                    self.module.analysis,
+                    body,
+                )
+                .unwrap_or(body)
+            },
             |_| body,
         );
         let object = self.constructed(pc, body, (constructor, record.is_none()));
