@@ -120,6 +120,7 @@ pub(crate) fn analyze(
     dynamic_scope: bool,
     speculate: bool,
     handlers: bool,
+    untracked: &quench_runtime::bitset::BitSet,
 ) -> Option<IntKinds> {
     if dynamic_scope || decoded.is_empty() {
         return None;
@@ -134,14 +135,14 @@ pub(crate) fn analyze(
     }
     let entry_kinds: Vec<Kind> = (0..width)
         .map(|register| {
-            if entry.contains(register) {
+            if entry.contains(register) || untracked.contains(register) {
                 Kind::Tagged
             } else {
                 Kind::Int32
             }
         })
         .collect();
-    solve_kinds(decoded, constants, entry_kinds, speculate, handlers)
+    solve_kinds(decoded, constants, entry_kinds, speculate, handlers, untracked)
 }
 
 /// The kinds `decoded` solves to from `entry_kinds`, with the flow and speculative registers they leave.
@@ -151,6 +152,7 @@ fn solve_kinds(
     entry_kinds: Vec<Kind>,
     speculate: bool,
     handlers: bool,
+    untracked: &quench_runtime::bitset::BitSet,
 ) -> Option<IntKinds> {
     let mut kinds = entry_kinds.clone();
     let defs: Vec<Defined> = decoded
@@ -166,6 +168,7 @@ fn solve_kinds(
         &entry_kinds,
         handlers,
         speculate,
+        untracked,
     );
     let speculative = if speculate {
         speculative(&kinds, &followed, &at)
@@ -192,11 +195,12 @@ fn followed_flow(
     entry_kinds: &[Kind],
     handlers: bool,
     speculate: bool,
+    untracked: &quench_runtime::bitset::BitSet,
 ) -> (Vec<u16>, Vec<Kind>) {
     let followed = if handlers {
         Vec::new()
     } else {
-        mixed(decoded, defs, constants, kinds, speculate)
+        mixed(decoded, defs, constants, kinds, speculate, untracked)
     };
     let at = flow(
         decoded,
@@ -291,12 +295,14 @@ fn mixed(
     constants: &[Value],
     kinds: &[Kind],
     speculate: bool,
+    untracked: &quench_runtime::bitset::BitSet,
 ) -> Vec<u16> {
     let read = operand_registers_read(decoded);
     let mut candidates: Vec<u16> = Vec::new();
     for (&instruction, &(_, single)) in decoded.iter().zip(defs) {
         if let Some(register) = single.filter(|&register| {
-            read.contains(usize::from(register))
+            !untracked.contains(usize::from(register))
+                && read.contains(usize::from(register))
                 && kinds.get(usize::from(register)) == Some(&Kind::Tagged)
         }) && !candidates.contains(&register)
             && kind_of(instruction, constants, kinds, speculate) != Kind::Tagged

@@ -4,6 +4,8 @@ use super::{FnCx, expr::strip_parens, lua_bytes_to_string};
 use crate::ast::{Expr, Field};
 use quench_runtime::Reg;
 
+const MAX_LITERAL_ARRAY_LEN: usize = 8;
+
 impl<'a, 'p> FnCx<'a, 'p> {
     /// Lowers a Lua `{ ... }` table literal into `dst`.
     pub(super) fn lower_table(&mut self, fields: &'a [Field], dst: Reg) {
@@ -12,19 +14,46 @@ impl<'a, 'p> FnCx<'a, 'p> {
             return;
         }
         if let Some(pairs) = extract_named_record(fields) {
-            let mark = self.fb.reg_mark();
-            let values_base = self.fb.alloc_reg_window(pairs.len() as u16);
-            let mut keys = Vec::with_capacity(pairs.len());
-            for (idx, (key, val_expr)) in pairs.into_iter().enumerate() {
-                keys.push(key);
-                self.expr_into(val_expr, values_base + idx as Reg);
-            }
-            let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-            self.fb.make_object_literal(dst, &key_refs, values_base);
-            self.fb.free_regs_to(mark);
+            self.lower_record_table(pairs, dst);
+            return;
+        }
+        if fields.len() <= MAX_LITERAL_ARRAY_LEN
+            && fields.iter().all(|f| matches!(f, Field::Positional(_)))
+        {
+            self.lower_dense_literal_array(fields, dst);
             return;
         }
         self.lower_mixed_or_array_table(fields, dst);
+    }
+
+    fn lower_record_table(&mut self, pairs: Vec<(String, &'a Expr)>, dst: Reg) {
+        let mark = self.fb.reg_mark();
+        let values_base = self.fb.alloc_reg_window(pairs.len() as u16);
+        let mut keys = Vec::with_capacity(pairs.len());
+        for (idx, (key, val_expr)) in pairs.into_iter().enumerate() {
+            keys.push(key);
+            self.expr_into(val_expr, values_base + idx as Reg);
+        }
+        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        self.fb.make_object_literal(dst, &key_refs, values_base);
+        self.fb.free_regs_to(mark);
+    }
+
+    fn lower_dense_literal_array(&mut self, fields: &'a [Field], dst: Reg) {
+        let mark = self.fb.reg_mark();
+        let mut vals = Vec::with_capacity(fields.len());
+        for field in fields {
+            let Field::Positional(expr) = field else {
+                continue;
+            };
+            vals.push(self.eval_expr(expr));
+        }
+        self.fb.make_array(dst, (vals.len() + 1) as u32);
+        self.fb.define_array_element(dst, self.undef_reg, 0);
+        for (idx, reg) in vals.into_iter().enumerate() {
+            self.fb.define_array_element(dst, reg, (idx + 1) as u32);
+        }
+        self.fb.free_regs_to(mark);
     }
 
     fn lower_mixed_or_array_table(&mut self, fields: &'a [Field], dst: Reg) {

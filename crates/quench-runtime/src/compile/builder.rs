@@ -4,6 +4,8 @@
 mod emit;
 #[path = "builder/lower.rs"]
 mod lower;
+#[path = "builder/params.rs"]
+mod params;
 
 use super::atoms::{CompilerAtoms, NoAtomPrefix};
 use super::{MethodSiteSpec, *};

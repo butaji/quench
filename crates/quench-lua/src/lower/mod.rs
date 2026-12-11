@@ -7,7 +7,7 @@ mod tables;
 use crate::ast::{Function, Var};
 use crate::facts::Facts;
 use crate::{lex, parse, Error};
-use quench_runtime::{FuncId, FunctionBuilder, IrConst, Local, ProgramBuilder, Reg, ResidualProgram};
+use quench_runtime::{FuncId, FunctionBuilder, Local, ProgramBuilder, Reg, ResidualProgram};
 
 pub(super) const ZERO: f64 = 0.0;
 
@@ -102,7 +102,6 @@ fn lower_one_function<'a>(cx: &mut LowerCx<'a>, mut job: PendingFn<'a>) -> Resul
     }
     let vararg_local = job.func.vararg.then(|| Local(param_names.len() as u16));
     let undef_reg = fb.alloc_reg();
-    fb.load_const(undef_reg, IrConst::Undefined);
     fb.set_undefined_reg(undef_reg);
     let mut fcx = FnCx {
         fb,

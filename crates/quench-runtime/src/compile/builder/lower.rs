@@ -18,6 +18,7 @@ impl ProgramBuilder {
         let reachable = capture_layout::dynamic_name_scopes(&facts, &dynamic);
         let closure_reads = build_closure_reads(&facts, &reachable);
         apply_captures(&mut functions, &facts, &dynamic, &self.atoms);
+        super::params::promote_builder_parameters(&mut functions, &self.atoms);
 
         let (field_sites, superinstructions, mut scratch) = run_rewrites(
             &mut functions,

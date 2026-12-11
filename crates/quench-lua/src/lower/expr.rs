@@ -159,24 +159,52 @@ impl<'a, 'p> FnCx<'a, 'p> {
         let mark = self.fb.reg_mark();
         let l = self.eval_expr(lhs);
         let r = self.eval_expr(rhs);
-        if self.facts.is_non_negative(lhs) && self.facts.is_non_negative(rhs) {
-            self.fb.binary(dst, IrBinOp::Rem, l, r);
-        } else if self.facts.is_non_negative(rhs) {
-            let tmp = self.fb.alloc_reg();
-            self.fb.binary(tmp, IrBinOp::Rem, l, r);
-            self.fb.binary(tmp, IrBinOp::Add, tmp, r);
-            self.fb.binary(dst, IrBinOp::Rem, tmp, r);
-        } else {
-            self.call_helper("$lua_mod", &[l, r], dst);
-        }
+        self.emit_lua_modulo(l, r, lhs, rhs, dst);
         self.fb.free_regs_to(mark);
+    }
+
+    fn emit_lua_modulo(&mut self, l: Reg, r: Reg, lhs: &Expr, rhs: &Expr, dst: Reg) {
+        self.fb.binary(dst, IrBinOp::Rem, l, r);
+        if self.facts.is_non_negative(lhs)
+            && (positive_const(rhs).is_some() || self.facts.is_non_negative(rhs))
+        {
+            return;
+        }
+        let zero = self.fb.alloc_reg();
+        self.fb.load_const(zero, IrConst::Number(ZERO));
+        if positive_const(rhs).is_some() {
+            let done = self.fb.new_label();
+            self.fb.jump_compare_false(IrBinOp::Lt, dst, zero, done);
+            self.fb.binary(dst, IrBinOp::Add, dst, r);
+            self.fb.bind_label(done);
+            return;
+        }
+        let rem_nonneg = self.fb.new_label();
+        let done = self.fb.new_label();
+        self.fb.jump_compare_false(IrBinOp::StrictNe, dst, zero, done);
+        self.fb.jump_compare_false(IrBinOp::Lt, dst, zero, rem_nonneg);
+        self.fb.jump_compare_false(IrBinOp::Gt, r, zero, done);
+        self.fb.binary(dst, IrBinOp::Add, dst, r);
+        self.fb.jump(done);
+        self.fb.bind_label(rem_nonneg);
+        self.fb.jump_compare_false(IrBinOp::Lt, r, zero, done);
+        self.fb.binary(dst, IrBinOp::Add, dst, r);
+        self.fb.bind_label(done);
     }
 
     fn lower_idiv(&mut self, lhs: &'a Expr, rhs: &'a Expr, dst: Reg) {
         let mark = self.fb.reg_mark();
         let l = self.eval_expr(lhs);
         let r = self.eval_expr(rhs);
-        self.call_helper("$lua_idiv", &[l, r], dst);
+        if nonzero_const(rhs).is_some() {
+            let rem = self.fb.alloc_reg();
+            self.emit_lua_modulo(l, r, lhs, rhs, rem);
+            let diff = self.fb.alloc_reg();
+            self.fb.binary(diff, IrBinOp::Sub, l, rem);
+            self.fb.binary(dst, IrBinOp::Div, diff, r);
+        } else {
+            self.call_helper("$lua_idiv", &[l, r], dst);
+        }
         self.fb.free_regs_to(mark);
     }
 
@@ -398,4 +426,26 @@ fn direct_binop(op: BinOp) -> IrBinOp {
         .find(|(b, _)| *b == op)
         .map(|(_, ir)| *ir)
         .expect("non-direct binary op handled earlier")
+}
+
+fn num_const(expr: &Expr) -> Option<f64> {
+    match strip_parens(expr) {
+        Expr::Num(n) => Some(*n),
+        Expr::Unary(UnOp::Neg, inner) => {
+            if let Expr::Num(n) = strip_parens(inner) {
+                Some(-*n)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn positive_const(expr: &Expr) -> Option<f64> {
+    num_const(expr).filter(|&n| n > ZERO && n.is_finite())
+}
+
+fn nonzero_const(expr: &Expr) -> Option<f64> {
+    num_const(expr).filter(|&n| n != ZERO && n.is_finite())
 }

@@ -183,22 +183,24 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// The int32 kinds of the registers and the operator records they prove.
     pub(super) fn specialize_operators(&mut self) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
-        // A loop kernel or vector region writes its registers from its own code, under no kind.
-        self.spec.int_kinds = (!self.facts.wasm
-            && self.spec.loop_kernels.is_empty()
-            && self.spec.vector_regions.is_empty())
-        .then(|| {
-            int_kinds::analyze(
-                &self.facts.decoded,
-                self.facts.constants,
-                live_masks(self.facts.live),
-                usize::from(self.facts.function.registers),
-                self.facts.resolves_names,
-                self.facts.speculates,
-                !self.facts.function.handlers.is_empty(),
-            )
-        })
-        .flatten();
+        // A loop kernel or vector region writes its untracked registers from its own code; keep
+        // those registers `Tagged` so `int_kinds` coexists safely with kernels in the same body.
+        let untracked =
+            untracked_kernel_registers(usize::from(self.facts.function.registers), &self.spec.loop_kernels);
+        self.spec.int_kinds = (!self.facts.wasm && self.spec.vector_regions.is_empty())
+            .then(|| {
+                int_kinds::analyze(
+                    &self.facts.decoded,
+                    self.facts.constants,
+                    live_masks(self.facts.live),
+                    usize::from(self.facts.function.registers),
+                    self.facts.resolves_names,
+                    self.facts.speculates,
+                    !self.facts.function.handlers.is_empty(),
+                    &untracked,
+                )
+            })
+            .flatten();
     }
 
     /// The fusion passes, then the loop step and compare proofs. Returns the fused spans.
@@ -405,4 +407,25 @@ impl<'a, 'live> Lane<'a, 'live> {
             vector_regions: self.spec.vector_regions,
         }
     }
+}
+
+fn untracked_kernel_registers(
+    registers: usize,
+    kernels: &[Box<loop_kernel::LoopKernel>],
+) -> quench_runtime::bitset::BitSet {
+    let mut untracked = quench_runtime::bitset::BitSet::new(registers);
+    for kernel in kernels {
+        let shape = &kernel.shape;
+        for reg in shape
+            .phis
+            .iter()
+            .map(|&(r, _)| r)
+            .chain(shape.inductions.iter().map(|&(r, _)| r))
+            .chain(shape.temps.iter().map(|&(r, _)| r))
+            .chain(shape.guarded.iter().copied())
+        {
+            untracked.checked_insert(usize::from(reg));
+        }
+    }
+    untracked
 }
