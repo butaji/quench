@@ -33,8 +33,7 @@ mod number_shortest;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
 /// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
-#[path = "../../modules/readline_rules.rs"]
-mod readline_rules;
+use crate::modules::readline_rules;
 /// The matcher edge rows (`regexp`), which only this process links.
 #[path = "regexp_edges.rs"]
 mod regexp_edges;
@@ -47,8 +46,7 @@ use quench_runtime::vm::jit_backend::site_layout;
 #[path = "unwind.rs"]
 #[allow(dead_code)]
 pub(super) mod unwind;
-#[path = "../replay_support/utf8.rs"]
-mod utf8;
+use super::utf8;
 
 use std::sync::OnceLock;
 

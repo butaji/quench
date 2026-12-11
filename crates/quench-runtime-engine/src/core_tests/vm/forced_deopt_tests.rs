@@ -158,9 +158,9 @@ const GENERATED: &[(&str, &str)] = &[
     ),
 ];
 
-/// 68 s: run with `--ignored`.
+/// Every guard of each generated program, forced to fail in turn (up to 250 per program), resumes to the
+/// interpreter's answer.
 #[test]
-#[ignore]
 fn forced_guards_hold_across_generated_programs() {
     let mut total = (0, 0);
     for (name, source) in GENERATED {
