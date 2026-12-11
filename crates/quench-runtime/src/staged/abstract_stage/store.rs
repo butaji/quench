@@ -77,6 +77,7 @@ impl Abstract {
             word: loaded.word.meet(width),
             points: loaded.points,
             reals: loaded.reals,
+            ints: loaded.ints,
         }
     }
 

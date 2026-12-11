@@ -6,7 +6,7 @@
 
 use super::super::Table;
 use super::super::abstract_word::AbstractWord;
-use crate::typed_ir::Reals;
+use crate::typed_ir::{IntRange, Reals};
 
 /// An interned set of sites; 0 is the empty set.
 pub type SiteSet = u32;
@@ -202,6 +202,9 @@ pub struct AbstractValue {
     pub word: AbstractWord,
     pub points: Points,
     pub reals: Reals,
+    /// The int32s the word's low 32 bits may hold where a row reads it as an int32, signed: the
+    /// interval the unsigned word interval cannot keep across zero.
+    pub ints: IntRange,
 }
 
 impl AbstractValue {
@@ -214,6 +217,7 @@ impl AbstractValue {
             word,
             points: Points::NONE,
             reals: Reals::ANY,
+            ints: IntRange::FULL,
         }
     }
 

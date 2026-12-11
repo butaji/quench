@@ -166,6 +166,7 @@ impl AbstractFrame {
         for (slot, old) in self.slots.iter_mut().zip(&before.slots) {
             if slot.value != old.value {
                 slot.value.reals = slot.value.reals().widen(old.value.reals());
+                slot.value.ints = old.value.ints.widen(slot.value.ints);
                 slot.value.word = AbstractWord::TOP;
             }
             slot.ty = old.ty.widen(slot.ty);
@@ -181,6 +182,7 @@ impl AbstractFrame {
             slot.ty = ty;
             if let Some(range) = ty.int_range() {
                 slot.value.word = slot.value.word.meet(super::abstract_stage::int_word(range));
+                slot.value.ints = slot.value.ints.intersect(range).unwrap_or(range);
             }
         }
     }
@@ -212,21 +214,8 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
 }
 
 /// The int32 an int32 word may hold.
-fn int_type(word: AbstractWord) -> Type {
-    let low = word.low32();
-    let sign = u64::from(u32::MAX >> 1);
-    let range = match (low.low(), low.high()) {
-        (from, to) if to <= sign => IntRange {
-            min: from as i64,
-            max: to as i64,
-        },
-        (from, to) if from > sign => IntRange {
-            min: i64::from(from as u32 as i32),
-            max: i64::from(to as u32 as i32),
-        },
-        _ => IntRange::FULL,
-    };
-    Type::int(range)
+fn int_type(value: AbstractValue) -> Type {
+    Type::int(super::abstract_stage::int_range(value))
 }
 
 impl Frame<Abstract> for AbstractFrame {
@@ -277,7 +266,7 @@ impl Frame<Abstract> for AbstractFrame {
         fact: Type,
     ) {
         let ty = match fact.int_range() {
-            Some(_) => int_type(value.word),
+            Some(_) => int_type(value),
             None => fact,
         };
         let Some(slot) = self.slots.get_mut(usize::from(register)) else {
@@ -328,7 +317,7 @@ impl Frame<Abstract> for AbstractFrame {
         index: AbstractValue,
         entries: u32,
     ) -> Option<AbstractControl> {
-        let range = int_type(index.word).int_range().unwrap_or(IntRange::FULL);
+        let range = int_type(index).int_range().unwrap_or(IntRange::FULL);
         Some(AbstractControl::Table(TableEntries::picked(range, entries)))
     }
     fn boolean(&mut self, stage: &mut Abstract, condition: AbstractCond) -> (AbstractValue, Type) {

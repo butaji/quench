@@ -12,7 +12,7 @@ pub(crate) const EXACT_BITS: u32 = f64::MANTISSA_DIGITS;
 /// A closed interval of integers a Number may hold, exact over `i64`: arithmetic on ranges is
 /// mathematical, not wrapping, and a result `None` where it leaves even `i64`. Whether a range
 /// fits int32 (`fits_int32`) is the caller's question.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IntRange {
     pub min: i64,
     pub max: i64,

@@ -85,3 +85,28 @@ fn a_shift_by_a_constant_keeps_an_int32() {
         })
     );
 }
+
+#[test]
+fn a_negation_of_a_range_across_zero_keeps_it_signed() {
+    let (missed, slot) = run(negate(Domain::Float64), [ints(-5, 5), Slot::ANY]);
+    assert!(!missed);
+    assert_eq!(slot.ty, quench_runtime::typed_ir::Type::NUMBER);
+}
+
+#[test]
+fn a_sum_across_zero_never_overflows() {
+    use quench_runtime::staged::numeric::{ArithmeticOperation, NegativeZero, Overflow};
+    use quench_runtime::vm::operations::NumberArithmetic;
+    let add = NumberOperation::Arithmetic(ArithmeticOperation {
+        destination: RESULT,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        operation: NumberArithmetic::Add,
+        domain: Domain::Int32,
+        overflow: Overflow::Exit,
+        zero: NegativeZero::Ignore,
+    });
+    let (missed, slot) = run(add, [ints(-5, 5), ints(-3, 7)]);
+    assert!(!missed);
+    assert_eq!(slot.ty.int_range(), Some(IntRange { min: -8, max: 12 }));
+}

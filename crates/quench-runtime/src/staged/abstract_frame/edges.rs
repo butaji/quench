@@ -98,7 +98,7 @@ impl AbstractFrame {
     fn compared_range(&self, operand: Operand, word: AbstractValue) -> IntRange {
         let typed = register_of(operand).and_then(|register| self.slot(register).ty.int_range());
         typed
-            .or_else(|| int_type(word.word).int_range())
+            .or_else(|| int_type(word).int_range())
             .unwrap_or(IntRange::FULL)
     }
 

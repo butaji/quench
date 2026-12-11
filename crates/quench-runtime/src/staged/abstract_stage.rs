@@ -11,7 +11,7 @@
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{Stage, Table};
-use crate::typed_ir::Reals;
+use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
 #[path = "abstract_stage/numeric.rs"]
@@ -22,7 +22,7 @@ mod points;
 pub mod refine;
 #[path = "abstract_stage/store.rs"]
 mod store;
-pub use numeric::int_word;
+pub use numeric::{int_range, int_value, int_word};
 pub use points::{AbstractValue, Points, Site, SiteSet};
 use store::Cell;
 
@@ -129,6 +129,7 @@ impl Abstract {
             word,
             points: Points::record(self.sets.one(site), 0),
             reals: Reals::ANY,
+            ints: IntRange::FULL,
         }
     }
 
@@ -149,6 +150,7 @@ impl Abstract {
             word: a.word.join(b.word),
             points: self.sets.join(a.points, b.points),
             reals: a.reals().hull(b.reals()),
+            ints: a.ints.join(b.ints),
         }
     }
 
@@ -181,6 +183,7 @@ impl Abstract {
             word: op(a.word, b.word),
             points: points(a.points, b.points, a.word, b.word),
             reals: Reals::ANY,
+            ints: IntRange::FULL,
         }
     }
 }
@@ -281,6 +284,7 @@ impl Stage for Abstract {
             word: a.word.mul(AbstractWord::constant(imm)),
             points: a.points.scaled(),
             reals: Reals::ANY,
+            ints: IntRange::FULL,
         }
     }
     fn sar32_imm(&mut self, a: AbstractValue, shift: u32) -> AbstractValue {
@@ -448,6 +452,7 @@ impl Stage for Abstract {
             word: AbstractWord::TOP,
             points: Points::table(table),
             reals: Reals::ANY,
+            ints: IntRange::FULL,
         }
     }
     /// The loop's state joined over every iteration until it stops growing; past the widening
