@@ -12,8 +12,6 @@ use super::kinds::{Analysis, Val};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{ImmediateLayout, Register, Traits, WideInstruction, unfold};
-use quench_runtime::staged::meaning;
-use quench_runtime::staged::meaning_residual::is_make_closure_opcode;
 
 /// The position of `this` in a summary; parameter `n` is at `n + 1`.
 const THIS: usize = 0;
@@ -62,7 +60,10 @@ fn position_confined(
 ) -> bool {
     let code = analysis.bodies.code(function);
     let origin = match position {
-        THIS if code.iter().copied().any(reads_this_implicitly) => return false,
+        // A closure it makes may capture `this` (an arrow's lexical `this`).
+        THIS if !analysis.bodies.made(function).is_empty() || code.iter().copied().any(reads_this_implicitly) => {
+            return false;
+        }
         THIS => Origin::This,
         parameter => {
             let homes = unfold::parameter_homes(program.function(analysis.bodies.origin(function)));
@@ -90,7 +91,10 @@ pub(super) fn call_confines(
     instruction: WideInstruction,
     fresh: &[Register],
 ) -> bool {
-    if !meaning::is_call(instruction) || fresh.contains(&instruction.register_b()) {
+    let Some(callee) = super::inline::callee_register(instruction) else {
+        return false;
+    };
+    if fresh.contains(&callee) {
         return false;
     }
     let Some(Some(kinds)) = analysis.functions.get(caller as usize) else {
@@ -98,7 +102,7 @@ pub(super) fn call_confines(
     };
     // A closure, or a set of them (a polymorphic call): each body that may run confines what it is passed. A bound
     // closure shifts its arguments past the bound ones, so it confines nothing here.
-    let callees = match kinds.states.slot(pc, usize::from(instruction.register_b())) {
+    let callees = match kinds.states.slot(pc, usize::from(callee)) {
         Some(kind @ (Val::Closure(_) | Val::Closures(..))) => kind.closures(),
         _ => None,
     };
@@ -132,11 +136,10 @@ pub(super) fn call_confines(
 }
 
 /// Whether `instruction` reads `this` through no register the walk follows, other than to store a named field of it: a
-/// call on `this` (`CallThisMethod`), or a closure that may capture it (an arrow's lexical `this`).
+/// call on `this` (`CallThisMethod`).
 fn reads_this_implicitly(instruction: WideInstruction) -> bool {
     let traits = instruction.op().traits();
     traits.has(Traits::THIS_RECEIVER) && !traits.has(Traits::THIS_FIELD_STORE)
-        || is_make_closure_opcode(instruction)
 }
 
 /// Whether `instruction` reads `register`.

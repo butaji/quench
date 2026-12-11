@@ -12,10 +12,10 @@
 //! confines one.
 use quench_layers::engine::closed_code::ir;
 use quench_runtime::bytecode::{
-    FieldLookup, Register, WideInstruction, for_each_instruction_successor, unfold,
+    FieldLookup, Register, Traits, WideInstruction, for_each_instruction_successor, unfold,
 };
 use quench_runtime::staged::meaning_residual::{
-    is_get_field_opcode, is_load_this_opcode, is_move_opcode, is_set_field_opcode,
+    is_get_field_opcode, is_move_opcode, is_set_field_opcode,
 };
 
 /// The registers that may hold the site's object at a pc.
@@ -121,7 +121,7 @@ fn step(
     if at_site {
         held.stale.append(&mut held.fresh);
     }
-    let makes = at_site || matches!(origin, Origin::This) && is_load_this_opcode(instruction);
+    let makes = at_site || matches!(origin, Origin::This) && instruction.op().traits().has(Traits::THIS_LEAF);
     if makes || copies {
         // A holder an instruction returns as it computes leaves the frame.
         if returns {
