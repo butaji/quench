@@ -26,75 +26,111 @@ pub fn array_backing<S: Stage>(
     let backing = flagged_backing(stage, record_base, base, miss)?;
     // A narrow or double backing (`ArrayElements::is_encoded`) flags one of its length's top
     // two bits: it misses.
-    let encoded = stage.ugt_imm(backing.length, u64::from(!crate::heap::ENCODED_LEN));
+    let encoded = stage.ugt_imm(backing.length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let wide = stage.not(encoded);
     stage.guard(wide, miss)?;
     Some(backing)
 }
 
-/// `any_backing_element` of a narrow backing (`ArrayElements::is_narrow`): the element decoded from its
-/// narrow form, a hole leaving at `miss`. Out of line, as the wide and double reads are the common
-/// case.
-#[cfg_attr(not(stencil_build), cold, inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
-fn narrow_element<S: Stage>(
+#[inline(always)]
+fn guarded_array_record<S: Stage>(
     stage: &mut S,
-    values: S::Word,
+    record_base: S::Word,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let edge = super::super::FactEdge::core_check_debt();
+    Some(super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?.record())
+}
+
+/// Element `index` of the indexed store of `base`, of any backing or inline storage: a direct
+/// array's among the array records at `record_base` (inline or backed), or, where the frame names
+/// the object records, a direct object's (`object_header`). A wide backing's value, a double
+/// backing's Number (`Stage::box_number`, canonical) or a narrow backing's/inline element's value
+/// decoded (`object::decode_narrow`); `None` (leaving at `miss`) for any other base, past the
+/// elements or at a hole.
+#[inline(always)]
+pub(crate) fn any_backing_element<S: Stage>(
+    stage: &mut S,
+    record_base: S::Word,
+    object_records: Option<S::Word>,
+    base: S::Word,
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let offset = stage.uextend32(index);
-    let offset = stage.mul_imm(offset, std::mem::size_of::<u32>() as u64);
-    let address = stage.add(values, offset);
-    let narrow = stage.load_u32(Region::Elements.mutable(), address, 0);
-    let value = super::super::object::decode_narrow(stage, narrow);
-    let present = stage.ne_imm(value, crate::Value::DELETED.to_bits());
-    stage.guard(present, miss)?;
-    Some(value)
+    let Some(object_records) = object_records else {
+        return array_element(stage, record_base, base, index, miss);
+    };
+    let is_array = super::super::value::is_direct_array(stage, base);
+    stage.choose_leaving(
+        is_array,
+        #[inline(always)]
+        |stage| array_element(stage, record_base, base, index, miss),
+        #[inline(always)]
+        |stage| {
+            let header = object_header(stage, object_records, base, miss)?;
+            let (values, length) = header_backing(stage, header);
+            backed_element(stage, values, length, index, miss)
+        },
+    )
 }
 
-/// Element `index` of the direct array `base` among the array records at `record_base`, of any
-/// backing: a wide one's value, a double backing's Number (`Stage::box_number`, canonical) or a
-/// narrow backing's value decoded (`object::decode_narrow`); `None` (leaving at `miss`) for any
-/// other base, past the elements or at a hole.
+/// `any_backing_element` of the direct array `base`: its inline element or its backing's.
 #[inline(always)]
-pub(crate) fn any_backing_element<S: Stage>(
+fn array_element<S: Stage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::{DOUBLE_LEN, ENCODED_LEN};
-    let Backing { values, length, .. } = flagged_backing(stage, record_base, base, miss)?;
-    // A narrow or double backing flags one of its length's top two bits (`ArrayElements::is_encoded`).
-    let encoded = stage.ugt_imm(length, u64::from(!ENCODED_LEN));
+    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+    let record = guarded_array_record(stage, record_base, base, miss)?;
+    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let inline = super::super::object::inline_storage(stage, object);
     stage.choose_leaving(
-        encoded,
-        // An encoded backing: a double one's Number inline, as a Float64 kernel's every read takes
-        // it, a narrow one's out of line (`narrow_element`).
+        inline,
+        #[inline(always)]
+        |stage| inline_backing::inline_array_element(stage, object, index, None, miss),
         #[inline(always)]
         |stage| {
-            let count = stage.and_imm(length, u64::from(!ENCODED_LEN));
-            let in_bounds = stage.ult(index, count);
-            stage.guard(in_bounds, miss)?;
-            let flag = stage.and_imm(length, u64::from(DOUBLE_LEN));
-            let double = stage.ne_imm(flag, 0u32);
-            stage.choose_leaving(
-                double,
-                #[inline(always)]
-                |stage| double_element(stage, values, index, miss),
-                #[inline(always)]
-                |stage| narrow_element(stage, values, index, miss),
-            )
+            let Backing { values, length, .. } = record_backing(stage, record);
+            backed_element(stage, values, length, index, miss)
         },
+    )
+}
+
+/// Element `index` of the backing whose first value is `values` and whose flagged length word
+/// is `length` (`ENCODED_LEN`, `ORIGIN_ONE_SHIFT`): an encoded backing's decoded, a wide one's
+/// at its slot past the origin.
+#[inline(always)]
+fn backed_element<S: Stage>(
+    stage: &mut S,
+    values: S::Word,
+    length: S::Word,
+    index: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    use crate::heap::{ENCODED_LEN, LEN_FLAGS_MASK, ORIGIN_ONE_SHIFT};
+    let flags = stage.and_imm(length, u64::from(ENCODED_LEN));
+    let encoded = stage.ne_imm(flags, 0u32);
+    stage.choose_leaving(
+        encoded,
         #[inline(always)]
-        |stage| dense_element(stage, values, length, index, miss).map(|(_, value)| value),
+        |stage| inline_backing::encoded_element(stage, values, length, index, miss),
+        #[inline(always)]
+        |stage| {
+            let shifted = stage.shr_imm(length, ORIGIN_ONE_SHIFT);
+            let origin = stage.and_imm(shifted, 1u32);
+            let slot = stage.sub(index, origin);
+            let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
+            dense_element(stage, values, count, slot, miss).map(|(_, value)| value)
+        },
     )
 }
 
 /// `array_backing` up to the length load: the backing with its length word's flags
-/// (`ENCODED_LEN`) left in.
+/// (`ENCODED_LEN`) left in. Declines inline element arrays (`OBJECT_INLINE_STORAGE`).
 #[inline(always)]
 pub(super) fn flagged_backing<S: Stage>(
     stage: &mut S,
@@ -102,9 +138,156 @@ pub(super) fn flagged_backing<S: Stage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    let edge = super::super::FactEdge::core_check_debt();
-    let record = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
-    Some(record_backing(stage, record.record()))
+    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+    let record = guarded_array_record(stage, record_base, base, miss)?;
+    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let inline = super::super::object::inline_storage(stage, object);
+    let backed = stage.not(inline);
+    stage.guard(backed, miss)?;
+    Some(record_backing(stage, record))
+}
+
+/// The header of the indexed store of `base`: a direct array's among the array records at
+/// `array_records` (`array_header`), or, where the frame names the object records, a direct
+/// object's, which its extras hold. Every object keeps its index keys there (`Object::elements`),
+/// so one read serves both families; an object without extras holds no element and leaves at
+/// `miss`, as does any other value.
+#[inline(always)]
+pub(crate) fn indexed_header<S: Stage>(
+    stage: &mut S,
+    array_records: S::Word,
+    object_records: Option<S::Word>,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    // The array arm is `flagged_backing`'s proof: one direct-array guard for every reader.
+    let Some(object_records) = object_records else {
+        return Some(flagged_backing(stage, array_records, base, miss)?.header);
+    };
+    let is_array = super::super::value::is_direct_array(stage, base);
+    stage.choose_leaving(
+        is_array,
+        #[inline(always)]
+        |stage| Some(flagged_backing(stage, array_records, base, miss)?.header),
+        #[inline(always)]
+        |stage| object_header(stage, object_records, base, miss),
+    )
+}
+
+/// The header of the direct object `base`'s indexed store, in its extras (the same
+/// `ObjectExtrasHead::elements` an array with extras keeps); `None` (leaving at `miss`) for any
+/// other value or an object without extras.
+#[inline(always)]
+fn object_header<S: Stage>(
+    stage: &mut S,
+    object_records: S::Word,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+    let (_, record) =
+        super::super::object::direct_object_record(stage, base, object_records, miss)?;
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
+    let extras = super::super::object::has_extras(stage, payload);
+    stage.guard(extras, miss)?;
+    let extras = super::super::object::extras_pointer(stage, payload);
+    Some(stage.load_u64(
+        Region::Payload.mutable(),
+        extras,
+        (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
+    ))
+}
+
+/// The first value and the flagged length word (`ENCODED_LEN`) of `base`'s indexed store
+/// (`indexed_header`).
+#[inline(always)]
+pub(crate) fn indexed_backing<S: Stage>(
+    stage: &mut S,
+    array_records: S::Word,
+    object_records: Option<S::Word>,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word)> {
+    let header = indexed_header(stage, array_records, object_records, base, miss)?;
+    Some(header_backing(stage, header))
+}
+
+/// The first value and the flagged length word of the backing whose header is `header`.
+#[inline(always)]
+pub(crate) fn header_backing<S: Stage>(stage: &mut S, header: S::Word) -> (S::Word, S::Word) {
+    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+    let length = stage.load_u32(
+        Region::Elements.mutable(),
+        header,
+        ARRAY.header_length_offset as i32,
+    );
+    (
+        stage.add_imm(header, ARRAY.header_values_offset as u64),
+        length,
+    )
+}
+
+/// The header of the direct object `base`'s indexed store where a present element may be replaced
+/// in place, as `Vm::try_replace_dense_element` requires of an object: not exotic (a mapped
+/// `arguments` mirrors its elements), not frozen, no index-keyed descriptor and no prototype's
+/// dependents (`ElementFacts`, in the extras head), and the backing owned by it alone. Any other
+/// value or object leaves at `miss`.
+#[inline(always)]
+pub(crate) fn object_writable_header<S: Stage>(
+    stage: &mut S,
+    object_records: S::Word,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+    let (_, record) =
+        super::super::object::direct_object_record(stage, base, object_records, miss)?;
+    let aux = super::super::object::aux_word(stage, record);
+    let exotic = stage.and_imm(aux, u64::from(OBJECT.exotic_access_mask));
+    let ordinary = stage.eq_imm(exotic, 0u32);
+    stage.guard(ordinary, miss)?;
+    let meta = super::super::object::header_u32(
+        stage,
+        Region::Records.mutable(),
+        record,
+        OBJECT.meta_offset,
+    );
+    let frozen = stage.and_imm(meta, u64::from(ARRAY.frozen_mask));
+    let unfrozen = stage.eq_imm(frozen, 0u32);
+    stage.guard(unfrozen, miss)?;
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
+    let extras = super::super::object::has_extras(stage, payload);
+    stage.guard(extras, miss)?;
+    let extras = super::super::object::extras_pointer(stage, payload);
+    let facts = stage.load_u8(
+        Region::Payload.mutable(),
+        extras,
+        OBJECT.extras_element_facts_offset as i32,
+    );
+    let blocked = stage.and_imm(facts, u64::from(OBJECT.replace_blocking_facts));
+    let free = stage.eq_imm(blocked, 0u32);
+    stage.guard(free, miss)?;
+    let header = stage.load_u64(
+        Region::Payload.mutable(),
+        extras,
+        (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
+    );
+    let owners = stage.load_u32(
+        Region::Elements.mutable(),
+        header,
+        ARRAY.header_owners_offset as i32,
+    );
+    let unique = stage.eq_imm(owners, 1u32);
+    stage.guard(unique, miss)?;
+    Some(header)
 }
 
 /// Proves `base` a direct array (among the array records at `record_base`) of no named property (the
@@ -222,7 +405,8 @@ pub(crate) fn array_header<S: Stage>(stage: &mut S, record: S::Word) -> S::Word 
                 (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
             )
         },
-        #[inline(always)] |_| word,
+        #[inline(always)]
+        |_| word,
     )
 }
 
@@ -370,6 +554,6 @@ pub fn array_length<S: Stage>(
     );
     // A narrow or double backing flags its length's top bits (capacities stay below them): the
     // count is the word without them, as the interpreter reads it.
-    let length = stage.and_imm(length, u64::from(!crate::heap::ENCODED_LEN));
+    let length = stage.and_imm(length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     super::super::value::length_value(stage, length, miss)
 }

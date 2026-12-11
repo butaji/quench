@@ -150,7 +150,19 @@ pub(crate) use crate::staged::encodings::NARROW_LEN;
 pub use crate::staged::encodings::DOUBLE_LEN;
 
 /// Either flag of a backing whose values are not 8-byte `Value`s in place.
-pub use crate::staged::encodings::ENCODED_LEN;
+pub use crate::staged::encodings::{
+    ENCODED_LEN, LEN_FLAGS_MASK, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT,
+};
+
+/// The shared empty header for 1-based dense arrays: never written, never freed.
+static EMPTY_ONE_BASED: Header = Header {
+    head: ArrayHeaderHead {
+        owners: 0,
+        len: ORIGIN_ONE_LEN,
+        capacity: 0,
+        others: 0,
+    },
+};
 
 /// Whether backings may take the double kind (`DOUBLE_LEN`): in production always; in a test
 /// only where it asks (`TEST_DOUBLES`), as tests slice backings as wide values.
@@ -180,6 +192,16 @@ fn decode_double(word: u64) -> Value {
         Value::DELETED
     } else {
         Value::number(f64::from_bits(word))
+    }
+}
+
+/// The value a 1-based double backing's `word` holds (preserves float subtype).
+#[inline]
+fn decode_unboxed_double(word: u64) -> Value {
+    if word == Value::DELETED.to_bits() {
+        Value::DELETED
+    } else {
+        Value::from_float_bits64(word)
     }
 }
 
@@ -256,7 +278,12 @@ impl ArrayElements {
 
     #[inline(always)]
     pub fn len(&self) -> usize {
-        (self.header().len & !ENCODED_LEN) as usize
+        (self.header().len & !LEN_FLAGS_MASK) as usize
+    }
+
+    #[inline]
+    pub(crate) fn is_one_based(&self) -> bool {
+        self.header().len & ORIGIN_ONE_LEN != 0
     }
 
     #[inline(always)]
@@ -315,6 +342,12 @@ const _: () = assert!(size_of::<ArrayElements>() == size_of::<u64>());
 #[inline(always)]
 pub(super) fn empty_header_word() -> u64 {
     std::ptr::addr_of!(EMPTY) as usize as u64
+}
+
+/// The raw word (`ArrayElements::into_raw`) of the shared empty 1-based header.
+#[inline]
+pub(crate) fn empty_one_based_header_word() -> u64 {
+    std::ptr::addr_of!(EMPTY_ONE_BASED) as usize as u64
 }
 
 /// The shared empty backing as an `ArrayElements`: what an object without extras that is no

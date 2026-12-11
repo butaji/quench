@@ -153,9 +153,6 @@ pub use bytecode::{
 };
 /// Lets this binary compile source after load (`compile::source_routes`).
 pub use compile::source_routes::enable as enable_dynamic_source;
-pub use compile::builder::{
-    FuncId, FunctionBuilder, IrBinOp, IrConst, IrUnOp, Label, Local, ProgramBuilder, Reg,
-};
 pub use compile::{CheckedParameters, ParameterSite};
 pub use compile::{CompilePhase, Diagnostic, Engine, set_compile_phase_boundary};
 pub use heap::layouts::fixed_table_range as fixed_layout_table_range;
@@ -164,8 +161,9 @@ pub use heap::{
     double_word, double_write_run, word_read_run, word_stores_present,
 };
 pub use host::{
-    CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal, ModuleLoadError,
-    ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend, WasmHostFunctionId, WasmHostValue,
+    CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal, HostIntrinsic,
+    ModuleLoadError, ModuleLoadErrorKind, ModuleSource, SystemHost, WasmFrontend,
+    WasmHostFunctionId, WasmHostValue,
 };
 pub use module_identity::normalized_text as normalized_module_name;
 pub use snapshot::{SnapshotReader, SnapshotWriter};
@@ -191,13 +189,13 @@ const _: fn() = || {
 pub mod api;
 pub use api::{
     ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
-    CollectionPreview, CompiledScript, DescriptorFields, DeserializerDelegate, Detach,
-    ErrorSourcePosition, ExecutionRequest, HostCallback, HostFunction, HostFunctionDescriptor,
-    HostFunctionId, HostWeakRoot, IntactBuiltin, ModuleAcceptArguments, ModuleAcceptCallback,
-    NativeArithmetic, NativeContext, PreparedScript, PromiseRejectionEvent, PromiseSnapshot,
-    RootScopeMark, RootedError, RootedIterator, Runtime, RuntimeError, SerializerDelegate,
-    SourceKind, SourceStackFrame, SynchronousModule, UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType,
-    wrapper_origin,
+    CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
+    DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest, HostCallback, HostFunction,
+    HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin, META_HOOK_COUNT, MetaHook,
+    ModuleAcceptArguments, ModuleAcceptCallback, NativeArithmetic, NativeContext, PreparedScript,
+    PromiseRejectionEvent, PromiseSnapshot, RootScopeMark, RootedError, RootedIterator, Runtime,
+    RuntimeError, SerializerDelegate, SourceKind, SourceStackFrame, SynchronousModule,
+    UNSETTLED_TOP_LEVEL_AWAIT_EXIT, ValueType, wrapper_origin,
 };
 
 #[cfg(test)]
@@ -247,10 +245,10 @@ pub use compile::{
 };
 pub use compile::{NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, SourceDemands};
 
-/// Ordinary builds and producers (with the JIT) support dynamic compilation and execution.
-/// Execution-only native support (a static AOT image's, built without the JIT) requires
+/// Ordinary builds (with the lane interpreter or JIT) support dynamic execution.
+/// Execution-only native support (a static AOT image's, built without `lane`) requires
 /// linked code and archived records.
-pub const DYNAMIC_EXECUTION_ENABLED: bool = cfg!(feature = "jit");
+pub const DYNAMIC_EXECUTION_ENABLED: bool = cfg!(feature = "lane");
 
 /// Whether this build requires linked native code and archived program facts.
 pub const NATIVE_SUPPORT_IS_EXECUTION_ONLY: bool = !DYNAMIC_EXECUTION_ENABLED;

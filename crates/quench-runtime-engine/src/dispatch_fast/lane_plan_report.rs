@@ -9,7 +9,7 @@ impl Vm {
     /// width handler settled | instruction`, handlers as run-time addresses (symbolized against
     /// the binary's symbol table, less the anchor's bias), `settled`
     /// the handler the stored view holds after the run (`-` where no run derived one).
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     pub(crate) fn report_lane_plan(&mut self) {
         if quench_runtime::trace::Channel::Bytecode.value()
             != Some(quench_runtime::vm::inspection::LANE_PLAN)
@@ -27,7 +27,7 @@ impl Vm {
     /// The functions of every program that defer their compilation (`CallFirstChunk`), with their
     /// programs; compiles nothing, though it releases each program's compiled chunks as the report
     /// reads them.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn first_call_chunk_stubs(&mut self) -> Vec<(std::rc::Rc<ResidualProgram>, ProgramId, u32)> {
         let mut stubs = Vec::new();
         for index in 0..self.programs.len() {
@@ -52,7 +52,7 @@ impl Vm {
     }
 
     /// Compile each deferred function's chunk now, as its first call would, so the plan holds its body.
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn compile_stub_chunks(&mut self, stubs: Vec<(std::rc::Rc<ResidualProgram>, ProgramId, u32)>) {
         for (residual, id, function) in stubs {
             if let Ok(FunctionKind::User(chunk, body)) =
@@ -68,7 +68,7 @@ impl Vm {
     }
 
     /// The plans of each function of the program at `index`, reported one line per record (`LANEPLAN`).
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn report_program_plans(&mut self, index: usize) {
         let id = ProgramId::from_raw(index as u32);
         let Some(residual) = self.programs.get(id) else {
@@ -94,7 +94,7 @@ impl Vm {
 
     /// The lane view a function's plan derives afresh from its bytecode, with the view the stored
     /// one settled to after a run (`None` where no run derived one).
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     fn planned_lane_view(
         &self,
         id: ProgramId,
@@ -124,7 +124,7 @@ impl Vm {
 }
 
 /// Whether a function's body holds an instruction that defers its compilation to its first call.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn defers_first_call(code: &quench_runtime::bytecode::Function) -> bool {
     code.instructions().any(|instruction| {
         instruction
@@ -135,7 +135,7 @@ fn defers_first_call(code: &quench_runtime::bytecode::Function) -> bool {
 }
 
 /// Print one `LANEPLAN` record: the row kind of the fresh view at `pc` and of the settled one.
-#[cfg(feature = "jit")]
+#[cfg(feature = "lane")]
 fn report_lane_record(
     index: usize,
     function: u32,

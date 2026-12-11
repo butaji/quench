@@ -195,6 +195,11 @@ pub(super) fn field_proved_store(
     site: u16,
     value: Value,
 ) -> bool {
+    if value.is_undefined()
+        && unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
+    {
+        return false;
+    }
     let vm = unsafe { vm(cx) };
     let added = vm.proved_field_add_hit(object, atom, value, site);
     if added {
@@ -216,6 +221,9 @@ pub(super) fn field_primary_store(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
+    if code.key_rule == quench_runtime::bytecode::KeyRule::TypedValue && value.is_undefined() {
+        return false;
+    }
     let added = vm.primary_field_add_hit(code, object, atom, value, site);
     if added {
         note_allocation(vm);

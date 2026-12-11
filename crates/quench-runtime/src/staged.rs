@@ -28,6 +28,8 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+pub mod abstract_objects;
+#[cfg(not(stencil_build))]
 pub mod abstract_program;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
@@ -152,7 +154,10 @@ pub use global::{GlobalBinding, GlobalFrame, lexical_read};
 pub use names::{GlobalLexicalAccess, global_lexical_access};
 pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
-pub use numeric::{ArithFrame, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage, Overflow};
+pub use numeric::{
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
+    Overflow,
+};
 pub use spread::{GatheredCall, OperandValues, Passing};
 pub mod add;
 pub mod add_plan;
@@ -349,6 +354,7 @@ pub use register_frame::{
     logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
+pub use value::TruthRule;
 
 #[path = "staged/miss_routes.rs"]
 mod miss_routes;

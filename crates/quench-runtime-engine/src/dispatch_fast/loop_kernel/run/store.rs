@@ -21,7 +21,7 @@ impl LoopKernel {
         if span.holes_writable && !self.loads_base(state, span.base) {
             return true;
         }
-        let first = self.index(state, store.index, done);
+        let first = self.index(state, store.index, done) - span.origin;
         let step = state.steps[usize::from(store.index)];
         // SAFETY: `limit` keeps every index below the span's writable length.
         if span.double {
@@ -52,7 +52,7 @@ impl LoopKernel {
     fn commit_store(&self, state: &State, scratch: &[f64], store: &Store, done: u64, len: usize) {
         let span = state.spans[usize::from(store.base)];
         let values = span.values;
-        let first = self.index(state, store.index, done) as isize;
+        let first = (self.index(state, store.index, done) - span.origin) as isize;
         let step = state.steps[usize::from(store.index)] as isize;
         if let StoreValue::Immediate(bits) = store.value {
             // SAFETY: `limit` keeps every index below the span's writable length, and `enter`
@@ -76,7 +76,7 @@ impl LoopKernel {
                     values.cast(),
                     (first as i64, step as i64),
                     len,
-                    number,
+                    &number,
                 )
             };
             return;
@@ -86,7 +86,16 @@ impl LoopKernel {
             _ => None,
         };
         // SAFETY: as in `stores_present`; a Number needs no write barrier.
-        unsafe { replace_words(values, (first, step), len, column, number) };
+        unsafe { replace_words(values, (first, step), len, column, self.shape.exact, &number) };
+    }
+}
+
+#[inline(always)]
+fn pack_stored_number(exact: bool, x: f64) -> Value {
+    if exact {
+        Value::from_float_bits64(x.to_bits())
+    } else {
+        Value::number_unpredictable(x)
     }
 }
 
@@ -121,16 +130,17 @@ unsafe fn replace_words(
     (first, step): (isize, isize),
     len: usize,
     column: Option<&[f64]>,
+    exact: bool,
     number: impl Fn(usize) -> f64,
 ) {
     match column {
-        Some(column) if step == 1 => unsafe { replace_unit_run(values, first, column) },
+        Some(column) if step == 1 => unsafe { replace_unit_run(values, first, column, exact) },
         Some(column) => unsafe {
             concrete_replace_elements(
                 values,
                 first,
                 step,
-                column.iter().copied().map(Value::number_unpredictable),
+                column.iter().copied().map(|x| pack_stored_number(exact, x)),
             )
         },
         None => unsafe {
@@ -138,7 +148,7 @@ unsafe fn replace_words(
                 values,
                 first,
                 step,
-                (0..len).map(number).map(Value::number_unpredictable),
+                (0..len).map(number).map(|x| pack_stored_number(exact, x)),
             )
         },
     }
@@ -149,10 +159,10 @@ unsafe fn replace_words(
 /// # Safety
 ///
 /// As `concrete_replace_run`.
-unsafe fn replace_unit_run(values: *mut Value, first: isize, column: &[f64]) {
+unsafe fn replace_unit_run(values: *mut Value, first: isize, column: &[f64], exact: bool) {
     let mut bits = [0u64; CHUNK];
     for (bits, &x) in bits.iter_mut().zip(column) {
-        *bits = Value::number_unpredictable(x).to_bits();
+        *bits = pack_stored_number(exact, x).to_bits();
     }
     unsafe { concrete_replace_run(values, first as usize, &bits[..column.len()]) }
 }

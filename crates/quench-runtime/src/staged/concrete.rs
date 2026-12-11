@@ -175,6 +175,10 @@ impl Stage for Concrete {
         crate::Value::number_inline(f64::from_bits(number.word())).to_bits()
     }
     #[inline(always)]
+    fn box_float(&mut self, number: super::Float64<u64>) -> u64 {
+        crate::Value::from_float_bits64(number.word()).to_bits()
+    }
+    #[inline(always)]
     fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
         self.write(base, offset, value as u8)
     }

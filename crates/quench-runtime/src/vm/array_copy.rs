@@ -268,7 +268,7 @@ impl Vm {
         let Some(length) = self
             .heap
             .array(source)
-            .map(|object| object.elements().len())
+            .and_then(|object| object.elements_if_backed().map(|elements| elements.len()))
         else {
             return false;
         };

@@ -45,7 +45,10 @@ fn arithmetic_binary_operator(instruction: WideInstruction) -> bool {
 /// operator row (`+x`, `-x`, string coercion).
 fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRow> {
     use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
-    use quench_runtime::bytecode::{UNARY_ADD_OPERAND_STRING, UNARY_TO_STRING_PRIMITIVE};
+    use quench_runtime::bytecode::{
+        UNARY_ADD_OPERAND_STRING, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+        UNARY_OP_SEQUENCE_LENGTH, UNARY_TO_STRING_PRIMITIVE,
+    };
     const OP: u16 = quench_runtime::staged::UNARY_ROW;
     const NEGATION: u32 = UnaryNegation as u32;
     const PLUS: u32 = UnaryPlus as u32;
@@ -55,6 +58,15 @@ fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRow> {
     Some(match instruction.unary_operator() {
         NEGATION => {
             lane_row!(lane_frame::fixed_unary_row::<OP, { NEGATION as u8 }>; OP, NEGATION as u8)
+        }
+        UNARY_OP_EXACT_NEG => {
+            lane_row!(lane_frame::fixed_unary_row::<OP, { UNARY_OP_EXACT_NEG as u8 }>; OP, UNARY_OP_EXACT_NEG as u8)
+        }
+        UNARY_OP_INT64_NOT => {
+            lane_row!(lane_frame::fixed_unary_row::<OP, { UNARY_OP_INT64_NOT as u8 }>; OP, UNARY_OP_INT64_NOT as u8)
+        }
+        UNARY_OP_SEQUENCE_LENGTH => {
+            lane_row!(lane_frame::fixed_unary_row::<OP, { UNARY_OP_SEQUENCE_LENGTH as u8 }>; OP, UNARY_OP_SEQUENCE_LENGTH as u8)
         }
         PLUS => lane_row!(lane_frame::fixed_unary_row::<OP, { PLUS as u8 }>; OP, PLUS as u8),
         UNARY_TO_STRING_PRIMITIVE => lane_row!(

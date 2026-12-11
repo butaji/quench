@@ -156,6 +156,25 @@ impl Heap {
         }
     }
 
+    #[inline]
+    pub(crate) fn coroutine(&self, value: Value) -> Option<&crate::vm::coroutine::CoroutineState> {
+        match self.get(value)? {
+            Cell::Coroutine(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn coroutine_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<&mut crate::vm::coroutine::CoroutineState> {
+        match self.get_mut(value)? {
+            Cell::Coroutine(state) => Some(state),
+            _ => None,
+        }
+    }
+
     /// `promise`, mutably, past the write barrier.
     #[inline(always)]
     pub(crate) fn promise_mut(&mut self, value: Value) -> Option<&mut PromiseCell> {

@@ -227,7 +227,7 @@ impl Vm {
             && target.function == function
             && target.entry.activates_registers_only()
             // An arrow that reads none of its maker's bindings has no receiver to bind.
-            && (target.this_binding.binds_receiver() || (target.this_binding == ThisBinding::Lexical
+            && (target.this_binding().binds_receiver() || (target.this_binding() == ThisBinding::Lexical
                 && !quench_runtime::bytecode::arrow_chain_reads_implicit_bindings(code, function)))
             })
     }

@@ -138,36 +138,4 @@ impl Vm {
         self.eval.direct = direct_eval;
         result
     }
-
-    /// Builds and evaluates a `ResidualProgram` whose atoms extend the active VM's atom table.
-    pub(crate) fn build_embedding_residual_program<E>(
-        &mut self,
-        name: &str,
-        build: impl FnOnce(&mut crate::ProgramBuilder<'_>) -> Result<(), E>,
-    ) -> Result<Result<Value, E>, JsError> {
-        let mut builder = crate::ProgramBuilder::with_atom_prefix(name, self);
-        if let Err(err) = build(&mut builder) {
-            return Ok(Err(err));
-        }
-        let program = builder.finish().map_err(JsError::validation)?;
-        self.evaluate_embedding_residual_program(program).map(Ok)
-    }
-
-    /// Evaluates a precompiled `ResidualProgram` in the active realm without JS source parsing.
-    pub(crate) fn evaluate_embedding_residual_program(
-        &mut self,
-        program: ResidualProgram,
-    ) -> Result<Value, JsError> {
-        program
-            .validate_unless_proven()
-            .map_err(JsError::validation)?;
-        let context = self.embedding_program()?;
-        let Some(program_id) = self.store_dynamic_program(program) else {
-            return Err(self.type_error(&context, "dynamic program store is full".into()));
-        };
-        let direct_eval = std::mem::replace(&mut self.eval.direct, false);
-        let result = self.run_global_eval_program(&context, program_id);
-        self.eval.direct = direct_eval;
-        result
-    }
 }

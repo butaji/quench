@@ -45,6 +45,7 @@ impl Cell {
 fn unsupported_cell(cell: &Cell) -> SnapshotError {
     SnapshotError::unsupported(match cell {
         Cell::ArrayFromAsyncState(_) | Cell::AwaitState(_) => "a suspended async operation",
+        Cell::Coroutine(_) => "a coroutine",
         Cell::TemporalDuration { .. }
         | Cell::TemporalPlainDate { .. }
         | Cell::TemporalPlainDateTime { .. }
@@ -236,15 +237,11 @@ fn write_reference_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> 
 }
 
 fn write_value_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
+    if write_scalar_value_cell(cell, writer) {
+        return Ok(());
+    }
     match cell {
-        Cell::BigInt(value) => {
-            writer.u8(tag::BIGINT);
-            writer.bytes(&value.to_num().to_signed_bytes_le());
-        }
-        Cell::Date {
-            milliseconds,
-            object,
-        } => {
+        Cell::Date { milliseconds, object } => {
             writer.u8(tag::DATE);
             writer.f64(*milliseconds);
             write_object(writer, object)?;
@@ -274,6 +271,21 @@ fn write_value_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
         _ => unreachable!("the value group holds only values, errors and promises"),
     }
     Ok(())
+}
+
+fn write_scalar_value_cell(cell: &Cell, writer: &mut Writer) -> bool {
+    match cell {
+        Cell::BigInt(value) => {
+            writer.u8(tag::BIGINT);
+            writer.bytes(&value.to_num().to_signed_bytes_le());
+        }
+        Cell::ExactInt64(value) => {
+            writer.u8(tag::EXACT_INT64);
+            writer.u64(*value as u64);
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn write_regexp(writer: &mut Writer, object: &Object, meta: &RegExpMeta) -> SnapshotResult<()> {

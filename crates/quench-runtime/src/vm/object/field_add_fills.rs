@@ -125,15 +125,34 @@ impl Vm {
         expected: &[u32],
     ) -> bool {
         for expected_shape in expected {
-            let Some(data) = self.heap.object_record(prototype) else {
+            let Some(data) = self.heap.object(prototype) else {
                 return false;
             };
-            if data.shape() != *expected_shape || data.has_exotic_access() {
+            if data.shape() != *expected_shape
+                || data.has_exotic_access()
+                || self.shape_is_dictionary(data.shape())
+            {
                 return false;
             }
             prototype = data.proto();
         }
         prototype.is_null()
+    }
+
+    #[inline]
+    fn field_cache_program_eligible(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
+        self.specialized
+            && p.specialized
+            && !self.is_private_name(atom)
+            && !self.is_meta_hook_write_atom(atom)
+            && !(p.key_rule == crate::bytecode::KeyRule::TypedValue
+                && self.typed_store_needs_general(object, atom, value, false))
     }
 
     #[inline(always)]
@@ -150,19 +169,22 @@ impl Vm {
         site: u16,
         store_owed: bool,
     ) -> bool {
-        if !(self.specialized && p.specialized) || self.is_private_name(atom) {
+        if !self.field_cache_program_eligible(p, object, atom, value) {
             return false;
         }
-        let Some(data) = self.heap.object(object) else {
+        let Some(data) = self.heap.object(object).filter(|d| !d.has_exotic_access()) else {
             return false;
         };
-        if data.has_exotic_access() {
+        if data.has_meta_descriptor() && self.atom.meta_hooks.newindex_installed {
             return false;
         }
-        let site = self.field_cache_index(site);
+        let disallow_add =
+            p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined();
         let (shape, link, extensible) = (data.shape(), data.proto_link(), data.is_extensible());
+        let site = self.field_cache_index(site);
         (store_owed && self.try_cached_field_store(object, atom, shape, value, site))
-            || (extensible
+            || (!disallow_add
+                && extensible
                 && self.field_cache_atom_eligible(atom)
                 && self.try_cached_field_add(object, atom, shape, link, value, site))
     }

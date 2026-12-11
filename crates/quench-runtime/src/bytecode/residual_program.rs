@@ -23,10 +23,11 @@ impl CacheSiteCounts {
 }
 
 #[quench_macros::test_visible]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ResidualProgram {
     pub specialized: bool,
     pub kind: ProgramKind,
+    pub key_rule: KeyRule,
     pub(crate) module_requests: Vec<ModuleRequest>,
     pub(crate) module_imports: Vec<ModuleImportBinding>,
     pub(crate) module_link_plan: Option<ModuleLinkPlan>,

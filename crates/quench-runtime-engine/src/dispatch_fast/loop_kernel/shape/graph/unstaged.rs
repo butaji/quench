@@ -10,14 +10,12 @@ impl<'a> Graph<'a> {
     ) -> Result<Option<Sym>, ()> {
         let op = instruction.op();
         let value = if quench_runtime::staged::loads_constant(op) {
-            self.constants.get(instruction.constant_index()).and_then(|v| {
-                if let Some(n) = v.as_number() {
-                    Some(Sym::Const(n))
-                } else if !v.is_heap() && !v.is_internal_marker() {
-                    Some(Sym::ConstBits(v.to_bits()))
-                } else {
-                    None
-                }
+            let idx = instruction.constant_index();
+            self.constant_sym(idx).or_else(|| {
+                self.constants
+                    .get(idx)
+                    .filter(|v| !v.is_heap() && !v.is_internal_marker())
+                    .map(|v| Sym::ConstBits(v.to_bits()))
             })
         } else if quench_runtime::staged::computes_arithmetic(op) {
             self.binary(instruction, file)

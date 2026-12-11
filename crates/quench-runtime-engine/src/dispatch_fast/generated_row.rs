@@ -141,6 +141,7 @@ view_handler! {
         }
         if store {
             let script: *mut LaneContext = view.memory.bytes.cast();
+            if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
@@ -173,6 +174,9 @@ view_handler! {
                 // A store instance's form is its hint layout's own: the requicken that chose the row proved it
                 // (`requicken_store_form`), and a hint a store moves retires the row (`store_miss!`, the success arm).
                 if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                    if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
+                        store_miss!(OP, FLAG, r, ip, view, this_store)
+                    }
                     unsafe { std::hint::assert_unchecked(quench_runtime::staged::ic::layout_form(hint.receiver) == const { crate::dispatch_fast::own_site_form(FLAG) }) }
                 }
                 RecordPlan::own_store(hint.receiver, hint.slot, records)
@@ -441,8 +445,6 @@ view_handler! {
                 }
                 r.set(i.a, value);
                 if const { crate::dispatch_fast::math_site(FLAG) } {
-                    // The Math call the value feeds: its copies and the call are written here, or the
-                    // records after the read resume the call's own records.
                     let resume = crate::dispatch_fast::native_calls::math_row_resume::<_, FLAG>(&mut frame, &mut stage, r, ip, value.to_bits());
                     next!(script, r, resume, Carried::script_in(script, view))
                 }
@@ -454,16 +456,12 @@ view_handler! {
                 // SAFETY: `numeric_local_slot` gave a live local slot of the running frame.
                 unsafe { *slot = Value::from_bits(value) };
                 r.set(register, kept);
-                // The result is no register's, so no record reads it as the accumulator.
                 next!(cx, r, following(ip), view)
             }
             Step::Value(value) => {
-                // A row that answers its value without writing its register (`row_writes_result`):
-                // the register is written here, as every producer writes it beside the carried value.
                 if const { !quench_runtime::staged::row_writes_result(LaneFields::<OP, FLAG>::OPCODE) } {
                     r.set(i.a, Value::from_bits(value));
                 }
-// merge: the store-then-move pair (`element_move_site`) has no site constant in this design; its branch is dropped.
                 if const { row_produces(LaneFields::<OP, FLAG>::OPCODE) } {
                     next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
                 }

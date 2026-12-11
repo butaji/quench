@@ -9,10 +9,11 @@ pub(super) fn make_allocation(
     frame: usize,
     allocation: Allocation,
 ) -> Option<Result<Value, JsError>> {
+    if let Some(value) = container_allocation(vm, program, frame, allocation) {
+        return Some(Ok(value));
+    }
     let program_id = vm.frames[frame].program;
     Some(match allocation {
-        Allocation::Empty => Ok(vm.object()),
-        Allocation::Array { length, numbers } => Ok(array_allocation(vm, length, numbers)),
         // A regexp literal that is a call's first argument: the site's shared object while the callee
         // is the realm's String method (`Vm::regexp_literal_argument_of`), else a fresh one.
         Allocation::RegExp { site, callee } => {
@@ -22,21 +23,33 @@ pub(super) fn make_allocation(
         Allocation::ConstArray { constant, count } => {
             const_array_allocation(vm, program_id, constant, count)
         }
-        Allocation::ObjectPair {
-            site,
-            first,
-            second,
-        } => Ok(object_pair_allocation(
-            vm, program, frame, site, first, second,
-        )),
-        Allocation::ObjectLiteral { site, window } => {
-            Ok(vm.object_literal(program, frame, site as usize, window))
-        }
         Allocation::Closure { function } => {
             closure_allocation(vm, program, call_site, frame, function)
         }
         Allocation::Template { template } => vm.literal_template(program, frame, template as usize),
         Allocation::Concat { window } => vm.frame_string_concat(program, frame, window),
+        _ => unreachable!("container allocations handled above"),
+    })
+}
+
+fn container_allocation(
+    vm: &mut Vm,
+    program: &ResidualProgram,
+    frame: usize,
+    allocation: Allocation,
+) -> Option<Value> {
+    Some(match allocation {
+        Allocation::Empty => vm.object(),
+        Allocation::Array { length, numbers, one_based } => {
+            array_allocation(vm, length, numbers, one_based)
+        }
+        Allocation::ObjectPair { site, first, second } => {
+            object_pair_allocation(vm, program, frame, site, first, second)
+        }
+        Allocation::ObjectLiteral { site, window } => {
+            vm.object_literal(program, frame, site as usize, window)
+        }
+        _ => return None,
     })
 }
 
@@ -102,10 +115,10 @@ fn object_pair_allocation(
 
 /// An array of `length` holes (`Vm::hole_array`), or with a Number-element backing when `numbers` is set
 /// (`Vm::make_array`): the element kind is the allocation's.
-fn array_allocation(vm: &mut Vm, length: u32, numbers: bool) -> Value {
+fn array_allocation(vm: &mut Vm, length: u32, numbers: bool, one_based: bool) -> Value {
     if numbers {
-        vm.make_array(length as usize, true)
+        vm.make_array_with_origin(length as usize, true, one_based)
     } else {
-        vm.hole_array(length as usize)
+        vm.hole_array_with_origin(length as usize, one_based)
     }
 }

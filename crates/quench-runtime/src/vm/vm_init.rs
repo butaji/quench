@@ -100,7 +100,7 @@ impl Vm {
             shape: ShapeLayouts::new(),
             well_known_symbols: WellKnownSymbols::default(),
             private: PrivateState::default(),
-            atom: AtomState::new(),
+            atom: Self::empty_atoms(),
             atoms: hashbrown::HashTable::new(),
             regexp: RegExpState::default(),
             field: FieldSites::new(),
@@ -109,6 +109,26 @@ impl Vm {
             eval: EvalState::new(),
         }
         .initialized()
+    }
+
+    fn empty_atoms() -> AtomState {
+        AtomState {
+            name_memo: Default::default(),
+            text: AtomTable::default(),
+            array_index: IndexAtoms::default(),
+            sequence: Rc::new(crate::bytecode::AtomSequence::new(Default::default())),
+            concat_memo: Default::default(),
+            classes: vec![],
+            dynamic_strings: None,
+            typeof_names: [Value::UNDEFINED; TYPEOF_NAMES],
+            symbol_registry: FxHashMap::default(),
+            length: u32::MAX,
+            prototype: builtins::NO_CACHED_ATOM,
+            to_fixed: u32::MAX,
+            to_precision: u32::MAX,
+            runtime: RuntimeAtoms::default(),
+            meta_hooks: meta_hooks::MetaHookState::default(),
+        }
     }
 
     /// A realm with no globals, bindings or intrinsics installed yet.

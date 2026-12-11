@@ -181,7 +181,7 @@ impl<'heap> ParallelMarkView<'heap> {
     ) -> bool {
         array.has_extras()
             || !array.properties().holds_no_values()
-            || !array.elements().holds_only_int32()
+            || !array.holds_only_int32_elements()
             || array.was_used_as_prototype()
             || !roots.adds_nothing(trace_kind, array.shape())
             || self.ephemerons.awaits_key(value)

@@ -3,6 +3,16 @@
 use super::*;
 
 impl ValueArena {
+    #[inline(always)]
+    pub(crate) fn note_prototype_shape_mutation(&mut self) {
+        self.prototype_shape_mutations = self.prototype_shape_mutations.wrapping_add(1);
+    }
+
+    #[inline(always)]
+    pub(crate) fn prototype_shape_mutations(&self) -> u64 {
+        self.prototype_shape_mutations
+    }
+
     pub(crate) fn register_shape(&mut self, shape: u32, length: usize) {
         self.shape_readers.retire(shape);
         assert!(shape < SHAPE_LIMIT, "object shape table exhausted");

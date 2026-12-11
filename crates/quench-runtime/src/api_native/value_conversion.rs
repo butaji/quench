@@ -24,24 +24,32 @@ impl<'a> NativeContext<'a> {
             .map_err(|error| self.error(error))
     }
 
+    /// `read` of a string's code units in place, without coercion or copying; `None` denotes a
+    /// non-string. The other string readers are its projections.
+    pub fn string_units_with<R>(
+        &mut self,
+        root: RootId,
+        read: impl FnOnce(crate::vm::wtf16::Units<'_>) -> R,
+    ) -> Result<Option<R>, RootedError> {
+        let result = self.vm.embedding_string_units_with(root, read);
+        result.map_err(|error| self.error(error))
+    }
+
     /// Copy string code units without coercion or lone-surrogate loss.
     pub fn string_code_units(&mut self, root: RootId) -> Result<Option<Vec<u16>>, RootedError> {
-        let result = self.vm.embedding_string_units(root);
-        result.map_err(|error| self.error(error))
+        self.string_units_with(root, |units| units.to_vec())
     }
 
     /// A string's UTF-8 encoding without coercion, a lone surrogate encoded as the
     /// replacement character; `None` denotes a non-string.
     pub fn string_utf8(&mut self, root: RootId) -> Result<Option<Vec<u8>>, RootedError> {
-        let result = self.vm.embedding_string_utf8(root);
-        result.map_err(|error| self.error(error))
+        self.string_units_with(root, |units| units.to_utf8())
     }
 
     /// The length of a string's UTF-8 encoding without coercion or copying, a lone surrogate
     /// counted as the replacement character; `None` denotes a non-string.
     pub fn string_utf8_length(&mut self, root: RootId) -> Result<Option<usize>, RootedError> {
-        let result = self.vm.embedding_string_utf8_length(root);
-        result.map_err(|error| self.error(error))
+        self.string_units_with(root, |units| units.utf8_len())
     }
 
     /// Whether `accept(index, unit, length)` holds for every code unit of a string, read in
@@ -49,10 +57,15 @@ impl<'a> NativeContext<'a> {
     pub fn string_units_all(
         &mut self,
         root: RootId,
-        accept: impl FnMut(usize, u16, usize) -> bool,
+        mut accept: impl FnMut(usize, u16, usize) -> bool,
     ) -> Result<Option<bool>, RootedError> {
-        let result = self.vm.embedding_string_units_all(root, accept);
-        result.map_err(|error| self.error(error))
+        self.string_units_with(root, |units| {
+            let length = units.len();
+            units
+                .iter()
+                .enumerate()
+                .all(|(index, unit)| accept(index, unit, length))
+        })
     }
 
     /// The index of a string's first code unit above `limit`, or its length when none is,
@@ -62,8 +75,12 @@ impl<'a> NativeContext<'a> {
         root: RootId,
         limit: u16,
     ) -> Result<Option<usize>, RootedError> {
-        let result = self.vm.embedding_string_units_within(root, limit);
-        result.map_err(|error| self.error(error))
+        self.string_units_with(root, |units| {
+            units
+                .iter()
+                .position(|unit| unit > limit)
+                .unwrap_or(units.len())
+        })
     }
 
     /// Check whether a live rooted value is a JavaScript Symbol primitive.
@@ -102,6 +119,11 @@ impl<'a> NativeContext<'a> {
     ) -> Result<Option<ErrorSourcePosition>, RootedError> {
         let result = self.vm.embedding_error_source_position(error);
         result.map_err(|error| self.error(error))
+    }
+
+    /// Reads `(source_name, line, column)` for caller frame `level` (`1` = immediate caller).
+    pub fn caller_source_location(&self, level: usize) -> Option<(String, u32, u32)> {
+        self.vm.caller_source_position(level)
     }
 
     /// Apply IsArray, including proxy target and revocation semantics.

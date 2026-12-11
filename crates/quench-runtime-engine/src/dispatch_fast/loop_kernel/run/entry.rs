@@ -25,7 +25,7 @@ impl LoopKernel {
         self.affines(r, state)?;
         let int32_trips = self.int32_trips(r)?;
         let start = state.firsts[usize::from(shape.counter)];
-        self.scalars(cx, state, r)?;
+        let scalar_floats = self.scalars(cx, state, r)?;
         let step = state.steps[usize::from(shape.counter)];
         state.trip = trip_count(
             start as f64,
@@ -39,24 +39,17 @@ impl LoopKernel {
             state.chunk = DECLINE_COUNTED;
             return None;
         }
-        for (slot, &(register, _)) in shape.phis.iter().enumerate() {
-            state.phis[slot] = r.get(register).as_number()?;
+        let phi_floats = self.entry_phis(r, state)?;
+        self.entry_spans(cx, r, state)?;
+        if shape.exact && !exact_floats_sound(shape, state, scalar_floats, phi_floats) {
+            return None;
         }
-        self.enter_spans(cx, r, state)?;
+        self.immediate_stores_valid(state)?;
         state.limit = self.limit(state)?;
         let (chunk, carried) = self.chunk_plan(state)?;
         state.carried_scalar = carried;
         state.chunk = chunk;
         Some(())
-    }
-
-    fn enter_spans(&self, cx: *mut LaneContext, r: Registers, state: &mut State) -> Option<()> {
-        // SAFETY: the running VM; the spans stay valid while the run calls and allocates nothing.
-        let vm = unsafe { vm(cx) };
-        for (slot, &register) in self.shape.bases.iter().enumerate() {
-            state.spans[slot] = span(vm, r.get(register))?;
-        }
-        self.immediate_stores_valid(state)
     }
 
     fn immediate_stores_valid(&self, state: &State) -> Option<()> {
@@ -68,6 +61,27 @@ impl LoopKernel {
             StoreValue::Number(_) => true,
         });
         valid.then_some(())
+    }
+
+    fn entry_phis(&self, r: Registers, state: &mut State) -> Option<u32> {
+        let mut phi_floats = 0u32;
+        for (slot, &(register, _)) in self.shape.phis.iter().enumerate() {
+            let value = r.get(register);
+            state.phis[slot] = value.as_number()?;
+            if value.as_int().is_none() {
+                phi_floats |= 1 << slot;
+            }
+        }
+        Some(phi_floats)
+    }
+
+    fn entry_spans(&self, cx: *mut LaneContext, r: Registers, state: &mut State) -> Option<()> {
+        // SAFETY: the running VM; the spans stay valid while the run calls and allocates nothing.
+        let vm = unsafe { vm(cx) };
+        for (slot, &register) in self.shape.bases.iter().enumerate() {
+            state.spans[slot] = span(vm, r.get(register))?;
+        }
+        Some(())
     }
 
     /// The affine values' first iterations and steps at entry.
@@ -103,29 +117,42 @@ impl LoopKernel {
         Some(trips)
     }
 
-    /// The scalars' values at entry: constants, unwritten registers, and the loop-invariant
-    /// arithmetic over them.
-    fn scalars(&self, cx: *mut LaneContext, state: &mut State, r: Registers) -> Option<()> {
+    /// The scalars' values at entry and the bitmask of those that are Lua floats (`!is_int`):
+    /// constants, unwritten registers, and loop-invariant arithmetic over them.
+    fn scalars(&self, cx: *mut LaneContext, state: &mut State, r: Registers) -> Option<u32> {
+        let mut float_mask = 0u32;
         for (slot, scalar) in self.shape.scalars.iter().enumerate() {
-            state.scalars[slot] = match *scalar {
-                Scalar::Const(value) => value,
-                Scalar::Register(register) => r.get(register).as_number()?,
+            let (value, is_float) = match *scalar {
+                Scalar::Const(value) => (value, false),
+                Scalar::FloatConst(value) => (value, true),
+                Scalar::Register(register) => scalar_number(r.get(register))?,
                 Scalar::Capture(imm) => {
-                    let (depth, slot) = (
+                    let (depth, cap_slot) = (
                         ImmediateLayout::capture_depth(imm),
                         ImmediateLayout::capture_slot(imm),
                     );
-                    capture_read_value(cx, depth, slot)?.as_number()?
+                    scalar_number(capture_read_value(cx, depth, cap_slot)?)?
                 }
                 Scalar::Length { register, atom } => length_scalar(cx, r.get(register), atom)?,
-                Scalar::Computed { op, a, b } => apply(
-                    op,
-                    state.scalars[usize::from(a)],
-                    state.scalars[usize::from(b)],
+                Scalar::Computed { op, a, b } => (
+                    apply(
+                        op,
+                        state.scalars[usize::from(a)],
+                        state.scalars[usize::from(b)],
+                    ),
+                    exact_arith_is_float(
+                        op,
+                        (float_mask >> a) & 1 != 0,
+                        (float_mask >> b) & 1 != 0,
+                    ),
                 ),
             };
+            state.scalars[slot] = value;
+            if is_float {
+                float_mask |= 1 << slot;
+            }
         }
-        Some(())
+        Some(float_mask)
     }
 
     /// The iterations every access stays in bounds for, at most the trip count.
@@ -134,20 +161,22 @@ impl LoopKernel {
         let mut limit = state.trip;
         for node in &shape.nodes {
             if let NodeOp::Load { base, index } = node.op {
+                let span = state.spans[usize::from(base)];
                 let step = state.steps[usize::from(index)];
                 limit = limit.min(fits(
-                    state.firsts[usize::from(index)],
+                    state.firsts[usize::from(index)] - span.origin,
                     step,
-                    state.spans[usize::from(base)].readable,
+                    span.readable,
                 ));
             }
         }
         for store in &shape.stores {
+            let span = state.spans[usize::from(store.base)];
             let step = state.steps[usize::from(store.index)];
             limit = limit.min(fits(
-                state.firsts[usize::from(store.index)],
+                state.firsts[usize::from(store.index)] - span.origin,
                 step,
-                state.spans[usize::from(store.base)].writable,
+                span.writable,
             ));
         }
         (limit >= KERNEL_MIN_TRIP).then_some(limit)
@@ -212,7 +241,7 @@ impl LoopKernel {
 
 /// The entry value of `base.atom` for a `Scalar::Length`: the length of an array or a string or a
 /// typed array, or else an own data field read once.
-fn length_scalar(cx: *mut LaneContext, base: Value, atom: u32) -> Option<f64> {
+fn length_scalar(cx: *mut LaneContext, base: Value, atom: u32) -> Option<(f64, bool)> {
     // SAFETY: the running VM.
     let vm = unsafe { vm(cx) };
     // Another name is an own data field of a plain object, read once: the body calls
@@ -224,12 +253,17 @@ fn length_scalar(cx: *mut LaneContext, base: Value, atom: u32) -> Option<f64> {
         None
     };
     match length {
-        Some(length) => length.as_number(),
+        Some(length) => scalar_number(length),
         None => {
             let cache = vm.own_data_field_hint::<false>(base, atom)?;
-            vm.record_field_entry_hit(cache, base)?.as_number()
+            scalar_number(vm.record_field_entry_hit(cache, base)?)
         }
     }
+}
+
+#[inline(always)]
+fn scalar_number(value: Value) -> Option<(f64, bool)> {
+    Some((value.as_number()?, value.as_int().is_none()))
 }
 
 /// Whether the typed array `store` writes has a buffer another view of the run reads.
@@ -251,9 +285,9 @@ fn overlaps((a, a_length): (usize, usize), (b, b_length): (usize, usize)) -> boo
 
 /// The span of an array kernel accesses: a record array's or a typed array's elements.
 fn span(vm: &mut Vm, base: Value) -> Option<Span> {
-    // A double backing first: `array_storage_span` treats it as no span, and reads one only by
-    // widening it for good.
-    if let Some((words, readable, writable)) = vm.array_double_span(base) {
+    // A double backing first: `array_storage_span` treats it as no span, and reads one
+    // only by widening it for good.
+    if let Some((words, readable, writable, origin)) = vm.array_double_span(base) {
         return Some(Span {
             base,
             values: words.as_ptr().cast(),
@@ -262,9 +296,10 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
             typed: None,
             double: true,
             holes_writable: false,
+            origin,
         });
     }
-    if let Some((values, readable, writable)) = vm.array_storage_span(base) {
+    if let Some((values, readable, writable, origin)) = vm.array_storage_span(base) {
         let holes_writable = writable > 0 && vm.array_holes_writable(base);
         return Some(Span {
             base,
@@ -274,6 +309,7 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
             typed: None,
             double: false,
             holes_writable,
+            origin,
         });
     }
     let typed = vm.typed_array_span(base)?;
@@ -286,5 +322,91 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
         typed: Some((typed.kind, typed.store)),
         double: false,
         holes_writable: false,
+        origin: 0,
     })
+}
+
+fn exact_floats_sound(shape: &Shape, state: &State, scalar_floats: u32, phi_floats: u32) -> bool {
+    if !exact_scalars_sound(shape, scalar_floats) {
+        return false;
+    }
+    let Some(node_floats) = node_floats_mask(shape, state, scalar_floats, phi_floats) else {
+        return false;
+    };
+    let check = |arg: super::super::shape::Arg| {
+        exact_arg_is_float(arg, scalar_floats, phi_floats, node_floats)
+    };
+    shape.phis.iter().all(|&(_, arg)| check(arg))
+        && shape.temps.iter().all(|&(_, arg)| check(arg))
+        && shape.stores.iter().all(|store| match store.value {
+            StoreValue::Number(arg) => check(arg),
+            StoreValue::Immediate(_) => true,
+        })
+}
+
+fn exact_scalars_sound(shape: &Shape, scalar_floats: u32) -> bool {
+    shape.scalars.iter().enumerate().all(|(slot, scalar)| {
+        !matches!(scalar, Scalar::Computed { .. }) || (scalar_floats >> slot) & 1 != 0
+    })
+}
+
+fn node_floats_mask(
+    shape: &Shape,
+    state: &State,
+    scalar_floats: u32,
+    phi_floats: u32,
+) -> Option<u128> {
+    let mut node_floats = 0u128;
+    for (id, node) in shape.nodes.iter().enumerate() {
+        if node.dead || node.hoisted {
+            continue;
+        }
+        let is_float = match node.op {
+            NodeOp::Load { base, .. } => state.spans[usize::from(base)].double,
+            NodeOp::Iota { .. } => false,
+            op => exact_node_op_float(
+                op,
+                exact_arg_is_float(node.a, scalar_floats, phi_floats, node_floats),
+                exact_arg_is_float(node.b, scalar_floats, phi_floats, node_floats),
+            )?,
+        };
+        if is_float {
+            node_floats |= 1 << id;
+        }
+    }
+    Some(node_floats)
+}
+
+#[inline(always)]
+fn exact_node_op_float(op: NodeOp, left: bool, right: bool) -> Option<bool> {
+    use quench_runtime::staged::BinaryClass;
+    use quench_runtime::vm::operations::NumberArithmetic;
+    match op {
+        NodeOp::Number(BinaryClass::Arithmetic(NumberArithmetic::Divide)) => Some(true),
+        NodeOp::Number(BinaryClass::Arithmetic(
+            NumberArithmetic::Add | NumberArithmetic::Subtract | NumberArithmetic::Multiply,
+        )) => (left || right).then_some(true),
+        _ => None,
+    }
+}
+
+#[inline(always)]
+fn exact_arith_is_float(op: NodeOp, left: bool, right: bool) -> bool {
+    exact_node_op_float(op, left, right).unwrap_or(false)
+}
+
+#[inline(always)]
+fn exact_arg_is_float(
+    arg: super::super::shape::Arg,
+    scalar_floats: u32,
+    phi_floats: u32,
+    node_floats: u128,
+) -> bool {
+    use super::super::shape::Arg;
+    match arg {
+        Arg::Col(id) => (node_floats >> id) & 1 != 0,
+        Arg::Phi(slot) => (phi_floats >> slot) & 1 != 0,
+        Arg::Scalar(slot) => (scalar_floats >> slot) & 1 != 0,
+        Arg::Affine(_) => false,
+    }
 }

@@ -144,6 +144,7 @@ pub(crate) struct Store {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Scalar {
     Const(f64),
+    FloatConst(f64),
     Register(u16),
     /// A captured binding, read once at entry (`Sym::Capture`).
     Capture(u32),
@@ -185,13 +186,15 @@ pub(crate) struct Shape {
     /// Registers the body writes on some paths only (under a branch) and no path past it reads:
     /// they keep no final value, so the kernel holds only where they are dead past the loop.
     pub(crate) guarded: Vec<u16>,
+    /// Whether the loop contains exact arithmetic (`BinaryClass::ExactArithmetic`) and must preserve floats.
+    pub(crate) exact: bool,
 }
 
 impl Shape {
     /// The constant scalar `slot` holds, if it holds a constant.
     pub(crate) fn scalar_constant(&self, slot: u8) -> Option<f64> {
         match self.scalars[usize::from(slot)] {
-            Scalar::Const(value) => Some(value),
+            Scalar::Const(value) | Scalar::FloatConst(value) => Some(value),
             _ => None,
         }
     }
@@ -201,6 +204,7 @@ impl Scalar {
     /// Whether two entry reads read the same value.
     fn same_read(self, other: Self) -> bool {
         match (self, other) {
+            (Self::Register(a), Self::Register(b)) => a == b,
             (Self::Capture(a), Self::Capture(b)) => a == b,
             (
                 Self::Length {
@@ -358,35 +362,26 @@ impl<'a> Lowering<'a> {
                 None => Arg::Col(id),
             },
             Sym::Phi(register) => Arg::Phi(Self::slot(&mut self.phis, register)?),
-            Sym::Const(value) => {
-                let index = self.scalars.len();
-                self.scalars.push(Scalar::Const(value));
-                Arg::Scalar(
-                    u8::try_from(index)
-                        .ok()
-                        .filter(|&i| usize::from(i) < MAX_SLOTS)?,
-                )
-            }
+            Sym::Const(value) => self.const_scalar(Scalar::Const(value))?,
+            Sym::FloatConst(value) => self.const_scalar(Scalar::FloatConst(value))?,
             Sym::Affine(register, 0) if !self.written.contains(usize::from(register)) => {
-                let index = self
-                    .scalars
-                    .iter()
-                    .position(|s| matches!(s, Scalar::Register(r) if *r == register));
-                let index = index.unwrap_or_else(|| {
-                    self.scalars.push(Scalar::Register(register));
-                    self.scalars.len() - 1
-                });
-                Arg::Scalar(
-                    u8::try_from(index)
-                        .ok()
-                        .filter(|&i| usize::from(i) < MAX_SLOTS)?,
-                )
+                self.scalar(Scalar::Register(register))?
             }
             Sym::Affine(register, offset) => Arg::Affine(self.affine((register, offset))?),
             Sym::Capture(imm) => self.scalar(Scalar::Capture(imm))?,
             Sym::Field(register, atom) => self.scalar(Scalar::Length { register, atom })?,
             Sym::Strided(..) | Sym::Poison | Sym::ConstBits(_) => return None,
         })
+    }
+
+    fn const_scalar(&mut self, scalar: Scalar) -> Option<Arg> {
+        let index = self.scalars.len();
+        self.scalars.push(scalar);
+        Some(Arg::Scalar(
+            u8::try_from(index)
+                .ok()
+                .filter(|&i| usize::from(i) < MAX_SLOTS)?,
+        ))
     }
 
     /// The slot of an entry-read scalar, shared by its reads.

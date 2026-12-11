@@ -149,49 +149,12 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     run_selected(scan, input)
 }
 
-/// Runs a compatible `.lua` entry directly through `quench-lua`'s bytecode builder and `LuaHost`.
-fn direct_lua_status(
-    input: &SharedInput,
-    interactive: bool,
-    jit_mode: Option<quench_runtime::JitMode>,
-    argv: &[String],
-) -> Option<ExitCode> {
-    if interactive {
-        return None;
-    }
-    let SharedInput::File {
-        path,
-        exec_argv,
-        goal: EntryGoal::Node,
-    } = input
-    else {
-        return None;
-    };
-    if !exec_argv.is_empty() || path.extension().and_then(|e| e.to_str()) != Some("lua") {
-        return None;
-    }
-    let mode = jit_mode.unwrap_or_default();
-    mode.set_process_mode();
-    let guest_args = argv.get(GUEST_ARGV_START..).unwrap_or_default();
-    match quench_lua::try_run_direct(path, guest_args, mode.execution_mode()) {
-        Ok(Some(())) => Some(ExitCode::SUCCESS),
-        Ok(None) => None,
-        Err(message) => {
-            eprintln!("{message}");
-            Some(ExitCode::FAILURE)
-        }
-    }
-}
-
 /// Runs the selected entry: its residual program when the analysis runs it in this process,
 /// else on an engine under the JIT mode the command line chose.
 fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, String> {
     let executable = executable_path().map_err(|error| error.to_string())?;
     let mut argv = vec![executable.to_string_lossy().into_owned()];
     argv.append(&mut scan.guest_arguments);
-    if let Some(status) = direct_lua_status(&input, scan.interactive, scan.jit_mode, &argv) {
-        return Ok(status);
-    }
     #[cfg(feature = "native-execution")]
     if let Some(status) = residual_status(&input, scan.interactive, scan.jit_mode, &argv) {
         return Ok(status);

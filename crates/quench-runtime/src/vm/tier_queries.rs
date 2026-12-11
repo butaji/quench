@@ -237,6 +237,43 @@ impl Vm {
         self.heap.admit_slot_writes(shape, slot, writes)
     }
 
+    /// The indexed store of the record object `value` (no array) as a loop region's view holds
+    /// it, its first value and length: read in place where `!written` (an encoded backing that is
+    /// not double widens first); where `written`, only a store whose replacements below its length
+    /// replace an own data element and nothing else: its elements ordinary
+    /// (`Object::holds_ordinary_elements`), no prototype's dependents, its backing owned alone and
+    /// no prototype claiming an index. `None` for any other value or an empty store.
+    pub fn object_elements_view(
+        &mut self,
+        value: Value,
+        written: bool,
+    ) -> Option<(*mut Value, usize)> {
+        value.direct_object_index()?;
+        if written && !self.prototypes_hold_no_index(value) {
+            return None;
+        }
+        let elements = self.heap.object(value)?.elements();
+        if elements.is_empty() || elements.is_double() {
+            return None;
+        }
+        self.heap.widen_array_elements(value);
+        // A Number store logs nothing.
+        let object = self.heap.object_store_mut(value, Value::integer(0))?;
+        if !written {
+            let wide = object.elements().wide_values()?;
+            return Some((wide.as_ptr().cast_mut(), wide.len()));
+        }
+        if !object.holds_ordinary_elements() || object.was_used_as_prototype() {
+            return None;
+        }
+        let elements = object.elements_mut();
+        if elements.owner_count() != 1 {
+            return None;
+        }
+        let elements = crate::vm::index::mutable_array_elements(elements);
+        Some((elements.as_mut_ptr(), elements.len()))
+    }
+
     /// The elements of the record array `value` for an in-place store of `stored`, unlogged
     /// (`Heap::record_array_store_mut_unlogged`).
     #[inline(always)]
@@ -284,12 +321,12 @@ pub enum WasmBindingArea {
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
 impl Vm {
-    /// The storage span of the array `base`, its values and readable and writable lengths (`Heap::array_storage_span`).
+    /// The storage span and logical origin of the array `base` (`Heap::array_storage_span`).
     #[inline(always)]
     pub fn array_storage_span(
         &mut self,
         base: Value,
-    ) -> Option<(std::ptr::NonNull<Value>, usize, usize)> {
+    ) -> Option<(std::ptr::NonNull<Value>, usize, usize, i64)> {
         self.heap.array_storage_span(base)
     }
     /// Whether `base` is an ordinary-elements array whose prototype chain holds no index,
@@ -300,13 +337,13 @@ impl Vm {
             object.holds_ordinary_elements() && self.link_chain_holds_no_index(object.proto_link())
         })
     }
-    /// The raw double words of the array `base` (`Heap::array_double_span`), which a loop kernel
-    /// reads and writes as f64 elements.
+    /// The raw double words and logical origin of the array `base` (`Heap::array_double_span`),
+    /// which a loop kernel reads and writes as f64 elements.
     #[inline(always)]
     pub fn array_double_span(
         &mut self,
         base: Value,
-    ) -> Option<(std::ptr::NonNull<u64>, usize, usize)> {
+    ) -> Option<(std::ptr::NonNull<u64>, usize, usize, i64)> {
         self.heap.array_double_span(base)
     }
     /// Widens the elements of the array `base` to tagged values (`Heap::widen_array_elements`).

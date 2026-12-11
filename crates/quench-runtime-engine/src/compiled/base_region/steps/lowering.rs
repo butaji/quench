@@ -70,7 +70,11 @@ fn empty_array_arm(instruction: WideInstruction) -> Option<Heap> {
         decoded,
         Some((
             _,
-            quench_runtime::staged::Allocation::Array { length: 0, .. }
+            quench_runtime::staged::Allocation::Array {
+                length: 0,
+                one_based: false,
+                ..
+            }
         ))
     )
     .then_some(Heap::EmptyArray)

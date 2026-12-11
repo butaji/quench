@@ -11,6 +11,28 @@ impl ArrayElements {
         }
     }
 
+    /// No values, in the shared empty 1-based header.
+    #[inline]
+    pub(crate) fn new_one_based() -> Self {
+        Self {
+            header: NonNull::from(&EMPTY_ONE_BASED),
+        }
+    }
+
+    pub(crate) fn holes_one_based(len: usize) -> Self {
+        Self::from_fn_one_based(len, |_| Value::DELETED)
+    }
+
+    pub(crate) fn from_fn_one_based(len: usize, value: impl FnMut(usize) -> Value) -> Self {
+        if len == 0 {
+            return Self::new_one_based();
+        }
+        let elements = Self::from_fn(len, value);
+        // SAFETY: fresh allocation owned alone.
+        unsafe { (*elements.header.as_ptr()).head.len |= ORIGIN_ONE_LEN };
+        elements
+    }
+
     #[inline]
     pub(crate) fn from_slice(values: &[Value]) -> Self {
         if values.is_empty() {

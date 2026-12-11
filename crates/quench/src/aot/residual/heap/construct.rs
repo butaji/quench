@@ -28,8 +28,15 @@ pub(in crate::aot::residual) fn construct(
         .collect::<Result<Vec<_>, _>>()?;
     // The object is the class of the copy that runs (`Bodies::callee`): each copy's stores make its own layout.
     let body = cx.bodies.callee(cx.function, pc, class);
+    // A constructor that returns an object makes that object the construction's value, not its `this`.
+    if !cx.functions.get(body as usize).and_then(Option::as_ref).is_none_or(|known| known.returns.holds_no_object()) {
+        return Err("a constructor that returns an object".into());
+    }
     seed_defaults(facts, cx.bodies.origin(body), body);
-    calls.push((body, arguments, Val::Object(body), site));
+    // A construction whose constructor's body follows it unfolded only allocates (`Bodies::allocates_only`).
+    if !cx.bodies.allocates_only(cx.function, pc) {
+        calls.push((body, arguments, Val::Object(body), site));
+    }
     Ok(Val::Object(body))
 }
 

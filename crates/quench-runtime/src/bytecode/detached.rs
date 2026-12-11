@@ -62,6 +62,7 @@ impl ResidualProgram {
         DetachedProgram(ResidualProgram {
             specialized: self.specialized,
             kind: self.kind,
+            key_rule: self.key_rule,
             module_requests: Vec::new(),
             module_imports: Vec::new(),
             module_link_plan: None,

@@ -52,8 +52,9 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
-        let length = object.elements().len();
-        let room = object.elements().capacity();
+        let elements = object.elements_if_backed()?;
+        let length = elements.len();
+        let room = elements.capacity();
         if !object.holds_ordinary_elements()
             || length >= MAX_ARRAY_LENGTH
             || !self.link_chain_holds_no_index(object.proto_link())
@@ -149,14 +150,33 @@ impl Vm {
         index: usize,
         value: Value,
     ) -> bool {
-        if self.append_in_room(this, index, value) {
+        let Some(array) = self.heap.array(this) else {
+            return false;
+        };
+        let one_based = array.is_one_based();
+        if !one_based && !array.is_inline_elements() && self.append_in_room(this, index, value) {
             return true;
         }
-        if self.dense_array_length(this) != Some(index)
+        let Some(slot) = index.checked_sub(usize::from(one_based)) else {
+            return false;
+        };
+        if (one_based && value.is_undefined())
+            || self.dense_array_length(this) != Some(slot)
             || index >= MAX_ARRAY_LENGTH
             || !self.inherited_index_unclaimed(this, index)
         {
             return false;
+        }
+        self.append_at_dense_slot(this, slot, value)
+    }
+
+    fn append_at_dense_slot(&mut self, this: Value, slot: usize, value: Value) -> bool {
+        if self.heap.array(this).is_some_and(|a| a.is_inline_elements())
+            && slot < crate::staged::object_encoding::INLINE_PROPERTY_COUNT
+            && let Some(object) = self.heap.array_store_mut(this, value)
+            && object.try_store_inline(slot, value)
+        {
+            return true;
         }
         if self.heap.push_double_element(this, value) {
             return true;
@@ -189,25 +209,80 @@ impl Vm {
     /// the index, and CreateDataProperty stores the value as its own element. `false` leaves
     /// any other definition to `define_array_literal_element`.
     pub fn define_literal_element(&mut self, array: Value, index: usize, value: Value) -> bool {
+        if index >= MAX_ARRAY_LENGTH {
+            return false;
+        }
+        let one_based = self.heap.array(array).is_some_and(|object| object.is_one_based());
+        let stored = if one_based && value.is_undefined() { Value::DELETED } else { value };
+        if let Some(done) = self.try_define_inline_literal(array, index, stored) {
+            return done;
+        }
         let Some(length) = self.dense_array_length(array) else {
             return false;
         };
-        if index > length || index >= MAX_ARRAY_LENGTH {
-            return false;
+        if index > length {
+            return self.try_define_one_based_gap(array, one_based, index, stored);
         }
-        let Some(object) = self.heap.array_store_mut(array, value) else {
+        self.write_literal_dense_slot(array, index, length, stored)
+    }
+
+    fn try_define_inline_literal(&mut self, array: Value, index: usize, stored: Value) -> Option<bool> {
+        let object = self.heap.array(array)?;
+        if !object.is_inline_elements() {
+            return None;
+        }
+        if let Some(object) = self.heap.array_store_mut(array, stored)
+            && object.try_store_inline(index, stored)
+        {
+            return Some(true);
+        }
+        let Some(object) = self.heap.array_mut(array) else {
+            return Some(false);
+        };
+        object.materialize_inline_elements();
+        None
+    }
+
+    fn try_define_one_based_gap(
+        &mut self,
+        array: Value,
+        one_based: bool,
+        index: usize,
+        stored: Value,
+    ) -> bool {
+        one_based
+            && index <= crate::staged::object_encoding::INLINE_PROPERTY_COUNT
+            && self
+                .heap
+                .grow_array_elements(array, |elements| {
+                    while elements.len() < index {
+                        elements.push(Value::DELETED);
+                    }
+                    elements.push(stored);
+                })
+                .is_some()
+    }
+
+    fn write_literal_dense_slot(
+        &mut self,
+        array: Value,
+        index: usize,
+        length: usize,
+        stored: Value,
+    ) -> bool {
+        let Some(object) = self.heap.array_store_mut(array, stored) else {
             return false;
         };
         if index < length {
             // In place where the backing takes it: a literal starts as `hole_array`'s double
             // holes, which a copy would widen for good (`set_dense_element`).
-            super::super::index::set_dense_element(object.elements_mut(), index, value);
+            super::super::index::set_dense_element(object.elements_mut(), index, stored);
             return true;
         }
-        self.heap.push_double_element(array, value)
+        self.heap.push_double_element(array, stored)
             || self
                 .heap
-                .grow_array_elements(array, |elements| elements.push(value))
+                .grow_array_elements(array, |elements| elements.push(stored))
                 .is_some()
     }
 

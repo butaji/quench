@@ -68,6 +68,8 @@ impl Vm {
         !data.is_extensible()
             || data.is_module_namespace()
             || data.deferred_module().is_some()
+            || (self.atom.meta_hooks.newindex_installed && data.has_meta_descriptor())
+            || matches!(key, PropertyKey::String(atom) if data.is_meta_descriptor() && self.is_meta_hook_write_atom(atom))
             || (data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
     }
 
@@ -86,6 +88,7 @@ impl Vm {
         if invalidates_method {
             self.invalidate_method_caches_for_key(key);
         }
+        self.note_meta_descriptor_write(object, key);
     }
 
     fn object_has_lookup_index(&self, object: Value) -> bool {
@@ -218,5 +221,6 @@ impl Vm {
     ) {
         self.heap.property_set(object, slot, Value::DELETED);
         self.delete_shape_property(object, key);
+        self.note_meta_descriptor_write(object, key);
     }
 }

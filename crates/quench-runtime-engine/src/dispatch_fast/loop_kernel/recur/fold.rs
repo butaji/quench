@@ -232,7 +232,7 @@ impl Fold {
         if f64::from(entry) != phis[0] {
             return None;
         }
-        let x = super::super::run::exact_int32(self.scalar(scalars))?;
+        let x = super::super::run::safe_int32(self.scalar(scalars))?;
         // The last step's untruncated sum keeps a -0 operand's sign (`-0 + -0` is -0).
         let negative_zero = |v: f64| v == 0.0 && v.is_sign_negative();
         if self.lasts != [None, None]

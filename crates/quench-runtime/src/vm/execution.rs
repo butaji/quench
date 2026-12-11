@@ -86,19 +86,6 @@ impl Vm {
         self.execute_with_job_drain(program, &[], true)
     }
 
-    pub(crate) fn execute_with_scope(
-        &mut self,
-        program: &ResidualProgram,
-        scope: builtins::RealmScope,
-    ) -> Result<Value, JsError> {
-        if program.functions.is_empty() {
-            return Err(JsError::validation("program has no entry function".into()));
-        }
-        self.check_execution_interrupt()?;
-        self.initialize_shared(&std::rc::Rc::new(program.clone()), scope)?;
-        self.run_main(program, false)
-    }
-
     /// Evaluate host-supplied global scripts, then `program`, in one realm.
     #[inline]
     pub(crate) fn execute_after_scripts(
@@ -115,6 +102,15 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
         self.execute_with_job_drain(program, &[], false)
+    }
+
+    pub(crate) fn execute_bare(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
+        if program.functions.is_empty() {
+            return Err(JsError::validation("program has no entry function".into()));
+        }
+        self.check_execution_interrupt()?;
+        self.initialize_shared(&Rc::new(program.clone()), builtins::RealmScope::Bare)?;
+        self.run_main(program, false)
     }
 
     pub(in crate::vm) fn execute_with_job_drain(
@@ -188,6 +184,8 @@ impl Vm {
             let jobs = self.drain_jobs(program);
             self.report_execution();
             jobs?;
+        } else {
+            self.report_execution();
         }
         result
     }

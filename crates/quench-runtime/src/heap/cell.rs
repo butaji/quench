@@ -66,6 +66,7 @@ mod object_record;
 mod payload_cells;
 mod record_cells;
 mod stack_records;
+mod value_key_map;
 mod wasm_cells;
 pub(crate) use environment_record::ENVIRONMENT_PREFIX_WORDS;
 pub use environment_record::EnvironmentBindings;
@@ -134,6 +135,7 @@ pub(super) use object_record::NATIVE_FUNCTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_OBJECT_ARRAY_MASK;
 pub(super) use object_record::NATIVE_OBJECT_AUXILIARY_OFFSET;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_ARENA_START_OFFSET;
+pub(super) use object_record::NATIVE_OBJECT_EXTRAS_ELEMENT_FACTS_OFFSET;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_FORM;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_INLINE_VALUES_OFFSET;
 pub(super) use object_record::NATIVE_OBJECT_EXTRAS_TAG;
@@ -169,6 +171,7 @@ pub use stack_records::CallSiteLocation;
 pub use stack_records::CallSiteName;
 pub use stack_records::CallSiteRecord;
 pub use stack_records::StackData;
+pub(crate) use value_key_map::{NormalizedKey, ValueKeyMap, normalize_value_key};
 pub(crate) use wasm_cells::WasmGlobalHeader;
 #[quench_macros::test_visible]
 pub(crate) use wasm_cells::WasmHostMemcpyTarget;
@@ -203,7 +206,8 @@ const _: () = assert!(PROTO_COLLECTION_RECORD_BASE.is_multiple_of(COLLECTION_PRO
 const _: () = assert!(LEGACY_SLOT_CAPACITY <= PROTO_OBJECT_RECORD_BASE as usize);
 
 use crate::staged::object_encoding::{
-    EXTRAS_TAG, EXTRAS_TAG_MASK, NARROW_RUN_TAG, OBJECT_ARRAY, OBJECT_INLINE_STORAGE,
+    DENSE_ORIGIN_ONE, EXTRAS_TAG, EXTRAS_TAG_MASK, NARROW_RUN_TAG, OBJECT_ARRAY,
+    OBJECT_INLINE_STORAGE,
 };
 const _: () = assert!(
     PROTO_INDEX_BITS & (OBJECT_ARRAY | OBJECT_INLINE_STORAGE | VALUE_VEC_INTEGRITY_BITS) == 0

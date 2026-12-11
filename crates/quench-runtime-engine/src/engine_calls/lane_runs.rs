@@ -163,10 +163,10 @@ unsafe fn quench_engine_vm_run_fast_lane(
     executing: &mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
     inline_calls: bool,
 ) -> usize {
-    #[cfg(feature = "jit")]
+    #[cfg(feature = "lane")]
     let run = <Vm as DispatchFastVm6>::run_fast_lane;
     // An execution-only build runs the image's body at the entry, not the records (`run_ahead_frame`).
-    #[cfg(not(feature = "jit"))]
+    #[cfg(not(feature = "lane"))]
     let run = <Vm as crate::ahead_runner::AheadRunnerVm>::run_ahead_frame;
     // SAFETY: the core passes the view its entry took (`run_fast_lane`).
     unsafe {

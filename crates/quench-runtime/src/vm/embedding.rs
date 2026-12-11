@@ -148,7 +148,8 @@ impl Vm {
         // A host-initiated call enters the callee's realm, as promise jobs do.
         let realm = self.function_realm(&program, callee)?;
         let previous_global = self.switch_realm_global(realm);
-        let result = self.call_value(&program, callee, receiver, &args);
+        let result =
+            self.with_coroutine_host_depth(|vm| vm.call_value(&program, callee, receiver, &args));
         self.switch_realm_global(previous_global);
         result
     }
@@ -169,6 +170,8 @@ impl Vm {
         let new_target = self.embedding_value(new_target)?;
         let args = self.embedding_arguments(args)?;
         let program = self.embedding_program()?;
-        self.construct_value_with_new_target(&program, callee, new_target, &args)
+        self.with_coroutine_host_depth(|vm| {
+            vm.construct_value_with_new_target(&program, callee, new_target, &args)
+        })
     }
 }

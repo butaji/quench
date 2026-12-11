@@ -26,7 +26,6 @@ pub(super) struct ModuleSource<'a> {
     pub(super) filename: &'a Path,
     pub(super) parent: Option<RootId>,
     pub(super) declared: Option<quench_runtime::SourceKind>,
-    pub(super) is_main: bool,
 }
 
 /// A replaced `Module._extensions` handler loading `module`: `handler(module, filename)`,
@@ -63,7 +62,6 @@ pub(crate) fn execute_user_module(
         filename,
         parent,
         declared,
-        is_main: false,
     };
     execute_module(context, source)
 }
@@ -91,9 +89,6 @@ pub(super) fn execute_module(
     if file_extension(filename) == Some("node") {
         return load_native_module(context, module, filename);
     }
-    if filename.extension().is_some_and(|extension| extension == "lua") {
-        return execute_commonjs(context, source, lua_program_text(filename)?.into());
-    }
     let file_text = module_file_text(context, filename, declared)?;
     match file_extension(filename) {
         Some("json") => execute_json(context, module, &file_text),
@@ -107,16 +102,6 @@ pub(super) fn execute_module(
 /// The file name's extension, where it is UTF-8.
 fn file_extension(filename: &Path) -> Option<&str> {
     filename.extension().and_then(|extension| extension.to_str())
-}
-
-/// A Lua program's text on the JavaScript goal: the Lua front-end lowers the main chunk and
-/// the modules beside it (`quench_lua::lower_program`); `load` compiles through the front-end's
-/// WebAssembly build beside the executable.
-fn lua_program_text(filename: &Path) -> Result<String, RootedError> {
-    let compiler = std::env::current_exe()
-        .map(|exe| exe.with_file_name("quench_lua.wasm"))
-        .unwrap_or_default();
-    quench_lua::lower_program(filename, &compiler).map_err(RootedError::host)
 }
 
 /// The text a module's file loads as: its bytes, or the prepared text an image carries for it.
@@ -310,7 +295,6 @@ fn evaluate_owned_wrapper(
         key,
         filename,
         declared,
-        is_main,
         ..
     } = source;
     let (prefix, suffix) = (WRAPPER_PREFIX, WRAPPER_SUFFIX);
@@ -319,7 +303,6 @@ fn evaluate_owned_wrapper(
         prefix,
         std::rc::Rc::clone(&wrapper_source),
         key,
-        is_main,
         typescript,
     ) {
         Ok(wrapper) => Ok(Some(wrapper)),
@@ -360,7 +343,6 @@ pub(super) fn load_native_module(
 pub(crate) fn native_commonjs_source(
     filename: &Path,
     bytes: &[u8],
-    entry: bool,
 ) -> Result<quench_runtime::NativeSourceKey, String> {
     let decoded = source_text(bytes);
     let body = script_body(&decoded);
@@ -376,7 +358,7 @@ pub(crate) fn native_commonjs_source(
             quench_runtime::wrapper_origin(WRAPPER_PREFIX)
                 .ok_or("CommonJS wrapper origin exceeds compiler positions")?,
         ),
-        keep_records: entry,
+        keep_records: false,
         typescript,
     };
     let source = [WRAPPER_PREFIX, body, WRAPPER_SUFFIX].concat();
@@ -386,15 +368,14 @@ pub(crate) fn native_commonjs_source(
     )
 }
 
-/// Compiles and evaluates a CommonJS wrapper. An entry module's functions keep their compiled
-/// records: an application's own code mostly runs, so compiling it again on first call would
-/// only repeat work; the modules it loads compile their functions on first call.
+/// Compiles and evaluates a CommonJS wrapper. Every module, the entry included, compiles a
+/// function nothing at load calls on its first call: a program carries far more functions than
+/// a run calls (a front-end's library ahead of its program, a bundle's modules).
 pub(super) fn evaluate_wrapper(
     context: &mut Context<'_>,
     prefix: &str,
     source: std::rc::Rc<String>,
     filename: &str,
-    entry: bool,
     typescript: bool,
 ) -> Result<RootId, RootedError> {
     let (line_offset, column_offset) = quench_runtime::wrapper_origin(prefix)
@@ -408,7 +389,7 @@ pub(super) fn evaluate_wrapper(
         filename,
         line_offset,
         column_offset,
-        entry,
+        false,
         typescript,
     )
 }
@@ -428,7 +409,7 @@ pub(crate) fn compile_public(
         .ok_or_else(|| RootedError::host("Module._compile filename must be a string"))?;
     let text = script_body(content.as_str());
     let source = std::rc::Rc::new([WRAPPER_PREFIX, text, WRAPPER_SUFFIX].concat());
-    let wrapper = evaluate_wrapper(context, WRAPPER_PREFIX, source, &name, false, false)?;
+    let wrapper = evaluate_wrapper(context, WRAPPER_PREFIX, source, &name, false)?;
     let exports = get(context, module, "exports")?;
     let require =
         context.host_function_with_data(crate::host::shared_vm::operation!("require"), module)?;

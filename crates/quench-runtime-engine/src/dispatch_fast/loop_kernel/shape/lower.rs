@@ -39,6 +39,7 @@ impl Lowering<'_> {
             inductions,
             temps,
             guarded,
+            exact: graph.exact,
         })
     }
 

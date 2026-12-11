@@ -49,7 +49,7 @@ impl Vm {
             self.target_capture(code, program, env)
         };
         // An arrow's `this` is its own closure's environment's, like `capture`.
-        let (this_binding, lexical_this) = match known.this_binding {
+        let (this_binding, lexical_this) = match known.this_binding() {
             ThisBinding::Lexical | ThisBinding::CallerReceiver => self.arrow_this(env)?,
             // A sloppy function's plain `this`, the global object, is its function's.
             binding => (binding, known.lexical_this),
@@ -58,7 +58,7 @@ impl Vm {
             callee,
             env,
             capture,
-            this_binding,
+            binding: known.binding.with_this_binding(this_binding),
             lexical_this,
             ..known
         })
@@ -125,7 +125,7 @@ impl Vm {
             .get(linked)?;
         if !entry.admission.admits(self.lane_stack.admission)
             || entry.function != function
-            || !entry.this_binding.binds_receiver()
+            || !entry.this_binding().binds_receiver()
         {
             return None;
         }
@@ -181,7 +181,9 @@ impl Vm {
         // `closure_target` does, with every other fact kept.
         // An arrow that reads none of its maker's implicit bindings keeps the entry's.
         if entry.forms & TARGET_READS_IMPLICIT != 0 {
-            (target.this_binding, target.lexical_this) = self.arrow_this(env)?;
+            let (this_binding, lexical_this) = self.arrow_this(env)?;
+            target.binding = target.binding.with_this_binding(this_binding);
+            target.lexical_this = lexical_this;
         }
         Some(target)
     }

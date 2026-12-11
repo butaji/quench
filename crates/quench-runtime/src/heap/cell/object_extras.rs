@@ -20,9 +20,6 @@ pub(super) enum PrototypeLookupState {
 pub(super) struct ObjectExtras {
     pub(super) head: ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
     pub(super) prototype_lookup: PrototypeLookupState,
-    /// What has been recorded about the object's properties beside its shape; bits are set
-    /// once and never cleared (`ElementFacts`).
-    pub(super) element_facts: ElementFacts,
     /// A prototype's subject in its heap's dependency table, which its layout and element
     /// changes retire (`Object::note_prototype_layout_change`).
     pub(super) watch: super::super::dependencies::Watch,
@@ -70,6 +67,12 @@ pub(super) struct RareExtras {
     pub(super) stack_data: Option<StackData>,
     /// A global object's table of the values code read from it by name (`global_values`).
     pub(super) global_values: Option<Box<global_values::GlobalValues>>,
+    /// General non-string, non-dense value-keyed properties.
+    pub(super) value_keys: Option<Box<ValueKeyMap>>,
+    /// Per-instance meta-behavior descriptor object.
+    pub(super) meta_descriptor: Option<Value>,
+    /// Marked true when this object is attached as another object's meta-descriptor.
+    pub(super) is_meta_descriptor: bool,
     /// The index keys its dense elements leave out (`Object::sparse`).
     pub(super) sparse: Option<Box<crate::heap::SparseElements>>,
 }
@@ -126,7 +129,10 @@ impl RareExtras {
     pub(super) fn allocated_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.arguments_map.as_ref().map_or(0, mapping_heap_bytes)
-            + self.sparse.as_ref().map_or(0, |sparse| sparse.allocated_bytes())
+            + self
+                .sparse
+                .as_ref()
+                .map_or(0, |sparse| sparse.allocated_bytes())
             + self.module_bindings.capacity() * std::mem::size_of::<(Atom, ProgramId, u16)>()
             + self.deferred_module.as_ref().map_or(0, |module| {
                 module.name.capacity()
@@ -140,5 +146,39 @@ impl RareExtras {
                 .stack_data
                 .as_ref()
                 .map_or(0, StackData::allocated_bytes)
+            + self.value_keys.as_ref().map_or(0, |map| {
+                std::mem::size_of::<ValueKeyMap>() + map.allocated_bytes()
+            })
+    }
+}
+
+impl Object {
+    pub(super) fn tag_extras(extras: Box<ObjectExtras>) -> u64 {
+        let address = Box::into_raw(extras) as usize as u64;
+        assert_eq!(
+            address & EXTRAS_TAG_MASK,
+            0,
+            "object extras outside 48-bit space"
+        );
+        EXTRAS_TAG | address
+    }
+
+    #[inline]
+    pub(super) fn extras_pointer(&self) -> Option<*mut ObjectExtras> {
+        let word = self.payload;
+        (word & EXTRAS_TAG_MASK == EXTRAS_TAG)
+            .then_some((word & !EXTRAS_TAG_MASK) as usize as *mut ObjectExtras)
+    }
+}
+
+/// The heap references that are never a prototype: a symbol, an await state, a string, a Wasm
+/// vector or an environment.
+pub(super) fn unreachable_prototype(reference: HeapReference) -> u32 {
+    match reference {
+        HeapReference::SymbolRecord(_) => unreachable!("a symbol is never a prototype"),
+        HeapReference::AwaitRecord(_) => unreachable!("an await state is never a prototype"),
+        HeapReference::StringRecord(_) => unreachable!("a string is never a prototype"),
+        HeapReference::V128Record(_) => unreachable!("a Wasm vector is never a prototype"),
+        _ => unreachable!("an environment is never a prototype"),
     }
 }

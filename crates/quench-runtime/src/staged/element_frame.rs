@@ -110,6 +110,13 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
+    /// The base of the object record table, where an element read finds a direct object's indexed
+    /// store (`elements::indexed_header`): the frame's object records.
+    #[inline(always)]
+    fn indexed_object_records(&mut self, stage: &mut S) -> Option<S::Word> {
+        self.object_records(stage)
+    }
+
     /// The tagged word of an element access's key operand; a register's by default.
     #[inline(always)]
     fn key_word(&mut self, stage: &mut S, key: Operand) -> Option<S::Word> {

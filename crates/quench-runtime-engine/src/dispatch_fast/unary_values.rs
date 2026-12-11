@@ -32,7 +32,19 @@ pub(crate) unsafe fn unary_values(
 ) -> Option<Value> {
     // A Number operand of a Number operator (negation, plus, increments): its result made
     // here, where `Vm::unary` would be a call (Box2D's `-x` on doubles).
-    if let Some(number) = operand.as_number()
+    if operator == quench_runtime::bytecode::UNARY_OP_EXACT_NEG {
+        if let Some(int) = operand.as_int() {
+            if let Some(neg) = int.checked_neg() {
+                return Some(Value::integer(neg));
+            }
+        } else if let Some(float) = operand.as_number() {
+            return Some(Value::from_float_bits64((-float).to_bits()));
+        }
+    } else if operator == quench_runtime::bytecode::UNARY_OP_INT64_NOT
+        && let Some(int) = operand.as_int()
+    {
+        return Some(Value::integer(!int));
+    } else if let Some(number) = operand.as_number()
         && let Some(result) = quench_runtime::vm::operations::number_unary_result(operator, number)
     {
         return Some(Value::number(result));

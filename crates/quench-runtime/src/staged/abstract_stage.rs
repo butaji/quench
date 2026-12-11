@@ -41,9 +41,11 @@ pub struct Abstract {
     /// Whether a row the stage does not run (an unresolved step that writes the heap) may have
     /// written any cell: every load then reads any word of its width.
     escaped: bool,
-    /// Each allocation site's position (function, pc) and what it makes, by site.
-    sites: Vec<((u32, u32), super::Allocation)>,
-    site_index: HashMap<(u32, u32), Site>,
+    /// Each allocation site's position and what it makes, by site (`abstract_objects`).
+    pub(super) sites: Vec<(super::abstract_objects::Position, super::Allocation)>,
+    pub(super) site_index: HashMap<super::abstract_objects::Position, Site>,
+    /// The program's objects (`abstract_objects`).
+    pub(super) objects: super::abstract_objects::Objects,
     /// How many times each cell grew: past `WIDENING_ROUNDS` a growing cell holds any word.
     rounds: HashMap<Cell, u8>,
     /// The program's bindings (`abstract_bindings`).
@@ -91,6 +93,7 @@ impl Abstract {
     #[cold]
     pub fn bind_program(&mut self, program: &crate::ResidualProgram) {
         self.bindings = super::abstract_bindings::Bindings::of(program);
+        self.objects = super::abstract_objects::Objects::of(program);
     }
 
     /// Whether a step the stage does not run may have written any cell.
@@ -112,11 +115,8 @@ impl Abstract {
     /// The record the allocation at `at` (function, pc) makes: its site's, one per position.
     #[cold]
     pub fn allocate(&mut self, at: (u32, u32), allocation: super::Allocation) -> AbstractValue {
-        let next = self.sites.len() as Site;
-        let site = *self.site_index.entry(at).or_insert(next);
-        if site == next {
-            self.sites.push((at, allocation));
-        }
+        let position = super::abstract_objects::Position::Allocation(at.0, at.1);
+        let site = self.site_at(position, allocation);
         self.record_of(site, AbstractWord::TOP)
     }
 

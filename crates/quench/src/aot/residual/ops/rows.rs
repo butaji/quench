@@ -11,8 +11,8 @@ use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::{Abstract, AbstractValue, int_range, int_value};
 use quench_runtime::staged::call_native::{MathCall, math_of_operands, math_operands};
 use quench_runtime::staged::numeric::{
-    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, Domain, NegativeZero, Overflow,
-    RemainderOperation, UnaryOperation, kind, step_of,
+    ArithmeticMode, ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, Domain,
+    NegativeZero, Overflow, RemainderOperation, UnaryOperation, kind, step_of,
 };
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
@@ -77,6 +77,7 @@ pub(in crate::aot::residual) fn arithmetic(
         domain,
         overflow: Overflow::Exit,
         zero,
+        mode: ArithmeticMode::Canonical,
     });
     in_domain(domain, row_kind(row, operands(kinds, constants))?)
 }
@@ -110,6 +111,7 @@ pub(in crate::aot::residual) fn remainder(
         domain,
         zero: NegativeZero::Exit,
         divisor_nonzero: false,
+        mode: ArithmeticMode::Canonical,
     });
     in_domain(domain, row_kind(row, operands(kinds, constants))?)
 }

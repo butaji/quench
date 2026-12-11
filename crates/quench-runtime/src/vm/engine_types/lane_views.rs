@@ -135,6 +135,12 @@ impl LaneView {
         self.clear_hints(&self.name_records);
     }
 
+    /// Clears every field access record's hint on this view (`ProgramStore::clear_field_hints`).
+    #[inline]
+    pub fn clear_field_hints(&self) {
+        self.clear_hints(&self.field_records);
+    }
+
     /// Gives every operator record that reads a speculative int32 register its checked form
     /// (`int_kinds`): an update overflowed such a register, so it may hold a double from now on.
     /// A record whose handler changed since (`operator_row` widened it) already runs a checked one;

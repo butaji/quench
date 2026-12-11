@@ -16,7 +16,7 @@ pub fn double_view<S: Stage>(
     writable: bool,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let view = prove_view(stage, records, base, writable, miss)?;
+    let view = prove_view(stage, records, None, base, writable, miss)?;
     let flag = view.double?;
     let double = stage.ne_imm(flag, 0u32);
     stage.guard(double, miss)?;
@@ -37,11 +37,11 @@ pub fn double_view<S: Stage>(
 /// at its bounds test. A double backing gains no hole in place: its writers write Numbers alone.
 #[inline(always)]
 pub fn reloaded_double_view<S: Stage>(stage: &mut S, record: S::Word) -> (S::Word, S::Word) {
-    use crate::heap::{DOUBLE_LEN, ENCODED_LEN};
+    use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK};
     let Backing { values, length, .. } = record_backing(stage, record);
     let flag = stage.and_imm(length, u64::from(DOUBLE_LEN));
     let double = stage.ne_imm(flag, 0u32);
-    let count = stage.and_imm(length, u64::from(!ENCODED_LEN));
+    let count = stage.and_imm(length, u64::from(!LEN_FLAGS_MASK));
     let empty = stage.constant(0);
     (values, stage.select(double, count, empty))
 }

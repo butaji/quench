@@ -48,7 +48,9 @@ pub(super) fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
                     NumberRelation::Equal => map2(out, a, b, |x, y| compare(NumberRelation::Equal, x, y)),
                     NumberRelation::NotEqual => map2(out, a, b, |x, y| compare(NumberRelation::NotEqual, x, y)),
                 },
-                NodeOp::Number(BinaryClass::Remainder | BinaryClass::Other)
+                NodeOp::Number(
+                    BinaryClass::Remainder | BinaryClass::ExactArithmetic(_) | BinaryClass::Other,
+                )
                 | NodeOp::Load { .. }
                 | NodeOp::Iota { .. } => unreachable!("not an operator"),
             }
@@ -66,23 +68,19 @@ pub(super) fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
 /// The int32 words of a column operand into `words` (a scalar's once): `false` where one is no
 /// int32 Number (the per-element row then converts it). Branch-free, so the loop vectorizes.
 fn column_words<'a>(column: Column, words: &'a mut [i32]) -> Option<Result<i32, &'a [i32]>> {
-    const MAGIC: f64 = 6755399441055744.0;
-    const LIMIT: f64 = 2251799813685248.0;
     match column {
-        Column::Scalar(x) => exact_int32(x).map(Ok),
+        Column::Scalar(x) => quench_runtime::staged::value::safe_int32(x).map(Ok),
         Column::Col(xs) => {
             // A column whose first element is no int32 (a quotient) rarely has only int32s: the
             // per-element row takes it without a wasted pass.
-            if xs.first().is_some_and(|&x| exact_int32(x).is_none()) {
+            if xs
+                .first()
+                .is_some_and(|&x| quench_runtime::staged::value::safe_int32(x).is_none())
+            {
                 return None;
             }
-            let mut exact = true;
-            for (o, &x) in words.iter_mut().zip(xs) {
-                let shifted = x + MAGIC;
-                *o = shifted.to_bits() as u32 as i32;
-                exact &= (shifted - MAGIC == x) & (x.abs() < LIMIT);
-            }
-            exact.then_some(Err(&words[..xs.len()]))
+            quench_runtime::staged::value::column_safe_int32_words(xs, words)
+                .then_some(Err(&words[..xs.len()]))
         }
     }
 }
@@ -148,7 +146,10 @@ fn bits(operation: NumberBitwise, a: f64, b: f64) -> f64 {
     use quench_runtime::staged::NumericStage;
     // Two int32s (almost every bitwise operand: an int32 constant, an induction, another bitwise
     // result) are their own ToInt32: the operation runs on them as is.
-    if let (Some(left), Some(right)) = (exact_int32(a), exact_int32(b)) {
+    if let (Some(left), Some(right)) = (
+        quench_runtime::staged::value::safe_int32(a),
+        quench_runtime::staged::value::safe_int32(b),
+    ) {
         let word = quench_runtime::vm::operations::int32_bitwise_bits(operation, left, right);
         // A zero-fill shift's Number is its unsigned bits.
         return if operation == NumberBitwise::ShiftRightUnsigned {
@@ -170,13 +171,6 @@ fn bits(operation: NumberBitwise, a: f64, b: f64) -> f64 {
     })
 }
 
-/// The int32 a Number that is a safe integer wraps to (its ToInt32), `None` for any other Number
-/// (`operations::safe_integer`, the one rule; `-0` as `0`).
-#[inline(always)]
-pub(crate) fn exact_int32(x: f64) -> Option<i32> {
-    quench_runtime::vm::operations::safe_integer(x).map(|integer| integer as i32)
-}
-
 /// `relation` of two Numbers as 1 or 0, as the staged relation row decides it (a NaN operand
 /// fails every relation but `!=`).
 #[inline(always)]
@@ -196,7 +190,9 @@ pub(crate) fn apply(op: NodeOp, a: f64, b: f64) -> f64 {
         NodeOp::Number(BinaryClass::Arithmetic(operation)) => arith(operation, a, b),
         NodeOp::Number(BinaryClass::Bitwise(operation)) => bits(operation, a, b),
         NodeOp::Number(BinaryClass::Relation(relation)) => compare(relation, a, b),
-        NodeOp::Number(BinaryClass::Remainder | BinaryClass::Other)
+        NodeOp::Number(
+            BinaryClass::Remainder | BinaryClass::ExactArithmetic(_) | BinaryClass::Other,
+        )
         | NodeOp::Load { .. }
         | NodeOp::Iota { .. } => {
             unreachable!("loads and iotas are column operations")

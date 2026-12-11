@@ -431,6 +431,7 @@ pub(crate) struct ValueArena {
     /// Bumped whenever an owner's type or shape assignment changes: slots of two shapes encode
     /// alike only under one epoch, as `encodings_match` proved them.
     owner_epoch: u64,
+    prototype_shape_mutations: u64,
     dictionaries: FxHashMap<u32, FxHashMap<u32, Value>>,
     free_dictionaries: Vec<u32>,
     next_dictionary: u32,
@@ -459,6 +460,7 @@ impl Default for ValueArena {
             shape_readers: crate::code_dependencies::CodeReaders::default(),
             tracking: false,
             owner_epoch: 0,
+            prototype_shape_mutations: 0,
             dictionaries: FxHashMap::default(),
             free_dictionaries: Vec::new(),
             next_dictionary: 0,

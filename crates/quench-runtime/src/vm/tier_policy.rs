@@ -439,7 +439,7 @@ pub const LOOP_BODY_KEEP_SHARE: u64 = 10;
 pub const MAX_ENTRY_BACKOFF: u32 = 16;
 
 /// The fewest iterations worth a kernel's entry.
-pub const KERNEL_MIN_TRIP: u64 = 16;
+pub const KERNEL_MIN_TRIP: u64 = 4;
 
 /// Entries declined for too few iterations before the kernel stands down for good.
 pub const KERNEL_SHORT_DECLINES: u32 = 64;

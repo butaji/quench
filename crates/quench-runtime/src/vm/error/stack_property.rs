@@ -49,7 +49,15 @@ impl Vm {
         if let Some(formatter) = self.stack_formatter(program)? {
             return self.call_stack_formatter(program, formatter, receiver_root, records);
         }
-        let constructor = self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
+        let Some(constructor) = self
+            .realm
+            .intrinsics
+            .error_intrinsics
+            .get(&self.realm.globals)
+            .map(|intrinsics| intrinsics.constructor)
+        else {
+            return self.error_default_stack(program, receiver_root, records);
+        };
         roots.push(self.heap.root(constructor));
         let prepare_atom = self.intern_atom("prepareStackTrace");
         let prepare = self.get_property(program, constructor, prepare_atom)?;
@@ -63,17 +71,21 @@ impl Vm {
 
     /// The stack formatter of the realm: the one it was given, else the host's, when there is one.
     fn stack_formatter(&mut self, program: &ResidualProgram) -> Result<Option<Value>, JsError> {
-        Ok(
-            match self.realm.intrinsics.error_intrinsics[&self.realm.globals].host_formatter {
-                Some(formatter) => Some(formatter),
-                None => match self.host.error_stack_formatter() {
-                    Some(root) => Some(self.heap.root_value(root).ok_or_else(|| {
-                        self.type_error(program, "Host stack formatter root expired".into())
-                    })?),
-                    None => None,
-                },
+        let realm_formatter = self
+            .realm
+            .intrinsics
+            .error_intrinsics
+            .get(&self.realm.globals)
+            .and_then(|intrinsics| intrinsics.host_formatter);
+        Ok(match realm_formatter {
+            Some(formatter) => Some(formatter),
+            None => match self.host.error_stack_formatter() {
+                Some(root) => Some(self.heap.root_value(root).ok_or_else(|| {
+                    self.type_error(program, "Host stack formatter root expired".into())
+                })?),
+                None => None,
             },
-        )
+        })
     }
 
     /// Calls the stack formatter `formatter` with the realm's global, the error and its call sites.
@@ -188,7 +200,15 @@ impl Vm {
         program: &ResidualProgram,
         target: Value,
     ) -> Result<(), JsError> {
-        let intrinsics = self.realm.intrinsics.error_intrinsics[&self.realm.globals];
+        let Some(intrinsics) = self
+            .realm
+            .intrinsics
+            .error_intrinsics
+            .get(&self.realm.globals)
+            .copied()
+        else {
+            return Ok(());
+        };
         let getter = intrinsics.stack_getter;
         let setter = intrinsics.stack_setter;
         let atom = self.intern_atom("stack");
@@ -223,8 +243,12 @@ impl Vm {
     }
 
     pub(super) fn error_stack_trace_limit(&mut self) -> Option<usize> {
-        let mut constructor =
-            self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
+        let mut constructor = self
+            .realm
+            .intrinsics
+            .error_intrinsics
+            .get(&self.realm.globals)
+            .map(|intrinsics| intrinsics.constructor)?;
         let atom = self.intern_atom("stackTraceLimit");
         loop {
             if self

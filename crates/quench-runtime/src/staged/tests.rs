@@ -14,7 +14,7 @@ fn window_values(allocation: Allocation) -> i32 {
         Allocation::RegExp {
             callee: Some(_), ..
         } => 1,
-        Allocation::ArrayOf { elements } => elements.registers().len() as i32,
+        Allocation::ArrayOf { elements, .. } => elements.registers().len() as i32,
         Allocation::Empty
         | Allocation::Array { .. }
         | Allocation::RegExp { .. }
@@ -213,7 +213,11 @@ fn jump_if_edge(value: Value, taken: bool, heap: &Heap) -> Edge {
     match step(
         &mut stage,
         &mut frame,
-        Operation::JumpIf { register: 0, taken },
+        Operation::JumpIf {
+            register: 0,
+            taken,
+            truth: super::TruthRule::Coercive,
+        },
     ) {
         Step::Control(edge) => edge,
         Step::Unresolved => panic!("{value:?} needs its cell, which the frame bound"),

@@ -20,10 +20,18 @@ pub(in crate::aot::residual) fn number(
         instruction.operand_c(),
     )?;
     match decoded {
-        NumberOperation::Arithmetic(_) => arithmetic_kind(decoded, kinds, constants, truncated),
+        NumberOperation::Arithmetic(op)
+            if op.mode == numeric::ArithmeticMode::Canonical =>
+        {
+            arithmetic_kind(decoded, kinds, constants, truncated)
+        }
         // `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested),
         // else the binary64 row, which never leaves.
-        NumberOperation::Remainder(op) => Some(remainder_kind(op, kinds, constants)),
+        NumberOperation::Remainder(op)
+            if op.mode == numeric::ArithmeticMode::Canonical =>
+        {
+            Some(remainder_kind(op, kinds, constants))
+        }
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
             Some((decoded, super::rows::bitwise(operation, kinds, constants)?))
         }
@@ -66,6 +74,7 @@ fn arithmetic_kind(
     let NumberOperation::Arithmetic(op) = decoded else {
         return None;
     };
+    debug_assert_eq!(op.mode, numeric::ArithmeticMode::Canonical);
     if let Some(identity) = reals::unit_factor(
         (op.operation, op.destination),
         [op.left, op.right],

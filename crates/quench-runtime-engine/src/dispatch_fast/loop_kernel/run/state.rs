@@ -15,6 +15,8 @@ pub(crate) struct Span {
     pub double: bool,
     /// Whether this tagged array admits direct unlogged immediate writes into holes.
     pub holes_writable: bool,
+    /// Logical element index of physical slot 0 (`1` for 1-based arrays, `0` otherwise).
+    pub origin: i64,
 }
 
 const NO_SPAN: Span = Span {
@@ -25,6 +27,7 @@ const NO_SPAN: Span = Span {
     typed: None,
     double: false,
     holes_writable: false,
+    origin: 0,
 };
 
 /// A run's state: the entry facts and the recurrences' current values.

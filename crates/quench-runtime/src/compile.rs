@@ -68,7 +68,6 @@ mod arrow;
 #[quench_macros::test_visible]
 mod ast;
 mod atoms;
-pub mod builder;
 mod native_sources;
 pub use native_sources::{
     NativeJsCompiler, NativeSourceCompilation, NativeSourceKey, SourceDemands,

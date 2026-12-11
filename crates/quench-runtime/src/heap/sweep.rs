@@ -307,14 +307,13 @@ impl CellRelease<'_> {
     fn release_cell(&mut self, slot: &mut Slot) -> bool {
         match &slot.cell {
             None => return false,
-            Some(Cell::BigInt(_)) => {
-                // A BigInt owns nothing beyond its slot but spilled digits, which its own drop
-                // releases: no payload or external bytes, no properties, no cell move.
+            Some(Cell::BigInt(_) | Cell::ExactInt64(_)) => {
+                // BigInt owns spilled digits released by drop; ExactInt64 owns no external payload.
                 if let Some(Cell::BigInt(value)) = &mut slot.cell {
                     // SAFETY: dropped once; the slot then holds no cell.
                     unsafe { std::ptr::drop_in_place(value) };
                 }
-                // SAFETY: the cell's only owned memory was released above.
+                // SAFETY: `ExactInt64` and dropped `BigInt` own no remaining memory or properties.
                 unsafe { std::ptr::write(&mut slot.cell, None) };
             }
             Some(_) => {

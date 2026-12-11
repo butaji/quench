@@ -48,7 +48,7 @@ impl Vm {
         if object.has_indexed_descriptors() || self.heap.sparse_length(list).is_some() {
             return None;
         }
-        let elements = object.elements();
+        let elements = object.elements_if_backed()?;
         let length = if object.is_arguments_object() {
             let attributes =
                 self.property_attributes(list, PropertyKey::string(self.atom.length))?;
@@ -83,7 +83,7 @@ impl Vm {
         if self.heap.sparse_length(list).is_some() {
             return None;
         }
-        let elements = array.elements();
+        let elements = array.elements_if_backed()?;
         let length = if array.is_arguments_object() {
             if array.has_indexed_descriptors() {
                 return None;

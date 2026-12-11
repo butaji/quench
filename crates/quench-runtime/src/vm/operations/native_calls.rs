@@ -57,6 +57,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.check_execution_interrupt()?;
         crate::clock::note_step();
+        let prev_gen = self.call.return_gen;
         // A Number-only unary Math call neither allocates nor enters guest code. Its
         // ignored receiver and trailing arguments need no roots on that path.
         let result = if let Some(value) = native
@@ -68,6 +69,9 @@ impl Vm {
         } else {
             self.call_native_rooted::<ROOT_ARGUMENTS>(p, native, this, args)
         };
+        if result.is_ok() && self.call.return_gen == prev_gen && self.call.last_return_count != 1 {
+            self.clear_extra_returns_cold();
+        }
         // String natives make text on demand; charge it before the caller's next safepoint.
         self.heap.charge_materialized_text();
         if native.searches_regexps() {

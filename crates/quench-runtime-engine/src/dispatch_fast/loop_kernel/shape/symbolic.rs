@@ -10,6 +10,7 @@ pub(super) enum Sym {
     Const(f64),
     /// A non-heap immediate constant's raw `Value` bits (e.g. booleans, null, undefined), valid for stores only.
     ConstBits(u64),
+    FloatConst(f64),
     Affine(u16, i32),
     /// An induction stepped by an unwritten register (`Stride::Register`).
     Strided(u16, u16, bool),

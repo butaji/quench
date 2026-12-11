@@ -488,7 +488,12 @@ pub fn remainder(left: f64, right: f64) -> f64 {
 mod operator_codes;
 #[path = "number_rows/row_kinds.rs"]
 mod row_kinds;
-pub(crate) use operator_codes::unary_operator;
-pub use operator_codes::{binary_operator, equality_binary_operator, equality_operator};
+pub use operator_codes::{
+    BINARY_OP_CONCAT, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
+    BINARY_OP_FLOAT_DIV, BINARY_OP_FLOAT_POW, BINARY_OP_FLOOR_DIVIDE, BINARY_OP_FLOOR_REMAINDER,
+    BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_SHL, BINARY_OP_INT64_SHR,
+    BINARY_OP_INT64_XOR, BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, LAST_BINARY_OPERATOR,
+    binary_operator, equality_binary_operator, equality_operator, unary_operator,
+};
 #[allow(unused_imports)] // the stencil build's supernode rules name it
 pub(crate) use row_kinds::number_row_kinds;
