@@ -146,8 +146,8 @@ macro_rules! view_handler {
 }
 
 /// `lane_handler!` (or `script_handler!`, `$kind`) for a handler with many const instances: rustc keeps all
-/// instances of one generic function in its module's codegen unit, so the body is defined in 12 shard modules
-/// (`$mods::s*`) and `$handler::<..>()` names the instance of the shard its parameters pick, as
+/// instances of one generic function in its module's codegen unit, so the body is defined in `ROW_SHARDS` shard modules
+/// (`$mods::s*`), a run of them per staged step family (`row_shard`), and `$handler::<..>()` names the instance of the shard its parameters pick, as
 /// `generated_row_handler` does. Only constant evaluation may call `$handler` (a compiled call would name every
 /// shard's instance), so a use names it through its call-site macro (`protocol_row!` and the rest).
 macro_rules! sharded_handler {
@@ -157,22 +157,24 @@ macro_rules! sharded_handler {
     };
     (@item { $($item:tt)* }) => { $($item)* };
     ($kind:ident, $mods:ident, $handler:ident, [$($op:ident),+]; $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($($arg:ident),*) $body:block) => {
-        sharded_handler!(@mods $mods [s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11] { $kind! { $(#[$meta])* pub(crate) fn $name<$($param: $ty),*>($($arg),*) $body } });
+        sharded_handler!(@mods $mods [
+            s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 s16 s17 s18 s19
+            s20 s21 s22 s23 s24 s25 s26 s27 s28 s29 s30 s31 s32 s33 s34 s35 s36 s37 s38 s39
+        ] { $kind! { $(#[$meta])* pub(crate) fn $name<$($param: $ty),*>($($arg),*) $body } });
         $vis const fn $handler<$(const $param: $ty),*>() -> Handler {
-            match crate::dispatch_fast::handler_shard(&[$($param as u64),*], crate::dispatch_fast::numeric_row(&[$($op),+])) {
-            0 => $mods::s0::$name::<$($param),*>,
-            1 => $mods::s1::$name::<$($param),*>,
-            2 => $mods::s2::$name::<$($param),*>,
-            3 => $mods::s3::$name::<$($param),*>,
-            4 => $mods::s4::$name::<$($param),*>,
-            5 => $mods::s5::$name::<$($param),*>,
-            6 => $mods::s6::$name::<$($param),*>,
-            7 => $mods::s7::$name::<$($param),*>,
-            8 => $mods::s8::$name::<$($param),*>,
-            9 => $mods::s9::$name::<$($param),*>,
-            10 => $mods::s10::$name::<$($param),*>,
-            _ => $mods::s11::$name::<$($param),*>,
-            }
+            let shards: [Handler; crate::dispatch_fast::ROW_SHARDS] = [
+                $mods::s0::$name::<$($param),*>, $mods::s1::$name::<$($param),*>, $mods::s2::$name::<$($param),*>, $mods::s3::$name::<$($param),*>,
+                $mods::s4::$name::<$($param),*>, $mods::s5::$name::<$($param),*>, $mods::s6::$name::<$($param),*>, $mods::s7::$name::<$($param),*>,
+                $mods::s8::$name::<$($param),*>, $mods::s9::$name::<$($param),*>, $mods::s10::$name::<$($param),*>, $mods::s11::$name::<$($param),*>,
+                $mods::s12::$name::<$($param),*>, $mods::s13::$name::<$($param),*>, $mods::s14::$name::<$($param),*>, $mods::s15::$name::<$($param),*>,
+                $mods::s16::$name::<$($param),*>, $mods::s17::$name::<$($param),*>, $mods::s18::$name::<$($param),*>, $mods::s19::$name::<$($param),*>,
+                $mods::s20::$name::<$($param),*>, $mods::s21::$name::<$($param),*>, $mods::s22::$name::<$($param),*>, $mods::s23::$name::<$($param),*>,
+                $mods::s24::$name::<$($param),*>, $mods::s25::$name::<$($param),*>, $mods::s26::$name::<$($param),*>, $mods::s27::$name::<$($param),*>,
+                $mods::s28::$name::<$($param),*>, $mods::s29::$name::<$($param),*>, $mods::s30::$name::<$($param),*>, $mods::s31::$name::<$($param),*>,
+                $mods::s32::$name::<$($param),*>, $mods::s33::$name::<$($param),*>, $mods::s34::$name::<$($param),*>, $mods::s35::$name::<$($param),*>,
+                $mods::s36::$name::<$($param),*>, $mods::s37::$name::<$($param),*>, $mods::s38::$name::<$($param),*>, $mods::s39::$name::<$($param),*>,
+            ];
+            shards[crate::dispatch_fast::row_shard(&[$($op),+], &[$($param as u64),*])]
         }
     };
 }

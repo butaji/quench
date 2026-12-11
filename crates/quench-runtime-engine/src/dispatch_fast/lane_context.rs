@@ -2,11 +2,11 @@
 #![allow(unused_imports)]
 use super::*;
 
-/// The hash multiplier, the numeric shards' first index and count, and the other shards' count (`handler_shard`).
+/// The hash multiplier of `row_shard`'s pick within a family's shards.
 const SHARD_HASH_MULTIPLIER: u64 = 31;
-const NUMERIC_FIRST_SHARD: usize = 8;
-const NUMERIC_SHARDS: u64 = 4;
-const PLAIN_SHARDS: u64 = 8;
+/// The shard modules of each many-instance row handler (`generated_rows_*`, `sharded_handler!`): about 30 row
+/// instances per codegen unit, as one unit's LLVM memory bounds how many units build at once.
+pub(crate) const ROW_SHARDS: usize = 40;
 
 /// Drops the storage pointers a lane context resolved before a collection, as
 /// `after_nested_collection_in_lane` does after an in-place operation collected: the run's
@@ -372,42 +372,115 @@ pub(super) fn row_context<const OP: u16>(view: *mut LaneContext) -> *mut LaneCon
     }
 }
 
-/// The shard (`sharded_handler!`) of a handler instance with const parameters `params`: 8 to 11 for a `numeric` row
-/// (`numeric_row`), so an edit to the Number step recompiles only those units; any other keeps its shard of 0 to 7.
-pub(crate) const fn handler_shard(params: &[u64], numeric: bool) -> usize {
-    let mut hash = 0u64;
-    let mut index = 0;
-    while index < params.len() {
-        hash = hash
-            .wrapping_mul(SHARD_HASH_MULTIPLIER)
-            .wrapping_add(params[index]);
-        index += 1;
+/// The shard families of a row: the rows one staged step family reaches (`staged::row_step`), so an edit to one
+/// family's rows recompiles only the codegen units of that family's shards. Rustc keeps every instance of a
+/// handler in its module's unit, and each instance inlines its family's step whole (its operation is matched at
+/// run time), so a family spread over every shard made an edit to one row recompile all of them.
+#[derive(Clone, Copy)]
+enum ShardFamily {
+    /// The Number step: Number, Arith and Generic rows, whose comparisons and keys convert numbers.
+    Numeric,
+    /// The environment, global, capture and iteration rows, and the activation entries.
+    Names,
+    /// Named property reads and writes.
+    Property,
+    /// Deletes and element accesses.
+    Keyed,
+    /// Literal allocations.
+    Literal,
+    /// Jumps, moves, locals, `this` and the rows of the whole `step` (`RowStep::Full`).
+    Plain,
+    /// The Wasm integer operators and jumps.
+    WasmInt,
+    /// The Wasm direct memory accesses.
+    WasmMemory,
+    /// The other Wasm rows: floats, instance state, vectors.
+    WasmOther,
+}
+
+/// Each family's weight in the shard count beyond one shard per family (`row_shard`), from its rows' code size.
+const SHARD_FAMILIES: [(ShardFamily, usize); 9] = [
+    (ShardFamily::Numeric, 8),
+    (ShardFamily::Names, 6),
+    (ShardFamily::Property, 2),
+    (ShardFamily::Keyed, 1),
+    (ShardFamily::Literal, 1),
+    (ShardFamily::Plain, 3),
+    (ShardFamily::WasmInt, 5),
+    (ShardFamily::WasmMemory, 4),
+    (ShardFamily::WasmOther, 1),
+];
+
+const _: () = {
+    let mut k = 0;
+    while k < SHARD_FAMILIES.len() {
+        assert!(SHARD_FAMILIES[k].0 as usize == k, "SHARD_FAMILIES lists the families in order");
+        k += 1;
     }
-    if numeric {
-        NUMERIC_FIRST_SHARD + (hash % NUMERIC_SHARDS) as usize
-    } else {
-        (hash % PLAIN_SHARDS) as usize
+};
+
+/// The shard family of opcode `op`'s row.
+const fn shard_family(op: quench_runtime::bytecode::Op) -> ShardFamily {
+    use quench_runtime::staged::RowStep as R;
+    match quench_runtime::staged::row_step(op) {
+        R::Number | R::Arith | R::Generic => ShardFamily::Numeric,
+        R::Names | R::Entry => ShardFamily::Names,
+        R::Property => ShardFamily::Property,
+        R::Keyed => ShardFamily::Keyed,
+        R::Literal => ShardFamily::Literal,
+        R::Flow | R::Local | R::Value | R::Full => ShardFamily::Plain,
+        R::WasmInt | R::WasmJump => ShardFamily::WasmInt,
+        R::WasmMemory => ShardFamily::WasmMemory,
+        R::WasmFloat | R::WasmState | R::WasmVector => ShardFamily::WasmOther,
     }
 }
 
-/// Whether a row of opcodes `ops` runs the Number step (`staged::row_step`: Number, Arith, or Generic, whose
-/// comparisons and keys convert numbers), which places its instance beside the other numeric rows
-/// (`handler_shard`, `generated_row_shard`). A chain's absent link (`staged::NO_LINK`) names no opcode.
-pub(crate) const fn numeric_row(ops: &[u16]) -> bool {
-    use quench_runtime::staged::RowStep;
-    let mut index = 0;
-    while index < ops.len() {
-        if let Some(op) = quench_runtime::bytecode::Op::from_index(ops[index] as usize)
-            && matches!(
-                quench_runtime::staged::row_step(op),
-                RowStep::Number | RowStep::Arith | RowStep::Generic
-            )
-        {
-            return true;
+/// The family of a row over opcodes `ops` (a fused pair's or chain's links): the Number step where any link runs it,
+/// else the first link's that is no plain move or jump, else `Plain`. A chain's absent link (`staged::NO_LINK`) names
+/// no opcode.
+const fn ops_family(ops: &[u16]) -> ShardFamily {
+    let mut family = ShardFamily::Plain;
+    let mut index = ops.len();
+    while index > 0 {
+        index -= 1;
+        if let Some(op) = quench_runtime::bytecode::Op::from_index(ops[index] as usize) {
+            match shard_family(op) {
+                ShardFamily::Numeric => return ShardFamily::Numeric,
+                ShardFamily::Plain => {}
+                other => family = other,
+            }
         }
+    }
+    family
+}
+
+/// The shard among `ROW_SHARDS` modules of a row instance over opcodes `ops` with const parameters `params`: each
+/// family owns a run of shards (one, plus its weight's share of the shards past one per family), and the
+/// parameters' hash picks one within it.
+pub(crate) const fn row_shard(ops: &[u16], params: &[u64]) -> usize {
+    let family = ops_family(ops) as usize;
+    let mut total = 0;
+    let mut k = 0;
+    while k < SHARD_FAMILIES.len() {
+        total += SHARD_FAMILIES[k].1;
+        k += 1;
+    }
+    let spare = ROW_SHARDS - SHARD_FAMILIES.len();
+    let mut weight = 0;
+    k = 0;
+    while k < family {
+        weight += SHARD_FAMILIES[k].1;
+        k += 1;
+    }
+    let start = family + weight * spare / total;
+    let end = family + 1 + (weight + SHARD_FAMILIES[family].1) * spare / total;
+    let mut hash = 0u64;
+    let mut index = 0;
+    while index < params.len() {
+        hash = hash.wrapping_mul(SHARD_HASH_MULTIPLIER).wrapping_add(params[index]);
         index += 1;
     }
-    false
+    start + (hash % (end - start) as u64) as usize
 }
 
 /// The value of register field `FIELD` of a record whose accumulator field
