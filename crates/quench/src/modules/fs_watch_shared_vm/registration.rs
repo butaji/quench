@@ -30,7 +30,7 @@ pub(super) fn register(
         )?,
         Err(error) => unsubscribed_phase(context, weak, error, options, filename)?,
     };
-    state.borrow_mut().fs_watch.handles.insert(
+    state.borrow_mut().modules.fs_watch.handles.insert(
         id,
         Handle {
             weak,
@@ -46,11 +46,11 @@ fn reserve_watch_id(
     state: &std::cell::RefCell<crate::host::SharedNodeState>,
 ) -> Result<u64, RootedError> {
     let mut state = state.borrow_mut();
-    let id = state.fs_watch.next_id;
+    let id = state.modules.fs_watch.next_id;
     if id > MAX_WATCH_ID {
         return Err(RootedError::host("filesystem watcher id space exhausted"));
     }
-    state.fs_watch.next_id += 1;
+    state.modules.fs_watch.next_id += 1;
     Ok(id)
 }
 
@@ -59,7 +59,12 @@ fn kernel_subscribe(
     state: &std::cell::RefCell<crate::host::SharedNodeState>,
     pathname: &std::path::Path,
 ) -> std::io::Result<WatchDescriptor> {
-    state.borrow_mut().fs_watch.kernel.subscribe(pathname)
+    state
+        .borrow_mut()
+        .modules
+        .fs_watch
+        .kernel
+        .subscribe(pathname)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -98,6 +103,7 @@ fn subscribe(
     let target = target.with_root(root);
     let mut state = state.borrow_mut();
     let group = state
+        .modules
         .fs_watch
         .groups
         .entry(descriptor)

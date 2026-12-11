@@ -193,7 +193,12 @@ fn set(
 }
 
 fn cached(context: &mut NativeContext<'_>, key: &str) -> Option<RootId> {
-    node_state(context).borrow().builtin_cache.get(key).copied()
+    node_state(context)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(key)
+        .copied()
 }
 
 /// The entries of the facade's array argument `array` (`[[module, name], ...]` or

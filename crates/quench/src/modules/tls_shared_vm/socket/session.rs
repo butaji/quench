@@ -20,6 +20,7 @@ fn server_name_entry(
     let context_index = super::super::contexts::owner(context, secure)?;
     let pointer = node_state(context)
         .borrow_mut()
+        .modules
         .tls_contexts
         .configuration(context_index)?
         .as_ptr() as usize;
@@ -59,7 +60,7 @@ fn new_ssl(context: &mut NativeContext<'_>, index: usize) -> Result<Ssl, RootedE
     let shared = node_state(context);
     let ssl = {
         let mut state = shared.borrow_mut();
-        let configuration = state.tls_contexts.configuration(index)?;
+        let configuration = state.modules.tls_contexts.configuration(index)?;
         // SSL_new retains SSL_CTX independently of the weak VM identity.
         let configuration = unsafe { SslContextRef::from_ptr(configuration.as_ptr()) };
         Ssl::new(configuration)

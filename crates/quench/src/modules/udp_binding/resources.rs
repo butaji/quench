@@ -13,7 +13,9 @@ pub(crate) fn resource_view(
     if let Some(id) = identity(c, receiver)? {
         let state = shared.borrow();
         return Ok(
-            if state.udp.endpoints.contains_key(&id) || state.udp.closed.contains_key(&id) {
+            if state.modules.udp.endpoints.contains_key(&id)
+                || state.modules.udp.closed.contains_key(&id)
+            {
                 View::Active(Resource {
                     id,
                     provider: Provider::Udp,
@@ -23,7 +25,7 @@ pub(crate) fn resource_view(
             },
         );
     }
-    let brands = shared.borrow().udp.send_brands.clone();
+    let brands = shared.borrow().modules.udp.send_brands.clone();
     for brand in brands {
         if let Some(object) = c.resolve_host_weak_root(brand.weak) {
             if c.strict_equal_rooted(object, receiver)? {
@@ -41,8 +43,8 @@ pub(crate) fn resource_view(
 }
 pub(crate) fn detach_resource(shared: &Rc<RefCell<SharedNodeState>>, id: u64) {
     let mut state = shared.borrow_mut();
-    state.udp.closed.remove(&id);
-    for brand in &state.udp.send_brands {
+    state.modules.udp.closed.remove(&id);
+    for brand in &state.modules.udp.send_brands {
         if brand.resource.get() == Some(id) {
             brand.resource.set(None);
         }
@@ -59,6 +61,7 @@ pub(crate) fn duplicate_descriptor(
     let shared = node_state(c);
     let result = shared
         .borrow()
+        .modules
         .udp
         .endpoints
         .get(&id)
@@ -91,6 +94,7 @@ pub(crate) fn from_owned_descriptor(
     let shared = node_state(c);
     let result = shared
         .borrow_mut()
+        .modules
         .udp
         .endpoints
         .get_mut(&id)

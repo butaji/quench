@@ -51,7 +51,7 @@ pub(crate) use watch::{reference, stop, stop_event, unwatch, watch};
 /// `fs.watchFile` or `fs.unwatchFile` (`name`), over the stat-watcher API built on first use.
 pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    let existing = shared.borrow().fs_stat_watch.api;
+    let existing = shared.borrow().modules.fs_stat_watch.api;
     let api = match existing {
         Some(api) => api,
         None => {
@@ -61,8 +61,8 @@ pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<Ro
                 context.host_function(crate::host::shared_vm::operation!("fsStatWatchDispatch"))?;
             let dispatcher = context.retain(dispatcher)?;
             let mut state = shared.borrow_mut();
-            state.fs_stat_watch.api = Some(api);
-            state.fs_stat_watch.dispatch = Some(dispatcher);
+            state.modules.fs_stat_watch.api = Some(api);
+            state.modules.fs_stat_watch.dispatch = Some(dispatcher);
             api
         }
     };
@@ -93,6 +93,7 @@ fn find(context: &mut NativeContext<'_>, watcher: RootId) -> Result<Option<usize
     let shared = node_state(context);
     let identities = shared
         .borrow()
+        .modules
         .fs_stat_watch
         .watchers
         .iter()
@@ -161,7 +162,7 @@ fn remove_counted_listener(
         .unwrap_or(0.0);
     if after < before {
         let mut state = shared.borrow_mut();
-        let entry = &mut state.fs_stat_watch.watchers[index];
+        let entry = &mut state.modules.fs_stat_watch.watchers[index];
         entry.max_references -= 1;
         if entry.active.is_some() && entry.references != 0 {
             entry.references -= 1;
@@ -172,7 +173,7 @@ fn remove_counted_listener(
 
 fn reset_references(shared: &Rc<RefCell<crate::host::SharedNodeState>>, index: usize) {
     let mut state = shared.borrow_mut();
-    let entry = &mut state.fs_stat_watch.watchers[index];
+    let entry = &mut state.modules.fs_stat_watch.watchers[index];
     entry.references = 0;
     entry.max_references = 0;
 }
@@ -186,7 +187,7 @@ fn stop_watcher(
 ) -> Result<(), RootedError> {
     let stop = get(context, watcher, "stop")?;
     context.call_rooted(stop, watcher, &[])?;
-    let retained = shared.borrow_mut().fs_stat_watch.cache.remove(path);
+    let retained = shared.borrow_mut().modules.fs_stat_watch.cache.remove(path);
     if let Some(retained) = retained {
         context.release_root(retained);
     }
@@ -205,12 +206,13 @@ pub(crate) fn poll(
     program: &quench_runtime::ResidualProgram,
 ) -> Result<bool, String> {
     let shared = runtime.host_mut().shared_state();
-    let due = due_watcher(&shared.borrow().fs_stat_watch, Instant::now()).is_some();
+    let due = due_watcher(&shared.borrow().modules.fs_stat_watch, Instant::now()).is_some();
     if !due {
         return Ok(false);
     }
     let function = shared
         .borrow()
+        .modules
         .fs_stat_watch
         .dispatch
         .ok_or("stat watch dispatcher missing")?;
@@ -231,8 +233,8 @@ pub(crate) fn poll(
 
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let watchers = std::mem::take(&mut shared.borrow_mut().fs_stat_watch.watchers);
-    let cache = std::mem::take(&mut shared.borrow_mut().fs_stat_watch.cache);
+    let watchers = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.watchers);
+    let cache = std::mem::take(&mut shared.borrow_mut().modules.fs_stat_watch.cache);
     for entry in watchers {
         if let Some(active) = entry.active {
             runtime.release_root(active.watcher);
@@ -248,6 +250,7 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
     let dead = shared
         .borrow()
+        .modules
         .fs_stat_watch
         .watchers
         .iter()
@@ -257,7 +260,12 @@ pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
         })
         .collect::<Vec<_>>();
     for index in dead.into_iter().rev() {
-        let entry = shared.borrow_mut().fs_stat_watch.watchers.remove(index);
+        let entry = shared
+            .borrow_mut()
+            .modules
+            .fs_stat_watch
+            .watchers
+            .remove(index);
         debug_assert!(
             entry.active.is_none(),
             "active stat watch retains its watcher"

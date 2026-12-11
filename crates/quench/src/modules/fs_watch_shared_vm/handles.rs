@@ -6,7 +6,7 @@ pub(super) fn handle_id(
     handle: RootId,
 ) -> Result<u64, RootedError> {
     let state = node_state(context);
-    for (id, entry) in &state.borrow().fs_watch.handles {
+    for (id, entry) in &state.borrow().modules.fs_watch.handles {
         if let Some(candidate) = context.resolve_host_weak_root(entry.weak) {
             if context.strict_equal_rooted(candidate, handle)? {
                 return Ok(*id);
@@ -41,7 +41,7 @@ pub(crate) fn handle_close(
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
     let state = node_state(context);
-    let root = stop(&mut state.borrow_mut().fs_watch, id);
+    let root = stop(&mut state.borrow_mut().modules.fs_watch, id);
     if let Some(root) = root {
         context.release_root(root);
     }
@@ -62,6 +62,7 @@ pub(crate) fn handle_ref(
         .unwrap_or(false);
     node_state(context)
         .borrow_mut()
+        .modules
         .fs_watch
         .handles
         .get_mut(&id)
@@ -78,6 +79,7 @@ pub(crate) fn handle_has_ref(
     let id = handle_id(context, handle)?;
     let referenced = node_state(context)
         .borrow()
+        .modules
         .fs_watch
         .handles
         .get(&id)
@@ -95,6 +97,7 @@ pub(crate) fn handle_initialized(
     let initialized = !matches!(
         node_state(context)
             .borrow()
+            .modules
             .fs_watch
             .handles
             .get(&id)
@@ -122,6 +125,7 @@ pub(crate) fn close(
     if matches!(
         state
             .borrow()
+            .modules
             .fs_watch
             .handles
             .get(&id)

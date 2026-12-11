@@ -120,6 +120,7 @@ fn queue_tls_transport_error(
 ) -> Result<(), String> {
     shared_state
         .borrow_mut()
+        .modules
         .tls_contexts
         .armed_mut()
         .transport_errors

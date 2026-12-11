@@ -10,17 +10,19 @@ impl crate::host::Teardown for State {
         let shared = runtime.host_mut().shared_state();
         #[cfg(quench_openssl_provider)]
         {
-            let hashes = std::mem::take(&mut shared.borrow_mut().crypto_secret_jobs.configured);
+            let hashes =
+                std::mem::take(&mut shared.borrow_mut().modules.crypto_secret_jobs.configured);
             for job in hashes {
                 runtime.release_host_weak_root(job.identity);
             }
-            shared.borrow_mut().crypto_secret_jobs.digests = Default::default();
+            shared.borrow_mut().modules.crypto_secret_jobs.digests = Default::default();
         }
-        let entries = std::mem::take(&mut shared.borrow_mut().crypto_secret_jobs.running);
+        let entries = std::mem::take(&mut shared.borrow_mut().modules.crypto_secret_jobs.running);
         for entry in entries {
             runtime.release_host_weak_root(entry.identity);
         }
-        let resources = std::mem::take(&mut shared.borrow_mut().crypto_secret_jobs.resources);
+        let resources =
+            std::mem::take(&mut shared.borrow_mut().modules.crypto_secret_jobs.resources);
         for resource in resources {
             runtime.release_host_weak_root(resource.identity);
             super::super::async_hooks_shared_vm::clear_context(runtime, &shared, resource.id);
@@ -55,6 +57,7 @@ fn prune_configured(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
         runtime,
         shared
             .borrow()
+            .modules
             .crypto_secret_jobs
             .configured
             .iter()
@@ -63,6 +66,7 @@ fn prune_configured(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
     for index in dead.into_iter().rev() {
         let job = shared
             .borrow_mut()
+            .modules
             .crypto_secret_jobs
             .configured
             .remove(index);
@@ -74,6 +78,7 @@ fn prune_resources(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
         runtime,
         shared
             .borrow()
+            .modules
             .crypto_secret_jobs
             .resources
             .iter()
@@ -82,6 +87,7 @@ fn prune_resources(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
     for index in dead.into_iter().rev() {
         let resource = shared
             .borrow_mut()
+            .modules
             .crypto_secret_jobs
             .resources
             .remove(index);
@@ -94,13 +100,19 @@ fn prune_running(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
         runtime,
         shared
             .borrow()
+            .modules
             .crypto_secret_jobs
             .running
             .iter()
             .map(|entry| entry.identity),
     );
     for index in dead.into_iter().rev() {
-        let entry = shared.borrow_mut().crypto_secret_jobs.running.remove(index);
+        let entry = shared
+            .borrow_mut()
+            .modules
+            .crypto_secret_jobs
+            .running
+            .remove(index);
         runtime.release_host_weak_root(entry.identity);
     }
 }

@@ -381,7 +381,7 @@ impl EnvironmentSpan {
         state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
         name: &'static str,
     ) -> Option<Self> {
-        let index = state.borrow_mut().trace.begin_span(name)?;
+        let index = state.borrow_mut().modules.trace.begin_span(name)?;
         Some(Self {
             state: state.clone(),
             index,
@@ -390,7 +390,7 @@ impl EnvironmentSpan {
 }
 impl Drop for EnvironmentSpan {
     fn drop(&mut self) {
-        self.state.borrow_mut().trace.end_span(self.index);
+        self.state.borrow_mut().modules.trace.end_span(self.index);
     }
 }
 

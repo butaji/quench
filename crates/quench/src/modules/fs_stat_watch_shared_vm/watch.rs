@@ -17,6 +17,7 @@ pub(crate) fn watch(
     let (options, listener) = watch_options(context, supplied, listener)?;
     let cached = node_state(context)
         .borrow()
+        .modules
         .fs_stat_watch
         .cache
         .get(&path)
@@ -69,7 +70,7 @@ fn reuse_watcher(context: &mut NativeContext<'_>, watcher: RootId) -> Result<Roo
     let index = find(context, watcher)?
         .ok_or_else(|| RootedError::host("cached stat watcher lost identity"))?;
     let mut state = shared.borrow_mut();
-    let entry = &mut state.fs_stat_watch.watchers[index];
+    let entry = &mut state.modules.fs_stat_watch.watchers[index];
     entry.references += 1;
     entry.max_references += 1;
     Ok(watcher)
@@ -92,7 +93,7 @@ fn create_watcher(
     let interval = Duration::from_millis(u64::from(interval(context, interval_value)?));
     let (identity, watcher, cache_root) = new_watcher_roots(context, &shared)?;
     let mut state = shared.borrow_mut();
-    state.fs_stat_watch.watchers.push(Watcher {
+    state.modules.fs_stat_watch.watchers.push(Watcher {
         identity,
         references: usize::from(persistent),
         max_references: 1,
@@ -105,7 +106,7 @@ fn create_watcher(
             bigint,
         }),
     });
-    state.fs_stat_watch.cache.insert(path, cache_root);
+    state.modules.fs_stat_watch.cache.insert(path, cache_root);
     Ok(watcher)
 }
 pub(crate) fn reference(
@@ -122,7 +123,7 @@ pub(crate) fn reference(
     if let Some(index) = find(context, watcher)? {
         let shared = node_state(context);
         let mut state = shared.borrow_mut();
-        let entry = &mut state.fs_stat_watch.watchers[index];
+        let entry = &mut state.modules.fs_stat_watch.watchers[index];
         if entry.active.is_some() {
             if reference && entry.references != entry.max_references {
                 entry.references += 1;
@@ -141,7 +142,7 @@ pub(crate) fn stop(
     let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(index) = find(context, watcher)? {
         let shared = node_state(context);
-        let active = shared.borrow_mut().fs_stat_watch.watchers[index]
+        let active = shared.borrow_mut().modules.fs_stat_watch.watchers[index]
             .active
             .take();
         if let Some(active) = active {
@@ -179,7 +180,14 @@ pub(crate) fn unwatch(
     let filename = args.first().copied().unwrap_or_else(|| context.undefined());
     let path = resolved_path(context, filename)?;
     let shared = node_state(context);
-    let Some(watcher) = shared.borrow().fs_stat_watch.cache.get(&path).copied() else {
+    let Some(watcher) = shared
+        .borrow()
+        .modules
+        .fs_stat_watch
+        .cache
+        .get(&path)
+        .copied()
+    else {
         return Ok(context.undefined());
     };
     let listener = args.get(1).copied().unwrap_or_else(|| context.undefined());
@@ -212,6 +220,7 @@ fn new_watcher_roots(
 ) -> Result<(HostWeakRoot, RootId, RootId), RootedError> {
     let api = shared
         .borrow()
+        .modules
         .fs_stat_watch
         .api
         .ok_or_else(|| RootedError::host("stat watcher API missing"))?;

@@ -5,8 +5,8 @@
 
 use crate::modules::js::node_state;
 use crate::modules::js::{
-    arg, call_method, define_method, get, is_nullish, is_undefined, methods, put, Context, Done,
-    Outcome,
+    Context, Done, Outcome, arg, call_method, define_method, get, is_nullish, is_undefined,
+    methods, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -84,6 +84,7 @@ fn process(c: &mut Context<'_>) -> Outcome {
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let emitter_api = node_state(c)
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(c, emitter_api, "emitterCtor")?;

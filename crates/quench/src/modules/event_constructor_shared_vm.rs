@@ -12,7 +12,7 @@ pub(crate) struct EmitterKeys {
 
 fn emitter_keys(context: &mut NativeContext<'_>, data: RootId) -> Result<EmitterKeys, RootedError> {
     let state = node_state(context);
-    if let Some(keys) = state.borrow().emitter_keys {
+    if let Some(keys) = state.borrow().apis.emitter_keys {
         return Ok(keys);
     }
     let capture = get(context, data, "captureKey")?;
@@ -21,7 +21,7 @@ fn emitter_keys(context: &mut NativeContext<'_>, data: RootId) -> Result<Emitter
         capture: context.retain(capture)?,
         constructor: context.retain(constructor)?,
     };
-    state.borrow_mut().emitter_keys = Some(keys);
+    state.borrow_mut().apis.emitter_keys = Some(keys);
     Ok(keys)
 }
 
@@ -49,6 +49,7 @@ fn validate_boolean(
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let data = node_state(context)
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
     let global = context.global_root()?;

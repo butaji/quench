@@ -7,12 +7,12 @@ pub(crate) fn dispatch(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let state = node_state(context);
-    let Some(delivery) = state.borrow_mut().fs_watch.deliveries.pop_front() else {
+    let Some(delivery) = state.borrow_mut().modules.fs_watch.deliveries.pop_front() else {
         return Ok(context.undefined());
     };
     let (target, encoding) = {
         let state = state.borrow();
-        let Some(entry) = state.fs_watch.handles.get(&delivery.owner) else {
+        let Some(entry) = state.modules.fs_watch.handles.get(&delivery.owner) else {
             return Ok(context.undefined());
         };
         let Phase::Watching(active) = &entry.phase else {
@@ -105,24 +105,15 @@ pub(crate) fn poll(
     runtime: &mut Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
 ) -> Result<bool, String> {
-    let state = runtime.host_mut().shared_state();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if state.borrow().fs_watch.deliveries.is_empty() {
-        let event = state
-            .borrow_mut()
-            .fs_watch
-            .kernel
-            .next_event()
-            .map_err(|error| error.to_string())?;
-        if let Some(event) = event {
-            queue_kernel_event(&mut state.borrow_mut().fs_watch, event);
-        }
-    }
-    if state.borrow().fs_watch.deliveries.is_empty() {
+    pump_kernel_event(runtime)?;
+    let state = runtime.host_mut().shared_state();
+    if state.borrow().modules.fs_watch.deliveries.is_empty() {
         return Ok(false);
     }
     let function = state
         .borrow()
+        .modules
         .fs_watch
         .dispatch
         .ok_or("filesystem watch dispatch missing")?;
@@ -140,28 +131,47 @@ pub(crate) fn poll(
         }
     }
 }
+/// Reads the next kernel watch event, when no delivery is queued, and queues it for delivery.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn pump_kernel_event(runtime: &mut Runtime<NodeHost>) -> Result<(), String> {
+    let state = runtime.host_mut().shared_state();
+    if state.borrow().modules.fs_watch.deliveries.is_empty() {
+        let event = state
+            .borrow_mut()
+            .modules
+            .fs_watch
+            .kernel
+            .next_event()
+            .map_err(|error| error.to_string())?;
+        if let Some(event) = event {
+            queue_kernel_event(&mut state.borrow_mut().modules.fs_watch, event);
+        }
+    }
+    Ok(())
+}
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let state = runtime.host_mut().shared_state();
     let dead = state
         .borrow()
+        .modules
         .fs_watch
         .handles
         .iter()
         .filter_map(|(id, entry)| (!runtime.host_weak_root_is_live(entry.weak)).then_some(*id))
         .collect::<Vec<_>>();
     for id in dead {
-        let root = stop(&mut state.borrow_mut().fs_watch, id);
+        let root = stop(&mut state.borrow_mut().modules.fs_watch, id);
         if let Some(root) = root {
             runtime.release_root(root);
         }
-        if let Some(entry) = state.borrow_mut().fs_watch.handles.remove(&id) {
+        if let Some(entry) = state.borrow_mut().modules.fs_watch.handles.remove(&id) {
             runtime.release_host_weak_root(entry.weak);
         }
     }
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let state = runtime.host_mut().shared_state();
-    let handles = std::mem::take(&mut state.borrow_mut().fs_watch.handles);
+    let handles = std::mem::take(&mut state.borrow_mut().modules.fs_watch.handles);
     for entry in handles.into_values() {
         if let Phase::Watching(active) = entry.phase {
             runtime.release_root(active.target.root());
@@ -169,8 +179,8 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
         runtime.release_host_weak_root(entry.weak);
     }
     let mut state = state.borrow_mut();
-    state.fs_watch.groups.clear();
-    state.fs_watch.deliveries.clear();
+    state.modules.fs_watch.groups.clear();
+    state.modules.fs_watch.deliveries.clear();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    state.fs_watch.kernel.reset();
+    state.modules.fs_watch.kernel.reset();
 }

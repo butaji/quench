@@ -1,7 +1,7 @@
 //! `node:buffer` is Node's lib/buffer.js over `internalBinding('buffer')`; this module
 //! gives host code its canonical `Buffer`, `FastBuffer` and prototype.
-use crate::modules::js::{get, node_state, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{Context, get, node_state};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
 const FAST_BUFFER_CACHE: &str = "\0builtin:buffer/FastBuffer";
@@ -15,6 +15,7 @@ pub(crate) fn fast_buffer_constructor(c: &mut Context<'_>) -> Result<RootId, Roo
     let shared = node_state(c);
     let constructor = shared
         .borrow()
+        .apis
         .builtin_cache
         .get(FAST_BUFFER_CONSTRUCTOR)
         .copied();
@@ -147,6 +148,7 @@ fn fast_buffer_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(c);
     if let Some(buffer) = shared
         .borrow()
+        .apis
         .builtin_cache
         .get(FAST_BUFFER_CACHE)
         .copied()
@@ -157,6 +159,7 @@ fn fast_buffer_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let buffer = c.retain(buffer)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(FAST_BUFFER_CACHE.to_owned(), buffer);
     Ok(buffer)
@@ -174,7 +177,10 @@ pub(crate) fn allocate_before_library(
     c: &mut Context<'_>,
     size: usize,
 ) -> Result<Option<RootId>, RootedError> {
-    if matches!(node_state(c).borrow().buffer_pool, PoolOwner::Library) {
+    if matches!(
+        node_state(c).borrow().modules.buffer_pool,
+        PoolOwner::Library
+    ) {
         return Ok(None);
     }
     let fast = fast_buffer_constructor(c)?;
@@ -190,7 +196,7 @@ pub(crate) fn allocate_before_library(
 /// A pooled `allocate(size)`: a slice of the host's pool, which is replaced by a fresh pool
 /// when the slice does not fit in what remains.
 fn allocate_pooled(c: &mut Context<'_>, fast: RootId, size: usize) -> Result<RootId, RootedError> {
-    let state = match node_state(c).borrow().buffer_pool {
+    let state = match node_state(c).borrow().modules.buffer_pool {
         PoolOwner::Host(state) => Some(state),
         _ => None,
     };
@@ -255,7 +261,7 @@ fn create_pool(c: &mut Context<'_>, fast: RootId) -> Result<RootId, RootedError>
     let retained = c.retain(state)?;
     let shared = node_state(c);
     let previous = std::mem::replace(
-        &mut shared.borrow_mut().buffer_pool,
+        &mut shared.borrow_mut().modules.buffer_pool,
         PoolOwner::Host(retained),
     );
     if let PoolOwner::Host(previous) = previous {

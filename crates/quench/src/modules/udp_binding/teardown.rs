@@ -6,7 +6,7 @@ use super::*;
 /// HandleWrap's persistent handle. Teardown abandons work without guest calls.
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let state = std::mem::take(&mut shared.borrow_mut().udp);
+    let state = std::mem::take(&mut shared.borrow_mut().modules.udp);
     let contexts = release_weak_roots(runtime, state.identities, state.send_brands);
     let roots = socket_roots(state.endpoints.into_values(), state.closed.into_values());
     for root in roots {

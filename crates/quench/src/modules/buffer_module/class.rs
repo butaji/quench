@@ -298,7 +298,7 @@ fn define_species(
         "FastBuffer",
     )?;
     let retained = c.retain(fast)?;
-    node_state(c).borrow_mut().builtin_cache.insert(
+    node_state(c).borrow_mut().apis.builtin_cache.insert(
         crate::modules::buffer_shared_vm::FAST_BUFFER_CONSTRUCTOR.to_owned(),
         retained,
     );

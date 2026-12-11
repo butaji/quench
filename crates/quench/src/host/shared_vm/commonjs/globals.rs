@@ -339,7 +339,7 @@ pub(crate) fn navigator_get(
 ) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0builtin:navigator";
     let shared = node_state(context);
-    if let Some(navigator) = shared.borrow().builtin_cache.get(CACHE).copied() {
+    if let Some(navigator) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
         return Ok(navigator);
     }
     let major = crate::modules::process_state::NODE_VERSION
@@ -352,6 +352,7 @@ pub(crate) fn navigator_get(
     let navigator = context.retain(navigator)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE.to_owned(), navigator);
     Ok(navigator)

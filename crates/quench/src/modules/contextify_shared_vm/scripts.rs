@@ -140,6 +140,7 @@ pub(super) fn register_script(
     };
     node_state(c)
         .borrow_mut()
+        .modules
         .vm_scripts
         .scripts
         .insert(id, script);
@@ -162,6 +163,7 @@ pub(super) fn registered_script(
     let script = id.and_then(|id| {
         let state = shared.borrow();
         state
+            .modules
             .vm_scripts
             .scripts
             .get(&(id as u64))

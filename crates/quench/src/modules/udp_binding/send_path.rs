@@ -8,7 +8,7 @@ pub(super) fn find_send_brand(
     c: &mut Context<'_>,
     request: RootId,
 ) -> Result<Option<Rc<Cell<Option<u64>>>>, RootedError> {
-    let brands = node_state(c).borrow().udp.send_brands.clone();
+    let brands = node_state(c).borrow().modules.udp.send_brands.clone();
     for brand in brands {
         if let Some(value) = c.resolve_host_weak_root(brand.weak) {
             if c.strict_equal_rooted(request, value)? {
@@ -65,6 +65,7 @@ pub(super) fn admit_async_send(
     let async_id = crate::modules::async_hooks_shared_vm::create_context(shared);
     shared
         .borrow_mut()
+        .modules
         .udp
         .endpoints
         .get_mut(&id)

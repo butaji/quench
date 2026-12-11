@@ -267,6 +267,7 @@ pub(in crate::host::shared_vm) fn refresh_module_paths(
     let key = builtin_cache_key(BuiltinModule::Module)?;
     let module = node_state(context)
         .borrow()
+        .apis
         .builtin_cache
         .get(&key)
         .copied();
@@ -383,7 +384,7 @@ pub(crate) fn keyed_builtin(
     // rather than a second cache retaining an earlier partial export object.
     let key = format!("\0builtin:{key}");
     let roots = node_state(context);
-    if let Some(module) = roots.borrow().builtin_cache.get(&key).copied() {
+    if let Some(module) = roots.borrow().apis.builtin_cache.get(&key).copied() {
         return Ok(module);
     }
 
@@ -398,7 +399,7 @@ pub(crate) fn keyed_builtin(
         })
     })?;
     let retained = context.retain(module)?;
-    let previous = roots.borrow_mut().builtin_cache.insert(key, retained);
+    let previous = roots.borrow_mut().apis.builtin_cache.insert(key, retained);
     if let Some(previous) = previous {
         context.release_root(previous);
     }
@@ -412,13 +413,14 @@ pub(crate) fn cached_native_binding(
     build: impl FnOnce(&mut Context<'_>) -> Result<RootId, RootedError>,
 ) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(value) = shared.borrow().builtin_cache.get(key).copied() {
+    if let Some(value) = shared.borrow().apis.builtin_cache.get(key).copied() {
         return Ok(value);
     }
     let value = build(context)?;
     let retained = context.retain(value)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(key.to_owned(), retained);
     Ok(value)

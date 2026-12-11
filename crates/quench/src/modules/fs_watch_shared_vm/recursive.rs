@@ -13,6 +13,7 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
     let parent = shared
         .borrow()
+        .modules
         .fs_watch
         .api
         .ok_or_else(|| RootedError::host("watch API missing"))?;

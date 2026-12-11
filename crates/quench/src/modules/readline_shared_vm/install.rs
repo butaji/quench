@@ -2,9 +2,9 @@
 
 use super::slot::Slot;
 use super::{slot, text};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{node_state, Context, Outcome};
-use crate::modules::stream_shared_vm::{inherit, Class};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, Outcome, node_state};
+use crate::modules::stream_shared_vm::{Class, inherit};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The internal methods: their slot, operation and arity, in Node's class order.
@@ -203,7 +203,7 @@ fn install_symbol_members(c: &mut Context<'_>, prototype: RootId) -> Result<(), 
 pub(super) fn base_interface(c: &mut Context<'_>) -> Outcome {
     let cache = "\0readline:Interface";
     let shared = node_state(c);
-    if let Some(class) = shared.borrow().builtin_cache.get(cache).copied() {
+    if let Some(class) = shared.borrow().apis.builtin_cache.get(cache).copied() {
         return Ok(class);
     }
     crate::modules::stream_shared_vm::module(c)?;
@@ -223,6 +223,7 @@ pub(super) fn base_interface(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(class)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(cache.to_owned(), retained);
     Ok(class)

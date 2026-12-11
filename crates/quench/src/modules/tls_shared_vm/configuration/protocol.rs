@@ -30,7 +30,7 @@ pub(super) fn set_cipher_policy(
     let value = crate::modules::crypto_strings::null_terminated_prefix(&value);
     let result = {
         let mut state = op.shared.borrow_mut();
-        let configuration = state.tls_contexts.configuration(op.index)?;
+        let configuration = state.modules.tls_contexts.configuration(op.index)?;
         cipher_policy(configuration, op.action, value)
     };
     if let Err(error) = result {
@@ -86,7 +86,7 @@ pub(super) fn set_protocol_version(
         as i32;
     let success = {
         let mut state = op.shared.borrow_mut();
-        let configuration = state.tls_contexts.configuration(op.index)?;
+        let configuration = state.modules.tls_contexts.configuration(op.index)?;
         unsafe {
             if op.action == "setMinProto" {
                 openssl_sys::SSL_CTX_set_min_proto_version(configuration.as_ptr(), version)
@@ -124,7 +124,7 @@ pub(super) fn set_dh_param(
 /// Enables OpenSSL's automatic Diffie-Hellman parameter selection.
 fn automatic_dh(op: &Operation<'_>) -> Result<(), RootedError> {
     let mut state = op.shared.borrow_mut();
-    let configuration = state.tls_contexts.configuration(op.index)?;
+    let configuration = state.modules.tls_contexts.configuration(op.index)?;
     let success = unsafe { openssl_sys::SSL_CTX_set_dh_auto(configuration.as_ptr(), 1) };
     if success != 1 {
         return Err(RootedError::host("automatic DH configuration failed"));
@@ -154,6 +154,7 @@ fn explicit_dh(context: &mut NativeContext<'_>, op: &Operation<'_>) -> Result<Ro
     let result = op
         .shared
         .borrow_mut()
+        .modules
         .tls_contexts
         .configuration(op.index)?
         .set_tmp_dh(&dh);
@@ -184,6 +185,7 @@ pub(super) fn set_session_id_context(
     let result = op
         .shared
         .borrow_mut()
+        .modules
         .tls_contexts
         .configuration(op.index)?
         .set_session_id_context(&bytes);
@@ -202,7 +204,7 @@ pub(super) fn set_session_timeout(
         .ok_or_else(|| RootedError::host("TLS timeout requires an integer"))?
         as std::ffi::c_long;
     let mut state = op.shared.borrow_mut();
-    let configuration = state.tls_contexts.configuration(op.index)?;
+    let configuration = state.modules.tls_contexts.configuration(op.index)?;
     unsafe {
         SSL_CTX_set_timeout(configuration.as_ptr(), timeout);
     }
@@ -266,7 +268,7 @@ pub(super) fn get_ticket_keys(
 /// The ticket key layout OpenSSL reports for `op`'s configuration: Node's 48 bytes or OpenSSL 3.5's 80.
 fn ticket_key_layout(op: &Operation<'_>) -> Result<usize, RootedError> {
     let mut state = op.shared.borrow_mut();
-    let configuration = state.tls_contexts.configuration(op.index)?;
+    let configuration = state.modules.tls_contexts.configuration(op.index)?;
     let key_len = unsafe {
         openssl_sys::SSL_CTX_ctrl(
             configuration.as_ptr(),
@@ -289,7 +291,7 @@ fn ticket_keys_ctrl(
     keys: &mut [u8],
 ) -> Result<std::ffi::c_long, RootedError> {
     let mut state = op.shared.borrow_mut();
-    let configuration = state.tls_contexts.configuration(op.index)?;
+    let configuration = state.modules.tls_contexts.configuration(op.index)?;
     let result = unsafe {
         openssl_sys::SSL_CTX_ctrl(
             configuration.as_ptr(),

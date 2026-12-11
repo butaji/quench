@@ -6,7 +6,7 @@
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{arg, define, functions, node_state, Context};
+use crate::modules::js::{Context, arg, define, functions, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 
 #[path = "report_configuration_shared_vm/api.rs"]
@@ -224,12 +224,16 @@ fn cached(
     build: fn(&mut Context<'_>) -> Result<RootId, RootedError>,
 ) -> Result<RootId, RootedError> {
     let state = node_state(context);
-    if let Some(value) = state.borrow().builtin_cache.get(key).copied() {
+    if let Some(value) = state.borrow().apis.builtin_cache.get(key).copied() {
         return Ok(value);
     }
     let value = build(context)?;
     let value = context.retain(value)?;
-    state.borrow_mut().builtin_cache.insert(key.into(), value);
+    state
+        .borrow_mut()
+        .apis
+        .builtin_cache
+        .insert(key.into(), value);
     Ok(value)
 }
 

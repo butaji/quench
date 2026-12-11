@@ -139,6 +139,7 @@ pub(crate) fn owner(
     let shared = node_state(context);
     let identities = shared
         .borrow()
+        .modules
         .tls_contexts
         .entries
         .iter()
@@ -164,6 +165,7 @@ pub(crate) fn register(
     let identity = context.host_weak_root(object)?;
     node_state(context)
         .borrow_mut()
+        .modules
         .tls_contexts
         .register(identity);
     Ok(context.undefined())
@@ -209,6 +211,7 @@ pub(crate) fn initialize(
     protocol::apply_protocol_bounds(context, &configuration, min, max)?;
     node_state(context)
         .borrow_mut()
+        .modules
         .tls_contexts
         .initialize(index, configuration);
     Ok(context.undefined())
@@ -259,7 +262,7 @@ pub(crate) fn set_options(
     };
     let shared = node_state(context);
     let mut state = shared.borrow_mut();
-    let configuration = state.tls_contexts.configuration(index)?;
+    let configuration = state.modules.tls_contexts.configuration(index)?;
     unsafe {
         openssl_sys::SSL_CTX_set_options(configuration.as_ptr(), (value as i64) as _);
     }
@@ -287,7 +290,7 @@ fn protocol_version(
     let index = owner(context, receiver)?;
     let shared = node_state(context);
     let mut state = shared.borrow_mut();
-    let configuration = state.tls_contexts.configuration(index)?;
+    let configuration = state.modules.tls_contexts.configuration(index)?;
     let version = unsafe {
         if minimum {
             openssl_sys::SSL_CTX_get_min_proto_version(configuration.as_ptr())
@@ -338,12 +341,17 @@ impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         super::sessions::cleanup(runtime);
         let shared = runtime.host_mut().shared_state();
-        let entries = std::mem::take(&mut shared.borrow_mut().tls_contexts.entries);
+        let entries = std::mem::take(&mut shared.borrow_mut().modules.tls_contexts.entries);
         for entry in entries {
             runtime.release_host_weak_root(entry.identity);
         }
-        shared.borrow_mut().tls_contexts.transport_errors.clear();
-        let api = shared.borrow_mut().tls_contexts.api.take();
+        shared
+            .borrow_mut()
+            .modules
+            .tls_contexts
+            .transport_errors
+            .clear();
+        let api = shared.borrow_mut().modules.tls_contexts.api.take();
         if let Some(api) = api {
             runtime.release_root(api);
         }
@@ -354,6 +362,7 @@ impl crate::host::Teardown for State {
         let shared = runtime.host_mut().shared_state();
         let dead = shared
             .borrow()
+            .modules
             .tls_contexts
             .entries
             .iter()
@@ -363,7 +372,12 @@ impl crate::host::Teardown for State {
             })
             .collect::<Vec<_>>();
         for index in dead.into_iter().rev() {
-            let entry = shared.borrow_mut().tls_contexts.entries.remove(index);
+            let entry = shared
+                .borrow_mut()
+                .modules
+                .tls_contexts
+                .entries
+                .remove(index);
             runtime.release_host_weak_root(entry.identity);
         }
     }

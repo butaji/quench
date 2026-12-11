@@ -415,7 +415,7 @@ fn wait_for_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) {
 pub(super) fn has_referenced_shared_work(
     shared_state: &Rc<RefCell<crate::host::SharedNodeState>>,
 ) -> bool {
-    crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
+    crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().modules.stdin)
         || has_work_besides_stdin(shared_state)
 }
 
@@ -433,7 +433,7 @@ fn has_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNodeState
 /// Whether referenced work other than timers and immediates is pending: work the loop polls
 /// for at the subsystems' poll interval. Without it the loop sleeps until the next timer.
 fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().stdin)
+    crate::modules::process_stdin_shared_vm::has_work(&shared_state.borrow().modules.stdin)
         || has_polled_work_besides_stdin(shared_state)
 }
 
@@ -443,10 +443,10 @@ fn has_polled_shared_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState
 /// loop through its wake descriptor (napi, DNS, native connects and tasks) are not listed.
 fn has_unwatched_polled_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     let state = shared_state.borrow();
-    crate::modules::process_stdin_shared_vm::has_work(&state.stdin)
+    crate::modules::process_stdin_shared_vm::has_work(&state.modules.stdin)
         || state.scheduler.has_shared_worker_polls()
-        || state.udp.has_work()
-        || state.dns.has_work()
+        || state.modules.udp.has_work()
+        || state.modules.dns.has_work()
         || crate::modules::pipe_binding::has_work(&state)
         || crate::modules::child_process_ipc_shared_vm::has_work(&state)
         || crate::modules::worker_shared_vm::has_work(shared_state)
@@ -466,8 +466,8 @@ fn has_polled_work_besides_stdin(shared_state: &Rc<RefCell<crate::host::SharedNo
 /// Whether a pipe, socket, child process, napi, worker or DNS source has work to poll.
 fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
     crate::modules::pipe_binding::has_work(&shared_state.borrow())
-        || shared_state.borrow().udp.has_work()
-        || shared_state.borrow().dns.has_work()
+        || shared_state.borrow().modules.udp.has_work()
+        || shared_state.borrow().modules.dns.has_work()
         || crate::modules::child_process_ipc_shared_vm::has_work(&shared_state.borrow())
         || crate::modules::child_process_shared_vm::has_pending(shared_state)
         || crate::modules::net_shared_vm::has_work(&shared_state.borrow().tcp)
@@ -478,9 +478,11 @@ fn has_polled_io_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) 
 /// Whether a file watcher has work, or the HMR watcher, which keeps the process alive as a
 /// file watch does.
 fn has_polled_watch_work(shared_state: &Rc<RefCell<crate::host::SharedNodeState>>) -> bool {
-    super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().fs_watch)
-        || super::super::fs_stat_watch_shared_vm::has_work(&shared_state.borrow().fs_stat_watch)
-        || shared_state.borrow().hmr.is_some()
+    super::super::fs_watch_shared_vm::has_work(&shared_state.borrow().modules.fs_watch)
+        || super::super::fs_stat_watch_shared_vm::has_work(
+            &shared_state.borrow().modules.fs_stat_watch,
+        )
+        || shared_state.borrow().loader.hmr.is_some()
 }
 
 #[cfg(test)]

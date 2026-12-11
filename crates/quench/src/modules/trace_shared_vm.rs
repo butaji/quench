@@ -119,7 +119,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     // Node disables trace_events inside Worker isolates because the tracing
     // provider is owned by the process main thread. Keep the module unavailable
     // in the same way instead of exposing an isolated per-worker trace facade.
-    if node_state(context).borrow().messaging.is_worker() {
+    if node_state(context).borrow().modules.messaging.is_worker() {
         return Err(throw_plain_coded(
             context,
             Plain::Error,
@@ -283,6 +283,7 @@ pub(crate) fn record(
     let category = required_string(context, args.get(1).copied().unwrap_or(absent), "category")?;
     if !node_state(context)
         .borrow()
+        .modules
         .trace
         .category_enabled(&category)
     {
@@ -297,7 +298,7 @@ pub(crate) fn record(
         return Err(context.throw(error));
     }
     let data = event_data(context, args.get(4).copied().unwrap_or(absent))?;
-    node_state(context).borrow_mut().trace.record(
+    node_state(context).borrow_mut().modules.trace.record(
         &category,
         &name,
         Phase::from_code(phase),

@@ -161,12 +161,12 @@ fn reclaim_at_collection(
     let hash = binding.hash;
     let runtime = &mut binding.runtime;
     let shared = runtime.host_mut().shared_state();
-    let allocated = shared.borrow().crypto_hashes.handles.len();
+    let allocated = shared.borrow().modules.crypto_hashes.handles.len();
     for &handle in handles.iter().step_by(RELEASE_STRIDE) {
         runtime.release_root(handle);
     }
     runtime.collect(&binding.program).unwrap();
-    let vacancies = shared.borrow().crypto_hashes.free.len();
+    let vacancies = shared.borrow().modules.crypto_hashes.free.len();
     assert_eq!(
         vacancies,
         handles.len() / RELEASE_STRIDE + ALGORITHMS.len() * 2
@@ -174,8 +174,11 @@ fn reclaim_at_collection(
     let replacements: Vec<_> = (0..vacancies)
         .map(|_| runtime.construct_rooted(hash, hash, &[algorithm]).unwrap())
         .collect();
-    assert_eq!(shared.borrow().crypto_hashes.handles.len(), allocated);
-    assert!(shared.borrow().crypto_hashes.free.is_empty());
+    assert_eq!(
+        shared.borrow().modules.crypto_hashes.handles.len(),
+        allocated
+    );
+    assert!(shared.borrow().modules.crypto_hashes.free.is_empty());
     replacements
 }
 
@@ -213,8 +216,8 @@ fn release_all_and_collect(binding: &mut Binding, kept: Vec<RootId>, survivor: R
     }
     runtime.collect(&binding.program).unwrap();
     let shared = runtime.host_mut().shared_state();
-    assert!(shared.borrow().crypto_hashes.handles.is_empty());
-    assert!(shared.borrow().crypto_hashes.free.is_empty());
+    assert!(shared.borrow().modules.crypto_hashes.handles.is_empty());
+    assert!(shared.borrow().modules.crypto_hashes.free.is_empty());
 }
 
 #[test]

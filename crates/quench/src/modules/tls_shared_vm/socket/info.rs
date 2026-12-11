@@ -44,7 +44,7 @@ pub(crate) fn info(
         let ssl = socket
             .and_then(|id| crate::modules::net_shared_vm::tls_info(&state.tcp, id))
             .or_else(|| {
-                state.tls_contexts.sessions.entries[session]
+                state.modules.tls_contexts.sessions.entries[session]
                     .pending
                     .as_ref()
                     .map(|pending| pending.ssl.as_ref())

@@ -46,13 +46,14 @@ pub(crate) fn ciphers(
     _: &[quench_runtime::RootId],
 ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
     let shared = node_state(context);
-    if shared.borrow().tls_contexts.ciphers.is_none() {
+    if shared.borrow().modules.tls_contexts.ciphers.is_none() {
         let names = discover()
             .map_err(|errors| super::super::crypto_error_shared_vm::decorated(context, errors))?;
-        shared.borrow_mut().tls_contexts.ciphers = Some(names);
+        shared.borrow_mut().modules.tls_contexts.ciphers = Some(names);
     }
     let names = shared
         .borrow()
+        .modules
         .tls_contexts
         .ciphers
         .as_ref()
@@ -146,6 +147,7 @@ fn requested_kind(
 fn configured_defaults(context: &mut quench_runtime::NativeContext<'_>) -> Option<Vec<String>> {
     node_state(context)
         .borrow()
+        .modules
         .tls_contexts
         .default_ca_certificates
         .clone()
@@ -209,6 +211,7 @@ fn set_default_ca_certificates(
     }
     node_state(context)
         .borrow_mut()
+        .modules
         .tls_contexts
         .default_ca_certificates = Some(certificates);
     Ok(context.undefined())

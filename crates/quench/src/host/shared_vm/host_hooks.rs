@@ -189,7 +189,7 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn initializes_import_meta(&self) -> bool {
-        self.shared_state.borrow().hmr.is_some()
+        self.shared_state.borrow().loader.hmr.is_some()
     }
 
     fn initialize_import_meta(

@@ -17,7 +17,7 @@ fn seed_active_network_state(runtime: &mut Runtime<NodeHost>) {
     let closing_root = runtime.string_rooted("closing");
     let shared = runtime.host_mut().shared_state();
     let mut state = shared.borrow_mut();
-    let _ = &mut *state.tls_contexts;
+    let _ = &mut *state.modules.tls_contexts;
     let socket_id = native_tcp_create(&mut state.tcp).unwrap();
     let server_id = native_tcp_create(&mut state.tcp).unwrap();
     let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));

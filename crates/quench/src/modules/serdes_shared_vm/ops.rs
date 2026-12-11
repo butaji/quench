@@ -101,6 +101,7 @@ fn with_serializer<T>(
     let id = handle(c, receiver)?;
     let taken = state(c)
         .borrow_mut()
+        .modules
         .serdes
         .serializers
         .get_mut(&id)
@@ -109,7 +110,13 @@ fn with_serializer<T>(
         return Err(throw_error(c, "Serializer is busy or released"));
     };
     let result = operation(c, &mut serializer);
-    match state(c).borrow_mut().serdes.serializers.get_mut(&id) {
+    match state(c)
+        .borrow_mut()
+        .modules
+        .serdes
+        .serializers
+        .get_mut(&id)
+    {
         Some(entry) => entry.serializer = Some(serializer),
         None => drop(serializer),
     }
@@ -124,6 +131,7 @@ fn with_deserializer<T>(
     let id = handle(c, receiver)?;
     let taken = state(c)
         .borrow_mut()
+        .modules
         .serdes
         .deserializers
         .get_mut(&id)
@@ -132,7 +140,13 @@ fn with_deserializer<T>(
         return Err(throw_error(c, "Deserializer is busy or released"));
     };
     let result = operation(c, &mut deserializer);
-    match state(c).borrow_mut().serdes.deserializers.get_mut(&id) {
+    match state(c)
+        .borrow_mut()
+        .modules
+        .serdes
+        .deserializers
+        .get_mut(&id)
+    {
         Some(entry) => entry.deserializer = Some(deserializer),
         None => drop(deserializer),
     }
