@@ -15,6 +15,14 @@ pub(super) const METHOD_CACHE_WAYS: usize = 2;
 /// recorded entry, the empty entry included.
 const NON_OBJECT_RECEIVER_SHAPE: u32 = u32::MAX - 1;
 
+/// What a method refill's walk found: the data property `callee` on `owner`, the receiver
+/// itself at `depth` 0 else the prototype `depth` links up.
+struct MethodHolder {
+    owner: Value,
+    depth: u16,
+    callee: Value,
+}
+
 impl Vm {
     pub(super) fn invalidate_method_caches(&mut self) {
         self.clear_method_caches(1);
@@ -147,8 +155,14 @@ impl Vm {
                 .or_default()
                 .push(site as u32);
         }
+        // A way whose fact retired is free again: its owner changed, so the site has not
+        // met more receivers than its ways hold.
+        if let Some(retired) = entries.iter().position(|entry| entry.fact.retired()) {
+            entries[retired] = cache;
+            return;
+        }
         if entries.iter().any(|entry| entry.records_same(&cache)) || entries[1].target.is_none() {
-            entries[1] = entries[0];
+            entries.swap(0, 1);
             entries[0] = cache;
             return;
         }
@@ -157,7 +171,7 @@ impl Vm {
             len: (METHOD_CACHE_WAYS + 1) as u8,
             entries: [EMPTY_METHOD_CACHE; crate::vm::tier_policy::POLYMORPHISM],
         };
-        set.entries[..METHOD_CACHE_WAYS].copy_from_slice(entries);
+        set.entries[..METHOD_CACHE_WAYS].clone_from_slice(entries);
         set.entries[METHOD_CACHE_WAYS] = cache;
         self.method
             .caches
@@ -167,37 +181,12 @@ impl Vm {
 }
 
 impl Vm {
-    /// The holder a method guard recorded, for a lookup of `atom` on `receiver` whose entry
-    /// already matched the receiver's shape and prototype. The receiver's own kind is tested
-    /// by its shape (`shape_property_lookup`), a depth-0 guard names the receiver itself, and
-    /// the holder is the recorded object, which still answers `atom` only while its shape is
-    /// the recorded `owner_shape`. The intermediate prototypes are not walked: each one's
-    /// shape and prototype are kept by invalidation, not by a compare on every hit. A property
-    /// added to an intermediate prototype drops the entry (`invalidate_method_caches_for_prototype_add`),
-    /// a removal drops it through its key (`invalidate_method_caches_for_key`), and a change of
-    /// an intermediate's prototype flushes every cache (`set_prototype_of`). The holder's own
-    /// layout is still compared here, so a changed holder misses as the walk did.
-    #[inline(always)]
-    fn method_cache_holder(
-        &self,
-        receiver: Value,
-        atom: Atom,
-        guard: MethodGuard,
-    ) -> Option<&Object> {
-        self.shape_property_lookup(receiver, atom)?;
-        if guard.depth == 0 && receiver != guard.owner {
-            return None;
-        }
-        let holder = self.object_data(guard.owner)?;
-        (holder.shape() == guard.owner_shape).then_some(holder)
-    }
-
     /// The data property `atom` of `receiver` that a method refill caches, found in one walk of
-    /// its prototype chain: the guard naming the holder that owns it (with the holder's depth)
-    /// and the property's value. The walk runs no guest code, so the guard describes the chain as
+    /// its prototype chain: the holder that owns it, its depth, and the property's value. The walk runs no guest code,
+    /// so the holder describes the chain as
     /// it was when the property was found. `None` for an accessor or a link a shape cannot
     /// answer; the caller then reads through `get_field_cached`.
-    fn method_cache_lookup(&self, receiver: Value, atom: Atom) -> Option<(MethodGuard, Value)> {
+    fn method_cache_lookup(&self, receiver: Value, atom: Atom) -> Option<MethodHolder> {
         let receiver_shape = self.object_data(receiver)?.shape();
         if self.shape_is_dictionary(receiver_shape) {
             return None;
@@ -209,7 +198,7 @@ impl Vm {
             self.heap.object_record(owner)?;
             let data = self.shape_property_lookup(owner, atom)?;
             if let Some(slot) = self.shape_slot(data.shape(), atom) {
-                return self.method_cache_data_guard(owner, key, depth, data, slot);
+                return self.method_cache_data_holder(owner, key, depth, data, slot);
             }
             if self.property_attributes(owner, key).is_some() {
                 return None;
@@ -222,16 +211,16 @@ impl Vm {
         }
     }
 
-    /// The guard for the data property at `slot` of `owner`, the holder a walk found at `depth`,
-    /// with the property's value. `None` for an accessor or a slot a guard cannot name.
-    fn method_cache_data_guard(
+    /// The data property at `slot` of `owner`, the holder a walk found at `depth`, with the
+    /// property's value. `None` for an accessor or a slot past `u16`.
+    fn method_cache_data_holder(
         &self,
         owner: Value,
         key: super::property_key::PropertyKey,
         depth: u16,
         data: &Object,
         slot: usize,
-    ) -> Option<(MethodGuard, Value)> {
+    ) -> Option<MethodHolder> {
         // The slot the shape resolved serves the attributes too, so it is not looked up again.
         if slot > u16::MAX as usize
             || self
@@ -244,13 +233,11 @@ impl Vm {
         if self.is_accessor_pair(data.shape(), value) {
             return None;
         }
-        let guard = MethodGuard {
+        Some(MethodHolder {
             owner,
-            owner_shape: data.shape(),
-            slot: slot as u16,
             depth,
-        };
-        Some((guard, value))
+            callee: value,
+        })
     }
 }
 
@@ -283,42 +270,73 @@ impl Vm {
             );
         }
 
-        let (callee, guard) =
+        let (callee, holder) =
             self.method_refill_read(p, this, metadata.atom, metadata.cache, specialized)?;
-        self.record_method_refill(cache_site, key, (this, metadata.atom), (callee, guard));
+        if let Some(holder) = holder {
+            self.record_method_refill(cache_site, key, (this, metadata.atom), holder);
+        }
         self.call_value_with_target_from_frame(p, callee, this, arguments.as_slice(), None)
     }
 
-    /// Records the method a refill read found, when its guard names a callable target.
+    /// Records the method a refill read found on `holder`, when it is a callable target whose
+    /// owner can hold a fact: the owner is marked (a prototype, or the receiver as an own
+    /// constant) so a write to its values or a change of its layout retires the entry's watch.
     fn record_method_refill(
         &mut self,
         cache_site: usize,
         (shape, proto): (u32, Value),
         (this, atom): (Value, Atom),
-        (callee, guard): (Value, Option<MethodGuard>),
+        MethodHolder {
+            owner,
+            depth,
+            callee,
+        }: MethodHolder,
     ) {
-        if let Some(guard) = guard
-            && self.heap.is_function_value(callee)
-            && let Ok(target) = self.call_target(callee)
-        {
-            let cache_proto = if guard.depth == 0 { this } else { proto };
-            self.record_method_cache(
-                cache_site,
-                MethodCache {
-                    shape,
-                    atom,
-                    proto: cache_proto,
-                    callee,
-                    guard,
-                    target: Some(target),
-                },
-            );
+        if !self.heap.is_function_value(callee) {
+            return;
         }
+        let Ok(target) = self.call_target(callee) else {
+            return;
+        };
+        let Some(watch) = self.method_owner_watch(owner, depth) else {
+            return;
+        };
+        let cache_proto = if depth == 0 { this } else { proto };
+        self.record_method_cache(
+            cache_site,
+            MethodCache {
+                shape,
+                atom,
+                proto: cache_proto,
+                callee,
+                fact: MethodFact {
+                    owner,
+                    depth,
+                    watch: Some(watch),
+                },
+                target: Some(target),
+            },
+        );
+    }
+
+    /// The watch on `owner`'s values and own layout, the holder at `depth` of a method read,
+    /// marked first so its writes retire it; `None` where the reader table is full.
+    fn method_owner_watch(
+        &mut self,
+        owner: Value,
+        depth: u16,
+    ) -> Option<crate::heap::PrototypeValueWatch> {
+        if depth == 0 {
+            self.heap.mark_own_constant(owner)?;
+        } else {
+            self.heap.mark_prototype(owner);
+        }
+        crate::heap::watch_prototype_values(self.heap.object(owner)?.exact_shape())
     }
 }
 
 impl Vm {
-    /// The callee a method site's miss reads, with the guard that caches it when one exists. A
+    /// The callee a method site's miss reads, with the holder that caches it when one exists. A
     /// specialized site takes a single walk (`method_cache_lookup`), which yields the holder and
     /// the value together. The walk comes after `prepare_named_function_info_lookup`, which the
     /// read prepares first and which can change a function's shape. An accessor, a lookup the
@@ -330,11 +348,11 @@ impl Vm {
         atom: Atom,
         cache: u16,
         specialized: bool,
-    ) -> Result<(Value, Option<MethodGuard>), JsError> {
+    ) -> Result<(Value, Option<MethodHolder>), JsError> {
         if specialized {
             self.prepare_named_function_info_lookup(this, atom);
-            if let Some((guard, callee)) = self.method_cache_lookup(this, atom) {
-                return Ok((callee, Some(guard)));
+            if let Some(holder) = self.method_cache_lookup(this, atom) {
+                return Ok((holder.callee, Some(holder)));
             }
         }
         Ok((self.get_field_cached(p, this, atom, cache)?, None))
@@ -350,7 +368,7 @@ impl Vm {
 
     /// The method of `this` the caches of `cache_site` serve for `atom` under `key` (its shape and
     /// prototype), with its call target and the cache tier that served it (the inline ways, then
-    /// the megamorphic set): the entry whose owner still holds the same callee. `specialized` is
+    /// the megamorphic set): the entry whose fact still holds. `specialized` is
     /// whether the program and the VM use the caches at all.
     fn cached_method(
         &self,
@@ -366,7 +384,7 @@ impl Vm {
             .iter()
             .enumerate()
             .find(|(_, entry)| serves(entry))
-            .map(|(tier, entry)| (*entry, tier));
+            .map(|(tier, entry)| (entry, tier));
         // The megamorphic set is the tier after the inline ways, read at the index its site
         // recorded when the set was made, so no scan over the sets.
         let megamorphic = || {
@@ -378,15 +396,15 @@ impl Vm {
                     set.entries[..usize::from(set.len)]
                         .iter()
                         .find(|entry| serves(entry))
-                        .copied()
                 })
                 .map(|entry| (entry, METHOD_CACHE_WAYS))
         };
         let (entry, tier) = inline.or_else(megamorphic)?;
-        let holder = self.method_cache_holder(this, atom, entry.guard)?;
-        let callee = self.heap.property_get(holder, entry.guard.slot as usize)?;
-        (entry.callee == callee).then_some(())?;
-        Some((callee, entry.target?, tier))
+        // The receiver's own kind is tested by its shape: a shape answers the lookup only for
+        // the kinds it was recorded on. The owner's values and layout are the entry's fact.
+        self.shape_property_lookup(this, atom)?;
+        (entry.fact.depth != 0 || this == entry.fact.owner).then_some(())?;
+        Some((entry.callee, entry.target?, tier))
     }
 
     /// The method `atom` of `this` that method site `site` caches, loaded as `call_method_site_safe`
@@ -423,7 +441,10 @@ impl MethodCache {
     /// is `proto` (or that is itself the recorded prototype).
     #[inline(always)]
     fn serves(&self, shape: u32, atom: Atom, proto: Value, this: Value) -> bool {
-        self.shape == shape && self.atom == atom && (self.proto == proto || self.proto == this)
+        self.shape == shape
+            && self.atom == atom
+            && (self.proto == proto || self.proto == this)
+            && self.fact.holds()
     }
 }
 
@@ -436,6 +457,11 @@ impl MethodCacheSet {
         if let Some(entry) = self.entries[..len]
             .iter_mut()
             .find(|entry| entry.records_same(&cache))
+        {
+            *entry = cache;
+        } else if let Some(entry) = self.entries[..len]
+            .iter_mut()
+            .find(|entry| entry.fact.retired())
         {
             *entry = cache;
         } else if len < crate::vm::tier_policy::POLYMORPHISM {
