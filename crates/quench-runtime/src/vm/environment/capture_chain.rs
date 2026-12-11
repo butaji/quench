@@ -217,7 +217,7 @@ impl Vm {
 
     /// `slot` at the end of a capture walk `walked_capture_slots` remembers, when that end is
     /// a function environment holding the slot densely; `None` leaves the read to the walk.
-    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
+    #[inline(always)]
     pub fn remembered_capture(
         &self,
         env: Value,
@@ -229,13 +229,12 @@ impl Vm {
         if walk.depth != depth
             || walk.cache.env != env
             || walk.cache.captured != captured
-            || walk.cache.epoch != self.cache_epochs.gc
             || walk.cache.slots.is_null()
             || walk.cache.root.is_some()
         {
             return None;
         }
-        // SAFETY: as `walked_capture_slots`: the walk ends at a live cell this collection.
+        // SAFETY: as `walked_capture_slots`: the walk ends at a live cell; a collection clears it.
         unsafe { &*walk.cache.slots }
             .dense()?
             .dense_plain(usize::from(slot))
@@ -243,37 +242,35 @@ impl Vm {
 
     /// `environment_capture_slots` through the walks it remembers (`capture_walks`): a walk
     /// from the same environment, equally its own or not, to the same depth in the same
-    /// collection ends at the same live cell, whose slot storage never moves.
-    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the capture walks in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
+    /// collection ends at the same live cell, whose slot storage never moves. A collection clears
+    /// every walk (`Vm::forget_capture_walks`), so a hit compares no epoch.
+    #[inline(always)]
     pub fn walked_capture_slots(
         &mut self,
         env: Value,
         captured: bool,
         depth: u16,
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
-        let epoch = self.cache_epochs.gc;
         let index = capture_walk_index(env, depth)?;
         let walk = &self.call.capture_walks[index];
         if walk.depth == depth
             && walk.cache.env == env
             && walk.cache.captured == captured
-            && walk.cache.epoch == epoch
             && !walk.cache.slots.is_null()
         {
             return Some((walk.cache.slots, walk.cache.root));
         }
-        self.refill_capture_walk(index, env, captured, depth, epoch)
+        self.refill_capture_walk(index, env, captured, depth)
     }
 
     /// Resolves the capture slots of `env` at `depth` on a walk-cache miss, and stores them in walk
-    /// `index` for the current epoch.
+    /// `index` until the next collection.
     fn refill_capture_walk(
         &mut self,
         index: usize,
         env: Value,
         captured: bool,
         depth: u16,
-        epoch: u64,
     ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
         let (slots, root) = self.environment_capture_slots(env, captured, depth)?;
         let slots: *const crate::heap::EnvironmentSlots = slots;
@@ -282,7 +279,6 @@ impl Vm {
             cache: CaptureCache {
                 env,
                 captured,
-                epoch,
                 slots,
                 root,
             },
@@ -290,9 +286,20 @@ impl Vm {
         Some((slots, root))
     }
 
+    /// Clears every remembered capture walk and every frame's innermost capture slots, on the
+    /// stack and in the frame pool: a collection may free or move the cells they name. Suspended
+    /// frames are kept as records (`FrameRecord`), which hold none.
+    #[cold]
+    pub(in crate::vm) fn forget_capture_walks(&mut self) {
+        self.call.capture_walks.clear();
+        for frame in self.frames.iter_mut().chain(self.reuse.frames.iter_mut()) {
+            frame.capture_cache = CaptureCache::EMPTY;
+        }
+    }
+
     /// The frame's cached innermost slots and root program while the cache is current
-    /// (`cached_direct_capture`).
-    #[inline(always)] // AUDIT(TOD-2538 #7) open work order (do it, then delete this comment; never delete it unfixed): delete the per-use gc epoch compare here; clear the frame capture caches in Vm::collect_inner (vm/gc.rs) so a hit needs no gc check.
+    /// (`cached_direct_capture`). A collection clears it (`Vm::forget_capture_walks`).
+    #[inline(always)]
     pub fn current_capture_slots(
         &self,
         frame: usize,
@@ -301,15 +308,13 @@ impl Vm {
         let cache = &frame.capture_cache;
         (cache.env == frame.env
             && cache.captured == frame.captured
-            && cache.epoch == self.cache_epochs.gc
             && !cache.slots.is_null())
         .then_some((cache.slots, cache.root))
     }
 
     /// `direct_capture` through the frame's cached innermost slots. The cache names the
-    /// environment, whether it is the frame's own, and the collection it was taken in: while
-    /// all three are unchanged the walk ends at the same live cell, whose slot storage never
-    /// moves.
+    /// environment and whether it is the frame's own, and a collection clears it: while both are
+    /// unchanged the walk ends at the same live cell, whose slot storage never moves.
     #[inline(always)]
     pub fn cached_direct_capture(&mut self, frame: usize, depth: u16, slot: u16) -> Option<Value> {
         self.cached_capture(frame, depth, slot, Self::owned_capture)
@@ -335,20 +340,18 @@ impl Vm {
         if depth != 0 {
             let (env, captured) = (self.frames[frame].env, self.frames[frame].captured);
             let (slots, root) = self.walked_capture_slots(env, captured, depth)?;
-            // SAFETY: as `walked_capture_slots`: the walk ends at a live cell this collection.
+            // SAFETY: as `walked_capture_slots`: the walk ends at a live cell; a collection clears it.
             return Some(read(self, unsafe { &*slots }, root, slot));
         }
         let (slots, root) = if let Some(current) = self.current_capture_slots(frame) {
             current
         } else {
-            let epoch = self.cache_epochs.gc;
             let (env, captured) = (self.frames[frame].env, self.frames[frame].captured);
             let (slots, root) = self.environment_capture_slots(env, captured, 0)?;
             let slots: *const crate::heap::EnvironmentSlots = slots;
             self.frames[frame].capture_cache = CaptureCache {
                 env: self.frames[frame].env,
                 captured: self.frames[frame].captured,
-                epoch,
                 slots,
                 root,
             };

@@ -143,12 +143,12 @@ impl AccessorCall {
         let LeafRead::Field {
             base: field_base,
             kind: RETURNING_FIELD_OWN,
-            cache,
+            cache_site,
         } = unsafe { LeafRead::of(&target) }?
         else {
             return None;
         };
-        let entry = vm.field_cache_entry(cache);
+        let entry = vm.field_cache_entry(cache_site);
         let receiver = vm
             .heap_reads()
             .object_record_by_id(base.direct_object_index()?);

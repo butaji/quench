@@ -271,7 +271,7 @@ impl Vm {
         }
 
         let (callee, holder) =
-            self.method_refill_read(p, this, metadata.atom, metadata.cache, specialized)?;
+            self.method_refill_read(p, this, metadata.atom, metadata.cache_site, specialized)?;
         if let Some(holder) = holder {
             self.record_method_refill(cache_site, key, (this, metadata.atom), holder);
         }

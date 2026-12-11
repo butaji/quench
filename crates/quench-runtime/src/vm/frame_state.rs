@@ -73,8 +73,8 @@ pub struct Frame {
     pub fixed_this: bool,
 }
 
-/// A frame's innermost capture slots, valid for `env` until the collection after `epoch`
-/// (`Vm::cached_direct_capture`).
+/// A frame's innermost capture slots, valid for `env` until the next collection, which clears
+/// every one (`Vm::forget_capture_walks`, `Vm::cached_direct_capture`).
 #[quench_macros::test_visible]
 #[derive(Clone, Copy)]
 pub(crate) struct CaptureCache {
@@ -82,7 +82,6 @@ pub(crate) struct CaptureCache {
     /// Whether `env` is the frame's own environment, which the walk steps past; a
     /// pooled frame can later run a closure whose parent is that same environment.
     pub(in crate::vm) captured: bool,
-    pub(in crate::vm) epoch: u64,
     pub(in crate::vm) slots: *const crate::heap::EnvironmentSlots,
     /// The program of a root environment, whose projected slots are read elsewhere
     /// (`owned_capture`); `None` for a function's environment.
@@ -93,7 +92,6 @@ impl CaptureCache {
     pub(in crate::vm) const EMPTY: Self = Self {
         env: Value::NULL,
         captured: false,
-        epoch: 0,
         slots: std::ptr::null(),
         root: None,
     };
