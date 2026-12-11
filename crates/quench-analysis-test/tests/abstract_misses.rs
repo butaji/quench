@@ -110,3 +110,19 @@ fn a_sum_across_zero_never_overflows() {
     assert!(!missed);
     assert_eq!(slot.ty.int_range(), Some(IntRange { min: -8, max: 12 }));
 }
+
+#[test]
+fn a_remainder_by_a_positive_divisor_stays_below_it() {
+    use quench_runtime::staged::numeric::{NegativeZero, RemainderOperation};
+    let remainder = NumberOperation::Remainder(RemainderOperation {
+        destination: RESULT,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        domain: Domain::Int32,
+        zero: NegativeZero::Ignore,
+        divisor_nonzero: true,
+    });
+    let (missed, slot) = run(remainder, [ints(0, 1000), ints(1, 16)]);
+    assert!(!missed);
+    assert_eq!(slot.ty.int_range(), Some(IntRange { min: 0, max: 15 }));
+}

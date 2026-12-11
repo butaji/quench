@@ -21,16 +21,25 @@ pub(in crate::aot::residual) fn number(
     )?;
     match decoded {
         NumberOperation::Arithmetic(_) => arithmetic_kind(decoded, kinds, constants, truncated),
-        // `a % b` of a dividend in `0..` and a divisor in `1..`: an int32 below both, never `-0` nor NaN. Any other
-        // pair of Numbers takes the binary64 row, which never leaves.
-        NumberOperation::Remainder(numeric::RemainderOperation {
-            destination,
-            left,
-            right,
-            ..
-        }) => Some(
-            integral_remainder(destination, (left, right), kinds, constants)
-                .unwrap_or((decoded, Val::Number)),
+        // `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested),
+        // else the binary64 row, which never leaves.
+        NumberOperation::Remainder(op) => Some(
+            match super::rows::remainder(Domain::Int32, kinds, constants) {
+                Some(kind) => (
+                    NumberOperation::Remainder(numeric::RemainderOperation {
+                        domain: Domain::Int32,
+                        zero: NegativeZero::Ignore,
+                        divisor_nonzero: true,
+                        ..op
+                    }),
+                    kind,
+                ),
+                None => (
+                    decoded,
+                    super::rows::remainder(Domain::Float64, kinds, constants)
+                        .unwrap_or(Val::Number),
+                ),
+            },
         ),
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
             Some((decoded, super::rows::bitwise(operation, kinds, constants)?))
@@ -258,14 +267,15 @@ pub(in crate::aot::residual) fn inc_dec(
             instruction.boolean_flag(),
         ) {
             (kind @ (Val::Int(_) | Val::Below(..) | Val::Length(_)), Some(decrement)) => {
-                let range = kind.range().unwrap_or(IntRange::FULL);
-                match int32_step(range, decrement) {
-                    Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
-                    _ if super::super::heap::assume() => Val::Int(IntRange::FULL),
-                    _ => integer_step(range, decrement),
+                match stepped(&kind, decrement, Domain::Int32) {
+                    Some(kind) => kind,
+                    None if super::super::heap::assume() => Val::Int(IntRange::FULL),
+                    None => stepped(&kind, decrement, Domain::Float64).unwrap_or(Val::Number),
                 }
             }
-            (Val::Integer(range), Some(decrement)) => integer_step(range, decrement),
+            (kind @ Val::Integer(_), Some(decrement)) => {
+                stepped(&kind, decrement, Domain::Float64).unwrap_or(Val::Number)
+            }
             // A Number-or-`undefined` with no `null` steps as its binary64: `undefined`'s NaN steps to NaN, as
             // ToNumeric(undefined) + 1 is.
             (Val::Number | Val::Real(..) | Val::NumberOptional(false), Some(_)) => Val::Number,
@@ -278,29 +288,19 @@ pub(in crate::aot::residual) fn inc_dec(
 /// The one an update adds or subtracts: the other operand of the sum it is (`checked_present`).
 pub(in crate::aot::residual) const STEP: Val = Val::Int(IntRange { min: 1, max: 1 });
 
-/// The range `++` (or, `decrement`, `--`) of an int32 in `range` steps to, `None` past the integers it holds.
-pub(in crate::aot::residual) fn int32_step(range: IntRange, decrement: bool) -> Option<IntRange> {
-    let one = IntRange::singleton(1);
-    match decrement {
-        true => range.subtract(one),
-        false => range.checked_add(one),
-    }
+/// The kind `++` (or, `decrement`, `--`) of a number of `kind` defines in `domain`: its sum row's
+/// with the one it steps by (`None` where an int32 step may leave int32).
+fn stepped(kind: &Val, decrement: bool, domain: Domain) -> Option<Val> {
+    let operation = match decrement {
+        true => NumberArithmetic::Subtract,
+        false => NumberArithmetic::Add,
+    };
+    let one = [None, Some(1.0)];
+    super::rows::arithmetic(operation, domain, NegativeZero::Ignore, (kind, &STEP), one)
 }
 
 /// Whether `++` (or, `decrement`, `--`) of an int32 of `kind` may step past int32, which an int32 result checks.
 pub(in crate::aot::residual) fn update_overflows(kind: &Val, decrement: bool) -> bool {
     matches!(kind, Val::Int(_) | Val::Below(..) | Val::Length(_))
-        && !int32_step(kind.range().unwrap_or(IntRange::FULL), decrement)
-            .is_some_and(|stepped| stepped.fits_int32())
-}
-
-/// An update's integer result past int32, as an `Integer`: a binary64 step of an `Integer` rounds to one
-/// (`integral::arithmetic`), so a counter's range settles where rounding stops it instead of leaving the integers.
-pub(in crate::aot::residual) fn integer_step(range: IntRange, decrement: bool) -> Val {
-    let operation = if decrement {
-        NumberArithmetic::Subtract
-    } else {
-        NumberArithmetic::Add
-    };
-    integral::arithmetic(operation, range, IntRange::singleton(1)).map_or(Val::Number, Val::Integer)
+        && stepped(kind, decrement, Domain::Int32).is_none()
 }

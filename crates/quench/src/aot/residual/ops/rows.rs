@@ -10,8 +10,8 @@ use quench_runtime::staged::NumberOperation;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::numeric::{
-    ArithmeticOperation, BitwiseOperation, Domain, NegativeZero, Overflow, UnaryOperation, kind,
-    step_of,
+    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, Domain, NegativeZero, Overflow,
+    RemainderOperation, UnaryOperation, kind, step_of,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberUnary};
 
@@ -76,10 +76,7 @@ pub(in crate::aot::residual) fn arithmetic(
         overflow: Overflow::Exit,
         zero,
     });
-    match (domain, row_kind(row, operands(kinds, constants))?) {
-        (Domain::Int32, kind @ Val::Int(_)) | (Domain::Float64, kind) => Some(kind),
-        (Domain::Int32, _) => None,
-    }
+    in_domain(domain, row_kind(row, operands(kinds, constants))?)
 }
 
 /// The kind `-x` defines on an operand of kind `kind`: the int32 row's, where its operand decides
@@ -95,4 +92,39 @@ pub(in crate::aot::residual) fn negation(kind: &Val) -> Option<Val> {
     };
     let operands = [operand_slot(kind, None), Slot::ANY];
     row_kind(row(Domain::Int32), operands).or_else(|| row_kind(row(Domain::Float64), operands))
+}
+
+/// The kind `left % right` defines in `domain` over operands of `kinds` (or `constants`): an int32 row
+/// whose operands rule out a zero divisor and a `-0`, or the binary64 row.
+pub(in crate::aot::residual) fn remainder(
+    domain: Domain,
+    kinds: (&Val, &Val),
+    constants: [Option<f64>; 2],
+) -> Option<Val> {
+    let row = NumberOperation::Remainder(RemainderOperation {
+        destination: RESULT,
+        left: Operand::register(LEFT),
+        right: Operand::register(RIGHT),
+        domain,
+        zero: NegativeZero::Exit,
+        divisor_nonzero: false,
+    });
+    in_domain(domain, row_kind(row, operands(kinds, constants))?)
+}
+
+/// The kind `~x` defines on an int32 operand of kind `kind`.
+pub(in crate::aot::residual) fn complement(kind: &Val) -> Option<Val> {
+    let row = NumberOperation::BitwiseNot(BitwiseNotOperation {
+        destination: RESULT,
+        source: Operand::register(LEFT),
+    });
+    row_kind(row, [operand_slot(kind, None), Slot::ANY])
+}
+
+/// `kind` where a row in `domain` defines it: an int32 row only an int32.
+fn in_domain(domain: Domain, kind: Val) -> Option<Val> {
+    match (domain, kind) {
+        (Domain::Int32, kind @ Val::Int(_)) | (Domain::Float64, kind) => Some(kind),
+        (Domain::Int32, _) => None,
+    }
 }
