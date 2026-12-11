@@ -14,19 +14,16 @@ use crate::typed_ir::Type;
 #[path = "property_write/arm_stores.rs"]
 mod arm_stores;
 
-/// A stored value: its tagged word (`None` where no arm needs it before the VM's completion,
-/// which reads it from the register), its type, and its binary64 word where the frame holds one.
-type Stored<W> = (Option<W>, Type, Option<W>);
+/// A stored value: its tagged word and its type.
+type Stored<W> = (W, Type);
 
 /// The operands of one named store: the receiver register (`None` for `this`), the atom and site,
-/// the value's source, and the miss edge a failed guard leaves at.
-type Operands<W, M> = (Option<Register>, (u32, u16), Source<W>, M);
+/// the value's tagged word, and the miss edge a failed guard leaves at.
+type Operands<W, M> = (Option<Register>, (u32, u16), W, M);
 
 /// `base.atom = value` through cache site `site`: the stored word, or a leave at `miss`.
 /// `base` is a register, or the bound `this` for `None`; the `value` register is read tagged,
-/// with the fact the frame proved of its type. Where every arm stores into raw doubles, the
-/// register's binary64 word goes in as it is and only the VM's completion boxes it: the word
-/// answered is then that binary64 word.
+/// with the fact the frame proved of its type.
 #[inline(always)]
 pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
@@ -43,47 +40,29 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(
         _ => {}
     }
     let fact = frame.value_fact(value);
-    let (raw, tagged) = match frame.plans().store_plan(site) {
-        Some(StorePlan::Own {
-            raw_double, tagged, ..
-        }) => (raw_double, tagged),
-        Some(StorePlan::Entry) if frame.entry_slot_raw() => (true, false),
-        _ => (false, true),
-    };
-    store_register(
+    let tagged = frame.tagged(stage, value);
+    store_value(
         stage,
         frame,
         base,
-        (value, fact),
-        (raw, tagged),
+        (tagged, fact),
+        tagged,
         (atom, site),
         miss,
     )
 }
 
-/// The store of register `value`, of type `fact`: its binary64 word where `raw` says an arm takes one
-/// (the frame's Number view of it), and the tagged word where `tagged` says an arm needs it.
+/// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
 #[inline(always)]
-fn store_register<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     base: Option<Register>,
-    (value, fact): (Register, Type),
-    (raw, tagged): (bool, bool),
+    (value, fact): (S::Word, Type),
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let number = raw
-        .then(|| frame.stored_number(stage, value, miss))
-        .flatten();
-    let (stored, source) = match number {
-        Some(number) if !tagged => ((None, fact, Some(number)), Source::Register(value, number)),
-        _ => {
-            let tagged = frame.tagged(stage, value);
-            ((Some(tagged), fact, number), value_source(tagged))
-        }
-    };
-    store_value(stage, frame, base, stored, source, (atom, site), miss)
+    store_value(stage, frame, base, (value, fact), value, (atom, site), miss)
 }
 
 /// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
@@ -113,58 +92,6 @@ fn sealed_store<S: Stage, F: PropertyFrame<S>>(
     Some(word)
 }
 
-/// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
-#[inline(always)]
-pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    base: Option<Register>,
-    (value, fact): (S::Word, Type),
-    (atom, site): (u32, u16),
-    miss: S::Miss,
-) -> Option<S::Word> {
-    store_value(
-        stage,
-        frame,
-        base,
-        (Some(value), fact, None),
-        value_source(value),
-        (atom, site),
-        miss,
-    )
-}
-
-/// Where the VM's completion takes the tagged word: the word itself, or the register (whose
-/// binary64 word the in-place arms stored), read on that path alone.
-#[derive(Clone, Copy)]
-enum Source<W> {
-    Word(W),
-    Register(Register, W),
-}
-
-#[inline(always)]
-fn value_source<W>(word: W) -> Source<W> {
-    Source::Word(word)
-}
-
-impl<W: Copy> Source<W> {
-    /// The word the store answers: the tagged word, or the stored binary64 word.
-    #[inline(always)]
-    fn answer(self) -> W {
-        match self {
-            Self::Word(word) | Self::Register(_, word) => word,
-        }
-    }
-
-    #[inline(always)]
-    fn tagged<S: Stage<Word = W>, F: PropertyFrame<S>>(self, stage: &mut S, frame: &mut F) -> W {
-        match self {
-            Self::Word(word) => word,
-            Self::Register(register, _) => frame.tagged(stage, register),
-        }
-    }
-}
-
 /// The store of `stored` through `site`'s plan: in place by its arms, else by the VM's completion,
 /// which reads the tagged word from `source`.
 #[inline(always)]
@@ -173,7 +100,7 @@ fn store_value<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     base: Option<Register>,
     stored: Stored<S::Word>,
-    source: Source<S::Word>,
+    source: S::Word,
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -198,8 +125,8 @@ fn store_planned<S: Stage, F: PropertyFrame<S>>(
     plan: StorePlan<'_>,
 ) -> Option<S::Word> {
     match plan {
-        StorePlan::Entry => entry_store(stage, frame, ctx, stored),
-        StorePlan::Own { arms, join, .. } => arms_store(stage, frame, ctx, (arms, join), stored),
+        StorePlan::Entry => entry_store(stage, frame, ctx),
+        StorePlan::Own { arms, join } => arms_store(stage, frame, ctx, (arms, join), stored),
         StorePlan::Layout { id, slot, join } => {
             layout_store_answer(stage, frame, ctx, (id, slot, join), stored)
         }
@@ -212,51 +139,23 @@ fn store_planned<S: Stage, F: PropertyFrame<S>>(
         StorePlan::Polymorphic { id, slot } => {
             polymorphic_store_answer(stage, frame, ctx, (id, slot))
         }
-        StorePlan::Add => join_store(stage, frame, ctx, StoreJoin::Add, stored),
-        StorePlan::Host => join_store(stage, frame, ctx, StoreJoin::Host, stored),
-        StorePlan::Bound => join_store(stage, frame, ctx, StoreJoin::Bound, stored),
+        StorePlan::Add => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Add), stored),
+        StorePlan::Host => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Host), stored),
+        StorePlan::Bound => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Bound), stored),
         // A sealed store names its register (`set_field`); a word no register names has no sealed place here.
         StorePlan::Sealed(_) => None,
         StorePlan::Folded => Some(stage.constant(0)),
     }
 }
 
-/// A direct VM completion store (`Add`, `Host`, `Bound`) with no in-place arms.
+/// The store through the slot a loop's entry projected (`StorePlan::Entry`): the VM's completion
+/// reads the tagged word.
 #[inline(always)]
-fn join_store<S: Stage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
-    join: StoreJoin,
-    (_, fact, _): Stored<S::Word>,
-) -> Option<S::Word> {
-    let at = receiver_at(stage, frame, base, miss)?;
-    let value = source.tagged(stage, frame);
-    vm_store(stage, frame, join, at, (atom, site), (value, fact), miss)?;
-    Some(source.answer())
-}
-
-/// The store through the slot a loop's entry projected (`StorePlan::Entry`): a raw-double slot takes
-/// the binary64 word, any other the tagged word the VM's completion reads.
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
 fn entry_store<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (_, (_, site), source, miss): Operands<S::Word, S::Miss>,
-    (_, _, number): Stored<S::Word>,
+    (_, (_, site), value, miss): Operands<S::Word, S::Miss>,
 ) -> Option<S::Word> {
-    // A raw-double slot takes the binary64 word; a frame with no view of it leaves.
-    if frame.entry_slot_raw() {
-        let number = number.or_else(
-            #[inline(always)]
-            || leave(stage, miss),
-        )?;
-        return frame
-            .entry_slot_store(stage, site, number, miss)
-            .map(|()| number);
-    }
-    let value = source.tagged(stage, frame);
     frame
         .entry_slot_store(stage, site, value, miss)
         .map(|()| value)
@@ -270,7 +169,7 @@ fn layout_store_answer<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
     (id, slot, join): (u32, u16, StoreJoin),
-    (value, fact, _): Stored<S::Word>,
+    (value, fact): Stored<S::Word>,
 ) -> Option<S::Word> {
     let at = receiver_at(stage, frame, base, miss)?;
     frame.stored(
@@ -278,14 +177,14 @@ fn layout_store_answer<S: Stage, F: PropertyFrame<S>>(
         at.0,
         miss,
         #[inline(always)]
-        |stage, frame, miss| layout_store(stage, frame, at, (id, slot), value?, miss),
+        |stage, frame, miss| layout_store(stage, frame, at, (id, slot), value, miss),
         #[inline(always)]
         move |stage: &mut S, frame: &mut F, miss: S::Miss| {
-            let value = source.tagged(stage, frame);
+            let value = source;
             vm_store(stage, frame, join, at, (atom, site), (value, fact), miss)
         },
     )?;
-    Some(source.answer())
+    Some(source)
 }
 
 /// The store of a hinted site (`StorePlan::Hinted`): the record's own hint stores in place, and a
@@ -296,17 +195,17 @@ fn hinted_store_answer<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
     (id, slot, narrow, join): (u32, u16, bool, StoreJoin),
-    (_, fact, _): Stored<S::Word>,
+    (_, fact): Stored<S::Word>,
 ) -> Option<S::Word> {
     let at = receiver_at(stage, frame, base, miss)?;
-    let tagged = source.tagged(stage, frame);
+    let tagged = source;
     if frame
         .field_store_hinted(stage, at.1, atom, site, tagged, (id, slot), narrow)
         .is_none()
     {
         vm_store(stage, frame, join, at, (atom, site), (tagged, fact), miss)?;
     }
-    Some(source.answer())
+    Some(source)
 }
 
 /// The store of a polymorphic site (`StorePlan::Polymorphic`): the record's own hint, the site's
@@ -319,9 +218,9 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
     (id, slot): (u32, u16),
 ) -> Option<S::Word> {
     let at = receiver_at(stage, frame, base, miss)?;
-    let tagged = source.tagged(stage, frame);
+    let tagged = source;
     frame.field_store_polymorphic(stage, at.1, atom, site, tagged, (id, slot))?;
-    Some(source.answer())
+    Some(source)
 }
 
 /// The store through the arms of a plan (`join` where none holds): the in-place arms of the
@@ -333,12 +232,12 @@ fn arms_store<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,
     (arms, join): (&[StoreArm], StoreJoin),
-    (value, fact, number): Stored<S::Word>,
+    (value, fact): Stored<S::Word>,
 ) -> Option<S::Word> {
     let at = receiver_at(stage, frame, base, miss)?;
     let slow = #[inline(always)]
     move |stage: &mut S, frame: &mut F, miss: S::Miss| {
-        let value = source.tagged(stage, frame);
+        let value = source;
         vm_store(stage, frame, join, at, (atom, site), (value, fact), miss)
     };
     if arms.is_empty() {
@@ -349,13 +248,11 @@ fn arms_store<S: Stage, F: PropertyFrame<S>>(
             at.0,
             miss,
             #[inline(always)]
-            |stage, frame, miss| {
-                arm_stores::in_place(stage, frame, at, arms, (value, fact, number), miss)
-            },
+            |stage, frame, miss| arm_stores::in_place(stage, frame, at, arms, (value, fact), miss),
             slow,
         )?;
     }
-    Some(source.answer())
+    Some(source)
 }
 
 /// The owner and word of the receiver a store addresses: `this`, or the register `base` names.
@@ -395,11 +292,10 @@ fn tagged_through_layout<S: Stage>(
     stage: &mut S,
     (base, object): (S::Word, S::Word),
     arm: StoreArm,
-    (value, fact, _): Stored<S::Word>,
+    (value, fact): Stored<S::Word>,
     named: Option<S::Cond>,
     miss: S::Miss,
 ) -> Option<()> {
-    let value = value?;
     let fact = arm_fact(stage, arm, value, fact, miss)?;
     let offset = stage
         .site(u64::from(arm.slot) * crate::heap::NATIVE_OBJECT_LAYOUT.property_value_size as u64);
@@ -421,14 +317,6 @@ fn tagged_through_layout<S: Stage>(
         crate::typed_ir::Representation::Tagged,
     );
     Some(())
-}
-
-/// The leave of a path that takes no word: a guard no word meets, so the path goes to `miss`.
-#[inline(always)]
-fn leave<S: Stage>(stage: &mut S, miss: S::Miss) -> Option<S::Word> {
-    let zero = stage.constant(0);
-    let never = stage.ne_imm(zero, 0u32);
-    stage.guard(never, miss).map(|()| zero)
 }
 
 /// The in-place store of `value` to `owner`'s `object` of layout `id` (`StorePlan::Layout`):

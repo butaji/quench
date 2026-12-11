@@ -21,7 +21,7 @@ pub unsafe fn concrete_own_field_hit(
 ) -> Option<crate::Value> {
     let mut stage = Concrete::new(property_values);
     let record = object as *const crate::heap::Object as u64;
-    own_field(&mut stage, record, shape, slot, ()).map(crate::value_vec::decode_staged_word)
+    own_field(&mut stage, record, shape, slot, ()).map(crate::Value::from_bits)
 }
 
 /// `concrete_own_field_hit` of the global object, whose values the native tiers' planning moves behind
@@ -54,7 +54,7 @@ pub unsafe fn concrete_global_field_hit(
     } else {
         return unsafe { global_field_fallback(object, property_values, shape, slot) };
     }?;
-    Some(crate::value_vec::decode_staged_word(read_slot(
+    Some(crate::Value::from_bits(read_slot(
         &mut stage,
         layout,
         slot,
@@ -140,7 +140,6 @@ pub unsafe fn concrete_hinted_own_field_hit<const FORM: u32>(
     let word = layout_id(&mut stage, record);
     // A fixed form's hint names it (the caller's contract), so equality proves that form
     // and its layout is read without testing the bits; no narrow run's layout matches it.
-    let tagged = FORM != HINTED_FORM && FORM & TAGGED_SLOTS != 0;
     let form = if FORM == HINTED_FORM {
         FORM
     } else {
@@ -149,12 +148,7 @@ pub unsafe fn concrete_hinted_own_field_hit<const FORM: u32>(
     // The same row a specializer runs (`IcOp::GuardLayout`, then the proved form's layout):
     // one compare proves shape and form, and the layout tests no form bit.
     let word = hinted_slot_word(&mut stage, record, word, hint, slot, form, ())?;
-    // Packed and narrow slots hold narrow values, never a raw double (`packed_read`,
-    // `narrow_read`), so a fixed one of those forms skips the float-slot decode.
-    if tagged || form == OBJECT.inline_form || form == OBJECT.narrow_form {
-        return Some(crate::Value::from_bits(word));
-    }
-    Some(crate::value_vec::decode_staged_word(word))
+    Some(crate::Value::from_bits(word))
 }
 
 /// The own data value the field cache entry of the site `offset` bytes into `entries` (the
@@ -176,7 +170,7 @@ pub unsafe fn concrete_site_own_read(
 ) -> Option<crate::Value> {
     let mut stage = Concrete::new(property_values);
     entry::site_own_read(&mut stage, (entries, records), object.to_bits(), offset, ())
-        .map(crate::value_vec::decode_staged_word)
+        .map(crate::Value::from_bits)
 }
 
 /// `site_read` through `Concrete`: own and prototype-held entries alike.
@@ -198,7 +192,7 @@ pub(crate) unsafe fn concrete_site_read(
         offset,
         (),
     )
-    .map(crate::value_vec::decode_staged_word)
+    .map(crate::Value::from_bits)
 }
 
 /// The value `object.first.second` reads through the field cache entries `first` and `second`
@@ -216,7 +210,7 @@ pub unsafe fn concrete_site_own_chain(
 ) -> Option<crate::Value> {
     let mut stage = Concrete::new(property_values);
     entry::site_own_chain(&mut stage, tables, object.to_bits(), offsets, ())
-        .map(crate::value_vec::decode_staged_word)
+        .map(crate::Value::from_bits)
 }
 
 /// The store of `value` into the own data field the site's entry `offset` bytes into `entries`

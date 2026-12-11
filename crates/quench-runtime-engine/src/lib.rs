@@ -66,7 +66,6 @@ pub(crate) mod engine_prelude {
     pub use crate::compiled::instance_context::CompiledInstanceContextVm;
     pub use crate::compiled::lane_body_run::CompiledLaneBodyRunVm;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm;
-    pub use crate::compiled::lane_compile::CompiledLaneCompileVm2;
     pub use crate::compiled::lane_sites::CompiledLaneSitesVm;
     pub use crate::compiled::osr_compile::calls::CompiledOsrCompileCallsVm;
     pub use crate::compiled::wasm_table_ops_stage::CompiledWasmTableOpsStageVm;
@@ -232,7 +231,6 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::instance_context::NativeRootsOps1 as _;
     pub use crate::compiled::lane_body_run::CompiledLaneBodyRunVm as _;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm as _;
-    pub use crate::compiled::lane_compile::CompiledLaneCompileVm2 as _;
     pub use crate::compiled::lane_compile::LaneMethodOps4 as _;
     pub use crate::compiled::lane_compile::dependencies::LaneDependenciesOps1 as _;
     pub use crate::compiled::lane_sites::CompiledLaneSitesVm as _;

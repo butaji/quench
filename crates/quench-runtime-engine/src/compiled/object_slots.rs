@@ -138,7 +138,6 @@ impl NativeFieldLoad {
         self.guessed()
             && self.holder.is_none()
             && self.storage.is_none()
-            && !self.raw_double
             && self.storage_len
                 > quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count
     }

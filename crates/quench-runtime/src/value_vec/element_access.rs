@@ -36,10 +36,7 @@ impl ValueArena {
             // SAFETY: a narrow vector's run holds its length's values.
             return Some(unsafe { self.narrow_get(vector, index) });
         }
-        Some(decode_slot(
-            read_type(),
-            self.values[vector.start() + index],
-        ))
+        Some(self.values[vector.start() + index])
     }
 
     /// # Safety
@@ -67,9 +64,7 @@ impl ValueArena {
     #[inline(always)]
     pub(crate) unsafe fn get_flat_at(&self, start: usize, index: usize) -> Value {
         // SAFETY: the caller's vector range was allocated from `values` and remains reserved.
-        decode_slot(read_type(), unsafe {
-            *self.values.get_unchecked(start + index)
-        })
+        unsafe { *self.values.get_unchecked(start + index) }
     }
 
     /// The value at `index` of the narrow vector `vector` (`NARROW_FORM`).
@@ -140,8 +135,7 @@ impl ValueArena {
                 .insert(index as u32, value);
             return;
         }
-        let ty = self.word_type(vector.auxiliary(), index);
-        self.values[vector.start() + index] = encode_slot(ty, value);
+        self.values[vector.start() + index] = value;
     }
 
     /// # Safety
@@ -156,18 +150,10 @@ impl ValueArena {
             return;
         }
         // SAFETY: caller provides the same initialized-range invariant as get.
-        unsafe {
-            self.set_flat_unchecked(
-                vector,
-                index,
-                value,
-                self.word_type(vector.auxiliary(), index),
-            )
-        };
+        unsafe { self.set_flat_unchecked(vector, index, value) };
     }
 
-    /// `set_unchecked` of a vector known not to be a dictionary, whose slot's words have the
-    /// encoding of `ty` (`word_type`).
+    /// `set_unchecked` of a vector known not to be a dictionary.
     ///
     /// # Safety
     /// As for `set_unchecked`, and `vector` is not a dictionary.
@@ -177,11 +163,10 @@ impl ValueArena {
         vector: ValueVec,
         index: usize,
         value: Value,
-        ty: SlotType,
     ) {
         debug_assert!(!vector.is_dictionary() && !vector.is_narrow());
         // SAFETY: caller provides the same initialized-range invariant as get.
-        unsafe { self.set_flat_at(vector.start(), index, value, ty) }
+        unsafe { self.set_flat_at(vector.start(), index, value) }
     }
 
     /// `set_flat_unchecked` of the vector whose storage starts at `start` (`ValueVec::start`).
@@ -189,15 +174,9 @@ impl ValueArena {
     /// # Safety
     /// As for `get_flat_at`.
     #[inline(always)]
-    pub(crate) unsafe fn set_flat_at(
-        &mut self,
-        start: usize,
-        index: usize,
-        value: Value,
-        ty: SlotType,
-    ) {
+    pub(crate) unsafe fn set_flat_at(&mut self, start: usize, index: usize, value: Value) {
         // SAFETY: the caller's vector range was allocated from `values` and remains reserved.
-        unsafe { *self.values.get_unchecked_mut(start + index) = encode_slot(ty, value) }
+        unsafe { *self.values.get_unchecked_mut(start + index) = value }
     }
 
     /// The address of an initialized flat slot, for a native no-allocation region that holds

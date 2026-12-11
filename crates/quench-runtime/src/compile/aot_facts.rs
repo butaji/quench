@@ -384,4 +384,3 @@ fn settled_field_type(ty: crate::typed_ir::Type) -> crate::typed_ir::Type {
         ty
     }
 }
-

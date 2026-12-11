@@ -324,7 +324,7 @@ pub unsafe fn concrete_own_read(
         (),
     )
     .expect("the interpreter knows every storage form");
-    crate::value_vec::decode_staged_word(read_slot(
+    crate::Value::from_bits(read_slot(
         &mut stage,
         layout,
         slot as u16,

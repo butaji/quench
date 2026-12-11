@@ -9,7 +9,7 @@ fn metadata_is_compact_and_ranges_preserve_values() {
     let mut values = ValueVec::new();
     for value in 0..9 {
         arena.register_shape(value + 1, value as usize + 1);
-        arena.push(&mut values, Value::number(f64::from(value)), value + 1, 0);
+        arena.push(&mut values, Value::number(f64::from(value)), 0);
         values.set_auxiliary(value + 1);
     }
     assert_eq!(arena.get(values, 8).unwrap().as_number(), Some(8.0));
@@ -221,7 +221,7 @@ fn snapshot_preserves_offsets_free_ranges_and_value_bits_after_compaction() {
     let capacity = arena.compact_vector(&mut live, 0, false);
     arena.finish_compaction(capacity);
     let mut writer = crate::snapshot::Writer::new();
-    arena.write_snapshot(&mut writer, std::iter::empty());
+    arena.write_snapshot(&mut writer);
     let bytes = writer.finish();
     let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
     let mut restored = ValueArena::read_snapshot(&mut reader).unwrap();
@@ -232,7 +232,7 @@ fn snapshot_preserves_offsets_free_ranges_and_value_bits_after_compaction() {
     let released = restored.with_values(1, &[Value::UNDEFINED; 3]);
     restored.release(released);
     let mut writer = crate::snapshot::Writer::new();
-    restored.write_snapshot(&mut writer, std::iter::empty());
+    restored.write_snapshot(&mut writer);
     let bytes = writer.finish();
     let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
     let mut restored = ValueArena::read_snapshot(&mut reader).unwrap();
@@ -251,7 +251,7 @@ fn raw_arena_word_accesses_outside_staged_and_value_vec_only_shrink() {
         assert!(
             *count <= limit,
             "{file} reads or writes arena words raw {count} times (allowed {limit}): \
-            go through `decode_slot` and `encode_slot`, or `staged`"
+            go through the arena's accessors, or `staged`"
         );
     }
     for (file, limit) in &allowed {

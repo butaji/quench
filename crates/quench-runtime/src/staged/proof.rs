@@ -60,7 +60,7 @@ impl IntFact {
 
 impl NumberFact {
     /// `of_representation(Representation::Float64)` for a home the specializer fixed statically
-    /// (a pinned double register, a raw-double slot): the same fact, with no match to fold.
+    /// (a pinned double register): the same fact, with no match to fold.
     #[inline]
     pub const fn float64_home() -> Self {
         NumberFact(())

@@ -106,17 +106,14 @@ fn unit_of(program: &ResidualProgram, function: u32, facts: &AotFacts) -> Option
 #[path = "ahead_images/call_sites.rs"]
 mod call_sites;
 
-/// The slot observations the guessed field reads of `code` depend on (`fields`): each guard its
-/// loader resolved to a shape whose slot holds a type within Number, which a widening may recode to
-/// raw doubles, where float slots are on; under tagged slots no word is raw.
-/// The typed reads' guards (`GuardAccess::read`) depend on their slot's type whatever it is: the
-/// read takes the slot's words as its field's class, which a store of anything else widens.
+/// The slot observations the guessed field reads of `code` depend on (`fields`): the typed reads'
+/// guards (`GuardAccess::read`) depend on their slot's type whatever it is: the read takes the
+/// slot's words as its field's class, which a store of anything else widens.
 fn guard_dependencies(
     image: &AotImage,
     vm: &mut Vm,
     code: &quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode,
 ) -> Box<[quench_runtime::code_dependencies::SlotDependency]> {
-    let float_slots = quench_runtime::vm::switches::float_slots();
     let mut keys: Vec<u32> = code
         .relocations
         .iter()
@@ -132,11 +129,7 @@ fn guard_dependencies(
             aot_image::symbols::guarded_shape(image, vm, key)
                 .map(|guarded| (aot_image::symbols::guard_read_type(key).is_some(), guarded))
         })
-        .filter(|(typed, (_, _, ty))| {
-            *ty != quench_runtime::typed_ir::Type::NEVER
-                && (*typed
-                    || (float_slots && ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER)))
-        })
+        .filter(|(typed, (_, _, ty))| *ty != quench_runtime::typed_ir::Type::NEVER && *typed)
         .map(
             |(_, (shape, slot, ty))| quench_runtime::code_dependencies::SlotDependency {
                 shape,

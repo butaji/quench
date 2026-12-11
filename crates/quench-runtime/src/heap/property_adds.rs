@@ -42,7 +42,6 @@ impl Heap {
             return false;
         }
         let stored = store_exact_slot(data, properties, slot, value, layout);
-        self.settle_widened();
         if stored && value.heap_index().is_some() {
             self.remember(index);
         }
@@ -75,7 +74,6 @@ impl Heap {
             append_property(data, properties, slot, value, shape, 0);
             slot
         };
-        self.settle_widened();
     }
 
     /// `property_add` to a direct object's record at `slot`, which the caller proved its
@@ -114,7 +112,6 @@ impl Heap {
         let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
         debug_assert_eq!(slot, properties.len(data.properties()));
         append_property(data, properties, slot, value, shape, want);
-        self.settle_widened();
     }
 
     /// `record_property_add_at` out of line, for an add whose storage moves or whose store
@@ -158,7 +155,6 @@ impl Heap {
         // exclusive, and the barrier logs nothing for this store.
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
         data.append_plain(properties, slot, value, shape);
-        self.settle_widened();
         true
     }
 }

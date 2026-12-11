@@ -3,11 +3,11 @@
 use super::*;
 
 impl ValueArena {
-    /// Append `value` past `vector`'s values, which an add of one property makes, moving to
-    /// `shape`. Inline: an append that fits its range is the store alone; growing is out of line.
+    /// Append `value` past `vector`'s values, which an add of one property makes. Inline: an append
+    /// that fits its range is the store alone; growing is out of line.
     /// `want` is the capacity the run takes if the add moves it (`grow`), or zero for the next class.
     #[inline(always)]
-    pub(crate) fn push(&mut self, vector: &mut ValueVec, value: Value, shape: u32, want: usize) {
+    pub(crate) fn push(&mut self, vector: &mut ValueVec, value: Value, want: usize) {
         debug_assert!(!vector.has_inline_property_storage());
         assert!(!vector.is_narrow(), "an add widens a narrow vector first");
         let len = self.len(*vector);
@@ -28,8 +28,7 @@ impl ValueArena {
                 return;
             }
         }
-        let ty = self.word_type(shape, len);
-        self.values[vector.start() + len] = encode_slot(ty, value);
+        self.values[vector.start() + len] = value;
     }
 
     pub(crate) fn with_values(&mut self, shape: u32, values: &[Value]) -> ValueVec {
@@ -43,7 +42,6 @@ impl ValueArena {
         }
         if let Some(start) = self.run_of(values) {
             vector.start = start;
-            self.recode_run(start as usize, shape, values.len());
         } else {
             vector.use_dictionary(self.allocate_dictionary(values.to_vec()));
         }
@@ -52,8 +50,8 @@ impl ValueArena {
 
     /// A new arena run for an object of `shape`, holding the `len` words of `source`, an arena
     /// vector outside dictionary storage and not narrow. Its words are copied as they are: no value
-    /// is decoded or recoded, so the caller proved `encodings_match` for the source and `shape`
-    /// under the current `owner_epoch`. `None` once the arena's positions are spent.
+    /// is decoded, so the caller proved `encodings_match` for the source and `shape` under the
+    /// current `owner_epoch`. `None` once the arena's positions are spent.
     pub(crate) fn copy_run(
         &mut self,
         source: ValueVec,
@@ -92,7 +90,6 @@ impl ValueArena {
         &mut self,
         values: &[Value; N],
         len: usize,
-        shape: u32,
     ) -> Option<u32> {
         let capacity = capacity_class(len);
         debug_assert!(
@@ -114,7 +111,6 @@ impl ValueArena {
             copied += CAPACITY_CLASS_STEP;
             rest = tail;
         }
-        self.recode_run(start, shape, len);
         Some(start as u32)
     }
 
@@ -471,7 +467,7 @@ impl ValueArena {
                 copy.relocate(start);
             }
             None => {
-                let values = self.decoded_run(vector.start(), len);
+                let values = self.values[vector.start()..vector.start() + len].to_vec();
                 copy.use_dictionary(self.allocate_dictionary(values));
             }
         }

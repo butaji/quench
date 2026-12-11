@@ -30,12 +30,11 @@ impl Heap {
         debug_assert!(self.prototype_flagged(prototype));
         self.properties
             .note_plan_values(header.shape(), &values[..len]);
-        self.settle_widened();
         let object = if len <= INLINE_PROPERTY_COUNT {
             Object::from_inline_header(header, inline_slots(values, len))
         } else {
             self.properties
-                .young_run_padded(values, len, header.shape())
+                .young_run_padded(values, len)
                 .map(|start| Object::from_run_header(header, start))
         };
         match object {
@@ -235,7 +234,6 @@ impl Heap {
             return false;
         }
         data.append_reserved(properties, slot, value, shape);
-        self.settle_widened();
         true
     }
 

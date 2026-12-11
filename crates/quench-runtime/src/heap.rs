@@ -183,9 +183,6 @@ pub(crate) use environment_trace::{ClosureReadSource, EnvironmentReads, Environm
 #[cfg(any(test, feature = "test-support"))]
 mod access_tests;
 mod external;
-#[cfg(test)]
-mod float_slot_tests;
-mod float_slots;
 mod inline_storage;
 mod slot_words;
 use inline_storage::widen_inline_storage;

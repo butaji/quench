@@ -225,18 +225,16 @@ impl Vm {
         self.heap.mark_prototype(prototype)
     }
 
-    /// Admits the writes of `shape`'s `slot` as `writes` (`Heap::admit_slot_writes_as`), before a tier
+    /// Admits the writes of `shape`'s `slot` as `writes` (`Heap::admit_slot_writes`), before a tier
     /// stores raw words of that type.
     #[inline(always)]
-    pub fn admit_slot_writes_as(
+    pub fn admit_slot_writes(
         &mut self,
         shape: u32,
         slot: usize,
         writes: crate::typed_ir::Type,
-        raw_double: bool,
     ) -> bool {
-        self.heap
-            .admit_slot_writes_as(shape, slot, writes, raw_double)
+        self.heap.admit_slot_writes(shape, slot, writes)
     }
 
     /// The elements of the record array `value` for an in-place store of `stored`, unlogged
