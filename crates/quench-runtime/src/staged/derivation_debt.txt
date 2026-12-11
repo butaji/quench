@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 199
+# total 198
 ../../quench-runtime-engine/src/compiled/base_body.rs query:is_load_const_opcode 1
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs query:is_get_field 2
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs query:is_load_this 2
@@ -86,7 +86,7 @@
 ../../quench/src/aot/residual/enumerate.rs query:is_move_opcode 3
 ../../quench/src/aot/residual/enumerate.rs query:is_set_index_opcode 1
 ../../quench/src/aot/residual/frame_objects.rs query:is_get_field_opcode 1
-../../quench/src/aot/residual/frame_objects.rs query:is_move_opcode 2
+../../quench/src/aot/residual/frame_objects.rs query:is_move_opcode 1
 ../../quench/src/aot/residual/frame_objects.rs query:is_set_field_opcode 1
 ../../quench/src/aot/residual/fresh_this.rs query:is_get_field_opcode 1
 ../../quench/src/aot/residual/fresh_this.rs query:is_load_const_opcode 1
@@ -119,13 +119,13 @@
 ../../quench/src/aot/residual/ops.rs query:is_get_field_opcode 3
 ../../quench/src/aot/residual/ops.rs query:is_get_index_opcode 2
 ../../quench/src/aot/residual/ops.rs query:is_inc_dec_opcode 1
-../../quench/src/aot/residual/ops/narrow.rs query:is_jump_binary_false 1
 ../../quench/src/aot/residual/ops.rs query:is_load_const_opcode 1
 ../../quench/src/aot/residual/ops.rs query:is_load_this_opcode 1
 ../../quench/src/aot/residual/ops.rs query:is_move_opcode 1
 ../../quench/src/aot/residual/ops.rs query:is_numeric_add 1
 ../../quench/src/aot/residual/ops.rs query:is_numeric_multiply 1
 ../../quench/src/aot/residual/ops.rs query:is_unary_opcode 1
+../../quench/src/aot/residual/ops/narrow.rs query:is_jump_binary_false 1
 ../../quench/src/aot/residual/overwritten.rs query:is_set_field_opcode 1
 ../../quench/src/aot/residual/paths.rs query:is_binary_instruction 1
 ../../quench/src/aot/residual/paths.rs query:is_get_field_opcode 2

@@ -62,6 +62,7 @@ mod offset_key;
 mod ops;
 mod overwritten;
 /// Access-path identity of field reads: the holder a bound keeps across reads of one path.
+mod param_escape;
 mod paths;
 mod present;
 mod preserving;

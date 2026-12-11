@@ -169,9 +169,12 @@ fn write_function_entry(
 ) -> bool {
     let deferred = index != ROOT_FUNCTION;
     let unlowered = unlowered_record(index, function, &sink.load_records);
-    let lowered_later = unlowered.is_some()
-        || sink.load_records.contains(index as u32);
-    out.u8(entry_tag(deferred, lowered_later, program.rewrite_ranges.defers(index)));
+    let lowered_later = unlowered.is_some() || sink.load_records.contains(index as u32);
+    out.u8(entry_tag(
+        deferred,
+        lowered_later,
+        program.rewrite_ranges.defers(index),
+    ));
     write_function_header(out, &function.header());
     if let Some(record) = unlowered {
         return write_unlowered_entry(out, program, &record, sink);
@@ -303,7 +306,7 @@ fn write_method_sites(out: &mut BinaryWriter, program: &crate::bytecode::Residua
     out.u32(program.method_sites.len() as u32);
     for site in &program.method_sites {
         out.atom(site.atom);
-        out.u16(site.cache);
+        out.u16(site.cache_site);
         out.u32(site.argument_start);
         out.u16(site.argument_count);
         out.optional_atom_pair(site.receiver_path.get());

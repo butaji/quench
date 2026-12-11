@@ -61,7 +61,6 @@ fn assert_capture_slot_points_at_this(vm: &mut Vm) {
     vm.frames[0].capture_cache = quench_runtime::vm::CaptureCache {
         env: vm.frames[0].env,
         captured: vm.frames[0].captured,
-        epoch: vm.cache_epochs.gc,
         slots: &slots,
         root: None,
     };

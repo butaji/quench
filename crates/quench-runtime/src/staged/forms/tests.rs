@@ -29,14 +29,14 @@ fn instruction(op: Op, result: Register, imm: u32) -> WideInstruction {
 const SITES: [MethodSite; 2] = [
     MethodSite {
         atom: 8,
-        cache: 3,
+        cache_site: 3,
         argument_start: 0,
         argument_count: 2,
         receiver_path: ReceiverPath::NONE,
     },
     MethodSite {
         atom: 9,
-        cache: 4,
+        cache_site: 4,
         argument_start: 2,
         argument_count: 1,
         receiver_path: ReceiverPath::at(11, 6),
