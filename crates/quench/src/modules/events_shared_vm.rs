@@ -2,8 +2,8 @@
 //! event group's shared data (`SharedNodeState::event_targets_api`) that builds the DOM event
 //! family on first use.
 
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, get, node_state, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// The `events` module's static functions: (property, function name, operation, length).
@@ -91,7 +91,7 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
     set(context, data, "disposeFactory", dispose_factory)?;
     set(context, data, "brandKey", brand_key)?;
     let retained = context.retain(data)?;
-    node_state(context).borrow_mut().event_targets_api = Some(retained);
+    node_state(context).borrow_mut().apis.event_targets_api = Some(retained);
     // The DOM event family is built on first use.
     let initialize =
         context.host_function(crate::host::shared_vm::operation!("eventGlobalsInitialize"))?;

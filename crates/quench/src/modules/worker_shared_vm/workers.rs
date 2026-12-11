@@ -7,6 +7,7 @@ use crate::modules::js::node_host;
 fn find_worker(c: &mut Context<'_>, object: RootId) -> Result<Option<usize>, RootedError> {
     let workers: Vec<RootId> = state(c)
         .borrow()
+        .modules
         .messaging
         .workers
         .iter()
@@ -26,14 +27,14 @@ pub(super) fn set_worker_referenced(
     referenced: bool,
 ) -> Result<(), RootedError> {
     if let Some(index) = find_worker(c, worker)? {
-        state(c).borrow_mut().messaging.workers[index].referenced = referenced;
+        state(c).borrow_mut().modules.messaging.workers[index].referenced = referenced;
     }
     Ok(())
 }
 
 pub(super) fn terminate_worker(c: &mut Context<'_>, worker: RootId) -> Result<(), RootedError> {
     if let Some(index) = find_worker(c, worker)? {
-        state(c).borrow().messaging.workers[index]
+        state(c).borrow().modules.messaging.workers[index]
             .control
             .request_termination();
     }
@@ -92,7 +93,7 @@ fn record_worker(
     let object = c.retain(worker)?;
     let shared = state(c);
     let mut shared = shared.borrow_mut();
-    shared.messaging.workers.push(LocalWorker {
+    shared.modules.messaging.workers.push(LocalWorker {
         control,
         object,
         referenced: true,

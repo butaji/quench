@@ -223,10 +223,40 @@ pub(super) fn lua_mcall(
     let Some(&callee) = args.first() else {
         return Ok(cx.undefined());
     };
+    let old_multi = std::mem::take(&mut cx.host_as::<LuaHost>().multi);
     let mut call_args: Vec<RootId> = args[1..].to_vec();
-    call_args.extend(cx.host_as::<LuaHost>().multi.clone());
+    call_args.extend(old_multi.iter().copied());
     let undef = cx.undefined();
-    cx.call_rooted(callee, undef, &call_args)
+    let result = cx.call_rooted(callee, undef, &call_args);
+    for root in old_multi {
+        cx.release_root(root);
+    }
+    result
+}
+
+pub(super) fn lua_vret(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let Some(&arr) = args.first() else {
+        clear_multi(cx);
+        return Ok(cx.undefined());
+    };
+    let len = cx.array_len_rooted(arr).unwrap_or(0);
+    if len == 0 {
+        clear_multi(cx);
+        return Ok(cx.undefined());
+    }
+    let first_k = cx.number(0.0);
+    let first = cx.get_property_rooted(arr, first_k)?;
+    let mut extra = Vec::with_capacity(len.saturating_sub(1));
+    for idx in 1..len {
+        let k = cx.number(idx as f64);
+        extra.push(cx.get_property_rooted(arr, k)?);
+    }
+    set_multi(cx, &extra)?;
+    Ok(first)
 }
 
 fn arg_num(cx: &mut NativeContext<'_>, args: &[RootId], idx: usize) -> Result<f64, RootedError> {

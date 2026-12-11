@@ -1,7 +1,7 @@
 //! The constructors `fs` defines (`Stats`, `Dirent`, `Dir`, `FileHandle`, ...) and the
 //! intrinsics their instances use, built once per VM.
 
-use crate::modules::js::{get, node_state, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
@@ -56,7 +56,7 @@ crate::host::startup_snapshot::host_snap_state!(State {
 });
 
 fn roots(c: &mut Context<'_>) -> Result<Roots, RootedError> {
-    if let Some(roots) = node_state(c).borrow().fs_classes.roots {
+    if let Some(roots) = node_state(c).borrow().modules.fs_classes.roots {
         return Ok(roots);
     }
     build(c)
@@ -285,7 +285,7 @@ fn build(c: &mut Context<'_>) -> Result<Roots, RootedError> {
         roots.values[index] = c.retain(value)?;
         roots.prototypes[index] = c.retain(prototype)?;
     }
-    node_state(c).borrow_mut().fs_classes.roots = Some(roots);
+    node_state(c).borrow_mut().modules.fs_classes.roots = Some(roots);
     super::file_handle::define_prototype(c, handle_prototype)?;
     Ok(roots)
 }

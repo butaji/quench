@@ -4,12 +4,12 @@
 //! A console's state is one private slot: its group indentation, counters and timers. Its
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
 use super::console_shared_vm::Stream;
-use crate::modules::js::{arg, define_method, get, node_state, put, Context};
+use crate::modules::js::{Context, arg, define_method, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "console_class_shared_vm/methods.rs"]
 mod methods;
-use methods::{run, Method, PROTOTYPE_KEYS};
+use methods::{Method, PROTOTYPE_KEYS, run};
 
 /// The cache key of the private symbol naming a console's slot.
 const SLOT_KEY: &str = "\0node/console/slot";
@@ -28,13 +28,14 @@ const IGNORE_ERRORS_ARGUMENT: usize = 2;
 
 fn slot_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    if let Some(key) = shared.borrow().builtin_cache.get(SLOT_KEY).copied() {
+    if let Some(key) = shared.borrow().apis.builtin_cache.get(SLOT_KEY).copied() {
         return Ok(key);
     }
     let key = c.private_symbol_rooted(Some("kConsoleState"));
     let retained = c.retain(key)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(SLOT_KEY.into(), retained);
     Ok(key)
@@ -349,7 +350,7 @@ pub(crate) fn task_run(
 pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CLASS_KEY: &str = "\0node/console/class";
     let shared = node_state(c);
-    if let Some(class) = shared.borrow().builtin_cache.get(CLASS_KEY).copied() {
+    if let Some(class) = shared.borrow().apis.builtin_cache.get(CLASS_KEY).copied() {
         return Ok(class);
     }
     let class = c.host_constructor_named(
@@ -366,6 +367,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let retained = c.retain(class)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CLASS_KEY.into(), retained);
     Ok(class)

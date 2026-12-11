@@ -1,69 +1,76 @@
--- The Computer Language Benchmarks Game: fannkuch-redux
-local function fannkuch(n)
-  local p, q, s = {}, {}, {}
-  for i = 1, n do
-    p[i] = i
-    q[i] = i
-    s[i] = i
-  end
-  local sign, maxflips, sum = 1, 0, 0
-  while true do
-    local q1 = p[1]
-    if q1 ~= 1 then
-      for i = 2, n do
-        q[i] = p[i]
-      end
-      local flips = 1
-      while true do
-        local qq = q[q1]
-        if qq == 1 then
-          sum = sum + sign * flips
-          if flips > maxflips then
-            maxflips = flips
-          end
-          break
-        end
-        q[q1] = q1
-        if q1 >= 4 then
-          local i, j = 2, q1 - 1
-          while i < j do
-            q[i], q[j] = q[j], q[i]
-            i = i + 1
-            j = j - 1
-          end
-        end
-        q1 = qq
-        flips = flips + 1
-      end
+-- Fannkuch-redux: count pancake flips over all permutations in lexicographic order.
+
+-- Flip the first perm[0]+1 elements until the first element is 0. Destroys perm.
+local function count_flips(perm)
+  local flips = 0
+  local first = perm[0]
+  while first ~= 0 do
+    local i, j = 0, first
+    while i < j do
+      perm[i], perm[j] = perm[j], perm[i]
+      i = i + 1
+      j = j - 1
     end
-    if sign == 1 then
-      p[2], p[1] = p[1], p[2]
-      sign = -1
-    else
-      p[2], p[3] = p[3], p[2]
-      sign = 1
-      local i = 3
-      while i <= n do
-        local sx = s[i]
-        if sx ~= 1 then
-          s[i] = sx - 1
-          break
-        end
-        if i == n then
-          return sum, maxflips
-        end
-        s[i] = i
-        local t = p[1]
-        for j = 1, i do
-          p[j] = p[j + 1]
-        end
-        p[i + 1] = t
-        i = i + 1
-      end
-    end
+    flips = flips + 1
+    first = perm[0]
   end
+  return flips
 end
 
-local sum, flips = fannkuch(9)
-print(sum)
-print("Pfannkuchen(9) = " .. flips)
+-- Advance perm to its lexicographic successor; false when none is left.
+local function next_permutation(perm, n)
+  local i = n - 2
+  while i >= 0 and perm[i] > perm[i + 1] do
+    i = i - 1
+  end
+  if i < 0 then
+    return false
+  end
+  local j = n - 1
+  while perm[j] < perm[i] do
+    j = j - 1
+  end
+  perm[i], perm[j] = perm[j], perm[i]
+  local lo, hi = i + 1, n - 1
+  while lo < hi do
+    perm[lo], perm[hi] = perm[hi], perm[lo]
+    lo = lo + 1
+    hi = hi - 1
+  end
+  return true
+end
+
+local function fannkuch(n)
+  local perm, work = {}, {}
+  for i = 0, n - 1 do
+    perm[i] = i
+  end
+  local max_flips, checksum, index = 0, 0, 0
+  repeat
+    for i = 0, n - 1 do
+      work[i] = perm[i]
+    end
+    local flips = count_flips(work)
+    if flips > max_flips then
+      max_flips = flips
+    end
+    if index % 2 == 0 then
+      checksum = checksum + flips
+    else
+      checksum = checksum - flips
+    end
+    index = index + 1
+  until not next_permutation(perm, n)
+  return checksum, max_flips
+end
+
+local N = 9
+local ROUNDS = 4
+local checksum, max_flips
+for _ = 1, ROUNDS do
+  checksum, max_flips = fannkuch(N)
+end
+print("n = " .. N)
+print("rounds = " .. ROUNDS)
+print("checksum = " .. checksum)
+print("max flips = " .. max_flips)

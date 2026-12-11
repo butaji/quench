@@ -21,7 +21,13 @@ pub(crate) fn secure(
     clear_handshake_timeout(context, socket, options)?;
     let id = owner(context, socket)?;
     let session = super::super::sessions::owner(context, socket)?;
-    let purpose = node_state(context).borrow().tls_contexts.sessions.entries[session].purpose;
+    let purpose = node_state(context)
+        .borrow()
+        .modules
+        .tls_contexts
+        .sessions
+        .entries[session]
+        .purpose;
     let handshake = snapshot(context, id)?;
     if matches!(purpose, super::super::sessions::Purpose::Direct) {
         return secure_direct(context, socket, id);

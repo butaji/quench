@@ -1,0 +1,7 @@
+default sort ascending: true
+default sort checksum: 996034970
+default sort min/max: 1 999999
+comparator sort descending: true
+comparator sort checksum: 831102077
+record first: 0/2203
+record last: 999/98708

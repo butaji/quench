@@ -9,8 +9,8 @@
 //!   family that row gives it, and a row of a lane decoder (`staged Flow|Value|Local`) or one
 //!   `staged/allocation.rs` decodes is lowered through its staged operation.
 //! - `native_refusals`: the refusal sites the lane's call and construction helpers declare in
-//!   `vm/lane_body_stats.rs` (`miss_reasons!`); each is a case the handler resolves and the
-//!   helper declines.
+//!   `vm/engine_types/lane_instructions.rs` (`miss_reasons!`); each is a case the handler
+//!   resolves and the helper declines.
 //!
 //! - `native_ir <file>`: instructions a JIT file (`vm/compiled.rs`, `vm/compiled/`, outside
 //!   tests) builds by hand (`.ins()`), the volume of operation meaning written beside the
@@ -53,7 +53,7 @@ const JIT_ROOTS: &[&str] = &[
 const MACHINE_HOME: &str = "quench-runtime-engine/src/compiled/emit_machine/";
 /// The decoder of the allocation rows the lane lowers (`lane_region/allocations.rs`).
 const ALLOCATION: &str = "staged/allocation.rs";
-const REFUSALS: &str = "quench-runtime-engine/src/lane_body_stats.rs";
+const REFUSALS: &str = "quench-runtime/src/vm/engine_types/lane_instructions.rs";
 /// The method of the instruction builder.
 const INSTRUCTION_BUILDER: &str = "ins";
 /// Families that need no native form: the catalog's catch-all and the Wasm lane's own.

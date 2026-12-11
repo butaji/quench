@@ -4,7 +4,7 @@
 use super::crypto_asymmetric::OwnedKey;
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
-use crate::modules::js::{node_state, Context};
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
 #[derive(Clone)]
@@ -23,7 +23,7 @@ pub(crate) struct State {
 }
 fn lookup(c: &mut Context<'_>, handle: RootId) -> Result<Option<Value>, RootedError> {
     let shared = node_state(c);
-    for entry in &shared.borrow().crypto_key_material.handles {
+    for entry in &shared.borrow().modules.crypto_key_material.handles {
         if let Some(value) = c.resolve_host_weak_root(entry.identity) {
             if c.strict_equal_rooted(value, handle)? {
                 return Ok(Some(entry.value.clone()));
@@ -72,6 +72,7 @@ fn register(c: &mut Context<'_>, handle: RootId, value: Value) -> Result<(), Roo
     let mut replace = None;
     for (index, entry) in shared
         .borrow()
+        .modules
         .crypto_key_material
         .handles
         .iter()
@@ -85,12 +86,13 @@ fn register(c: &mut Context<'_>, handle: RootId, value: Value) -> Result<(), Roo
         }
     }
     if let Some(index) = replace {
-        shared.borrow_mut().crypto_key_material.handles[index].value = value;
+        shared.borrow_mut().modules.crypto_key_material.handles[index].value = value;
         return Ok(());
     }
     let identity = c.host_weak_root(handle)?;
     shared
         .borrow_mut()
+        .modules
         .crypto_key_material
         .handles
         .push(Handle { identity, value });
@@ -100,6 +102,7 @@ pub(crate) fn prune_context(c: &mut Context<'_>) {
     let shared = node_state(c);
     let dead = shared
         .borrow()
+        .modules
         .crypto_key_material
         .handles
         .iter()
@@ -113,6 +116,7 @@ pub(crate) fn prune_context(c: &mut Context<'_>) {
     for index in dead.into_iter().rev() {
         let handle = shared
             .borrow_mut()
+            .modules
             .crypto_key_material
             .handles
             .remove(index);
@@ -122,7 +126,7 @@ pub(crate) fn prune_context(c: &mut Context<'_>) {
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        for handle in std::mem::take(&mut shared.borrow_mut().crypto_key_material.handles) {
+        for handle in std::mem::take(&mut shared.borrow_mut().modules.crypto_key_material.handles) {
             runtime.release_host_weak_root(handle.identity);
         }
     }
@@ -131,6 +135,7 @@ impl crate::host::Teardown for State {
         let shared = runtime.host_mut().shared_state();
         let dead = shared
             .borrow()
+            .modules
             .crypto_key_material
             .handles
             .iter()
@@ -142,6 +147,7 @@ impl crate::host::Teardown for State {
         for index in dead.into_iter().rev() {
             let handle = shared
                 .borrow_mut()
+                .modules
                 .crypto_key_material
                 .handles
                 .remove(index);

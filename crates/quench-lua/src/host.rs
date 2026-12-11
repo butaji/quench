@@ -6,7 +6,7 @@ mod stdlib;
 
 use builtins::{
     lua_assert, lua_error, lua_idiv, lua_len, lua_mcall, lua_mclear, lua_mget, lua_mod, lua_mret,
-    lua_pcall, lua_rawequal, lua_rawget, lua_rawset, lua_select, lua_unpack,
+    lua_pcall, lua_rawequal, lua_rawget, lua_rawset, lua_select, lua_unpack, lua_vret,
 };
 use format::{lua_print_value, lua_tostring};
 use quench_runtime::{
@@ -101,6 +101,7 @@ static LUA_FUNCTIONS: &[HostFunction] = host_functions! {
     global "$mget" (1) => lua_mget,
     global "$mclear" (0) => lua_mclear,
     global "$mcall" (1) => lua_mcall,
+    global "$vret" (1) => lua_vret,
     global "$lua_mod" (2) => lua_mod,
     global "$lua_idiv" (2) => lua_idiv,
     method "string.format" (1) => stdlib::string_format,
@@ -120,6 +121,7 @@ static LUA_FUNCTIONS: &[HostFunction] = host_functions! {
     method "os.exit" (0) => stdlib::os_exit,
     method "io.write" (0) => stdlib::io_write,
     method "$ipairs_next" (2) => stdlib::ipairs_next,
+    method "$pairs_next" (2) => stdlib::pairs_next,
 };
 
 const BESIDE_START: usize = 0;
@@ -286,9 +288,16 @@ fn lua_getmetatable(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) 
 
 fn lua_pairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = args.first().copied().unwrap_or_else(|| cx.undefined());
-    let next_fn = cx.host_function(find_fn_id("next"))?;
+    let keys = cx.enumerable_own_keys_rooted(tbl, false, true)?;
+    let keys_arr = cx.array_rooted(&keys)?;
+    let state = cx.null_object_rooted()?;
+    let zero = cx.number(0.0);
+    cx.set_named_property_rooted(state, "t", tbl)?;
+    cx.set_named_property_rooted(state, "k", keys_arr)?;
+    cx.set_named_property_rooted(state, "i", zero)?;
+    let next_fn = cx.host_function(find_fn_id("$pairs_next"))?;
     let undef = cx.undefined();
-    set_multi(cx, &[tbl, undef])?;
+    set_multi(cx, &[state, undef])?;
     Ok(next_fn)
 }
 
@@ -308,10 +317,11 @@ fn lua_next(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Resul
     for k in keys {
         if take_next {
             let v = cx.get_property_rooted(tbl, k)?;
-            set_multi(cx, &[v])?;
-            return Ok(k);
-        }
-        if cx.same_value_rooted(k, key)? {
+            if !matches!(cx.value_type_rooted(v), Some(ValueType::Undefined)) {
+                set_multi(cx, &[v])?;
+                return Ok(k);
+            }
+        } else if cx.same_value_rooted(k, key)? {
             take_next = true;
         }
     }

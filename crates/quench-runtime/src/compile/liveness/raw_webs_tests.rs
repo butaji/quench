@@ -16,14 +16,12 @@ fn body(
     }
 }
 
-/// The raw webs of function `index` of a module of `bodies` over `types`.
-fn webs(
+/// The module `bodies` over `types` lower to.
+fn lowered(
     bodies: Vec<WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>>>,
     types: Vec<FuncType>,
-    index: usize,
-    returns_wide: bool,
-) -> (RawWebs, Vec<crate::bytecode::WideInstruction>) {
-    let module = Engine::lower_wasm_module_with_tables(
+) -> crate::wasm::WasmModule {
+    Engine::lower_wasm_module_with_tables(
         "webs",
         bodies,
         &WasmTypes::from_functions(types),
@@ -32,7 +30,17 @@ fn webs(
         &[],
         &[],
     )
-    .unwrap();
+    .unwrap()
+}
+
+/// The raw webs of function `index` of a module of `bodies` over `types`.
+fn webs(
+    bodies: Vec<WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>>>,
+    types: Vec<FuncType>,
+    index: usize,
+    returns_wide: bool,
+) -> (RawWebs, Vec<crate::bytecode::WideInstruction>) {
+    let module = lowered(bodies, types);
     let program = &*module.program;
     let function = program.function(index);
     let transfers = crate::compile::liveness::all_transfers(
@@ -48,9 +56,17 @@ fn webs(
         &program.superinstructions,
     )
     .expect("liveness");
+    let successors = crate::bytecode::Successors::of_code(function);
     let constant_wide = |at: usize| matches!(program.constants.get(at), Some(crate::bytecode::Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some());
     (
-        raw_webs(function, &live, &transfers, &constant_wide, returns_wide),
+        raw_webs(
+            function,
+            &successors,
+            &live,
+            &transfers,
+            &constant_wide,
+            returns_wide,
+        ),
         function.instructions().collect(),
     )
 }

@@ -117,7 +117,7 @@ impl<'a, 'p> FnCx<'a, 'p> {
             regs.push(self.eval_expr(expr));
         }
         self.call_helper_unit("$mclear");
-        regs.push(self.eval_expr(&exprs[tail_idx]));
+        regs.push(self.eval_multi_expr(&exprs[tail_idx]));
         let idx_reg = self.fb.alloc_reg();
         let mut extra = 0usize;
         while regs.len() < target_count {
@@ -298,7 +298,7 @@ impl<'a, 'p> FnCx<'a, 'p> {
         }
         let mark = self.fb.reg_mark();
         if exprs.len() == 1 {
-            let val = self.eval_expr(&exprs[0]);
+            let val = self.eval_multi_expr(&exprs[0]);
             self.fb.ret(val);
             self.fb.free_regs_to(mark);
             return;

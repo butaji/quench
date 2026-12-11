@@ -67,6 +67,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let prototype = get(context, emitter, "prototype")?;
     let data = node_state(context)
         .borrow()
+        .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
     for (name, operation, length) in PROTOTYPE_METHODS {
@@ -172,12 +173,12 @@ pub(crate) fn count(
 /// The retained string `"error"` (`SharedNodeState::error_event_name`).
 fn error_event_name(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(name) = shared.borrow().error_event_name {
+    if let Some(name) = shared.borrow().apis.error_event_name {
         return Ok(name);
     }
     let name = context.string_rooted("error");
     let name = context.retain(name)?;
-    shared.borrow_mut().error_event_name = Some(name);
+    shared.borrow_mut().apis.error_event_name = Some(name);
     Ok(name)
 }
 

@@ -5,8 +5,8 @@ pub(crate) mod database;
 pub(crate) mod statement;
 pub(crate) mod values;
 
-use crate::modules::host_members::{accessors, function, Members};
-use crate::modules::js::{get, node_state, put, Context, Outcome};
+use crate::modules::host_members::{Members, accessors, function};
+use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
@@ -127,6 +127,7 @@ fn key(c: &mut Context<'_>, kind: Kind) -> Result<RootId, RootedError> {
     let slot = kind as usize;
     if let Some(key) = node_state(c)
         .borrow()
+        .modules
         .sqlite
         .get::<State>()
         .and_then(|state| state.keys[slot])
@@ -137,6 +138,7 @@ fn key(c: &mut Context<'_>, kind: Kind) -> Result<RootId, RootedError> {
     let key = c.retain(symbol)?;
     node_state(c)
         .borrow_mut()
+        .modules
         .sqlite
         .get_or_default::<State>()
         .keys[slot] = Some(key);
@@ -182,7 +184,7 @@ pub(crate) fn iterator_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError
 pub(crate) fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
     let shared = node_state(c);
     let mut guard = shared.borrow_mut();
-    f(guard.sqlite.get_or_default())
+    f(guard.modules.sqlite.get_or_default())
 }
 
 /// A new object whose prototype is `prototype`, tagged as `kind` number `index`.

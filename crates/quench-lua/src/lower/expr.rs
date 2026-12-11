@@ -285,11 +285,35 @@ impl<'a, 'p> FnCx<'a, 'p> {
             self.expr_into(arg, base + (1 + has_self + idx) as Reg);
         }
         self.call_helper_unit("$mclear");
-        self.expr_into(&args[prefix], base + (1 + has_self + prefix) as Reg);
+        self.multi_expr_into(&args[prefix], base + (1 + has_self + prefix) as Reg);
         let helper = self.fb.alloc_reg();
         self.fb.load_global(helper, "$mcall");
         self.fb.call(dst, helper, self.undef_reg, base, total as u16);
         self.fb.free_regs_to(mark);
+    }
+
+    /// Evaluates `expr` preserving extra return values (expanding `...` via `$vret`).
+    pub(super) fn eval_multi_expr(&mut self, expr: &'a Expr) -> Reg {
+        let dst = self.fb.alloc_reg();
+        self.multi_expr_into(expr, dst);
+        dst
+    }
+
+    /// Evaluates `expr` into `dst` while also populating Lua's multi-return slots when `expr` is `...`.
+    pub(super) fn multi_expr_into(&mut self, expr: &'a Expr, dst: Reg) {
+        if matches!(strip_parens(expr), Expr::Vararg) {
+            if let Some(va) = self.vararg_local {
+                let mark = self.fb.reg_mark();
+                let arr = self.fb.alloc_reg();
+                self.fb.load_local(arr, va);
+                self.call_helper("$vret", &[arr], dst);
+                self.fb.free_regs_to(mark);
+            } else {
+                self.fb.mov(dst, self.undef_reg);
+            }
+            return;
+        }
+        self.expr_into(expr, dst);
     }
 
     /// Calls a registered global runtime helper with register slice `args`.

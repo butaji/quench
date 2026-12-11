@@ -12,13 +12,13 @@ pub(crate) fn internal_binding(
     let name = context.to_string(args.first().copied().unwrap_or(absent))?;
     let key = format!("\0binding:{name}");
     let shared = node_state(context);
-    if let Some(value) = shared.borrow().builtin_cache.get(&key).copied() {
+    if let Some(value) = shared.borrow().apis.builtin_cache.get(&key).copied() {
         return Ok(value);
     }
     let binding = build_internal_binding(context, &name)?;
-    if !shared.borrow().builtin_cache.contains_key(&key) {
+    if !shared.borrow().apis.builtin_cache.contains_key(&key) {
         let retained = context.retain(binding)?;
-        shared.borrow_mut().builtin_cache.insert(key, retained);
+        shared.borrow_mut().apis.builtin_cache.insert(key, retained);
     }
     Ok(binding)
 }

@@ -2,7 +2,7 @@
 //! `url` crate. A URL keeps its serialization in a private slot; a search-params object
 //! keeps its name/value list (alternating strings) and the URL it belongs to.
 use super::private_slots as slots;
-use crate::modules::js::{arg, get, node_state, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{RootId, RootedError, ValueType};
 use url::Url;
 
@@ -74,13 +74,14 @@ type Pairs = Vec<(String, String)>;
 const NAME_VALUE: usize = 2;
 
 fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
-    node_state(c).borrow().builtin_cache.get(key).copied()
+    node_state(c).borrow().apis.builtin_cache.get(key).copied()
 }
 
 fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Result<RootId, RootedError> {
     let value = c.retain(value)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(key.to_owned(), value);
     Ok(value)

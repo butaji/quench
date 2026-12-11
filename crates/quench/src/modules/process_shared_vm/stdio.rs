@@ -229,6 +229,7 @@ fn deliver_stream_bytes(
 ) -> Result<(), RootedError> {
     let worker = node_state(context)
         .borrow()
+        .modules
         .messaging
         .context
         .as_ref()

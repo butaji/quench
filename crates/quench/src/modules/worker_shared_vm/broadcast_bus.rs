@@ -36,7 +36,7 @@ pub(super) fn subscribe(
 
 /// Close a broadcast channel's endpoint: it receives nothing more and leaves this VM.
 pub(super) fn unsubscribe(c: &mut Context<'_>, id: u64) {
-    let removed = state(c).borrow_mut().messaging.ports.remove(&id);
+    let removed = state(c).borrow_mut().modules.messaging.ports.remove(&id);
     if let Some(port) = removed {
         port.endpoint.close();
         c.release_root(port.object);
@@ -58,6 +58,7 @@ pub(super) fn unsubscribe(c: &mut Context<'_>, id: u64) {
 pub(super) fn broadcast(c: &mut Context<'_>, id: u64, value: RootId) -> Result<(), RootedError> {
     let sender = state(c)
         .borrow()
+        .modules
         .messaging
         .ports
         .get(&id)

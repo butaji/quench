@@ -4,18 +4,18 @@
 
 use super::stream_shared_vm::{inherit, put_bool};
 use crate::modules::js::node_state;
-use crate::modules::js::{arg, call_method, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, put};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 
 const MODULE_CACHE: &str = "\0builtin:tty";
 
-use super::color_depth::{color_depth, Environment};
+use super::color_depth::{Environment, color_depth};
 
 #[path = "tty_shared_vm/terminal_io.rs"]
 mod terminal_io;
 pub(crate) use terminal_io::{
-    cursor_helper, get_window_size, read, read_retry, refresh_size, set_raw_mode, write,
-    READ_CHUNK_BYTES,
+    READ_CHUNK_BYTES, cursor_helper, get_window_size, read, read_retry, refresh_size, set_raw_mode,
+    write,
 };
 
 /// The colors `hasColors()` asks about by default.
@@ -348,11 +348,8 @@ fn install_write_prototype(c: &mut Context<'_>, write_class: RootId) -> Result<(
     Ok(())
 }
 
-pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let shared = node_state(c);
-    if let Some(module) = shared.borrow().builtin_cache.get(MODULE_CACHE).copied() {
-        return Ok(module);
-    }
+/// Creates the `ReadStream` and `WriteStream` classes over `Duplex`, with their prototypes installed.
+fn stream_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let parent = duplex(c)?;
     let read_class = class(
         c,
@@ -368,6 +365,21 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     )?;
     install_read_prototype(c, read_class)?;
     install_write_prototype(c, write_class)?;
+    Ok((read_class, write_class))
+}
+
+pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
+    let shared = node_state(c);
+    if let Some(module) = shared
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(MODULE_CACHE)
+        .copied()
+    {
+        return Ok(module);
+    }
+    let (read_class, write_class) = stream_classes(c)?;
     let module = c.object_rooted()?;
     let isatty =
         c.host_function_named(crate::host::shared_vm::operation!("ttyIsatty"), "isatty")?;
@@ -382,6 +394,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(module)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)

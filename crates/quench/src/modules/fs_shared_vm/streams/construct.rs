@@ -3,7 +3,7 @@
 
 use super::is_number;
 use super::operations::open;
-use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, put};
 use crate::modules::stream_shared_vm::{emit, once};
 use quench_runtime::{RootId, RootedError};
 
@@ -98,7 +98,7 @@ fn default_open(c: &mut Context<'_>, writing: bool) -> Outcome {
         "\0fs:openReadFs"
     };
     let shared = crate::modules::js::node_state(c);
-    let found = shared.borrow().builtin_cache.get(key).copied();
+    let found = shared.borrow().apis.builtin_cache.get(key).copied();
     found.ok_or_else(|| RootedError::host("fs stream classes are not initialized"))
 }
 

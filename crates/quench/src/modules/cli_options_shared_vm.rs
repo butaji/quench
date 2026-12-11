@@ -8,7 +8,7 @@ mod schema;
 const CACHE_KEY: &str = "\0native:options";
 pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(root) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
+    if let Some(root) = shared.borrow().apis.builtin_cache.get(CACHE_KEY).copied() {
         return Ok(root);
     }
     let module = context.object_rooted()?;
@@ -32,6 +32,7 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
     let root = context.retain(module)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CACHE_KEY.into(), root);
     Ok(module)

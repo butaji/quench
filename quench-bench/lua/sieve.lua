@@ -1,24 +1,33 @@
--- Sieve of Eratosthenes
-local function sieve(limit, iters)
-  local count = 0
-  for iter = 1, iters do
-    local flags = {}
-    for i = 2, limit do
-      flags[i] = true
-    end
-    count = 0
-    for i = 2, limit do
-      if flags[i] then
-        count = count + 1
-        local j = i + i
-        while j <= limit do
-          flags[j] = false
-          j = j + i
-        end
+-- Sieve of Eratosthenes using an array of booleans.
+local function sieve(n)
+  local is_prime = {}
+  for i = 1, n do
+    is_prime[i] = true
+  end
+  is_prime[1] = false
+  local i = 2
+  while i * i <= n do
+    if is_prime[i] then
+      for j = i * i, n, i do
+        is_prime[j] = false
       end
     end
+    i = i + 1
   end
-  return count
+  return is_prime
 end
 
-print(sieve(50000, 10))
+local N = 8000000
+local flags = sieve(N)
+local count, sum, last = 0, 0, 0
+for k = 1, N do
+  if flags[k] then
+    count = count + 1
+    sum = sum + k
+    last = k
+  end
+end
+
+print("primes up to " .. N .. ": " .. count)
+print("sum of primes: " .. sum)
+print("largest prime: " .. last)

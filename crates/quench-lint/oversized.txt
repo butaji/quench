@@ -30,7 +30,6 @@ dod-bool-array crates/quench-runtime/src/wasm/inline.rs 7
 dod-cache crates/quench-lint/src/data_layout.rs 1
 dod-cache crates/quench/src/aot/assets.rs 1
 dod-cache crates/quench/src/bin/quench.rs 1
-dod-cache crates/quench/src/host/node_host.rs 2
 dod-cache crates/quench/src/modules/crypto_digest_state.rs 1
 dod-cache crates/quench/src/modules/fs_stat_watch_shared_vm.rs 1
 dod-cache crates/quench-runtime/src/compile/ast.rs 1
@@ -78,7 +77,6 @@ dod-dense-hash crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench-runtime/src/vm/value_serializer.rs 1
 dod-dense-hash crates/quench-wasm-test/src/shared_wast.rs 1
 dod-dense-hash quench-bench/src/bin/verify-fixed-work.rs 1
-function-lines crates/quench/src/host/node_host.rs::SharedNodeState::new 76
 hot-alloc crates/quench-runtime/src/vm/activation.rs::Continuation::roots 1
 hot-alloc crates/quench-runtime/src/vm/activation.rs::Continuation::unsnap 1
 magic crates/quench-intl/src/calendar.rs::calendar_month_from_code 3

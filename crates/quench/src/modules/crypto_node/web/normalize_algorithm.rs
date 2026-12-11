@@ -103,6 +103,7 @@ fn warn_experimental(c: &mut Context<'_>, algorithm: Algorithm) -> Result<(), Ro
     let shared = node_state(c);
     if shared
         .borrow()
+        .modules
         .crypto
         .experimental_warned
         .contains(&algorithm)
@@ -111,6 +112,7 @@ fn warn_experimental(c: &mut Context<'_>, algorithm: Algorithm) -> Result<(), Ro
     }
     shared
         .borrow_mut()
+        .modules
         .crypto
         .experimental_warned
         .push(algorithm);

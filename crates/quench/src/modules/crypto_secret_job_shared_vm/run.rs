@@ -85,6 +85,7 @@ pub(super) fn run_async(
         let shared = node_state(c);
         let entry = shared
             .borrow_mut()
+            .modules
             .crypto_secret_jobs
             .running
             .pop()
@@ -109,6 +110,7 @@ fn submit_running(c: &mut Context<'_>, job: RootId, work: Work) -> Result<(), Ro
     }
     shared
         .borrow_mut()
+        .modules
         .crypto_secret_jobs
         .running
         .push(Running {
@@ -128,6 +130,7 @@ fn running_index(c: &mut Context<'_>, job: RootId) -> Result<Option<usize>, Root
     let shared = node_state(c);
     let identities = shared
         .borrow()
+        .modules
         .crypto_secret_jobs
         .running
         .iter()
@@ -143,7 +146,7 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let shared = node_state(c);
     let result = {
         let state = shared.borrow();
-        match &state.crypto_secret_jobs.running[index].result {
+        match &state.modules.crypto_secret_jobs.running[index].result {
             Delivery::Pending(receiver) => receiver.try_recv(),
             Delivery::Ready(_) => {
                 return Err(RootedError::host("Crypto completion already queued"));
@@ -158,13 +161,13 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
         }
         Err(TryRecvError::Disconnected) => {
             // Preserve disconnected worker failure as a host error, not empty material.
-            shared.borrow_mut().crypto_secret_jobs.running[index].result =
+            shared.borrow_mut().modules.crypto_secret_jobs.running[index].result =
                 Delivery::Ready(Err(Failure::WorkerDisconnected));
             queue::queue(c, data, true)?;
             return Ok(c.undefined());
         }
     };
-    shared.borrow_mut().crypto_secret_jobs.running[index].result = Delivery::Ready(outcome);
+    shared.borrow_mut().modules.crypto_secret_jobs.running[index].result = Delivery::Ready(outcome);
     queue::queue(c, data, true)?;
     Ok(c.undefined())
 }
@@ -179,7 +182,12 @@ pub(crate) fn complete(
     let index =
         running_index(c, job)?.ok_or_else(|| RootedError::host("Missing completed crypto job"))?;
     let shared = node_state(c);
-    let entry = shared.borrow_mut().crypto_secret_jobs.running.remove(index);
+    let entry = shared
+        .borrow_mut()
+        .modules
+        .crypto_secret_jobs
+        .running
+        .remove(index);
     c.release_host_weak_root(entry.identity);
     let Delivery::Ready(outcome) = entry.result else {
         return Err(RootedError::host("Crypto completion before worker result"));

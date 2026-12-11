@@ -2,7 +2,7 @@
 //! id.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 
 /// The address family a `setServers` entry names.
 const FAMILY_IPV4: i32 = 4;
@@ -35,6 +35,7 @@ pub(crate) fn set_servers(
     let id = channel_id(c, args)?;
     let busy = state(c)
         .borrow()
+        .modules
         .dns_channels
         .pending
         .values()

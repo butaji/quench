@@ -79,8 +79,16 @@ fn kmac_job(
     args: &[RootId],
 ) -> Result<super::kmac_request::Request, RootedError> {
     let missing = c.undefined();
-    let [_, _, key_arg, variant_arg, customization_arg, bits_arg, data_arg, signature_arg]: [RootId;
-        8] = arguments(args, missing);
+    let [
+        _,
+        _,
+        key_arg,
+        variant_arg,
+        customization_arg,
+        bits_arg,
+        data_arg,
+        signature_arg,
+    ]: [RootId; 8] = arguments(args, missing);
     let key = super::super::crypto_key_shared_vm::secret_bytes(c, key_arg)?;
     let variant = kmac_variant(c, variant_arg)?;
     let customization = optional_bytes(

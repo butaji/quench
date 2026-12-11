@@ -101,7 +101,7 @@ use crate::modules::js::{define, get, is_nullish, node_state};
 
 /// The watch API (`facade::watch_api`), built when `fs` first needs it.
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = node_state(context).borrow().fs_watch.api {
+    if let Some(api) = node_state(context).borrow().modules.fs_watch.api {
         return Ok(api);
     }
     let api = facade::watch_api(context)?;
@@ -116,8 +116,8 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let dispatch = context.retain(dispatch)?;
     let state = node_state(context);
     let mut state = state.borrow_mut();
-    state.fs_watch.api = Some(api);
-    state.fs_watch.dispatch = Some(dispatch);
+    state.modules.fs_watch.api = Some(api);
+    state.modules.fs_watch.dispatch = Some(dispatch);
     Ok(api)
 }
 
@@ -144,7 +144,7 @@ pub(crate) fn promise_watch_function(
 
 pub(crate) fn event_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    let Some(api) = shared.borrow().fs_watch.api else {
+    let Some(api) = shared.borrow().modules.fs_watch.api else {
         return Ok(context.undefined());
     };
     let constructor = get(context, api, "FSEvent")?;
@@ -304,6 +304,7 @@ fn new_watcher(
     let state = node_state(context);
     let api = state
         .borrow()
+        .modules
         .fs_watch
         .api
         .ok_or_else(|| RootedError::host("filesystem watcher API missing"))?;
@@ -329,6 +330,7 @@ pub(super) fn raw_watch(
     let state = node_state(context);
     let api = state
         .borrow()
+        .modules
         .fs_watch
         .api
         .ok_or_else(|| RootedError::host("watch API missing"))?;
@@ -366,6 +368,7 @@ fn attach_signal(
             let state = node_state(context);
             let events = state
                 .borrow()
+                .apis
                 .event_targets_api
                 .ok_or_else(|| RootedError::host("event API missing"))?;
             let resist = get(context, events, "resistKey")?;

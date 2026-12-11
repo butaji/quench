@@ -252,6 +252,7 @@ pub(crate) fn done_result(c: &mut Context<'_>, value: RootId) -> Outcome {
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
     if let Some(root) = node_state(c)
         .borrow()
+        .apis
         .builtin_cache
         .get(INTRINSICS)
         .copied()
@@ -262,6 +263,7 @@ pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(built)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(INTRINSICS.to_owned(), retained);
     Ok(built)

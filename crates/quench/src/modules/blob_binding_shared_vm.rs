@@ -4,8 +4,8 @@
 //! A handle holds its parts (buffers and the ranges they cover) under a private symbol,
 //! so slices share bytes and the collector owns their lifetime. Every part of a
 //! Quench Blob is memory-resident, so a reader answers each pull synchronously.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, get, node_state, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, arg, define, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `bob::Status` values a reader reports to its pull callback.
@@ -83,6 +83,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let retained = c.retain(data)?;
             node_state(c)
                 .borrow_mut()
+                .apis
                 .builtin_cache
                 .insert(DATA.to_owned(), retained);
             let binding = c.object_rooted()?;
@@ -145,12 +146,13 @@ fn define_object_url_store(c: &mut Context<'_>, data: RootId) -> Result<(), Root
 
 /// The binding's private data, building the binding on first use.
 fn data(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(data) = node_state(c).borrow().builtin_cache.get(DATA).copied() {
+    if let Some(data) = node_state(c).borrow().apis.builtin_cache.get(DATA).copied() {
         return Ok(data);
     }
     binding(c)?;
     node_state(c)
         .borrow()
+        .apis
         .builtin_cache
         .get(DATA)
         .copied()

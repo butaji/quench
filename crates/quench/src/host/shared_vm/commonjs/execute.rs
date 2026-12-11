@@ -95,6 +95,9 @@ pub(super) fn execute_module(
     {
         return load_native_module(context, module, filename);
     }
+    if filename.extension().is_some_and(|extension| extension == "lua") {
+        return execute_commonjs(context, source, lua_program_text(filename)?.into());
+    }
     let file_text = module_file_text(context, filename, declared)?;
     match filename
         .extension()
@@ -106,6 +109,16 @@ pub(super) fn execute_module(
         )),
         _ => execute_commonjs(context, source, file_text),
     }
+}
+
+/// A Lua program's text on the JavaScript goal: the Lua front-end lowers the main chunk and
+/// the modules beside it (`quench_lua::lower_program`); `load` compiles through the front-end's
+/// WebAssembly build beside the executable.
+fn lua_program_text(filename: &Path) -> Result<String, RootedError> {
+    let compiler = std::env::current_exe()
+        .map(|exe| exe.with_file_name("quench_lua.wasm"))
+        .unwrap_or_default();
+    quench_lua::lower_program(filename, &compiler).map_err(RootedError::host)
 }
 
 /// The text a module's file loads as: its bytes, or the prepared text an image carries for it.

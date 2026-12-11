@@ -68,7 +68,9 @@ pub(super) fn number_holes(
 /// The run of a string `+` site (`Variant::Concat`) at `pc`: the numeric row `fast` is the fast arm, which takes Number
 /// operands and writes nothing otherwise, and its miss enters the generic step helper laid out behind it, which the
 /// interpreter's `+` makes (the concatenation included). The region keeps running where a leave would end it each
-/// iteration; the helper is off the loop's steady path (`steps::behind`).
+/// iteration; the helper is off the loop's steady path (`steps::behind`). A numeric row's hit goes on at its NEXT, the
+/// part laid out after it, so a hot jump past the helper follows it: to the next instruction, or to the completion
+/// where the instruction returns its result. Without it the hit would run the helper too, the `+` twice.
 pub(super) fn concat_run(
     decoded: &Decoded,
     layout: &Layout,
@@ -76,26 +78,40 @@ pub(super) fn concat_run(
     fast: Planned,
     helpers: LaneHelpers,
 ) -> Result<Planned, String> {
-    // Two register operands: the general binary operator (`NumericFrame::general_binary`, `Vm::binary`, the concatenation) is the miss.
-    // A constant operand has no register call-out, so the generic step makes the operation.
+    let slow = steps::plan_helper(layout, pc, decoded, (concat_miss(decoded), helpers))?;
+    let slow_parts = 1 + slow.pre.len() + slow.post.len();
+    let mut over = steps::branches::jump_to(pc + 1)?;
+    // The completion follows the jump and the helper's parts in the run that `after` makes the slow one.
+    over.branch = Some(if decoded.completes {
+        Branch::Part(1 + slow_parts)
+    } else {
+        Branch::Pc(pc + 1)
+    });
+    let run = Planned {
+        node: None,
+        exits: vec![Exit::Ahead(2)],
+        branch: None,
+        ..fast
+    };
+    let mut run = steps::behind(run, slow.after(vec![over]));
+    // The jump is the hit's own path: it stays with the hot rows.
+    run.post[0].cold = false;
+    Ok(run)
+}
+
+/// The helper a concatenating `+` misses to. Two register operands: the general binary operator
+/// (`NumericFrame::general_binary`, `Vm::binary`, the concatenation). A constant operand has no
+/// register call-out, so the generic step makes the operation.
+fn concat_miss(decoded: &Decoded) -> LaneHelper {
     let registers = matches!(
         (decoded.a, decoded.b),
         (Some(Source::Register(_)), Some(Source::Register(_)))
     );
-    let helper = if registers {
+    if registers {
         LaneHelper::VmStep
     } else {
         LaneHelper::Step
-    };
-    let slow = steps::plan_helper(layout, pc, decoded, (helper, helpers))?;
-    let behind_parts = 1 + slow.pre.len() + slow.post.len();
-    let run = Planned {
-        node: None,
-        exits: vec![Exit::Ahead(1)],
-        branch: decoded.completes.then_some(Branch::Part(1 + behind_parts)),
-        ..fast
-    };
-    Ok(steps::behind(run, slow))
+    }
 }
 
 /// A number row partially evaluated on its immediate operand, the way the C compiler treats the same

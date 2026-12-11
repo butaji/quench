@@ -113,7 +113,7 @@ mod platform {
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
         let state = node_state(context);
-        if let Some(stream) = state.borrow().stdin.stream {
+        if let Some(stream) = state.borrow().modules.stdin.stream {
             return Ok(stream);
         }
         let stream = stdin_stream(context)?;
@@ -123,7 +123,7 @@ mod platform {
         )?;
         let stream = context.retain(stream)?;
         let pump = context.retain(pump)?;
-        state.borrow_mut().stdin = State {
+        state.borrow_mut().modules.stdin = State {
             stream: Some(stream),
             pump: Some(pump),
             referenced: true,
@@ -172,8 +172,8 @@ mod platform {
         {
             let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            if matches!(state.stdin.phase, Stdin::Idle) {
-                state.stdin.phase = Stdin::Wanted;
+            if matches!(state.modules.stdin.phase, Stdin::Idle) {
+                state.modules.stdin.phase = Stdin::Wanted;
             }
         }
         Ok(context.undefined())
@@ -187,8 +187,8 @@ mod platform {
         {
             let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            if matches!(state.stdin.phase, Stdin::Wanted) {
-                state.stdin.phase = Stdin::Idle;
+            if matches!(state.modules.stdin.phase, Stdin::Wanted) {
+                state.modules.stdin.phase = Stdin::Idle;
             }
         }
         let operation = context.host_function_data()?;
@@ -202,7 +202,7 @@ mod platform {
     ) -> Result<RootId, RootedError> {
         let data = context.host_function_data()?;
         let referenced = context.truthy_rooted(data)?;
-        node_state(context).borrow_mut().stdin.referenced = referenced;
+        node_state(context).borrow_mut().modules.stdin.referenced = referenced;
         Ok(receiver)
     }
 
@@ -214,7 +214,7 @@ mod platform {
         {
             let shared = node_state(context);
             let mut state = shared.borrow_mut();
-            state.stdin.phase = Stdin::Ended;
+            state.modules.stdin.phase = Stdin::Ended;
         }
         let undefined = context.undefined();
         let error = args.first().copied().unwrap_or(undefined);
@@ -275,10 +275,10 @@ mod platform {
         let state = runtime.host_mut().shared_state();
         let callback = {
             let state = state.borrow();
-            if !matches!(state.stdin.phase, Stdin::Wanted) {
+            if !matches!(state.modules.stdin.phase, Stdin::Wanted) {
                 return Ok(false);
             }
-            state.stdin.pump
+            state.modules.stdin.pump
         };
         let Some(callback) = callback else {
             return Ok(false);
@@ -291,7 +291,7 @@ mod platform {
         let Some(pending) = read_stdin_chunk() else {
             return Ok(false);
         };
-        state.borrow_mut().stdin.phase = Stdin::InFlight(pending);
+        state.borrow_mut().modules.stdin.phase = Stdin::InFlight(pending);
         let callback = runtime.root(
             runtime
                 .rooted_value(callback)
@@ -314,10 +314,10 @@ mod platform {
     ) -> Result<std::io::Result<Vec<u8>>, RootedError> {
         let shared = node_state(context);
         let mut state = shared.borrow_mut();
-        match std::mem::replace(&mut state.stdin.phase, Stdin::Idle) {
+        match std::mem::replace(&mut state.modules.stdin.phase, Stdin::Idle) {
             Stdin::InFlight(pending) => Ok(pending),
             other => {
-                state.stdin.phase = other;
+                state.modules.stdin.phase = other;
                 Err(RootedError::host("stdin completion has no pending input"))
             }
         }
@@ -332,7 +332,7 @@ mod platform {
         let key = context.string_rooted("destroyed");
         let destroyed = context.get_property_rooted(stream, key)?;
         if context.truthy_rooted(destroyed)? {
-            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
+            node_state(context).borrow_mut().modules.stdin.phase = Stdin::Ended;
             return Ok(context.undefined());
         }
         let pending = take_in_flight(context)?;
@@ -344,7 +344,7 @@ mod platform {
                 context.call_rooted(push, stream, &[value])?;
             }
             Err(error) => {
-                node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
+                node_state(context).borrow_mut().modules.stdin.phase = Stdin::Ended;
                 destroy_with_read_error(context, stream, &error)?;
             }
         }
@@ -354,7 +354,7 @@ mod platform {
     /// The bytes as the chunk pushed downstream; an empty read is end of input (`null`).
     fn chunk_value(context: &mut NativeContext<'_>, bytes: Vec<u8>) -> Result<RootId, RootedError> {
         if bytes.is_empty() {
-            node_state(context).borrow_mut().stdin.phase = Stdin::Ended;
+            node_state(context).borrow_mut().modules.stdin.phase = Stdin::Ended;
             return Ok(context.null());
         }
         // One copy of the bytes, in a Uint8Array's store, which `Buffer.from(arrayBuffer)`

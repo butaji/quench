@@ -5,7 +5,7 @@
 //! output window in `_outBuffer`/`_outOffset`, and the handle's progress (`availInBefore`,
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
-use crate::modules::js::{call_method, closure, get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, closure, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use crate::modules::zlib_constants as constants;
 use quench_runtime::{DescriptorFields, RootId, RootedError};
@@ -130,7 +130,7 @@ impl Internal {
 
 fn internal(c: &mut Context<'_>, which: Internal) -> Outcome {
     let shared = crate::modules::js::node_state(c);
-    let found = shared.borrow().builtin_cache.get(which.key()).copied();
+    let found = shared.borrow().apis.builtin_cache.get(which.key()).copied();
     found.ok_or_else(|| RootedError::host("zlib module is not initialized"))
 }
 
@@ -237,7 +237,13 @@ fn base_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedErro
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let shared = crate::modules::js::node_state(c);
-    if let Some(module) = shared.borrow().builtin_cache.get(MODULE_CACHE).copied() {
+    if let Some(module) = shared
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(MODULE_CACHE)
+        .copied()
+    {
         return Ok(module);
     }
     for which in Internal::ALL {
@@ -245,6 +251,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         let value = c.retain(value)?;
         shared
             .borrow_mut()
+            .apis
             .builtin_cache
             .insert(which.key().to_owned(), value);
     }
@@ -252,6 +259,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let retained = c.retain(module)?;
     shared
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)

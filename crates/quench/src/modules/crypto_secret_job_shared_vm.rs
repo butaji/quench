@@ -1,7 +1,7 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
 use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
-use crate::modules::js::{define, get, node_state, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::sync::mpsc::Receiver;
 
@@ -54,7 +54,7 @@ mod work;
 
 pub(crate) use create::create;
 #[cfg(quench_openssl_provider)]
-pub(crate) use derive::{derive_async, derived_done, Derivation, Derived};
+pub(crate) use derive::{Derivation, Derived, derive_async, derived_done};
 #[cfg(quench_openssl_provider)]
 pub(crate) use encode::encode_bytes;
 pub(crate) use install::install;
@@ -81,7 +81,7 @@ pub(crate) use mac::{create_hmac, create_kmac};
 pub(crate) use sign::create_sign;
 
 #[cfg(quench_openssl_provider)]
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 #[cfg(quench_openssl_provider)]
 use requests::NativeRequest;
 
@@ -236,7 +236,12 @@ fn uint(c: &mut Context<'_>, arg: RootId) -> Result<u32, RootedError> {
 /// The jobs' shared API, built by the first job or binding that needs it (`crypto.pbkdf2` runs a
 /// job before any code asks for the binding).
 fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let cached = node_state(c).borrow().builtin_cache.get(CACHE).copied();
+    let cached = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CACHE)
+        .copied();
     cached.map_or_else(|| install::install_api(c), Ok)
 }
 /// The first `N` of a job's JavaScript arguments, `undefined` where the call omitted one.
@@ -272,12 +277,7 @@ fn register(
     #[cfg(quench_openssl_provider)] request: Option<NativeRequest>,
 ) -> Result<RootId, RootedError> {
     let api = api(c)?;
-    let record = c.null_object_rooted()?;
-    for (name, value) in fields {
-        define(c, record, name, *value)?;
-    }
-    let no = c.boolean(false);
-    define(c, record, "started", no)?;
+    let record = build_record(c, fields)?;
     let map = get(c, api, "jobs")?;
     let setter = get(c, api, "set")?;
     c.call_rooted(setter, map, &[job, record])?;
@@ -288,6 +288,7 @@ fn register(
     let identity = c.host_weak_root(job)?;
     shared
         .borrow_mut()
+        .modules
         .crypto_secret_jobs
         .resources
         .push(Resource { identity, id });
@@ -296,6 +297,7 @@ fn register(
         let identity = c.host_weak_root(job)?;
         shared
             .borrow_mut()
+            .modules
             .crypto_secret_jobs
             .configured
             .push(Configured { identity, request });
@@ -303,18 +305,34 @@ fn register(
     super::async_hooks_shared_vm::emit_init(c, job, resource_type, id)?;
     Ok(job)
 }
+/// Builds the JavaScript record of a crypto secret job from its fields, not yet started.
+fn build_record(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Result<RootId, RootedError> {
+    let record = c.null_object_rooted()?;
+    for (name, value) in fields {
+        define(c, record, name, *value)?;
+    }
+    let no = c.boolean(false);
+    define(c, record, "started", no)?;
+    Ok(record)
+}
 #[cfg(quench_openssl_provider)]
 fn take_request(c: &mut Context<'_>, job: RootId) -> Result<Option<NativeRequest>, RootedError> {
     let shared = node_state(c);
     let identities = shared
         .borrow()
+        .modules
         .crypto_secret_jobs
         .configured
         .iter()
         .map(|job| job.identity)
         .collect::<Vec<_>>();
     if let Some(i) = weak_position(c, identities, job)? {
-        let configured = shared.borrow_mut().crypto_secret_jobs.configured.remove(i);
+        let configured = shared
+            .borrow_mut()
+            .modules
+            .crypto_secret_jobs
+            .configured
+            .remove(i);
         c.release_host_weak_root(configured.identity);
         return Ok(Some(configured.request));
     }

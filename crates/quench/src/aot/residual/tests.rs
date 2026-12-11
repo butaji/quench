@@ -60,8 +60,7 @@ fn residual_readline_lines_need_stdin_alone() {
 }
 
 /// The input row's decoder (`replay_support/utf8.rs`), which the support object links.
-#[path = "../replay_support/utf8.rs"]
-mod utf8;
+use super::utf8;
 
 /// The decoder's units for `bytes` read in two chunks split at `cut`.
 fn decoded(bytes: &[u8], cut: usize) -> Vec<u16> {

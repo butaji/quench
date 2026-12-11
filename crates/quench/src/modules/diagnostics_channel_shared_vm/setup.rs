@@ -204,7 +204,7 @@ fn intrinsic(c: &mut Context<'_>, holder: RootId, name: &str) -> Outcome {
 /// The module's exports, in Node's order; the classes and intrinsics it uses are kept in
 /// the group's data.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    if let Some(module) = node_state(c).borrow().diagnostics.module {
+    if let Some(module) = node_state(c).borrow().modules.diagnostics.module {
         return Ok(module);
     }
     let api = c.null_object_rooted()?;
@@ -216,12 +216,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let channel_class = channel_classes(c, api, global)?;
     tracing_class(c, api)?;
     let retained = c.retain(api)?;
-    node_state(c).borrow_mut().diagnostics.api = Some(retained);
+    node_state(c).borrow_mut().modules.diagnostics.api = Some(retained);
     let module = c.object_rooted()?;
     define_functions(c, module)?;
     put(c, module, "Channel", channel_class)?;
     let retained = c.retain(module)?;
-    node_state(c).borrow_mut().diagnostics.module = Some(retained);
+    node_state(c).borrow_mut().modules.diagnostics.module = Some(retained);
     Ok(module)
 }
 

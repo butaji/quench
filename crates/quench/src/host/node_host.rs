@@ -18,13 +18,15 @@ mod entry;
 mod handles;
 mod poll;
 mod snapshot;
+mod state_groups;
+pub(crate) use state_groups::{CachedApis, LoaderState, ModuleStates};
 
-pub use capabilities::{unlinked_operation, HostCapabilities, HostPoller, HostPollers};
+pub use capabilities::{HostCapabilities, HostPoller, HostPollers, unlinked_operation};
 pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource};
 pub(crate) use handles::{
     ChildHandlePhase, ChildProcessEvent, LazyState, NetSocket, SharedChildProcess,
 };
-pub(crate) use poll::{PollSlot, PollSource, POLL_SLOTS};
+pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
 
 /// Output callback owned by the canonical Node host boundary.
 pub type NodeOutputSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
@@ -86,15 +88,15 @@ impl SharedNodeState {
     /// The release hooks of each state its module wrote, in teardown order (`Armed`).
     pub(crate) fn armed_hooks(&self) -> impl Iterator<Item = Hooks> {
         [
-            self.tls_contexts.hooks(),
-            self.crypto_secret_jobs.hooks(),
-            self.crypto_key_material.hooks(),
+            self.modules.tls_contexts.hooks(),
+            self.modules.crypto_secret_jobs.hooks(),
+            self.modules.crypto_key_material.hooks(),
             #[cfg(quench_openssl_provider)]
-            self.crypto_signatures.hooks(),
+            self.modules.crypto_signatures.hooks(),
             #[cfg(quench_openssl_provider)]
-            self.crypto_hashes.hooks(),
+            self.modules.crypto_hashes.hooks(),
             #[cfg(quench_openssl_provider)]
-            self.crypto.hooks(),
+            self.modules.crypto.hooks(),
         ]
         .into_iter()
         .flatten()
@@ -117,71 +119,30 @@ pub(crate) struct NetServer {
 
 /// Host-owned state and lifecycle data for the shared VM path.
 pub(crate) struct SharedNodeState {
-    pub(crate) vm_scripts: crate::modules::contextify_shared_vm::State,
+    /// The per-module states that start empty and fill as the program loads each module.
+    pub(crate) modules: ModuleStates,
+    /// JS values the host roots once and reuses: module and error APIs, the builtin cache, the event and timer constructors.
+    pub(crate) apis: CachedApis,
+    /// The module loader's bookkeeping: the CommonJS cache, require tracing, `--hmr` and REPL inputs.
+    pub(crate) loader: LoaderState,
     pub(crate) async_hooks: crate::modules::async_hooks_state::SharedAsyncHooksState,
     pub(crate) native: Native,
-    pub(crate) dns: crate::modules::cares_binding::State,
     pub(crate) scheduler: crate::modules::shared_event_loop::SharedEventLoop,
     pub(crate) fs: crate::modules::fs_state::FsState,
-    pub(crate) fs_watch: crate::modules::fs_watch_shared_vm::State,
-    pub(crate) tls_contexts: Armed<crate::modules::tls_shared_vm::contexts::State>,
-    /// The `node:sqlite` engine's handles (`sqlite_shared_vm::State`).
-    pub(crate) sqlite: LazyState,
-    #[cfg(quench_icu)]
-    pub(crate) icu_converters: crate::modules::icu_binding_shared_vm::State,
-    pub(crate) fs_classes: crate::modules::fs_shared_vm::classes::State,
-    pub(crate) fs_stat_watch: crate::modules::fs_stat_watch_shared_vm::State,
     pub(crate) cwd: crate::modules::process_state::ProcessCwd,
-    pub(crate) module_parent_api: Option<quench_runtime::RootId>,
-    pub(crate) active_esm_requires: rustc_hash::FxHashMap<String, quench_runtime::RootId>,
-    pub(crate) module_require_trace_active: bool,
-    pub(crate) builtin_cache: rustc_hash::FxHashMap<String, quench_runtime::RootId>,
-    /// Buffer's allocation pool while the host holds it for `buffer.js` to adopt.
-    pub(crate) buffer_pool: crate::modules::buffer_shared_vm::PoolOwner,
-    pub(crate) commonjs_cache: Option<CommonJsCache>,
-    pub(crate) event_targets_api: Option<quench_runtime::RootId>,
-    pub(crate) trace: crate::modules::trace_state::TraceState,
     pub(crate) intrinsics: Intrinsics,
-    pub(crate) node_error_api: Option<crate::modules::node_errors_shared_vm::NodeErrorApi>,
     /// Immutable startup arguments used to build guest process.argv.
     pub(crate) process_argv: crate::modules::process_state::ProcessArgs,
     pub(crate) process_control: crate::modules::process_state::ProcessControl,
     pub(crate) process: Process,
-    pub(crate) stdin: crate::modules::process_stdin_shared_vm::State,
-    pub(crate) node_test: crate::modules::test_runner::State,
-    pub(crate) cluster: crate::modules::cluster::State,
-    /// The application module graph under `--hmr` (`crate::host::hmr`).
-    pub(crate) hmr: Option<crate::host::hmr::HmrState>,
-    /// REPL inputs evaluated so far: each is the resource `REPL<n>`.
-    pub(crate) repl_resources: u32,
-    #[cfg(quench_openssl_provider)]
-    pub(crate) crypto_hashes: Armed<crate::modules::crypto_hash_shared_vm::State>,
-    pub(crate) crypto_key_material: Armed<crate::modules::crypto_key_material_shared_vm::State>,
-    #[cfg(quench_openssl_provider)]
-    pub(crate) crypto: Armed<crate::modules::crypto_node::State>,
-    #[cfg(quench_openssl_provider)]
-    pub(crate) crypto_signatures: Armed<crate::modules::crypto_signature_shared_vm::State>,
-    pub(crate) crypto_secret_jobs: Armed<crate::modules::crypto_secret_job_shared_vm::State>,
-    pub(crate) messaging: crate::modules::worker_shared_vm::State,
-    /// Pure-Rust resolver channels for `cares_wrap` when c-ares is not linked.
-    pub(crate) dns_channels: crate::modules::dns_shared_vm::State,
-    pub(crate) serdes: crate::modules::serdes_shared_vm::State,
     pub(crate) unhandled_rejection_mode: crate::modules::process_state::UnhandledRejectionMode,
     pub(crate) output: Option<NodeOutputSink>,
     /// Optional stdout-only sink. Worker stdio pipes use this to keep stdout
     /// separate from diagnostic and stderr output.
     pub(crate) stdout_output: Option<NodeOutputSink>,
-    pub(crate) path_module: Option<quench_runtime::RootId>,
-    pub(crate) timer_handle_api: Option<crate::modules::timers_shared_vm::TimerHandleApi>,
-    /// The emitter configuration's fixed keys and constructor (`event_constructor_shared_vm`).
-    pub(crate) emitter_keys: Option<crate::modules::event_constructor_shared_vm::EmitterKeys>,
-    /// The internal invocation every receiverless next tick shares (`queue_next_tick`).
-    pub(crate) tick_invocation: Option<quench_runtime::RootId>,
     /// The collection epoch the collected-resource tables were last pruned at (`None` before the
     /// first prune and after the VM heap is replaced, whose epochs restart).
     pub(crate) collected_pruned_epoch: Option<u64>,
-    /// The string `"error"`, which every EventEmitter `emit` compares its event with.
-    pub(crate) error_event_name: Option<quench_runtime::RootId>,
     /// The high water marks `stream.getDefaultHighWaterMark` returns.
     pub(crate) stream_high_water_marks:
         crate::modules::stream_shared_vm::state::DefaultHighWaterMarks,
@@ -189,13 +150,11 @@ pub(crate) struct SharedNodeState {
     /// Invocation flags supplied by the embedder for this logical process.
     pub(crate) exec_argv: Vec<String>,
     pub(crate) config: Config,
-    pub(crate) diagnostics: crate::modules::diagnostics_channel_shared_vm::SharedDiagnosticsState,
     pub(crate) http: crate::modules::http_shared_vm::State,
     pub(crate) http2: crate::modules::http2_shared_vm::State,
     /// The socket transport, made only when the program can create a socket.
     pub(crate) tcp: crate::modules::net_shared_vm::Transport,
     pub(crate) net: Net,
-    pub(crate) udp: crate::modules::udp_binding::State,
     pub(crate) child_process_shell_args_warning_emitted: bool,
     pub(crate) child_processes: std::collections::HashMap<u64, SharedChildProcess>,
     /// The I/O sources the event loop polls (`process_shared_vm::poll_io`), each set by its
@@ -313,68 +272,30 @@ impl SharedNodeState {
     ) -> Self {
         use crate::modules::async_hooks_state::SharedAsyncHooksState;
         Self {
-            vm_scripts: Default::default(),
+            modules: Default::default(),
+            apis: Default::default(),
+            loader: Default::default(),
             async_hooks: SharedAsyncHooksState::new(async_identity),
             native: Default::default(),
-            dns: Default::default(),
             scheduler: crate::modules::shared_event_loop::SharedEventLoop::new(),
             fs,
-            fs_watch: Default::default(),
-            tls_contexts: Armed::default(),
-            sqlite: LazyState::default(),
-            #[cfg(quench_icu)]
-            icu_converters: Default::default(),
-            fs_classes: Default::default(),
-            fs_stat_watch: Default::default(),
             cwd,
-            builtin_cache: Default::default(),
-            buffer_pool: Default::default(),
-            commonjs_cache: None,
-            module_parent_api: None,
-            active_esm_requires: Default::default(),
-            module_require_trace_active: false,
-            event_targets_api: None,
-            node_error_api: None,
             intrinsics: Default::default(),
-            trace: Default::default(),
             process_argv,
             process_control,
             process: Default::default(),
-            stdin: Default::default(),
-            node_test: Default::default(),
-            cluster: Default::default(),
-            hmr: None,
-            repl_resources: 0,
-            #[cfg(quench_openssl_provider)]
-            crypto_hashes: Armed::default(),
-            #[cfg(quench_openssl_provider)]
-            crypto: Armed::default(),
-            crypto_key_material: Armed::default(),
-            #[cfg(quench_openssl_provider)]
-            crypto_signatures: Armed::default(),
-            crypto_secret_jobs: Armed::default(),
-            messaging: Default::default(),
-            dns_channels: Default::default(),
-            serdes: Default::default(),
             unhandled_rejection_mode: crate::modules::process_state::UnhandledRejectionMode::Throw,
             output: None,
             stdout_output: None,
-            path_module: None,
-            timer_handle_api: None,
-            tick_invocation: None,
             collected_pruned_epoch: None,
-            error_event_name: None,
             stream_high_water_marks: Default::default(),
-            emitter_keys: None,
             timer_duration_warnings: Default::default(),
             exec_argv: Vec::new(),
             config: Config::from_environment(),
-            diagnostics: Default::default(),
             http: crate::modules::http_shared_vm::State::new(),
             http2: crate::modules::http2_shared_vm::State::new(),
             tcp: crate::modules::net_shared_vm::Transport::new(),
             net: Default::default(),
-            udp: Default::default(),
             child_process_shell_args_warning_emitted: false,
             child_processes: std::collections::HashMap::new(),
             poll_sources: [None; POLL_SLOTS],

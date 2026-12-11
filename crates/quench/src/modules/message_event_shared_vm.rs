@@ -108,13 +108,20 @@ impl Event {
 
 /// The classes table by interface name, built once over `Event`.
 fn classes(c: &mut Context<'_>) -> Outcome {
-    if let Some(table) = node_state(c).borrow().builtin_cache.get(CLASSES).copied() {
+    if let Some(table) = node_state(c)
+        .borrow()
+        .apis
+        .builtin_cache
+        .get(CLASSES)
+        .copied()
+    {
         return Ok(table);
     }
     let table = c.with_startup_intrinsics(build)?;
     let retained = c.retain(table)?;
     node_state(c)
         .borrow_mut()
+        .apis
         .builtin_cache
         .insert(CLASSES.to_owned(), retained);
     Ok(table)

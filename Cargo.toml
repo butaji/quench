@@ -8,6 +8,7 @@ members = [
     "quench-bench",
     "crates/quench-gate",
     "crates/quench-lint",
+    "crates/quench-lua",
     "crates/quench-macros",
     "crates/quench",
     "crates/quench-node-test",

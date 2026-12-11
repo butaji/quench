@@ -60,7 +60,7 @@ fn next_worker_delivery(workers: &mut [LocalWorker]) -> Option<Delivery> {
 
 /// `messagingDrain`: deliver one event; `true` when one ran.
 pub(crate) fn drain(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let delivery = next_delivery(&mut state(c).borrow_mut().messaging);
+    let delivery = next_delivery(&mut state(c).borrow_mut().modules.messaging);
     let Some(delivery) = delivery else {
         return Ok(c.boolean(false));
     };
@@ -87,7 +87,7 @@ fn deliver_message(c: &mut Context<'_>, port: RootId, message: Message) -> Resul
 }
 
 fn deliver_close(c: &mut Context<'_>, id: u64, port: RootId) -> Result<(), RootedError> {
-    let removed = state(c).borrow_mut().messaging.ports.remove(&id);
+    let removed = state(c).borrow_mut().modules.messaging.ports.remove(&id);
     let Some(removed) = removed else {
         return Ok(());
     };
@@ -120,7 +120,12 @@ fn deliver_worker_error(
 }
 
 fn deliver_worker_exit(c: &mut Context<'_>, index: usize, code: i32) -> Result<(), RootedError> {
-    let worker = state(c).borrow_mut().messaging.workers.remove(index);
+    let worker = state(c)
+        .borrow_mut()
+        .modules
+        .messaging
+        .workers
+        .remove(index);
     let result = api::worker_event(c, worker.object, api::WorkerEvent::Exit(code));
     c.release_root(worker.object);
     result

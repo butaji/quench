@@ -2123,6 +2123,7 @@ dependencies = [
  "pkg-config",
  "quench-alloc",
  "quench-layers",
+ "quench-lua",
  "quench-regexp",
  "quench-runtime",
  "quench-stack",

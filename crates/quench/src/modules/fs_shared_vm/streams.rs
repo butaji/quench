@@ -29,7 +29,7 @@ pub(crate) use operations::{closed, complete, complete_operation, destroy, flush
 pub(crate) use reading::{pending, read, read_chunk, read_close, read_stream};
 pub(crate) use writing::{write, write_close, write_done, write_stream, writev, written};
 
-use crate::modules::js::{put_slot, Context, Outcome};
+use crate::modules::js::{Context, Outcome, put_slot};
 /// The largest integer a position may be, `Number.MAX_SAFE_INTEGER`.
 use quench_runtime::units::MAX_SAFE_INTEGER;
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -58,12 +58,12 @@ impl Slot {
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
     let key = format!("\0fs:{}", which.description());
     let shared = crate::modules::js::node_state(c);
-    if let Some(symbol) = shared.borrow().builtin_cache.get(&key).copied() {
+    if let Some(symbol) = shared.borrow().apis.builtin_cache.get(&key).copied() {
         return Ok(symbol);
     }
     let symbol = c.symbol_rooted(Some(which.description()));
     let retained = c.retain(symbol)?;
-    shared.borrow_mut().builtin_cache.insert(key, retained);
+    shared.borrow_mut().apis.builtin_cache.insert(key, retained);
     Ok(symbol)
 }
 
