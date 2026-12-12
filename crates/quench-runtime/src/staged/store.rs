@@ -3,13 +3,13 @@
 //! interpreter runs it on `Concrete`; a specializer emits it from the same rows.
 
 use super::Stage;
-use super::narrow::{UPPER_WORD, narrow_form, packed_form, storable_form};
+use super::narrow::{narrow_form, packed_form, storable_form};
 use super::object::{HALF_BYTES, inline_storage};
 use super::region::Region;
 use super::slot_store::{admitted_payload, gate_open, store_flat};
+use super::value::{upper_is_int, upper_word};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::{Representation, Type};
-use crate::value::ValueLayout;
 use crate::{Value, ValueType};
 
 /// Narrow halves a word of the values run holds: two u32 halves.
@@ -143,8 +143,8 @@ fn own_store_with<S: Stage>(
 pub(crate) fn slot_holds<S: Stage>(stage: &mut S, bits: S::Word, holds: Type) -> S::Cond {
     let mut held = stage.ult(bits, bits);
     if Type::INT32.is_subtype(holds) {
-        let upper = stage.and_imm(bits, UPPER_WORD);
-        let integer = stage.eq_imm(upper, ValueLayout::INT_TAG);
+        let upper = upper_word(stage, bits);
+        let integer = upper_is_int(stage, upper);
         held = stage.any(held, integer);
     }
     if Type::DIRECT_OBJECT_FAMILY.is_subtype(holds) {

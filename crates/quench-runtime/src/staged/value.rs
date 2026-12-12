@@ -2,6 +2,7 @@
 
 use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
+use super::narrow::UPPER_WORD;
 use super::region::Region;
 use crate::value::ValueLayout;
 
@@ -43,6 +44,22 @@ pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 pub fn is_int<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
     stage.eq_imm(tag, ValueLayout::INT_TAG)
+}
+
+/// The upper dword of the value word `value`: its bits 32..63, which hold the tag field and the family
+/// bits with the low word cleared. A narrow form tests and decodes this dword (`upper_is_int`,
+/// `narrow::reference_form`), so every caller derives it here.
+#[inline(always)]
+pub fn upper_word<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
+    stage.and_imm(value, UPPER_WORD)
+}
+
+/// Whether the masked upper dword `upper` (`upper_word`) is the int32 tag. It is not `is_int`: that
+/// tests only the 16-bit tag field (`TAG_MASK`), while this dword test also requires bits 32..47 to be
+/// zero, so the two agree on every word a value holds but not on an arbitrary one.
+#[inline(always)]
+pub fn upper_is_int<S: Stage>(stage: &mut S, upper: S::Word) -> S::Cond {
+    stage.eq_imm(upper, ValueLayout::INT_TAG)
 }
 
 /// Whether `bits` is a heap reference (`Value::is_heap`).

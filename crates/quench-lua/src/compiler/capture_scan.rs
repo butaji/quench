@@ -8,6 +8,9 @@ pub(super) struct FnScan {
     pub(super) captured: FxHashSet<String>,
     pub(super) makes_closure: bool,
     pub(super) has_gotos: bool,
+    /// Whether the function's own body (not a nested function's) reads `...`: a chunk takes its
+    /// arguments as a rest parameter only then.
+    pub(super) reads_varargs: bool,
     /// The names bound inside the nested functions being walked, innermost last: a nested
     /// function's reference to one of them is its own local, not a capture of this function's.
     bound: Vec<String>,
@@ -21,6 +24,7 @@ impl FnScan {
             captured,
             makes_closure: false,
             has_gotos: false,
+            reads_varargs: false,
             bound: Vec::new(),
         }
     }
@@ -222,8 +226,8 @@ fn walk_expr(expr: &Expr, scan: &mut FnScan, in_child: bool) {
         | Expr::Bool(..)
         | Expr::Int(..)
         | Expr::Float(..)
-        | Expr::Str(..)
-        | Expr::Vararg(_) => {}
+        | Expr::Str(..) => {}
+        Expr::Vararg(_) => scan.reads_varargs |= !in_child,
     }
 }
 
