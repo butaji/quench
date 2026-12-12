@@ -111,13 +111,21 @@ printf 'print(1)\n' >"$start/hello.lua"
 start_run hello.lua valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
     --cachegrind-out-file="$start/lua.out" "$start/bin/quench" --no-jit 2>/dev/null
 target/experiment/symbol-order "$start/bin/quench" "$work/lua.order" --sets "$start/lua.out"
+# A Lua program's run-time code (tools/layout-corpus/rt-*.lua) under --no-jit, packed after the
+# Lua start's span: the Lua frontend's interpreter paths, which the JavaScript corpus orders apart.
+for program in tools/layout-corpus/rt-*.lua; do
+    env -i PATH="$PATH" HOME="$start/home" valgrind --tool=cachegrind --cache-sim=no --demangle=no \
+        --smc-check=all --cachegrind-out-file="$start/lua-run-$(basename "$program" .lua).out" \
+        "$start/bin/quench" --no-jit "$program" >/dev/null 2>&1
+done
+target/experiment/symbol-order "$start/bin/quench" "$work/lua-run.order" --sets "$start"/lua-run-*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/ld.lld resolves them in each link).
 unhash() { sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
-for set in start interpreter lua; do unhash "$work/$set.order" >"$work/$set.names"; done
+for set in start interpreter lua lua-run; do unhash "$work/$set.order" >"$work/$set.names"; done
 # Each start's span (`process_start::StartSpan`) is one run of the order: the block holds the code
 # only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then
-# what both run; after the block, the code only a Lua start runs.
+# what both run; after the block, the code only a Lua start runs, then a Lua program's.
 only() { grep -vxFf "$2" "$1" || true; }
 {
     echo quench_start_text_begin
@@ -129,6 +137,7 @@ only() { grep -vxFf "$2" "$1" || true; }
     echo quench_start_text_end
     only "$work/lua.names" "$work/start.names"
     echo quench_lua_start_text_end
+    cat "$work/lua-run.names"
     unhash "$work/hashed.order"
 } | awk '!seen[$0]++' >"$work/order"
 mv "$work/order" "$order"
