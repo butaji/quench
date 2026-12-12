@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """lua-board.py QUENCH [--runs 3] [--benches fib,nbody] [--work DIR] [--extra]
 
-The Lua no-jit comparison board. Each quench-bench/lua/NAME.lua runs under Quench --no-jit, lua5.4 and
+The Lua no-jit comparison board. Each quench-bench/lua/NAME.lua (and awfy/NAME.lua, the vendored AWFY suite) runs under Quench --no-jit, lua5.4 and
 luajit -joff: the median wall time and peak RSS of RUNS runs, each on a fresh copy of the program alone in
 its own directory, with stdout required to equal NAME.expected on every run. --extra adds luajit with its
 JIT and Quench's default mode (informational only). Startup: `print("hi")`, RUNS * STARTUP_FACTOR runs.
@@ -101,14 +101,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("quench")
     ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("--benches", default=None, help="comma-separated NAMEs from quench-bench/lua (default: all)")
+    ap.add_argument("--benches", default=None, help="comma-separated NAMEs from quench-bench/lua, awfy/NAME for the AWFY suite (default: all)")
     ap.add_argument("--work", default=None)
     ap.add_argument("--extra", action="store_true", help="also luajit with its JIT and Quench default (informational)")
     a = ap.parse_args()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
     os.makedirs(WORK, exist_ok=True)
     quench = os.path.abspath(a.quench)
-    available = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(LUA_DIR, "*.lua")))
+    # The board's own programs, then the vendored Are We Fast Yet suite as awfy/NAME.
+    available = sorted(os.path.relpath(p, LUA_DIR)[:-len(".lua")]
+                       for pattern in ("*.lua", os.path.join("awfy", "*.lua")) for p in glob.glob(os.path.join(LUA_DIR, pattern)))
     names = a.benches.split(",") if a.benches else available
     unknown = [n for n in names if n not in available]
     if unknown:
