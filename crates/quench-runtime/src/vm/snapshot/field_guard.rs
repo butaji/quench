@@ -208,7 +208,6 @@ macro_rules! vm_field_guard {
                 descriptor_layout: _,
                 // Templates name roots of the running heap; a restored heap starts without any,
                 // and its hosts capture them again.
-                object_templates: _,
                 object: _,
             },
             private: PrivateState {

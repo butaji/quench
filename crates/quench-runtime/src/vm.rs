@@ -216,10 +216,8 @@ pub mod object_keys;
 pub mod object_shape_adopt;
 pub mod object_static;
 pub mod object_symbols;
-pub mod object_template;
 #[cfg(test)]
 mod object_tests;
-pub mod plain_equality;
 pub mod private_site_home;
 pub mod private_slots;
 pub mod property_key;
