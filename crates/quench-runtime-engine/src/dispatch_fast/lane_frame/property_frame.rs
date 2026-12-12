@@ -324,6 +324,14 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
             .map(|heap| unsafe { &*heap }.heap_reads().live_object_records() as u64)
     }
 
+    /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
+    #[inline(always)]
+    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        let address = quench_runtime::tier_surface::index_free_chain_link_address();
+        // SAFETY: the address is the running thread's own word, live for the thread.
+        Some(unsafe { *(address as *const u64) })
+    }
+
     /// The lane keeps no views: a read takes the element of any backing in place.
     #[inline(always)]
     fn reads_any_backing(&self) -> bool {

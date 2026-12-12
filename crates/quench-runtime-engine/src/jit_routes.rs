@@ -20,8 +20,6 @@ pub(crate) type LaneJit = fn(
 pub(crate) struct JitRoutes {
     /// `dispatch_fast::specialize_in_lane`'s route for a function with no ahead image.
     pub(crate) lane: LaneJit,
-    /// A lane body's plan and compile (`Vm::body_work_in_lane`).
-    pub(crate) body: crate::compiled::lane_compile::BodyWork,
     /// A hot loop's region (`compiled::start_osr_region`).
     pub(crate) region: crate::compiled::RegionStart,
     /// A Wasm program's code (`compile_program_with_diagnostics_and_root_mode`).
@@ -65,7 +63,6 @@ fn quench_layer_enable_jit() {
     {
         JIT.get_or_init(|| JitRoutes {
             lane: crate::dispatch_fast::jit_lane_body,
-            body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLaneCompileVm>::compile_body_work,
             region: crate::compiled::loop_pending,
             wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
             regexp: crate::regexp_native::enable_compiler,

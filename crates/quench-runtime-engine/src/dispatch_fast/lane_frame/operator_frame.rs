@@ -252,6 +252,14 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorF
         Some(unsafe { vm(self.cx) }.heap_reads().live_array_records() as u64)
     }
 
+    /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
+    #[inline(always)]
+    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        let address = quench_runtime::tier_surface::index_free_chain_link_address();
+        // SAFETY: the address is the running thread's own word, live for the thread.
+        Some(unsafe { *(address as *const u64) })
+    }
+
     /// The live object record table of the lane's heap, where a direct object's elements live.
     #[inline(always)]
     fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {

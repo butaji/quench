@@ -352,7 +352,6 @@ impl AbstractFrame {
 
 /// A row its plan leaves takes the abstract VM's read and store in place; an element access is
 /// the access of an array site's elements cell, a read past them `undefined`.
-
 impl super::NumericFrame<Abstract> for AbstractFrame {
     fn field_load(
         &mut self,

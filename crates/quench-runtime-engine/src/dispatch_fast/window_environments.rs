@@ -218,6 +218,16 @@ pub(super) fn initialize_fields_in_lane(
     })
 }
 
+/// `this`, a fresh receiver of `callee`'s construction, with the storage its constructor's receivers
+/// learned to reach (`Vm::reserve_learned_receiver`): every receiver takes it, as a forwarding
+/// construction's fields arrive in the method it forwards to, so none moves from inline storage
+/// to an arena run as they do.
+#[inline(always)]
+fn reserved_receiver(vm: &mut Vm, this: Value, callee: Value) -> Value {
+    vm.reserve_learned_receiver(this, (callee, callee), 0);
+    this
+}
+
 /// The receiver `Vm::inline_construct_receiver` allocates for a constructor that forwards its
 /// arguments (`script_construct_keeping_miss`): from `callee`'s holding plan `plan` where it
 /// has no fields, else from the template, which leaves that plan. `script_construct_miss` sends a
@@ -229,11 +239,13 @@ pub(super) fn planned_receiver_in_lane(
     plan: Option<&ConstructPlan>,
 ) -> Option<Value> {
     if let Some(plan) = plan.filter(|plan| plan.fields == 0) {
-        return Some(plan.allocate(vm, |_| Value::UNDEFINED));
+        let this = plan.allocate(vm, |_| Value::UNDEFINED);
+        return Some(reserved_receiver(vm, this, callee));
     }
     let template = vm.inline_construct_template(callee)?;
     let (prototype, shape) = (template.proto(), template.shape());
     let this = vm.allocate_object(template);
+    let this = reserved_receiver(vm, this, callee);
     if let Some(index) = construct_plan_index(callee)
         && let Some(callee_layout) = vm.function_prototype_layout(callee)
     {

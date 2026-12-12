@@ -79,7 +79,15 @@ fn write_appended<S: Stage>(
     );
     stage.store_u64(Region::Elements.mutable(), address, 0, value);
     let grown = stage.add_imm(length, 1u32);
-    let word = stage.uextend32(grown);
+    // The length word keeps its flags (`LEN_FLAGS_MASK`: a 1-based origin) past the count.
+    let flagged = stage.load_u32(
+        Region::Elements.mutable(),
+        values,
+        crate::heap::LENGTH_FROM_VALUES,
+    );
+    let flags = stage.and_imm(flagged, u64::from(crate::heap::LEN_FLAGS_MASK));
+    let word = stage.or(flags, grown);
+    let word = stage.uextend32(word);
     stage.store_u32(
         Region::Elements.mutable(),
         values,
@@ -115,9 +123,9 @@ pub fn append_element<S: Stage>(
     Some(write_appended(stage, values, address, length, value))
 }
 
-/// The backing `fill_hole` writes into: wide or double, the array's own, extensible and plain
+/// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
 /// (`resizable_backing`), with its prototype's link `chain` while the index-free chain proof is
-/// held. Returns the backing with its count, and the double flag (`wide_or_double`).
+/// held. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
 #[inline(always)]
 fn fillable_backing<S: super::super::NumericStage>(
     stage: &mut S,
@@ -125,13 +133,11 @@ fn fillable_backing<S: super::super::NumericStage>(
     chain: S::Word,
     base: S::Word,
     miss: S::Miss,
-) -> Option<(Backing<S::Word>, S::Word)> {
+) -> Option<(Backing<S::Word>, S::Word, S::Word)> {
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
     let flagged = flagged_backing(stage, record_base, base, miss)?;
     let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
-    let zero_origin = stage.eq_imm(origin, 0u32);
-    stage.guard(zero_origin, miss)?;
     let backing = Backing { length, ..flagged };
     resizable_backing(stage, backing, miss)?;
     let held = stage.ne_imm(chain, 0u32);
@@ -140,18 +146,20 @@ fn fillable_backing<S: super::super::NumericStage>(
     let link = super::super::object::proto_link(stage, object);
     let linked = stage.eq(link, chain);
     stage.guard(linked, miss)?;
-    Some((backing, double))
+    Some((backing, double, origin))
 }
 
-/// Fills the hole at the int32 `key` (a value word) of the direct array `base` among the array
-/// records at `record_base` with `value`, whose store the caller proved passes the write barrier
-/// unlogged: OrdinarySet then defines a plain data element in the hole, one write in place, where
-/// the backing is wide or double, the array's own, extensible and plain (`resizable_backing`) and its
-/// prototype's link is `chain`, the held index-free chain proof's (`heap::index_free_chain_link_address`,
-/// zero while none is held). The hole counted among a wide backing's others, so the count is
-/// `replace_element`'s; a double backing's hole takes a Number as `fill_double_hole` writes it. `None` (leaving at `miss`, before any write) for any other store.
+/// Adds `value` as the element at the int32 `key` (a value word) of the direct array `base` among
+/// the array records at `record_base`, whose store the caller proved passes the write barrier
+/// unlogged, where the element is absent: OrdinarySet then defines a plain data element, one write
+/// in place, where the backing is wide or double, the array's own, extensible and plain
+/// (`resizable_backing`) and its prototype's link is `chain`, the held index-free chain proof's
+/// (`heap::index_free_chain_link_address`, zero while none is held). The element is a hole inside
+/// the backing, filled (`fill_present_hole`), or the slot at its length of a wide backing with
+/// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no
+/// `undefined`, its absence. `None` (leaving at `miss`, before any write) for any other store.
 #[inline(always)]
-pub fn fill_hole<S: super::super::NumericStage>(
+pub fn store_added<S: super::super::NumericStage>(
     stage: &mut S,
     record_base: S::Word,
     chain: S::Word,
@@ -162,24 +170,64 @@ pub fn fill_hole<S: super::super::NumericStage>(
     let over = stage.ugt_imm(index, u64::from(i32::MAX as u32));
     let within_int = stage.not(over);
     stage.guard(within_int, miss)?;
-    let (backing, double) = fillable_backing(stage, record_base, chain, base, miss)?;
-    let in_bounds = stage.ult(index, backing.length);
-    stage.guard(in_bounds, miss)?;
-    let (address, old) = loaded_element(stage, backing.values, index);
+    let (backing, double, origin) = fillable_backing(stage, record_base, chain, base, miss)?;
+    let zero_origin = stage.eq_imm(origin, 0u32);
+    let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
+    let present = stage.either(zero_origin, defined);
+    stage.guard(present, miss)?;
+    // An index below the origin wraps past every length, and leaves at both tests below.
+    let slot = stage.sub(index, origin);
+    let inside = stage.ult(slot, backing.length);
+    stage
+        .choose_leaving(
+            inside,
+            #[inline(always)]
+            |stage| {
+                fill_present_hole(stage, backing, (double, zero_origin), slot, value, miss)
+                    .map(|()| value)
+            },
+            #[inline(always)]
+            |stage| {
+                let (wide, at_end) = (stage.eq_imm(double, 0u32), stage.eq(slot, backing.length));
+                let appends = stage.both(wide, at_end);
+                stage.guard(appends, miss)?;
+                append_in_room(stage, backing, value, miss)
+            },
+        )
+        .map(|_| ())
+}
+
+/// The hole at `slot` inside `backing` filled with `value`: a double backing's as
+/// `fill_double_hole` writes it (0-based only, as `replace_present` converts), a wide one's as
+/// `replace_element`; any present element leaves at `miss`.
+#[inline(always)]
+fn fill_present_hole<S: super::super::NumericStage>(
+    stage: &mut S,
+    backing: Backing<S::Word>,
+    (double, zero_origin): (S::Word, S::Cond),
+    slot: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let (address, old) = loaded_element(stage, backing.values, slot);
     let hole = stage.eq_imm(old, crate::Value::DELETED.to_bits());
     stage.guard(hole, miss)?;
     let is_double = stage.ne_imm(double, 0u32);
-    stage.choose_leaving(
-        is_double,
-        #[inline(always)]
-        |stage| fill_double_hole(stage, backing, address, value, miss).map(|()| value),
-        #[inline(always)]
-        |stage| {
-            replace_element(stage, backing.values, address, old, value);
-            Some(value)
-        },
-    )?;
-    Some(())
+    stage
+        .choose_leaving(
+            is_double,
+            #[inline(always)]
+            |stage| {
+                stage.guard(zero_origin, miss)?;
+                fill_double_hole(stage, backing, address, value, miss).map(|()| value)
+            },
+            #[inline(always)]
+            |stage| {
+                replace_element(stage, backing.values, address, old, value);
+                Some(value)
+            },
+        )
+        .map(|_| ())
 }
 
 /// The guards of `fill_double_hole`: `value` is a Number the backing's count admits (it is not
