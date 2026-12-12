@@ -15,18 +15,6 @@ mod native_arithmetic;
 #[path = "compiled_tests/slots.rs"]
 mod slots;
 
-#[cfg(target_arch = "aarch64")]
-mod branch_encoding {
-    // A64 direct branch encodings; this fixture has no calls, jump tables
-    // or literal islands. Compare the metadata with actual branch targets.
-    pub(super) const B: u32 = 0x1400_0000;
-    pub(super) const CB: u32 = 0x3400_0000;
-    pub(super) const RET: u32 = 0xd65f_0000;
-}
-
-#[cfg(target_arch = "aarch64")]
-use branch_encoding::*;
-
 pub(crate) fn semantic_vm(source: &str) -> Vm {
     let program = quench_runtime::Engine::specialize(source, "semantic-entry.js").unwrap();
     semantic_program(program)
