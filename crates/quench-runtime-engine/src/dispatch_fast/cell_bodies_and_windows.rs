@@ -15,6 +15,7 @@ use quench_runtime::staged::call_activation::step_entry_of;
 /// and resume as the body's prologue would (`body_concluded_in_lane`). `None`, which changes
 /// nothing, where the body does not run: the lane cannot make the activations a leave inside
 /// its inlined calls would (`body_admits_in_lane`).
+#[cold]
 #[inline(never)]
 pub(super) fn enter_cell_body_in_lane(
     cx: *mut LaneContext,
@@ -199,7 +200,7 @@ pub(super) fn fill_window_in_lane(
     // Parameter `k` lives in register `k` of a plain activation (`Vm::place_plain_parameters`).
     unsafe {
         let registers = stack.values.top();
-        fill_admitted_window(registers, usize::from(target.fill), count);
+        fill_admitted_window(registers, usize::from(target.fill));
         copy_arguments(registers, passed, argc);
         stack
             .values

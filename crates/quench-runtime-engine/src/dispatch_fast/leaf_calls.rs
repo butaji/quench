@@ -234,7 +234,6 @@ fn binds_directly_in_lane(target: &ScriptCallTarget, receiver: Value) -> bool {
 /// then `undefined` by the admitted room's block stores (`fill_admitted_window`).
 pub(crate) struct AdmittedWindow {
     fill: usize,
-    registers: usize,
     passed: *const Value,
     argc: u16,
 }
@@ -244,7 +243,6 @@ impl AdmittedWindow {
     pub(crate) fn of(target: &ScriptCallTarget, passed: *const Value, argc: u16) -> Self {
         Self {
             fill: usize::from(target.fill),
-            registers: usize::from(target.registers),
             passed,
             argc,
         }
@@ -257,7 +255,7 @@ impl LeafWindow<Concrete> for AdmittedWindow {
         let registers = std::ptr::with_exposed_provenance_mut(window as usize);
         // SAFETY: `lane_enter_leaf`'s contract: the window holds the target's admitted room.
         unsafe {
-            fill_admitted_window(registers, self.fill, self.registers);
+            fill_admitted_window(registers, self.fill);
             copy_arguments(registers, self.passed, self.argc);
         }
     }

@@ -188,6 +188,9 @@ pub trait CallFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// Whether the frame enters via `call_enter` after `call_hand_over` declines.
+    #[inline]
+    fn enters_direct(&self) -> bool { true }
     /// Push the callee's frame, which holds `this`, and call the entry of its cell with its
     /// window filled.
     #[inline(always)]
@@ -442,6 +445,7 @@ fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     if let Some(control) = frame.call_hand_over(stage, this, room) {
         return Some(Direct::Activated(control));
     }
+    frame.enters_direct().then_some(())?;
     fill_arguments(
         stage,
         frame,
@@ -450,12 +454,11 @@ fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
         (site, &plan, frame.call_fill().unwrap_or(plan.registers)),
     )?;
     let entered = frame.call_enter(stage, this, room)?;
-    let receiver = constructs.then_some(this);
     let value = complete_call(
         stage,
         entered.status,
         entered.word,
-        receiver,
+        constructs.then_some(this),
         plan.returned,
         entered.unfinished,
     )?;

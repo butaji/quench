@@ -150,7 +150,7 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     ip: Ip,
     record: *const LaneInstruction,
     target: *const ScriptCallTarget,
-    mut depth: usize,
+    depth: usize,
     this: Value,
 ) -> Resumed {
     // SAFETY: the function's contract.
@@ -161,13 +161,34 @@ pub(super) unsafe fn plain_call_activation<const ARGC: u16>(
     // A callee whose entry cell holds a body that pays its entry runs it before any activation exists;
     // a returning call's completion is its caller's, which no body runs before.
     if let Some(method) = entered_body_of(target, i) {
-        if let Some(resumed) =
-            super::super::enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this)
-        {
-            return resumed;
-        }
-        depth = declined_body_depth(vm);
+        return unsafe {
+            enter_cell_body_or_plain_cold(cx, r, ip, target, method, passed, argc, this)
+        };
     }
+    plain_window_entry(cx, vm, r, ip, target, passed, argc, depth, this)
+}
+
+/// Enters a published cell body out of line, falling back to a plain activation at fresh depth if declined.
+#[cold]
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn enter_cell_body_or_plain_cold(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    method: &crate::compiled::LaneMethod,
+    passed: *const Value,
+    argc: u16,
+    this: Value,
+) -> Resumed {
+    if let Some(resumed) =
+        super::super::enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this)
+    {
+        return resumed;
+    }
+    let vm = unsafe { vm(cx) };
+    let depth = declined_body_depth(vm);
     plain_window_entry(cx, vm, r, ip, target, passed, argc, depth, this)
 }
 

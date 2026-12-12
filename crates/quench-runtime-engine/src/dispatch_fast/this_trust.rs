@@ -30,26 +30,30 @@ pub(super) const fn fill_room<const BLOCK: usize>(count: usize) -> usize {
     if room < BLOCK { BLOCK } else { room }
 }
 
-/// The start of a plain activation of `count` registers, whose admission reserved whole
-/// `SCRIPT_FILL_BLOCK`s past them (`ScriptCallTarget::room`), every one of the first `fill`
-/// `undefined`: a `fill` within one `WINDOW_FILL_BLOCK` takes that block's fixed stores, the
-/// values past it landing in registers no instruction reads before writing or in the reserved
-/// room, so it makes no test of its count; a longer one fills all `count`.
+/// The start of a plain activation whose entry reads at most its first `fill` registers before
+/// writing: writes `WINDOW_FILL_BLOCK` (8) or `SCRIPT_FILL_BLOCK` (16) `undefined` values inline
+/// within the admitted `SCRIPT_FILL_BLOCK` room, delegating larger fills out of line (`fill_window_large`).
 ///
 /// # Safety
-/// `registers` has writable storage for `fill_room::<SCRIPT_FILL_BLOCK>(count)` values, none
-/// of them live, and `fill` covers every register the activation's function reads before
-/// writing (`ResidualProgram::entry_fill`).
+/// `registers` has writable storage for `fill_room::<SCRIPT_FILL_BLOCK>(count)` values (`>= fill`),
+/// none of them live, and `fill` covers every register read before writing (`ResidualProgram::entry_fill`).
 #[inline(always)]
-pub(super) unsafe fn fill_admitted_window(registers: *mut Value, fill: usize, count: usize) {
-    const _: () = assert!(WINDOW_FILL_BLOCK <= SCRIPT_FILL_BLOCK);
-    if fill > WINDOW_FILL_BLOCK {
-        // SAFETY: the function's contract.
-        return unsafe { fill_window(registers, count, Value::UNDEFINED) };
+pub(super) unsafe fn fill_admitted_window(registers: *mut Value, fill: usize) {
+    const _: () = assert!(WINDOW_FILL_BLOCK * 2 == SCRIPT_FILL_BLOCK);
+    if fill > SCRIPT_FILL_BLOCK {
+        // SAFETY: the function's contract guarantees at least `fill` writable slots at `registers`.
+        return unsafe { fill_window_large(registers, fill, Value::UNDEFINED) };
     }
+    let undef = std::hint::black_box(Value::UNDEFINED);
     for index in 0..WINDOW_FILL_BLOCK {
-        // SAFETY: the admitted room holds a whole block.
-        unsafe { registers.add(index).write_unaligned(Value::UNDEFINED) };
+        // SAFETY: the admitted room holds at least `SCRIPT_FILL_BLOCK` values.
+        unsafe { registers.add(index).write_unaligned(undef) };
+    }
+    if fill > WINDOW_FILL_BLOCK {
+        for index in WINDOW_FILL_BLOCK..SCRIPT_FILL_BLOCK {
+            // SAFETY: `SCRIPT_FILL_BLOCK` fits within the admitted room.
+            unsafe { registers.add(index).write_unaligned(undef) };
+        }
     }
 }
 

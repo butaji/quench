@@ -134,12 +134,10 @@ pub unsafe fn copy_arguments(destination: *mut Value, source: *const Value, coun
 #[inline(always)]
 pub unsafe fn fill_window(registers: *mut Value, count: usize, initial: Value) {
     if count >= WINDOW_INLINE_FILL_LIMIT {
-        for index in 0..count {
-            // SAFETY: each destination lies within the caller's uninitialized range.
-            unsafe { registers.add(index).write_unaligned(initial) };
-        }
-        return;
+        // SAFETY: the caller provides writable storage for `count` values.
+        return unsafe { fill_window_large(registers, count, initial) };
     }
+    let initial = std::hint::black_box(initial);
     let mut tail = 0;
     if count >= WINDOW_FILL_BLOCK {
         // SAFETY: the logical range contains one complete block.
@@ -162,6 +160,19 @@ pub unsafe fn fill_window(registers: *mut Value, count: usize, initial: Value) {
     if !count.is_multiple_of(WINDOW_FILL_PAIR) {
         // SAFETY: the odd final value is within the logical range.
         unsafe { registers.add(tail).write_unaligned(initial) };
+    }
+}
+
+/// Fills windows at or past `WINDOW_INLINE_FILL_LIMIT` out of line so call fast paths emit no `memset`.
+///
+/// # Safety
+/// `registers` has writable storage for `count` values, none of them live.
+#[cold]
+#[inline(never)]
+pub unsafe fn fill_window_large(registers: *mut Value, count: usize, initial: Value) {
+    for index in 0..count {
+        // SAFETY: each destination lies within the caller's uninitialized range.
+        unsafe { registers.add(index).write_unaligned(initial) };
     }
 }
 

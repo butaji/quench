@@ -136,7 +136,7 @@ use quench_runtime::staged::frame::{
 /// word of the kind (`NATIVE_TAG`) and the lane reads to tell a native frame from an activation.
 /// The widest access a lane record makes directly.
 pub use quench_runtime::vm::engine_types::copy_arguments;
-pub use quench_runtime::vm::engine_types::fill_window;
+pub use quench_runtime::vm::engine_types::{fill_window, fill_window_large};
 pub(crate) mod call_entry;
 use call_entry::CallEntry;
 // Recognized once per target, as it resolves; no operation runs them.

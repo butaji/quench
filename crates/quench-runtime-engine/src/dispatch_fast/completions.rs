@@ -244,16 +244,17 @@ pub(crate) fn complete_plain_activation_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     value: Value,
 ) -> Option<Resumed> {
-    let returned = quench_runtime::staged::call_return::step_activation_return_of(
-        &mut LaneScriptReturn::<LEAF>::running(cx),
-        value,
-    )?;
-    Some(resumed_script(cx, returned))
+    let mut stage = LaneScriptReturn::<LEAF>::running(cx);
+    match quench_runtime::staged::call_return::step_return_one_op_of(&mut stage, value) {
+        Some(returned) => Some(resumed_script(cx, returned)),
+        None => complete_past_op_in_lane::<LEAF>(cx, value),
+    }
 }
 
 /// The completion of a `Return` record of leaf form `LEAF` past its one op (`step_return_past_op_of`),
 /// from the running activation.
-#[inline(always)]
+#[cold]
+#[inline(never)]
 pub(crate) fn complete_past_op_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     value: Value,

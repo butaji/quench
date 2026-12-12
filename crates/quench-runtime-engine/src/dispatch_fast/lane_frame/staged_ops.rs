@@ -228,6 +228,11 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         None
     }
 
+    #[inline]
+    fn enters_direct(&self) -> bool {
+        false
+    }
+
     #[inline(always)]
     fn call_room(
         &mut self,

@@ -69,7 +69,20 @@ script_handler! {
             requicken(cx, ip, cross_plain_handler(argc));
             // SAFETY: the record's window of `r` holds its values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ()));
+            vm.programs
+                .record_js_jit_lane_entry(target.program(), target.function);
+            let (registers, base) = step_entry_of(
+                &mut Concrete::new(std::ptr::null()),
+                &mut LaneCrossPlainEntry {
+                    cx,
+                    r,
+                    ip,
+                    target,
+                    passed,
+                    this,
+                },
+                (argc, ()),
+            );
             next!(cx, registers, base, Carried::script(cx))
         }
         let activated = if target.entry == CallEntry::Environment {
@@ -87,6 +100,27 @@ script_handler! {
     }
 }
 
+/// Relinks a polymorphic cross-program plain call site to `callee`'s target if it admits `ARGC` arguments.
+#[cold]
+#[inline(never)]
+fn relink_cross_plain<const ARGC: u16>(
+    vm: &Vm,
+    i: &LaneInstruction,
+    callee: Value,
+) -> Option<*const ScriptCallTarget> {
+    let index = vm.cross_call_index(callee)?;
+    let target = vm.lane_stack.resolved.cross_targets.entries.get(index)?;
+    let plain_entry =
+        target.entry.activates_registers_only() || target.entry == CallEntry::AppendsCapture;
+    if !plain_entry
+        || !quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC))
+    {
+        return None;
+    }
+    i.call_link.set(index as u16 | PLAIN_LINK);
+    Some(std::ptr::from_ref(target))
+}
+
 script_handler! {
     /// `script_call_cross_miss` at a site whose last callee was another program's plain
     /// activation (`CallEntry::Activates`) of `ARGC` arguments, which no completion of its
@@ -101,12 +135,25 @@ script_handler! {
         // plain entry whose window takes `ARGC`. A link without the bit names no entry, so any
         // other callee or a refused run falls to the general form, which decides and relinks.
         let index = usize::from(i.call_link.get() ^ PLAIN_LINK);
-        if !vm.cross_call_holds(index, callee) {
-            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        }
-        // SAFETY: `cross_call_holds` found the entry within the cache; nothing below resolves a
-        // target or collects.
-        let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
+        let target = if vm.cross_call_holds(index, callee) {
+            // SAFETY: `cross_call_holds` found the entry within the cache.
+            unsafe {
+                std::ptr::from_ref(
+                    vm.lane_stack
+                        .resolved
+                        .cross_targets
+                        .entries
+                        .get_unchecked(index),
+                )
+            }
+        } else {
+            let Some(relinked) = relink_cross_plain::<ARGC>(vm, i, callee) else {
+                sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+            };
+            relinked
+        };
+        // SAFETY: nothing below resolves a target or collects.
+        let target = unsafe { &*target };
         debug_assert!((target.entry.activates_registers_only() || target.entry == CallEntry::AppendsCapture) && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
         if !activation_room_in_lane(vm, target) {
