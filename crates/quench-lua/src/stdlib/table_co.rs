@@ -3,6 +3,7 @@
 use super::helpers::{
     ARG_2, ARG_3, ARG_4, alloc_lua_bytes, bad_arg, check_arg, lookup_meta_field, to_lua_integer,
 };
+use quench_runtime::staged::TruthRule;
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 pub(crate) fn install_table_and_coroutine(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
@@ -98,7 +99,6 @@ const CONCAT_START_IDX: usize = 2;
 const CONCAT_END_IDX: usize = 3;
 const UNPACK_END_IDX: usize = 2;
 const MOVE_DST_TBL_IDX: usize = 4;
-const MIDPOINT_DIVISOR: usize = 2;
 
 pub(crate) fn host_tbl_insert(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "insert", 1)?;
@@ -175,67 +175,11 @@ pub(crate) fn host_tbl_sort(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     for i in 1..=len {
         items.push(tbl_get(cx, tbl, i)?);
     }
-    sort_slice(cx, &mut items, comp)?;
+    cx.sort_by_less(&mut items, comp, TruthRule::NullishOrFalse)?;
     for (idx, item) in items.into_iter().enumerate() {
         tbl_set(cx, tbl, idx as i64 + 1, item)?;
     }
     Ok(cx.undefined())
-}
-
-fn sort_slice(cx: &mut NativeContext<'_>, items: &mut [RootId], comp: Option<RootId>) -> Result<(), RootedError> {
-    const INSERTION_THRESHOLD: usize = 16;
-    if items.len() <= INSERTION_THRESHOLD {
-        return insertion_sort(cx, items, comp);
-    }
-    let pivot_idx = partition_slice(cx, items, comp)?;
-    sort_slice(cx, &mut items[..pivot_idx], comp)?;
-    sort_slice(cx, &mut items[pivot_idx + 1..], comp)
-}
-
-fn insertion_sort(cx: &mut NativeContext<'_>, items: &mut [RootId], comp: Option<RootId>) -> Result<(), RootedError> {
-    for i in 1..items.len() {
-        let mut j = i;
-        while j > 0 && cmp_lt(cx, items[j], items[j - 1], comp)? {
-            items.swap(j, j - 1);
-            j -= 1;
-        }
-    }
-    Ok(())
-}
-
-fn partition_slice(cx: &mut NativeContext<'_>, items: &mut [RootId], comp: Option<RootId>) -> Result<usize, RootedError> {
-    let (mid, last) = (items.len() / MIDPOINT_DIVISOR, items.len() - 1);
-    if cmp_lt(cx, items[mid], items[0], comp)? {
-        items.swap(0, mid);
-    }
-    if cmp_lt(cx, items[last], items[mid], comp)? {
-        items.swap(mid, last);
-        if cmp_lt(cx, items[mid], items[0], comp)? {
-            items.swap(0, mid);
-        }
-    }
-    items.swap(mid, last - 1);
-    let pivot = items[last - 1];
-    let (mut i, mut j) = (0_usize, last - 1);
-    loop {
-        while { i += 1; i < last - 1 && cmp_lt(cx, items[i], pivot, comp)? } {}
-        while { j = j.saturating_sub(1); j > 0 && cmp_lt(cx, pivot, items[j], comp)? } {}
-        if i >= j {
-            break;
-        }
-        items.swap(i, j);
-    }
-    items.swap(i, last - 1);
-    Ok(i)
-}
-
-fn cmp_lt(cx: &mut NativeContext<'_>, a: RootId, b: RootId, comp: Option<RootId>) -> Result<bool, RootedError> {
-    if let Some(f) = comp {
-        let undef = cx.undefined();
-        let res = cx.call_rooted(f, undef, &[a, b])?;
-        return cx.truthy_rooted(res);
-    }
-    cx.greater_than_rooted(b, a)
 }
 
 pub(crate) fn host_tbl_pack(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
