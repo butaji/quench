@@ -13,8 +13,7 @@ const BYTES_PER_GROUP: usize = 3;
 const PACKED_GROUP_BITS: u32 = u8::BITS * BYTES_PER_GROUP as u32;
 /// Characters in a full group.
 const CHARS_PER_GROUP: usize = (PACKED_GROUP_BITS / CHARACTER_BITS) as usize;
-/// Hex digits per byte: one per nibble.
-const HEX_DIGITS_PER_BYTE: usize = 2;
+use crate::units::HEX_DIGITS_PER_BYTE;
 /// The padding character that fills the unused positions of a short group.
 const PADDING: char = '=';
 /// The form feed byte, which counts as ASCII whitespace.

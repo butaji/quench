@@ -7,7 +7,9 @@ pub(crate) use primes::{check_prime, check_prime_sync, generate_prime, generate_
 
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
-use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, get, is_undefined,
+};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// `kMaxPossibleLength`: the largest byte count a random operation fills.
@@ -19,6 +21,7 @@ const RANDOM_INT_BYTES: usize = (RANDOM_INT_BITS / u8::BITS) as usize;
 /// The largest view `getRandomValues` fills.
 const RANDOM_VALUES_MAX_BYTES: usize = 65_536;
 use crate::modules::blob_shared_vm::UUID_VERSION_4;
+use quench_runtime::units::HEX_DIGITS_PER_BYTE;
 const UUID_VERSION_MASK: u8 = 0x0f;
 use crate::modules::blob_shared_vm::UUID_VARIANT_RFC4122;
 const UUID_VARIANT_MASK: u8 = 0x3f;
@@ -170,7 +173,11 @@ fn fill_range(
 
 /// `crypto.randomFillSync(buf[, offset[, size]])`.
 pub(crate) fn random_fill_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (buffer, offset, size) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (buffer, offset, size) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let (element, length) = fill_target(c, buffer)?;
     let offset = if is_undefined(c, offset) {
         0
@@ -191,8 +198,8 @@ pub(crate) fn random_fill(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     let (buffer, offset, size, callback) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     let (element, length) = fill_target(c, buffer)?;
     let (offset, size, callback) = if c.is_callable_rooted(offset)? {
@@ -242,7 +249,11 @@ fn uniform(range: u64) -> Result<u64, openssl::error::ErrorStack> {
 
 /// `crypto.randomInt([min, ]max[, callback])`.
 pub(crate) fn random_int(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (mut min, mut max, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (mut min, mut max, mut callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let min_unspecified = is_undefined(c, max) || c.is_callable_rooted(max)?;
     if min_unspecified {
         callback = max;
@@ -310,7 +321,7 @@ pub(crate) fn random_uuid(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     bytes[UUID_VERSION_BYTE] = (bytes[UUID_VERSION_BYTE] & UUID_VERSION_MASK) | UUID_VERSION_4;
     bytes[UUID_VARIANT_BYTE] =
         (bytes[UUID_VARIANT_BYTE] & UUID_VARIANT_MASK) | UUID_VARIANT_RFC4122;
-    let mut text = String::with_capacity(UUID_BYTES * 2 + UUID_GROUP_ENDS.len());
+    let mut text = String::with_capacity(UUID_BYTES * HEX_DIGITS_PER_BYTE + UUID_GROUP_ENDS.len());
     for (index, byte) in bytes.iter().enumerate() {
         if UUID_GROUP_ENDS.contains(&index) {
             text.push('-');
@@ -368,10 +379,13 @@ pub(crate) fn get_random_values_unbound(
     random_values(c, array)
 }
 
+/// The argument names `timingSafeEqual` reports when they are not buffers.
+const TIMING_SAFE_INPUT_NAMES: [&str; 2] = ["buf1", "buf2"];
+
 /// `crypto.timingSafeEqual(a, b)`.
 pub(crate) fn timing_safe_equal(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let mut inputs = Vec::with_capacity(2);
-    for (index, name) in ["buf1", "buf2"].into_iter().enumerate() {
+    let mut inputs = Vec::with_capacity(TIMING_SAFE_INPUT_NAMES.len());
+    for (index, name) in TIMING_SAFE_INPUT_NAMES.into_iter().enumerate() {
         let value = arg(c, args, index);
         match super::buffer_bytes(c, value) {
             Some(bytes) => inputs.push(bytes),
