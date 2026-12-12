@@ -22,7 +22,7 @@ macro_rules! vm_field_guard {
                 intrinsics: _,
                 families: _,
                 default_collation: _,
-                // Each process draws its own sequence (`fresh_random_seed`).
+                // Each process draws its own sequence (`clock::random_seed`).
                 random_state: _,
             },
             job: JobState {
