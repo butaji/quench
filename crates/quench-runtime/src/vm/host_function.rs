@@ -244,14 +244,7 @@ impl Vm {
                 self.realm.globals,
                 atom,
                 function,
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: true,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::data(true, true, true),
             )?;
         }
         let mut context = NativeContext::new(self);

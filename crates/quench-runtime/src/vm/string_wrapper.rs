@@ -8,14 +8,7 @@ use super::property_key::PropertyKey;
 use super::*;
 
 /// The attributes of every index property of a String wrapper.
-pub(super) const STRING_INDEX_ATTRIBUTES: PropertyAttributes = PropertyAttributes {
-    writable: false,
-    enumerable: true,
-    configurable: false,
-    accessor: false,
-    getter: None,
-    setter: None,
-};
+pub(super) const STRING_INDEX_ATTRIBUTES: PropertyAttributes = PropertyAttributes::data(false, true, false);
 
 impl Vm {
     /// The string a String wrapper `object` boxes.

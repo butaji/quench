@@ -25,7 +25,8 @@ impl IntRange {
         max: i32::MAX as i64,
     };
 
-    pub(crate) const NON_NEGATIVE: Self = Self {
+    /// The span of a length or index: int32's non-negative half.
+    pub const NON_NEGATIVE: Self = Self {
         min: 0,
         max: Self::FULL.max,
     };

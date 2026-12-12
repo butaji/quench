@@ -249,30 +249,11 @@ impl MatchStage for Stencil {
     type Unit = usize;
     type Flag = bool;
     type Test = UnitTest;
+    matcher::scalar_match_ops!();
 
     #[inline(always)]
     fn length(&mut self) -> usize {
         self.s.p[LENGTH_SLOT]
-    }
-
-    #[inline(always)]
-    fn at_start(&mut self, position: usize) -> bool {
-        position == 0
-    }
-
-    #[inline(always)]
-    fn equal(&mut self, left: usize, right: usize) -> bool {
-        left == right
-    }
-
-    #[inline(always)]
-    fn before(&mut self, left: usize, right: usize) -> bool {
-        left < right
-    }
-
-    #[inline(always)]
-    fn offset(&mut self, position: usize, delta: isize) -> usize {
-        position.wrapping_add_signed(delta)
     }
 
     #[inline(always)]
@@ -303,26 +284,6 @@ impl MatchStage for Stencil {
             index += 1;
         }
         false
-    }
-
-    #[inline(always)]
-    fn not(&mut self, flag: bool) -> bool {
-        !flag
-    }
-
-    #[inline(always)]
-    fn differ(&mut self, left: bool, right: bool) -> bool {
-        left != right
-    }
-
-    #[inline(always)]
-    fn guarded(&mut self, condition: bool, then: impl FnOnce(&mut Self) -> bool) -> bool {
-        condition && then(self)
-    }
-
-    #[inline(always)]
-    fn or_else(&mut self, first: bool, otherwise: impl FnOnce(&mut Self) -> bool) -> bool {
-        first || otherwise(self)
     }
 }
 

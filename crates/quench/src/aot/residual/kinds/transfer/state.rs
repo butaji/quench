@@ -72,7 +72,7 @@ pub(in crate::aot::residual) fn present(kind: &Val) -> bool {
     )
 }
 
-/// The truthiness rule of branch `instruction`, as the runtime's row decodes it (`Operation::JumpIf`).
+/// The truthiness rule of branch `instruction`, as the runtime's row decodes it (`meaning_facts::jump_if_parts`).
 pub(in crate::aot::residual) fn branch_rule(instruction: WideInstruction) -> TruthRule {
     quench_runtime::staged::meaning_facts::jump_if_parts(
         Operation::<u64, ()>::of(instruction).as_ref(),

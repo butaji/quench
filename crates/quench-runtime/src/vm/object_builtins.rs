@@ -136,14 +136,7 @@ impl Vm {
             self.set_property_attributes(
                 self.proto.function,
                 property_key::PropertyKey::string(atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(throw_type_error),
-                    setter: Some(throw_type_error),
-                },
+                PropertyAttributes::builtin_accessor(Some(throw_type_error), Some(throw_type_error)),
             );
         }
         Ok(())
@@ -157,14 +150,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             super::property_key::PropertyKey::string(prototype),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_named(program, self.proto.object, "constructor", Native::Object)?;
         self.install_native_rows(program, self.proto.function, Holder::FunctionPrototype)?;

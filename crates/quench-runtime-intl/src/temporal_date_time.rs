@@ -1,6 +1,6 @@
 use crate::intl_prelude::*;
 use crate::temporal_date::{
-    IsoDate, LONGEST_ISO_MONTH_DAYS, PLAIN_DATE_DAY_ARGUMENT_INDEX, checked_iso_date,
+    IsoDate, LONGEST_ISO_MONTH_DAYS, checked_iso_date,
     iso_day_of_week, iso_day_of_year, iso_days_in_month, iso_days_in_year, iso_is_leap_year,
     temporal_iso_week,
 };
@@ -67,14 +67,7 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let year = self.plain_date_integer(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let month = self.plain_date_integer(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let day = self.plain_date_integer(
-            p,
-            args.get(PLAIN_DATE_DAY_ARGUMENT_INDEX)
-                .copied()
-                .unwrap_or(Value::UNDEFINED),
-        )?;
+        let date = self.construct_iso_date(p, args)?;
         let time = self.read_construct_time(p, args)?;
         let calendar = self.construct_date_time_calendar(
             p,
@@ -82,8 +75,7 @@ impl Vm {
                 .copied()
                 .unwrap_or(Value::UNDEFINED),
         )?;
-        let date = checked_iso_date(year, month, day)
-            .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
+        let date = date.ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
         self.validate_plain_date_time_time(p, &time)?;
         crate::temporal_plain_date_time_conversion::validate_bounds(
             self, p, date.year, date.month, date.day, time,

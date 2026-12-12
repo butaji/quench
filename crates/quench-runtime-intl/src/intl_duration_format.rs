@@ -93,7 +93,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            immutable_duration_property(),
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DurationFormat")?;
@@ -389,16 +389,6 @@ impl Vm {
     }
 }
 
-fn immutable_duration_property() -> PropertyAttributes {
-    PropertyAttributes {
-        writable: false,
-        enumerable: false,
-        configurable: false,
-        accessor: false,
-        getter: None,
-        setter: None,
-    }
-}
 
 fn unit_slot(unit: &str) -> String {
     format!("\0quench:intl-duration-format:{unit}")

@@ -1,6 +1,5 @@
 //! error objects: realm bindings.
 
-use super::realm_global::hidden_attributes;
 use super::*;
 #[path = "realm_bindings/function_prototype.rs"]
 mod function_prototype;
@@ -67,7 +66,7 @@ impl Vm {
         self.set_property_attributes(
             function,
             PropertyKey::string(prototype),
-            hidden_attributes(false),
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(self.proto.function, "constructor", function)?;
         self.set_builtin_value_named(
@@ -79,7 +78,7 @@ impl Vm {
         self.set_property_attributes(
             self.proto.function,
             PropertyKey::string(prototype_length),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         self.set_builtin_function_name(self.proto.function, "")?;
         let length = self.atom.length;
@@ -87,7 +86,7 @@ impl Vm {
         self.set_property_attributes(
             function,
             PropertyKey::string(length),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         self.set_builtin_function_name(function, "Function")?;
         self.global(program, "Function", function)
@@ -175,24 +174,17 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            hidden_attributes(false),
+            PropertyAttributes::FROZEN,
         );
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         self.set_property_attributes(
             constructor,
             PropertyKey::string(name_atom),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         self.install_abstract_module_source_tag(prototype)
     }
@@ -210,14 +202,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(to_string_tag),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(native_abstract_module_source_to_string_tag),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(native_abstract_module_source_to_string_tag), None),
         );
         Ok(())
     }

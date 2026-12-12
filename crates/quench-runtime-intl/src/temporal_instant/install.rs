@@ -7,14 +7,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(key),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         Ok(())
     }
@@ -59,14 +52,7 @@ impl Vm {
                 prototype,
                 key,
                 Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
+                PropertyAttributes::builtin_accessor(Some(getter), None),
             )?;
         }
         Ok(())
@@ -107,14 +93,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }

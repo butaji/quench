@@ -112,14 +112,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)
     }
@@ -137,14 +130,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(format_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(format_getter),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(format_getter), None),
         );
         Ok(())
     }
@@ -270,14 +256,7 @@ impl Vm {
             self.set_property_attributes(
                 prototype,
                 PropertyKey::string(atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
+                PropertyAttributes::builtin_accessor(Some(getter), None),
             );
         }
         self.set_builtin_value_named(intl, "Locale", locale)

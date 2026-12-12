@@ -34,14 +34,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(tag_symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(to_string_tag),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(to_string_tag), None),
         );
         self.install_species(constructor, |vm| {
             vm.native_with_realm(Native::ArraySpecies, realm, realm)

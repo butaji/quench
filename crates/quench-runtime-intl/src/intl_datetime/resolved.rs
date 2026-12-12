@@ -60,21 +60,7 @@ impl Vm {
 
     /// The style and component options a formatter set, copied as they were resolved.
     fn resolved_component_fields(&mut self, result: Value, resolved: Value) -> Result<(), JsError> {
-        for name in [
-            "dateStyle",
-            "timeStyle",
-            "weekday",
-            "era",
-            "year",
-            "month",
-            "day",
-            "dayPeriod",
-            "hour",
-            "minute",
-            "second",
-            "fractionalSecondDigits",
-            "timeZoneName",
-        ] {
+        for &name in ["dateStyle", "timeStyle"].iter().chain(super::options::DATE_TIME_COMPONENT_OPTIONS) {
             if let Some(value) = self.date_time_option(resolved, name) {
                 self.set_date_time_property(result, name, value)?;
             }

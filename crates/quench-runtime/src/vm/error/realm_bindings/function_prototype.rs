@@ -16,14 +16,7 @@ impl Vm {
         self.set_property_attributes(
             global,
             PropertyKey::string(name),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         Ok(())
     }
@@ -39,7 +32,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(constructor_length),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }
@@ -73,7 +66,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            hidden_attributes(false),
+            PropertyAttributes::FROZEN,
         );
         Ok(prototype)
     }
@@ -92,7 +85,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(length),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         self.set_builtin_function_name(prototype, "")?;
         for (name, native) in [
@@ -123,7 +116,7 @@ impl Vm {
             self.set_property_attributes(
                 prototype,
                 PropertyKey::symbol(symbol),
-                hidden_attributes(false),
+                PropertyAttributes::FROZEN,
             );
         }
         Ok(())
@@ -142,14 +135,7 @@ impl Vm {
                 prototype,
                 atom,
                 Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(throw_type_error),
-                    setter: Some(throw_type_error),
-                },
+                PropertyAttributes::builtin_accessor(Some(throw_type_error), Some(throw_type_error)),
             )?;
         }
         Ok(())

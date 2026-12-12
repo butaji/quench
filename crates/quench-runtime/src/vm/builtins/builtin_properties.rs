@@ -26,14 +26,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             PropertyKey::string(atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         Ok(())
     }
@@ -92,14 +85,7 @@ impl Vm {
             self.set_property_attributes(
                 function,
                 property,
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::BUILTIN,
             );
         }
         // A builtin's name usually spells the key it is installed under, whose interned
@@ -123,14 +109,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let atom = self.atom.runtime.name;
         let property = PropertyKey::string(atom);
-        let attributes = PropertyAttributes {
-            writable: false,
-            enumerable: false,
-            configurable: true,
-            accessor: false,
-            getter: None,
-            setter: None,
-        };
+        let attributes = PropertyAttributes::READ_ONLY;
         if existing {
             self.set_property(function, atom, value)?;
             self.set_property_attributes(function, property, attributes);
@@ -153,14 +132,7 @@ impl Vm {
             object,
             atom,
             value,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         )?;
         Ok(())
     }

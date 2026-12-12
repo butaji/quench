@@ -165,6 +165,12 @@ impl Vm {
         }
     }
 
+    /// `co` ends: it is dead, and the coroutine that resumed it (`caller_cell`) runs again.
+    fn end_coroutine(&mut self, co: Value, caller_cell: Option<Value>) {
+        self.mark_coroutine_dead(co);
+        self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
+    }
+
     fn enter_coroutine_guard(
         &mut self,
         p: &ResidualProgram,
@@ -172,8 +178,7 @@ impl Vm {
         caller_cell: Option<Value>,
     ) -> Result<crate::stack::GuestCallGuard, JsError> {
         crate::stack::GuestCallGuard::enter().map_err(|_| {
-            self.mark_coroutine_dead(co);
-            self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
+            self.end_coroutine(co, caller_cell);
             self.guest_exhaustion_error(p.kind)
         })
     }
@@ -193,42 +198,22 @@ impl Vm {
         let guard = self.enter_coroutine_guard(p, co, caller_cell)?;
         let target_p = retained.as_deref().unwrap_or(p);
         let base_frame = self.frames.len();
-        if let Err(err) = self.activate_coroutine_entry(target_p, target_program, (id, env, co, entry_callee), args) {
-            drop(guard);
-            self.mark_coroutine_dead(co);
-            self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
+        self.reset_extra_returns_if_set();
+        let prev_prog = self.replace_active_program(target_program);
+        let roots = [co, entry_callee].into_iter().chain(args.iter().copied());
+        let context = CallContext::user_function(id, entry_callee);
+        let activated = self.with_call_roots(roots, |vm| {
+            vm.activate_user_frame(target_p, id, env, Value::UNDEFINED, args, context)
+        });
+        self.restore_active_program(prev_prog);
+        if let Err(err) = activated {
+            self.end_coroutine(co, caller_cell);
             return Err(err);
         }
         let outcome = self.execute_coroutine_frames(target_p, co, base_frame, base_frame, Vec::new(), None);
         drop(guard);
         self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
         self.complete_coroutine_outcome(co, base_frame, outcome)
-    }
-
-    fn activate_coroutine_entry(
-        &mut self,
-        target_p: &ResidualProgram,
-        target_program: ProgramId,
-        (id, env, co, entry_callee): (u32, Value, Value, Value),
-        args: &[Value],
-    ) -> Result<(), JsError> {
-        self.reset_extra_returns_if_set();
-        let prev_prog = self.replace_active_program(target_program);
-        let activated = self.with_call_roots(
-            [co, entry_callee].into_iter().chain(args.iter().copied()),
-            |vm| {
-                vm.activate_user_frame(
-                    target_p,
-                    id,
-                    env,
-                    Value::UNDEFINED,
-                    args,
-                    CallContext::user_function(id, entry_callee),
-                )
-            },
-        );
-        self.restore_active_program(prev_prog);
-        activated.map(|_| ())
     }
 
     fn execute_coroutine_frames(
@@ -296,8 +281,7 @@ impl Vm {
         });
         let result = self.call_value(p, entry_callee, Value::UNDEFINED, args);
         self.call.coroutines.active.pop();
-        self.mark_coroutine_dead(co);
-        self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
+        self.end_coroutine(co, caller_cell);
         result.map(|first| CoroutineStep::Returned(self.collect_all_returns(first)))
     }
 
@@ -314,8 +298,7 @@ impl Vm {
                 Ok(restored) => restored,
                 Err(err) => {
                     drop(guard);
-                    self.mark_coroutine_dead(co);
-                    self.set_coroutine_status(caller_cell, CoroutineStatus::Running);
+                    self.end_coroutine(co, caller_cell);
                     return Err(err);
                 }
             };
