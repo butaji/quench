@@ -344,7 +344,7 @@ pub(crate) fn binding_operations() -> impl Iterator<Item = quench_runtime::HostF
 /// nothing, so the image keeps it only where something marks it.
 pub(crate) fn named_operation(name: &str) -> Option<quench_runtime::HostFunctionId> {
     let descriptors = super::super::catalog::OPERATION_DESCRIPTORS;
-    let order = super::super::operation_index::name_order();
+    let order = &super::super::operation_index::NAME_ORDER;
     let first = order.partition_point(|&index| descriptors[index as usize].name < name);
     let &index = order.get(first)?;
     (descriptors[index as usize].name == name).then_some(quench_runtime::HostFunctionId(index))

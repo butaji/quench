@@ -39,7 +39,7 @@ unsafe fn frame_environment_of(
     cx: *mut LaneContext,
     store: Option<u16>,
 ) -> Option<(*mut quench_runtime::tier_surface::EnvironmentSlots, Value)> {
-    let storage = super::super::frame_storage_in_lane(cx)?;
+    let storage = super::super::frame_storage_in_lane(cx, None)?;
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
@@ -119,14 +119,14 @@ unsafe fn window_storage<'a>(
 /// `cx` is the running lane's context.
 #[inline(never)]
 pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> Option<Value> {
-    if !unsafe { (*cx).registers }.env().is_deleted() {
+    if unsafe { runs_window(cx) } {
         let (storage, _, function) = unsafe { window_storage(cx) }?;
         return staged_slot(storage, function, slot)?.map(Value::from_bits);
     }
     if let Some(read) = unsafe { uncaptured_read(cx, slot) } {
         return read;
     }
-    let storage = super::super::frame_storage_in_lane(cx)?;
+    let storage = super::super::frame_storage_in_lane(cx, Some(slot))?;
     let vm = unsafe { vm(cx) };
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
@@ -136,6 +136,20 @@ pub(super) unsafe fn environment_slot_read(cx: *mut LaneContext, slot: u16) -> O
     // A per-iteration copy shares every slot it does not renew with the slot's owner, which holds it
     // (`EnvironmentSlots::iteration_copy`): one hop, not the general path's binding search.
     vm.environment_slot_ordinary(frame.env, usize::from(slot))
+}
+
+/// Whether the running code holds an environment window: its register file carries an environment,
+/// unless it is the root body's own frame run, which carries its frame's environment and holds its
+/// slots there (`frame_storage_in_lane`).
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline(always)]
+unsafe fn runs_window(cx: *mut LaneContext) -> bool {
+    let vm = unsafe { vm(cx) };
+    !unsafe { (*cx).registers }.env().is_deleted()
+        && (vm.lane_stack.top_frame().is_some()
+            || vm.frames[unsafe { (*cx).frame() }].function != quench_runtime::vm::ROOT_FUNCTION_ID)
 }
 
 /// The staged read of `function`'s local `slot` in `storage`: `None` where the slot is no
@@ -158,8 +172,8 @@ fn staged_slot(
     ))
 }
 
-/// The local `slot` of the running frame where it holds the binding itself, and its function: a frame of a
-/// non-root function whose environment it has not made yet (`captured`, as `Vm::slot_is_environment_owned`
+/// The local `slot` of the running frame where it holds the binding itself, and its function: a frame that
+/// binds the slot itself (`frame_binds_slot`) and has not made its environment yet (`captured`, as `Vm::slot_is_environment_owned`
 /// reads it), so the slot an environment would keep is its own local, and whose `arguments` alias no
 /// parameter. `None` for any other frame.
 ///
@@ -175,7 +189,7 @@ unsafe fn uncaptured_local(
 )> {
     let vm = unsafe { vm(cx) };
     let frame = &mut vm.frames[unsafe { (*cx).frame() }];
-    if frame.captured || frame.function == quench_runtime::vm::ROOT_FUNCTION_ID {
+    if frame.captured || !unsafe { frame_binds_slot(cx, frame.function, Some(slot)) } {
         return None;
     }
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);
@@ -234,7 +248,7 @@ pub(super) unsafe fn environment_slot_write(
     if vm.scope.with_entered {
         return false;
     }
-    if !unsafe { (*cx).registers }.env().is_deleted() {
+    if unsafe { runs_window(cx) } {
         return unsafe { window_slot_write(vm, cx, slot, value, define) };
     }
     if let Some(stored) = unsafe { uncaptured_store(cx, slot, value, define) } {
@@ -258,7 +272,7 @@ pub(crate) unsafe fn owned_slot_write(
     let frame = &vm.frames[unsafe { (*cx).frame() }];
     // Only an activation that owns its environment keeps its slots there: an uncaptured frame's
     // `env` is its closure's, whose slot of the same index is another function's binding.
-    if !frame.captured || frame.function == quench_runtime::vm::ROOT_FUNCTION_ID {
+    if !frame.captured || !unsafe { frame_binds_slot(cx, frame.function, Some(slot)) } {
         return false;
     }
     let function = unsafe { &*(*cx).code }.function(frame.function as usize);

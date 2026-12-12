@@ -1,7 +1,7 @@
 use super::CompilerAtoms;
 
 use crate::bitset::BitSet;
-use crate::bytecode::{Function, Op, Traits, WITH_ENTER_BINDING, may_repeat, the_op};
+use crate::bytecode::{Function, Op, Traits, WITH_ENTER_BINDING, may_repeat};
 
 mod dynamic_scopes;
 mod facts;
@@ -14,8 +14,6 @@ use dynamic_scopes::*;
 pub(in crate::compile) use dynamic_scopes::{dynamic_name_resolution, dynamic_name_scopes};
 use facts::*;
 
-const ENV_LOCAL_LOAD_OP: Op = the_op(Traits::ENV_LOCAL_LOAD);
-const ENV_LOCAL_STORE_OP: Op = the_op(Traits::ENV_LOCAL_STORE);
 use super::rewrite::NOP;
 
 /// What the layout of a function's activation depends on beyond its own code: the slots of

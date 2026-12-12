@@ -1,15 +1,7 @@
 //! Rewrites of a function's local accesses to its environment, once its layout is decided.
 
 use super::*;
-
-/// The environment twin of a relocatable frame-local access, `LoadLocal` or `StoreLocal`.
-fn env_local_twin(access: Op) -> Op {
-    if access.traits().has(Traits::FRAME_LOCAL_LOAD) {
-        ENV_LOCAL_LOAD_OP
-    } else {
-        ENV_LOCAL_STORE_OP
-    }
-}
+use crate::bytecode::env_local_twin;
 
 pub(super) fn rewrite_local_ownership(function: &mut Function, captured: &[u16]) {
     for instruction in &mut function.code {
@@ -85,14 +77,5 @@ fn rewrite_if_captured(instruction: &mut crate::bytecode::Instr, captured: &[u16
 }
 
 pub(super) fn rewrite_all_locals_to_environment(function: &mut Function) {
-    for instruction in &mut function.code {
-        if instruction.op().is_relocatable_local_access() {
-            instruction.set_op(env_local_twin(instruction.op()));
-        }
-    }
-    for instruction in &mut function.wide {
-        if instruction.op().is_relocatable_local_access() {
-            instruction.set_op(env_local_twin(instruction.op()));
-        }
-    }
+    crate::bytecode::locals_to_environment(&mut function.code, &mut function.wide);
 }

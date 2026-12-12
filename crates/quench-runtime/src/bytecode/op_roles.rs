@@ -24,6 +24,16 @@ pub(crate) const fn the_op(role: Traits) -> Op {
     }
 }
 
+/// The environment twin of a relocatable frame-local access (`LoadLocal`, `StoreLocal`): the same
+/// access of an activation that keeps the slot in its environment.
+pub(crate) const fn env_local_twin(access: Op) -> Op {
+    if access.traits().has(Traits::FRAME_LOCAL_LOAD) {
+        the_op(Traits::ENV_LOCAL_LOAD)
+    } else {
+        the_op(Traits::ENV_LOCAL_STORE)
+    }
+}
+
 /// Whether two rows share one encoding: control flow, immediate role and all three operand layouts.
 const fn same_encoding(a: Op, b: Op) -> bool {
     a.control_flow_layout() as u8 == b.control_flow_layout() as u8
