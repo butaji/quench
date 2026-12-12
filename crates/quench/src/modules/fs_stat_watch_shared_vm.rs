@@ -1,6 +1,6 @@
 //! Stat polling owns its resource lifetime separately from the public path cache.
 use crate::host::NodeHost;
-use crate::modules::js::weak_position;
+use crate::modules::js::{remove_dead, weak_position};
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -239,24 +239,11 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = shared
-        .borrow()
-        .modules
-        .fs_stat_watch
-        .watchers
-        .iter()
-        .enumerate()
-        .filter_map(|(index, entry)| {
-            (!runtime.host_weak_root_is_live(entry.identity)).then_some(index)
-        })
-        .collect::<Vec<_>>();
-    for index in dead.into_iter().rev() {
-        let entry = shared
-            .borrow_mut()
-            .modules
-            .fs_stat_watch
-            .watchers
-            .remove(index);
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.fs_stat_watch.watchers,
+        |entry| runtime.host_weak_root_is_live(entry.identity),
+    );
+    for entry in dead {
         debug_assert!(
             entry.active.is_none(),
             "active stat watch retains its watcher"
