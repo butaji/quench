@@ -155,7 +155,8 @@ impl ValueKeyMap {
     pub(crate) fn allocated_bytes(&self) -> usize {
         self.entries.capacity() * std::mem::size_of::<ValueKeyEntry>()
             + self.index.as_ref().map_or(0, |index| {
-                index.capacity() * (std::mem::size_of::<NormalizedKey>() + std::mem::size_of::<usize>() + 1)
+                index.capacity()
+                    * (std::mem::size_of::<NormalizedKey>() + std::mem::size_of::<usize>() + 1)
             })
     }
 }

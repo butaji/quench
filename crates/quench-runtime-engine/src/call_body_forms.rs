@@ -117,7 +117,7 @@ fn moves_parameters(
         .zip(0..body.params)
         .all(|(&packed, parameter)| {
             let moved = body.widened(packed);
-            quench_runtime::staged::copies_register(moved.op())
+            moved.op().copies_register()
                 && moved.b() == parameter
                 && moved.a() == window + parameter
         })

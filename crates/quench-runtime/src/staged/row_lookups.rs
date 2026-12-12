@@ -2,12 +2,6 @@
 
 use super::*;
 
-/// Whether `op` copies a register (`Move`).
-#[inline]
-pub const fn copies_register(op: Op) -> bool {
-    matches!(op, Op::Move)
-}
-
 /// Whether `op` is a Wasm SIMD operator (`WasmSimd`) on the lane's vector registers.
 #[inline]
 pub const fn wasm_simd(op: Op) -> bool {

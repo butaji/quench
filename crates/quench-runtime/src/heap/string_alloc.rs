@@ -31,9 +31,7 @@ impl Heap {
     /// general string's representation dispatch (an exec's captures: ~230 Ir each before).
     #[inline]
     pub(crate) fn alloc_ascii_run(&mut self, bytes: &[u8]) -> Value {
-        if bytes.len() == 1
-            || bytes.len() > crate::vm::wtf16::SHORT_ASCII_CAPACITY
-        {
+        if bytes.len() == 1 || bytes.len() > crate::vm::wtf16::SHORT_ASCII_CAPACITY {
             return self.alloc_unit_run(crate::vm::wtf16::Units::Ascii(bytes));
         }
         self.charge_materialized_text();

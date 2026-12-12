@@ -41,7 +41,6 @@ pub(super) const ALIAS_SELECTORS: &[&str] = &[
     "requires_iterator_result",
     "compare_jump",
     "binary",
-    "copies_register",
     "calls_method_site",
 ];
 
@@ -170,7 +169,6 @@ fn control_and_protocol_aliases() -> Vec<Alias> {
             binary,
             Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. }
         ),
-        alias!(copies_register, Operation::Move { .. }),
         alias!(calls_method_site, Operation::Call(_)),
     ]
 }
