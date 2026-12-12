@@ -76,10 +76,10 @@ const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 
 /// The cells of a run: where they end, and which one holds an address.
 mod cells;
-/// The marking of a collection: the words of the roots and of each marked object.
-mod mark;
 /// Class runs and the pool's runs of pages.
 mod runs;
+/// The marking of a collection: the words of the roots and of each marked object.
+mod mark;
 /// Large objects: spans of whole pages.
 mod spans;
 /// The sweep: free runs and the pool rebuilt from the marks.

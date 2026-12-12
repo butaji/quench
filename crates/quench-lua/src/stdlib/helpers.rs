@@ -28,10 +28,7 @@ pub(crate) fn with_lua_bytes<R>(
     })
 }
 
-pub(crate) fn extract_lua_bytes(
-    cx: &mut NativeContext<'_>,
-    root: RootId,
-) -> Result<Option<Vec<u8>>, RootedError> {
+pub(crate) fn extract_lua_bytes(cx: &mut NativeContext<'_>, root: RootId) -> Result<Option<Vec<u8>>, RootedError> {
     with_lua_bytes(cx, root, <[u8]>::to_vec)
 }
 
@@ -45,8 +42,7 @@ pub(crate) fn with_bytes_arg<R>(
     read: impl FnOnce(&[u8]) -> R,
 ) -> Result<R, RootedError> {
     let mut read = Some(read);
-    if let Some(result) = with_lua_bytes(cx, arg, |bytes| (read.take().expect("read once"))(bytes))?
-    {
+    if let Some(result) = with_lua_bytes(cx, arg, |bytes| (read.take().expect("read once"))(bytes))? {
         return Ok(result);
     }
     let read = read.expect("string read none");
@@ -99,12 +95,10 @@ pub(crate) fn opt_float_arg(
     }
     if let Some(bytes) = extract_lua_bytes(cx, val)? {
         let s = String::from_utf8_lossy(&bytes);
-        return Ok(
-            super::helpers_num::parse_lua_number_str(s.trim()).map(|n| match n {
-                LuaNum::Int(i) => i as f64,
-                LuaNum::Float(f) => f,
-            }),
-        );
+        return Ok(super::helpers_num::parse_lua_number_str(s.trim()).map(|n| match n {
+            LuaNum::Int(i) => i as f64,
+            LuaNum::Float(f) => f,
+        }));
     }
     Ok(None)
 }
@@ -126,9 +120,7 @@ pub(crate) fn opt_lua_num(
         return Ok(Some(LuaNum::Float(cx.to_number(val)?)));
     }
     if let Some(bytes) = extract_lua_bytes(cx, val)? {
-        return Ok(super::helpers_num::parse_lua_number_str(
-            String::from_utf8_lossy(&bytes).trim(),
-        ));
+        return Ok(super::helpers_num::parse_lua_number_str(String::from_utf8_lossy(&bytes).trim()));
     }
     Ok(None)
 }
@@ -187,12 +179,7 @@ pub(crate) fn bad_arg(
     raise_msg(cx, &format!("bad argument #{idx} to '{fn_name}' ({msg})"))
 }
 
-pub(crate) fn check_arg(
-    args: &[RootId],
-    cx: &mut NativeContext<'_>,
-    fn_name: &str,
-    idx: usize,
-) -> Result<RootId, RootedError> {
+pub(crate) fn check_arg(args: &[RootId], cx: &mut NativeContext<'_>, fn_name: &str, idx: usize) -> Result<RootId, RootedError> {
     args.get(idx - 1)
         .copied()
         .ok_or_else(|| bad_arg(cx, fn_name, idx, "value expected"))
@@ -204,37 +191,23 @@ pub(crate) fn lookup_meta_field(
     field: &str,
 ) -> Option<RootId> {
     let mt = cx.get_meta_descriptor(val);
-    if matches!(
-        cx.value_type_rooted(mt),
-        None | Some(ValueType::Undefined | ValueType::Null)
-    ) {
+    if matches!(cx.value_type_rooted(mt), None | Some(ValueType::Undefined | ValueType::Null)) {
         return None;
     }
     let key = cx.string_rooted(field);
     let hook = cx.raw_get(mt, key);
-    if matches!(
-        cx.value_type_rooted(hook),
-        None | Some(ValueType::Undefined | ValueType::Null)
-    ) {
+    if matches!(cx.value_type_rooted(hook), None | Some(ValueType::Undefined | ValueType::Null)) {
         None
     } else {
         Some(hook)
     }
 }
 
-pub(crate) fn host_ret(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_ret(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     cx.return_multiple(args)
 }
 
-pub(crate) fn host_ret_tail(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_ret_tail(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let last_count = cx.last_return_count();
     let extra = cx.take_extra_returns();
     if args.is_empty() {
@@ -250,11 +223,7 @@ pub(crate) fn host_ret_tail(
     cx.return_multiple(&out)
 }
 
-pub(crate) fn host_ret_spread(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_ret_spread(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let Some((&rest_arr, prefix)) = args.split_last() else {
         return cx.return_multiple(&[]);
     };
@@ -268,11 +237,7 @@ pub(crate) fn host_ret_spread(
     cx.return_multiple(&out)
 }
 
-pub(crate) fn host_take_extra(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    _args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_take_extra(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
     let extra = cx.take_extra_returns();
     let arr = cx.create_indexed_table(extra.len(), false);
     for (i, &val) in extra.iter().enumerate() {
@@ -282,19 +247,11 @@ pub(crate) fn host_take_extra(
     Ok(arr)
 }
 
-pub(crate) fn host_take_extra1(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    _args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_take_extra1(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
     Ok(cx.take_first_extra_return())
 }
 
-pub(crate) fn host_pack_tail(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_pack_tail(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let last_count = cx.last_return_count();
     let extra = cx.take_extra_returns();
     let Some((&tail_first, prefix)) = args.split_last() else {
@@ -317,11 +274,7 @@ pub(crate) fn host_pack_tail(
     Ok(arr)
 }
 
-pub(crate) fn host_pack_spread(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_pack_spread(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let Some((&rest_arr, prefix)) = args.split_last() else {
         return Ok(cx.create_indexed_table(0, false));
     };
@@ -343,11 +296,7 @@ pub(crate) fn host_pack_spread(
 const APPEND_HELPER_MIN_ARGS: usize = 3;
 const APPEND_HELPER_VAL_IDX: usize = 2;
 
-pub(crate) fn host_append_tail(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_append_tail(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let last_count = cx.last_return_count();
     let extra = cx.take_extra_returns();
     if args.len() < APPEND_HELPER_MIN_ARGS || last_count == 0 {
@@ -367,11 +316,7 @@ pub(crate) fn host_append_tail(
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_append_spread(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_append_spread(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     if args.len() < APPEND_HELPER_MIN_ARGS {
         return Ok(cx.undefined());
     }
@@ -390,16 +335,9 @@ pub(crate) fn host_append_spread(
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_close_var(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_close_var(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = args.first().copied().unwrap_or_else(|| cx.undefined());
-    if matches!(
-        cx.value_type_rooted(val),
-        None | Some(ValueType::Undefined | ValueType::Null | ValueType::Boolean)
-    ) {
+    if matches!(cx.value_type_rooted(val), None | Some(ValueType::Undefined | ValueType::Null | ValueType::Boolean)) {
         return Ok(cx.undefined());
     }
     let err = args.get(1).copied().unwrap_or_else(|| cx.undefined());

@@ -1,18 +1,12 @@
 //! Lua 5.4 `io.*`, `os.*`, and `utf8.*` standard libraries.
 
-use super::helpers::{
-    alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, extract_lua_bytes, raise_msg,
-    to_lua_integer,
-};
+use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, extract_lua_bytes, raise_msg, to_lua_integer};
 use crate::lexer::push_extended_utf8;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) fn install_io_os_utf8(
-    cx: &mut NativeContext<'_>,
-    globals: RootId,
-) -> Result<(), RootedError> {
+pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let io_tbl = cx.create_bare_object();
     for &(k, h) in &[
         ("write", "\0host:qlua_io_write"),
@@ -46,34 +40,19 @@ pub(crate) fn install_io_os_utf8(
     set_global(cx, globals, "utf8", u8_tbl)
 }
 
-fn bind(
-    cx: &mut NativeContext<'_>,
-    g: RootId,
-    t: RootId,
-    k: &str,
-    h: &str,
-) -> Result<(), RootedError> {
+fn bind(cx: &mut NativeContext<'_>, g: RootId, t: RootId, k: &str, h: &str) -> Result<(), RootedError> {
     let kh = cx.string_rooted(h);
     let fv = cx.raw_get(g, kh);
     let kp = cx.string_rooted(k);
     cx.raw_set(t, kp, fv)
 }
 
-fn set_global(
-    cx: &mut NativeContext<'_>,
-    g: RootId,
-    name: &str,
-    val: RootId,
-) -> Result<(), RootedError> {
+fn set_global(cx: &mut NativeContext<'_>, g: RootId, name: &str, val: RootId) -> Result<(), RootedError> {
     let k = cx.string_rooted(name);
     cx.raw_set(g, k, val)
 }
 
-pub(crate) fn host_io_write(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_io_write(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let mut buf = Vec::new();
     for (idx, &arg) in args.iter().enumerate() {
         let bytes = coerce_bytes_arg(cx, arg, "write", idx + 1)?;
@@ -87,20 +66,12 @@ pub(crate) fn host_io_write(
     Ok(cx.raw_get(g, ik))
 }
 
-pub(crate) fn host_io_flush(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    _args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_io_flush(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
     let ok = std::io::stdout().flush().is_ok();
     Ok(cx.boolean(ok))
 }
 
-pub(crate) fn host_io_read(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    _args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_io_read(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
     let mut line = String::new();
     match std::io::stdin().read_line(&mut line) {
         Ok(0) | Err(_) => Ok(cx.undefined()),
@@ -113,34 +84,21 @@ pub(crate) fn host_io_read(
     }
 }
 
-pub(crate) fn host_os_clock(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    _args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_os_clock(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
     let secs = super::elapsed_secs(cx);
     Ok(cx.float64(secs))
 }
 
-pub(crate) fn host_os_time(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    _args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_os_time(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     Ok(cx.exact_int64(secs))
 }
 
-pub(crate) fn host_os_getenv(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_os_getenv(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let name_v = check_arg(args, cx, "getenv", 1)?;
-    let bytes = extract_lua_bytes(cx, name_v)?
-        .ok_or_else(|| bad_arg(cx, "getenv", 1, "string expected"))?;
+    let bytes = extract_lua_bytes(cx, name_v)?.ok_or_else(|| bad_arg(cx, "getenv", 1, "string expected"))?;
     let key = String::from_utf8_lossy(&bytes);
     match std::env::var_os(key.as_ref()) {
         Some(v) => Ok(alloc_lua_bytes(cx, v.to_string_lossy().as_bytes())),
@@ -148,11 +106,7 @@ pub(crate) fn host_os_getenv(
     }
 }
 
-pub(crate) fn host_os_exit(
-    _cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_os_exit(_cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let code = args
         .first()
         .copied()
@@ -165,15 +119,10 @@ const MAX_EXTENDED_UNICODE: i64 = 0x7FFF_FFFF;
 const UTF8_END_ARG_IDX: usize = 2;
 const UTF8_NEXT_ARG_POS: usize = 2;
 
-pub(crate) fn host_utf8_char(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_utf8_char(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let mut out = Vec::new();
     for (idx, &a) in args.iter().enumerate() {
-        let cp = to_lua_integer(cx, a)
-            .ok_or_else(|| bad_arg(cx, "char", idx + 1, "integer expected"))?;
+        let cp = to_lua_integer(cx, a).ok_or_else(|| bad_arg(cx, "char", idx + 1, "integer expected"))?;
         if !(0..=MAX_EXTENDED_UNICODE).contains(&cp) {
             return Err(bad_arg(cx, "char", idx + 1, "value out of range"));
         }
@@ -182,27 +131,13 @@ pub(crate) fn host_utf8_char(
     Ok(alloc_lua_bytes(cx, &out))
 }
 
-pub(crate) fn host_utf8_len(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_utf8_len(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let a1 = check_arg(args, cx, "len", 1)?;
     let s = extract_lua_bytes(cx, a1)?.ok_or_else(|| bad_arg(cx, "len", 1, "string expected"))?;
     let len = s.len() as i64;
-    let i = resolve_pos(
-        args.get(1)
-            .copied()
-            .and_then(|v| to_lua_integer(cx, v))
-            .unwrap_or(1),
-        len,
-    )
-    .clamp(1, len + 1) as usize;
+    let i = resolve_pos(args.get(1).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1), len).clamp(1, len + 1) as usize;
     let j = resolve_pos(
-        args.get(UTF8_END_ARG_IDX)
-            .copied()
-            .and_then(|v| to_lua_integer(cx, v))
-            .unwrap_or(-1),
+        args.get(UTF8_END_ARG_IDX).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(-1),
         len,
     )
     .clamp(0, len) as usize;
@@ -220,48 +155,25 @@ pub(crate) fn host_utf8_len(
     }
 }
 
-pub(crate) fn host_utf8_codepoint(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_utf8_codepoint(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let a1 = check_arg(args, cx, "codepoint", 1)?;
-    let s =
-        extract_lua_bytes(cx, a1)?.ok_or_else(|| bad_arg(cx, "codepoint", 1, "string expected"))?;
+    let s = extract_lua_bytes(cx, a1)?.ok_or_else(|| bad_arg(cx, "codepoint", 1, "string expected"))?;
     let len = s.len() as i64;
-    let i = resolve_pos(
-        args.get(1)
-            .copied()
-            .and_then(|v| to_lua_integer(cx, v))
-            .unwrap_or(1),
-        len,
-    )
-    .clamp(1, len + 1) as usize;
+    let i = resolve_pos(args.get(1).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1), len).clamp(1, len + 1) as usize;
     let j = resolve_pos(
-        args.get(UTF8_END_ARG_IDX)
-            .copied()
-            .and_then(|v| to_lua_integer(cx, v))
-            .unwrap_or(i as i64),
+        args.get(UTF8_END_ARG_IDX).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(i as i64),
         len,
     )
     .clamp(0, len) as usize;
     if i > j {
         return cx.return_multiple(&[]);
     }
-    let text =
-        std::str::from_utf8(&s[i - 1..j]).map_err(|_| raise_msg(cx, "invalid UTF-8 code"))?;
-    let cps: Vec<RootId> = text
-        .chars()
-        .map(|ch| cx.exact_int64(i64::from(ch as u32)))
-        .collect();
+    let text = std::str::from_utf8(&s[i - 1..j]).map_err(|_| raise_msg(cx, "invalid UTF-8 code"))?;
+    let cps: Vec<RootId> = text.chars().map(|ch| cx.exact_int64(i64::from(ch as u32))).collect();
     cx.return_multiple(&cps)
 }
 
-pub(crate) fn host_utf8_codes(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_utf8_codes(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let s = check_arg(args, cx, "codes", 1)?;
     let _ = extract_lua_bytes(cx, s)?.ok_or_else(|| bad_arg(cx, "codes", 1, "string expected"))?;
     let g = cx.global_object();
@@ -271,14 +183,9 @@ pub(crate) fn host_utf8_codes(
     cx.return_multiple(&[next_fn, s, init])
 }
 
-pub(crate) fn host_utf8_next(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_utf8_next(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let s_v = check_arg(args, cx, "utf8_next", 1)?;
-    let s = extract_lua_bytes(cx, s_v)?
-        .ok_or_else(|| bad_arg(cx, "utf8_next", 1, "string expected"))?;
+    let s = extract_lua_bytes(cx, s_v)?.ok_or_else(|| bad_arg(cx, "utf8_next", 1, "string expected"))?;
     let pos_arg = check_arg(args, cx, "utf8_next", UTF8_NEXT_ARG_POS)?;
     let n = to_lua_integer(cx, pos_arg)
         .ok_or_else(|| bad_arg(cx, "utf8_next", UTF8_NEXT_ARG_POS, "integer expected"))?;
@@ -286,10 +193,7 @@ pub(crate) fn host_utf8_next(
         0_usize
     } else {
         let idx = (n - 1) as usize;
-        let ch_len = std::str::from_utf8(&s[idx..])
-            .ok()
-            .and_then(|t| t.chars().next())
-            .map_or(1, char::len_utf8);
+        let ch_len = std::str::from_utf8(&s[idx..]).ok().and_then(|t| t.chars().next()).map_or(1, char::len_utf8);
         idx + ch_len
     };
     if pos >= s.len() {

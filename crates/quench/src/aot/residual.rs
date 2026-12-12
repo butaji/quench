@@ -33,13 +33,14 @@ mod heap_emit;
 mod held;
 #[path = "residual/host.rs"]
 mod host;
+/// The input row's UTF-8 decoder, which the support object links (`replay_support/utf8.rs`).
+#[path = "replay_support/utf8.rs"]
+mod utf8;
 mod inline;
 mod instance;
 /// The ranges of `Val::Integer`: integral binary64s, both infinities among them.
 mod integral;
 mod iteration_regions;
-/// A register's kind as the product stage's facts half reads it.
-mod kind_slots;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/loop_access.rs"]
@@ -73,6 +74,8 @@ mod regexp;
 mod regions;
 mod register_emit;
 mod reuse;
+/// A register's kind as the product stage's facts half reads it.
+mod kind_slots;
 mod splice;
 mod split_fold;
 mod states;
@@ -87,9 +90,6 @@ mod union;
 mod union_emit;
 mod unread;
 mod unroll;
-/// The input row's UTF-8 decoder, which the support object links (`replay_support/utf8.rs`).
-#[path = "replay_support/utf8.rs"]
-mod utf8;
 mod value_tests;
 
 use serde_json::{Value, json};
@@ -218,10 +218,8 @@ fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> 
     let source =
         std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
     if entry.extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()) {
-        return quench_lua::compiler::compile_chunk(
-            source.as_bytes(),
-            &entry.display().to_string(),
-        );
+        let name = entry.display().to_string();
+        return quench_lua::compiler::compile_chunk(source.as_bytes(), &name);
     }
     let module =
         crate::host::shared_vm::commonjs::source_kind(entry)? == quench_runtime::SourceKind::Module;

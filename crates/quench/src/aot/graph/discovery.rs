@@ -103,8 +103,8 @@ impl Discovery<'_> {
         self.commonjs_file(&path, &bytes, extension).map(Some)
     }
 
-    /// Records a file the walk ends at: JSON is data, a Lua chunk names no module, a native addon and a Wasm module are
-    /// requirements. Answers whether the file was one of them.
+    /// Records a file the walk ends at: JSON is data, a Lua chunk names no module, a native addon
+    /// and a Wasm module are requirements. Answers whether the file was one of them.
     fn leaf_file(&mut self, path: &Path, extension: Option<&str>) -> bool {
         match extension {
             Some("json" | quench_lua::SOURCE_EXTENSION) => true,

@@ -28,11 +28,7 @@ const CONTROL_VT: u8 = 0x0B;
 const CONTROL_FF: u8 = 0x0C;
 
 impl<'a> MatchState<'a> {
-    pub(super) fn match_pat(
-        &mut self,
-        mut s: usize,
-        mut p: usize,
-    ) -> Result<Option<usize>, RootedError> {
+    pub(super) fn match_pat(&mut self, mut s: usize, mut p: usize) -> Result<Option<usize>, RootedError> {
         self.depth += 1;
         if self.depth > MAX_PATTERN_DEPTH {
             return Err(RootedError::host("pattern too complex"));
@@ -101,8 +97,7 @@ impl<'a> MatchState<'a> {
             return Err(RootedError::host("invalid capture index"));
         }
         let len = cap.len as usize;
-        if *s + len > self.src.len() || self.src[*s..*s + len] != self.src[cap.init..cap.init + len]
-        {
+        if *s + len > self.src.len() || self.src[*s..*s + len] != self.src[cap.init..cap.init + len] {
             return Ok(false);
         }
         *s += len;
@@ -110,11 +105,7 @@ impl<'a> MatchState<'a> {
         Ok(true)
     }
 
-    fn match_quantified(
-        &mut self,
-        s: &mut usize,
-        p: &mut usize,
-    ) -> Result<Option<Option<usize>>, RootedError> {
+    fn match_quantified(&mut self, s: &mut usize, p: &mut usize) -> Result<Option<Option<usize>>, RootedError> {
         let ep = self.class_end(*p);
         let single = *s < self.src.len() && self.single_match(self.src[*s], *p, ep);
         match self.pat.get(ep).copied() {
@@ -126,11 +117,7 @@ impl<'a> MatchState<'a> {
                 Ok(None)
             }
             Some(b'*') => Ok(Some(self.max_expand(*s, *p, ep)?)),
-            Some(b'+') => Ok(Some(if single {
-                self.max_expand(*s + 1, *p, ep)?
-            } else {
-                None
-            })),
+            Some(b'+') => Ok(Some(if single { self.max_expand(*s + 1, *p, ep)? } else { None })),
             Some(b'-') => Ok(Some(self.min_expand(*s, *p, ep)?)),
             _ => {
                 if !single {
@@ -175,9 +162,7 @@ impl<'a> MatchState<'a> {
 
     fn match_balance(&self, mut s: usize, p: usize) -> Result<Option<usize>, RootedError> {
         if p + 1 >= self.pat.len() {
-            return Err(RootedError::host(
-                "malformed pattern (missing arguments to '%b')",
-            ));
+            return Err(RootedError::host("malformed pattern (missing arguments to '%b')"));
         }
         let (open, close) = (self.pat[p], self.pat[p + 1]);
         if self.src.get(s) != Some(&open) {
@@ -225,9 +210,7 @@ impl<'a> MatchState<'a> {
 
     fn max_expand(&mut self, s: usize, p: usize, ep: usize) -> Result<Option<usize>, RootedError> {
         let mut i = 0_isize;
-        while s + (i as usize) < self.src.len()
-            && self.single_match(self.src[s + i as usize], p, ep)
-        {
+        while s + (i as usize) < self.src.len() && self.single_match(self.src[s + i as usize], p, ep) {
             i += 1;
         }
         while i >= 0 {
@@ -239,12 +222,7 @@ impl<'a> MatchState<'a> {
         Ok(None)
     }
 
-    fn min_expand(
-        &mut self,
-        mut s: usize,
-        p: usize,
-        ep: usize,
-    ) -> Result<Option<usize>, RootedError> {
+    fn min_expand(&mut self, mut s: usize, p: usize, ep: usize) -> Result<Option<usize>, RootedError> {
         loop {
             if let Some(res) = self.match_pat(s, ep + 1)? {
                 return Ok(Some(res));

@@ -49,10 +49,7 @@ pub(crate) fn host_load(
     let chunkname = args
         .get(1)
         .and_then(|&r| extract_lua_bytes(cx, r).ok().flatten())
-        .map_or_else(
-            || "=(load)".to_owned(),
-            |b| String::from_utf8_lossy(&b).into_owned(),
-        );
+        .map_or_else(|| "=(load)".to_owned(), |b| String::from_utf8_lossy(&b).into_owned());
     let custom_env = args.get(ARG_LOAD_ENV).copied();
     let compiled = if custom_env.is_some() {
         compile_chunk_with_custom_env(&bytes, &chunkname)

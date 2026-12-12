@@ -26,20 +26,9 @@ pub enum LocalAttr {
 /// Assignable target expression.
 #[derive(Clone, Debug)]
 pub enum LValue {
-    Name {
-        name: String,
-        span: Span,
-    },
-    Field {
-        table: Expr,
-        key: String,
-        span: Span,
-    },
-    Index {
-        table: Expr,
-        key: Expr,
-        span: Span,
-    },
+    Name { name: String, span: Span },
+    Field { table: Expr, key: String, span: Span },
+    Index { table: Expr, key: Expr, span: Span },
 }
 
 /// Function signature and body shared by definitions and expressions.

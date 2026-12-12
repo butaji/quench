@@ -50,8 +50,7 @@ impl Emitter<'_, '_> {
         let (program, analysis) = (self.module.program, self.module.analysis);
         match bound {
             true => body,
-            false => super::super::call_emit::forwarded_constructor(program, analysis, body)
-                .unwrap_or(body),
+            false => super::super::call_emit::forwarded_constructor(program, analysis, body).unwrap_or(body),
         }
     }
 

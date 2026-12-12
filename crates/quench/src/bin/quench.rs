@@ -161,8 +161,9 @@ fn route_lua(arguments: &[String]) -> Option<Result<std::process::ExitCode, Stri
     let first = arguments
         .iter()
         .find(|arg| !quench_runtime::JitMode::is_flag(arg))?;
-    (std::path::Path::new(first).extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()))
-        .then(|| quench_lua::run_cli(arguments))
+    let extension = std::path::Path::new(first).extension();
+    let lua = extension == Some(quench_lua::SOURCE_EXTENSION.as_ref());
+    lua.then(|| quench_lua::run_cli(arguments))
 }
 /// Records a run's outcome in the private result file a harness names, when it names one.
 fn record_test_case_result(status: std::process::ExitCode) -> std::process::ExitCode {

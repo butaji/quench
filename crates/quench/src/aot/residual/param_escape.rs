@@ -11,13 +11,13 @@
 //! The summaries are the greatest fixpoint over the call graph: every use starts held and is dropped where its walk
 //! lets the value out, through a call too, until none changes. A recursive call that only passes the value on keeps
 //! it, which holds, since no call along the cycle lets it out.
-use super::frame_objects::{Asks, Holders, Origin, Role, Walk, confines};
+use super::frame_objects::{confines, Asks, Holders, Origin, Role, Walk};
 use super::kinds::{Analysis, Val};
-use quench_runtime::ResidualProgram;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{Register, Traits, WideInstruction, unfold};
-use quench_runtime::staged::meaning_facts::{ValueStep, value_step};
-use quench_runtime::staged::{Arguments, Callee, Receiver, meaning};
+use quench_runtime::bytecode::{unfold, Register, Traits, WideInstruction};
+use quench_runtime::staged::meaning_facts::{value_step, ValueStep};
+use quench_runtime::staged::{meaning, Arguments, Callee, Receiver};
+use quench_runtime::ResidualProgram;
 
 /// The position of `this`; parameter `n` is at `n + 1`.
 const THIS: usize = 0;

@@ -12,7 +12,8 @@ use quench_runtime::{JitMode, Runtime};
 use std::io::Read;
 use std::process::ExitCode;
 
-/// The extension of a Lua chunk: the CLI runs such a file, and `quench compile` projects it, through this front-end.
+/// The extension of a Lua chunk: the CLI runs such a file, and `quench compile` projects it,
+/// through this front-end.
 pub const SOURCE_EXTENSION: &str = "lua";
 
 const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
@@ -49,20 +50,11 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     for code in &opts.evals {
-        execute_bytes(
-            code.as_bytes(),
-            "=(command line)",
-            opts.script_args.clone(),
-            opts.mode,
-        )?;
+        execute_bytes(code.as_bytes(), "=(command line)", opts.script_args.clone(), opts.mode)?;
     }
     if let Some(path) = opts.script {
         let bytes = read_source_bytes(&path)?;
-        let source_name = if path == "-" {
-            "=stdin".to_owned()
-        } else {
-            format!("@{path}")
-        };
+        let source_name = if path == "-" { "=stdin".to_owned() } else { format!("@{path}") };
         execute_bytes(&bytes, &source_name, opts.script_args, opts.mode)?;
     } else if opts.evals.is_empty() {
         let bytes = read_source_bytes("-")?;
@@ -88,28 +80,12 @@ fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
     let mut i = 0;
     while let Some(stop) = step_cli_arg(args, &mut i, &mut chosen_mode, &mut evals)? {
         if stop == CliStep::Help {
-            return Ok(CliOptions {
-                mode: JitMode::default(),
-                evals,
-                script: None,
-                script_args: Vec::new(),
-                help: true,
-            });
+            return Ok(CliOptions { mode: JitMode::default(), evals, script: None, script_args: Vec::new(), help: true });
         }
     }
     let script = args.get(i).cloned();
-    let script_args = if i < args.len() {
-        args[i + usize::from(script.is_some())..].to_vec()
-    } else {
-        Vec::new()
-    };
-    Ok(CliOptions {
-        mode: chosen_mode.unwrap_or_default(),
-        evals,
-        script,
-        script_args,
-        help: false,
-    })
+    let script_args = if i < args.len() { args[i + usize::from(script.is_some())..].to_vec() } else { Vec::new() };
+    Ok(CliOptions { mode: chosen_mode.unwrap_or_default(), evals, script, script_args, help: false })
 }
 
 #[derive(PartialEq, Eq)]
@@ -124,9 +100,7 @@ fn step_cli_arg(
     chosen_mode: &mut Option<JitMode>,
     evals: &mut Vec<String>,
 ) -> Result<Option<CliStep>, String> {
-    let Some(arg) = args.get(*i) else {
-        return Ok(None);
-    };
+    let Some(arg) = args.get(*i) else { return Ok(None); };
     if arg == "-h" || arg == "--help" {
         return Ok(Some(CliStep::Help));
     }
@@ -150,9 +124,7 @@ fn take_eval_flag(args: &[String], i: &mut usize) -> Result<Option<String>, Stri
     let arg = &args[*i];
     if arg == "-e" {
         *i += 1;
-        let code = args
-            .get(*i)
-            .ok_or_else(|| "'-e' needs argument".to_owned())?;
+        let code = args.get(*i).ok_or_else(|| "'-e' needs argument".to_owned())?;
         *i += 1;
         return Ok(Some(code.clone()));
     }

@@ -102,10 +102,7 @@ impl Heap {
             let (pages, class) = (self.run_pages(first, kind), usize::from(kind));
             let words = pages * PAGE_MARK_WORDS;
             let marks = self.marks.add(first * PAGE_MARK_WORDS);
-            if core::slice::from_raw_parts(marks, words)
-                .iter()
-                .all(|word| *word == 0)
-            {
+            if core::slice::from_raw_parts(marks, words).iter().all(|word| *word == 0) {
                 return (pages, true);
             }
             let size = class_bytes(class);

@@ -7,8 +7,7 @@
 use super::kinds::{Analysis, Val};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{
-    ControlFlowLayout, FieldBase, FieldLookup, ImmediateLayout, ResidualProgram, Traits,
-    WideInstruction,
+    ControlFlowLayout, FieldBase, FieldLookup, ImmediateLayout, ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning;
@@ -61,9 +60,7 @@ impl CalleeFacts {
                 function != analysis.entry as usize && unfolds(code(function))
             }),
             reads_this: BitSet::from_fn(count, |function| reads_this(code(function))),
-            loops: (0..count)
-                .map(|function| super::loop_access::loops(code(function)))
-                .collect(),
+            loops: (0..count).map(|function| super::loop_access::loops(code(function))).collect(),
             calls_in_loop: BitSet::from_fn(count, |function| calls_in_loop(code(function))),
         }
     }
@@ -81,28 +78,23 @@ pub(super) fn inlines(facts: &CalleeFacts, site: &SiteFact) -> bool {
         && facts.handlers_empty.contains(callee)
         && !facts.recursive.contains(callee)
         && (facts.loops[callee].is_empty()
-            || !facts.calls_in_loop.contains(callee)
-                && in_loop(&facts.loops[site.at.0 as usize], site.at.1))
+            || !facts.calls_in_loop.contains(callee) && in_loop(&facts.loops[site.at.0 as usize], site.at.1))
         && facts.code_len[callee] <= INLINE_MAX_BYTECODES
         && (!facts.reads_this.contains(callee) || site.receiver_is_pointer)
 }
 
 /// Whether a loop of `code` calls.
 fn calls_in_loop(code: &[WideInstruction]) -> bool {
-    super::loop_access::loops(code)
-        .iter()
-        .any(|&(head, latch)| {
-            code[head..=latch].iter().any(|instruction| {
-                instruction.op().control_flow_layout() == ControlFlowLayout::Call
-            })
-        })
+    super::loop_access::loops(code).iter().any(|&(head, latch)| {
+        code[head..=latch]
+            .iter()
+            .any(|instruction| instruction.op().control_flow_layout() == ControlFlowLayout::Call)
+    })
 }
 
 /// Whether `pc` lies within one of `loops`.
 fn in_loop(loops: &[(usize, usize)], pc: usize) -> bool {
-    loops
-        .iter()
-        .any(|&(head, latch)| (head..=latch).contains(&pc))
+    loops.iter().any(|&(head, latch)| (head..=latch).contains(&pc))
 }
 
 /// The closure `instruction` calls where its state names one closure (`Val::Closure`), a call the decision can see.
@@ -114,9 +106,7 @@ pub(super) fn closure_callee(instruction: WideInstruction, state: &[Val]) -> Opt
 }
 
 /// The register a call names its callee by; `None` for any other instruction.
-pub(super) fn callee_register(
-    instruction: WideInstruction,
-) -> Option<quench_runtime::bytecode::Register> {
+pub(super) fn callee_register(instruction: WideInstruction) -> Option<quench_runtime::bytecode::Register> {
     meaning::is_call(instruction).then(|| instruction.register_b())
 }
 

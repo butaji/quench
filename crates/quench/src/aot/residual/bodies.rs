@@ -143,9 +143,7 @@ impl Bodies {
     /// Whether the construction at `pc` of `function` only allocates its object: its constructor's body follows it,
     /// unfolded on the object (`splice`).
     pub(super) fn allocates_only(&self, function: u32, pc: usize) -> bool {
-        self.allocating(function)
-            .binary_search(&(pc as u32))
-            .is_ok()
+        self.allocating(function).binary_search(&(pc as u32)).is_ok()
     }
 
     /// The pcs of `function`'s constructions that only allocate (`allocates_only`), sorted.

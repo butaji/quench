@@ -17,8 +17,8 @@
 use super::kinds::Val;
 use quench_layers::engine::closed_code::ir;
 use quench_runtime::bytecode::{
-    ControlFlowLayout, FieldBase, FieldLookup, Register, Traits, ValueStep, WideInstruction,
-    for_each_instruction_successor, unfold,
+    for_each_instruction_successor, unfold, ControlFlowLayout, FieldBase, FieldLookup, Register,
+    Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
     is_get_field_opcode, is_move_opcode, is_set_field_opcode,
@@ -218,8 +218,13 @@ fn read(
     kept(instruction, held, walk)
         .or_else(|| identity_test(instruction, held, &|register| (asks.kind)(pc, register)))
         .or_else(|| {
-            (asks.calls)(pc, instruction, held)
-                .map(|holds| if holds { Made::Holder } else { Made::Nothing })
+            (asks.calls)(pc, instruction, held).map(|holds| {
+                if holds {
+                    Made::Holder
+                } else {
+                    Made::Nothing
+                }
+            })
         })
 }
 

@@ -13,11 +13,7 @@ const HEX_BASE_MIN: i64 = 2;
 const HEX_BASE_MAX: i64 = 36;
 const TONUMBER_BASE_MIN_ARGS: usize = 2;
 
-pub(crate) fn host_print(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_print(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let mut out = Vec::new();
     for (idx, &arg) in args.iter().enumerate() {
         if idx > 0 {
@@ -33,10 +29,7 @@ pub(crate) fn host_print(
     Ok(cx.undefined())
 }
 
-pub(crate) fn tostring_bytes(
-    cx: &mut NativeContext<'_>,
-    val: RootId,
-) -> Result<Vec<u8>, RootedError> {
+pub(crate) fn tostring_bytes(cx: &mut NativeContext<'_>, val: RootId) -> Result<Vec<u8>, RootedError> {
     if let Some(hook) = lookup_meta_field(cx, val, "__tostring") {
         let undef = cx.undefined();
         let res = cx.call_rooted(hook, undef, &[val])?;
@@ -53,11 +46,7 @@ pub(crate) fn tostring_bytes(
     }
     match cx.value_type_rooted(val) {
         Some(ValueType::Undefined | ValueType::Null) | None => Ok(b"nil".to_vec()),
-        Some(ValueType::Boolean) => Ok(if cx.truthy_rooted(val)? {
-            b"true".to_vec()
-        } else {
-            b"false".to_vec()
-        }),
+        Some(ValueType::Boolean) => Ok(if cx.truthy_rooted(val)? { b"true".to_vec() } else { b"false".to_vec() }),
         Some(ValueType::Number) => Ok(format_lua_float(cx.to_number(val)?).into_bytes()),
         Some(_) => {
             let kind = lua_type_name(cx, val);
@@ -68,37 +57,23 @@ pub(crate) fn tostring_bytes(
     }
 }
 
-fn meta_name_prefix(
-    cx: &mut NativeContext<'_>,
-    val: RootId,
-) -> Result<Option<String>, RootedError> {
+fn meta_name_prefix(cx: &mut NativeContext<'_>, val: RootId) -> Result<Option<String>, RootedError> {
     let Some(name_val) = lookup_meta_field(cx, val, "__name") else {
         return Ok(None);
     };
     Ok(extract_lua_bytes(cx, name_val)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
 }
 
-pub(crate) fn host_tostring(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_tostring(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tostring", 1)?;
     let bytes = tostring_bytes(cx, val)?;
     Ok(alloc_lua_bytes(cx, &bytes))
 }
 
-pub(crate) fn host_tonumber(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_tonumber(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tonumber", 1)?;
     if args.len() < TONUMBER_BASE_MIN_ARGS
-        || matches!(
-            cx.value_type_rooted(args[1]),
-            None | Some(ValueType::Undefined | ValueType::Null)
-        )
+        || matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null))
     {
         if cx.is_exact_integer(val) {
             return Ok(val);
@@ -120,19 +95,9 @@ pub(crate) fn host_tonumber(
     tonumber_with_base(cx, val, args[1])
 }
 
-fn tonumber_with_base(
-    cx: &mut NativeContext<'_>,
-    val: RootId,
-    base_val: RootId,
-) -> Result<RootId, RootedError> {
-    let Some(base) = opt_float_arg(cx, base_val)?.and_then(super::helpers::float_as_exact_i64)
-    else {
-        return Err(bad_arg(
-            cx,
-            "tonumber",
-            ARG_2,
-            "number has no integer representation",
-        ));
+fn tonumber_with_base(cx: &mut NativeContext<'_>, val: RootId, base_val: RootId) -> Result<RootId, RootedError> {
+    let Some(base) = opt_float_arg(cx, base_val)?.and_then(super::helpers::float_as_exact_i64) else {
+        return Err(bad_arg(cx, "tonumber", ARG_2, "number has no integer representation"));
     };
     if !(HEX_BASE_MIN..=HEX_BASE_MAX).contains(&base) {
         return Err(bad_arg(cx, "tonumber", ARG_2, "base out of range"));
@@ -159,27 +124,15 @@ fn parse_radix_int(trimmed: &str, radix: u32) -> Option<i64> {
         return None;
     }
     let u = u64::from_str_radix(body, radix).ok()?;
-    Some(if neg {
-        (u as i64).wrapping_neg()
-    } else {
-        u as i64
-    })
+    Some(if neg { (u as i64).wrapping_neg() } else { u as i64 })
 }
 
-pub(crate) fn host_type(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_type(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "type", 1)?;
     Ok(cx.string_rooted(lua_type_name(cx, val)))
 }
 
-pub(crate) fn host_assert(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_assert(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let cond = check_arg(args, cx, "assert", 1)?;
     if cx.truthy_rooted(cond)? {
         return cx.return_multiple(args);
@@ -190,11 +143,7 @@ pub(crate) fn host_assert(
     Err(raise_msg(cx, "assertion failed!"))
 }
 
-pub(crate) fn host_error(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_error(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let err = args.first().copied().unwrap_or_else(|| cx.undefined());
     let level = parse_error_level(cx, args.get(1).copied())?;
     let val = if level > 0 && cx.value_type_rooted(err) == Some(ValueType::String) {
@@ -206,23 +155,14 @@ pub(crate) fn host_error(
 }
 
 fn parse_error_level(cx: &mut NativeContext<'_>, arg: Option<RootId>) -> Result<i64, RootedError> {
-    let Some(lvl_val) = arg.filter(|&v| {
-        !matches!(
-            cx.value_type_rooted(v),
-            None | Some(ValueType::Undefined | ValueType::Null)
-        )
-    }) else {
+    let Some(lvl_val) = arg.filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) else {
         return Ok(1);
     };
     super::helpers::to_lua_integer(cx, lvl_val)
         .ok_or_else(|| bad_arg(cx, "error", ARG_2, "number expected"))
 }
 
-fn prefix_error_location(
-    cx: &mut NativeContext<'_>,
-    err: RootId,
-    level: usize,
-) -> Result<RootId, RootedError> {
+fn prefix_error_location(cx: &mut NativeContext<'_>, err: RootId, level: usize) -> Result<RootId, RootedError> {
     let Some((src, line, _)) = cx.caller_source_location(level) else {
         return Ok(err);
     };
@@ -243,21 +183,13 @@ fn prefix_error_location(
     Ok(alloc_lua_bytes(cx, &out))
 }
 
-pub(crate) fn host_rawget(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_rawget(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_table(args, cx, "rawget", 1)?;
     let key = check_arg(args, cx, "rawget", ARG_2)?;
     Ok(cx.raw_get(tbl, key))
 }
 
-pub(crate) fn host_rawset(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_rawset(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_table(args, cx, "rawset", 1)?;
     let key = check_arg(args, cx, "rawset", ARG_2)?;
     let val = check_arg(args, cx, "rawset", ARG_3)?;
@@ -265,63 +197,38 @@ pub(crate) fn host_rawset(
     Ok(tbl)
 }
 
-pub(crate) fn host_rawequal(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_rawequal(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let a = check_arg(args, cx, "rawequal", 1)?;
     let b = check_arg(args, cx, "rawequal", ARG_2)?;
     Ok(cx.boolean(cx.raw_equal(a, b)))
 }
 
-pub(crate) fn host_rawlen(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_rawlen(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "rawlen", 1)?;
-    if matches!(
-        cx.value_type_rooted(val),
-        Some(ValueType::String | ValueType::Object)
-    ) {
+    if matches!(cx.value_type_rooted(val), Some(ValueType::String | ValueType::Object)) {
         return Ok(cx.exact_int64(cx.raw_len(val)));
     }
     Err(bad_arg(cx, "rawlen", 1, "table or string expected"))
 }
 
-pub(crate) fn host_setmetatable(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_setmetatable(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_table(args, cx, "setmetatable", 1)?;
     let mt = check_arg(args, cx, "setmetatable", ARG_2)?;
     if lookup_meta_field(cx, tbl, "__metatable").is_some() {
         return Err(raise_msg(cx, "cannot change a protected metatable"));
     }
     let mt_kind = cx.value_type_rooted(mt);
-    if !matches!(
-        mt_kind,
-        Some(ValueType::Undefined | ValueType::Null | ValueType::Object)
-    ) {
+    if !matches!(mt_kind, Some(ValueType::Undefined | ValueType::Null | ValueType::Object)) {
         return Err(bad_arg(cx, "setmetatable", ARG_2, "nil or table expected"));
     }
     cx.set_meta_descriptor(tbl, mt)?;
     Ok(tbl)
 }
 
-pub(crate) fn host_getmetatable(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_getmetatable(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "getmetatable", 1)?;
     let mt = cx.get_meta_descriptor(val);
-    if matches!(
-        cx.value_type_rooted(mt),
-        None | Some(ValueType::Undefined | ValueType::Null)
-    ) {
+    if matches!(cx.value_type_rooted(mt), None | Some(ValueType::Undefined | ValueType::Null)) {
         return Ok(cx.undefined());
     }
     if let Some(protected) = lookup_meta_field(cx, val, "__metatable") {
@@ -330,11 +237,7 @@ pub(crate) fn host_getmetatable(
     Ok(mt)
 }
 
-pub(crate) fn host_next(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_next(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_table(args, cx, "next", 1)?;
     let mut key = args.get(1).copied().unwrap_or_else(|| cx.undefined());
     let g_obj = cx.global_object();
@@ -358,11 +261,7 @@ fn is_internal_key(cx: &mut NativeContext<'_>, key: RootId) -> bool {
         .is_some_and(|s| s.starts_with(INTERNAL_HELPER_PREFIX))
 }
 
-pub(crate) fn host_pairs(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_pairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "pairs", 1)?;
     if let Some(hook) = lookup_meta_field(cx, tbl, "__pairs") {
         let undef = cx.undefined();
@@ -376,23 +275,14 @@ pub(crate) fn host_pairs(
     cx.return_multiple(&[next_fn, tbl, undef])
 }
 
-pub(crate) fn host_ipairs(
-    cx: &mut NativeContext<'_>,
-    _this: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
+pub(crate) fn host_ipairs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "ipairs", 1)?;
     let step_fn = lookup_global_fn(cx, "\0host:qlua_ipairs_next")?;
     let zero = cx.exact_int64(0);
     cx.return_multiple(&[step_fn, tbl, zero])
 }
 
-fn check_table(
-    args: &[RootId],
-    cx: &mut NativeContext<'_>,
-    name: &str,
-    idx: usize,
-) -> Result<RootId, RootedError> {
+fn check_table(args: &[RootId], cx: &mut NativeContext<'_>, name: &str, idx: usize) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, name, idx)?;
     if cx.is_object_rooted(val)? && !cx.is_callable_rooted(val)? && !cx.is_coroutine_rooted(val) {
         return Ok(val);
