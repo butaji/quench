@@ -21,7 +21,10 @@ pub(super) fn analysis(program: &ResidualProgram, first: Analysis, bodies: Bodie
             functions,
             ..first
         },
-        None => super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        None => {
+            let run = first.facts.run.clone();
+            super::kinds::analyze_bodies(program, bodies, &mut Vec::new(), &run).unwrap_or(first)
+        }
     }
 }
 

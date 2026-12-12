@@ -11,7 +11,7 @@ pub(in crate::aot::residual::kinds) fn solve(
     out: &mut Out,
 ) -> Result<FunctionKinds, String> {
     let function = program.function(bodies.origin(index as u32));
-    let resumable = plain_function(function, index)?;
+    let resumable = plain_function(function, index, facts.run.host)?;
     let code = bodies.code(index as u32);
     let cx = Context {
         program,
@@ -34,6 +34,7 @@ pub(in crate::aot::residual::kinds) fn solve(
 fn plain_function(
     function: &quench_runtime::bytecode::Function,
     index: usize,
+    host: crate::aot::residual::kinds::Host,
 ) -> Result<bool, String> {
     // A `catch` is reached from what its range may raise (`raised`). A `finally` runs on the normal exit too,
     // through its return routing, which no row states, so it declines.
@@ -41,7 +42,7 @@ fn plain_function(
         .handlers
         .iter()
         .any(|handler| handler.return_target.is_some());
-    let resumable = crate::aot::residual::stdin_lines::plain_async(function);
+    let resumable = crate::aot::residual::stdin_lines::plain_async(function, host);
     if function.is_async && !resumable {
         return Err(format!(
             "function {index} is async, and no build-time run proved standard input its sole pending source"

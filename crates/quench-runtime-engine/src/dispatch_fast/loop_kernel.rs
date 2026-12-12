@@ -126,9 +126,7 @@ fn loop_exit(
     has_header_guard: bool,
 ) -> Option<usize> {
     let start = if has_header_guard { header + 1 } else { header };
-    (start..=backedge)
-        .find(|&pc| facts::is_compare_jump(decoded[pc]))
-        .map(|pc| decoded[pc].jump_target() as usize)
+    (start..=backedge).find_map(|pc| facts::compare_jump_target(decoded[pc]))
 }
 
 /// A register scalar of `shape` that every definition in the function loads with a non-number

@@ -69,7 +69,7 @@ fn primitive_field(
     if let Some(method) = string_method(cx, base, atom) {
         return Ok(Some(method));
     }
-    if let Some(value) = string_field(base, cx.program.atoms.get(atom as usize)) {
+    if let Some(value) = string_field(&cx.facts.run, base, cx.program.atoms.get(atom as usize)) {
         return Ok(Some(value));
     }
     let name = cx.program.atoms.get(atom as usize);
@@ -231,7 +231,7 @@ pub(in crate::aot::residual) fn absent_from_primitive(
 ) -> bool {
     let string = cx.facts.intrinsic_prototype(Intrinsic::String);
     let chain = match base {
-        base if base.primitive_word() && super::super::heap::assume() => string,
+        base if base.primitive_word() && cx.facts.run.assume() => string,
         Val::Str | Val::Text(_) => string,
         base if base.rank().is_some() => None,
         _ => return false,
@@ -255,7 +255,7 @@ pub(in crate::aot::residual) fn string_probe(
     base: &Val,
     atom: u32,
 ) -> Option<Val> {
-    let primitive = base.primitive_word() && super::super::heap::assume();
+    let primitive = base.primitive_word() && cx.facts.run.assume();
     match string_method(cx, &Val::Str, atom)? {
         Val::Closure(method) if primitive => Some(Val::StringProbe(method)),
         _ => None,
@@ -277,7 +277,11 @@ pub(in crate::aot::residual) fn string_method(
 /// A field of a run-time string value (`Val::Str`) where the run has an exact fallback: its `length` and the
 /// methods that read a unit, each of which checks the string is ASCII as it reads (`Emitter::string_length`); the
 /// `length` of one that may be absent (`Val::NullishStr`), which checks it is present too.
-pub(in crate::aot::residual) fn string_field(base: &Val, name: Option<&str>) -> Option<Val> {
+pub(in crate::aot::residual) fn string_field(
+    run: &crate::aot::residual::heap::Run,
+    base: &Val,
+    name: Option<&str>,
+) -> Option<Val> {
     let value = match (base, name?) {
         (Val::Str | Val::NullishStr, "length") => Val::Int(IntRange::NON_NEGATIVE),
         (Val::Str, name) => match name {
@@ -290,5 +294,5 @@ pub(in crate::aot::residual) fn string_field(base: &Val, name: Option<&str>) -> 
         },
         _ => return None,
     };
-    super::super::heap::assume().then_some(value)
+    run.assume().then_some(value)
 }

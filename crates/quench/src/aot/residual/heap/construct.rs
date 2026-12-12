@@ -87,8 +87,10 @@ fn sized_array(
         Val::Int(range) if range.min == range.max && range.min >= 0 => {
             sized_holes(facts, site, range.min as usize)
         }
-        Val::Int(range) if range.min >= 0 || assume() => facts.push(site, &Val::Undefined),
-        Val::Number | Val::Real(..) | Val::Integer(_) if assume() => {
+        Val::Int(range) if range.min >= 0 || facts.run.assume() => {
+            facts.push(site, &Val::Undefined)
+        }
+        Val::Number | Val::Real(..) | Val::Integer(_) if facts.run.assume() => {
             facts.push(site, &Val::Undefined)
         }
         Val::Unset => return Ok(Val::Unset),
