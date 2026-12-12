@@ -4,12 +4,13 @@
 //! the bound are static when the straight-line code before the head computes them from constants and from the argument
 //! count of a copy of one count (`Shape::argc`). Each copy sets the counter to its iteration's value first
 //! (`constant_load`), so every read of the counter in that copy is a constant there: an `ArgumentGet` at one takes
-//! exactly that argument's kind. Every fact is proven or the loop stays. The copies are capped (`MAX_TRIPS`,
-//! `MAX_UNROLLED`), so code size is bounded.
+//! exactly that argument's kind. Every fact is proven or the loop stays. The copies are capped (`RESIDUAL_UNROLL_TRIPS`,
+//! `RESIDUAL_UNROLL_INSTRUCTIONS`), so code size is bounded.
 use super::bodies::{ProgramPc, is_literal, retargeted};
 use super::kinds::{self, Val};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::unfold::constant_load;
+use quench_runtime::vm::tier_policy::{RESIDUAL_UNROLL_LOOPS, RESIDUAL_UNROLL_TRIPS, RESIDUAL_UNROLL_INSTRUCTIONS};
 use quench_runtime::bytecode::{
     Operand, OperandKind, Register, ResidualProgram, WideInstruction,
     for_each_instruction_successor,
@@ -19,13 +20,6 @@ use quench_runtime::staged::meaning_residual::{
     is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode, is_jump_opcode,
     is_load_const_opcode, is_make_closure_opcode, is_move_opcode,
 };
-
-/// The most iterations a loop unrolls.
-const MAX_TRIPS: usize = 16;
-/// The most instructions the copies of one loop take.
-const MAX_UNROLLED: usize = 256;
-/// The most loops one function unrolls.
-const MAX_PASSES: usize = 8;
 
 /// What the unroll knows of a function: its register count, the argument count its calls all pass (`None` where they
 /// pass several, or none is known), and whether it has handlers (its pcs are its handlers' ranges, which an unroll moves).
@@ -53,7 +47,7 @@ pub(super) fn unrolled(
 ) -> Option<Code> {
     let mut current: Code = (code.to_vec(), sites.to_vec());
     let mut any = false;
-    for _ in 0..MAX_PASSES {
+    for _ in 0..RESIDUAL_UNROLL_LOOPS {
         let Some(next) = unroll_once(program, &current, shape) else {
             break;
         };
@@ -214,7 +208,7 @@ fn plan(
         None => operand_value(program, &regs, test.operand_c())?,
     };
     let values = trips(start, step, bound, holds)?;
-    (values.len() * (body.len() + 1) <= MAX_UNROLLED).then_some(Plan { counter, values })
+    (values.len() * (body.len() + 1) <= RESIDUAL_UNROLL_INSTRUCTIONS).then_some(Plan { counter, values })
 }
 
 /// The registers at the head, from the straight-line code that leads to it from its last entry point (a pc control
@@ -277,12 +271,12 @@ fn writes(body: &[WideInstruction]) -> Vec<Register> {
         .collect()
 }
 
-/// The values the counter takes while `holds(counter, bound)`: `start`, `start + step`, and so on, at most `MAX_TRIPS`.
+/// The values the counter takes while `holds(counter, bound)`: `start`, `start + step`, and so on, at most `RESIDUAL_UNROLL_TRIPS`.
 fn trips(start: i64, step: i64, bound: i64, holds: fn(i64, i64) -> bool) -> Option<Vec<i64>> {
     let mut values = Vec::new();
     let mut at = start;
     while holds(at, bound) {
-        if values.len() == MAX_TRIPS {
+        if values.len() == RESIDUAL_UNROLL_TRIPS {
             return None;
         }
         values.push(at);

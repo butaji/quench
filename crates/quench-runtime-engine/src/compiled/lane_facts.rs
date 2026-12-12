@@ -4,6 +4,7 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+use crate::compiled::tier_policy::PRIOR_BYTECODES;
 
 /// Whether `code` jumps backward: it has a loop, whose iterations repay any entry.
 pub(crate) fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) -> bool {
@@ -84,9 +85,6 @@ pub(crate) enum Lowers {
 /// The IR instructions and bytecodes of the u-jit compiles so far, per `Lowers` (`note_lane_compile`).
 static COMPILED: [[std::sync::atomic::AtomicU64; 2]; 2] =
     [const { [const { std::sync::atomic::AtomicU64::new(0) }; 2] }; 2];
-
-/// The bytecodes of evidence the prior `Loops::ir_per_bytecode` counts as, against the compiles' measured ratio.
-const PRIOR_BYTECODES: u64 = 256;
 
 /// The IR a lane body of `bytecodes` unit instructions lowers to before its plan: the measured ratio of the
 /// compiles so far, the prior weighing `PRIOR_BYTECODES` (bodies lowered 85-108 IR per bytecode against the
