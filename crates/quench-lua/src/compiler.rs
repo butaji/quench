@@ -16,9 +16,9 @@ mod tables;
 use crate::ast::{FuncBody, Span};
 use crate::parser::parse_chunk;
 use capture_scan::FnScan;
-use quench_runtime::bytecode::{KeyRule, LocalRegister, Op, ProgramBuilder, Register, ResidualProgram};
-use scope::{FnState, LabelDef, PendingGoto, VarStorage};
+use quench_runtime::bytecode::{KeyRule, LocalRegister, ProgramBuilder, Register, ResidualProgram};
 pub(crate) use scope::INTERNAL_HELPER_PREFIX;
+use scope::{FnState, LabelDef, PendingGoto, VarStorage};
 
 const GLOBAL_ENV_NAME: &str = "_G";
 const ENV_NAME: &str = "_ENV";
@@ -43,8 +43,8 @@ pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram,
     let tmp = main_fn.alloc_reg();
     let g_atom = compiler.prog.intern(GLOBAL_ENV_NAME);
     let g_site = compiler.prog.next_cache_site();
-    main_fn.emit(Op::LoadName, tmp, 0, g_site, g_atom);
-    main_fn.emit(Op::StoreLocal, tmp, 0, 0, u32::from(env_slot));
+    main_fn.code.load_name(tmp, g_site, g_atom);
+    main_fn.code.store_local(tmp, u32::from(env_slot));
     main_fn.next_reg = tmp;
     compiler.fn_stack.push(main_fn);
     compiler.cur_fn = 0;
@@ -78,8 +78,8 @@ pub fn compile_chunk_with_custom_env(
         captured: true,
     });
     let cl_reg = wrapper_fn.alloc_reg();
-    wrapper_fn.emit(Op::MakeClosure, cl_reg, 0, 0, chunk_id);
-    wrapper_fn.emit(Op::Return, cl_reg, 0, 0, 0);
+    wrapper_fn.code.make_closure(cl_reg, chunk_id);
+    wrapper_fn.code.ret(cl_reg);
 
     let chunk_fn = FnState::new(chunk_id, Some(0), 1, true, scan);
     compiler.fn_stack.push(wrapper_fn);
@@ -124,7 +124,7 @@ impl Compiler {
 
     pub(super) fn compile_closure(&mut self, func: &FuncBody, dst: Register) {
         let fid = self.compile_func_body(func, "anonymous");
-        self.fn_mut().emit(Op::MakeClosure, dst, 0, 0, fid);
+        self.fn_mut().code.make_closure(dst, fid);
     }
 
     pub(super) fn compile_func_body(&mut self, func: &FuncBody, name_hint: &str) -> u32 {
@@ -133,12 +133,7 @@ impl Compiler {
         id
     }
 
-    pub(super) fn compile_reserved_func_body(
-        &mut self,
-        id: u32,
-        func: &FuncBody,
-        name_hint: &str,
-    ) {
+    pub(super) fn compile_reserved_func_body(&mut self, id: u32, func: &FuncBody, name_hint: &str) {
         let parent_fn_idx = self.cur_fn;
         let parent_fn_id = self.fn_stack[parent_fn_idx].id;
         let scan = capture_scan::scan_block(&func.body);
@@ -210,27 +205,29 @@ impl Compiler {
         for g in pending {
             let (target_pc, label_close_len) = {
                 let label = find_matching_label(&self.fn_stack[self.cur_fn].labels, &g)?;
-                if label.active_var_count > g.active_var_count && label.scope_path == g.scope_path
-                {
+                if label.active_var_count > g.active_var_count && label.scope_path == g.scope_path {
                     return Err(goto_local_err(g.span, &g.name));
                 }
                 (label.pc, label.close_slots_len)
             };
             let close_count = g.close_slots_at_goto.len().saturating_sub(label_close_len);
             if close_count == 0 {
-                self.fn_mut().patch_jump(g.jump_pc, target_pc);
+                self.fn_mut().code.patch_jump(g.jump_pc, target_pc as usize);
             } else {
-                let tramp_pc = self.fn_mut().current_pc();
+                let tramp_pc = self.fn_mut().code.pc();
                 self.emit_close_list(&g.close_slots_at_goto[..close_count]);
-                self.fn_mut().emit(Op::Jump, 0, 0, 0, target_pc);
-                self.fn_mut().patch_jump(g.jump_pc, tramp_pc);
+                self.fn_mut().code.jump(target_pc as usize);
+                self.fn_mut().code.patch_jump(g.jump_pc, tramp_pc);
             }
         }
         Ok(())
     }
 }
 
-fn find_matching_label<'a>(labels: &'a [(String, LabelDef)], g: &PendingGoto) -> Result<&'a LabelDef, String> {
+fn find_matching_label<'a>(
+    labels: &'a [(String, LabelDef)],
+    g: &PendingGoto,
+) -> Result<&'a LabelDef, String> {
     let mut best: Option<&LabelDef> = None;
     for (name, def) in labels {
         if name != &g.name {
@@ -243,9 +240,17 @@ fn find_matching_label<'a>(labels: &'a [(String, LabelDef)], g: &PendingGoto) ->
             }
         }
     }
-    best.ok_or_else(|| format!("{}:{}: no visible label '{}'", g.span.line, g.span.col, g.name))
+    best.ok_or_else(|| {
+        format!(
+            "{}:{}: no visible label '{}'",
+            g.span.line, g.span.col, g.name
+        )
+    })
 }
 
 fn goto_local_err(span: Span, name: &str) -> String {
-    format!("{}:{}: <goto {name}> jumps into scope of local", span.line, span.col)
+    format!(
+        "{}:{}: <goto {name}> jumps into scope of local",
+        span.line, span.col
+    )
 }

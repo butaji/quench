@@ -4,7 +4,7 @@ use super::Compiler;
 use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{
-    ImmediateLayout, Op, Operand, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+    ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
 };
 use quench_runtime::staged::TruthRule;
@@ -34,13 +34,25 @@ impl Compiler {
             Expr::Paren(inner, _) => self.compile_expr_single(inner, dst),
             Expr::Name(name, _) => self.compile_load_var(name, dst),
             Expr::Unary { op, expr, .. } => self.compile_unary(*op, expr, dst),
-            Expr::Binary { op: BinOp::And, left, right, .. } => {
+            Expr::Binary {
+                op: BinOp::And,
+                left,
+                right,
+                ..
+            } => {
                 self.compile_short_circuit(false, left, right, dst);
             }
-            Expr::Binary { op: BinOp::Or, left, right, .. } => {
+            Expr::Binary {
+                op: BinOp::Or,
+                left,
+                right,
+                ..
+            } => {
                 self.compile_short_circuit(true, left, right, dst);
             }
-            Expr::Binary { op, left, right, .. } => self.compile_binary(*op, left, right, dst),
+            Expr::Binary {
+                op, left, right, ..
+            } => self.compile_binary(*op, left, right, dst),
             other => self.compile_expr_compound(other, dst),
         }
     }
@@ -71,7 +83,7 @@ impl Compiler {
             return op;
         }
         let r = self.fn_mut().alloc_reg();
-        self.fn_mut().emit(Op::LoadConst, r, 0, 0, const_idx);
+        self.fn_mut().code.load_const(r, const_idx);
         Operand::register(r)
     }
 
@@ -80,7 +92,7 @@ impl Compiler {
             VarStorage::Reg(r) => r,
             VarStorage::Slot(slot) => {
                 let r = self.fn_mut().alloc_reg();
-                self.fn_mut().emit(Op::LoadLocal, r, 0, 0, u32::from(slot));
+                self.fn_mut().code.load_local(r, u32::from(slot));
                 r
             }
         }
@@ -90,10 +102,10 @@ impl Compiler {
         match storage {
             VarStorage::Reg(r) if r == dst => {}
             VarStorage::Reg(r) => {
-                self.fn_mut().emit(Op::Move, dst, r, 0, 0);
+                self.fn_mut().code.move_value(dst, r);
             }
             VarStorage::Slot(slot) => {
-                self.fn_mut().emit(Op::LoadLocal, dst, 0, 0, u32::from(slot));
+                self.fn_mut().code.load_local(dst, u32::from(slot));
             }
         }
     }
@@ -102,10 +114,10 @@ impl Compiler {
         match storage {
             VarStorage::Reg(r) if r == src => {}
             VarStorage::Reg(r) => {
-                self.fn_mut().emit(Op::Move, r, src, 0, 0);
+                self.fn_mut().code.move_value(r, src);
             }
             VarStorage::Slot(slot) => {
-                self.fn_mut().emit(Op::StoreLocal, src, 0, 0, u32::from(slot));
+                self.fn_mut().code.store_local(src, u32::from(slot));
             }
         }
     }
@@ -125,7 +137,7 @@ impl Compiler {
         let Some(c) = self.literal_const_idx(expr) else {
             return false;
         };
-        self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
+        self.fn_mut().code.load_const(dst, c);
         true
     }
 
@@ -153,16 +165,16 @@ impl Compiler {
     fn compile_vararg_first(&mut self, dst: Register) {
         let Some(slot) = self.fn_mut().rest_slot else {
             let c = self.prog.const_undefined();
-            self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
+            self.fn_mut().code.load_const(dst, c);
             return;
         };
         let saved = self.fn_mut().next_reg;
         let arr = self.fn_mut().alloc_reg();
         let idx = self.fn_mut().alloc_reg();
-        self.fn_mut().emit(Op::LoadLocal, arr, 0, 0, u32::from(slot));
+        self.fn_mut().code.load_local(arr, u32::from(slot));
         let c0 = self.prog.const_exact_int(0);
-        self.fn_mut().emit(Op::LoadConst, idx, 0, 0, c0);
-        self.fn_mut().emit(Op::GetIndex, dst, arr, idx, 0);
+        self.fn_mut().code.load_const(idx, c0);
+        self.fn_mut().code.get_index(dst, arr, idx);
         self.fn_mut().next_reg = saved;
     }
 
@@ -171,15 +183,15 @@ impl Compiler {
         match loc {
             VarLookup::Reg { reg, .. } => {
                 if reg != dst {
-                    self.fn_mut().emit(Op::Move, dst, reg, 0, 0);
+                    self.fn_mut().code.move_value(dst, reg);
                 }
             }
             VarLookup::Local { slot, .. } => {
-                self.fn_mut().emit(Op::LoadLocal, dst, 0, 0, u32::from(slot));
+                self.fn_mut().code.load_local(dst, u32::from(slot));
             }
             VarLookup::Capture { depth, slot, .. } => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);
-                self.fn_mut().emit(Op::LoadCapture, dst, 0, 0, imm);
+                self.fn_mut().code.load_capture(dst, imm);
             }
             VarLookup::EnvLocal { slot, atom } => {
                 self.load_env_field(dst, None, slot, atom);
@@ -195,13 +207,13 @@ impl Compiler {
         let env_reg = self.fn_mut().alloc_reg();
         let site = self.prog.next_cache_site();
         match depth {
-            None => self.fn_mut().emit(Op::LoadLocal, env_reg, 0, 0, u32::from(slot)),
+            None => self.fn_mut().code.load_local(env_reg, u32::from(slot)),
             Some(d) => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(d), slot);
-                self.fn_mut().emit(Op::LoadCapture, env_reg, 0, 0, imm)
+                self.fn_mut().code.load_capture(env_reg, imm)
             }
         };
-        self.fn_mut().emit(Op::GetField, dst, env_reg, site, atom);
+        self.fn_mut().code.get_field(dst, env_reg, site, atom);
         self.fn_mut().next_reg = saved;
     }
 
@@ -216,13 +228,13 @@ impl Compiler {
         match op {
             UnOp::Not => self.emit_lua_not(src, dst),
             UnOp::Neg => {
-                self.fn_mut().emit(Op::Unary, dst, src, 0, UNARY_OP_EXACT_NEG);
+                self.fn_mut().code.unary(dst, UNARY_OP_EXACT_NEG, src);
             }
             UnOp::Len => {
-                self.fn_mut().emit(Op::Unary, dst, src, 0, UNARY_OP_SEQUENCE_LENGTH);
+                self.fn_mut().code.unary(dst, UNARY_OP_SEQUENCE_LENGTH, src);
             }
             UnOp::BitNot => {
-                self.fn_mut().emit(Op::Unary, dst, src, 0, UNARY_OP_INT64_NOT);
+                self.fn_mut().code.unary(dst, UNARY_OP_INT64_NOT, src);
             }
         }
         self.fn_mut().next_reg = saved;
@@ -234,32 +246,29 @@ impl Compiler {
             Expr::Float(f, _) => self.prog.const_float(-*f),
             _ => return false,
         };
-        self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c);
+        self.fn_mut().code.load_const(dst, c);
         true
     }
 
     fn emit_lua_not(&mut self, src: Register, dst: Register) {
-        let j_falsy = self
-            .fn_mut()
-            .emit(Op::JumpFalse, src, LUA_TRUTH_FLAG, 0, 0);
+        let j_falsy = self.fn_mut().code.jump_if(src, LUA_TRUTH_FLAG, false, 0);
         let c_false = self.prog.const_bool(false);
-        self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c_false);
-        let j_end = self.fn_mut().emit(Op::Jump, 0, 0, 0, 0);
-        let falsy_pc = self.fn_mut().current_pc();
-        self.fn_mut().patch_jump(j_falsy, falsy_pc);
+        self.fn_mut().code.load_const(dst, c_false);
+        let j_end = self.fn_mut().code.jump(0);
+        let falsy_pc = self.fn_mut().code.pc();
+        self.fn_mut().code.patch_jump(j_falsy, falsy_pc);
         let c_true = self.prog.const_bool(true);
-        self.fn_mut().emit(Op::LoadConst, dst, 0, 0, c_true);
-        let end_pc = self.fn_mut().current_pc();
-        self.fn_mut().patch_jump(j_end, end_pc);
+        self.fn_mut().code.load_const(dst, c_true);
+        let end_pc = self.fn_mut().code.pc();
+        self.fn_mut().code.patch_jump(j_end, end_pc);
     }
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
         self.compile_expr_single(left, dst);
-        let j_op = if on_true { Op::JumpTrue } else { Op::JumpFalse };
-        let jump_pc = self.fn_mut().emit(j_op, dst, LUA_TRUTH_FLAG, 0, 0);
+        let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, 0);
         self.compile_expr_single(right, dst);
-        let end_pc = self.fn_mut().current_pc();
-        self.fn_mut().patch_jump(jump_pc, end_pc);
+        let end_pc = self.fn_mut().code.pc();
+        self.fn_mut().code.patch_jump(jump_pc, end_pc);
     }
 
     fn compile_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, dst: Register) {
@@ -267,7 +276,7 @@ impl Compiler {
         let l_op = self.compile_operand(left);
         let r_op = self.compile_operand(right);
         let code = binary_op_code(op);
-        self.fn_mut().emit(Op::Binary, dst, l_op.0, r_op.0, code);
+        self.fn_mut().code.binary(dst, code, l_op, r_op);
         self.fn_mut().next_reg = saved;
     }
 
@@ -276,7 +285,7 @@ impl Compiler {
         let tbl = self.compile_expr_to_reg(table);
         let atom = self.prog.intern(key);
         let site = self.prog.next_cache_site();
-        self.fn_mut().emit(Op::GetField, dst, tbl, site, atom);
+        self.fn_mut().code.get_field(dst, tbl, site, atom);
         self.fn_mut().next_reg = saved;
     }
 
@@ -284,25 +293,21 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let tbl = self.compile_expr_to_reg(table);
         let key_reg = self.compile_expr_to_reg(key);
-        self.fn_mut().emit(Op::GetIndex, dst, tbl, key_reg, 0);
+        self.fn_mut().code.get_index(dst, tbl, key_reg);
         self.fn_mut().next_reg = saved;
     }
 
-    pub(super) fn emit_cond_jump_false(&mut self, cond: &Expr, target: u32) -> usize {
+    pub(super) fn emit_cond_jump_false(&mut self, cond: &Expr, target: Pc) -> Pc {
         let cond = peel_parens(cond);
-        if let Expr::Binary { op, left, right, .. } = cond
+        if let Expr::Binary {
+            op, left, right, ..
+        } = cond
             && let Some(op_code) = comparison_op_code(*op)
         {
             let saved = self.fn_mut().next_reg;
             let l_op = self.compile_operand(left);
             let r_op = self.compile_operand(right);
-            let j = self.fn_mut().emit(
-                Op::JumpBinaryFalse,
-                op_code as u16,
-                l_op.0,
-                r_op.0,
-                target,
-            );
+            let j = self.fn_mut().code.jump_unless(op_code, l_op, r_op, target);
             self.fn_mut().next_reg = saved;
             return j;
         }
@@ -313,14 +318,16 @@ impl Compiler {
         j
     }
 
-    pub(super) fn emit_jump_false(&mut self, cond: Register, target: u32) -> usize {
+    pub(super) fn emit_jump_false(&mut self, cond: Register, target: Pc) -> Pc {
         self.fn_mut()
-            .emit(Op::JumpFalse, cond, LUA_TRUTH_FLAG, 0, target)
+            .code
+            .jump_if(cond, LUA_TRUTH_FLAG, false, target)
     }
 
-    pub(super) fn emit_jump_true(&mut self, cond: Register, target: u32) -> usize {
+    pub(super) fn emit_jump_true(&mut self, cond: Register, target: Pc) -> Pc {
         self.fn_mut()
-            .emit(Op::JumpTrue, cond, LUA_TRUTH_FLAG, 0, target)
+            .code
+            .jump_if(cond, LUA_TRUTH_FLAG, true, target)
     }
 }
 

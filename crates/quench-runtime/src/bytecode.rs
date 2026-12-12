@@ -455,6 +455,9 @@ pub use program_source::*;
 mod residual_program;
 pub use residual_program::*;
 
+#[path = "bytecode/code_buffer.rs"]
+mod code_buffer;
+pub use code_buffer::{CallResult, CodeBuffer, Pc, Window};
 #[path = "bytecode/program_builder.rs"]
 mod program_builder;
 pub use program_builder::*;

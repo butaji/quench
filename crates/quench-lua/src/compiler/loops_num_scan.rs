@@ -10,7 +10,11 @@ const MAX_FAST_CONST_STEP: u64 = 1_u64 << 28;
 fn signed_int_literal(expr: &Expr) -> Option<i64> {
     match peel_parens(expr) {
         Expr::Int(v, _) => Some(*v),
-        Expr::Unary { op: UnOp::Neg, expr, .. } => match peel_parens(expr) {
+        Expr::Unary {
+            op: UnOp::Neg,
+            expr,
+            ..
+        } => match peel_parens(expr) {
             Expr::Int(v, _) => v.checked_neg(),
             _ => None,
         },
@@ -47,9 +51,9 @@ fn stmt_allows_split(stmt: &Stmt) -> bool {
         | Stmt::LocalFunc { .. }
         | Stmt::FuncDecl { .. } => false,
         Stmt::Do { body } => block_allows_split(&body.stmts),
-        Stmt::Assign { targets, values, .. } => {
-            targets.iter().all(lvalue_allows_split) && exprs_allow_split(values)
-        }
+        Stmt::Assign {
+            targets, values, ..
+        } => targets.iter().all(lvalue_allows_split) && exprs_allow_split(values),
         Stmt::Local { values, .. } | Stmt::Return { values, .. } => exprs_allow_split(values),
         Stmt::Call(call) => call_allows_split(&call.callee, &call.args),
         Stmt::Break(_) => true,
@@ -59,7 +63,10 @@ fn stmt_allows_split(stmt: &Stmt) -> bool {
 
 fn control_stmt_allows_split(stmt: &Stmt) -> bool {
     match stmt {
-        Stmt::If { branches, else_block } => {
+        Stmt::If {
+            branches,
+            else_block,
+        } => {
             branches
                 .iter()
                 .all(|(c, b)| expr_allows_split(c) && block_allows_split(&b.stmts))
@@ -99,9 +106,12 @@ fn expr_allows_split(expr: &Expr) -> bool {
         Expr::Paren(e, _) | Expr::Unary { expr: e, .. } | Expr::Field { table: e, .. } => {
             expr_allows_split(e)
         }
-        Expr::Binary { left, right, .. } | Expr::Index { table: left, key: right, .. } => {
-            expr_allows_split(left) && expr_allows_split(right)
-        }
+        Expr::Binary { left, right, .. }
+        | Expr::Index {
+            table: left,
+            key: right,
+            ..
+        } => expr_allows_split(left) && expr_allows_split(right),
         Expr::Call(call) => call_allows_split(&call.callee, &call.args),
         Expr::Table { fields, .. } => fields.iter().all(field_allows_split),
         _ => true,

@@ -3,7 +3,7 @@
 use super::Compiler;
 use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, LoopFrame, VarStorage};
 use crate::ast::{Block, Expr};
-use quench_runtime::bytecode::{Op, Operand, Register};
+use quench_runtime::bytecode::{Operand, Pc, Register};
 use quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL;
 
 const FOR_IN_ARG_COUNT: u16 = 2;
@@ -20,7 +20,7 @@ impl Compiler {
         let storages = [fn_st, state_st, ctrl_st, VarStorage::Slot(close_slot)];
         self.compile_local_assign_storages(&storages, iters);
         self.fn_mut().mark_close_slot(close_slot);
-        let (loop_idx, head) = (self.push_loop(), self.fn_mut().current_pc());
+        let (loop_idx, head) = (self.push_loop(), self.fn_mut().code.pc());
         self.push_scope(true);
         let body_scope = self.fn_mut().scopes.len() - 1;
         let var_storages: Vec<VarStorage> = vars
@@ -36,15 +36,15 @@ impl Compiler {
         let terminated = self.compile_block_stmts(&body.stmts);
         if !terminated {
             if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
-                self.fn_mut().emit(Op::CloneEnv, 0, 0, 0, plan);
+                self.fn_mut().code.clone_env(plan);
             }
             self.pop_scope();
-            self.fn_mut().emit(Op::Jump, 0, 0, 0, head);
+            self.fn_mut().code.jump(head);
         } else {
             self.pop_scope_unwind_only();
         }
-        let end_pc = self.fn_mut().current_pc();
-        self.fn_mut().patch_jump(j_exit, end_pc);
+        let end_pc = self.fn_mut().code.pc();
+        self.fn_mut().code.patch_jump(j_exit, end_pc);
         self.pop_loop(loop_idx, end_pc);
         self.pop_scope();
     }
@@ -54,11 +54,10 @@ impl Compiler {
         let v1 = self.load_storage_to_reg(first_var);
         let cu = self.prog.const_undefined();
         let nil_op = self.const_operand_or_load(cu);
-        let j_exit = self.fn_mut().emit(
-            Op::JumpBinaryFalse,
-            BINARY_OP_VALUE_NOT_EQUAL as u16,
-            Operand::register(v1).0,
-            nil_op.0,
+        let j_exit = self.fn_mut().code.jump_unless(
+            BINARY_OP_VALUE_NOT_EQUAL,
+            Operand::register(v1),
+            nil_op,
             0,
         );
         self.store_reg_to_storage(ctrl, v1);
@@ -80,7 +79,7 @@ impl Compiler {
             VarStorage::Slot(_) => self.fn_mut().alloc_reg(),
         };
         let cu = self.prog.const_undefined();
-        self.fn_mut().emit(Op::LoadConst, undef, 0, 0, cu);
+        self.fn_mut().code.load_const(undef, cu);
         self.move_storage_into(args, state.1);
         self.move_storage_into(args + 1, state.2);
         self.emit_direct_call(callee, undef, args, FOR_IN_ARG_COUNT, first, false);
@@ -112,7 +111,11 @@ impl Compiler {
         self.unpack_for_in_extra(extra, tail);
     }
 
-    fn unpack_for_in_extra(&mut self, extra: quench_runtime::bytecode::Register, tail: &[VarStorage]) {
+    fn unpack_for_in_extra(
+        &mut self,
+        extra: quench_runtime::bytecode::Register,
+        tail: &[VarStorage],
+    ) {
         if tail.is_empty() {
             return;
         }
@@ -120,12 +123,12 @@ impl Compiler {
         let val_r = self.fn_mut().alloc_reg();
         for (offset, &st) in tail.iter().enumerate() {
             let ci = self.prog.const_exact_int(offset as i64);
-            self.fn_mut().emit(Op::LoadConst, idx_r, 0, 0, ci);
+            self.fn_mut().code.load_const(idx_r, ci);
             let dst = match st {
                 VarStorage::Reg(r) => r,
                 VarStorage::Slot(_) => val_r,
             };
-            self.fn_mut().emit(Op::GetIndex, dst, extra, idx_r, 0);
+            self.fn_mut().code.get_index(dst, extra, idx_r);
             self.store_reg_to_storage(st, dst);
         }
     }
@@ -139,10 +142,10 @@ impl Compiler {
         self.fn_mut().loops.len() - 1
     }
 
-    pub(super) fn pop_loop(&mut self, _idx: usize, exit_pc: u32) {
+    pub(super) fn pop_loop(&mut self, _idx: usize, exit_pc: Pc) {
         let frame = self.fn_mut().loops.pop().expect("loop stack balanced");
         for jump_pc in frame.break_jumps {
-            self.fn_mut().patch_jump(jump_pc, exit_pc);
+            self.fn_mut().code.patch_jump(jump_pc, exit_pc);
         }
     }
 
@@ -153,7 +156,7 @@ impl Compiler {
         let base_depth = top.scope_depth;
         let close_slots = self.fn_mut().close_slots_above(base_depth);
         self.emit_close_list(&close_slots);
-        let j = self.fn_mut().emit(Op::Jump, 0, 0, 0, 0);
+        let j = self.fn_mut().code.jump(0);
         self.fn_mut()
             .loops
             .last_mut()
