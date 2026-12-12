@@ -76,6 +76,14 @@ fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             scan.bind(names.iter().map(|(name, _)| name), in_child);
         }
         Stmt::Return { values, .. } => walk_exprs(values, scan, in_child),
+        Stmt::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
+        _ => walk_stmt_declaration(stmt, scan, in_child),
+    }
+}
+
+/// A function declaration, a jump target or a jump; else a control statement.
+fn walk_stmt_declaration(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
         Stmt::LocalFunc { name, func } => {
             scan.bind([name], in_child);
             walk_child_fn(func, None, scan);
@@ -86,7 +94,6 @@ fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             }
             walk_child_fn(func, method.as_ref(), scan);
         }
-        Stmt::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
         Stmt::Goto { .. } | Stmt::Label { .. } => {
             if !in_child {
                 scan.has_gotos = true;
@@ -127,6 +134,14 @@ fn walk_stmt_control(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             walk_stmts(&body.stmts, scan, in_child);
             walk_expr(cond, scan, in_child);
         }),
+        Stmt::ForNum { .. } | Stmt::ForIn { .. } => walk_for(stmt, scan, in_child),
+        _ => {}
+    }
+}
+
+/// A numeric or generic `for`: its control expressions, then its body with its variables bound.
+fn walk_for(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
         Stmt::ForNum {
             var,
             start,

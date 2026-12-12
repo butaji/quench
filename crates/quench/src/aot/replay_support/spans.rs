@@ -56,7 +56,7 @@ impl Heap {
     unsafe fn large_span(&mut self, pages: usize, scanned: bool) -> usize {
         unsafe {
             if pages == 1 && self.pool != 0 {
-                let page = self.take_page();
+                let (page, _) = self.take_pages(1);
                 if scanned {
                     clear(page, PAGE_BYTES);
                 }

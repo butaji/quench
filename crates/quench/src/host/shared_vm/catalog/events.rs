@@ -64,6 +64,20 @@ macro_rules! events {
         method "asyncResourceInit" (2, beside) => initialize_resource,
         method "asyncResourceEnterScope" (1, beside) => enter_async_scope,
         method "asyncResourceExitScope" (0, beside) => exit_async_scope,
+        method "asyncPublicResource" (1) => resource,
+        method "asyncPublicResourceRun" (2) => resource_run,
+        method "asyncPublicResourceDestroy" (0) => resource_destroy,
+        method "asyncPublicResourceId" (0) => resource_id,
+        method "asyncPublicResourceTrigger" (0) => resource_trigger,
+        method "asyncPublicResourceBind" (2) => resource_bind,
+        method "asyncPublicResourceStaticBind" (3) => resource_static_bind,
+        method "asyncPublicResourceFinalize" (1) => resource_finalize,
+        method "asyncBoundDynamic" (0) => bound_dynamic,
+        method "asyncBoundFixed" (0) => bound_fixed,
+        method "asyncPublicHook" (1) => hook,
+        method "asyncPublicCreateHook" (1) => create_hook,
+        method "asyncPublicHookEnable" (0) => hook_enable,
+        method "asyncPublicHookDisable" (0) => hook_disable,
     }
     family crate::modules::promise_hooks_shared_vm {
         method "asyncSetPromiseHooks" (1) => set_registry,
@@ -159,22 +173,6 @@ macro_rules! events {
         method "domExceptionGet" (0) => getter,
         #[cfg(quench_openssl_provider)]
         method "webDomExceptionInitialize" (0) => initialize,
-    }
-    family crate::modules::async_hooks_public {
-        method "asyncPublicResource" (1) => resource,
-        method "asyncPublicResourceRun" (2) => resource_run,
-        method "asyncPublicResourceDestroy" (0) => resource_destroy,
-        method "asyncPublicResourceId" (0) => resource_id,
-        method "asyncPublicResourceTrigger" (0) => resource_trigger,
-        method "asyncPublicResourceBind" (2) => resource_bind,
-        method "asyncPublicResourceStaticBind" (3) => resource_static_bind,
-        method "asyncPublicResourceFinalize" (1) => resource_finalize,
-        method "asyncBoundDynamic" (0) => bound_dynamic,
-        method "asyncBoundFixed" (0) => bound_fixed,
-        method "asyncPublicHook" (1) => hook,
-        method "asyncPublicCreateHook" (1) => create_hook,
-        method "asyncPublicHookEnable" (0) => hook_enable,
-        method "asyncPublicHookDisable" (0) => hook_disable,
     }
     family crate::modules::async_local_storage_public {
         method "asyncPublicStorage" (0) => storage,
