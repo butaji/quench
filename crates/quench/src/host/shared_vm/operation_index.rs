@@ -62,14 +62,76 @@ pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
 }
 
 /// Every operation's identity in name order, catalog order among equal names: the index that
-/// resolves a name found as the code runs (`commonjs::named_operation`) by binary search.
-pub(in crate::host::shared_vm) fn name_order() -> &'static [u32] {
-    static ORDER: std::sync::OnceLock<Box<[u32]>> = std::sync::OnceLock::new();
-    ORDER.get_or_init(|| {
-        let mut order: Vec<u32> = (0..OPERATION_DESCRIPTORS.len() as u32).collect();
-        order.sort_by_key(|&index| OPERATION_DESCRIPTORS[index as usize].name);
-        order.into_boxed_slice()
-    })
+/// resolves a name found as the code runs (`commonjs::named_operation`) by binary search. Sorted
+/// when the catalog compiles, so no run pays for it.
+pub(in crate::host::shared_vm) static NAME_ORDER: [u32; OPERATION_DESCRIPTORS.len()] = name_order();
+
+/// The runs one merge joins.
+const MERGED_RUNS: usize = 2;
+
+/// `NAME_ORDER`: a stable bottom-up merge of runs that double in length, between two buffers.
+const fn name_order() -> [u32; OPERATION_DESCRIPTORS.len()] {
+    let count = OPERATION_DESCRIPTORS.len();
+    let mut from = [0u32; OPERATION_DESCRIPTORS.len()];
+    let mut into = [0u32; OPERATION_DESCRIPTORS.len()];
+    let mut index = 0;
+    while index < count {
+        from[index] = index as u32;
+        index += 1;
+    }
+    let mut run = 1;
+    while run < count {
+        let mut start = 0;
+        while start < count {
+            let middle = min(start + run, count);
+            merge(&from, &mut into, (start, middle, min(middle + run, count)));
+            start += MERGED_RUNS * run;
+        }
+        (from, into) = (into, from);
+        run *= MERGED_RUNS;
+    }
+    from
+}
+
+/// Merges `from[start..middle]` and `from[middle..end]` into `into[start..end]`, the left run's
+/// identity first among equal names.
+const fn merge(
+    from: &[u32; OPERATION_DESCRIPTORS.len()],
+    into: &mut [u32; OPERATION_DESCRIPTORS.len()],
+    (start, middle, end): (usize, usize, usize),
+) {
+    let (mut left, mut right, mut out) = (start, middle, start);
+    while out < end {
+        let take_right = left == middle
+            || (right < end && name_before(from[right] as usize, from[left] as usize));
+        into[out] = if take_right { from[right] } else { from[left] };
+        if take_right {
+            right += 1;
+        } else {
+            left += 1;
+        }
+        out += 1;
+    }
+}
+
+/// Whether operation `a`'s name sorts strictly before operation `b`'s, bytewise as `str`'s order.
+const fn name_before(a: usize, b: usize) -> bool {
+    let (a, b) = (
+        OPERATION_DESCRIPTORS[a].name.as_bytes(),
+        OPERATION_DESCRIPTORS[b].name.as_bytes(),
+    );
+    let mut byte = 0;
+    while byte < a.len() && byte < b.len() {
+        if a[byte] != b[byte] {
+            return a[byte] < b[byte];
+        }
+        byte += 1;
+    }
+    a.len() < b.len()
+}
+
+const fn min(a: usize, b: usize) -> usize {
+    if a < b { a } else { b }
 }
 
 /// The rows an operation declares in the binding table (`[row KIND(...)]`, `host_row!`), one
