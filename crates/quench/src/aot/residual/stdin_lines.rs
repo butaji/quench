@@ -283,6 +283,26 @@ pub(super) fn call(cx: &Context<'_>, callee: &Val, arguments: &[Val]) -> Result<
     }
 }
 
+/// The options of Node's `createInterface` the residual gives a meaning, by their API name.
+#[derive(Clone, Copy)]
+enum InterfaceOption {
+    Input,
+    CrlfDelay,
+}
+
+impl InterfaceOption {
+    const NAMES: [(&'static str, Self); 2] =
+        [("input", Self::Input), ("crlfDelay", Self::CrlfDelay)];
+
+    /// The option an options object's field `name` sets (`None` for a field Node's API does not read here).
+    fn named(name: Option<&str>) -> Option<Self> {
+        Self::NAMES
+            .iter()
+            .find(|(api, _)| Some(*api) == name)
+            .map(|(_, option)| *option)
+    }
+}
+
 /// The interface `createInterface` makes of an options object of `class`: its `input` is standard input, and its
 /// `crlfDelay`, where it has one, is `Infinity` (a `\r\n` across reads is one line ending, as the input row reads
 /// it; a finite delay pairs them as Node does wherever the second read comes within it).
@@ -298,11 +318,12 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
     let mut input = false;
     for (atom, kind) in fields {
-        match (cx.program.atoms.get(*atom as usize), kind) {
-            (Some("input"), Val::Stdin) => input = true,
-            (Some("crlfDelay"), Val::Frozen(at)) if infinite(*at) => {}
+        let name = cx.program.atoms.get(*atom as usize);
+        match (InterfaceOption::named(name), kind) {
+            (Some(InterfaceOption::Input), Val::Stdin) => input = true,
+            (Some(InterfaceOption::CrlfDelay), Val::Frozen(at)) if infinite(*at) => {}
             (_, Val::Unset) => {}
-            (name, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
+            (_, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
         }
     }
     match input || !cx.facts.settled() {
