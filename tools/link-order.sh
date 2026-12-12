@@ -79,7 +79,7 @@ export -f profile_one
 target/experiment/symbol-order "$binary" "$work/hashed.order" --sets "$profiles"/*.out
 fi
 
-# The start's block, first and between two marks (`resident_pages::populate_start_text` maps it
+# The start's block, first and between two marks (`start_text::populate` maps it
 # in one call): every function a warm start of a file entry executes once it maps its startup
 # image (`host::startup_image`), under --no-jit and in default mode. The image is built beside
 # the executable by the first eligible run.
@@ -105,13 +105,31 @@ for entry in hello.cjs hello.mjs; do
     done
 done
 target/experiment/symbol-order "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
+target/experiment/symbol-order "$start/bin/quench" "$work/interpreter.order" --sets "$start/profiles"/no-jit-*.out
+# The Lua start's code (`StartSpan::Lua`): every function a Lua start executes under --no-jit.
+printf 'print(1)\n' >"$start/hello.lua"
+start_run hello.lua valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
+    --cachegrind-out-file="$start/lua.out" "$start/bin/quench" --no-jit 2>/dev/null
+target/experiment/symbol-order "$start/bin/quench" "$work/lua.order" --sets "$start/lua.out"
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/ld.lld resolves them in each link).
+unhash() { sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
+for set in start interpreter lua; do unhash "$work/$set.order" >"$work/$set.names"; done
+# Each start's span (`process_start::StartSpan`) is one run of the order: the block holds the code
+# only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then
+# what both run; after the block, the code only a Lua start runs.
+only() { grep -vxFf "$2" "$1" || true; }
 {
     echo quench_start_text_begin
-    grep -v '^quench_start_text_' "$work/start.order"
+    only "$work/start.names" "$work/interpreter.names" | { grep -vxFf "$work/lua.names" || true; }
+    echo quench_interpreter_start_text_begin
+    only "$work/interpreter.names" "$work/lua.names"
+    echo quench_lua_start_text_begin
+    grep -xFf "$work/lua.names" "$work/start.names" || true
     echo quench_start_text_end
-    cat "$work/hashed.order"
-} | sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' | awk '!seen[$0]++' >"$work/order"
+    only "$work/lua.names" "$work/start.names"
+    echo quench_lua_start_text_end
+    unhash "$work/hashed.order"
+} | awk '!seen[$0]++' >"$work/order"
 mv "$work/order" "$order"
 tools/check-link-order.sh "$binary" "$order" 0
