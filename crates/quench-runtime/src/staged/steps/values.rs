@@ -114,27 +114,21 @@ pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::RequireObjectCoercible { register } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::REQUIRE_OBJECT_COERCIBLE]) } {
-                require_object_coercible(stage, frame, register)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::LoadThis { destination } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_THIS]) } {
-                load_this(stage, frame, destination, frame.miss())
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::LoadCallee { destination } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_CALLEE]) } {
-                load_callee(stage, frame, destination)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::RequireObjectCoercible { register } => admitted_arm!(
+            KIND,
+            &[super::op_kind::REQUIRE_OBJECT_COERCIBLE],
+            require_object_coercible(stage, frame, register)
+        ),
+        Operation::LoadThis { destination } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOAD_THIS],
+            load_this(stage, frame, destination, frame.miss())
+        ),
+        Operation::LoadCallee { destination } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOAD_CALLEE],
+            load_callee(stage, frame, destination)
+        ),
         rest => value_case_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -152,20 +146,16 @@ fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             source,
             start,
             count,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::STRING_CASE_INDEX]) } {
-                string_case_index(stage, frame, destination, source, start, count)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::RequireIteratorResult { register } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::REQUIRE_ITERATOR_RESULT]) } {
-                super::iteration::require_iterator_result(stage, frame, register, frame.miss())
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::STRING_CASE_INDEX],
+            string_case_index(stage, frame, destination, source, start, count)
+        ),
+        Operation::RequireIteratorResult { register } => admitted_arm!(
+            KIND,
+            &[super::op_kind::REQUIRE_ITERATOR_RESULT],
+            super::iteration::require_iterator_result(stage, frame, register, frame.miss())
+        ),
         rest => value_typeof_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -181,25 +171,21 @@ fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         Operation::TypeofIndex {
             destination,
             source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_INDEX]) } {
-                super::control::typeof_index(stage, frame, destination, source)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::TYPEOF_INDEX],
+            super::control::typeof_index(stage, frame, destination, source)
+        ),
         Operation::TypeofTest {
             destination,
             source,
             index,
             negated,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_TEST]) } {
-                super::control::typeof_test(stage, frame, destination, source, index, negated)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::TYPEOF_TEST],
+            super::control::typeof_test(stage, frame, destination, source, index, negated)
+        ),
         rest => value_string_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -215,13 +201,11 @@ fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         Operation::TypeofString {
             destination,
             source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_STRING]) } {
-                super::control::typeof_string(stage, frame, destination, source)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::TYPEOF_STRING],
+            super::control::typeof_string(stage, frame, destination, source)
+        ),
         rest => value_heap_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -244,20 +228,16 @@ fn value_heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::GlobalLexicalStore { .. }
         | Operation::Protocol { .. }
         | Operation::ForInNext { .. }
-        | Operation::EnumeratedGet { .. }) => {
-            if const { super::op_kind::admits(KIND, VALUE_NAMES_KINDS) } {
-                super::names::step_of::<KIND, _, _>(stage, frame, names)
-            } else {
-                unreachable!()
-            }
-        }
-        heap => {
-            if const { super::op_kind::outside(KIND, HEAP_OUTSIDE_KINDS) } {
-                super::heap::heap_step_of::<KIND, _, _>(stage, frame, heap)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::EnumeratedGet { .. }) => admitted_arm!(
+            KIND,
+            VALUE_NAMES_KINDS,
+            super::names::step_of::<KIND, _, _>(stage, frame, names)
+        ),
+        heap => excluded_arm!(
+            KIND,
+            HEAP_OUTSIDE_KINDS,
+            super::heap::heap_step_of::<KIND, _, _>(stage, frame, heap)
+        ),
     }
 }
 

@@ -38,20 +38,16 @@ fn guard_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     miss: S::Miss,
 ) -> Option<()> {
     match operation {
-        Operation::GuardIdentity { source, expected } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::GUARD_IDENTITY]) } {
-                super::guard::identity(stage, source, expected, miss)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::GuardLive => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::GUARD_LIVE]) } {
-                super::guard::live(stage, frame, miss)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::GuardIdentity { source, expected } => admitted_arm!(
+            KIND,
+            &[super::op_kind::GUARD_IDENTITY],
+            super::guard::identity(stage, source, expected, miss)
+        ),
+        Operation::GuardLive => admitted_arm!(
+            KIND,
+            &[super::op_kind::GUARD_LIVE],
+            super::guard::live(stage, frame, miss)
+        ),
         rest => guard_realm_held_of::<KIND, S, F>(stage, frame, rest, miss),
     }
 }
@@ -65,20 +61,16 @@ fn guard_realm_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     miss: S::Miss,
 ) -> Option<()> {
     match operation {
-        Operation::GuardRealm { expected } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::GUARD_REALM]) } {
-                super::guard::realm(stage, frame, expected, miss)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::GuardDeclared { source, mask } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::GUARD_DECLARED]) } {
-                super::guard::declared(stage, source, mask, miss)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::GuardRealm { expected } => admitted_arm!(
+            KIND,
+            &[super::op_kind::GUARD_REALM],
+            super::guard::realm(stage, frame, expected, miss)
+        ),
+        Operation::GuardDeclared { source, mask } => admitted_arm!(
+            KIND,
+            &[super::op_kind::GUARD_DECLARED],
+            super::guard::declared(stage, source, mask, miss)
+        ),
         rest => guard_shape_held_of::<KIND, S, F>(stage, frame, rest, miss),
     }
 }
@@ -97,25 +89,21 @@ fn guard_shape_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             records,
             shape,
             link,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::GUARD_PROTOTYPE]) } {
-                super::guard::prototype(stage, records, source, (shape, link), miss).map(drop)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::GUARD_PROTOTYPE],
+            super::guard::prototype(stage, records, source, (shape, link), miss).map(drop)
+        ),
         Operation::GuardShape {
             source,
             records,
             shape,
             form,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::GUARD_SHAPE]) } {
-                super::guard::shape(stage, records, source, (shape, form), miss).map(drop)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::GUARD_SHAPE],
+            super::guard::shape(stage, records, source, (shape, form), miss).map(drop)
+        ),
         rest => guard_stores_held_of::<KIND, S, F>(stage, frame, rest, miss),
     }
 }
@@ -129,26 +117,20 @@ fn guard_stores_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     miss: S::Miss,
 ) -> Option<()> {
     match operation {
-        Operation::GuardStores { specialized } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::GUARD_STORES]) } {
-                super::guard::stores(stage, specialized, miss)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::BackEdge { proof } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::BACK_EDGE]) } {
-                super::guard::back_edge(stage, frame, proof)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { super::op_kind::outside(KIND, GUARD_KINDS) } {
-                unreachable!("`guard_step` sends only guards and back edges")
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::GuardStores { specialized } => admitted_arm!(
+            KIND,
+            &[super::op_kind::GUARD_STORES],
+            super::guard::stores(stage, specialized, miss)
+        ),
+        Operation::BackEdge { proof } => admitted_arm!(
+            KIND,
+            &[super::op_kind::BACK_EDGE],
+            super::guard::back_edge(stage, frame, proof)
+        ),
+        _ => excluded_arm!(
+            KIND,
+            GUARD_KINDS,
+            unreachable!("`guard_step` sends only guards and back edges")
+        ),
     }
 }
