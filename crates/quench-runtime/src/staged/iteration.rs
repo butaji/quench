@@ -189,8 +189,7 @@ pub(crate) fn for_in_keyed_get<S: Stage>(
 #[inline(always)]
 fn listed_index<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Option<S::Word> {
     let cursor = state_word(stage, values, FOR_IN_CURSOR);
-    let past = stage.constant(crate::value::ValueLayout::INT_TAG + 1);
-    let index = stage.sub(cursor, past);
+    let index = value::int_cursor_index(stage, cursor);
     let wide = stage.ugt_imm(index, u64::from(u32::MAX));
     let narrow = stage.not(wide);
     stage.guard(narrow, miss)?;

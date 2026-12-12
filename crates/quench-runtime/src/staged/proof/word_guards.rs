@@ -39,7 +39,7 @@ impl Int32<u64> {
     /// that takes both operands as int32s.
     #[inline(always)]
     pub fn guard_pair(x: u64, y: u64, _edge: &FactEdge<'_>) -> Option<(Self, Self)> {
-        let tag = crate::value::ValueLayout::INT_TAG;
+        let tag = super::super::value::INT_TAG_WORD;
         (((x ^ tag) | (y ^ tag)) >> u32::BITS == 0)
             .then(|| (Int32(u64::from(x as u32)), Int32(u64::from(y as u32))))
     }

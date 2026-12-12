@@ -111,12 +111,6 @@ pub const fn requires_object_coercible(op: Op) -> bool {
 pub const fn writes_this_field(op: Op) -> bool {
     matches!(op, Op::SetThisField)
 }
-/// Makes a closure (`MakeClosure`): the column `Op::makes_closure` reads, which is crate-private,
-/// so the engine crates reach the column through this function.
-#[inline]
-pub const fn makes_closure(op: Op) -> bool {
-    op.makes_closure()
-}
 /// Clones the environment of an iteration (`CloneEnv`).
 #[inline]
 pub const fn clones_environment(op: Op) -> bool {

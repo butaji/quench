@@ -14,7 +14,6 @@ impl ValueArena {
         self.shape_lengths[0] = 0;
         self.dictionaries.clear();
         self.free_dictionaries.clear();
-        self.next_dictionary = 0;
         self.nursery = Nursery::default();
         self.forget_reservations();
     }
@@ -28,7 +27,8 @@ impl ValueArena {
         if vector.is_dictionary() {
             return self
                 .dictionaries
-                .get(&vector.dictionary_id())
+                .get(vector.dictionary_id() as usize)
+                .and_then(Option::as_ref)
                 .and_then(|values| values.get(&(index as u32)))
                 .copied();
         }
@@ -112,15 +112,13 @@ impl ValueArena {
     #[cold]
     #[inline(never)]
     pub(super) fn dictionary_get(&self, vector: ValueVec, index: usize) -> Value {
-        self.dictionaries[&vector.dictionary_id()][&(index as u32)]
+        self.dictionary(vector.dictionary_id())[&(index as u32)]
     }
 
     #[cold]
     #[inline(never)]
     pub(super) fn dictionary_set(&mut self, vector: ValueVec, index: usize, value: Value) {
-        self.dictionaries
-            .get_mut(&vector.dictionary_id())
-            .expect("object dictionary exists")
+        self.dictionary_mut(vector.dictionary_id())
             .insert(index as u32, value);
     }
 
@@ -129,9 +127,7 @@ impl ValueArena {
         assert!(!vector.is_narrow(), "a store widens a narrow vector first");
         assert!(index < self.len(vector));
         if vector.is_dictionary() {
-            self.dictionaries
-                .get_mut(&vector.dictionary_id())
-                .expect("object dictionary exists")
+            self.dictionary_mut(vector.dictionary_id())
                 .insert(index as u32, value);
             return;
         }

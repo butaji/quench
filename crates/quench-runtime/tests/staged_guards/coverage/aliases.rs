@@ -27,7 +27,6 @@ pub(super) const ALIAS_SELECTORS: &[&str] = &[
     "defines_array_element",
     "requires_object_coercible",
     "writes_this_field",
-    "makes_closure",
     "clones_environment",
     "writes_environment_slot",
     "writes_capture",
@@ -144,7 +143,6 @@ fn environment_and_capture_aliases() -> Vec<Alias> {
             Operation::RequireObjectCoercible { .. }
         ),
         alias!(writes_this_field, Operation::SetField { .. }),
-        alias!(makes_closure, Operation::Allocate { .. }),
         alias!(clones_environment, Operation::CloneEnv { .. }),
         alias!(writes_environment_slot, Operation::StoreEnvLocal { .. }),
         alias!(writes_capture, Operation::StoreCapture { .. }),

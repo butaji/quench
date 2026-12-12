@@ -141,7 +141,7 @@ pub(in crate::vm) struct ParkedRealm {
 
 /// The natives whose prototypes VM fields follow from the active realm
 /// (`Vm::realm_prototype_field`).
-/// One `typeof` name per `bytecode::TYPEOF_NAMES` entry, indexed as `typeof_name_index` classifies values.
+/// One `typeof` name per `bytecode::TYPEOF_NAMES` entry, indexed as `kind_typeof_index` classifies values.
 pub(in crate::vm) const TYPEOF_NAMES: usize = crate::bytecode::TYPEOF_NAMES.len();
 
 /// Map, Set and RegExp follow too: their in-place paths and fuses test a receiver's prototype

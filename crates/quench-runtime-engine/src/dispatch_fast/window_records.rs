@@ -22,7 +22,7 @@ pub(crate) fn window_record(function: &Function, instruction: WideInstruction) -
     }
     // A closure's immediate names its function; a clone's is its plan, which the row reads
     // (`staged::clones_environment`).
-    if quench_runtime::staged::makes_closure(op) || quench_runtime::staged::clones_environment(op) {
+    if op.makes_closure() || quench_runtime::staged::clones_environment(op) {
         return WindowRecord::Local(instruction.imm());
     }
     // A function's Annex B store to its `var` binding is a store to the slot
@@ -94,7 +94,7 @@ fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<LaneRow> {
             lane_row!(generated_row; quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD),
         );
     }
-    if quench_runtime::staged::makes_closure(op) {
+    if op.makes_closure() {
         return Some(if scoped {
             super::lane_frame::closure_row::<{ super::lane_frame::FLAG_SCOPE }>()
         } else {
