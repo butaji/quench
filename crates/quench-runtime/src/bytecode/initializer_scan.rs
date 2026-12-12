@@ -44,8 +44,12 @@ impl<'a> ScanCursor<'a> {
     /// The number a primitive `LoadConst` loads.
     #[inline]
     pub(super) fn number(self, load: &WideInstruction) -> Option<f64> {
+        // The field is a constant index only once the record is known to be a `LoadConst`.
+        if load.op() != Op::LoadConst {
+            return None;
+        }
         match self.constants.get(load.constant_index()) {
-            Some(Constant::Number(number)) if load.op() == Op::LoadConst => Some(*number),
+            Some(Constant::Number(number)) => Some(*number),
             _ => None,
         }
     }
@@ -197,11 +201,11 @@ impl InitializerScan {
         }
         let p = cursor.parameter(jump.register_a())?;
         let k = cursor.number(load)?;
-        let copied = copy.result_register();
+        // `conditional_jump_shaped` proves `copy` the `Move` whose result register it then reads.
         let shaped = conditional_jump_shaped(cursor, jump, copy, skip, p)
-            && load.result_register() == copied
+            && load.result_register() == copy.result_register()
             && set.stores_to_this()
-            && set.register_a() == copied;
+            && set.register_a() == copy.result_register();
         if !shaped || self.fallbacks[usize::from(p)].is_some() {
             return None;
         }

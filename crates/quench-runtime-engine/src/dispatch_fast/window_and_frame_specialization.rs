@@ -107,10 +107,10 @@ fn window_count_row(
     instruction: WideInstruction,
     kind: RowKind,
 ) -> Option<LaneRow> {
-    counts
-        .is_some_and(|slot| u16::try_from(instruction.local_slot()) == Ok(slot))
-        .then(|| lane_frame::row_at_flag::<ARGUMENTS_COUNT, FLAG_WINDOW>(kind))
-        .flatten()
+    // The record is the count read before its field is read as the local slot it then holds.
+    lane_frame::row_at_flag::<ARGUMENTS_COUNT, FLAG_WINDOW>(kind).filter(|_| {
+        counts.is_some_and(|slot| u16::try_from(instruction.local_slot()) == Ok(slot))
+    })
 }
 
 /// Gives each capture record its handler by the capture's depth, which the bytecode fixes. A
