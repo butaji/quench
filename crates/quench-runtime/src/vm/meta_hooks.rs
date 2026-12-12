@@ -66,6 +66,8 @@ pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) string_index_slot: Option<(u32, u16)>,
     /// Meta-descriptors when they differ from `target.proto()` (self-proto descriptors need no entry).
     pub(in crate::vm) side_descriptors: FxHashMap<Value, Value>,
+    /// Default meta-descriptor keyed by non-null `target.proto()`.
+    pub(in crate::vm) proto_default_descriptors: FxHashMap<Value, Value>,
     /// Young owners present in `side_descriptors`, drained on minor GC so old entries are untouched.
     pub(in crate::vm) young_side_owners: Vec<Value>,
     /// Remembered old-owner -> young-descriptor edges in `side_descriptors` for minor GC roots.
@@ -76,6 +78,7 @@ pub(in crate::vm) struct MetaHookState {
 impl MetaHookState {
     pub(in crate::vm) fn clear_side_descriptors(&mut self) {
         self.side_descriptors.clear();
+        self.proto_default_descriptors.clear();
         self.young_side_owners.clear();
         self.old_to_young_side_descriptors.clear();
     }
@@ -110,7 +113,8 @@ impl Vm {
     }
 
     pub(in crate::vm) fn prune_side_descriptors(&mut self, full: bool) {
-        let meta = &self.atom.meta_hooks;
+        self.prune_proto_default_descriptors(full);
+        let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
         if meta.side_descriptors.is_empty()
             && meta.young_side_owners.is_empty()
             && meta.old_to_young_side_descriptors.is_empty()
@@ -118,7 +122,6 @@ impl Vm {
             return;
         }
         if full {
-            let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
             meta.side_descriptors.retain(|&owner, _| heap.is_live(owner));
             meta.young_side_owners.retain(|&owner| {
                 heap.is_live(owner) && !heap.is_old(owner) && meta.side_descriptors.contains_key(&owner)
@@ -126,13 +129,7 @@ impl Vm {
         } else {
             self.prune_minor_young_side_owners();
         }
-        let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
-        meta.old_to_young_side_descriptors.retain(|&(owner, desc)| {
-            heap.is_live(owner)
-                && heap.is_old(owner)
-                && meta.side_descriptors.get(&owner) == Some(&desc)
-                && !heap.is_old(desc)
-        });
+        self.prune_old_to_young_side_descriptors();
     }
 
     fn prune_minor_young_side_owners(&mut self) {
@@ -422,26 +419,24 @@ impl Vm {
     /// Returns the metadata descriptor attached to `value`, or its primitive prototype if set.
     #[inline]
     pub(crate) fn get_meta_descriptor(&self, value: Value) -> Option<Value> {
-        if let Some(data) = self.object_data(value) {
-            if !data.has_meta_descriptor() {
-                return None;
-            }
-            if !self.atom.meta_hooks.side_descriptors.is_empty()
-                && let Some(&descriptor) = self.atom.meta_hooks.side_descriptors.get(&value)
-            {
-                return Some(descriptor);
-            }
-            return Some(data.proto());
+        let Some(data) = self.object_data(value) else {
+            return self.primitive_meta_descriptor(value);
+        };
+        if !data.has_meta_descriptor() {
+            return None;
         }
-        if self.heap.is_string(value) && !self.proto.string.is_null() {
-            return Some(self.proto.string);
+        if !self.atom.meta_hooks.side_descriptors.is_empty()
+            && let Some(&descriptor) = self.atom.meta_hooks.side_descriptors.get(&value)
+        {
+            return Some(descriptor);
         }
-        let is_num = value.as_number().is_some()
-            || matches!(self.heap.get(value), Some(Cell::ExactInt64(_)));
-        if is_num && !self.proto.number.is_null() {
-            return Some(self.proto.number);
+        let proto = data.proto();
+        if !proto.is_null()
+            && let Some(&descriptor) = self.atom.meta_hooks.proto_default_descriptors.get(&proto)
+        {
+            return Some(descriptor);
         }
-        None
+        Some(proto)
     }
 
     /// Reads raw hook `hook` directly from `value`'s metadata descriptor shape without prototype walks.

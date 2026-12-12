@@ -170,9 +170,9 @@ impl Vm {
         if let Some(data) = self.object_data(target)
             && data.has_meta_descriptor()
             && !self.atom.meta_hooks.side_descriptors.contains_key(&target)
+            && let Some(desc) = self.get_meta_descriptor(target)
         {
-            let proto = data.proto();
-            self.insert_side_descriptor(target, proto);
+            self.insert_side_descriptor(target, desc);
         }
     }
 

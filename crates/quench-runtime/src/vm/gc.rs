@@ -193,7 +193,10 @@ impl Vm {
             &marked_shape_bits,
             &marked_constructor_shape_bits,
             owned_roots,
-            &self.atom.meta_hooks.side_descriptors,
+            (
+                &self.atom.meta_hooks.side_descriptors,
+                &self.atom.meta_hooks.proto_default_descriptors,
+            ),
         );
         collect_traced_heap(
             &mut self.heap,

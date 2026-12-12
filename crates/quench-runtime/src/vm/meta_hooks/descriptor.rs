@@ -81,6 +81,16 @@ impl Vm {
         }
     }
 
+    fn matches_or_installs_proto_default_descriptor(&mut self, proto: Value, desc: Value) -> bool {
+        *self
+            .atom
+            .meta_hooks
+            .proto_default_descriptors
+            .entry(proto)
+            .or_insert(desc)
+            == desc
+    }
+
     fn store_meta_descriptor_link(&mut self, target: Value, descriptor: Option<Value>) {
         let proto = self
             .object_data(target)
@@ -89,9 +99,43 @@ impl Vm {
             .expect("target checked as object")
             .set_has_meta_descriptor(descriptor.is_some());
         match descriptor {
-            Some(desc) if proto != desc => self.insert_side_descriptor(target, desc),
-            _ => self.remove_side_descriptor(target),
+            Some(desc)
+                if !proto.is_null()
+                    && self.matches_or_installs_proto_default_descriptor(proto, desc) =>
+            {
+                self.remove_side_descriptor(target);
+            }
+            Some(desc) => self.insert_side_descriptor(target, desc),
+            None => self.remove_side_descriptor(target),
         }
+    }
+
+    pub(super) fn prune_proto_default_descriptors(&mut self, full: bool) {
+        let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
+        if !meta.proto_default_descriptors.is_empty() {
+            meta.proto_default_descriptors
+                .retain(|&proto, _| (!full && heap.is_old(proto)) || heap.is_live(proto));
+        }
+    }
+
+    pub(super) fn prune_old_to_young_side_descriptors(&mut self) {
+        let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
+        meta.old_to_young_side_descriptors.retain(|&(owner, desc)| {
+            heap.is_live(owner)
+                && heap.is_old(owner)
+                && meta.side_descriptors.get(&owner) == Some(&desc)
+                && !heap.is_old(desc)
+        });
+    }
+
+    #[inline]
+    pub(super) fn primitive_meta_descriptor(&self, value: Value) -> Option<Value> {
+        if self.heap.is_string(value) && !self.proto.string.is_null() {
+            return Some(self.proto.string);
+        }
+        let is_num = value.as_number().is_some()
+            || matches!(self.heap.get(value), Some(Cell::ExactInt64(_)));
+        (is_num && !self.proto.number.is_null()).then_some(self.proto.number)
     }
 
     pub(crate) fn set_string_prototype(&mut self, value: Value) {

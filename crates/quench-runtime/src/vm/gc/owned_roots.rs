@@ -57,5 +57,13 @@ impl Vm {
                 external_roots.push(descriptor);
             }
         }
+        for (&proto, &descriptor) in &self.atom.meta_hooks.proto_default_descriptors {
+            if self.heap.is_old(proto)
+                && descriptor.heap_index().is_some()
+                && !self.heap.is_old(descriptor)
+            {
+                external_roots.push(descriptor);
+            }
+        }
     }
 }

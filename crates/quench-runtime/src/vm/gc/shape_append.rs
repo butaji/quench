@@ -61,9 +61,26 @@ impl ParallelShapeTrace<'_> {
         {
             roots.extend(edges.iter().copied());
         }
+        self.push_meta_descriptor_roots(owner, flags, roots);
+    }
+
+    #[inline]
+    fn push_meta_descriptor_roots(
+        &self,
+        owner: Value,
+        flags: ObjectTraceFlags,
+        roots: &mut Vec<Value>,
+    ) {
         if flags.has_meta_descriptor()
             && !self.side_descriptors.is_empty()
             && let Some(&descriptor) = self.side_descriptors.get(&owner)
+            && descriptor.heap_index().is_some()
+        {
+            roots.push(descriptor);
+        }
+        if flags.is_prototype()
+            && !self.proto_default_descriptors.is_empty()
+            && let Some(&descriptor) = self.proto_default_descriptors.get(&owner)
             && descriptor.heap_index().is_some()
         {
             roots.push(descriptor);
