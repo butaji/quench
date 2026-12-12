@@ -19,8 +19,12 @@ impl Vm {
         let next_meta = (!meta.is_undefined() && !meta.is_null()).then_some(meta);
         if let Some(descriptor) = next_meta {
             self.mark_descriptor_object(descriptor);
-            self.note_hooks_on_descriptor(descriptor);
-            self.unify_descriptor_prototype(target, descriptor);
+            if let Some(index_val) = self.single_index_slot_value(descriptor) {
+                self.unify_descriptor_prototype_value(target, Some(index_val));
+            } else {
+                self.note_hooks_on_descriptor(descriptor);
+                self.unify_descriptor_prototype(target, descriptor);
+            }
             self.store_meta_descriptor_link(target, Some(descriptor));
             if self
                 .object_data(target)
@@ -46,11 +50,33 @@ impl Vm {
             .is_some_and(|v| !v.is_undefined())
     }
 
+    fn single_index_slot_value(&self, descriptor: Value) -> Option<Value> {
+        let index_atom = self.meta_hook_atom(MetaHook::Index)?;
+        let data = self.object_data(descriptor)?;
+        let shape = &self.shapes[data.shape() as usize];
+        if shape.storage_len != 1
+            || shape.parent != 0
+            || shape.facts.slot_getters()
+            || shape.facts.accessor_pairs()
+        {
+            return None;
+        }
+        let ShapeTransition::Add { key, slot: 0, .. } = shape.transition else {
+            return None;
+        };
+        if key != PropertyKey::string(index_atom) {
+            return None;
+        }
+        self.heap.property_get(data, 0)
+    }
+
     fn note_hooks_on_descriptor(&mut self, descriptor: Value) {
-        if self.descriptor_has_hook(descriptor, MetaHook::NewIndex) {
+        if !self.atom.meta_hooks.newindex_installed
+            && self.descriptor_has_hook(descriptor, MetaHook::NewIndex)
+        {
             self.record_meta_newindex_installed();
         }
-        if self.descriptor_has_hook(descriptor, MetaHook::Eq) {
+        if !self.atom.meta_hooks.eq_installed && self.descriptor_has_hook(descriptor, MetaHook::Eq) {
             self.atom.meta_hooks.eq_installed = true;
         }
     }
@@ -63,13 +89,8 @@ impl Vm {
             .expect("target checked as object")
             .set_has_meta_descriptor(descriptor.is_some());
         match descriptor {
-            Some(desc) if proto != desc => {
-                self.atom.meta_hooks.side_descriptors.insert(target, desc);
-            }
-            _ if !self.atom.meta_hooks.side_descriptors.is_empty() => {
-                self.atom.meta_hooks.side_descriptors.remove(&target);
-            }
-            _ => {}
+            Some(desc) if proto != desc => self.insert_side_descriptor(target, desc),
+            _ => self.remove_side_descriptor(target),
         }
     }
 
@@ -99,13 +120,16 @@ impl Vm {
     }
 
     fn unify_descriptor_prototype(&mut self, target: Value, descriptor: Value) {
-        let index_hook = self
-            .meta_hook_atom(MetaHook::Index)
-            .and_then(|atom| {
-                let data = self.object_data(descriptor)?;
-                let slot = self.shape_slot(data.shape(), atom)?;
-                self.slot_data_value(data, slot)
-            })
+        let index_hook = self.meta_hook_atom(MetaHook::Index).and_then(|atom| {
+            let data = self.object_data(descriptor)?;
+            let slot = self.shape_slot(data.shape(), atom)?;
+            self.slot_data_value(data, slot)
+        });
+        self.unify_descriptor_prototype_value(target, index_hook);
+    }
+
+    fn unify_descriptor_prototype_value(&mut self, target: Value, index_value: Option<Value>) {
+        let index_hook = index_value
             .filter(|value| {
                 !self.atom.meta_hooks.index_mutated
                     && !self.is_callable(*value)

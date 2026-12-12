@@ -49,8 +49,8 @@ impl Vm {
     }
 
     fn append_minor_side_descriptor_roots(&self, external_roots: &mut Vec<Value>) {
-        for (&owner, &descriptor) in &self.atom.meta_hooks.side_descriptors {
-            if descriptor.heap_index().is_some()
+        for &(owner, descriptor) in &self.atom.meta_hooks.old_to_young_side_descriptors {
+            if self.atom.meta_hooks.side_descriptors.get(&owner) == Some(&descriptor)
                 && self.heap.is_old(owner)
                 && !self.heap.is_old(descriptor)
             {

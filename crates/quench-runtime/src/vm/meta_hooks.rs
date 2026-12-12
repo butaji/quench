@@ -64,7 +64,19 @@ pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) string_index_slot: Option<(u32, u16)>,
     /// Meta-descriptors when they differ from `target.proto()` (self-proto descriptors need no entry).
     pub(in crate::vm) side_descriptors: FxHashMap<Value, Value>,
+    /// Young owners present in `side_descriptors`, drained on minor GC so old entries are untouched.
+    pub(in crate::vm) young_side_owners: Vec<Value>,
+    /// Remembered old-owner -> young-descriptor edges in `side_descriptors` for minor GC roots.
+    pub(in crate::vm) old_to_young_side_descriptors: Vec<(Value, Value)>,
     pub(in crate::vm) metatable_atom: Option<Atom>,
+}
+
+impl MetaHookState {
+    pub(in crate::vm) fn clear_side_descriptors(&mut self) {
+        self.side_descriptors.clear();
+        self.young_side_owners.clear();
+        self.old_to_young_side_descriptors.clear();
+    }
 }
 
 #[inline(always)]
@@ -85,6 +97,82 @@ fn atom_bitset_set(bits: &mut Vec<u64>, atom: Atom) {
 }
 
 impl Vm {
+    pub(in crate::vm) fn insert_side_descriptor(&mut self, target: Value, desc: Value) {
+        let prev = self.atom.meta_hooks.side_descriptors.insert(target, desc);
+        if !self.heap.is_old(target) {
+            if prev.is_none() && self.atom.meta_hooks.young_side_owners.last() != Some(&target) {
+                self.atom.meta_hooks.young_side_owners.push(target);
+            }
+        } else if desc.heap_index().is_some()
+            && !self.heap.is_old(desc)
+            && !self
+                .atom
+                .meta_hooks
+                .old_to_young_side_descriptors
+                .contains(&(target, desc))
+        {
+            self.atom
+                .meta_hooks
+                .old_to_young_side_descriptors
+                .push((target, desc));
+        }
+    }
+
+    pub(in crate::vm) fn remove_side_descriptor(&mut self, target: Value) {
+        if !self.atom.meta_hooks.side_descriptors.is_empty() {
+            self.atom.meta_hooks.side_descriptors.remove(&target);
+        }
+    }
+
+    pub(in crate::vm) fn prune_side_descriptors(&mut self, full: bool) {
+        let meta = &self.atom.meta_hooks;
+        if meta.side_descriptors.is_empty()
+            && meta.young_side_owners.is_empty()
+            && meta.old_to_young_side_descriptors.is_empty()
+        {
+            return;
+        }
+        if full {
+            let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
+            meta.side_descriptors.retain(|&owner, _| heap.is_live(owner));
+            meta.young_side_owners.retain(|&owner| {
+                heap.is_live(owner) && !heap.is_old(owner) && meta.side_descriptors.contains_key(&owner)
+            });
+        } else {
+            self.prune_minor_young_side_owners();
+        }
+        let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
+        meta.old_to_young_side_descriptors.retain(|&(owner, desc)| {
+            heap.is_live(owner)
+                && heap.is_old(owner)
+                && meta.side_descriptors.get(&owner) == Some(&desc)
+                && !heap.is_old(desc)
+        });
+    }
+
+    fn prune_minor_young_side_owners(&mut self) {
+        let (heap, meta) = (&self.heap, &mut self.atom.meta_hooks);
+        let mut write = 0;
+        for read in 0..meta.young_side_owners.len() {
+            let owner = meta.young_side_owners[read];
+            if !heap.is_live(owner) {
+                meta.side_descriptors.remove(&owner);
+            } else if !heap.is_old(owner) {
+                if meta.side_descriptors.contains_key(&owner) {
+                    meta.young_side_owners[write] = owner;
+                    write += 1;
+                }
+            } else if let Some(&desc) = meta.side_descriptors.get(&owner)
+                && desc.heap_index().is_some()
+                && !heap.is_old(desc)
+                && !meta.old_to_young_side_descriptors.contains(&(owner, desc))
+            {
+                meta.old_to_young_side_descriptors.push((owner, desc));
+            }
+        }
+        meta.young_side_owners.truncate(write);
+    }
+
     /// Registers the hook property names for `MetaHook` dispatch.
     pub fn register_meta_hooks(&mut self, names: [&str; META_HOOK_COUNT]) {
         let atoms = std::array::from_fn(|i| self.intern_atom(names[i]));

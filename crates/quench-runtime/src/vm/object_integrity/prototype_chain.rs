@@ -172,7 +172,7 @@ impl Vm {
             && !self.atom.meta_hooks.side_descriptors.contains_key(&target)
         {
             let proto = data.proto();
-            self.atom.meta_hooks.side_descriptors.insert(target, proto);
+            self.insert_side_descriptor(target, proto);
         }
     }
 
