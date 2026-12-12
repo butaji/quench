@@ -30,6 +30,8 @@ impl Vm {
 pub(in crate::vm) enum NativeFamily {
     /// Not derived yet (`Vm::native_families`).
     Unresolved,
+    /// An embedder's host function (`Native::HostFunction`): its host operation runs directly.
+    Host,
     WasmExport,
     Generator,
     ArrayCallback,
@@ -69,6 +71,7 @@ impl Vm {
     pub(super) fn native_family_head(native: Native) -> Option<NativeFamily> {
         use NativeFamily as F;
         match native {
+            Native::HostFunction => return Some(F::Host),
             Native::WasmExportedFunction => return Some(F::WasmExport),
             Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow => {
                 return Some(F::Generator);

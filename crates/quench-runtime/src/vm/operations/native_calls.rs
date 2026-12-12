@@ -153,6 +153,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let family = self.native_family_of(native);
         match family {
+            NativeFamily::Host => self.call_host_function(this, args),
             NativeFamily::WasmExport => self.call_wasm_exported_function(p, args),
             NativeFamily::Generator => self.generator_prototype_method(p, native, this, args),
             NativeFamily::ArrayCallback => self.array_callback_native(p, native, this, args),

@@ -68,6 +68,7 @@ impl Vm {
             HostIntrinsic::ReturnMultiIfFirstHolds => self.intrinsic_return_if_first_holds(args),
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
             HostIntrinsic::TakeFirstExtraReturn => Some(self.take_first_extra_return()),
+            HostIntrinsic::PackTrailingReturns => self.intrinsic_pack_trailing_returns(args),
             _ => None,
         }
     }
@@ -160,18 +161,38 @@ impl Vm {
 
     fn intrinsic_take_extra_returns(&mut self) -> Value {
         let extra = self.take_extra_returns();
-        if extra.is_empty() {
+        self.fresh_value_array(&extra)
+    }
+
+    /// `PackTrailingReturns` of `args`, whose last is the first value of the call before it.
+    fn intrinsic_pack_trailing_returns(&mut self, args: &[Value]) -> Option<Value> {
+        let (&first, leading) = args.split_last()?;
+        let mut values = smallvec::SmallVec::<[Value; INLINE_PROPERTY_COUNT]>::from_slice(leading);
+        if self.last_return_count() != 0 {
+            values.push(first);
+            values.extend_from_slice(&self.call.extra_returns);
+        }
+        self.reset_extra_returns_if_set();
+        Some(self.fresh_value_array(&values))
+    }
+
+    /// A fresh prototype-free array of `values`, inline where they fit.
+    fn fresh_value_array(&mut self, values: &[Value]) -> Value {
+        if values.is_empty() {
             return self.hole_array_with_origin(0, false);
         }
-        if extra.len() <= INLINE_PROPERTY_COUNT {
+        if values.len() <= INLINE_PROPERTY_COUNT {
             let mut inline = [Value::DELETED; INLINE_PROPERTY_COUNT];
-            inline[..extra.len()].copy_from_slice(&extra);
-            if let Some(arr) = self.heap.alloc_fresh_inline_array(Value::NULL, inline, false) {
+            inline[..values.len()].copy_from_slice(values);
+            if let Some(arr) = self
+                .heap
+                .alloc_fresh_inline_array(Value::NULL, inline, false)
+            {
                 return arr;
             }
         }
         self.heap
-            .alloc_fresh_array(Value::NULL, ArrayElements::from_slice(&extra))
+            .alloc_fresh_array(Value::NULL, ArrayElements::from_slice(values))
     }
 
     fn intrinsic_raw_next(&mut self, args: &[Value]) -> Option<Value> {

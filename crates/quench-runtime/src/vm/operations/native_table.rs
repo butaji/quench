@@ -45,7 +45,7 @@ impl Vm {
             .or_else(|| self.call_intl_temporal_native(p, native, this, args))
             .or_else(|| self.call_realm_control_native(p, native, this, args))
             .or_else(|| self.call_requires_new_native(p, native))
-            .or_else(|| self.call_host_native(p, native, this, args))
+            .or_else(|| self.call_host_native(p, native, args))
             .or_else(|| self.call_date_native(p, native, args))
             .or_else(|| self.call_date_method_native(p, native, this, args))
             .or_else(|| self.call_regexp_method_native(p, native, this, args))
@@ -179,14 +179,8 @@ impl Vm {
         }
     }
 
-    /// The host natives: the WebAssembly host, the host function and the console writers.
-    fn call_host_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Routed {
+    /// The host natives: the WebAssembly host and the console writers.
+    fn call_host_native(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Routed {
         match native {
             #[cfg(feature = "wasm")]
             Native::WasmHost => Some(self.call_wasm_host(args)),
@@ -194,7 +188,6 @@ impl Vm {
             Native::WasmHost => Some(Err(
                 self.type_error(p, "WebAssembly is unavailable in this build".into())
             )),
-            Native::HostFunction => Some(self.call_host_function(this, args)),
             Native::Print => {
                 Some(self.console_write(p, args, crate::host::CapabilityId::WriteLine))
             }
