@@ -126,12 +126,7 @@ struct SharedCallbacks {
     next_ticks: VecDeque<SharedCallback>,
     immediates: VecDeque<SharedImmediate>,
     next_immediate_id: u64,
-    /// Node's Immediate ref count is an aliased Uint32 and follows ref/unref
-    /// transitions, not the reflectable per-handle Symbol slot.
-    immediate_ref_count: u32, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with one RefState owned by the loop, and name the immediate-ref latch as its own state machine; delete this counter.
-    /// Node toggles the host's Immediate reference only at counter zero
-    /// crossings; wrapping can make this differ from `immediate_ref_count`.
-    immediate_ref_latch: bool,
+    immediate_ref: ImmediateRefState,
     /// The queued timers in firing order.
     queued_timers: BTreeMap<TimerPlace, SharedTimer>,
     /// Each live timer's lifecycle state, by id.
@@ -165,8 +160,9 @@ pub enum ExitEventOrigin {
 type TimerPlace = (std::time::Instant, u64);
 
 /// A timer's lifecycle: queued at its place in firing order, or firing while its callback runs.
+/// The loop holds a queued timer's ref state here, beside its place.
 enum TimerState {
-    Queued(TimerPlace),
+    Queued { place: TimerPlace, refed: bool },
     Firing(SharedFiringTimer),
 }
 
@@ -206,9 +202,52 @@ pub struct SharedTimer {
     pub id: u64,
     pub due: std::time::Instant,
     pub interval: Option<std::time::Duration>,
-    /// Live scheduler projection of the handle's canonical private ref bit.
-    pub refed: bool, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): drop this flag and read the timer's RefState from the loop instead.
     pub callback: SharedCallback,
+}
+
+/// The latch that holds Node's host Immediate reference. Node toggles it only when the
+/// count leaves or returns to zero.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ImmediateLatch {
+    #[default]
+    Released,
+    Held,
+}
+
+/// Node's Immediate reference count (`kRefCount`, an aliased Uint32 that follows ref/unref
+/// transitions, not the reflectable per-handle Symbol slot) and the latch its zero crossings
+/// toggle. Wrapping can leave the count at zero with the latch held, so the latch is its own
+/// state rather than a function of the count.
+#[derive(Clone, Copy, Default)]
+struct ImmediateRefState {
+    count: u32,
+    latch: ImmediateLatch,
+}
+
+impl ImmediateRefState {
+    /// Node's `incRefCount`: the count leaving zero holds the latch.
+    fn ref_up(self) -> Self {
+        let latch = if self.count == 0 {
+            ImmediateLatch::Held
+        } else {
+            self.latch
+        };
+        Self {
+            count: self.count.wrapping_add(1),
+            latch,
+        }
+    }
+
+    /// Node's `decRefCount`: the count reaching zero releases the latch.
+    fn ref_down(self) -> Self {
+        let count = self.count.wrapping_sub(1);
+        let latch = if count == 0 {
+            ImmediateLatch::Released
+        } else {
+            self.latch
+        };
+        Self { count, latch }
+    }
 }
 
 const FIRST_SHARED_IMMEDIATE_ID: u64 = 1;
@@ -219,8 +258,7 @@ impl Default for SharedCallbacks {
             next_ticks: VecDeque::new(),
             immediates: VecDeque::new(),
             next_immediate_id: FIRST_SHARED_IMMEDIATE_ID,
-            immediate_ref_count: 0,
-            immediate_ref_latch: false,
+            immediate_ref: ImmediateRefState::default(),
             queued_timers: BTreeMap::new(),
             timer_states: HashMap::new(),
             firing_timer_ids: Vec::new(),
@@ -280,7 +318,7 @@ impl SharedEventLoop {
             .count();
         (
             self.shared.refed_queued_timers + firing,
-            self.shared.immediate_ref_count as usize,
+            self.shared.immediate_ref.count as usize,
         )
     }
 
@@ -294,18 +332,12 @@ impl SharedEventLoop {
     }
 
     pub fn transition_shared_immediate_ref(&mut self, refed: bool) {
-        if refed {
-            let was_zero = self.shared.immediate_ref_count == 0;
-            self.shared.immediate_ref_count = self.shared.immediate_ref_count.wrapping_add(1);
-            if was_zero {
-                self.shared.immediate_ref_latch = true;
-            }
+        let state = self.shared.immediate_ref;
+        self.shared.immediate_ref = if refed {
+            state.ref_up()
         } else {
-            self.shared.immediate_ref_count = self.shared.immediate_ref_count.wrapping_sub(1);
-            if self.shared.immediate_ref_count == 0 {
-                self.shared.immediate_ref_latch = false;
-            }
-        }
+            state.ref_down()
+        };
     }
 
     pub fn shared_immediate_cutoff(&self) -> Option<u64> {
@@ -364,7 +396,7 @@ impl SharedEventLoop {
     }
 
     pub fn has_refed_shared_immediates(&self) -> bool {
-        self.shared.immediate_ref_latch
+        self.shared.immediate_ref.latch == ImmediateLatch::Held
             || self
                 .shared
                 .immediates
@@ -418,8 +450,7 @@ impl SharedEventLoop {
         self.shared.timer_states.clear();
         self.shared.firing_timer_ids.clear();
         self.shared.refed_queued_timers = 0;
-        self.shared.immediate_ref_count = 0;
-        self.shared.immediate_ref_latch = false;
+        self.shared.immediate_ref = ImmediateRefState::default();
     }
 }
 
@@ -445,8 +476,7 @@ impl SharedEventLoop {
             next_ticks,
             immediates,
             next_immediate_id: _,
-            immediate_ref_count,
-            immediate_ref_latch,
+            immediate_ref,
             queued_timers: _,
             timer_states,
             firing_timer_ids: _,
@@ -457,8 +487,8 @@ impl SharedEventLoop {
         } = &self.shared;
         next_ticks.is_empty()
             && immediates.is_empty()
-            && *immediate_ref_count == 0
-            && !immediate_ref_latch
+            && immediate_ref.count == 0
+            && immediate_ref.latch == ImmediateLatch::Released
             && timer_states.is_empty()
             && matches!(exit_phase, ExitPhase::Running)
     }

@@ -20,13 +20,15 @@ impl SharedEventLoop {
         refed: bool,
         callback: SharedCallback,
     ) {
-        self.push_timer(SharedTimer {
-            id,
-            due: quench_runtime::clock::instant_now() + delay,
-            interval,
+        self.push_timer(
+            SharedTimer {
+                id,
+                due: quench_runtime::clock::instant_now() + delay,
+                interval,
+                callback,
+            },
             refed,
-            callback,
-        });
+        );
     }
 
     /// The first timer in firing order when it is due by `now`; it is firing from here on.
@@ -36,9 +38,10 @@ impl SharedEventLoop {
             return None;
         }
         let (_, timer) = self.shared.queued_timers.pop_first()?;
-        self.shared.refed_queued_timers -= usize::from(timer.refed);
+        let refed = self.queued_refed(timer.id);
+        self.shared.refed_queued_timers -= usize::from(refed);
         let firing = SharedFiringTimer {
-            refed: timer.refed,
+            refed,
             refreshed_due: None,
             repeat_started: None,
             cancelled: false,
@@ -60,7 +63,7 @@ impl SharedEventLoop {
         let (refed, unrefed): (BTreeMap<_, _>, BTreeMap<_, _>) =
             std::mem::take(&mut self.shared.queued_timers)
                 .into_iter()
-                .partition(|(_, timer)| timer.refed);
+                .partition(|(_, timer)| self.queued_refed(timer.id));
         self.shared.queued_timers = refed;
         unrefed
             .into_values()
@@ -73,11 +76,12 @@ impl SharedEventLoop {
 
     pub fn set_shared_timer_ref(&mut self, id: u64, refed: bool) {
         match self.shared.timer_states.get_mut(&id) {
-            Some(TimerState::Queued(place)) => {
-                let timer = self.shared.queued_timers.get_mut(place).expect("queued timer");
+            Some(TimerState::Queued {
+                refed: current, ..
+            }) => {
                 self.shared.refed_queued_timers =
-                    self.shared.refed_queued_timers - usize::from(timer.refed) + usize::from(refed);
-                timer.refed = refed;
+                    self.shared.refed_queued_timers - usize::from(*current) + usize::from(refed);
+                *current = refed;
             }
             Some(TimerState::Firing(firing)) => firing.refed = refed,
             None => {}
@@ -99,11 +103,11 @@ impl SharedEventLoop {
             firing.cancelled = false;
             return true;
         }
-        let Some(mut timer) = self.unqueue_timer(id) else {
+        let Some((mut timer, refed)) = self.unqueue_timer(id) else {
             return false;
         };
         timer.due = due;
-        self.push_timer(timer);
+        self.push_timer(timer, refed);
         true
     }
 
@@ -112,59 +116,66 @@ impl SharedEventLoop {
             firing.cancelled = true;
             return None;
         }
-        self.unqueue_timer(id).map(|timer| timer.callback)
+        self.unqueue_timer(id).map(|(timer, _)| timer.callback)
     }
 
+    /// Completes a firing timer. Its state is the loop's only record of its ref state, so a
+    /// timer without one is released, not requeued.
     pub fn complete_shared_timer(
         &mut self,
         mut timer: SharedTimer,
         completed_at: std::time::Instant,
     ) -> Option<SharedCallback> {
         self.shared.firing_timer_ids.retain(|&firing| firing != timer.id);
-        let firing = match self.shared.timer_states.remove(&timer.id) {
-            Some(TimerState::Firing(firing)) => Some(firing),
-            _ => None,
+        let Some(TimerState::Firing(firing)) = self.shared.timer_states.remove(&timer.id) else {
+            return Some(timer.callback);
         };
-        if let Some(firing) = &firing {
-            timer.refed = firing.refed;
-            if firing.cancelled {
-                return Some(timer.callback);
-            }
+        if firing.cancelled {
+            return Some(timer.callback);
         }
         let next_due = match timer.interval {
             Some(interval) => firing
-                .as_ref()
-                .and_then(|firing| firing.repeat_started)
+                .repeat_started
                 .unwrap_or(completed_at)
                 .checked_add(interval),
-            None => firing.and_then(|firing| firing.refreshed_due),
+            None => firing.refreshed_due,
         };
         let Some(next_due) = next_due else {
             return Some(timer.callback);
         };
         timer.due = next_due;
-        self.push_timer(timer);
+        self.push_timer(timer, firing.refed);
         None
     }
 
-    /// Queues `timer` after every timer due no later than it.
-    fn push_timer(&mut self, timer: SharedTimer) {
+    /// Queues `timer` with its ref state after every timer due no later than it.
+    fn push_timer(&mut self, timer: SharedTimer, refed: bool) {
         let place = (timer.due, self.shared.next_timer_sequence);
         self.shared.next_timer_sequence += 1;
-        self.shared.refed_queued_timers += usize::from(timer.refed);
-        self.shared.timer_states.insert(timer.id, TimerState::Queued(place));
+        self.shared.refed_queued_timers += usize::from(refed);
+        self.shared
+            .timer_states
+            .insert(timer.id, TimerState::Queued { place, refed });
         self.shared.queued_timers.insert(place, timer);
     }
 
-    /// Takes the queued timer `id` out of the queue, and its state with it.
-    fn unqueue_timer(&mut self, id: u64) -> Option<SharedTimer> {
-        let Some(&TimerState::Queued(place)) = self.shared.timer_states.get(&id) else {
+    /// The ref state of a queued timer, which its queue state holds.
+    fn queued_refed(&self, id: u64) -> bool {
+        let Some(&TimerState::Queued { refed, .. }) = self.shared.timer_states.get(&id) else {
+            unreachable!("a queued timer has a queued state");
+        };
+        refed
+    }
+
+    /// Takes the queued timer `id` out of the queue, and its state with it, with its ref state.
+    fn unqueue_timer(&mut self, id: u64) -> Option<(SharedTimer, bool)> {
+        let Some(&TimerState::Queued { place, refed }) = self.shared.timer_states.get(&id) else {
             return None;
         };
         self.shared.timer_states.remove(&id);
         let timer = self.shared.queued_timers.remove(&place)?;
-        self.shared.refed_queued_timers -= usize::from(timer.refed);
-        Some(timer)
+        self.shared.refed_queued_timers -= usize::from(refed);
+        Some((timer, refed))
     }
 
     /// The firing timers' states.
