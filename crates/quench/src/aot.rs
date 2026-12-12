@@ -14,19 +14,14 @@ pub use assets::{
 mod graph;
 mod host_operations;
 pub(crate) mod image;
-mod jones;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod builtin_families;
 mod compiler;
-mod image_link;
-mod replay_data;
-mod residual;
 mod variant;
 pub use compiler::{
     CompiledSource, CompiledSources, DeferredSourceSyntaxError, ImageHost, SourceManifest,
 };
 pub use quench_runtime::native_link::NativeImageInputs;
-pub(crate) use residual::run as run_residual;
 
 /// One compiler-owned source pool, shared by all embedding hosts.
 #[macro_export]

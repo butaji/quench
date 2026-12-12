@@ -1,5 +1,6 @@
-//! The engine image `quench compile` builds for a program the Typed-Jones gate declined: the
-//! runtime and its sources, linked against the variant's support.
+//! The image `quench compile` builds: the runtime and its sources, linked against the variant's
+//! support. Its tiers run the program; the ahead-of-time projection (the u-jit over the closed
+//! program's facts) replaces their run-time compiles as it lands.
 use super::super::compiler::ImageHost;
 use super::*;
 

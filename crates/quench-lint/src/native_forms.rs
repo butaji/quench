@@ -47,15 +47,12 @@ const TABLE: &str = "quench-runtime/src/bytecode/opcode_rows.rs";
 /// The native lowering driver: the staged decoder families its admission names (`Decoder::X`)
 /// are lowered by running the staged operation on the `Emit` stage.
 const LANE_LOWERING: &str = "quench-runtime-engine/src/compiled/closed/step.rs";
-/// Where a tier builds native code: the JIT's directory and the file beside it, and the residual
-/// (AOT) compiler's directory and its module root.
+/// Where a tier builds native code: the JIT's directory and the file beside it.
 const JIT_DIRECTORIES: &[&str] = &[
     "quench-runtime-engine/src/compiled/",
-    "quench/src/aot/residual/",
 ];
 const JIT_ROOTS: &[&str] = &[
     "quench-runtime-engine/src/compiled.rs",
-    "quench/src/aot/residual.rs",
 ];
 /// The Machine primitive backend, the sanctioned home of the instruction builder.
 const MACHINE_HOME: &str = "quench-runtime-engine/src/compiled/emit_machine/";

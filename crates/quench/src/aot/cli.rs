@@ -1,4 +1,4 @@
-use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, jones, variant};
+use super::{DependencyGraph, NativeImageInputs, NativeSupport, SourceManifest, variant};
 use quench_runtime::{NativeImageSupport, NativeTarget};
 use serde_json::{Value, json};
 use std::{
@@ -14,7 +14,7 @@ pub(super) const BOOTSTRAP_WORKER_OPTION: &str = "--bootstrap-worker";
 #[cfg(unix)]
 const PRIVATE_BUILD_DIRECTORY_MODE: u32 = 0o700;
 
-const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE] [--engine-for-dynamic-code]";
+const USAGE: &str = "quench compile ENTRY -o BINARY [--report FILE] [--profile experiment|release|iteration|aot-compact] [--sdk-report FILE] [--dynamic-source|--static-source] [--target-cpu x86-64-v2|x86-64-v3|armv8|armv8.2|native] [--target TRIPLE]";
 const RETAINED_SUPPORT: &[&str] = &[
     "unpruned Wasm frontend dependencies",
     "unpruned Node host support",
@@ -35,9 +35,6 @@ struct Options {
     profile: String,
     support: SourceSupport,
     target: NativeTarget,
-    /// `--engine-for-dynamic-code`: a program that runs dynamic code (`residual::dynamic_code`) builds its
-    /// engine image instead of being refused. Nothing else builds one.
-    engine_for_dynamic_code: bool,
 }
 
 /// Stores `value` in `slot`, or fails with `message` when the slot already holds one.
@@ -59,7 +56,6 @@ struct RawOptions {
     support: Option<SourceSupport>,
     target_cpu: Option<String>,
     target_triple: Option<String>,
-    engine_for_dynamic_code: bool,
 }
 
 impl RawOptions {
@@ -89,10 +85,6 @@ impl RawOptions {
                 source_support_flag(&argument),
                 "source support specified more than once",
             ),
-            "--engine-for-dynamic-code" => {
-                self.engine_for_dynamic_code = true;
-                Ok(())
-            }
             option if option.starts_with('-') => {
                 Err(format!("unknown compile option {option}\n{USAGE}"))
             }
@@ -136,7 +128,6 @@ impl Options {
                 raw.target_cpu.as_deref(),
                 raw.target_triple.as_deref(),
             )?,
-            engine_for_dynamic_code: raw.engine_for_dynamic_code,
         })
     }
 }
@@ -246,9 +237,6 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     fs::write(output, bytes).map_err(|error| error.to_string())
 }
 
-/// Compiles the entry to `options.output`, as `quench` runs it. The Typed-Jones gate (`aot::jones`)
-/// decides whether the program is pure: a pure program writes its residual image. Any other
-/// program writes the engine image, which runs the residual `quench` would run first (`engine_image`).
 /// The source entry and the output file of a compile, which may not be one another.
 fn destinations(options: &Options) -> Result<(PathBuf, PathBuf), String> {
     let entry = options
@@ -285,6 +273,7 @@ fn select_variant(options: &Options, graph: &DependencyGraph) -> variant::Varian
     variant::select(explicit, graph)
 }
 
+/// Compiles the entry to `options.output`, as `quench` runs it: its engine image (`engine_image`).
 fn compile(options: Options) -> Result<(), String> {
     // A compile is a throughput run: its analysis clones and frees small values by the million.
     quench_alloc::QuenchAlloc::enable();
@@ -311,89 +300,7 @@ fn compile(options: Options) -> Result<(), String> {
         graph: &graph,
         work: &work,
     };
-    write_image(&images, manifest, &mut report)
-}
-
-/// Writes the image a compile decided on: the pure image the Typed-Jones gate accepts, else the
-/// engine image.
-fn write_image(
-    images: &EngineImage<'_>,
-    manifest: SourceManifest,
-    report: &mut Value,
-) -> Result<(), String> {
-    let staged = images.work.0.join("image");
-    let verdict = jones::decide(
-        images.entry,
-        &staged,
-        &images.work.0,
-        images.graph,
-        &images.options.target,
-        report,
-    )?;
-    match verdict {
-        jones::Verdict::Residual => publish_pure(
-            images.entry,
-            &staged,
-            images.output,
-            images.report_path,
-            report,
-        ),
-        jones::Verdict::Refused(reason) => engine_or_refuse(images, manifest, &reason, report),
-    }
-}
-
-/// The engine image of a program the projection declined for `reason` when it runs dynamic code and the command
-/// asks for its engine; every other declined program is refused.
-fn engine_or_refuse(
-    images: &EngineImage<'_>,
-    manifest: SourceManifest,
-    reason: &str,
-    report: &mut Value,
-) -> Result<(), String> {
-    // The engine compiles dynamic code at run time, so it is linked only for a program that runs some.
-    let dynamic = super::residual::dynamic_code(images.graph.files.keys().map(PathBuf::as_path));
-    let Some(dynamic) = dynamic.as_ref().filter(|_| images.options.engine_for_dynamic_code) else {
-        return refuse(reason, dynamic.as_deref(), images.report_path, report);
-    };
-    report["engine_image"] = json!({"declined": reason, "dynamic_code": dynamic});
-    engine_image(images, manifest, report)
-}
-
-/// Refuses the program the projection declined for `reason`, with its report: the error names the reason, and
-/// the `dynamic` code it runs where it runs some (which `--engine-for-dynamic-code` builds an engine image for).
-fn refuse(
-    reason: &str,
-    dynamic: Option<&str>,
-    report_path: Option<&Path>,
-    report: &mut Value,
-) -> Result<(), String> {
-    report["status"] = json!("refused");
-    report["reason"] = json!(reason);
-    if let Some(dynamic) = dynamic {
-        report["dynamic_code"] = json!(dynamic);
-    }
-    write_report(report_path, report)?;
-    Err(match dynamic {
-        Some(dynamic) => format!(
-            "refused: {reason}; it runs {dynamic}, which --engine-for-dynamic-code builds an engine image for"
-        ),
-        None => format!("refused: {reason}"),
-    })
-}
-
-/// Publishes the pure image `staged` to `output`, with its report.
-fn publish_pure(
-    entry: &Path,
-    staged: &Path,
-    output: &Path,
-    report_path: Option<&Path>,
-    report: &mut Value,
-) -> Result<(), String> {
-    fs::rename(staged, output).map_err(|error| error.to_string())?;
-    report["status"] = json!("compiled");
-    write_report(report_path, report)?;
-    eprintln!("compiled {} -> {}", entry.display(), output.display());
-    Ok(())
+    engine_image(&images, manifest, &mut report)
 }
 
 mod engine;

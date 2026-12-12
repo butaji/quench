@@ -83,37 +83,6 @@ fn input_refusal(print: bool, input_type_module: bool, input: &SharedInput) -> O
     None
 }
 
-/// The status of a script the residual analysis runs in this process, when it runs one: the
-/// default and UltraJIT modes run a script as its compiled program (the Cranelift specializer
-/// over the whole closed program), before any engine starts (`aot::run_residual`).
-#[cfg(feature = "native-execution")]
-fn residual_status(
-    input: &SharedInput,
-    interactive: bool,
-    jit_mode: Option<quench_runtime::JitMode>,
-    argv: &[String],
-) -> Option<ExitCode> {
-    if let (
-        None | Some(quench_runtime::JitMode::UltraOnly),
-        false,
-        SharedInput::File {
-            path,
-            exec_argv,
-            goal: EntryGoal::Node,
-        },
-    ) = (jit_mode, interactive, input)
-    {
-        enable_loading_frontends();
-        if let (true, Some(status)) = (
-            exec_argv.is_empty(),
-            crate::aot::run_residual(path, argv.get(GUEST_ARGV_START..).unwrap_or_default()),
-        ) {
-            return Some(ExitCode::from(status as u8));
-        }
-    }
-    None
-}
-
 /// Parse the development CLI's entry form and route it through `execute_shared`. The
 /// caller's process exits once this returns, so the entry's runtime is ended for that exit.
 pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<ExitCode, String> {
@@ -149,16 +118,11 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     run_selected(scan, input)
 }
 
-/// Runs the selected entry: its residual program when the analysis runs it in this process,
-/// else on an engine under the JIT mode the command line chose.
+/// Runs the selected entry on an engine under the JIT mode the command line chose.
 fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, String> {
     let executable = executable_path().map_err(|error| error.to_string())?;
     let mut argv = vec![executable.to_string_lossy().into_owned()];
     argv.append(&mut scan.guest_arguments);
-    #[cfg(feature = "native-execution")]
-    if let Some(status) = residual_status(&input, scan.interactive, scan.jit_mode, &argv) {
-        return Ok(status);
-    }
     let mode = scan.jit_mode.unwrap_or_default();
     mode.set_process_mode();
     execute_shared_with_teardown(input, argv, mode.execution_mode(), Teardown::ProcessExit)
