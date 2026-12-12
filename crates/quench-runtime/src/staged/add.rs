@@ -120,9 +120,10 @@ fn write_added<S: Stage>(
 /// Adds `value` at the slot of `edge` to the object record at `record` (id `record_id`) and moves
 /// it to the edge's after-shape, where it holds the before-shape, is extensible and plain, the
 /// store gate admits the write and `form` holds its values; `None` (leaving at `miss`, before any
-/// write) otherwise.
+/// write) otherwise. Where `HELD`, the after-shape's slot observation already holds the value
+/// (`Heap::add_observation_holds`), so the barrier's log alone gates the write (`admitted_gated`).
 #[inline(always)]
-pub(crate) fn add_property<S: Stage>(
+pub(crate) fn add_property<S: Stage, const HELD: bool>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
@@ -131,31 +132,7 @@ pub(crate) fn add_property<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let payload = admitted(
-        stage,
-        StagedRecordSpace::Object,
-        record,
-        record_id,
-        edge.before,
-        value,
-        miss,
-    )?;
-    write_added(stage, record, payload, edge, form, value, miss)
-}
-
-/// `add_property` of a value the after-shape's slot observation already holds
-/// (`Heap::add_observation_holds`): the barrier's log alone gates the write (`admitted_gated`).
-#[inline(always)]
-pub(crate) fn add_property_held<S: Stage>(
-    stage: &mut S,
-    record: S::Word,
-    record_id: S::Word,
-    edge: Edge<S::Word>,
-    form: Form,
-    value: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    let payload = admitted_gated::<S, true>(
+    let payload = admitted_gated::<S, HELD>(
         stage,
         StagedRecordSpace::Object,
         record,
@@ -192,5 +169,5 @@ pub(crate) fn site_add<S: Stage>(
         let same = stage.eq_imm(moved, 0u32);
         stage.guard(same, miss)?;
     }
-    add_property(stage, record, id, edge, form, value, miss)
+    add_property::<S, false>(stage, record, id, edge, form, value, miss)
 }

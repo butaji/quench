@@ -32,6 +32,41 @@ macro_rules! need {
     };
 }
 
+/// A stencil row's entry: the row ABI's arguments as the state `$s`, then `$body`, which goes on
+/// to a successor. The one spelling of a row's signature every family's row macro expands to.
+macro_rules! row_entry {
+    ($(#[$doc:meta])* $name:ident, $s:ident, $body:block) => {
+        $(#[$doc])*
+        #[unsafe(no_mangle)]
+        pub unsafe extern "rust-preserve-none" fn $name(
+            frame: usize,
+            ctx: usize,
+            p0: usize,
+            p1: usize,
+            p2: usize,
+            p3: usize,
+            f0: f64,
+            f1: f64,
+            f2: f64,
+            f3: f64,
+            f4: f64,
+            f5: f64,
+            f6: f64,
+            f7: f64,
+        ) -> usize {
+            unsafe {
+                let $s = S {
+                    frame,
+                    ctx,
+                    p: [p0, p1, p2, p3],
+                    f: [f0, f1, f2, f3, f4, f5, f6, f7],
+                };
+                $body
+            }
+        }
+    };
+}
+
 #[cfg(any(fixed_rows, stencil_family = "call"))]
 mod call_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
@@ -171,40 +206,6 @@ macro_rules! go {
             $s.f[3], $s.f[4], $s.f[5], $s.f[6], $s.f[7],
         )
     }};
-}
-
-/// A stencil row's entry: the row ABI's arguments as the state `$s`, then `$body`, which goes on
-/// to a successor. The one spelling of a row's signature every family's row macro expands to.
-macro_rules! row_entry {
-    ($name:ident, $s:ident, $body:block) => {
-        #[unsafe(no_mangle)]
-        pub unsafe extern "rust-preserve-none" fn $name(
-            frame: usize,
-            ctx: usize,
-            p0: usize,
-            p1: usize,
-            p2: usize,
-            p3: usize,
-            f0: f64,
-            f1: f64,
-            f2: f64,
-            f3: f64,
-            f4: f64,
-            f5: f64,
-            f6: f64,
-            f7: f64,
-        ) -> usize {
-            unsafe {
-                let $s = S {
-                    frame,
-                    ctx,
-                    p: [p0, p1, p2, p3],
-                    f: [f0, f1, f2, f3, f4, f5, f6, f7],
-                };
-                $body
-            }
-        }
-    };
 }
 
 /// Exit row `exit_here`: leaves through EXIT0 with every register as it came, so the exit stub writes the live

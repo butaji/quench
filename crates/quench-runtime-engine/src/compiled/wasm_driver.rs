@@ -193,7 +193,7 @@ impl Vm {
             // Their records' addresses name private-name sites' entries (`PrivateSiteHomes`).
             self.private.site_homes.clear();
         }
-        let started = jit_diagnostics_enabled().then(std::time::Instant::now);
+        let started = jit_diagnostics_enabled().then(quench_runtime::clock::host_instant);
         let compiled = jit_root_override()
             .ok()
             .and_then(|root| self.wasm_module_unit(program, root, false))
@@ -284,7 +284,7 @@ impl Vm {
         context.enter(unsafe { &*record });
         let mut out = 0u64;
         let native_entry_should_sample = compiled.note_native_entry(id as usize);
-        let native_entry_sample_started = native_entry_should_sample.then(std::time::Instant::now);
+        let native_entry_sample_started = native_entry_should_sample.then(quench_runtime::clock::host_instant);
         let entry = function.entry;
         // SAFETY: the entry is compiled code for this function's signature; the context, arguments and result outlive the call,
         // and the memory view stays valid because compiled code never grows memory.

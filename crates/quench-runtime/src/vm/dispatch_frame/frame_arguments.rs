@@ -2,17 +2,6 @@
 
 use super::*;
 
-/// The attributes of an arguments object's own data property: writable and configurable, not enumerable.
-fn hidden_data_attributes() -> PropertyAttributes {
-    PropertyAttributes {
-        writable: true,
-        enumerable: false,
-        configurable: true,
-        accessor: false,
-        getter: None,
-        setter: None,
-    }
-}
 
 /// Keeps every argument of a frame whose calls forward `arguments` (`CallPlan::keeps_arguments`) or whose rest parameter is a view, for the
 /// object it may still materialize. Legacy reflection reads the same values, since such a frame reflects no
@@ -32,7 +21,7 @@ fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_cal
         vm.set_property_attributes(
             arguments,
             property_key::PropertyKey::string(callee),
-            hidden_data_attributes(),
+            PropertyAttributes::BUILTIN,
         );
     } else {
         let thrower = vm.throw_type_error_for_current_realm();
@@ -345,7 +334,7 @@ impl Vm {
         self.set_property_attributes(
             arguments,
             property_key::PropertyKey::symbol(iterator),
-            hidden_data_attributes(),
+            PropertyAttributes::BUILTIN,
         );
         Ok(())
     }
@@ -361,7 +350,7 @@ impl Vm {
             arguments,
             length,
             Value::number(count as f64),
-            hidden_data_attributes(),
+            PropertyAttributes::BUILTIN,
         )?;
         Ok(())
     }

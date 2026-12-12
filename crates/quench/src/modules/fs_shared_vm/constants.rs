@@ -2,12 +2,10 @@
 
 use super::*;
 
-#[cfg(not(target_os = "linux"))]
+/// The owner's read and write permission bits, POSIX's values on every platform.
 const S_IRUSR: i32 = 0o400;
-#[cfg(not(target_os = "linux"))]
 const S_IWUSR: i32 = 0o200;
 
-#[cfg(target_os = "linux")]
 const FS_CONSTANT_VALUES: &[(&str, i32)] = &[
     ("UV_FS_SYMLINK_DIR", UV_FS_SYMLINK_DIR),
     ("UV_FS_SYMLINK_JUNCTION", UV_FS_SYMLINK_JUNCTION),
@@ -41,74 +39,15 @@ const FS_CONSTANT_VALUES: &[(&str, i32)] = &[
     ("O_TRUNC", libc::O_TRUNC),
     ("O_APPEND", libc::O_APPEND),
     ("O_DIRECTORY", libc::O_DIRECTORY),
+    #[cfg(target_os = "linux")]
     ("O_NOATIME", libc::O_NOATIME),
     ("O_NOFOLLOW", libc::O_NOFOLLOW),
     ("O_SYNC", libc::O_SYNC),
     ("O_DSYNC", libc::O_DSYNC),
+    #[cfg(target_os = "linux")]
     ("O_DIRECT", libc::O_DIRECT),
-    ("O_NONBLOCK", libc::O_NONBLOCK),
-    ("S_IRWXU", libc::S_IRWXU as i32),
-    ("S_IRUSR", libc::S_IRUSR as i32),
-    ("S_IWUSR", libc::S_IWUSR as i32),
-    ("S_IXUSR", libc::S_IXUSR as i32),
-    ("S_IRWXG", libc::S_IRWXG as i32),
-    ("S_IRGRP", libc::S_IRGRP as i32),
-    ("S_IWGRP", libc::S_IWGRP as i32),
-    ("S_IXGRP", libc::S_IXGRP as i32),
-    ("S_IRWXO", libc::S_IRWXO as i32),
-    ("S_IROTH", libc::S_IROTH as i32),
-    ("S_IWOTH", libc::S_IWOTH as i32),
-    ("S_IXOTH", libc::S_IXOTH as i32),
-    ("F_OK", libc::F_OK),
-    ("R_OK", libc::R_OK),
-    ("W_OK", libc::W_OK),
-    ("X_OK", libc::X_OK),
-    ("UV_FS_COPYFILE_EXCL", UV_FS_COPYFILE_EXCL),
-    ("COPYFILE_EXCL", UV_FS_COPYFILE_EXCL),
-    ("UV_FS_COPYFILE_FICLONE", UV_FS_COPYFILE_FICLONE),
-    ("COPYFILE_FICLONE", UV_FS_COPYFILE_FICLONE),
-    ("UV_FS_COPYFILE_FICLONE_FORCE", UV_FS_COPYFILE_FICLONE_FORCE),
-    ("COPYFILE_FICLONE_FORCE", UV_FS_COPYFILE_FICLONE_FORCE),
-];
-
-#[cfg(not(target_os = "linux"))]
-const FS_CONSTANT_VALUES: &[(&str, i32)] = &[
-    ("UV_FS_SYMLINK_DIR", UV_FS_SYMLINK_DIR),
-    ("UV_FS_SYMLINK_JUNCTION", UV_FS_SYMLINK_JUNCTION),
-    ("O_RDONLY", libc::O_RDONLY),
-    ("O_WRONLY", libc::O_WRONLY),
-    ("O_RDWR", libc::O_RDWR),
-    ("UV_DIRENT_UNKNOWN", UV_DIRENT_UNKNOWN),
-    ("UV_DIRENT_FILE", UV_DIRENT_FILE),
-    ("UV_DIRENT_DIR", UV_DIRENT_DIR),
-    ("UV_DIRENT_LINK", UV_DIRENT_LINK),
-    ("UV_DIRENT_FIFO", UV_DIRENT_FIFO),
-    ("UV_DIRENT_SOCKET", UV_DIRENT_SOCKET),
-    ("UV_DIRENT_CHAR", UV_DIRENT_CHAR),
-    ("UV_DIRENT_BLOCK", UV_DIRENT_BLOCK),
-    ("S_IFMT", libc::S_IFMT as i32),
-    ("S_IFREG", libc::S_IFREG as i32),
-    ("S_IFDIR", libc::S_IFDIR as i32),
-    ("S_IFCHR", libc::S_IFCHR as i32),
-    ("S_IFBLK", libc::S_IFBLK as i32),
-    ("S_IFIFO", libc::S_IFIFO as i32),
-    ("S_IFLNK", libc::S_IFLNK as i32),
-    ("S_IFSOCK", libc::S_IFSOCK as i32),
-    ("O_CREAT", libc::O_CREAT),
-    ("O_EXCL", libc::O_EXCL),
-    ("UV_FS_O_FILEMAP", UV_FS_O_FILEMAP),
-    ("UV_FS_O_TEMPORARY", UV_FS_O_TEMPORARY),
-    ("UV_FS_O_SHORT_LIVED", UV_FS_O_SHORT_LIVED),
-    ("UV_FS_O_SEQUENTIAL", UV_FS_O_SEQUENTIAL),
-    ("UV_FS_O_RANDOM", UV_FS_O_RANDOM),
-    ("O_NOCTTY", libc::O_NOCTTY),
-    ("O_TRUNC", libc::O_TRUNC),
-    ("O_APPEND", libc::O_APPEND),
-    ("O_DIRECTORY", libc::O_DIRECTORY),
-    ("O_NOFOLLOW", libc::O_NOFOLLOW),
-    ("O_SYNC", libc::O_SYNC),
-    ("O_DSYNC", libc::O_DSYNC),
     // Darwin's own open flag: Node exposes it and Linux does not have it.
+    #[cfg(not(target_os = "linux"))]
     ("O_SYMLINK", libc::O_SYMLINK),
     ("O_NONBLOCK", libc::O_NONBLOCK),
     ("S_IRWXU", libc::S_IRWXU as i32),

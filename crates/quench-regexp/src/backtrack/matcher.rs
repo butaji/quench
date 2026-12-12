@@ -45,6 +45,56 @@ pub trait MatchStage: crate::projection::Sealed {
     ) -> Self::Flag;
 }
 
+/// The `MatchStage` methods whose bodies are identical in every stage whose `Pos` is `usize` and whose
+/// `Flag` is `bool`: the interpreter's (`backtrack/concrete.rs`) and the stencil's
+/// (`quench-bjit/stencils/regexp_stage.rs`). Each stage expands it inside its own `impl MatchStage`, so every
+/// body is compiled into that stage and stays `#[inline(always)]`; the bodies read only their arguments.
+macro_rules! scalar_match_ops {
+    () => {
+        #[inline(always)]
+        fn at_start(&mut self, position: usize) -> bool {
+            position == 0
+        }
+
+        #[inline(always)]
+        fn equal(&mut self, left: usize, right: usize) -> bool {
+            left == right
+        }
+
+        #[inline(always)]
+        fn before(&mut self, left: usize, right: usize) -> bool {
+            left < right
+        }
+
+        #[inline(always)]
+        fn offset(&mut self, position: usize, delta: isize) -> usize {
+            position.wrapping_add_signed(delta)
+        }
+
+        #[inline(always)]
+        fn not(&mut self, flag: bool) -> bool {
+            !flag
+        }
+
+        #[inline(always)]
+        fn differ(&mut self, left: bool, right: bool) -> bool {
+            left != right
+        }
+
+        #[inline(always)]
+        fn guarded(&mut self, condition: bool, then: impl FnOnce(&mut Self) -> bool) -> bool {
+            condition && then(self)
+        }
+
+        #[inline(always)]
+        fn or_else(&mut self, first: bool, otherwise: impl FnOnce(&mut Self) -> bool) -> bool {
+            first || otherwise(self)
+        }
+    };
+}
+// Re-exported so each stage names the macro by path (`matcher::scalar_match_ops!()`).
+pub(crate) use scalar_match_ops;
+
 /// An assertion with the flags that decide it.
 #[derive(Clone, Copy)]
 pub struct AssertionTest {

@@ -50,14 +50,7 @@ impl Vm {
         self.set_property_attributes(
             self.proto.function,
             property_key::PropertyKey::symbol(has_instance_symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         Ok(())
     }

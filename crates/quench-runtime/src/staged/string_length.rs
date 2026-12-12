@@ -28,6 +28,25 @@ pub fn flat_record<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Cond, S::Cond)> {
+    let (record, tag) = string_record(stage, record_base, value, miss)?;
+    let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
+    let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
+    let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
+    let shared = stage.any(ascii, wide);
+    let flat = stage.any(short, shared);
+    stage.guard(flat, miss)?;
+    Some((record, short, wide))
+}
+
+/// The record of the direct string `value` and its form tag, where `value` is a direct string that
+/// names a record (not a small string); `None` (leaving at `miss`) otherwise.
+#[inline(always)]
+fn string_record<S: Stage>(
+    stage: &mut S,
+    record_base: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word)> {
     let is_string = is_direct_string(stage, value);
     stage.guard(is_string, miss)?;
     // The small-id mask lies in the low word, so it reads `value` as it is.
@@ -38,13 +57,7 @@ pub fn flat_record<S: Stage>(
     let offset = stage.mul_imm(index, form::RECORD_SIZE as u64);
     let record = stage.add(record_base, offset);
     let tag = stage.load_u8(Region::HeapMeta.mutable(), record, form::TAG_OFFSET);
-    let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
-    let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
-    let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
-    let shared = stage.any(ascii, wide);
-    let flat = stage.any(short, shared);
-    stage.guard(flat, miss)?;
-    Some((record, short, wide))
+    Some((record, tag))
 }
 
 /// `flat_record`, or the record of an ASCII append-buffer prefix (`FlatUnits::AsciiPrefix`), whose
@@ -58,16 +71,7 @@ pub(crate) fn unit_record<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Cond, S::Cond, S::Cond)> {
-    let is_string = is_direct_string(stage, value);
-    stage.guard(is_string, miss)?;
-    // The small-id mask lies in the low word, so it reads `value` as it is.
-    let small_bits = stage.and_imm(value, u64::from(crate::heap::SMALL_STRING_ID_MASK));
-    let has_record = stage.ne_imm(small_bits, u64::from(crate::heap::SMALL_STRING_ID_BASE));
-    stage.guard(has_record, miss)?;
-    let index = stage.and_imm(value, u64::from(u32::MAX));
-    let offset = stage.mul_imm(index, form::RECORD_SIZE as u64);
-    let record = stage.add(record_base, offset);
-    let tag = stage.load_u8(Region::HeapMeta.mutable(), record, form::TAG_OFFSET);
+    let (record, tag) = string_record(stage, record_base, value, miss)?;
     let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
     let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
     let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));

@@ -34,7 +34,8 @@ const MIN_ISO_DATE_MONTH: u32 = 4;
 const MIN_ISO_DATE_DAY: u32 = 19;
 const MAX_ISO_DATE_MONTH: u32 = 9;
 const MAX_ISO_DATE_DAY: u32 = 13;
-pub(crate) const PLAIN_DATE_DAY_ARGUMENT_INDEX: usize = 2;
+/// The year, month and day: the leading arguments of the PlainDate and PlainDateTime constructors.
+const ISO_DATE_ARGUMENTS: usize = 3;
 const PLAIN_DATE_CALENDAR_ARGUMENT_INDEX: usize = 3;
 
 pub(super) fn parse_iso_month_code(code: &str) -> Option<i32> {
@@ -76,14 +77,7 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let year = self.plain_date_integer(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let month = self.plain_date_integer(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let day = self.plain_date_integer(
-            p,
-            args.get(PLAIN_DATE_DAY_ARGUMENT_INDEX)
-                .copied()
-                .unwrap_or(Value::UNDEFINED),
-        )?;
+        let date = self.construct_iso_date(p, args)?;
         let calendar = match args
             .get(PLAIN_DATE_CALENDAR_ARGUMENT_INDEX)
             .copied()
@@ -97,9 +91,24 @@ impl Vm {
         if !quench_intl::valid_calendar(&calendar) {
             return Err(self.range_error(p, "Invalid calendar".into()));
         }
-        let date = checked_iso_date(year, month, day)
-            .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
+        let date = date.ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         self.make_temporal_plain_date(p, date, calendar, new_target)
+    }
+
+    /// The ISO date a PlainDate or PlainDateTime constructor's leading year, month and day arguments name,
+    /// each converted in order; `None` where they name no valid ISO date, which the constructor raises after
+    /// converting its other arguments.
+    pub(super) fn construct_iso_date(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Option<IsoDate>, JsError> {
+        let mut fields = [0; ISO_DATE_ARGUMENTS];
+        for (index, field) in fields.iter_mut().enumerate() {
+            *field = self.plain_date_integer(p, args.get(index).copied().unwrap_or(Value::UNDEFINED))?;
+        }
+        let [year, month, day] = fields;
+        Ok(checked_iso_date(year, month, day))
     }
 
     pub(super) fn plain_date_integer(

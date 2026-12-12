@@ -79,14 +79,7 @@ impl Vm {
             function,
             atom,
             Value::number(length as f64),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         )
     }
 

@@ -167,14 +167,7 @@ impl Vm {
             vm.set_property_attributes(
                 receiver,
                 PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::FROZEN,
             );
             Ok(receiver)
         })

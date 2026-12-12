@@ -35,18 +35,8 @@ impl Compiler {
         self.invoke_for_in_iter((fn_st, state_st, ctrl_st), &var_storages);
         let j_exit = self.emit_for_in_nil_check(var_storages[0], ctrl_st);
         let terminated = self.compile_block_stmts(&body.stmts);
-        if !terminated {
-            if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
-                self.fn_mut().code.emit_clone_env(plan);
-            }
-            self.pop_scope();
-            self.fn_mut().code.jump(head);
-        } else {
-            self.pop_scope_unwind_only();
-        }
-        let end_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(j_exit, end_pc);
-        self.pop_loop(loop_idx, end_pc);
+        self.close_loop_body(terminated, body_scope, head);
+        self.exit_loop(loop_idx, j_exit);
         self.pop_scope();
     }
 

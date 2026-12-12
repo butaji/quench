@@ -69,14 +69,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             super::super::property_key::PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.install_string_methods(program, prototype, realm)?;
         self.install_string_iterator(prototype, realm)?;
@@ -122,14 +115,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         Ok(())
     }

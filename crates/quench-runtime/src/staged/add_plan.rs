@@ -78,19 +78,8 @@ pub unsafe fn concrete_add_property(
     form: Form,
     value: crate::Value,
 ) -> bool {
-    // SAFETY: the caller's contract; the gate reads the heap before any write.
-    let record = unsafe { heap.unlogged_object_record(record_id) } as u64;
-    let mut stage = Concrete::storing(heap);
-    add_property(
-        &mut stage,
-        record,
-        u64::from(record_id),
-        transition.edge(),
-        form,
-        value.to_bits(),
-        (),
-    )
-    .is_some()
+    // SAFETY: the caller's contract.
+    unsafe { concrete_add::<false>(heap, record_id, transition, form, value) }
 }
 
 /// `concrete_add_property` of a value the after-shape's slot observation already holds, into the
@@ -106,18 +95,32 @@ pub unsafe fn concrete_add_property_held(
     transition: Transition,
     value: crate::Value,
 ) -> bool {
-    if usize::from(transition.slot) >= OBJECT.inline_property_count {
-        return false;
-    }
+    // SAFETY: the caller's contract.
+    usize::from(transition.slot) < OBJECT.inline_property_count
+        && unsafe { concrete_add::<true>(heap, record_id, transition, Form::Packed, value) }
+}
+
+/// `add_property` on the interpreter's stage, `HELD` as there.
+///
+/// # Safety
+/// As `concrete_add_property`.
+#[inline(always)]
+unsafe fn concrete_add<const HELD: bool>(
+    heap: &mut Heap,
+    record_id: u32,
+    transition: Transition,
+    form: Form,
+    value: crate::Value,
+) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) } as u64;
     let mut stage = Concrete::storing(heap);
-    super::add::add_property_held(
+    add_property::<_, HELD>(
         &mut stage,
         record,
         u64::from(record_id),
         transition.edge(),
-        Form::Packed,
+        form,
         value.to_bits(),
         (),
     )

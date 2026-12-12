@@ -104,32 +104,6 @@ impl BoundCalls {
             .is_some_and(|record| unsafe { (*record.get()).callee } == callee.to_bits())
     }
 
-    /// Takes the current validity of record `key`'s callee cell where the record holds an older one: a cell's
-    /// validity moves when its function's body changes (an image body installs at the first entry, after the
-    /// loader bound the record), and a record that still names the callee but not its validity sends every call
-    /// to the VM's. Whether it was stale.
-    pub(crate) fn refresh(&self, key: usize) -> bool {
-        let Some(record) = self.records().get(key).map(UnsafeCell::get) else {
-            return false;
-        };
-        // SAFETY: as `bind`: the record is the image's, read by no code while the VM works on it; a bound record's
-        // cell is its callee's live entry cell.
-        unsafe {
-            if (*record).cell == 0 {
-                return false;
-            }
-            let validity = ((*record).cell as usize
-                + quench_runtime::staged::call::ENTRY_CELL.validity_offset as usize)
-                as *const u64;
-            let now = validity.read();
-            if (*record).expected == now {
-                return false;
-            }
-            (*record).expected = now;
-        }
-        true
-    }
-
     /// Binds record `key` to `direct`, the callee its site resolved: the record's run-time words become
     /// the callee's, as a JIT plan's record holds them (`DirectFacts::of`), the descriptor is the callee's
     /// `DirectCallee` address (the native header's descriptor word), and the identity last, which admits
@@ -176,7 +150,7 @@ fn push_direct(
     Some(&**held.last()?)
 }
 
-/// Writes the bound call record of `direct` into `record`: the callee's cell, entry validity, call and frame words,
+/// Writes the bound call record of `direct` into `record`: the callee's cell, call and frame words,
 /// its descriptor and the identity last, which admits the rows.
 ///
 /// # Safety
@@ -189,13 +163,10 @@ unsafe fn write_record(
     descriptor: u64,
     identity: u64,
 ) {
-    let validity = (direct.cell + quench_runtime::staged::call::ENTRY_CELL.validity_offset as usize)
-        as *const u64;
     unsafe {
         *record = CallRecord {
             callee: unbound_callee(),
             cell: direct.cell as u64,
-            expected: validity.read(),
             call: direct.call as u64,
             caller_base: direct.caller_base as u64,
             packed: ((*record).packed & !FUNCTION_WORD) | u64::from(direct.target.function),

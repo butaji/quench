@@ -19,9 +19,8 @@ mod tests;
 /// (`scan_move`), so `s` still holds the value there. When no path reads `d` after the scan, the
 /// move is dead and becomes a `Nop` too. A parameter's register is never a destination (legacy
 /// `f.arguments` reflection reads it). Inside a handler region the move's reads are rewritten
-/// only when no covering handler reads `d` (`CodeLiveness::handler_live`): an abrupt completion
-/// in the span enters that handler with `s` and `d` as the span left them, so only `d` can
-/// differ. Only register, operand and field-base fields are rewritten; a read through a window
+/// only when no covering handler reads `d` (`CodeLiveness::handler_live`). Only register,
+/// operand and field-base fields are rewritten; a read through a window
 /// or a register pair is never rewritten (`forward_read`). A read of a binding a statement
 /// copied before evaluating its other operands (`o.v = o.v + 1`) then reads the binding: each
 /// tier sees one value, not a copy.
@@ -33,7 +32,7 @@ pub(super) fn forward_move_sources(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let Some(analysis) = candidate_analysis(
+    let analysis = candidate_analysis(
         function,
         |instruction| instruction.op() == MOVE,
         methods,
@@ -41,9 +40,7 @@ pub(super) fn forward_move_sources(
         superinstructions,
         current,
         scratch,
-    ) else {
-        return false;
-    };
+    );
     forward_analysed_moves(
         analysis,
         function,
@@ -55,10 +52,11 @@ pub(super) fn forward_move_sources(
     )
 }
 
-/// Forwards the moves of `function` over its code `analysis`, then hands the changed positions on
-/// to the code liveness the rest of the pass uses; reports whether a rewrite happened.
+/// Forwards the moves of `function` over its code `analysis` (`None` where it holds no `Move`),
+/// then hands the changed positions on to the code liveness the rest of the pass uses; reports
+/// whether a rewrite happened.
 fn forward_analysed_moves(
-    mut analysis: CodeLiveness,
+    analysis: Option<CodeLiveness>,
     function: &mut BcFunction,
     methods: &(impl liveness::MethodArguments + ?Sized),
     field_sites: &[FieldSite],
@@ -66,6 +64,9 @@ fn forward_analysed_moves(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
+    let Some(mut analysis) = analysis else {
+        return false;
+    };
     let changed = forward_scanned_moves(
         function,
         &mut analysis,

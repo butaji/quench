@@ -112,14 +112,7 @@ impl DescriptorFields<Value> {
         is_new: bool,
     ) -> PropertyAttributes {
         let mut next = if is_new {
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            }
+            PropertyAttributes::FROZEN
         } else {
             current
         };

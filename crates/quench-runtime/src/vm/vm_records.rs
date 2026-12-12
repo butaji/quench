@@ -99,6 +99,40 @@ pub struct PropertyAttributes {
 }
 
 impl PropertyAttributes {
+    /// A data property that can be neither written, enumerated nor reconfigured.
+    pub const FROZEN: Self = Self::data(false, false, false);
+    /// A data property that cannot be written or enumerated but can be reconfigured: a built-in
+    /// constant such as a function's `length` or `name`, or `Symbol.toStringTag`.
+    pub const READ_ONLY: Self = Self::data(false, false, true);
+    /// The data property ECMA-262 gives a built-in's function and value properties (clause 18):
+    /// writable and configurable, not enumerable.
+    pub const BUILTIN: Self = Self::data(true, false, true);
+
+    /// A data property with the given flags.
+    pub const fn data(writable: bool, enumerable: bool, configurable: bool) -> Self {
+        Self {
+            writable,
+            enumerable,
+            configurable,
+            accessor: false,
+            getter: None,
+            setter: None,
+        }
+    }
+
+    /// The accessor property ECMA-262 gives a built-in (clause 18): `getter` and `setter`,
+    /// configurable, not enumerable.
+    pub const fn builtin_accessor(getter: Option<Value>, setter: Option<Value>) -> Self {
+        Self {
+            writable: false,
+            enumerable: false,
+            configurable: true,
+            accessor: true,
+            getter,
+            setter,
+        }
+    }
+
     /// CanDeclareGlobalFunction accepts a configurable property, or an
     /// enumerable, writable data property when it cannot be reconfigured.
     pub(in crate::vm) fn permits_global_function_declaration(self) -> bool {
@@ -115,11 +149,4 @@ pub(in crate::vm) const DEFAULT_SHAPE_ATTRIBUTES: ShapeAttributes = ShapeAttribu
 };
 
 #[quench_macros::test_visible]
-pub(in crate::vm) const DEFAULT_PROPERTY_ATTRIBUTES: PropertyAttributes = PropertyAttributes {
-    writable: true,
-    enumerable: true,
-    configurable: true,
-    accessor: false,
-    getter: None,
-    setter: None,
-};
+pub(in crate::vm) const DEFAULT_PROPERTY_ATTRIBUTES: PropertyAttributes = PropertyAttributes::data(true, true, true);

@@ -1,4 +1,3 @@
-use crate::intl_display_names::immutable_data_attributes;
 use crate::intl_prelude::*;
 
 mod number;
@@ -37,7 +36,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            immutable_data_attributes(),
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.RelativeTimeFormat")?;

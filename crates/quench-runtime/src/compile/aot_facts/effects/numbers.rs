@@ -15,7 +15,7 @@ fn is_numeric(fact: Fact) -> bool {
 }
 
 /// The fact of a numeric operand: its register's, or the Number of its constant.
-fn operand_fact(scope: &Scope, state: &[Fact], operand: Operand) -> Fact {
+pub(super) fn operand_fact(scope: &Scope, state: &[Fact], operand: Operand) -> Fact {
     match (operand.register_index(), operand.kind()) {
         (Some(register), _) => state[usize::from(register)],
         (None, Some(OperandKind::Constant)) => scope

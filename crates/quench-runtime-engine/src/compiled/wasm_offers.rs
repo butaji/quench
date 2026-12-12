@@ -262,7 +262,7 @@ impl Vm {
         root_first: bool,
     ) -> Option<Rc<CompiledProgram>> {
         let diagnose = jit_diagnostics_enabled();
-        let started = diagnose.then(std::time::Instant::now);
+        let started = diagnose.then(quench_runtime::clock::host_instant);
         let root = jit_root_override().ok().flatten();
         let compiled = root
             .and_then(|root| {
@@ -297,7 +297,7 @@ impl Vm {
                 .programs
                 .get(program)
                 .is_some_and(|code| code.kind == quench_runtime::bytecode::ProgramKind::Wasm);
-        let started = diagnose.then(std::time::Instant::now);
+        let started = diagnose.then(quench_runtime::clock::host_instant);
         let compiled = jit_root_override()
             .ok()
             .and_then(|root| self.wasm_module_unit(program, root, false))
