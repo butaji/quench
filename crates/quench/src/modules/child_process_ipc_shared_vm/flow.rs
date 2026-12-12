@@ -213,10 +213,7 @@ impl IpcChannel {
             result.close_handles.extend(failed_handles);
             #[cfg(not(unix))]
             drop(failed_handles);
-            if !self.disconnected {
-                self.disconnected = true;
-                result.disconnected = true;
-            }
+            result.disconnected = self.report_disconnect();
         }
         result
     }
