@@ -278,7 +278,7 @@ pub fn decode_narrow_through<S: Stage>(
         #[inline(always)]
         |stage| {
             let shifted = stage.sar32_imm(narrow, NarrowLayout::CODE_SHIFT);
-            stage.or_imm(shifted, ValueLayout::INT_TAG)
+            super::super::value::int_word(stage, shifted)
         },
         #[inline(always)]
         |stage| {

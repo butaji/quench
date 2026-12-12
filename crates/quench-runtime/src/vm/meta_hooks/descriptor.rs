@@ -134,16 +134,12 @@ impl Vm {
             && self
                 .object_data(target)
                 .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
-        let mut kept_nil = false;
         for atom in undefined_atoms.into_iter().rev() {
             if !retain_nil || self.prototype_chain_defines_atom(target, atom) {
                 self.delete_typed_named_property(target, atom);
             } else {
-                kept_nil = true;
+                self.note_nil_retained_on_object(target, atom);
             }
-        }
-        if kept_nil {
-            self.note_nil_retained_on_object(target);
         }
     }
 
@@ -207,7 +203,7 @@ impl Vm {
                     && !self.prototype_chain_defines_atom(receiver, atom)
                 {
                     self.write_shape_slot(receiver, key, slot, Value::UNDEFINED);
-                    self.note_nil_retained_on_object(receiver);
+                    self.note_nil_retained_on_object(receiver, atom);
                 } else {
                     self.atom.meta_hooks.last_deleted_named = Some((receiver, atom));
                     self.delete_shape_slot(receiver, slot, key);

@@ -10,7 +10,7 @@ concept_twin string-order 0
 concept_twin to-int32 0
 concept_twin to-uint8-clamp 0
 concept_twin typeof-classifier 1
-concept_twin value-tag-test 24
+concept_twin value-tag-test 7
 concept_twin call-row 47
 concept_twin hand-clif 45
 concept_twin hand-stencil 8
@@ -18,11 +18,7 @@ concept_twin inliner 5
 concept_twin specializer 50
 concept_twin mode-read 15
 concept_twin stitch 0
-dod-bool-array crates/quench-runtime/src/compile/native_sources/constructors.rs 1
 dod-bool-array crates/quench-runtime/src/snapshot.rs 1
-dod-bool-array crates/quench-runtime/src/vm/atomics.rs 1
-dod-bool-array crates/quench-runtime/src/vm/embedding/property_inspection.rs 1
-dod-bool-array crates/quench-runtime/src/vm/promise.rs 1
 dod-cache crates/quench-lint/src/data_layout.rs 1
 dod-cache crates/quench/src/aot/assets.rs 1
 dod-cache crates/quench/src/bin/quench.rs 1
@@ -72,9 +68,7 @@ dod-dense-hash crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench-runtime/src/vm/value_serializer.rs 1
 dod-dense-hash crates/quench-wasm-test/src/shared_wast.rs 1
 dod-dense-hash quench-bench/src/bin/verify-fixed-work.rs 1
-hot-alloc crates/quench-runtime/src/vm/activation.rs::Continuation::roots 1
 hot-alloc crates/quench-runtime/src/vm/activation.rs::Continuation::unsnap 1
-magic crates/quench-runtime/src/bigint/digits.rs::div_rem_digits 1
 native_form StringCaseIndex 1
 inline_always_count total 4285
 inline_always_step crates/quench-runtime/src/vm/dispatch_frame/interpreter_frame.rs::InterpreterFrame<'a>::step_row 1

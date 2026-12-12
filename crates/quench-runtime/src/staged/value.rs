@@ -159,6 +159,14 @@ pub fn int_word<S: Stage>(stage: &mut S, payload: S::Word) -> S::Word {
     stage.or_imm(payload, ValueLayout::INT_TAG)
 }
 
+/// The payload of an int32 value word `bits`, the inverse of `int_word`: the word less the int tag,
+/// which for an int word is its zero-extended payload. A caller that has not tested the tag reads the
+/// result as the offset past it (an element frame's `index_offset`).
+#[inline(always)]
+pub fn int_payload<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
+    stage.add_imm(bits, ValueLayout::INT_TAG.wrapping_neg())
+}
+
 /// Whether `bits` is a direct string reference (`Value::as_direct_string`).
 #[inline(always)]
 pub fn is_direct_string<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {

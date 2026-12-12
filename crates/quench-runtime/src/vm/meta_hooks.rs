@@ -58,6 +58,9 @@ pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) nil_retained_proto_epoch: Option<u64>,
     pub(in crate::vm) proto_mutated_after_nil: bool,
     pub(in crate::vm) prototype_atoms: Vec<u64>,
+    /// Atoms some metatabled object holds as a retained `nil` slot: a prototype that gains one
+    /// would be shadowed by it.
+    pub(in crate::vm) nil_retained_atoms: Vec<u64>,
     pub(in crate::vm) last_deleted_named: Option<(Value, Atom)>,
 }
 
@@ -111,22 +114,11 @@ impl Vm {
 
     #[inline(always)]
     pub(in crate::vm) fn is_prototype_atom(&self, atom: Atom) -> bool {
-        let idx = atom as usize;
-        let word = idx / u64::BITS as usize;
-        self.atom
-            .meta_hooks
-            .prototype_atoms
-            .get(word)
-            .is_some_and(|bits| (bits & (1u64 << (idx % u64::BITS as usize))) != 0)
+        atom_bit(&self.atom.meta_hooks.prototype_atoms, atom)
     }
 
     pub(in crate::vm) fn mark_prototype_atom(&mut self, atom: Atom) {
-        let idx = atom as usize;
-        let word = idx / u64::BITS as usize;
-        if self.atom.meta_hooks.prototype_atoms.len() <= word {
-            self.atom.meta_hooks.prototype_atoms.resize(word + 1, 0);
-        }
-        self.atom.meta_hooks.prototype_atoms[word] |= 1u64 << (idx % u64::BITS as usize);
+        set_atom_bit(&mut self.atom.meta_hooks.prototype_atoms, atom);
     }
 
     pub(in crate::vm) fn mark_prototype_shape_atoms(&mut self, proto: Value) {
@@ -201,24 +193,57 @@ impl Vm {
         self.clear_meta_assumptions();
     }
 
-    /// Synchronizes lazy prototype-shape mutation invalidation after retaining a `nil` slot.
+    /// The prototype-shape count before an add of `key`, which `sync_prototype_nil_invalidation`
+    /// takes after it.
     #[inline(always)]
-    pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self) {
-        if let Some(epoch) = self.atom.meta_hooks.nil_retained_proto_epoch
-            && !self.atom.meta_hooks.proto_mutated_after_nil
-            && self.heap.prototype_shape_mutations() != epoch
-        {
-            self.note_prototype_mutation_after_nil();
+    pub(in crate::vm) fn prototype_mutations_before_add(&self) -> u64 {
+        self.heap.prototype_shape_mutations()
+    }
+
+    /// Synchronizes lazy prototype-shape mutation invalidation after an add of `key`, which found
+    /// the prototype-shape count at `before`. Where that add is the only prototype change since
+    /// the baseline, the hazard is that one atom: a prototype gaining an atom no retained `nil`
+    /// names moves the baseline (and names the atom a prototype's, for the store gate); any other
+    /// change latches.
+    #[inline(always)]
+    pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self, key: PropertyKey, before: u64) {
+        let Some(epoch) = self.atom.meta_hooks.nil_retained_proto_epoch else {
+            return;
+        };
+        let now = self.heap.prototype_shape_mutations();
+        if self.atom.meta_hooks.proto_mutated_after_nil || now == epoch {
+            return;
         }
+        self.settle_prototype_add(key, before == epoch && now == before.wrapping_add(1));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn settle_prototype_add(&mut self, key: PropertyKey, only_this_add: bool) {
+        let shadowed = match key {
+            PropertyKey::String(atom) => atom_bit(&self.atom.meta_hooks.nil_retained_atoms, atom),
+            _ => false,
+        };
+        if !only_this_add || shadowed {
+            self.note_prototype_mutation_after_nil();
+            return;
+        }
+        if let PropertyKey::String(atom) = key {
+            self.mark_prototype_atom(atom);
+        }
+        self.atom.meta_hooks.nil_retained_proto_epoch = Some(self.heap.prototype_shape_mutations());
     }
 
     #[inline]
-    pub(in crate::vm) fn note_nil_retained_on_object(&mut self, receiver: Value) {
-        if self.atom.meta_hooks.nil_retained_proto_epoch.is_none()
-            && self
-                .object_data(receiver)
-                .is_some_and(|data| data.has_meta_descriptor() && !data.proto().is_null())
+    pub(in crate::vm) fn note_nil_retained_on_object(&mut self, receiver: Value, atom: Atom) {
+        if !self
+            .object_data(receiver)
+            .is_some_and(|data| data.has_meta_descriptor() && !data.proto().is_null())
         {
+            return;
+        }
+        set_atom_bit(&mut self.atom.meta_hooks.nil_retained_atoms, atom);
+        if self.atom.meta_hooks.nil_retained_proto_epoch.is_none() {
             self.atom.meta_hooks.nil_retained_proto_epoch =
                 Some(self.heap.prototype_shape_mutations());
         }
@@ -264,7 +289,7 @@ impl Vm {
         if is_add_site || self.typed_undefined_store_needs_general(receiver, atom) {
             return true;
         }
-        self.note_nil_retained_on_object(receiver);
+        self.note_nil_retained_on_object(receiver, atom);
         false
     }
 
@@ -300,4 +325,21 @@ impl Vm {
     pub(in crate::vm) fn needs_meta_index_fallback(&self, data: &Object) -> bool {
         data.has_meta_descriptor() && (self.atom.meta_hooks.index_mutated || data.proto().is_null())
     }
+}
+
+/// Whether `atom`'s bit is set in an atom-indexed bitset.
+#[inline(always)]
+fn atom_bit(bits: &[u64], atom: Atom) -> bool {
+    let idx = atom as usize;
+    bits.get(idx / u64::BITS as usize)
+        .is_some_and(|word| word & (1u64 << (idx % u64::BITS as usize)) != 0)
+}
+
+fn set_atom_bit(bits: &mut Vec<u64>, atom: Atom) {
+    let idx = atom as usize;
+    let word = idx / u64::BITS as usize;
+    if bits.len() <= word {
+        bits.resize(word + 1, 0);
+    }
+    bits[word] |= 1u64 << (idx % u64::BITS as usize);
 }

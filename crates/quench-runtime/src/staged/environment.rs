@@ -95,6 +95,22 @@ pub(crate) fn dense_capture_store<S: Stage>(
     Some(())
 }
 
+/// `dense_capture_store` of a `value` that is no heap reference, which no barrier records whatever
+/// the environment's generation: a heap reference leaves at `miss`, nothing written.
+#[inline(always)]
+pub fn dense_immediate_capture_store<S: Stage>(
+    stage: &mut S,
+    slots: (S::Word, S::Word, S::Word),
+    slot: u16,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let heap = super::value::is_heap(stage, value);
+    let immediate = stage.not(heap);
+    stage.guard(immediate, miss)?;
+    dense_capture_store(stage, slots, slot, value, miss)
+}
+
 #[cfg(test)]
 /// The interpreter's `environment_slot_open` over the storage at `storage`: whether it wrote.
 ///
@@ -403,7 +419,8 @@ mod tests {
                 owner,
                 &[0, 1],
                 crate::bytecode::Resets::listed(&[]),
-                #[inline(always)] |_, _| None,
+                #[inline(always)]
+                |_, _| None,
             )
             .expect("a copy")
     }

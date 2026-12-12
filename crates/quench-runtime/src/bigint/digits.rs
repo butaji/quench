@@ -347,22 +347,25 @@ fn div_rem_digits<const M: usize, const N: usize>(
     let (a, b) = (&a[..m], &b[..n]);
     let shift = b[n - 1].leading_zeros();
     // Each shifted operand takes one more digit, which stays zero for the divisor.
-    with_scratch((m + SHIFT_CARRY_DIGITS) + (n + SHIFT_CARRY_DIGITS), |scratch| {
-        let (u, v) = scratch.split_at_mut(m + SHIFT_CARRY_DIGITS);
-        normalize(a, shift, u);
-        normalize(b, shift, v);
-        let v = &v[..n];
-        if n == 1 {
-            return divide_by_digit(u, m, shift, v[0], quotient, remainder);
-        }
-        let divisor = DoubleDivisor::new(v[n - 1], v[n - 2]);
-        divide_by_divisor(u, v, m, divisor, quotient);
-        denormalize(&u[..n], shift, remainder);
-        (
-            normalized_len(&quotient[..=m - n]),
-            normalized_len(&remainder[..n]),
-        )
-    })
+    with_scratch(
+        (m + SHIFT_CARRY_DIGITS) + (n + SHIFT_CARRY_DIGITS),
+        |scratch| {
+            let (u, v) = scratch.split_at_mut(m + SHIFT_CARRY_DIGITS);
+            normalize(a, shift, u);
+            normalize(b, shift, v);
+            let v = &v[..n];
+            if n == 1 {
+                return divide_by_digit(u, m, shift, v[0], quotient, remainder);
+            }
+            let divisor = DoubleDivisor::new(v[n - 1], v[n - PAIR_DIGITS]);
+            divide_by_divisor(u, v, m, divisor, quotient);
+            denormalize(&u[..n], shift, remainder);
+            (
+                normalized_len(&quotient[..=m - n]),
+                normalized_len(&remainder[..n]),
+            )
+        },
+    )
 }
 
 /// Divides the normalized `m + 1`-digit dividend `u` by one normalized digit: the quotient
