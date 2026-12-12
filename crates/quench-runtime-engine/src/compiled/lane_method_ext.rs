@@ -5,23 +5,12 @@ use super::*;
 /// Publishes compiled `code` of a region lowered with `body_signature_in_lane` to executable
 /// memory, and its entry.
 pub(super) fn publish_body(code: &[u8]) -> Option<(CodeMemory, BodyEntry)> {
-    let memory = publish_code(code)?;
+    let memory = super::code_heap::publishing("js-native", usize::MAX, || CodeMemory::new(code))?;
     // SAFETY: callers lower the region with `body_signature_in_lane`.
     let entry = unsafe { std::mem::transmute::<*mut u8, BodyEntry>(memory.pointer()) };
     Some((memory, entry))
 }
 
-/// `code` in executable memory, named for the profiler.
-pub(super) fn publish_code(code: &[u8]) -> Option<CodeMemory> {
-    let memory = CodeMemory::new(code)?;
-    write_perf_map(
-        "js-native",
-        memory.pointer() as usize,
-        code,
-        &[(0, code.len(), memory.pointer() as usize)],
-    );
-    Some(memory)
-}
 #[quench_macros::ext(CompiledVm2)]
 impl Vm {
     /// Room for one more element of `array` (a dense array, `dense_array_length`, whose
