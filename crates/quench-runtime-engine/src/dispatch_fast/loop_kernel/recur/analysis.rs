@@ -61,7 +61,9 @@ fn recurrence_inputs(shape: &Shape) -> BitSet {
     let mut work: Vec<u16> = shape
         .phis
         .iter()
-        .filter_map(|&(_, arg)| if let Arg::Col(n) = arg { Some(n) } else { None })
+        .map(|&(_, arg)| arg)
+        .chain(shape.bailouts.iter().flat_map(|b| [b.a, b.b]))
+        .filter_map(|arg| if let Arg::Col(n) = arg { Some(n) } else { None })
         .collect();
     while let Some(n) = work.pop() {
         let node = shape.nodes[usize::from(n)];

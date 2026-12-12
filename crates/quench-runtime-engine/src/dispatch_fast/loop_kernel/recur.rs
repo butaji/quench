@@ -166,15 +166,19 @@ impl Recurrence {
         }) {
             return None;
         }
-        Self::single(shape)
-            .or_else(|| {
-                let side = feeds_none(shape);
-                Some(Self {
-                    pass: Pass::Machine(super::machine::Machine::of(shape, &side)?),
-                    side,
-                })
+        let pass = if shape.bailouts.is_empty() {
+            Self::single(shape)
+        } else {
+            None
+        };
+        pass.or_else(|| {
+            let side = feeds_none(shape);
+            Some(Self {
+                pass: Pass::Machine(super::machine::Machine::of(shape, &side)?),
+                side,
             })
-            .filter(|recurrence| !recurrence.slower_than_records())
+        })
+        .filter(|recurrence| !recurrence.slower_than_records())
     }
 
     /// Whether the pass runs the body slower than the interpreter's int32 records would, so the
@@ -317,6 +321,10 @@ impl Recurrence {
         }
     }
 
+    pub(crate) fn reg_only(&self) -> bool {
+        matches!(&self.pass, Pass::Machine(machine) if machine.is_reg_only())
+    }
+
     pub(crate) fn run(
         &self,
         phis: &mut [f64],
@@ -324,11 +332,17 @@ impl Recurrence {
         scratch: &mut [f64],
         len: usize,
         iotas: Iotas,
-    ) {
+    ) -> usize {
         match &self.pass {
-            Pass::None => {}
-            Pass::Fold(fold) => run_fold(fold, phis, scalars, scratch, len, iotas),
-            Pass::Chain(chain) => run_chain(chain, phis, scalars, scratch, len, iotas),
+            Pass::None => len,
+            Pass::Fold(fold) => {
+                run_fold(fold, phis, scalars, scratch, len, iotas);
+                len
+            }
+            Pass::Chain(chain) => {
+                run_chain(chain, phis, scalars, scratch, len, iotas);
+                len
+            }
             Pass::Machine(machine) => machine.run(phis, scalars, scratch, len),
         }
     }

@@ -45,6 +45,7 @@ pub(super) struct Graph<'a> {
     pub(super) nodes: Vec<(SymOp, Sym, Sym)>,
     pub(super) stores: Vec<(u16, (u16, i32), Sym, u16)>,
     pub(super) loads: Vec<(u16, u16)>,
+    pub(super) bailouts: Vec<(NumberRelation, Sym, Sym)>,
     accesses: u16,
     pub(super) exact: bool,
 }
@@ -58,6 +59,7 @@ impl<'a> Graph<'a> {
             nodes: Vec::new(),
             stores: Vec::new(),
             loads: Vec::new(),
+            bailouts: Vec::new(),
             accesses: 0,
             exact: false,
         }
@@ -300,27 +302,45 @@ impl<'a> Graph<'a> {
         body: &[WideInstruction],
         start: usize,
         file: &mut [Sym],
+        bailout_spans: &[(usize, usize)],
     ) -> Option<()> {
-        // Each path also carries its share of the iterations' paths: a branch halves its path's
-        // share, a join adds the shares, and a join of every path (share 1) runs under `TRUE`.
         let mut paths: Vec<Option<(Sym, f64)>> = vec![None; body.len() + 1];
         paths[0] = Some((TRUE, 1.0));
         let mut guards: Vec<(u16, Sym)> = Vec::new();
         for (k, &instruction) in body.iter().enumerate() {
-            let Some((path, share)) = paths[k] else {
-                continue;
-            };
+            let Some((path, share)) = paths[k] else { continue; };
             Self::poison(&mut guards, file, path)?;
-            if instruction.op().control_flow_layout().jumps() {
-                let split = (k, start, body.len());
-                self.branch(instruction, split, file, &mut paths, (path, share))?;
+            if path == TRUE && let Some(&(_, target)) = bailout_spans.iter().find(|&&(s, _)| s == k) {
+                self.record_bailout(instruction, file)?;
+                self.join(&mut paths[target], (TRUE, 1.0))?;
             } else {
-                let predicate = (path, share);
-                self.predicated(instruction, file, &mut guards, &mut paths, k, predicate)?;
+                self.step_instruction(instruction, (k, start, body.len()), file, (&mut guards, &mut paths), (path, share))?;
             }
         }
-        let (end, _) = paths[body.len()]?;
-        Self::poison(&mut guards, file, end)
+        Self::poison(&mut guards, file, paths[body.len()]?.0)
+    }
+
+    fn step_instruction(
+        &mut self,
+        instruction: WideInstruction,
+        split: (usize, usize, usize),
+        file: &mut [Sym],
+        (guards, paths): (&mut Vec<(u16, Sym)>, &mut [Option<(Sym, f64)>]),
+        predicate: (Sym, f64),
+    ) -> Option<()> {
+        if instruction.op().control_flow_layout().jumps() {
+            self.branch(instruction, split, file, paths, predicate)
+        } else {
+            self.predicated(instruction, file, guards, paths, split.0, predicate)
+        }
+    }
+
+    fn record_bailout(&mut self, instruction: WideInstruction, file: &[Sym]) -> Option<()> {
+        let relation = NumberRelation::from_operator(instruction.binary_operator_field())?;
+        let a = self.arith_operand(self.operand(file, instruction.operand_b())?)?;
+        let b = self.arith_operand(self.operand(file, instruction.operand_c())?)?;
+        self.bailouts.push((relation, a, b));
+        Some(())
     }
 
     /// One instruction that is no jump, under its path's predicate (`pass`): a register's step as

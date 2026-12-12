@@ -171,16 +171,18 @@ fn bits(operation: NumberBitwise, a: f64, b: f64) -> f64 {
     })
 }
 
+/// `relation` of two Numbers as bool, as the staged relation row decides it.
+#[inline(always)]
+pub(crate) fn compare_bool(relation: NumberRelation, a: f64, b: f64) -> bool {
+    let mut stage = quench_runtime::vm::operations::PartialOrderStage;
+    relation.apply(&mut stage, a, b)
+}
+
 /// `relation` of two Numbers as 1 or 0, as the staged relation row decides it (a NaN operand
 /// fails every relation but `!=`).
 #[inline(always)]
 fn compare(relation: NumberRelation, a: f64, b: f64) -> f64 {
-    let mut stage = quench_runtime::vm::operations::PartialOrderStage;
-    if relation.apply(&mut stage, a, b) {
-        1.0
-    } else {
-        0.0
-    }
+    if compare_bool(relation, a, b) { 1.0 } else { 0.0 }
 }
 
 #[inline(always)]

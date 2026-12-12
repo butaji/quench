@@ -162,8 +162,26 @@ pub(crate) enum Scalar {
     },
 }
 
+/// A leading loop-exit guard at `header` (`while flag && counter < bound`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HeaderGuard {
+    pub(crate) register: u16,
+    pub(crate) continue_when_truthy: bool,
+    pub(crate) truth: quench_runtime::staged::TruthRule,
+}
+
+/// An isolated forward compare-jump bailout (`if a REL b { ... }`) inside the loop body.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bailout {
+    pub(crate) relation: NumberRelation,
+    pub(crate) a: Arg,
+    pub(crate) b: Arg,
+}
+
 /// A loop kernel's shape (module documentation).
 pub(crate) struct Shape {
+    pub(crate) header_guard: Option<HeaderGuard>,
+    pub(crate) bailouts: Vec<Bailout>,
     /// `affines[counter] REL scalars[bound]` is the loop's test.
     pub(crate) counter: u8,
     pub(crate) relation: NumberRelation,
@@ -221,27 +239,6 @@ impl Scalar {
     }
 }
 
-/// The registers `body` writes.
-fn written(body: &[WideInstruction], registers: usize) -> Option<BitSet> {
-    let mut written = BitSet::new(registers);
-    for instruction in body {
-        for register in instruction.written_registers() {
-            written.checked_insert(usize::from(register))?;
-        }
-    }
-    Some(written)
-}
-
-/// Whether `instruction` writes a numeric local besides its result, which no kernel models.
-fn writes_local(instruction: WideInstruction) -> bool {
-    let stores = quench_runtime::staged::meaning_facts::is_element_write_operation(
-        crate::compiled::decoded(instruction).as_ref(),
-    );
-    !stores
-        && !quench_runtime::staged::does_nothing(instruction.op())
-        && instruction.numeric_local_target().is_some()
-}
-
 /// Which registers pass 1 found inductions: written, and their value at the end is the register
 /// itself plus a step (`i += 1`, `i -= h`).
 fn inductions_found(file: &[Sym], written: &BitSet) -> BitSet {
@@ -256,42 +253,27 @@ fn inductions_found(file: &[Sym], written: &BitSet) -> BitSet {
 }
 
 impl Shape {
-    /// The shape of the loop whose backward jump at `backedge` goes to `header`, if it has a
-    /// kernel: `header..test` recomputes values before the test, `test` leaves the loop to
-    /// just past the jump, and `test + 1..backedge` is the body.
+    /// The shape of the loop whose backward jump at `backedge` goes to `header`, with optional
+    /// guarded header and isolated forward bailout branches (`allow_bailouts`).
     pub(crate) fn of(
-        decoded: &[WideInstruction],
-        constants: &[Value],
-        registers: usize,
-        header: usize,
-        backedge: usize,
+        decoded: &[WideInstruction], constants: &[Value], registers: usize,
+        header: usize, backedge: usize, allow_bailouts: bool,
     ) -> Option<Self> {
-        let leaves = |instruction: &WideInstruction| instruction.op().control_flow_layout().jumps();
-        let test = header + decoded[header..backedge].iter().position(leaves)?;
-        let (pre, body) = (&decoded[header..test], &decoded[test + 1..backedge]);
-        let jump = decoded[test];
-        if !quench_runtime::staged::compare_jump(jump.op())
-            || jump.jump_target() as usize != backedge + 1
-        {
-            return None;
-        }
-        let relation = NumberRelation::from_operator(jump.binary_operator_field())?;
-        let written = written(&decoded[header..backedge], registers)?;
-        // Pass 1: every register as its own start value finds the inductions.
+        let (header_guard, test, relation, spans, written) =
+            bailout::prepare_shape(decoded, registers, header, backedge, allow_bailouts)?;
+        let pre_start = if header_guard.is_some() { header + 1 } else { header };
+        let (pre, body) = (&decoded[pre_start..test], &decoded[test + 1..backedge]);
         let all = BitSet::from_fn(registers, |_| true);
-        let mut first = Graph::new(constants, &all, &written);
-        let mut file = identity(registers);
-        first.pass(pre, header, &mut file)?;
-        first.pass(body, test + 1, &mut file)?;
+        let (mut first, mut file) = (Graph::new(constants, &all, &written), identity(registers));
+        first.pass(pre, pre_start, &mut file, &[])?;
+        first.pass(body, test + 1, &mut file, &spans)?;
         let induction = inductions_found(&file, &written);
-        // Pass 2: recurrences start as `Phi`.
-        let mut file = recurrence_starts(&written, &induction);
-        let mut graph = Graph::new(constants, &induction, &written);
-        graph.pass(pre, header, &mut file)?;
-        let left = graph.operand(&file, jump.operand_b())?;
-        let right = graph.operand(&file, jump.operand_c())?;
-        graph.pass(body, test + 1, &mut file)?;
-        Lowering::new(&induction, &written).lower(graph, &file, (left, relation, right))
+        let (mut file, mut graph) = (recurrence_starts(&written, &induction), Graph::new(constants, &induction, &written));
+        graph.pass(pre, pre_start, &mut file, &[])?;
+        let left = graph.operand(&file, decoded[test].operand_b())?;
+        let right = graph.operand(&file, decoded[test].operand_c())?;
+        graph.pass(body, test + 1, &mut file, &spans)?;
+        Lowering::new(&induction, &written).lower(graph, &file, (left, relation, right), header_guard)
     }
 }
 
@@ -456,6 +438,17 @@ impl<'a> Lowering<'a> {
     }
 }
 
+mod bailout;
 mod graph;
 pub(crate) mod lower;
 mod symbolic;
+
+/// Whether `instruction` writes a numeric local besides its result, which no kernel models.
+fn writes_local(instruction: WideInstruction) -> bool {
+    let stores = quench_runtime::staged::meaning_facts::is_element_write_operation(
+        crate::compiled::decoded(instruction).as_ref(),
+    );
+    !stores
+        && !quench_runtime::staged::does_nothing(instruction.op())
+        && instruction.numeric_local_target().is_some()
+}

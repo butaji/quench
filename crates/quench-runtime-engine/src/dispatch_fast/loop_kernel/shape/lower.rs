@@ -4,41 +4,33 @@ use super::*;
 impl Lowering<'_> {
     /// The shape of `graph`, whose pass ended with the register file `file`.
     pub(crate) fn lower(
-        mut self,
-        graph: Graph,
-        file: &[Sym],
-        test: (Sym, NumberRelation, Sym),
+        mut self, graph: Graph, file: &[Sym],
+        test: (Sym, NumberRelation, Sym), header_guard: Option<HeaderGuard>,
     ) -> Option<Shape> {
-        // A loop with no array access is a kernel too: its recurrences and temps run in the
-        // scalar pass, one Rust loop over the iterations (C-shaped code runs as C).
-        let mut nodes = Vec::with_capacity(graph.nodes.len());
-        for &node in &graph.nodes {
-            nodes.push(self.node(node)?);
-        }
-        let stores = self.stores(&graph)?;
-        let (counter, relation, bound) = self.test(test)?;
-        let inductions = self.inductions(file)?;
+        let mut nodes = graph.nodes.iter().map(|&n| self.node(n)).collect::<Option<Vec<_>>>()?;
+        let (stores, bailouts) = (self.stores(&graph)?, self.bailouts(&graph.bailouts)?);
+        let ((counter, relation, bound), inductions) = (self.test(test)?, self.inductions(file)?);
         let (phis, temps, guarded) = self.finals(file)?;
         self.affine_steps(&inductions, &stores)?;
-        mark_dead(&mut nodes, &phis, &temps, &stores);
+        mark_dead(&mut nodes, &phis, &temps, &stores, &bailouts);
         let seq = sequential(&mut nodes, &phis);
         Some(Shape {
-            counter,
-            relation,
-            bound,
-            scalars: self.scalars,
-            affines: self.affines,
-            bases: self.bases,
-            nodes,
-            seq,
-            stores,
-            loads: graph.loads,
-            phis,
-            inductions,
-            temps,
-            guarded,
-            exact: graph.exact,
+            header_guard, bailouts, counter, relation, bound,
+            scalars: self.scalars, affines: self.affines, bases: self.bases,
+            nodes, seq, stores, loads: graph.loads, phis, inductions, temps, guarded, exact: graph.exact,
         })
+    }
+
+    fn bailouts(&mut self, raw: &[(NumberRelation, Sym, Sym)]) -> Option<Vec<Bailout>> {
+        raw.iter()
+            .map(|&(relation, a, b)| {
+                Some(Bailout {
+                    relation,
+                    a: self.arg(a)?,
+                    b: self.arg(b)?,
+                })
+            })
+            .collect()
     }
 
     /// Gives each affine value its induction's step, then checks that the stores write disjoint
@@ -126,13 +118,20 @@ impl Lowering<'_> {
     }
 }
 
-/// Marks the operators no recurrence, temp or store reads, directly or through other nodes.
-fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stores: &[Store]) {
+/// Marks the operators no recurrence, temp, store or bailout reads, directly or through other nodes.
+fn mark_dead(
+    nodes: &mut [Node],
+    phis: &[(u16, Arg)],
+    temps: &[(u16, Arg)],
+    stores: &[Store],
+    bailouts: &[Bailout],
+) {
     let mut live = BitSet::new(nodes.len());
     let mut work: Vec<u16> = phis
         .iter()
         .chain(temps)
         .map(|&(_, arg)| arg)
+        .chain(bailouts.iter().flat_map(|b| [b.a, b.b]))
         .chain(stores.iter().filter_map(|store| match store.value {
             StoreValue::Number(arg) => Some(arg),
             StoreValue::Immediate(_) | StoreValue::Register(_) => None,

@@ -96,27 +96,37 @@ fn drop_dead_temps(
 ) -> bool {
     let guarded = shape.guarded.is_empty();
     let Some(masks) = live else { return guarded };
-    let Some(width) = super::int_kinds::covered(masks) else {
+    let Some(width) = super::int_kinds::covered(masks) else { return guarded };
+    let Some(exit) = loop_exit(decoded, header, backedge, shape.header_guard.is_some()) else {
         return guarded;
     };
-    let Some(exit) = loop_exit(decoded, header, backedge) else {
+    let Some(after) = (exit == backedge + 1).then(|| masks.get(exit)).flatten() else {
         return guarded;
     };
-    if exit != backedge + 1 {
-        return guarded;
-    }
-    let Some(after) = masks.get(exit) else {
-        return guarded;
+    let check_head = !shape.bailouts.is_empty() || shape.header_guard.is_some();
+    let head_mask = if check_head {
+        let Some(m) = masks.get(header) else { return false };
+        Some(m)
+    } else {
+        None
     };
-    let live =
-        |register: u16| usize::from(register) >= width || after.contains(usize::from(register));
-    shape.temps.retain(|&(register, _)| live(register));
-    !shape.guarded.iter().any(|&register| live(register))
+    let live = |reg: u16| {
+        let i = usize::from(reg);
+        i >= width || after.contains(i) || head_mask.is_some_and(|m| m.contains(i))
+    };
+    shape.temps.retain(|&(reg, _)| live(reg));
+    !shape.guarded.iter().any(|&reg| live(reg))
 }
 
-/// The target of the first compare-and-jump in `header..=backedge`: the loop's exit.
-fn loop_exit(decoded: &[WideInstruction], header: usize, backedge: usize) -> Option<usize> {
-    (header..=backedge)
+/// The target of the loop's counted compare-and-jump in `header..=backedge`: the loop's exit.
+fn loop_exit(
+    decoded: &[WideInstruction],
+    header: usize,
+    backedge: usize,
+    has_header_guard: bool,
+) -> Option<usize> {
+    let start = if has_header_guard { header + 1 } else { header };
+    (start..=backedge)
         .find(|&pc| facts::is_compare_jump(decoded[pc]))
         .map(|pc| decoded[pc].jump_target() as usize)
 }
@@ -179,17 +189,21 @@ impl LoopKernel {
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
         allow_machine: bool,
     ) -> Option<(Shape, recur::Recurrence)> {
-        let mut shape = Shape::of(
-            decoded,
-            constants,
-            usize::from(function.registers),
-            header,
-            backedge,
-        )?;
-        (drop_dead_temps(&mut shape, decoded, header, backedge, live)
-            && never_number_scalar(&shape, decoded, constants).is_none())
-        .then(|| pass(&shape, allow_machine).map(|recurrence| (shape, recurrence)))
-        .flatten()
+        let try_shape = |allow_bailouts| {
+            let mut shape = Shape::of(
+                decoded,
+                constants,
+                usize::from(function.registers),
+                header,
+                backedge,
+                allow_bailouts,
+            )?;
+            (drop_dead_temps(&mut shape, decoded, header, backedge, live)
+                && never_number_scalar(&shape, decoded, constants).is_none())
+            .then(|| pass(&shape, allow_machine).map(|recurrence| (shape, recurrence)))
+            .flatten()
+        };
+        try_shape(false).or_else(|| try_shape(true))
     }
     /// Whether the kernel runs the loop in fewer instructions than a tier's rows (`Recurrence::beats_rows`); a word fold over a non-integer constant (`k * 0.5`) declines its every chunk.
     pub(crate) fn beats_rows(

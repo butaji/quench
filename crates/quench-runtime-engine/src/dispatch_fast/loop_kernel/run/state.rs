@@ -47,6 +47,7 @@ pub(crate) struct State {
     pub limit: u64,
     pub chunk: usize,
     pub carried_scalar: bool,
+    pub exact_ok: (u32, u32),
 }
 
 #[quench_macros::ext(StateOps1)]
@@ -63,5 +64,6 @@ impl State {
         limit: 0,
         chunk: CHUNK,
         carried_scalar: false,
+        exact_ok: (u32::MAX, u32::MAX),
     };
 }

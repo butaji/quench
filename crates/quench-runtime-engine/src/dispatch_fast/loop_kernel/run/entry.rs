@@ -11,27 +11,21 @@ impl LoopKernel {
     /// The run's entry facts, or `None` where the kernel runs nothing.
     /// Every slot the shape uses is written here or by the run before it is read; the rest
     /// keep what an earlier run left and are never read.
-    pub(super) fn enter(
-        &self,
-        cx: *mut LaneContext,
-        r: Registers,
-        state: &mut State,
-    ) -> Option<()> {
+    pub(super) fn enter(&self, cx: *mut LaneContext, r: Registers, state: &mut State) -> Option<()> {
         let shape = &self.shape;
-        state.chunk = CHUNK;
-        state.carried_scalar = false;
+        if shape.header_guard.is_some_and(|g| !guard_allows(cx, r, g)) {
+            state.chunk = DECLINE_COUNTED;
+            return None;
+        }
+        (state.chunk, state.carried_scalar) = (CHUNK, false);
         self.affines(r, state)?;
-        let int32_trips = self.int32_trips(r)?;
-        let start = state.firsts[usize::from(shape.counter)];
-        let scalar_floats = self.scalars(cx, state, r)?;
-        let step = state.steps[usize::from(shape.counter)];
-        state.trip = trip_count(
-            start as f64,
-            step as f64,
-            shape.relation,
+        let (int32_trips, scalar_floats) = (self.int32_trips(r)?, self.scalars(cx, state, r)?);
+        let (start, step, bound) = (
+            state.firsts[usize::from(shape.counter)] as f64,
+            state.steps[usize::from(shape.counter)] as f64,
             state.scalars[usize::from(shape.bound)],
-        )
-        .min(int32_trips);
+        );
+        state.trip = trip_count(start, step, shape.relation, bound).min(int32_trips);
         if state.trip < KERNEL_MIN_TRIP {
             self.note_decline();
             state.chunk = DECLINE_COUNTED;
@@ -39,14 +33,10 @@ impl LoopKernel {
         }
         let phi_floats = self.entry_phis(r, state)?;
         self.entry_spans(cx, r, state)?;
-        if shape.exact && !exact_floats_sound(shape, state, scalar_floats, phi_floats) {
-            return None;
-        }
+        check_exact_floats(shape, state, scalar_floats, phi_floats)?;
         self.prepare_direct_stores(r, state)?;
         state.limit = self.limit(state)?;
-        let (chunk, carried) = self.chunk_plan(state)?;
-        state.carried_scalar = carried;
-        state.chunk = chunk;
+        (state.chunk, state.carried_scalar) = self.chunk_plan(state)?;
         Some(())
     }
 
@@ -199,7 +189,11 @@ impl LoopKernel {
             chunk = chunk.min(next);
             carried |= store_carried;
         }
-        if carried && (!self.shape.phis.is_empty() || !self.shape.temps.is_empty()) {
+        if carried
+            && (!self.shape.phis.is_empty()
+                || !self.shape.temps.is_empty()
+                || !self.shape.bailouts.is_empty())
+        {
             return None;
         }
         Some((chunk, carried))
@@ -269,6 +263,25 @@ fn length_scalar(cx: *mut LaneContext, base: Value, atom: u32) -> Option<(f64, b
     }
 }
 
+#[inline]
+fn check_exact_floats(shape: &Shape, state: &mut State, scalar_floats: u32, phi_floats: u32) -> Option<()> {
+    if !shape.exact || (shape.bases.is_empty() && state.exact_ok == (scalar_floats, phi_floats)) {
+        return Some(());
+    }
+    exact_floats_sound(shape, state, scalar_floats, phi_floats).then_some(())?;
+    if shape.bases.is_empty() {
+        state.exact_ok = (scalar_floats, phi_floats);
+    }
+    Some(())
+}
+
+#[inline]
+fn guard_allows(cx: *mut LaneContext, r: Registers, guard: super::super::shape::HeaderGuard) -> bool {
+    // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane run.
+    let vm = unsafe { vm(cx) };
+    vm.truthy_under(r.get(guard.register), guard.truth) == guard.continue_when_truthy
+}
+
 #[inline(always)]
 fn scalar_number(value: Value) -> Option<(f64, bool)> {
     Some((value.as_number()?, value.as_int().is_none()))
@@ -293,44 +306,24 @@ fn overlaps((a, a_length): (usize, usize), (b, b_length): (usize, usize)) -> boo
 
 /// The span of an array kernel accesses: a record array's or a typed array's elements.
 fn span(vm: &mut Vm, base: Value) -> Option<Span> {
-    // A double backing first: `array_storage_span` treats it as no span, and reads one
-    // only by widening it for good.
     if let Some((words, readable, writable, origin)) = vm.array_double_span(base) {
         return Some(Span {
-            base,
-            values: words.as_ptr().cast(),
-            readable,
-            writable,
-            typed: None,
-            double: true,
-            holes_writable: false,
-            origin,
+            base, values: words.as_ptr().cast(), readable, writable,
+            typed: None, double: true, holes_writable: false, origin,
         });
     }
     if let Some((values, readable, writable, origin)) = vm.array_storage_span(base) {
         let holes_writable = writable > 0 && vm.array_holes_writable(base);
         return Some(Span {
-            base,
-            values: values.as_ptr(),
-            readable,
-            writable,
-            typed: None,
-            double: false,
-            holes_writable,
-            origin,
+            base, values: values.as_ptr(), readable, writable,
+            typed: None, double: false, holes_writable, origin,
         });
     }
     let typed = vm.typed_array_span(base)?;
     let writable = if typed.writable { typed.length } else { 0 };
     Some(Span {
-        base,
-        values: typed.first.cast(),
-        readable: typed.length,
-        writable,
-        typed: Some((typed.kind, typed.store)),
-        double: false,
-        holes_writable: false,
-        origin: 0,
+        base, values: typed.first.cast(), readable: typed.length, writable,
+        typed: Some((typed.kind, typed.store)), double: false, holes_writable: false, origin: 0,
     })
 }
 

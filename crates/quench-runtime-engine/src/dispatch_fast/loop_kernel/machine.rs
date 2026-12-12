@@ -10,12 +10,19 @@ use super::run::CHUNK;
 use super::shape::{Arg, Shape};
 use crate::ext_traits::*;
 
+use quench_runtime::vm::operations::NumberRelation;
+
 /// Registers of a machine's file.
 const REGISTERS: usize = 64;
+/// Compact register file capacity for `reg_only` kernels.
+const SMALL_REGISTERS: usize = 16;
 /// Recurrences a machine carries.
 const MAX_RECURRENCES: usize = 16;
 /// The recurrence block of a machine with few recurrences.
 const SMALL_BLOCK: usize = 4;
+
+mod reg;
+use reg::{RegBailout, RegStep, try_reg_only};
 
 /// The registers `count` recurrences hold.
 fn block(count: usize) -> usize {
@@ -75,12 +82,24 @@ fn kind(code: Code, a: u32, b: u32) -> Kind {
     Kind(op * ARITH_FORMS + forms)
 }
 
+#[derive(Clone, Copy)]
+struct MachineBailout {
+    relation: NumberRelation,
+    a: u32,
+    b: u32,
+}
+
 pub struct Machine {
     pub steps: Vec<Step>,
     /// (register, scalar slot) for each scalar a step reads.
     pub scalars: Vec<(u8, u8)>,
     /// Each recurrence's value at the iteration's end.
     pub finals: Vec<u32>,
+    bailouts: Vec<MachineBailout>,
+    reg_steps: Vec<RegStep>,
+    reg_finals: [u8; SMALL_BLOCK],
+    reg_bailouts: Vec<RegBailout>,
+    reg_only: bool,
 }
 
 /// The next free register of a machine's file, taken from `next`.
@@ -145,6 +164,54 @@ fn finals_of(
         .collect()
 }
 
+/// Lowers shape bailouts to machine operands, allocating scalar registers as needed.
+fn bailouts_of(
+    shape: &Shape,
+    next: &mut usize,
+    registers: &[u8; NODE_REGISTER_SLOTS],
+    scalars: &mut Vec<(u8, u8)>,
+) -> Option<Vec<MachineBailout>> {
+    shape
+        .bailouts
+        .iter()
+        .map(|bailout| {
+            Some(MachineBailout {
+                relation: bailout.relation,
+                a: operand_of(shape, bailout.a, next, registers, scalars)?,
+                b: operand_of(shape, bailout.b, next, registers, scalars)?,
+            })
+        })
+        .collect()
+}
+
+/// Builds `steps` for all non-`side` sequential nodes.
+fn build_steps(
+    shape: &Shape,
+    side: &[u16],
+    (next, registers, scalars): (&mut usize, &mut [u8; NODE_REGISTER_SLOTS], &mut Vec<(u8, u8)>),
+    dump: u32,
+) -> Option<Vec<Step>> {
+    let mut steps = Vec::with_capacity(shape.seq.len());
+    for &id in shape.seq.iter().filter(|id| !side.contains(id)) {
+        let node = shape.nodes[usize::from(id)];
+        let a = operand_of(shape, node.a, next, registers, scalars)?;
+        let b = operand_of(shape, node.b, next, registers, scalars)?;
+        let register = take(next)?;
+        *registers.get_mut(usize::from(id))? = register;
+        let out = out_column(shape, side, id, dump)?;
+        let code = Code::of(node.op, true);
+        steps.push(Step {
+            kind: kind(code, a, b),
+            code,
+            a: a & !REGISTER,
+            b: b & !REGISTER,
+            register,
+            out,
+        });
+    }
+    Some(steps)
+}
+
 #[quench_macros::ext(MachineOps1)]
 impl Machine {
     /// The machine running the scalar pass's nodes but `side`'s.
@@ -154,35 +221,31 @@ impl Machine {
             return None;
         }
         let dump = u32::try_from(shape.nodes.len() * CHUNK).ok()?;
-        // The recurrences hold a fixed block of registers, so an iteration's end copies a
-        // block of constant size (`block`).
         let mut next = block(count);
         let mut registers = [u8::MAX; NODE_REGISTER_SLOTS];
         let mut scalars: Vec<(u8, u8)> = Vec::new();
-        let mut steps = Vec::with_capacity(shape.seq.len());
-        for &id in shape.seq.iter().filter(|id| !side.contains(id)) {
-            let node = shape.nodes[usize::from(id)];
-            let a = operand_of(shape, node.a, &mut next, &registers, &mut scalars)?;
-            let b = operand_of(shape, node.b, &mut next, &registers, &mut scalars)?;
-            let register = take(&mut next)?;
-            *registers.get_mut(usize::from(id))? = register;
-            let out = out_column(shape, side, id, dump)?;
-            let code = Code::of(node.op, true);
-            steps.push(Step {
-                kind: kind(code, a, b),
-                code,
-                a: a & !REGISTER,
-                b: b & !REGISTER,
-                register,
-                out,
-            });
-        }
+        let steps = build_steps(shape, side, (&mut next, &mut registers, &mut scalars), dump)?;
         let finals = finals_of(shape, &mut next, &registers, &mut scalars)?;
+        let bailouts = bailouts_of(shape, &mut next, &registers, &mut scalars)?;
+        let (reg_only, reg_steps, reg_finals, reg_bailouts) =
+            match try_reg_only(shape, side, &steps, (&finals, &bailouts, &scalars, dump), (next, count)) {
+                Some((rs, rf, rb)) => (true, rs, rf, rb),
+                None => (false, Vec::new(), [0; SMALL_BLOCK], Vec::new()),
+            };
         Some(Self {
             steps,
             scalars,
             finals,
+            bailouts,
+            reg_steps,
+            reg_finals,
+            reg_bailouts,
+            reg_only,
         })
+    }
+
+    pub(crate) fn is_reg_only(&self) -> bool {
+        self.reg_only
     }
 
     /// Whether a step is a bitwise operator.
@@ -197,7 +260,14 @@ impl Machine {
         1
     }
 
-    pub(crate) fn run(&self, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize) {
+    pub(crate) fn run(&self, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize) -> usize {
+        if self.reg_only {
+            return self.run_reg(phis, scalars, len);
+        }
+        self.run_general(phis, scalars, scratch, len)
+    }
+
+    fn run_general(&self, phis: &mut [f64], scalars: &[f64], scratch: &mut [f64], len: usize) -> usize {
         let mut file = [0.0f64; REGISTERS];
         let count = phis.len();
         file[..count].copy_from_slice(phis);
@@ -208,30 +278,47 @@ impl Machine {
         let registers = file.as_mut_ptr();
         let mut next = [0.0f64; MAX_RECURRENCES];
         for k in 0..len {
-            // SAFETY: a register index is below `REGISTERS` (`Machine::of`), a row offset is
-            // a column's start inside `scratch` (`Recurrence::columns`), and
-            // `k < len <= CHUNK`.
+            // SAFETY: register/row indices are validated by `Machine::of` and `len <= CHUNK`.
             unsafe {
                 let row = base.add(k);
                 for step in &self.steps {
                     step.run(registers, row);
                 }
-                for (slot, &operand) in next.iter_mut().zip(&self.finals) {
-                    let index = (operand & !REGISTER) as usize;
-                    *slot = if operand & REGISTER != 0 {
-                        *registers.add(index)
-                    } else {
-                        *row.add(index)
-                    };
+                if !self.bailouts.is_empty() && self.bailout_triggered(registers, row) {
+                    phis.copy_from_slice(&file[..count]);
+                    return k;
                 }
-                if block(count) == SMALL_BLOCK {
-                    std::ptr::copy_nonoverlapping(next.as_ptr(), registers, SMALL_BLOCK);
-                } else {
-                    std::ptr::copy_nonoverlapping(next.as_ptr(), registers, MAX_RECURRENCES);
-                }
+                self.advance_general(registers, row, &mut next, count);
             }
         }
         phis.copy_from_slice(&file[..count]);
+        len
+    }
+
+    /// # Safety
+    /// Caller guarantees `registers` and `row` cover `Machine`'s validated indices.
+    unsafe fn advance_general(&self, registers: *mut f64, row: *mut f64, next: &mut [f64; MAX_RECURRENCES], count: usize) {
+        // SAFETY: indices validated by `Machine::of`.
+        unsafe {
+            for (slot, &operand) in next.iter_mut().zip(&self.finals) {
+                let index = (operand & !REGISTER) as usize;
+                *slot = if operand & REGISTER != 0 { *registers.add(index) } else { *row.add(index) };
+            }
+            let copy_count = if block(count) == SMALL_BLOCK { SMALL_BLOCK } else { MAX_RECURRENCES };
+            std::ptr::copy_nonoverlapping(next.as_ptr(), registers, copy_count);
+        }
+    }
+
+    /// # Safety
+    /// Caller guarantees `registers` and `row` cover `Machine`'s validated indices.
+    unsafe fn bailout_triggered(&self, registers: *mut f64, row: *mut f64) -> bool {
+        let read = |op: u32| unsafe {
+            let idx = (op & !REGISTER) as usize;
+            if op & REGISTER != 0 { *registers.add(idx) } else { *row.add(idx) }
+        };
+        self.bailouts
+            .iter()
+            .any(|b| super::run::compare_bool(b.relation, read(b.a), read(b.b)))
     }
 }
 

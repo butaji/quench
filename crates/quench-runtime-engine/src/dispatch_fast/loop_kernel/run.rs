@@ -14,7 +14,7 @@ mod store;
 mod trips;
 
 use ops::{Column, operate};
-pub(crate) use ops::{apply, arith};
+pub(crate) use ops::{apply, arith, compare_bool};
 pub(crate) use quench_runtime::staged::value::safe_int32;
 pub(crate) use state::State;
 pub use state::StateOps1;
@@ -55,8 +55,11 @@ impl LoopKernel {
         if scratch.len() < columns {
             scratch.resize(columns, 0.0);
         }
-        let done = self.chunks(state, scratch, cx, ip);
+        let (done, bailed) = self.chunks(state, scratch, cx, ip);
         if done == 0 {
+            if bailed {
+                self.note_decline();
+            }
             return false;
         }
         let earned = done.min(u64::from(MAX_KERNEL_CREDITS)) as u32;
@@ -69,19 +72,24 @@ impl LoopKernel {
         true
     }
 
-    /// The run's chunks from its first iteration, until the limit, the run's safepoint, or a
-    /// chunk the kernel does not compute (the loop's records then run from there): the iterations
-    /// the chunks ran.
-    fn chunks(&self, state: &mut State, scratch: &mut [f64], cx: *mut LaneContext, ip: Ip) -> u64 {
+    /// The run's chunks from its first iteration, until the limit, a bailout, the run's safepoint,
+    /// or a chunk the kernel does not compute: `(done, bailed)`.
+    fn chunks(
+        &self,
+        state: &mut State,
+        scratch: &mut [f64],
+        cx: *mut LaneContext,
+        ip: Ip,
+    ) -> (u64, bool) {
         let mut done = 0u64;
+        let mut bailed_out = false;
         while done < state.limit {
             let len = (state.limit - done).min(state.chunk as u64) as usize;
-            let (ran, ok) = if state.carried_scalar {
-                self.carried_chunk(state, done, len)
-            } else if self.chunk(state, scratch, done, len) {
-                (len, true)
+            let (ran, ok, bailed) = if state.carried_scalar {
+                let (r, o) = self.carried_chunk(state, done, len);
+                (r, o, false)
             } else {
-                (0, false)
+                self.chunk(state, scratch, done, len)
             };
             done += ran as u64;
             if !ok {
@@ -89,17 +97,43 @@ impl LoopKernel {
                 self.stand_down(unsafe { (*cx).base }, ip);
                 break;
             }
+            if bailed {
+                bailed_out = true;
+                break;
+            }
             if script_below_floor(cx) {
                 break;
             }
         }
-        done
+        (done, bailed_out)
     }
 
-    /// One chunk of `len` iterations from iteration `done`; `false` where it committed nothing.
-    fn chunk(&self, state: &mut State, scratch: &mut [f64], done: u64, len: usize) -> bool {
-        if !self.columns(state, scratch, done, len) {
-            return false;
+    fn no_column_inputs(&self) -> bool {
+        self.shape.loads.is_empty()
+            && self.shape.stores.is_empty()
+            && self.recurrence.reg_only()
+            && self.shape.temps.iter().all(|&(_, arg)| !matches!(arg, Arg::Col(_)))
+    }
+
+    /// Scans `0..len` for the earliest bailout on non-phi loops.
+    fn bailout_prefix(&self, state: &State, scratch: &[f64], done: u64, len: usize) -> usize {
+        for k in 0..len {
+            let hit = self.shape.bailouts.iter().any(|b| {
+                let a = self.value(state, scratch, b.a, k, done);
+                let rhs = self.value(state, scratch, b.b, k, done);
+                compare_bool(b.relation, a, rhs)
+            });
+            if hit {
+                return k;
+            }
+        }
+        len
+    }
+
+    /// One chunk of `len` iterations from iteration `done`: `(ran, ok, bailed)`.
+    fn chunk(&self, state: &mut State, scratch: &mut [f64], done: u64, len: usize) -> (usize, bool, bool) {
+        if !self.no_column_inputs() && !self.columns(state, scratch, done, len) {
+            return (0, false, false);
         }
         let phis = self.shape.phis.len();
         let iotas = super::recur::Iotas {
@@ -107,17 +141,24 @@ impl LoopKernel {
             steps: &state.steps,
             done,
         };
-        self.recurrence
+        let mut ran = self
+            .recurrence
             .run(&mut state.phis[..phis], &state.scalars, scratch, len, iotas);
+        if !self.shape.bailouts.is_empty() && self.shape.phis.is_empty() {
+            ran = self.bailout_prefix(state, scratch, done, ran);
+        }
+        if ran == 0 {
+            return (0, true, true);
+        }
         for &id in self.recurrence.side() {
-            self.operator_column(state, scratch, usize::from(id), len);
+            self.operator_column(state, scratch, usize::from(id), ran);
         }
-        if !self.stores_present(state, done, len) {
-            return false;
+        if !self.stores_present(state, done, ran) {
+            return (0, false, false);
         }
-        self.commit(state, scratch, done, len);
-        self.finals(state, scratch, done, len);
-        true
+        self.commit(state, scratch, done, ran);
+        self.finals(state, scratch, done, ran);
+        (ran, true, ran < len)
     }
 
     /// The value `arg` has at the chunk's iteration `k` (`done + k` of the run), after the
