@@ -103,7 +103,6 @@ impl Op {
     }
 
     /// A binary operation whose arithmetic `binary_operator` names.
-    #[allow(dead_code)]
     pub const fn is_binary_arithmetic(self) -> bool {
         self.traits()
             .has(crate::bytecode::Traits::ARITHMETIC_BINARY)

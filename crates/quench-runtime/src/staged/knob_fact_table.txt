@@ -49,14 +49,14 @@ env QUENCH_STENCIL_CALL_ROWS readers=crates/quench-bjit/build/shard.rs,crates/qu
 env QUENCH_STENCIL_INSTANCES readers=crates/quench-bjit/build/shard.rs,crates/quench-bjit/stencils/rows.rs writers=crates/quench-bjit/build/inputs.rs
 env QUENCH_STENCIL_WORKERS readers=crates/quench-bjit/build/shard_compile.rs writers=-
 env QUENCH_SUPERNODES readers=crates/quench-bjit/stencils/supernodes.rs writers=crates/quench-bjit/build.rs
-env QUENCH_TEST_BUILD_SNAPSHOT readers=crates/quench/src/host/node_host/snapshot/tests.rs writers=crates/quench/src/host/node_host/snapshot/tests.rs
+env QUENCH_TEST_BUILD_SNAPSHOT readers=crates/quench-runtime/src/vm/switches.rs writers=crates/quench/src/host/node_host/snapshot/tests.rs
 env QUENCH_TEST_DARWIN_FAULT_FORWARDING readers=crates/quench-runtime-engine/src/compiled/guard_aarch64.rs writers=-
 env QUENCH_TEST_MODULE_PATH_SNAPSHOT readers=crates/quench/src/host/node_host/snapshot/tests.rs,crates/quench/src/modules/native_async_wrap.rs,crates/quench/src/modules/worker_shared_vm/api.rs,crates/quench/src/modules/worker_shared_vm/api/classes.rs,crates/quench/src/modules/worker_shared_vm/api/thread_module.rs,crates/quench/src/modules/worker_shared_vm/api/worker_thread.rs writers=crates/quench/src/host/node_host/snapshot/tests.rs
 env QUENCH_TIER_ORDER_CORPUS readers=crates/quench-gate/src/tier_order.rs writers=-
 env QUENCH_TLS_PEER_ROOT readers=crates/quench-node-test/tests/child_entry/tls_sessions.rs writers=crates/quench-node-test/tests/child_entry/tls_sessions.rs
 env QUENCH_TRACE readers=crates/quench-gate/src/cparity.rs,crates/quench-runtime/src/trace.rs,quench-bench/primitives/run.sh,quench-bench/src/main/engines.rs,tools/aot-c-breakdown.py,tools/bench-board.py writers=crates/quench/tests/default_jit.rs,quench-bench/ir-predict/ir_predict.py,quench-bench/ir-predict/jit_dump.cjs,quench-bench/ir-predict/load_only.cjs,quench-bench/src/residuals.rs,tools/ir-gate.sh
 env QUENCH_TS_CHECKER readers=crates/quench/src/host/ts_checker.rs writers=-
-env QUENCH_TS_CHECKER_WAIT readers=crates/quench/src/host/ts_checker.rs writers=-
+env QUENCH_TS_CHECKER_WAIT readers=crates/quench-runtime/src/vm/switches.rs writers=-
 env QUENCH_TS_FACTS_DIR readers=crates/quench/src/host/ts_checker.rs writers=-
 fact CallFacts readers=crates/quench-bjit/stencils/staged.rs,crates/quench-runtime/src/staged.rs,crates/quench-runtime/src/staged/forms.rs,crates/quench-runtime/src/staged/invoke.rs writers=crates/quench-runtime/src/staged/test_words.rs
 fact CellFacts readers=crates/quench-runtime-engine/src/compiled/base_region/call_plan.rs,crates/quench-runtime-engine/src/compiled/entry_cell.rs writers=crates/quench-runtime-engine/src/compiled/ahead_images.rs,crates/quench-runtime-engine/src/compiled/base_region/call_plan.rs,crates/quench-runtime-engine/src/dispatch_fast/call_target_resolution.rs,crates/quench-runtime-engine/src/dispatch_fast/inlined_views/construction.rs

@@ -27,7 +27,6 @@ cell_kinds! {
     Function = "function",
     Environment = "environment",
     /// String records; only the allocation profile counts them by kind.
-    #[allow(dead_code)]
     String = "string",
     BigInt = "bigint",
     ExactInt64 = "exact_int64",
