@@ -25,7 +25,7 @@ impl AsyncWait {
             .unwrap_or_else(|e| e.into_inner());
         let timed_out = self
             .deadline
-            .is_some_and(|d| Instant::now() >= d)
+            .is_some_and(|d| crate::clock::host_instant() >= d)
             .then_some(WaitResult::TimedOut);
         let result = state.finished().or(timed_out);
         if result.is_some() {

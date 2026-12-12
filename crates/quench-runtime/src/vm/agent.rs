@@ -1,7 +1,7 @@
 use super::atomics::AgentTimer;
 use super::promise::PromiseState;
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) const AGENT_SLEEP_UNIT_MS: f64 = 1_000.0;
 pub(super) const AGENT_YIELD_TIMEOUT_MS: f64 = 1.0;
@@ -169,7 +169,7 @@ impl Vm {
         self.expire_agent_waiters(p)?;
         // The outer job pump owns Promise continuations. Draining here would
         // reenter the currently running getReport caller from the same queue.
-        let now = Instant::now();
+        let now = crate::clock::host_instant();
         let report =
             self.job
                 .test262_agent
@@ -219,13 +219,13 @@ impl Vm {
         };
         self.job.test262_agent.timers.push(AgentTimer {
             callback,
-            deadline: Instant::now() + Duration::from_secs_f64(delay / AGENT_SLEEP_UNIT_MS),
+            deadline: crate::clock::host_instant() + Duration::from_secs_f64(delay / AGENT_SLEEP_UNIT_MS),
         });
         Ok(Value::UNDEFINED)
     }
 
     fn run_due_agent_timers(&mut self, p: &ResidualProgram) {
-        let now = Instant::now();
+        let now = crate::clock::host_instant();
         let (due, pending): (Vec<_>, Vec<_>) = self
             .job
             .test262_agent
@@ -241,7 +241,7 @@ impl Vm {
     }
 
     fn expire_agent_waiters(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
-        let now = Instant::now();
+        let now = crate::clock::host_instant();
         let waiters = std::mem::take(&mut self.job.test262_agent.waiters);
         let mut remaining = Vec::with_capacity(waiters.len());
         for waiter in waiters {

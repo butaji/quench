@@ -13,7 +13,7 @@ impl LaneBodyStats {
         self.compiles.set(self.compiles.get() + 1);
         self.frames.set(frames.len() as u32);
         self.compiled_at.borrow_mut().push(
-            std::time::SystemTime::now()
+            quench_runtime::clock::system_now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |elapsed| elapsed.as_millis() as u64),
         );
