@@ -8,7 +8,7 @@
 use super::kinds::Context;
 use super::kinds::Val;
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{FieldLookup, Operand, Traits, WideInstruction};
+use quench_runtime::bytecode::{FieldLookup, InstructionField, Operand, Traits, WideInstruction};
 use quench_runtime::staged::meaning_residual::{is_get_index_opcode, is_set_index_opcode};
 use quench_runtime::staged::residual_word as word;
 use std::cell::Cell;
@@ -184,12 +184,13 @@ fn used_as(
         let register = usize::from(operand.register_index()?);
         matches!(state.get(register), Some(Val::Dynamic(..))).then_some(register)
     };
+    let operand = |field| instruction.operand_in(field).and_then(dynamic);
     if is_get_index_opcode(instruction) || is_set_index_opcode(instruction) {
         let base =
-            dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
+            operand(InstructionField::B).and_then(|at| Some((at, as_array(&state[at])?)));
         return [
             base,
-            dynamic(instruction.operand_c()).map(|at| (at, Val::Number)),
+            operand(InstructionField::C).map(|at| (at, Val::Number)),
         ];
     }
     if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
@@ -207,7 +208,7 @@ fn used_as(
     if !super::register_emit::binary_operator_of(instruction).is_some_and(numeric_operator) {
         return [None, None];
     }
-    let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(dynamic);
+    let [left, right] = [InstructionField::B, InstructionField::C].map(operand);
     [left, right.filter(|at| Some(*at) != left)].map(|at| at.map(|at| (at, Val::Number)))
 }
 

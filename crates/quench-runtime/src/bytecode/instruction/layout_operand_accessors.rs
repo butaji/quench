@@ -70,6 +70,16 @@ macro_rules! layout_operand_accessors {
                 Operand(self.b())
             }
 
+            /// The operand in `field`, where the op's layout holds one there.
+            #[allow(dead_code)]
+            #[inline]
+            pub fn operand_in(self, field: InstructionField) -> Option<Operand> {
+                self.op()
+                    .field_layout(field)
+                    .is_operand_field()
+                    .then(|| Operand(self.field_value(field)))
+            }
+
             /// Sets operand B, or leaves the instruction unchanged and returns `None` when the
             /// operand does not fit the field's packed width.
             #[allow(dead_code)]

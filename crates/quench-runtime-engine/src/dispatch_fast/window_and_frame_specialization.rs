@@ -107,8 +107,9 @@ fn window_count_row(
     instruction: WideInstruction,
     kind: RowKind,
 ) -> Option<LaneRow> {
+    let reads_slot = instruction.op().immediate_role() == ImmediateRole::LocalSlot;
     counts
-        .is_some_and(|slot| u16::try_from(instruction.local_slot()) == Ok(slot))
+        .is_some_and(|slot| reads_slot && u16::try_from(instruction.local_slot()) == Ok(slot))
         .then(|| lane_frame::row_at_flag::<ARGUMENTS_COUNT, FLAG_WINDOW>(kind))
         .flatten()
 }
