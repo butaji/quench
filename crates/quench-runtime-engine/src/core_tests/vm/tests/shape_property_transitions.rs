@@ -150,14 +150,7 @@ fn equivalent_data_descriptor_transitions_share_one_shape() {
     vm.heap.retain_allocations_for_test();
 
     let atom = vm.intern_atom("field");
-    let attributes = super::super::PropertyAttributes {
-        writable: false,
-        enumerable: false,
-        configurable: true,
-        accessor: false,
-        getter: None,
-        setter: None,
-    };
+    let attributes = super::super::PropertyAttributes::READ_ONLY;
     let first = vm.object();
     vm.set_property(first, atom, Value::integer(1)).unwrap();
     vm.set_property_attributes(first, PropertyKey::string(atom), attributes);

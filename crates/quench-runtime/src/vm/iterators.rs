@@ -144,14 +144,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             key,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
     }
 
@@ -160,14 +153,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             key,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
     }
 
@@ -176,14 +162,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             key,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
     }
 }

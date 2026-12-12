@@ -69,14 +69,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
     }
 
@@ -161,14 +154,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(size_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(size_getter),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(size_getter), None),
         );
         Ok(())
     }
@@ -234,14 +220,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(iterator),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         Ok(())
     }

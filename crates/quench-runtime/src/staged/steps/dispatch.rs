@@ -4,18 +4,9 @@ use super::calls::call_step_of;
 use super::guards::guard_step_of;
 use super::locals::inc_dec_local;
 use super::registers::{REGISTER_KINDS, register_step_of};
-use super::values::{ROUTED_KINDS, value_step_of};
+use super::property::PROPERTY_KINDS;
+use super::values::value_step_of;
 use super::*;
-
-/// The kinds of the named property operations (`property::property_step_of`).
-const PROPERTY_KINDS: &[u16] = &[
-    super::op_kind::GET_FIELD,
-    super::op_kind::SET_FIELD,
-    super::op_kind::STORE_FIELD,
-    super::op_kind::FIELD_GET_HOST,
-    super::op_kind::FIELD_ADD,
-    super::op_kind::INDEX_GET_HOST,
-];
 
 /// The kinds of the keyed operations (`keyed_step_of`).
 const KEYED_KINDS: &[u16] = &[
@@ -72,6 +63,24 @@ pub(super) const GUARD_KINDS: &[u16] = &[
     super::op_kind::GUARD_SHAPE,
     super::op_kind::GUARD_STORES,
     super::op_kind::BACK_EDGE,
+];
+
+/// Every group of kinds `step_of` routes above its value tail: the value tail runs only the others.
+const ROUTED_GROUPS: &[&[u16]] = &[
+    &[
+        super::op_kind::JUMP,
+        super::op_kind::JUMP_IF,
+        super::op_kind::THROW,
+        super::op_kind::NUMBER,
+        super::op_kind::INC_DEC_LOCAL,
+    ],
+    PROPERTY_KINDS,
+    KEYED_KINDS,
+    GENERIC_KINDS,
+    CALL_KINDS,
+    REGISTER_KINDS,
+    NAMES_KINDS,
+    GUARD_KINDS,
 ];
 
 /// Run `operation` on `frame`; its word or where control goes.
@@ -341,11 +350,11 @@ fn step_of_values<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    excluded_arm!(
-        KIND,
-        ROUTED_KINDS,
+    if const { super::op_kind::outside_groups(KIND, ROUTED_GROUPS) } {
         value_step_of::<KIND, _, _>(stage, frame, operation)
-    )
+    } else {
+        unreachable!()
+    }
 }
 
 /// `step_of` for any operation.

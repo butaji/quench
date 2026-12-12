@@ -301,14 +301,7 @@ impl Vm {
             function,
             atom,
             Value::number(length),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
     }
 
@@ -319,14 +312,7 @@ impl Vm {
             function,
             atom,
             empty_name,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
     }
 

@@ -68,27 +68,13 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
     }
 
@@ -101,14 +87,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(tag),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }
@@ -127,9 +106,9 @@ impl Vm {
             return Ok(());
         }
         let key = PropertyKey::string(atom);
-        self.set_property_attributes(function, key, length_attributes(true));
+        self.set_property_attributes(function, key, PropertyAttributes::BUILTIN);
         self.set_property(function, atom, Value::number(length))?;
-        self.set_property_attributes(function, key, length_attributes(false));
+        self.set_property_attributes(function, key, PropertyAttributes::READ_ONLY);
         Ok(())
     }
 
@@ -310,15 +289,3 @@ impl Vm {
     }
 }
 
-/// The attributes of a builtin function's `length`: non-enumerable and configurable, writable
-/// only while it is being set.
-fn length_attributes(writable: bool) -> PropertyAttributes {
-    PropertyAttributes {
-        writable,
-        enumerable: false,
-        configurable: true,
-        accessor: false,
-        getter: None,
-        setter: None,
-    }
-}

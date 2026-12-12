@@ -76,14 +76,7 @@ impl Vm {
             prototype,
             constructor_atom,
             Value::UNDEFINED,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(constructor_getter),
-                setter: Some(constructor_setter),
-            },
+            PropertyAttributes::builtin_accessor(Some(constructor_getter), Some(constructor_setter)),
         )?;
         Ok(())
     }
@@ -100,14 +93,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(getter),
-                setter: Some(setter),
-            },
+            PropertyAttributes::builtin_accessor(Some(getter), Some(setter)),
         );
     }
 

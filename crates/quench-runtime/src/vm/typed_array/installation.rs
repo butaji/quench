@@ -134,14 +134,7 @@ impl Vm {
         self.set_property_attributes(
             uint8_array,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(
             self.proto.typed_arrays[TypedArrayKind::Uint8 as usize],
@@ -167,14 +160,7 @@ impl Vm {
             self.set_property_attributes(
                 self.proto.typed_array,
                 PropertyKey::string(atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
+                PropertyAttributes::builtin_accessor(Some(getter), None),
             );
         }
         Ok(())
@@ -191,14 +177,7 @@ impl Vm {
         self.set_property_attributes(
             self.proto.typed_array,
             PropertyKey::symbol(iterator),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         Ok(())
     }

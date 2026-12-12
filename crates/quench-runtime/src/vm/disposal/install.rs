@@ -21,14 +21,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_function_name(constructor, "DisposableStack")?;
         self.set_builtin_value_named(global, "DisposableStack", constructor)?;
@@ -86,14 +79,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(disposed_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(disposed),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(disposed), None),
         );
         Ok(())
     }
@@ -111,14 +97,7 @@ impl Vm {
             self.set_property_attributes(
                 prototype,
                 PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::BUILTIN,
             );
         }
         Ok(())
@@ -148,14 +127,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_function_name(constructor, "AsyncDisposableStack")?;
         self.set_builtin_value_named(global, "AsyncDisposableStack", constructor)
@@ -189,14 +161,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(disposed_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(disposed),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(disposed), None),
         );
         self.set_builtin_function_name(disposed, "get disposed")?;
         Ok(())
