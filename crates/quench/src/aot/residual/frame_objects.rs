@@ -20,8 +20,10 @@ use quench_runtime::bytecode::{
     for_each_instruction_successor, unfold, ControlFlowLayout, FieldBase, FieldLookup, Register,
     Traits, ValueStep, WideInstruction,
 };
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::copied_register;
 use quench_runtime::staged::meaning_residual::{
-    is_get_field_opcode, is_move_opcode, is_set_field_opcode,
+    is_get_field_opcode, is_set_field_opcode,
 };
 
 /// The registers that may hold the followed object (`fresh`), an object holding it in a field (`holders`), or an earlier
@@ -285,10 +287,7 @@ fn kept(instruction: WideInstruction, held: &Holders, walk: Walk) -> Option<Made
 
 /// A copy makes its destination what its source is.
 fn copy(instruction: WideInstruction, held: &Holders) -> Option<Made> {
-    if !is_move_opcode(instruction) {
-        return None;
-    }
-    let source = instruction.register_b();
+    let source = copied_register(performed(instruction).as_ref())?;
     Some(
         match (held.holders.contains(&source), held.fresh.contains(&source)) {
             (true, _) => Made::Holder,

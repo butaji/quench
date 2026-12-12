@@ -233,10 +233,11 @@ fn between(
             return plans(next).then_some(Between { call: j, ..between });
         }
         match () {
-            _ if quench_runtime::staged::meaning_residual::is_move_opcode(next)
-                && next.result_flags() == 0 =>
+            _ if let Some(source) = quench_runtime::staged::meaning_facts::copied_register(
+                quench_runtime::staged::meaning::performed(next).as_ref(),
+            ) && next.result_flags() == 0 =>
             {
-                between.reads.push(next.register_b())
+                between.reads.push(source)
             }
             _ if quench_runtime::staged::meaning_residual::is_load_const_opcode(next)
                 && next.result_flags() == 0 => {}

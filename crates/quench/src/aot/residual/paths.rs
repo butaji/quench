@@ -3,6 +3,8 @@
 //! the second. The path is the fact; the holder of every read of it is the register of its first read in the run.
 use super::kinds::Context;
 use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, WideInstruction};
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::copied_register;
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
     is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode,
@@ -67,10 +69,8 @@ fn path(cx: &Context<'_>, pc: usize, register: u16) -> Path {
     if is_load_this_opcode(instruction) {
         return Path::This;
     }
-    if is_move_opcode(instruction) {
-        if let Some(source) = instruction.operand_b().register_index() {
-            return path(cx, at, source);
-        }
+    if let Some(source) = copied_register(performed(instruction).as_ref()) {
+        return path(cx, at, source);
     }
     match field_read(instruction) {
         Some((atom, Some(base))) => Path::Field(Box::new(path(cx, at, base)), atom),

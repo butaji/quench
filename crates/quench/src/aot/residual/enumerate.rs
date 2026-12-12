@@ -13,6 +13,8 @@ use quench_runtime::bytecode::unfold::{constant_load, named_read, named_store};
 use quench_runtime::bytecode::{
     Register, ResidualProgram, WideInstruction, for_each_instruction_successor,
 };
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::copied_register;
 use quench_runtime::staged::meaning_residual::{
     is_define_field_opcode, is_for_in_next_opcode, is_for_in_start_opcode,
     is_get_enumerated_opcode, is_jump_opcode, is_load_const_opcode, is_make_object_opcode,
@@ -324,7 +326,9 @@ fn hold(holders: &mut BitSet, instruction: WideInstruction) {
         return;
     }
     let defined = usize::from(instruction.result_register());
-    if is_move_opcode(instruction) && holders.contains(usize::from(instruction.register_b())) {
+    if copied_register(performed(instruction).as_ref())
+        .is_some_and(|source| holders.contains(usize::from(source)))
+    {
         holders.insert(defined);
     } else {
         holders.remove(defined);

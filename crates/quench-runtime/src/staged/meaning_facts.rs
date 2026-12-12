@@ -241,6 +241,14 @@ pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Re
     }
 }
 
+/// The register a decoded `Move` copies, where `operation` is one.
+pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::Move { source, .. }) => Some(*source),
+        _ => None,
+    }
+}
+
 /// Whether `instruction` is an operator or a comparison jump, whose B and C operands it reads as values
 /// (`Binary`, `CompareJump`): the reads a register-kind flow may prove.
 pub fn reads_operator_operands(instruction: WideInstruction) -> bool {
