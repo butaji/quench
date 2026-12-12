@@ -141,6 +141,22 @@ return_handler! {
     }
 }
 
+return_handler! {
+    /// A `Return` record's miss: a record of no values, which the staged decoder refuses
+    /// (`RETURN_NO_VALUES`), settles its count and completes as the decoded record does
+    /// (`return_counted_in_lane`); any other return takes `return_general_in_lane`.
+    pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view) {
+        if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
+            // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+            unsafe { (*(*cx).vm).settle_return_count(i.b) };
+            if let Some(resumed) = completions::return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
+                resume!(cx, resumed)
+            }
+        }
+        sibling!(return_general_in_lane, r, ip, view)
+    }
+}
+
 lane_handler! {
     /// The return past the common one (`complete_past_op_in_lane`): another
     /// program's activation, which a program that calls across programs returns from as
@@ -149,7 +165,7 @@ lane_handler! {
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
         // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
+        unsafe { (*(*cx).vm).settle_return_count(i.b) };
         let value = r.get(i.a);
         if let Some(resumed) = complete_native_step_in_lane(cx, value) {
             resume!(cx, resumed)

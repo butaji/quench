@@ -77,6 +77,7 @@ impl Function {
                 loads_undefined_constant(load, constants)
                     && !load.returns_from_frame()
                     && completion.op() == Op::Return
+                    && !completion.returns_no_values()
                     && completion.register_a() == load.result_register()
             }
             _ => false,
@@ -92,6 +93,7 @@ impl Function {
     ) -> bool {
         (loads_undefined_constant(completion, constants) && completion.returns_from_frame())
             || (completion.op() == Op::Return
+                && !completion.returns_no_values()
                 && completion.register_a() >= self.params
                 && match scan.temporaries.value(completion.register_a()) {
                     Some(value) => {
@@ -249,6 +251,7 @@ impl Function {
             && rest_super_construct(construct, list, call)
             && binds_this(binds, construct)
             && completion.op() == Op::Return
+            && !completion.returns_no_values()
             && completion.register_a() == construct.result_register()
     }
 

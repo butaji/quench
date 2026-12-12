@@ -24,24 +24,41 @@ impl Vm {
         ) {
             RowRun::Done(_) => Ok(StepResult::Continue),
             RowRun::Stop(stop) => stop,
-            // A unary's row leaves where its words decide nothing the frame proves (an immediate no tag class
-            // names, a Number row's miss); the VM's general unary (`Vm::unary`) answers every operand.
-            RowRun::Declined if crate::staged::computes_unary(i.op()) => {
-                self.run_declined_unary(p, f, i)
-            }
-            // A named read whose row leaves (a form its decode or plan does not take) is the VM's named read
-            // (`load_field_step`), completed as the record asks: a `this` write, a return.
-            RowRun::Declined if crate::staged::reads_named_field(i.op()) => {
-                self.run_declined_named_read(p, f, i, *pc, allow_inline_calls)
-            }
-            RowRun::Declined => unreachable!(
-                "a row-only opcode's staged row decides it: {:?} flags {:#x} register a {:?} at pc {}",
-                i.op(),
-                i.result_flags(),
-                self.frames[f].registers.get(usize::from(i.a())).copied(),
-                *pc
-            ),
+            RowRun::Declined => self.run_declined_row(p, f, i, *pc, allow_inline_calls),
         }
+    }
+
+    /// A row-only record whose staged row declined, by the VM's general operation for its opcode.
+    fn run_declined_row(
+        &mut self,
+        p: &ResidualProgram,
+        f: usize,
+        i: WideInstruction,
+        pc: usize,
+        allow_inline_calls: bool,
+    ) -> Result<StepResult, JsError> {
+        // A unary's row leaves where its words decide nothing the frame proves (an immediate no tag class
+        // names, a Number row's miss); the VM's general unary (`Vm::unary`) answers every operand.
+        if crate::staged::computes_unary(i.op()) {
+            return self.run_declined_unary(p, f, i);
+        }
+        // A named read whose row leaves (a form its decode or plan does not take) is the VM's named read
+        // (`load_field_step`), completed as the record asks: a `this` write, a return.
+        if crate::staged::reads_named_field(i.op()) {
+            return self.run_declined_named_read(p, f, i, pc, allow_inline_calls);
+        }
+        // A `Return` of no values, which the staged decoder refuses, settles its count as the
+        // general loop's return arm does.
+        assert!(
+            i.returns_no_values(),
+            "a row-only opcode's staged row decides it: {:?} flags {:#x} register a {:?} at pc {}",
+            i.op(),
+            i.result_flags(),
+            self.frames[f].registers.get(usize::from(i.a())).copied(),
+            pc
+        );
+        self.settle_return_count(i.register_b());
+        Ok(StepResult::Return(self.read(f, i.register_a())))
     }
 
     /// A unary the staged row declined, run by the VM's general unary (`Vm::unary`).
