@@ -214,7 +214,7 @@ impl Val {
     }
 
     /// Whether the kind is truthy whatever it holds: an object, a closure, a host object or a host method.
-    fn always_truthy(&self) -> bool {
+    pub(in crate::aot::residual) fn always_truthy(&self) -> bool {
         self.host_method()
             || matches!(
                 self,

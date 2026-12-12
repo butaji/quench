@@ -188,7 +188,7 @@ impl Realm {
         match self {
             Self::Node => host_name(name),
             Self::Lua if name == quench_lua::compiler::GLOBAL_ENV_NAME => Some(Val::LuaGlobals),
-            Self::Lua => builtins::lua_function(name),
+            Self::Lua => builtins::lua_value(name),
         }
     }
 
@@ -216,7 +216,7 @@ impl Realm {
 pub(in crate::aot::residual) fn lua_global(name: &str) -> Result<Val, String> {
     match name {
         quench_lua::stdlib::ARG_TABLE_NAME => Ok(Val::Argv),
-        name => builtins::lua_function(name).ok_or_else(|| format!("the Lua global {name}")),
+        name => builtins::lua_value(name).ok_or_else(|| format!("the Lua global {name}")),
     }
 }
 

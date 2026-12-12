@@ -13,7 +13,8 @@ pub(in crate::aot::residual) fn decided_comparison(
     right: &Val,
 ) -> Option<bool> {
     let Some(equality) = equality(operator) else {
-        return undefined_relation(operator, left, right);
+        return text_relation(operator, left, right)
+            .or_else(|| undefined_relation(operator, left, right));
     };
     let same = same_value(equality, left, right)?;
     Some(same != equality.negated)
@@ -60,6 +61,34 @@ pub(in crate::aot::residual) fn equality(operator: u32) -> Option<Equality> {
         },
         _ => return None,
     })
+}
+
+/// The relations of two texts as data: each holds where the order of its two texts (`Ordering` of their bytes) is one
+/// the predicate accepts.
+const TEXT_RELATIONS: [(quench_runtime::vm::operations::NumberRelation, fn(std::cmp::Ordering) -> bool); 4] = [
+    (quench_runtime::vm::operations::NumberRelation::LessThan, std::cmp::Ordering::is_lt),
+    (quench_runtime::vm::operations::NumberRelation::LessEqual, std::cmp::Ordering::is_le),
+    (quench_runtime::vm::operations::NumberRelation::GreaterThan, std::cmp::Ordering::is_gt),
+    (quench_runtime::vm::operations::NumberRelation::GreaterEqual, std::cmp::Ordering::is_ge),
+];
+
+/// A relation (`Comparison::of_operator`) of two texts the build holds, where both are ASCII, so their bytes are
+/// their units and their byte order is the order of the comparison (`TEXT_RELATIONS`).
+fn text_relation(operator: u32, left: &Val, right: &Val) -> Option<bool> {
+    let quench_runtime::staged::Comparison::Relation { relation, .. } =
+        quench_runtime::staged::Comparison::of_operator(operator)
+    else {
+        return None;
+    };
+    let (Val::Text(left), Val::Text(right)) = (left, right) else {
+        return None;
+    };
+    let (left, right) = (left.get(), right.get());
+    if !left.is_ascii() || !right.is_ascii() {
+        return None;
+    }
+    let (_, holds) = TEXT_RELATIONS.iter().find(|(row, _)| *row == relation)?;
+    Some(holds(left.cmp(&right)))
 }
 
 /// A relation of `undefined` with a Number holds for no value: `undefined` is NaN to ToNumber, so `false`.

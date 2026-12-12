@@ -53,14 +53,25 @@ pub(super) fn date_method(name: &str) -> Option<Val> {
         .map(Val::Builtin)
 }
 
+/// The value the Lua global `global` holds, where the residual holds it: the language version, a string constant the
+/// realm installs (`stdlib::VERSION`), or a host function (`lua_function`).
+pub(super) fn lua_value(global: &str) -> Option<Val> {
+    if global == quench_lua::stdlib::VERSION_NAME {
+        return Some(Val::Text(quench_lua::stdlib::VERSION.into()));
+    }
+    lua_function(global)
+}
+
 /// The host function of the Lua realm a global binds, where the residual answers its call (`host_call`): the return
-/// row (`HostIntrinsic::ReturnMulti`), `tonumber` and `print`.
+/// row (`HostIntrinsic::ReturnMulti`), `assert` (`ReturnMultiIfFirstHolds`), `tonumber`, `print` and `error`.
 pub(super) fn lua_function(global: &str) -> Option<Val> {
     quench_lua::stdlib::global_function(global)
         .filter(|function| {
             ANSWERED.contains(function)
-                || quench_lua::stdlib::function_intrinsic(*function)
-                    == Some(HostIntrinsic::ReturnMulti)
+                || matches!(
+                    quench_lua::stdlib::function_intrinsic(*function),
+                    Some(HostIntrinsic::ReturnMulti | HostIntrinsic::ReturnMultiIfFirstHolds)
+                )
         })
         .map(|function| Val::HostFunction(function.0))
 }
@@ -77,6 +88,7 @@ const ANSWERED: [quench_runtime::HostFunctionId; 3] = [
 /// - a return (`HostIntrinsic::ReturnMulti`) answers the primary value `Vm::set_return_values` answers. The count it
 ///   leaves in the multi-return channel only the rows that take extra returns read, and the residual declines those,
 ///   so a return of at most one value is a plain return; a return of more declines.
+/// - `assert(value)` answers the value where its kind proves it truthy (`assert_of`).
 /// - `print` writes its line (`print`).
 /// - `error` raises (`raised`).
 /// - `tonumber` of a number is that number, of `nil` is `nil` (`base::host_tonumber`). Of a run-time string it
@@ -95,6 +107,7 @@ pub(super) fn host_call(function: u32, arguments: &[Val]) -> Result<Val, String>
     match (quench_lua::stdlib::function_intrinsic(function), arguments) {
         (Some(HostIntrinsic::ReturnMulti), []) => Ok(Val::Undefined),
         (Some(HostIntrinsic::ReturnMulti), [value]) => Ok(*value),
+        (Some(HostIntrinsic::ReturnMultiIfFirstHolds), [value]) => assert_of(value),
         (_, arguments) => Err(format!("a return of {} values", arguments.len())),
     }
 }
@@ -124,6 +137,16 @@ fn raised(arguments: &[Val]) -> Result<Val, String> {
     match arguments {
         [message] if super::ops::lua_text(message) => Ok(Val::Undefined),
         arguments => Err(format!("error of {arguments:?}")),
+    }
+}
+
+/// `assert(value)` of one value: the value itself, where its kind proves it truthy (`Val::always_truthy`). A kind that
+/// may be falsy declines: the residual cannot raise `assertion failed!` where it would be needed.
+fn assert_of(value: &Val) -> Result<Val, String> {
+    match value {
+        Val::Unset => Ok(Val::Unset),
+        value if value.always_truthy() => Ok(*value),
+        other => Err(format!("assert of {other:?}, whose truthiness no kind proves")),
     }
 }
 
