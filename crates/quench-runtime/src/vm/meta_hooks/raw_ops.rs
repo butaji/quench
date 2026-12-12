@@ -93,6 +93,28 @@ impl Vm {
         Ok(())
     }
 
+    /// A value-keyed read of a table without a metatable, which `typed_index_read` answers as
+    /// the raw read (no `Index` hook can claim an absent key); `None` for any other receiver.
+    pub fn typed_read_without_meta(&self, object: Value, key: Value) -> Option<Value> {
+        self.object_data(object)
+            .is_some_and(|data| !data.has_meta_descriptor())
+            .then(|| self.raw_get_value(object, key))
+    }
+
+    /// A value-keyed store of a table without a metatable, which `typed_index_write` makes as a
+    /// raw store (no `NewIndex` hook can claim it): `false` for a key the store would refuse
+    /// (`validate_table_key`) and for any other receiver, which the general write takes.
+    pub fn typed_store_without_meta(&mut self, object: Value, key: Value, value: Value) -> bool {
+        let refused = key.is_undefined()
+            || key.is_deleted()
+            || key.as_number().is_some_and(f64::is_nan);
+        !refused
+            && self
+                .object_data(object)
+                .is_some_and(|data| !data.has_meta_descriptor())
+            && self.raw_set_value(None, object, key, value).is_ok()
+    }
+
     fn validate_table_key(&mut self, p: Option<&ResidualProgram>, key: Value) -> Result<(), JsError> {
         let message = if key.is_undefined() || key.is_deleted() {
             Some("table index is undefined")
