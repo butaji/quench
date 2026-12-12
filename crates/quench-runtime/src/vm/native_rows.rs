@@ -91,6 +91,12 @@ pub(super) const ELEMENTS_IN: u8 = 1 << 3;
 /// Removes one of the receiver's elements and answers it, or `undefined`, running no guest code
 /// (`Native::takes_element`).
 pub(super) const ELEMENT_OUT: u8 = 1 << 4;
+/// Calls its receiver with its first argument as `this` and the rest as arguments
+/// (`Native::forwards`).
+pub(super) const FORWARDS: u8 = 1 << 5;
+/// Calls its receiver with its first argument as `this` and the elements of its second as
+/// arguments (`Native::forwards_list`).
+pub(super) const FORWARDS_LIST: u8 = 1 << 6;
 
 /// A row's `length`: stated, or shared with an Array native. The `%TypedArray%.prototype` callbacks
 /// run the Array method of the same name, which the spec gives the same length: `SameAs` names it.
@@ -150,7 +156,7 @@ mod objects;
 mod promises;
 mod typed;
 
-pub use globals::{GLOBAL_HOLDERS, Global, MATH_CONSTANTS};
+pub use globals::{GLOBAL_HOLDERS, Global, MATH_CONSTANTS, Made};
 
 /// The rows of every table, one table per module, in table order.
 const TABLES: [&[NativeRow]; 5] = [
@@ -417,6 +423,19 @@ impl Native {
     #[inline]
     pub const fn takes_element(self) -> bool {
         NATIVE_FLAGS[self as usize] & ELEMENT_OUT != 0
+    }
+
+    /// `Function.prototype.call`: its receiver called on its arguments shifted by one (`FORWARDS`).
+    #[inline]
+    pub const fn forwards(self) -> bool {
+        NATIVE_FLAGS[self as usize] & FORWARDS != 0
+    }
+
+    /// `Function.prototype.apply`: its receiver called on its second argument's elements
+    /// (`FORWARDS_LIST`).
+    #[inline]
+    pub const fn forwards_list(self) -> bool {
+        NATIVE_FLAGS[self as usize] & FORWARDS_LIST != 0
     }
 
     /// The functions of the `Math` object: the natives of `Math`'s rows (`MATH_FUNCTIONS`).

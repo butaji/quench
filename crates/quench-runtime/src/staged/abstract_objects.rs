@@ -34,22 +34,24 @@ pub const ELEMENTS: u32 = u32::MAX;
 /// The program's objects as the solve knows them.
 #[derive(Default)]
 pub struct Objects {
-    cells: HashMap<(Site, u32), Slot>,
+    pub(super) cells: HashMap<(Site, u32), Slot>,
     rounds: HashMap<(Site, u32), u8>,
-    links: HashMap<Site, Slot>,
+    pub(super) links: HashMap<Site, Slot>,
     /// The atoms every record of a site holds as its own from its making on (a literal's shape,
     /// its definitions): a read of one is its own cell's alone.
     definite: Vec<(Site, u32)>,
     /// The sites whose records code the solve does not see may hold (`Abstract::release`): their
     /// cells read any value.
-    released: Vec<Site>,
+    pub(super) released: Vec<Site>,
     /// The functions of released closures, which code the solve does not see may call with any
     /// arguments, not yet entered (`Abstract::take_released`).
     entries: Vec<u32>,
     /// Each literal site's atoms, in the order its registers hold their values.
     literals: Vec<Vec<u32>>,
-    pub(super) prototype: Option<u32>,
-    pub(super) length: Option<u32>,
+    pub(super) prototype: u32,
+    /// The atoms `undefined` and `null` name as keys.
+    pub(super) nullish: [u32; 2],
+    pub(super) length: u32,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
 }
@@ -58,21 +60,27 @@ impl Objects {
     /// The objects of `program`, none stored yet.
     #[cold]
     pub fn of(program: &ResidualProgram) -> Self {
-        let atom = |name: &str| {
-            program
-                .atoms
-                .iter()
-                .position(|text| text == name)
-                .map(|at| at as u32)
+        let mut names: Vec<std::rc::Rc<str>> =
+            program.atoms.iter().map(std::rc::Rc::from).collect();
+        // The realm's own atoms a solve reads by itself: past the program's where it names none.
+        let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {
+            Some(at) => at as u32,
+            None => {
+                names.push(name.into());
+                (names.len() - 1) as u32
+            }
         };
+        let (prototype, length) = (atom("prototype"), atom("length"));
+        let nullish = [atom("undefined"), atom("null")];
         Self {
             literals: (&program.object_sites)
                 .into_iter()
                 .map(|site| site.atoms.to_vec())
                 .collect(),
-            prototype: atom("prototype"),
-            length: atom("length"),
-            names: program.atoms.iter().map(std::rc::Rc::from).collect(),
+            prototype,
+            length,
+            nullish,
+            names,
             ..Self::default()
         }
     }
@@ -106,7 +114,8 @@ impl Abstract {
     /// known site, or a step the stage did not run may have written any cell.
     #[cold]
     pub fn named_load(&mut self, base: Slot, atom: u32) -> Slot {
-        if base.ty == Type::NEVER {
+        // A read from `null` or `undefined` raises: it reads nothing.
+        if base.ty.is_subtype(Type::NULLISH) {
             return Slot::UNSET;
         }
         if self.escaped() || !records(self, base) {
@@ -114,6 +123,12 @@ impl Abstract {
         }
         let mut seen = Vec::new();
         let sites = self.sites(base.value).to_vec();
+        if self
+            .objects
+            .names
+            .get(atom as usize)
+            .is_some_and(|n| &**n == "superConstructor")
+        {}
         sites.into_iter().fold(Slot::UNSET, |read, site| {
             let one = self.site_load(site, atom, &mut seen);
             read.join(self, one)
@@ -131,12 +146,7 @@ impl Abstract {
             return Slot::ANY;
         }
         let (position, allocation) = self.sites[site as usize];
-        let own = self
-            .objects
-            .cells
-            .get(&(site, atom))
-            .copied()
-            .unwrap_or(Slot::UNSET);
+        let own = self.own(site, atom);
         if self.objects.definite.contains(&(site, atom)) {
             return own;
         }
@@ -148,10 +158,23 @@ impl Abstract {
                     read.join(self, one)
                 })
             }
+            // No value reached the link yet: nothing is read through it yet either.
+            Some(link) if link.ty == Type::NEVER => Slot::UNSET,
             Some(_) => Slot::ANY,
             None => self.chain_end(site, (position, allocation), atom, seen),
         };
         own.join(self, inherited)
+    }
+
+    /// What `site`'s cell of `atom` holds, joined with what a store of a key the solve does not
+    /// know wrote there (`ANY_KEY`).
+    pub(super) fn own(&mut self, site: Site, atom: u32) -> Slot {
+        let cell = |key| self.objects.cells.get(&(site, key)).copied();
+        let own = cell(atom).unwrap_or(Slot::UNSET);
+        match cell(super::abstract_keys::ANY_KEY) {
+            Some(any) => own.join(self, any),
+            None => own,
+        }
     }
 
     /// One of `base`'s elements, or `undefined` past them.
@@ -165,11 +188,21 @@ impl Abstract {
     /// known site, or of a released one, releases the value.
     #[cold]
     pub fn named_store(&mut self, base: Slot, atom: u32, value: Slot) {
+        // A store to `null` or `undefined` raises: it writes nothing.
+        if base.ty.is_subtype(Type::NULLISH) {
+            return;
+        }
         if !records(self, base) {
             self.release([value]);
             return;
         }
         let sites = self.sites(base.value).to_vec();
+        if self
+            .objects
+            .names
+            .get(atom as usize)
+            .is_some_and(|n| &**n == "superConstructor")
+        {}
         for site in sites {
             self.grow((site, atom), value);
             if self.objects.released.contains(&site) {
@@ -248,10 +281,7 @@ impl Abstract {
     #[cold]
     pub fn constructed(&mut self, at: (u32, u32), callee: Slot) -> Slot {
         let site = self.site_at(Position::Construction(at.0, at.1), Allocation::Empty);
-        let link = match self.objects.prototype {
-            Some(atom) => self.named_load(callee, atom),
-            None => Slot::ANY,
-        };
+        let link = self.named_load(callee, self.objects.prototype);
         let old = self
             .objects
             .links
@@ -290,12 +320,13 @@ impl Abstract {
 }
 
 impl AbstractFrame {
-    /// The base a named read's lookup reads from: a register, or `this`.
-    fn base(&self, base: FieldBase) -> Slot {
-        match base.register_index() {
-            Some(register) => self.slot(register),
-            None if base == FieldBase::THIS => self.this,
-            None => Slot::ANY,
+    /// The base a named read's lookup reads from: a register, `this`, or a local slot.
+    fn base(&self, stage: &mut Abstract, base: FieldBase) -> Slot {
+        match (base.register_index(), base.local_index()) {
+            (Some(register), _) => self.slot(register),
+            _ if base == FieldBase::THIS => self.this,
+            (None, Some(slot)) => self.local(stage, slot),
+            (None, None) => Slot::ANY,
         }
     }
 
@@ -331,31 +362,6 @@ impl AbstractFrame {
 
 /// A row its plan leaves takes the abstract VM's read and store in place; an element access is
 /// the access of an array site's elements cell, a read past them `undefined`.
-impl super::ElementFrame<Abstract> for AbstractFrame {
-    fn general_stores(&self) -> bool {
-        true
-    }
-    fn general_loads(&self) -> bool {
-        true
-    }
-    fn element_load(
-        &mut self,
-        stage: &mut Abstract,
-        [base, _key]: [crate::bytecode::Operand; 2],
-        _destination: Register,
-    ) -> Option<(AbstractValue, Type)> {
-        let read = stage.element_of(self.operand_slot(base).unwrap_or(Slot::ANY));
-        Some((read.value, read.ty))
-    }
-    fn element_store(
-        &mut self,
-        stage: &mut Abstract,
-        store: super::KeyedStore,
-    ) -> Option<AbstractValue> {
-        stage.named_store(self.slot(store.object), ELEMENTS, self.slot(store.value));
-        Some(AbstractValue::TOP)
-    }
-}
 
 impl super::NumericFrame<Abstract> for AbstractFrame {
     fn field_load(
@@ -365,7 +371,10 @@ impl super::NumericFrame<Abstract> for AbstractFrame {
         _destination: Register,
     ) -> Option<(AbstractValue, Type)> {
         let read = match lookup {
-            FieldLookup::Atom { atom, base, .. } => stage.named_load(self.base(base), atom),
+            FieldLookup::Atom { atom, base, .. } => {
+                let base = self.base(stage, base);
+                stage.named_load(base, atom)
+            }
             FieldLookup::Site(_) => Slot::ANY,
         };
         Some((read.value, read.ty))

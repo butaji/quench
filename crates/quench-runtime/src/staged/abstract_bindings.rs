@@ -140,6 +140,13 @@ impl Bindings {
 }
 
 impl Abstract {
+    /// Joins `value` into local `slot` of `function`: a parameter an activation binds there.
+    #[cold]
+    pub(super) fn bind_local(&mut self, function: u32, slot: u16, value: Slot) {
+        let binding = self.bindings().scopes.slot(function, slot);
+        self.bind(binding, value);
+    }
+
     /// What `binding` may hold: its start joined with every store to it; any value once a step
     /// the stage does not run may have written it.
     #[cold]
@@ -190,6 +197,27 @@ impl AbstractFrame {
         let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
         let binding = stage.bindings().scopes.slot(owner, slot);
         Some(stage.binding(binding))
+    }
+
+    /// The running function's local `slot`: its binding, as an environment slot's is (one cell
+    /// for every activation; a root's local is its global).
+    #[cold]
+    pub(super) fn local(&self, stage: &mut Abstract, slot: u16) -> Slot {
+        let binding = stage.bindings().scopes.slot(self.at.0, slot);
+        stage.binding(binding)
+    }
+
+    /// Stores `value` to the running function's local `slot`.
+    #[cold]
+    pub(super) fn local_store(&mut self, stage: &mut Abstract, slot: u16, value: AbstractValue) {
+        // A declaration's hole (its dead zone's marker) is no value a read can see: a checked
+        // read of it raises.
+        if value.word.as_constant() == Some(crate::Value::DELETED.to_bits()) {
+            return;
+        }
+        let binding = stage.bindings().scopes.slot(self.at.0, slot);
+        let stored = self.tagged_slot(value);
+        stage.bind(binding, stored);
     }
 
     /// Stores `value` to the capture `slot`, `depth` scopes out of the running function.
@@ -275,7 +303,10 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         [value, object]: [Option<Register>; 2],
     ) -> Option<(AbstractValue, Type)> {
         match step {
-            super::Protocol::Class(super::protocol_classes::ClassStep::DefineField { atom, .. }) => {
+            super::Protocol::Class(super::protocol_classes::ClassStep::DefineField {
+                atom,
+                ..
+            }) => {
                 stage.define(self.operand(object), atom, self.operand(value));
                 answer(Slot::ANY)
             }
@@ -293,6 +324,38 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         let callee = stage.binding(Binding::Name(atom));
         let this = constant_word(Constant::untyped(Value::UNDEFINED));
         Some([(callee.value, callee.ty), this])
+    }
+
+    /// A for-in's read of `base[key]`: any property of `base` (`Abstract::keyed_load`).
+    fn enumerated_get(
+        &mut self,
+        stage: &mut Abstract,
+        base: Register,
+        key: Register,
+    ) -> Option<(AbstractValue, Type)> {
+        answer(stage.keyed_load(self.slot(base), self.slot(key)))
+    }
+
+    /// A for-in's next key: a key the solve does not know, or the end.
+    fn for_in_next(
+        &mut self,
+        _stage: &mut Abstract,
+        _state: Register,
+    ) -> Option<(AbstractValue, Type)> {
+        answer(Slot::ANY)
+    }
+
+    /// ToPropertyKey of `source`: a String or a Symbol, converting an object by code the solve
+    /// does not see.
+    fn property_key(
+        &mut self,
+        stage: &mut Abstract,
+        source: Register,
+    ) -> Option<(AbstractValue, Type)> {
+        stage.converted([self.slot(source)]);
+        let key =
+            Type::language(crate::ValueType::String).join(Type::language(crate::ValueType::Symbol));
+        Some((AbstractValue::TOP, key))
     }
 
     /// A load or store of the running function's own environment slot.
