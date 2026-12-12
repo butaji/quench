@@ -10,6 +10,8 @@
 //! the linker's own write leaves it, maps it as before; the startup image's builder refills it
 //! (`refill_cache`).
 
+use super::process_start::StartSpan;
+
 /// The first function of the code every run's start executes, which the link order places
 /// together, ahead of `quench_start_text_end`.
 #[unsafe(no_mangle)]
@@ -30,6 +32,37 @@ pub extern "C" fn quench_start_text_end() -> u32 {
     std::hint::black_box(START_TEXT_END_MARK)
 }
 
+/// The value `quench_interpreter_start_text_begin` returns.
+const INTERPRETER_START_TEXT_BEGIN_MARK: u32 = 5;
+/// The value `quench_lua_start_text_begin` returns.
+const LUA_START_TEXT_BEGIN_MARK: u32 = 3;
+/// The value `quench_lua_start_text_end` returns.
+const LUA_START_TEXT_END_MARK: u32 = 4;
+
+/// The first function of the code a JavaScript start executes without the JIT: the link order
+/// places the code only the JIT's start executes ahead of it in the block.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn quench_interpreter_start_text_begin() -> u32 {
+    std::hint::black_box(INTERPRETER_START_TEXT_BEGIN_MARK)
+}
+
+/// The first function of the code a Lua start executes. The link order places what it shares
+/// with the JavaScript start from here to `quench_start_text_end`, then what only a Lua start
+/// executes, up to `quench_lua_start_text_end`: one span, which `populate_lua` maps.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn quench_lua_start_text_begin() -> u32 {
+    std::hint::black_box(LUA_START_TEXT_BEGIN_MARK)
+}
+
+/// The function the link order places right after the Lua start's code.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn quench_lua_start_text_end() -> u32 {
+    std::hint::black_box(LUA_START_TEXT_END_MARK)
+}
+
 /// `madvise`'s populate-for-reading advice (Linux 5.14): maps every page of a range at once.
 const MADV_POPULATE_READ: libc::c_int = 22;
 /// The most start code `populate` maps: a link without the start's order places the two marks
@@ -43,13 +76,26 @@ unsafe extern "C" {
     static etext: u8;
 }
 
-/// The block's bounds, when the link placed the two marks in order and close together.
-fn block() -> Option<(usize, usize)> {
-    let (begin, end) = (
-        quench_start_text_begin as *const () as usize,
-        quench_start_text_end as *const () as usize,
-    );
+/// The bounds between two marks, when the link placed them in order and close together.
+fn span(begin: extern "C" fn() -> u32, end: extern "C" fn() -> u32) -> Option<(usize, usize)> {
+    let (begin, end) = (begin as *const () as usize, end as *const () as usize);
     (begin < end && end - begin <= START_TEXT_MOST_BYTES).then_some((begin, end))
+}
+
+/// The two marks around a start's span.
+fn marks(start: StartSpan) -> (extern "C" fn() -> u32, extern "C" fn() -> u32) {
+    match start {
+        StartSpan::JavaScript => (quench_start_text_begin, quench_start_text_end),
+        StartSpan::JavaScriptInterpreter => {
+            (quench_interpreter_start_text_begin, quench_start_text_end)
+        }
+        StartSpan::Lua => (quench_lua_start_text_begin, quench_lua_start_text_end),
+    }
+}
+
+/// The block's bounds.
+fn block() -> Option<(usize, usize)> {
+    span(quench_start_text_begin, quench_start_text_end)
 }
 
 /// The huge pages that hold the block, when the link aligned it to one (an image's link and a
@@ -63,8 +109,10 @@ fn huge_span((begin, end): (usize, usize)) -> Option<(usize, usize)> {
 /// one populate maps them all for a fraction of what their faults cost. An aligned block may
 /// map as huge pages; the code after it may not, so the cache's larger folios there still map
 /// only the pages a run touches.
-pub fn populate() {
-    let Some((begin, end)) = block() else { return };
+pub fn populate(start: StartSpan) {
+    let Some((begin, end)) = span_of(start) else {
+        return;
+    };
     if let Some((huge_begin, huge_end)) = huge_span((begin, end)) {
         let code_end =
             (&raw const etext as usize).next_multiple_of(super::resident_pages::page_size());
@@ -85,8 +133,20 @@ pub fn populate() {
             }
         }
     }
+    populate_span((begin, end));
+}
+
+/// The bounds of a start's span.
+fn span_of(start: StartSpan) -> Option<(usize, usize)> {
+    let (begin, end) = marks(start);
+    span(begin, end)
+}
+
+/// Maps every page of the code between `begin` and `end`.
+fn populate_span((begin, end): (usize, usize)) {
     let start = begin - begin % super::resident_pages::page_size();
-    // SAFETY: as above.
+    // SAFETY: advice on this executable's own code mapping, which changes how it maps, never
+    // what it reads.
     unsafe {
         libc::madvise(start as *mut libc::c_void, end - start, MADV_POPULATE_READ);
     }

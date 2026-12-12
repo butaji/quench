@@ -70,7 +70,7 @@ impl Vm {
         let p = s.residual();
         match arm {
             FrameArm::Return => {
-                self.reset_extra_returns_if_set();
+                self.settle_return_count(ins.register_b());
                 Ok(StepResult::Return(self.read(s.frame, ins.register_a())))
             }
             _ => self.step(p, s.frame, ins, &mut s.pc, s.allow_inline_calls),

@@ -398,7 +398,7 @@ pub fn into(
 ) -> Option<smallvec::SmallVec<[WideInstruction; 3]>> {
     let mut out = smallvec::SmallVec::new();
     if instruction.op() == Op::Return {
-        (instruction.result_flags() == 0).then_some(())?;
+        (instruction.result_flags() == 0 && !instruction.returns_no_values()).then_some(())?;
         complete(frame, (frame.register)(instruction.register_a()), &mut out);
         return Some(out);
     }

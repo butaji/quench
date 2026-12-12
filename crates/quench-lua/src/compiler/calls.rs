@@ -5,7 +5,7 @@ use super::scope::{
     HELPER_PACK_SPREAD, HELPER_PACK_TAIL, HELPER_RET, HELPER_RET_SPREAD, HELPER_RET_TAIL,
 };
 use crate::ast::{CallExpr, Expr};
-use quench_runtime::bytecode::{CallResult, Register, Window};
+use quench_runtime::bytecode::{CallResult, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 
 /// A call's result: the caller's own return for a tail call, else `dst`.
@@ -172,7 +172,7 @@ impl Compiler {
         if values.len() == 1 && !values[0].is_multival() {
             let r = self.fn_mut().alloc_reg();
             self.compile_expr_single(&values[0], r);
-            self.fn_mut().code.emit_return(r);
+            self.fn_mut().code.emit_return(r, RETURN_ONE_VALUE);
             return;
         }
         if values.len() == 1
@@ -188,16 +188,18 @@ impl Compiler {
 
     fn compile_multi_return(&mut self, values: &[Expr]) {
         let saved = self.fn_mut().next_reg;
+        if values.is_empty() {
+            let undef_reg = self.fn_mut().alloc_reg();
+            let cu = self.prog.const_undefined();
+            self.fn_mut().code.emit_load_const(undef_reg, cu);
+            self.fn_mut().code.emit_return(undef_reg, RETURN_NO_VALUES);
+            self.fn_mut().next_reg = saved;
+            return;
+        }
         let helper_reg = self.fn_mut().alloc_reg();
         let undef_reg = self.fn_mut().alloc_reg();
         let cu = self.prog.const_undefined();
         self.fn_mut().code.emit_load_const(undef_reg, cu);
-        if values.is_empty() {
-            self.emit_load_helper(HELPER_RET, helper_reg);
-            self.emit_direct_call(helper_reg, undef_reg, 0, 0, 0, true);
-            self.fn_mut().next_reg = saved;
-            return;
-        }
         let arg_base = self.fn_mut().alloc_regs(values.len() as u16);
         self.emit_multi_return_args(values, helper_reg, arg_base);
         self.emit_direct_call(
