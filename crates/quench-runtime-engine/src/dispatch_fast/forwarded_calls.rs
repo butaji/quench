@@ -397,23 +397,6 @@ pub(super) fn passed_frame_call_in_lane(
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
 
-/// A proper tail call of a native the lane answers in place (a host intrinsic such as Lua's
-/// multiple return) runs no guest code and keeps no frame, so the caller retiring before or
-/// after it is the same.
-#[inline]
-fn tail_native_in_place(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    native: Native,
-    args: &[Value],
-) -> Result<Option<Value>, Resumed> {
-    lane_native_calls::in_place_lane_native(cx, native, r.get(i.b), r.get(i.c), args)
-        .map(Some)
-        .ok_or_else(|| Resumed::Exit(exit(ip)))
-}
-
 /// The value of the native call `native_call_miss` makes in place (`native_value_in_lane`), which
 /// its caller completes (`native_complete_in_lane`); `Err` where the call went on otherwise.
 #[inline(always)]
@@ -432,8 +415,18 @@ pub(super) fn native_call_value_in_lane(
     // SAFETY: the call's window is registers of the running function, which the native
     // call copies before anything can move them.
     let args = unsafe { call_window_in_lane(r, i) };
-    if returns && !returning_call_admitted(cx) {
-        return tail_native_in_place(cx, r, ip, i, native, args);
+    // A returning call of a native the lane answers in place (a host intrinsic such as Lua's
+    // multiple return) runs no guest code and keeps no frame, so it needs neither the generator
+    // resumption nor the native call's layers, and the caller retiring before or after it is the same.
+    if returns {
+        if let Some(value) =
+            lane_native_calls::in_place_lane_native(cx, native, r.get(i.b), r.get(i.c), args)
+        {
+            return Ok(Some(value));
+        }
+        if !returning_call_admitted(cx) {
+            return Err(Resumed::Exit(exit(ip)));
+        }
     }
     // A generator's `next` resumes it as an activation, which makes no frame of the caller's
     // (one-frame-one-call.md, frame switches).
