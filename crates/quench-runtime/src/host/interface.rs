@@ -11,6 +11,9 @@ pub enum HostIntrinsic {
     ExactCeil,
     ExactAbs,
     ReturnMulti,
+    /// Returns every argument (`ReturnMulti`) when the first is neither undefined, null nor
+    /// `false` (Lua's `assert` passing); any other call is left to the host function.
+    ReturnMultiIfFirstHolds,
     TakeExtraReturns,
     TakeFirstExtraReturn,
     PackTail,

@@ -83,15 +83,9 @@ impl BinaryWriter {
     /// An instruction's LEB128 record, for a packed writer (`pack_unlowered`).
     pub(crate) fn packed_instruction(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) {
         let imm = if op.immediate_names_atom(b) { self.encoded_atom(imm) } else { imm };
-        let mut record = [0u8; PACKED_INSTRUCTION_MAX_BYTES];
-        let mut at = 0;
         for value in [op as u32, u32::from(a), u32::from(b), u32::from(c), imm] {
-            let mut value = value;
-            while value >= u32::from(PACKED_CONTINUATION) { record[at] = value as u8 | PACKED_CONTINUATION; at += 1; value >>= PACKED_PAYLOAD_BITS; }
-            record[at] = value as u8;
-            at += 1;
+            self.leb(value);
         }
-        self.bytes.extend_from_slice(&record[..at]);
     }
     #[inline]
     pub(crate) fn u8(&mut self, value: u8) { self.bytes.push(value); }

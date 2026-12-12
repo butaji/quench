@@ -107,6 +107,7 @@ const fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
 
 const INTRINSIC_NAMES: &[(&[u8], HostIntrinsic)] = &[
     (b"__qlua_ret", HostIntrinsic::ReturnMulti),
+    (b"assert", HostIntrinsic::ReturnMultiIfFirstHolds),
     (b"__qlua_take_extra", HostIntrinsic::TakeExtraReturns),
     (b"__qlua_take_extra1", HostIntrinsic::TakeFirstExtraReturn),
     (b"__qlua_pack_tail", HostIntrinsic::PackTail),
