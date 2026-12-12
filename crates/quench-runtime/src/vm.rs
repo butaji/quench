@@ -309,6 +309,9 @@ pub use field_entries::*;
 #[path = "vm/site_entries.rs"]
 mod site_entries;
 pub use site_entries::*;
+#[path = "vm/field_overflow.rs"]
+mod field_overflow;
+pub(in crate::vm) use field_overflow::FieldOverflow;
 #[path = "vm/program_context.rs"]
 mod program_context;
 pub use program_context::*;

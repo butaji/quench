@@ -30,6 +30,16 @@ const LAYOUT_DECODES: &[(&str, &str, usize)] = &[
         include_str!("../../../../quench-runtime-engine/src/dispatch_fast.rs"),
         0,
     ),
+    (
+        "vm/field_overflow.rs",
+        include_str!("../../../src/vm/field_overflow.rs"),
+        0,
+    ),
+    (
+        "vm/object.rs",
+        include_str!("../../../src/vm/object.rs"),
+        0,
+    ),
 ];
 
 /// The layout facts whose use is a decode: the bits a reader tests to learn a storage form or
@@ -42,6 +52,8 @@ const LAYOUT_TOKENS: &[&str] = &[
     "NarrowLayout::CODE_SHIFT",
     "proto_mask",
     "proto_record_base",
+    // A field cache entry's receiver-and-holder key (`FieldCacheWords::pair_key`).
+    "u64::from(receiver) << u32::BITS",
 ];
 
 #[test]

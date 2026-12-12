@@ -232,7 +232,7 @@ pub(in crate::vm) struct FieldCacheSet {
     /// only prototype holders, so a read probes no own entry.
     pub(in crate::vm) holds_own: bool,
     pub(in crate::vm) entries: [FieldCache; crate::vm::tier_policy::POLYMORPHISM],
-    pub(in crate::vm) overflow: Option<Box<FxHashMap<u64, FieldCache>>>, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Replace this FxHashMap with a flat per-site vector like megamorphic_fields; no hash table per site.
+    pub(in crate::vm) overflow: Option<FieldOverflow>,
 }
 
 #[quench_macros::test_visible]

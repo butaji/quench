@@ -50,6 +50,13 @@ impl FieldCacheWords {
         }
     }
 
+    /// The one word naming an entry's shapes, `receiver` high and `holder` low: the key a
+    /// megamorphic site's overflow table hashes.
+    #[inline(always)]
+    pub(crate) const fn pair_key(receiver: u32, holder: u32) -> u64 {
+        ((receiver as u64) << u32::BITS) | holder as u64
+    }
+
     /// The values a stored entry holds (`receiver`, `holder`, `slot`, `holder_id`), the inverse of `encode`.
     #[inline(always)]
     pub(crate) const fn decode(self) -> (u32, u32, u32, u32) {

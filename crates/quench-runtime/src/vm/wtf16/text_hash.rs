@@ -69,7 +69,7 @@ pub(crate) fn table_hash(hash: TextHash) -> u64 {
 }
 
 /// 2^64 over the golden ratio: Fibonacci hashing's multiplier (Knuth, TAOCP 6.4).
-const FIBONACCI_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
+pub(crate) const FIBONACCI_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 
 /// Folds a hasher's word to a nonzero `TextHash`. The hasher's multiplies carry a word's
 /// bits only upward, so its high half is folded down and the product's high half kept,

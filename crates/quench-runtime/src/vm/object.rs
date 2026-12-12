@@ -222,11 +222,6 @@ enum OrdinarySetLevel {
     End,
 }
 
-#[inline(always)] // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the receiver<<32|holder pair-key packing into staged/field_cache_layout and extend the decode-location test to it.
-fn field_cache_key(receiver: u32, holder: u32) -> u64 {
-    (u64::from(receiver) << u32::BITS) | u64::from(holder)
-}
-
 impl FieldCacheSet {
     pub(super) fn with_pair(first: FieldCache, second: FieldCache) -> Self {
         let mut entries = [EMPTY_CACHE; crate::vm::tier_policy::POLYMORPHISM];
@@ -248,9 +243,8 @@ impl FieldCacheSet {
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(in crate::vm) fn get(&self, receiver: u32, holder: u32) -> Option<FieldCache> {
-        let key = field_cache_key(receiver, holder);
         if let Some(entries) = &self.overflow {
-            return entries.get(&key).copied();
+            return entries.get(receiver, holder);
         }
         self.recorded()
             .find(|entry| entry.receiver == receiver && entry.holder == holder)
@@ -258,18 +252,8 @@ impl FieldCacheSet {
     }
     pub(super) fn insert(&mut self, cache: FieldCache) {
         self.holds_own |= cache.holder == NO_FIELD_HOLDER;
-        let key = field_cache_key(cache.receiver, cache.holder);
         if let Some(entries) = &mut self.overflow {
-            let room = entries.len() < FIELD_MEGAMORPHIC_LIMIT;
-            match entries.entry(key) {
-                std::collections::hash_map::Entry::Occupied(mut slot) => {
-                    slot.insert(cache);
-                }
-                std::collections::hash_map::Entry::Vacant(slot) if room => {
-                    slot.insert(cache);
-                }
-                std::collections::hash_map::Entry::Vacant(_) => {}
-            }
+            entries.insert(cache);
             return;
         }
         if let Some(entry) = self.entries[..usize::from(self.len)]
@@ -281,21 +265,16 @@ impl FieldCacheSet {
             self.entries[usize::from(self.len)] = cache;
             self.len += 1;
         } else {
-            let mut entries = FxHashMap::default();
-            entries.extend(
-                self.entries
-                    .iter()
-                    .map(|entry| (field_cache_key(entry.receiver, entry.holder), *entry)),
-            );
-            entries.insert(key, cache);
-            self.overflow = Some(Box::new(entries));
+            let mut entries = FieldOverflow::of(&self.entries);
+            entries.insert(cache);
+            self.overflow = Some(entries);
         }
     }
     #[cfg(test)]
     pub(in crate::vm) fn len(&self) -> usize {
         self.overflow
             .as_ref()
-            .map_or_else(|| usize::from(self.len), |entries| entries.len())
+            .map_or_else(|| usize::from(self.len), FieldOverflow::len)
     }
 }
 
