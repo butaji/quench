@@ -362,11 +362,19 @@ fn finish_expression(
             },
         });
     }
-    let stack = run_operators(&admitted, name, None, &mut |_| {
+    fold_static(name, expected, &admitted)
+}
+
+/// A static expression's value: folding is where its result is proved, so anything but one value
+/// of the declared type is an invalid module.
+fn fold_static(
+    name: &str,
+    expected: WasmType,
+    operators: &[ConstantOperator],
+) -> Result<WasmConstantExpression, Diagnostic> {
+    let stack = run_operators(operators, name, None, &mut |_| {
         unreachable!("static initializer has no instance dependencies")
     })?;
-    // Folding is where a static initializer's result is proved: anything but one value of the
-    // declared type is an invalid module.
     if !leaves_one_of(&stack, expected) {
         return Err(Diagnostic::unsupported(name, "Wasm initializer of another type"));
     }
