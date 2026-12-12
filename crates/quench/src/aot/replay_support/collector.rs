@@ -54,8 +54,10 @@ const HEAP_SLACK_PAGES: usize = 2;
 /// The least bytes of pages taken between two collections: a young generation that stays in a core's cache and keeps
 /// the peak near C's, which frees each object as it dies. A larger one bought no score where the live set is small
 /// (deltablue, raytrace at 16 MB: the same score in ten times the memory) and cost splay a fifth at a twelfth of the
-/// memory; earley-boyer measured a fifth more at 16 MB (87K, 105-109K) when it last built.
-const LEAST_BUDGET: usize = 1 << 16;
+/// memory; earley-boyer measured a fifth more at 16 MB (87K, 105-109K) when it last built. A smaller one buys memory
+/// at a collection per budget: 64 KB held deltablue at 648 KB and raytrace at 180 KB (against 1264 KB and 1152 KB) for
+/// a fifth of each score (deltablue 116K against 147K, raytrace 220K against 274K).
+const LEAST_BUDGET: usize = 1 << 20;
 /// The budget past `LEAST_BUDGET`, as a multiple of the bytes the last collection found live: the heap peaks this many
 /// live sets past the live objects. Marking reads every live word once per collection, so each halving of the budget
 /// doubles its share of the run. The bound is resident memory below the least peak of a generational engine, at a
