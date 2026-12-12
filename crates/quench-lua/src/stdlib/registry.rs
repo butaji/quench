@@ -197,6 +197,13 @@ const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[TONUMBER_ID.0 as usize].name.as_bytes(),
     b"tonumber"
 ));
+/// `print`, whose line of one value a projection writes as `console.log` does (`base::host_print`).
+pub const PRINT_ID: HostFunctionId = HostFunctionId(10);
+
+const _: () = assert!(bytes_eq(
+    LUA_HOST_FUNCTIONS[PRINT_ID.0 as usize].name.as_bytes(),
+    b"print"
+));
 const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize].name.as_bytes(),
     b"co_wrap_call"

@@ -54,11 +54,11 @@ pub(super) fn date_method(name: &str) -> Option<Val> {
 }
 
 /// The host function of the Lua realm a global binds, where the residual answers its call (`host_call`): the return
-/// row (`HostIntrinsic::ReturnMulti`) and `tonumber`.
+/// row (`HostIntrinsic::ReturnMulti`), `tonumber` and `print`.
 pub(super) fn lua_function(global: &str) -> Option<Val> {
     quench_lua::stdlib::global_function(global)
         .filter(|function| {
-            *function == quench_lua::stdlib::TONUMBER_ID
+            [quench_lua::stdlib::TONUMBER_ID, quench_lua::stdlib::PRINT_ID].contains(function)
                 || quench_lua::stdlib::function_intrinsic(*function)
                     == Some(HostIntrinsic::ReturnMulti)
         })
@@ -70,17 +70,40 @@ pub(super) fn lua_function(global: &str) -> Option<Val> {
 /// - a return (`HostIntrinsic::ReturnMulti`) answers the primary value `Vm::set_return_values` answers. The count it
 ///   leaves in the multi-return channel only the rows that take extra returns read, and the residual declines those,
 ///   so a return of at most one value is a plain return; a return of more declines.
-/// - `tonumber` of a number is that number, of `nil` is `nil` (`base::host_tonumber`). Of a run-time string its answer
-///   is an integer, a float or `nil` by the text, a subtype no kind holds.
+/// - `print` writes its line (`print`).
+/// - `tonumber` of a number is that number, of `nil` is `nil` (`base::host_tonumber`). Of a run-time string it
+///   declines (`TONUMBER_OF_TEXT`).
 pub(super) fn host_call(function: u32, arguments: &[Val]) -> Result<Val, String> {
     let function = quench_runtime::HostFunctionId(function);
     if function == quench_lua::stdlib::TONUMBER_ID {
         return to_number(arguments);
     }
+    if function == quench_lua::stdlib::PRINT_ID {
+        return print(arguments);
+    }
     match (quench_lua::stdlib::function_intrinsic(function), arguments) {
         (Some(HostIntrinsic::ReturnMulti), []) => Ok(Val::Undefined),
         (Some(HostIntrinsic::ReturnMulti), [value]) => Ok(*value),
         (_, arguments) => Err(format!("a return of {} values", arguments.len())),
+    }
+}
+
+/// Why `tonumber` of a run-time string (an argument) declines. Its answer is an integer (any int64), a float or `nil`
+/// by the text, which a check at the call proves once. One representation serves every use only where it is exact for
+/// each: a binary64 is for a `for` loop's bound, never for `..` or `print`, which write an integer and a float
+/// differently, and no kind holds an int64 past int32. Splitting the program on the subtype needs the engine's
+/// fallback for the subtypes the residual leaves, which an image links none of (`kinds::Host::Image`).
+const TONUMBER_OF_TEXT: &str =
+    "tonumber of a run-time string: its subtype (int64, float or nil) is the text's, no one representation is exact \
+     for its uses (`..` writes an integer and a float apart), and an image has no fallback to split on it";
+
+/// `print` of at most one value whose text the residual writes (`ops::lua_text`, or a boolean's), as `console.log`
+/// writes its line (`Emitter::log_call`): the two differ only in the separator between values. It answers `nil`.
+fn print(arguments: &[Val]) -> Result<Val, String> {
+    match arguments {
+        [] | [Val::Unset | Val::Bool(_) | Val::Boolean] => Ok(Val::Undefined),
+        [value] if super::ops::lua_text(value) => Ok(Val::Undefined),
+        arguments => Err(format!("print of {arguments:?}")),
     }
 }
 
@@ -90,7 +113,7 @@ fn to_number(arguments: &[Val]) -> Result<Val, String> {
         [Val::Unset] => Ok(Val::Unset),
         [Val::Undefined | Val::Null] => Ok(Val::Undefined),
         [value] if value.rank().is_some() => Ok(*value),
-        [Val::Argument] => Err("tonumber of a run-time string, whose subtype is its text's".into()),
+        [Val::Argument] => Err(TONUMBER_OF_TEXT.into()),
         arguments => Err(format!("tonumber of {arguments:?}")),
     }
 }

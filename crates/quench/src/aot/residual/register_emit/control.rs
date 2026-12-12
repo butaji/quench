@@ -29,6 +29,9 @@ fn row_constant(
 ) -> Option<quench_runtime::staged::Constant> {
     let value = match constant? {
         Constant::Number(number) => quench_runtime::Value::number(*number),
+        // A Lua integer the runtime holds inline, and a float as its binary64 (`Vm::scalar_constant_value`).
+        Constant::ExactInt64(integer) => quench_runtime::Value::integer(i32::try_from(*integer).ok()?),
+        Constant::Float64(float) => quench_runtime::Value::from_float_bits64(float.to_bits()),
         Constant::Null => quench_runtime::Value::NULL,
         // A loose equality reads `undefined` as `null`; a strict one by its own word (`UNDEFINED_WORD`).
         Constant::Undefined if loose => quench_runtime::Value::NULL,

@@ -12,15 +12,22 @@ pub(in crate::aot::residual) fn decided_comparison(
     left: &Val,
     right: &Val,
 ) -> Option<bool> {
-    let equal = affirms_equality(operator);
-    let unequal = [B::Inequality, B::StrictInequality]
-        .iter()
-        .any(|op| *op as u32 == operator);
-    if !equal && !unequal {
+    let Some((strict, negated)) = equality(operator) else {
         return undefined_relation(operator, left, right);
+    };
+    let same = same_value(strict, left, right)?;
+    Some(same != negated)
+}
+
+/// Whether an equality by `operator` is strict and whether it is negated (`Comparison::of_operator`): Lua's value
+/// equality is strict, as the runtime's relation canonicalizes it, past the `__eq` of two objects, which
+/// `same_value` never decides.
+fn equality(operator: u32) -> Option<(bool, bool)> {
+    match quench_runtime::staged::Comparison::of_operator(operator) {
+        quench_runtime::staged::Comparison::Equality { strict, negated } => Some((strict, negated)),
+        quench_runtime::staged::Comparison::ValueEquality { negated } => Some((true, negated)),
+        _ => None,
     }
-    let same = same_value(operator, left, right)?;
-    Some(same != unequal)
 }
 
 /// A relation of `undefined` with a Number holds for no value: `undefined` is NaN to ToNumber, so `false`.
@@ -30,19 +37,18 @@ fn undefined_relation(operator: u32, left: &Val, right: &Val) -> Option<bool> {
     (undefined_number && relational(operator)).then_some(false)
 }
 
-/// Whether two operands are the same value, where their kinds decide it (`None` where they do not).
-fn same_value(operator: u32, left: &Val, right: &Val) -> Option<bool> {
+/// Whether two operands are the same value under a `strict` or loose equality, where their kinds decide it (`None`
+/// where they do not).
+fn same_value(strict: bool, left: &Val, right: &Val) -> Option<bool> {
+    if let Some(same) = absent_same(strict, left, right) {
+        return Some(same);
+    }
     Some(match (left, right) {
-        (Val::Null | Val::Undefined, other) | (other, Val::Null | Val::Undefined)
-            if super::super::types::never_absent(other) =>
-        {
-            false
-        }
         (Val::Text(a), Val::Text(b)) => a.get() == b.get(),
         (Val::Bool(a), Val::Bool(b)) => a == b,
         // A value is strictly equal to no value of another type.
         (left, right)
-            if strict(operator)
+            if strict
                 && super::super::types::types(left)
                     .zip(super::super::types::types(right))
                     .is_some_and(|(a, b)| a & b == 0) =>
@@ -54,6 +60,20 @@ fn same_value(operator: u32, left: &Val, right: &Val) -> Option<bool> {
         (Val::Int(a), Val::Int(b)) if a.min == a.max && a == b => true,
         _ => return None,
     })
+}
+
+/// Whether an absent operand is the same value as the other: `null` and `undefined` are each one value, loosely equal
+/// to each other, and equal to no value never absent.
+fn absent_same(strict: bool, left: &Val, right: &Val) -> Option<bool> {
+    match (left, right) {
+        (Val::Null | Val::Undefined, Val::Null | Val::Undefined) => Some(!strict || left == right),
+        (Val::Null | Val::Undefined, other) | (other, Val::Null | Val::Undefined)
+            if super::super::types::never_absent(other) =>
+        {
+            Some(false)
+        }
+        _ => None,
+    }
 }
 
 /// Whether `operator` holds where its operands are equal (`==`, `===`).

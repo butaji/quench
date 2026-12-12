@@ -1,15 +1,18 @@
 //! Unary and binary operators, typeof, concatenation and console printing.
 use super::*;
 
-/// The constant number `operand` names, if it is one.
+/// The constant number `operand` names, if it is one: a Number, or a Lua integer or float (`Constant::ExactInt64`,
+/// `Constant::Float64`), whose kind (`kinds::constant`) holds its subtype.
 pub(in crate::aot::residual) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64> {
+    use quench_runtime::bytecode::Constant;
     match (
         operand.kind(),
         cx.program.constants.get(usize::from(operand.payload())),
     ) {
-        (Some(OperandKind::Constant), Some(quench_runtime::bytecode::Constant::Number(number))) => {
+        (Some(OperandKind::Constant), Some(Constant::Number(number) | Constant::Float64(number))) => {
             Some(*number)
         }
+        (Some(OperandKind::Constant), Some(Constant::ExactInt64(integer))) => Some(*integer as f64),
         _ => None,
     }
 }
@@ -61,6 +64,16 @@ fn unary_value(op: u32, value: &Val) -> Option<Result<Val, String>> {
         return Some(
             typeof_name(value)
                 .map(|name| Val::Text(name.into()))
+                .ok_or_else(|| format!("typeof of {value:?}")),
+        );
+    }
+    // The index of `typeof`'s name (`UNARY_TYPEOF_INDEX`, a Lua `for` loop's guard) of a kind that decides it: an int32
+    // the build holds.
+    if op == quench_runtime::bytecode::UNARY_TYPEOF_INDEX {
+        return Some(
+            typeof_name(value)
+                .and_then(quench_runtime::bytecode::typeof_name_index)
+                .map(|index| Val::Int(IntRange::singleton(index as i64)))
                 .ok_or_else(|| format!("typeof of {value:?}")),
         );
     }
@@ -205,6 +218,9 @@ pub(in crate::aot::residual) fn concatenation(
             Val::Text(_) | Val::Concat(_) | Val::Str | Val::Argument | Val::Bytes | Val::Failure
         )
     };
+    if operator == quench_runtime::vm::operations::BINARY_OP_CONCAT {
+        return lua_concatenation(pc, left, right);
+    }
     if operator != B::Addition as u32 || !(stringy(&left) || stringy(&right)) {
         return Err(format!(
             "binary operator {operator} of {left:?} and {right:?}"
@@ -213,6 +229,34 @@ pub(in crate::aot::residual) fn concatenation(
     let mut pieces = pieces_of(pc, 0, left)?;
     pieces.extend(pieces_of(pc, 1, right)?);
     Ok(Val::Concat(pieces.into()))
+}
+
+/// Lua's `..` at `pc` of `left` and `right` (`Vm::extended_concat`): the string of each side's text, where each is a
+/// Lua text (`lua_text`).
+fn lua_concatenation(pc: usize, left: Val, right: Val) -> Result<Val, String> {
+    let mut pieces = Vec::new();
+    for (side, kind) in [(0, left), (1, right)] {
+        if !lua_text(&kind) {
+            return Err(format!("a Lua concatenation of {kind:?}"));
+        }
+        pieces.extend(pieces_of(pc, side, kind)?);
+    }
+    Ok(Val::Concat(pieces.into()))
+}
+
+/// Whether Lua's `tostring` of a value of `kind` is the text the residual writes of it: a string's bytes (an ASCII
+/// text's, whose bytes are its units), an integer's `%d`, which an int32's ECMAScript text is, and a concatenation of
+/// those. A float's `%.14g` and `nil`'s text are not.
+pub(in crate::aot::residual) fn lua_text(kind: &Val) -> bool {
+    match kind {
+        Val::Text(text) => text.get().is_ascii(),
+        Val::Concat(pieces) => pieces.get().iter().all(|piece| match piece {
+            Piece::Text(text) => text.is_ascii(),
+            Piece::Value { kind, .. } => lua_text(kind),
+        }),
+        Val::Int(_) | Val::Below(..) | Val::Length(_) | Val::Str | Val::Bytes => true,
+        _ => false,
+    }
 }
 
 /// The parts `value`, the `+` at `pc`'s operand `side` (0 left, 1 right), adds to its string.

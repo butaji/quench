@@ -1,5 +1,8 @@
 //! Number arithmetic, bitwise and integer-range operators: the kinds their results take.
 use super::*;
+#[path = "exact.rs"]
+mod exact;
+use exact::exact_arithmetic;
 
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
 /// decode every tier takes), with the domain and overflow its operands' kinds decide, and the kind it
@@ -32,6 +35,7 @@ pub(in crate::aot::residual) fn number(
         {
             Some(remainder_kind(op, kinds, constants))
         }
+        NumberOperation::Arithmetic(op) => exact_arithmetic(op, kinds, constants),
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
             Some((decoded, super::rows::bitwise(operation, kinds, constants)?))
         }
