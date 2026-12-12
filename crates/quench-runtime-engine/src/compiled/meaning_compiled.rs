@@ -12,7 +12,7 @@ pub(crate) use quench_runtime::staged::CallForm;
 /// The family queries every compiled tier asks of a record, answered by the staged decode (`staged/meaning.rs`).
 pub(crate) use quench_runtime::staged::meaning::{
     is_binary, is_binary_arithmetic, is_get_field, is_jump_binary_false, is_load_this,
-    is_numeric_binary, is_numeric_unary, is_return, is_unary, loads_name, stitchable, stores_name,
+    is_numeric_binary, is_numeric_unary, is_unary, loads_name, stitchable, stores_name,
 };
 
 /// The call form `instruction` makes (`CallForm::of`, the staged module's form of every

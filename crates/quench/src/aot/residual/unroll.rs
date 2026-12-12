@@ -14,10 +14,12 @@ use quench_runtime::bytecode::{
     Operand, OperandKind, Register, ResidualProgram, WideInstruction,
     for_each_instruction_successor,
 };
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::{copied_register, loaded_constant_index};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
     is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode, is_jump_opcode,
-    is_load_const_opcode, is_make_closure_opcode, is_move_opcode,
+    is_make_closure_opcode,
 };
 use quench_runtime::vm::tier_policy::{
     RESIDUAL_UNROLL_INSTRUCTIONS, RESIDUAL_UNROLL_LOOPS, RESIDUAL_UNROLL_TRIPS,
@@ -336,12 +338,12 @@ fn evaluate(
     regs: &mut [Option<i64>],
     instruction: WideInstruction,
 ) {
-    let value = if is_load_const_opcode(instruction) {
-        integer_constant(program, instruction.constant_index())
+    let value = if let Some(index) = loaded_constant_index(instruction) {
+        integer_constant(program, index)
     } else if is_arguments_length_opcode(instruction) {
         shape.argc.map(i64::from)
-    } else if is_move_opcode(instruction) {
-        operand_value(program, regs, Operand::register(instruction.register_b()))
+    } else if let Some(source) = copied_register(performed(instruction).as_ref()) {
+        operand_value(program, regs, Operand::register(source))
     } else if is_binary_instruction(instruction) {
         binary_value(program, regs, instruction)
     } else {

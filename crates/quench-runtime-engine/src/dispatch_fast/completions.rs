@@ -276,24 +276,7 @@ pub(crate) fn return_record_in_lane<const LEAF: u8>(
 ) -> Option<Resumed> {
     // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
     unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
-    return_counted_in_lane::<LEAF>(cx, window, value)
-}
-
-/// `return_record_in_lane` of a record whose value count is settled (`Vm::settle_return_count`).
-#[inline(always)]
-pub(crate) fn return_counted_in_lane<const LEAF: u8>(
-    cx: *mut LaneContext,
-    window: Registers,
-    value: Value,
-) -> Option<Resumed> {
-    let one_op = quench_runtime::staged::call_return::step_return_one_op_of(
-        &mut LaneScriptReturn::<LEAF> { cx, window },
-        value,
-    );
-    match one_op {
-        Some(returned) => Some(resumed_script(cx, returned)),
-        None => complete_past_op_in_lane::<LEAF>(cx, value),
-    }
+    super::lane_returns::return_counted_in_lane::<LEAF>(cx, window, value)
 }
 
 /// Where a script return continues: its caller's registers and next record, in script memory.
