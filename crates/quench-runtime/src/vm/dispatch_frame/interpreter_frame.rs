@@ -173,7 +173,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     /// The `typeof` kind of the heap value `word`, by its cell (`Vm::typeof_kind`).
     fn type_of(&mut self, _stage: &mut Concrete, word: u64) -> Option<TypeofKind> {
         let index =
-            crate::vm::coercion::typeof_name_index(self.vm().typeof_kind(Value::from_bits(word)));
+            crate::vm::coercion::kind_typeof_index(self.vm().typeof_kind(Value::from_bits(word)));
         Some(TypeofKind::of_index(index as u64))
     }
 

@@ -103,7 +103,7 @@ impl Heap {
         Ok(heap)
     }
 
-    /// Restores one slot: its cell, and the marks, free bitmap and free count that name it.
+    /// Restores one slot: its cell, and the marks and free bitmap that name it.
     fn read_slot(heap: &mut Self, reader: &mut Reader<'_>, index: usize) -> SnapshotResult<()> {
         let cell = if reader.bool()? {
             Some(Cell::read_snapshot(reader)?)
@@ -133,7 +133,6 @@ impl Heap {
             }
             heap.free_by_slab[slab].insert(index % SLOTS_PER_SLAB);
             super::buffer_bytes::bump_view_epoch();
-            heap.free_slots += 1;
         }
         Ok(())
     }
@@ -244,29 +243,28 @@ impl Heap {
         }
     }
 
-    /// Plans pacing as a full collection that kept everything restored would.
-    fn settle_restored_pacing(&mut self) {
+    /// The payload a full sweep that keeps every restored cell and record counts: the families
+    /// its survivors are summed over (`sweep_all_slots`, `sweep_collections`,
+    /// `list_surviving_array`, `StoppedStringSweep`), each read through the accessor it uses.
+    fn live_payload_bytes(&mut self) -> usize {
         let mut payload = 0;
         self.for_each_cell(|cell| payload += cell.payload_bytes());
         self.array_records
             .for_each_live(|_, array| payload += external::array_payload_bytes(array));
+        self.collection_records
+            .for_each_live(|_, collection| payload += collection.payload_bytes());
         self.string_records
             .for_each_live(|_, string| payload += string.flat_unit_bytes());
         self.small_strings
             .for_each_live(|_, record| payload += record.text_bytes());
-        self.payload_bytes = payload;
-        let legacy_live = self.slots.len() - self.free_slots;
-        let live = legacy_live
-            + self.object_records.live_count()
-            + self.array_records.live_count()
-            + self.function_records.live_count()
-            + self.promise_records.live_count()
-            + self.iterator_records.live_count()
-            + self.symbol_records.live_count()
-            + self.wasm_gc_records.live_count()
-            + self.collection_records.live_count()
-            + self.string_records.live_count()
-            + self.small_strings.live_count();
+        payload
+    }
+
+    /// Plans pacing as a full collection that kept everything restored would.
+    fn settle_restored_pacing(&mut self) {
+        self.payload_bytes = self.live_payload_bytes();
+        let legacy_live = self.occupied_slots();
+        let live = legacy_live + self.live_records();
         self.old_live = legacy_live;
         self.live_after_full = live;
         let live_weight = live + self.payload_bytes / payload_unit();

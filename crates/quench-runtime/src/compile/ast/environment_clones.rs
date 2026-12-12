@@ -1,7 +1,7 @@
 //! A function's environment clone plans (`CloneEnv`) as its compiler makes them.
 use super::FunctionCompiler;
+use crate::bitset::BitSet;
 use crate::bytecode::Op;
-use rustc_hash::FxHashSet;
 
 #[derive(Default)]
 pub(in crate::compile) struct ClonePlans {
@@ -12,8 +12,8 @@ pub(in crate::compile) struct ClonePlans {
     scopes: Vec<Vec<u32>>,
     /// The sorted local slots of a lexical scope's bindings, once per scope (`lexical_slots`).
     scope_slots: Vec<Box<[u16]>>,
-    /// Plans that open a class evaluation; their slots are never reset.
-    pub(in crate::compile) class: FxHashSet<usize>,
+    /// Plans that open a class evaluation, by plan index; their slots are never reset.
+    pub(in crate::compile) class: BitSet,
     /// How many loop statements (heads and bodies) enclose the code being compiled: code
     /// inside may execute again in one activation.
     loop_depth: u32,
@@ -43,7 +43,7 @@ impl FunctionCompiler<'_, '_> {
         (self.records.clone_plans.loop_depth > 0).then(|| {
             let scopes = self.active_lexical_slots();
             let plan = self.push_environment_clone(Vec::new(), scopes);
-            self.records.clone_plans.class.insert(plan);
+            self.records.clone_plans.class.insert_growing(plan);
             self.emit(Op::CloneEnv, 0, 0, 0, plan as u32);
             plan
         })
@@ -233,7 +233,7 @@ impl FunctionCompiler<'_, '_> {
             .slots
             .iter()
             .enumerate()
-            .filter(|(plan, _)| !plans.class.contains(plan))
+            .filter(|(plan, _)| !plans.class.contains(*plan))
             .flat_map(|(_, slots)| slots)
             .copied()
             .collect::<Vec<_>>();

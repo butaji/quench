@@ -37,7 +37,7 @@ fn reads_result(read: WideInstruction, result: u16) -> bool {
 
 /// Whether `flag` moves the `done` register to a register that is neither `done` nor `result`.
 fn moves_done_flag(flag: WideInstruction, done: u16, result: u16) -> bool {
-    quench_runtime::staged::copies_register(flag.op())
+    flag.op().copies_register()
         && flag.result_flags() == 0
         && flag.b() == done
         && flag.a() != done
@@ -92,9 +92,9 @@ pub(super) fn is_local_result_row(kind: RowKind) -> bool {
             0,
             0,
         );
-        [ACC_NONE, ACC_B, ACC_C].into_iter().any(|acc| {
-            local_result_row(instruction, acc).is_some_and(|row| row.kind() == kind)
-        })
+        [ACC_NONE, ACC_B, ACC_C]
+            .into_iter()
+            .any(|acc| local_result_row(instruction, acc).is_some_and(|row| row.kind() == kind))
     })
 }
 

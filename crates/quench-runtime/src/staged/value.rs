@@ -2,6 +2,7 @@
 
 use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
+use super::narrow::UPPER_WORD;
 use super::region::Region;
 use crate::value::ValueLayout;
 
@@ -11,6 +12,13 @@ mod tag_ops;
 mod truth_words;
 #[path = "value/typeof_kind.rs"]
 mod typeof_kind;
+#[cfg(not(stencil_build))]
+#[path = "value/int32_columns.rs"]
+mod int32_columns;
+#[cfg(not(stencil_build))]
+pub use int32_columns::{column_safe_int32_words, safe_int32};
+#[cfg(not(stencil_build))]
+pub(crate) use typeof_kind::concrete_immediate_typeof_index;
 use tag_ops::MachineTags;
 pub use tag_ops::TagOps;
 pub use truth_words::{TruthRule, nullish_or_false_truthy};
@@ -49,11 +57,34 @@ pub fn is_int<T: TagOps>(ops: &mut T, bits: T::Word) -> T::Flag {
     ops.eq_imm(tag, ValueLayout::INT_TAG)
 }
 
+/// The upper dword of the value word `value`: its bits 32..63, which hold the tag field and the family
+/// bits with the low word cleared. A narrow form tests and decodes this dword (`upper_is_int`,
+/// `narrow::reference_form`), so every caller derives it here.
+#[inline(always)]
+pub fn upper_word<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
+    stage.and_imm(value, UPPER_WORD)
+}
+
+/// Whether the masked upper dword `upper` (`upper_word`) is the int32 tag. It is not `is_int`: that
+/// tests only the 16-bit tag field (`TAG_MASK`), while this dword test also requires bits 32..47 to be
+/// zero, so the two agree on every word a value holds but not on an arbitrary one.
+#[inline(always)]
+pub fn upper_is_int<S: Stage>(stage: &mut S, upper: S::Word) -> S::Cond {
+    stage.eq_imm(upper, ValueLayout::INT_TAG)
+}
+
 /// Whether `bits` is a heap reference (`Value::is_heap`).
 #[inline(always)]
 pub fn is_heap<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
     let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
     stage.eq_imm(tag, ValueLayout::HEAP_TAG)
+}
+
+/// Whether `bits` is an ordinary value, not an internal marker (`ValueLayout::INTERNAL_TAG`).
+#[inline(always)]
+pub(crate) fn is_ordinary<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
+    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
+    stage.ne_imm(tag, ValueLayout::INTERNAL_TAG)
 }
 
 /// The language bits of a declared parameter's mask (the
@@ -171,6 +202,16 @@ pub fn int_payload<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
     stage.add_imm(bits, ValueLayout::INT_TAG.wrapping_neg())
 }
 
+/// The index an int32 cursor word names: the cursor is the int tag plus that index plus one.
+#[inline(always)]
+pub(crate) fn int_cursor_index<S: Stage>(stage: &mut S, cursor: S::Word) -> S::Word {
+    let past = stage.constant(ValueLayout::INT_TAG + 1);
+    stage.sub(cursor, past)
+}
+
+/// The int32 tag as a plain word, for a frame that holds `u64`s rather than a `Stage`.
+pub(crate) const INT_TAG_WORD: u64 = ValueLayout::INT_TAG;
+
 /// Whether `bits` is a direct string reference (`Value::as_direct_string`).
 #[inline(always)]
 pub fn is_direct_string<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
@@ -204,6 +245,12 @@ pub fn is_direct_collection<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
 #[inline(always)]
 pub(crate) fn is_legacy_slot<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
     family_is(stage, bits, ValueLayout::HEAP_TAG)
+}
+
+/// Whether `masked`, a heap word with only its family or upper bits kept, is the legacy cell tag.
+#[inline(always)]
+pub(crate) fn is_legacy_tag<S: Stage>(stage: &mut S, masked: S::Word) -> S::Cond {
+    stage.eq_imm(masked, ValueLayout::HEAP_TAG)
 }
 
 /// Whether `bits` is a direct function reference (`Value::as_direct_function`).
@@ -444,36 +491,6 @@ pub fn number_bits_unless_whole<M: MachineScalar>(
     let truncated = machine.raw_unary(Unary::Truncate, number);
     let cold = machine.raw_compare(Relation::FloatUnorderedEqual, truncated, number);
     (cold, bits)
-}
-
-#[cfg(not(stencil_build))]
-/// The interpreter's `immediate_typeof_index` of `value`.
-#[inline(always)]
-pub(crate) fn concrete_immediate_typeof_index(value: crate::Value) -> Option<usize> {
-    let mut stage = crate::staged::Concrete::new(std::ptr::null());
-    immediate_typeof_index(&mut stage, value.to_bits(), ()).map(|index| index as usize)
-}
-
-#[cfg(not(stencil_build))]
-/// The int32 a safe-integer Number wraps to (its ToInt32), or `None` (`-0` as `0`).
-#[inline(always)]
-pub fn safe_int32(value: f64) -> Option<i32> {
-    crate::vm::operations::safe_integer(value).map(|integer| integer as i32)
-}
-
-#[cfg(not(stencil_build))]
-/// Batch-converts safe int32 elements in `values` into `words` (`false` if any is not exact/in range).
-#[inline(always)]
-pub fn column_safe_int32_words(values: &[f64], words: &mut [i32]) -> bool {
-    const MAGIC: f64 = 6755399441055744.0;
-    const LIMIT: f64 = 2251799813685248.0;
-    let mut exact = true;
-    for (out, &value) in words.iter_mut().zip(values) {
-        let shifted = value + MAGIC;
-        *out = shifted.to_bits() as u32 as i32;
-        exact &= (shifted - MAGIC == value) & (value.abs() < LIMIT);
-    }
-    exact
 }
 
 #[cfg(test)]

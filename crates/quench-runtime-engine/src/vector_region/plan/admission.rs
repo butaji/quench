@@ -55,7 +55,7 @@ pub(super) fn admit(
     if staged::wasm_simd_shuffle(op) {
         return admit_shuffle(instruction, constants, heap);
     }
-    if staged::copies_register(op) {
+    if op.copies_register() {
         return Some(Admitted::Move {
             row: decode_row(instruction, constants)?,
         });

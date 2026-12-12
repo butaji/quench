@@ -21,7 +21,11 @@ impl ArrayElements {
         if !self.is_unique() {
             return self.replace_non_unique_in_place(index, value);
         }
-        if !self.is_one_based() && self.header().others == 0 && !value.is_tagged() && self.takes_double() {
+        if !self.is_one_based()
+            && self.header().others == 0
+            && !value.is_tagged()
+            && self.takes_double()
+        {
             self.enter_double();
             return self.replace_encoded_in_place(index, value);
         }

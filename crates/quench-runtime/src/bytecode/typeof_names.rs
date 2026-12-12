@@ -1,7 +1,7 @@
 //! The names `typeof` yields and their indices: self-contained, so the stencil build reads
 //! the same file (`quench-bjit/stencils/facade.rs`).
 
-/// The names `typeof` yields (ECMA-262 13.5.3.1), indexed as `typeof_name_index` (vm/coercion.rs) classifies
+/// The names `typeof` yields (ECMA-262 13.5.3.1), indexed as `kind_typeof_index` (vm/coercion.rs) classifies
 /// values.
 pub const TYPEOF_NAMES: [&str; 8] = [
     "undefined",

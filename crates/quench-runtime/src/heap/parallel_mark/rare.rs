@@ -40,12 +40,7 @@ impl<'heap> ParallelMarkView<'heap> {
     }
 
     /// `mark_rare_value` of an iterator: marked with its object children and edges.
-    fn mark_rare_iterator(
-        &self,
-        value: Value,
-        id: RecordId,
-        visit: &mut Visit<'_>,
-    ) {
+    fn mark_rare_iterator(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.iterators.mark_if_new(id) {
             return;
         }
@@ -57,12 +52,7 @@ impl<'heap> ParallelMarkView<'heap> {
     }
 
     /// `mark_rare_value` of a collection: marked with its object children and entries.
-    fn mark_rare_collection(
-        &self,
-        value: Value,
-        id: RecordId,
-        visit: &mut Visit<'_>,
-    ) {
+    fn mark_rare_collection(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.collections.mark_if_new(id) {
             return;
         }
@@ -74,12 +64,7 @@ impl<'heap> ParallelMarkView<'heap> {
     }
 
     /// `mark_rare_value` of a promise: marked with its object children and roots.
-    fn mark_rare_promise(
-        &self,
-        value: Value,
-        id: RecordId,
-        visit: &mut Visit<'_>,
-    ) {
+    fn mark_rare_promise(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.promises.mark_if_new(id) {
             return;
         }
@@ -106,12 +91,7 @@ impl<'heap> ParallelMarkView<'heap> {
 
     /// `mark_rare_value` of an environment: marked with its children, or set aside for the
     /// collector's serial visit when its readers read what their closures read.
-    fn mark_rare_environment(
-        &self,
-        value: Value,
-        id: RecordId,
-        visit: &mut Visit<'_>,
-    ) {
+    fn mark_rare_environment(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
         if !self.environments.occupied(id) {
             return;
         }
@@ -129,12 +109,7 @@ impl<'heap> ParallelMarkView<'heap> {
     }
 
     /// `mark_rare_value` of a symbol: marked, and a weak key may wait on it.
-    fn mark_rare_symbol(
-        &self,
-        value: Value,
-        id: RecordId,
-        batch: &mut ParallelMarkBatch,
-    ) {
+    fn mark_rare_symbol(&self, value: Value, id: RecordId, batch: &mut ParallelMarkBatch) {
         if !self.symbols.mark_if_new(id) {
             return;
         }
@@ -164,12 +139,7 @@ impl<'heap> ParallelMarkView<'heap> {
 
     /// `mark_rare_value` of a legacy cell: marked with its children, or set aside as a weak map's
     /// owner.
-    fn mark_rare_legacy_cell(
-        &self,
-        value: Value,
-        index: u32,
-        visit: &mut Visit<'_>,
-    ) {
+    fn mark_rare_legacy_cell(&self, value: Value, index: u32, visit: &mut Visit<'_>) {
         let index = index as usize;
         let Some(cell) = self.cell(index) else {
             return;

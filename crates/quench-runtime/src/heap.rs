@@ -146,17 +146,17 @@ mod store_gate;
 mod typed_view;
 #[allow(unused_imports)]
 pub use array_elements::{
-    ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES,
-    LEN_FLAGS_MASK, LENGTH_FROM_VALUES, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT, OTHERS_FROM_VALUES,
-    OTHERS_UNKNOWN, UniqueElements,
+    ArrayElements, DOUBLE_LEN, ENCODED_LEN, HEADER_VALUES as ARRAY_HEADER_VALUES, LEN_FLAGS_MASK,
+    LENGTH_FROM_VALUES, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT, OTHERS_FROM_VALUES, OTHERS_UNKNOWN,
+    UniqueElements,
 };
 use typed_view::TypedViewTable;
 pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 
 // Widened as its source is: under the feature only.
+pub(crate) use crate::staged::object_encoding::DENSE_ORIGIN_ONE_SHIFT;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;
-pub(crate) use crate::staged::object_encoding::DENSE_ORIGIN_ONE_SHIFT;
 mod array_proofs;
 #[allow(unused_imports)]
 pub use array_proofs::{
@@ -342,7 +342,6 @@ impl Heap {
             free_slabs: Vec::new(),
             bump_bits: 0,
             bump_base: 0,
-            free_slots: 0,
             layout_id: Self::next_layout_id(),
             collect_at: std::cell::Cell::new(MemoryPolicy::default().pacing().minimum_young),
             max_threshold: MemoryPolicy::default().pacing().minimum_young,

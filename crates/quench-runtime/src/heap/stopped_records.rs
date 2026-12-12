@@ -76,9 +76,8 @@ impl StoppedRecordSweep<'_> {
     /// property run's owner for a compaction, or for the evacuation of its young run.
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
-        let dispose = |_record_id: RecordId, object: &Object| {
-            object.release_storage(self.properties)
-        };
+        let dispose =
+            |_record_id: RecordId, object: &Object| object.release_storage(self.properties);
         self.object_records.sweep_disposing(
             flags.full,
             flags.age,
@@ -199,7 +198,7 @@ impl StoppedRecordSweep<'_> {
             .sweep(full, age, full, |record| match record {
                 RecordSweep::Keep(record_id, collection) => {
                     if full {
-                        *self.live_payload_bytes += collection.entries.payload_bytes();
+                        *self.live_payload_bytes += collection.payload_bytes();
                     }
                     if compacts && collection.object.properties().has_compact_range() {
                         self.lists.direct_property_owners.push((
