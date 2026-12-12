@@ -10,7 +10,7 @@
 //! from        event            to
 //! Interpreter Warm             Warming
 //! Warming     Compile          Compiling
-//! Compiling   Publish(tier)    BJit | QJit | UJit      (mode admits the tier; QJit only in --q-jit)
+//! Compiling   Publish(tier)    BJit | UJit             (mode admits the tier)
 //! Compiling   Abandon          Warming                 (a compile a lifecycle edge outran)
 //! published   Demote           Warming                 (respecialize, lifecycle edge, leaves)
 //! published   Retire           Retired                 (rejected: waits for a retry)

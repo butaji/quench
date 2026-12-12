@@ -77,7 +77,7 @@ impl AbstractFrame {
     }
 
     /// Records that the running row read `operand` as the Number word `word`.
-    pub(super) fn read_number(&mut self, operand: Operand, word: AbstractValue) {
+    pub(in crate::staged) fn read_number(&mut self, operand: Operand, word: AbstractValue) {
         self.compared = [self.compared[1], Some((operand, word))];
     }
 

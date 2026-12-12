@@ -175,7 +175,7 @@ pub fn finish_driver_program(mut b: ProgramBuilder, closure_fns: &[u32]) -> Resi
     for (idx, &fid) in closure_fns.iter().enumerate() {
         code.push(Instr::new(Op::MakeClosure, (2 + idx) as u16, 0, 0, fid));
     }
-    code.push(call_ins(0 | RETURN_REGISTER, 0, 1, 2, closure_fns.len() as u16));
+    code.push(call_ins(RETURN_REGISTER, 0, 1, 2, closure_fns.len() as u16));
     let regs = (2 + closure_fns.len()).max(2) as u16;
     b.define_function(0, FunctionDraft { registers: regs, strict: true, code, ..Default::default() });
     b.build()
@@ -194,7 +194,7 @@ pub fn build_countdown_body(b: &mut ProgramBuilder, target_global: &str, base_re
         Instr::new(Op::LoadConst, 3, 0, 0, cu),
         Instr::new(Op::LoadConst, 1, 0, 0, c1),
         Instr::new(Op::Binary, 4, Operand::register(0).0, Operand::register(1).0, binary_operator::Subtraction),
-        call_ins(0 | RETURN_REGISTER, 2, 3, 4, 1),
+        call_ins(RETURN_REGISTER, 2, 3, 4, 1),
     ]
 }
 

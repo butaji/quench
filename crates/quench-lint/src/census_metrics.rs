@@ -481,8 +481,10 @@ pub fn untagged_memory_accesses(file: &syn::File) -> usize {
 
 mod calls;
 mod facts;
+mod slow_paths;
 pub use calls::{guest_reentries, mode_reads, stable_epoch_reads, wall_clock_reads};
 pub use facts::{epoch_fields, fact_homes};
+pub use slow_paths::slow_paths;
 
 #[cfg(test)]
 mod tests;

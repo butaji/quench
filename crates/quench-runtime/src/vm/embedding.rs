@@ -11,6 +11,7 @@ mod promises;
 mod property_inspection;
 mod property_mutation;
 mod realm_scripts;
+mod sorting;
 mod strings;
 mod type_checks;
 

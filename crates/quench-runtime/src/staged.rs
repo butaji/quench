@@ -28,6 +28,12 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+mod abstract_arith;
+#[cfg(not(stencil_build))]
+mod abstract_calls;
+#[cfg(not(stencil_build))]
+pub mod abstract_keys;
+#[cfg(not(stencil_build))]
 pub mod abstract_objects;
 #[cfg(not(stencil_build))]
 pub mod abstract_program;

@@ -34,19 +34,6 @@ pub(crate) enum LaneBodyOutcome {
 #[path = "lane_compile/ahead.rs"]
 pub(crate) mod ahead;
 
-/// A lane body's work (`body_work_in_lane`), the route `jit_routes` installs.
-pub(crate) type BodyWork = fn(
-    &mut Vm,
-    &ResidualProgram,
-    u32,
-    &dyn Fn(u32, u32) -> Vec<CallTarget>,
-    &dyn Fn(u32, u32) -> Option<u64>,
-    &dyn Fn(Value) -> (usize, usize),
-    &dyn Fn(&Vm) -> Vec<DirectCandidates>,
-    LaneBodyStart<'_>,
-    Option<u32>,
-) -> LaneBodyOutcome;
-
 #[quench_macros::ext(CompiledLaneCompileVm)]
 impl Vm {
     /// The lane helpers of this process.
@@ -72,51 +59,27 @@ impl Vm {
             .map(|(pc, _)| pc)
     }
 
-    /// Does `work` for `function`'s lane body (`LaneBodyStart`), whose direct callees
-    /// `direct` gives; publishes a body whose code compiled while its proofs held. An `entry`
-    /// (a caller PC) plans the body to start there, as a running loop enters it.
-    #[allow(clippy::too_many_arguments)]
+    /// Does `work` for `function`'s lane body (`LaneBodyStart`): a function with an ahead-of-time
+    /// body takes it where a first compile would; every other body is BaseJIT's, which the entry
+    /// stitches (`Vm::base_body_work`). An `entry` (a caller PC) plans the body to start there, as
+    /// a running loop enters it. Without the JIT's routes (`jit_routes`) the body declines and the
+    /// interpreter runs.
     pub(crate) fn body_work_in_lane(
         &mut self,
         program: &ResidualProgram,
         function: u32,
-        targets: &dyn Fn(u32, u32) -> Vec<CallTarget>,
-        trips: &dyn Fn(u32, u32) -> Option<u64>,
-        captures: &dyn Fn(Value) -> (usize, usize),
-        direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
         work: LaneBodyStart<'_>,
         entry: Option<u32>,
     ) -> LaneBodyOutcome {
-        // Without the JIT's routes (`jit_routes`) the body declines and the interpreter runs.
-        match crate::jit_routes::jit() {
-            Some(routes) => (routes.body)(
-                self, program, function, targets, trips, captures, direct, work, entry,
-            ),
-            None => LaneBodyOutcome::Declined,
+        if crate::jit_routes::jit().is_none() {
+            return LaneBodyOutcome::Declined;
         }
-    }
-
-    /// `body_work_in_lane`'s route, which `jit_routes` installs.
-    fn compile_body_work(
-        &mut self,
-        program: &ResidualProgram,
-        function: u32,
-        targets: &dyn Fn(u32, u32) -> Vec<CallTarget>,
-        trips: &dyn Fn(u32, u32) -> Option<u64>,
-        captures: &dyn Fn(Value) -> (usize, usize),
-        direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
-        work: LaneBodyStart<'_>,
-        entry: Option<u32>,
-    ) -> LaneBodyOutcome {
         // A refusal noted while the body plans happened in this function (`quench_runtime::fallback`).
         let _focus = quench_runtime::fallback::focus(program, function, entry.unwrap_or(0));
         let LaneBodyStart {
             generic, caller, ..
         } = work;
         let generic = generic.to_vec();
-        let _ = (targets, trips, captures, direct);
-        // A function with an ahead-of-time body takes it where a first compile would; every other
-        // body is BaseJIT's, which the entry stitches (`Vm::base_body_work`).
         if let Some(unit) = super::admission::ahead_unit()
             && !caller.optimize_due()
             && let Some(published) =

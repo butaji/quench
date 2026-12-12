@@ -65,6 +65,20 @@ fn constructor(row: &Row) -> Option<TokenStream> {
     }
     let name = &row.name;
     let method = format_ident!("emit_{}", snake(name));
+    let (parameters, arguments) = signature(row);
+    let doc = row_doc(row);
+    Some(quote! {
+        #[doc = #doc]
+        #[inline]
+        fn #method(&mut self, #(#parameters),*) -> Pc {
+            self.emit_op(Op::#name, #(#arguments),*)
+        }
+    })
+}
+
+/// The emitter's parameters and the `emit_op` arguments they fill: a register or operand per used
+/// field, then the immediate where the row reads one; an unused slot passes 0.
+fn signature(row: &Row) -> (Vec<TokenStream>, Vec<TokenStream>) {
     let mut parameters = Vec::new();
     let mut arguments = Vec::new();
     for (role, field) in row.fields.iter().zip(["a", "b", "c"]) {
@@ -91,7 +105,12 @@ fn constructor(row: &Row) -> Option<TokenStream> {
     } else {
         arguments.push(quote!(0));
     }
-    let doc = format!(
+    (parameters, arguments)
+}
+
+/// The emitter's doc line: the row's fields and what its immediate means.
+fn row_doc(row: &Row) -> String {
+    format!(
         "`{name}`: fields ({}), immediate {}.",
         row.fields
             .iter()
@@ -100,15 +119,9 @@ fn constructor(row: &Row) -> Option<TokenStream> {
             .join(", "),
         row.meaning
             .as_ref()
-            .map_or("layout-encoded".to_owned(), Ident::to_string)
-    );
-    Some(quote! {
-        #[doc = #doc]
-        #[inline]
-        fn #method(&mut self, #(#parameters),*) -> Pc {
-            self.emit_op(Op::#name, #(#arguments),*)
-        }
-    })
+            .map_or_else(|| "layout-encoded".to_owned(), Ident::to_string),
+        name = row.name,
+    )
 }
 
 pub(crate) fn derive_emitters(input: TokenStream) -> syn::Result<TokenStream> {

@@ -259,7 +259,7 @@ impl Vm {
     /// shape and properties stay as they are (still none: the layout is given after); whether
     /// the run was reserved.
     #[inline]
-    fn reserve_learned_receiver(
+    pub fn reserve_learned_receiver(
         &mut self,
         this: Value,
         (constructor, new_target): (Value, Value),

@@ -16,7 +16,6 @@ const DEBT_EXEMPT_FILES: &[&str] = &["staged.rs", "bytecode.rs"];
 /// a tier names. The root's tables are the staged home's own, so the parts keep the root's place
 /// outside `undecoding_staged_files`, as a split child of a `DEBT_FILES` entry keeps its parent's.
 const STAGED_ROOT_PARTS: &[&str] = &[
-    "staged/emit.rs",
     "staged/fused_rows.rs",
     "staged/fused_chains.rs",
     "staged/fused_settings.rs",
@@ -100,4 +99,15 @@ fn starts_arm(code: &str, prefix: &str) -> bool {
         let after = rest[name_end..].trim_start();
         after.starts_with("=>") || after.starts_with('|')
     })
+}
+
+#[test]
+fn debt_staged_root_parts_exist() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for part in STAGED_ROOT_PARTS {
+        assert!(
+            src.join(part).is_file(),
+            "{part} is listed in STAGED_ROOT_PARTS but is not a file under src"
+        );
+    }
 }

@@ -35,3 +35,74 @@ fn a_closure_handed_to_the_host_is_entered() {
     let solved = solved_from_script(source, "cb");
     assert!(!solved.returned.value.word.is_bottom(), "cb is entered with any arguments");
 }
+
+/// `name` is entered by the solve of `source` from its script.
+fn entered(source: &str, name: &str) {
+    let solved = solved_from_script(source, name);
+    assert!(!solved.returned.value.word.is_bottom(), "{name} is entered");
+}
+
+#[test]
+fn a_construction_links_its_prototype_where_the_program_never_names_one() {
+    entered(
+        "function B(r) { this.run = r; } function work() { return 1; } \
+         var x = new B(work); x.run();",
+        "work",
+    );
+}
+
+#[test]
+fn call_forwards_to_its_receiver() {
+    entered(
+        "function P(x) { this.x = x; } function C(x) { P.call(this, x); } \
+         function run() { return new C(6); } run();",
+        "P",
+    );
+}
+
+#[test]
+fn apply_forwards_its_list_elements() {
+    entered(
+        "function I(f) { return f(); } function three() { return 3; } \
+         function run() { return I.apply(null, [three]); } run();",
+        "three",
+    );
+}
+
+#[test]
+fn a_realm_array_holds_what_push_adds() {
+    entered(
+        "var a = new Array(); function five() { return 5; } a.push(five); \
+         function run() { return a[0](); } run();",
+        "five",
+    );
+}
+
+#[test]
+fn a_method_entered_from_two_receivers_stores_to_both() {
+    entered(
+        "function A() {} function B() {} function s1() { return 1; } \
+         function s2() { return 2; } \
+         Object.prototype.inh = function (s) { this.sup = s; }; \
+         A.inh(s1); B.inh(s2); function run() { return B.sup(); } run();",
+        "s2",
+    );
+}
+
+#[test]
+fn a_store_of_an_unknown_key_reaches_every_named_read() {
+    entered(
+        "var o = {}; function f() { return 3; } var k = 'm' + ''; o[k] = f; \
+         function run() { return o.m(); } run();",
+        "f",
+    );
+}
+
+#[test]
+fn an_arguments_object_holds_what_its_call_passed() {
+    entered(
+        "function f() { return arguments[0](); } function g() { return 4; } \
+         function run() { return f(g); } run();",
+        "g",
+    );
+}
