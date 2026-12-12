@@ -45,11 +45,22 @@ pub(super) fn native_value_in_lane(
     receiver: Value,
     args: &[Value],
 ) -> Option<Value> {
-    // The Native argument carries the caller's function-kind proof. Each operation uses
-    // its semantic fallback; the remaining natives try `string_or_native_call_in_lane`.
     if let Some(value) = in_place_lane_native(cx, native, callee, receiver, args) {
         return Some(value);
     }
+    non_in_place_native_value_in_lane(cx, ip, i, native, callee, receiver, args)
+}
+
+#[inline(never)]
+pub(super) fn non_in_place_native_value_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    native: Native,
+    callee: Value,
+    receiver: Value,
+    args: &[Value],
+) -> Option<Value> {
     match native {
         Native::RegExpExec | Native::RegExpTest | Native::StringReplace | Native::StringMatch => {
             regexp_calls::regexp_call_in_lane(cx, ip, i, native, callee, receiver, args)
@@ -73,7 +84,7 @@ pub(super) fn native_value_in_lane(
 /// The in-place value of a `HostFunction` intrinsic, a `DataView` Float64 access, or a `with`
 /// scope step, where the lane answers without boxing a `NativeContext`; `None` leaves to the
 /// general route.
-fn in_place_lane_native(
+pub(super) fn in_place_lane_native(
     cx: *mut LaneContext,
     native: Native,
     callee: Value,

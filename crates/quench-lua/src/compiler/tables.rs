@@ -28,6 +28,20 @@ pub(super) fn is_setmetatable_name(callee: &Expr) -> bool {
     matches!(peel_parens(callee), Expr::Name(n, _) if n == "setmetatable")
 }
 
+pub(super) fn pure_named_table_fields(expr: &Expr) -> Option<&[TableField]> {
+    let Expr::Table { fields, .. } = peel_parens(expr) else {
+        return None;
+    };
+    (!fields.is_empty() && fields.iter().all(|f| matches!(f, TableField::Named(..))))
+        .then_some(fields.as_slice())
+}
+
+pub(super) fn is_indexed_table_local(name: &str, stmts: &[Stmt]) -> bool {
+    let mut usage = RecordUsage::default();
+    scan_record_stmts(name, stmts, &mut usage);
+    usage.has_index_or_len
+}
+
 pub(super) fn is_record_empty_table(name: &str, stmts: &[Stmt]) -> bool {
     let mut usage = RecordUsage::default();
     scan_record_stmts(name, stmts, &mut usage);
@@ -233,7 +247,7 @@ impl Compiler {
         self.fn_mut().next_reg = base;
     }
 
-    fn compile_mixed_table(&mut self, fields: &[TableField], dst: Register) {
+    pub(super) fn compile_mixed_table(&mut self, fields: &[TableField], dst: Register) {
         let base = self.fn_mut().next_reg;
         self.fn_mut()
             .code

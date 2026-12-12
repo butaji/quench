@@ -38,24 +38,46 @@ impl Compiler {
         values: &[Expr],
         rest: &[Stmt],
     ) -> bool {
-        if names.len() != 1
-            || values.len() != 1
-            || !super::tables::is_empty_table_expr(&values[0])
-            || !super::tables::is_record_empty_table(&names[0].0, rest)
-        {
+        if names.len() != 1 || values.len() != 1 {
             return false;
         }
         let (name, attr) = &names[0];
+        let mixed_fields = super::tables::pure_named_table_fields(&values[0])
+            .filter(|_| super::tables::is_indexed_table_local(name, rest));
+        let empty_record = super::tables::is_empty_table_expr(&values[0])
+            && super::tables::is_record_empty_table(name, rest);
+        if mixed_fields.is_none() && !empty_record {
+            return false;
+        }
         let is_close = *attr == LocalAttr::Close;
         let is_const = *attr == LocalAttr::Const || is_close;
         let storage = self.fn_mut().alloc_var_storage(name, is_close);
+        self.emit_specialized_table_init(storage, mixed_fields, is_close);
+        self.fn_mut().push_var(name.clone(), storage, is_const);
+        true
+    }
+
+    fn emit_specialized_table_init(
+        &mut self,
+        storage: VarStorage,
+        mixed_fields: Option<&[crate::ast::TableField]>,
+        is_close: bool,
+    ) {
         match storage {
-            VarStorage::Reg(r) => {
-                self.fn_mut().code.emit_make_object(r);
-            }
+            VarStorage::Reg(r) => match mixed_fields {
+                Some(fields) => self.compile_mixed_table(fields, r),
+                None => {
+                    self.fn_mut().code.emit_make_object(r);
+                }
+            },
             VarStorage::Slot(slot) => {
                 let tmp = self.fn_mut().alloc_reg();
-                self.fn_mut().code.emit_make_object(tmp);
+                match mixed_fields {
+                    Some(fields) => self.compile_mixed_table(fields, tmp),
+                    None => {
+                        self.fn_mut().code.emit_make_object(tmp);
+                    }
+                }
                 self.fn_mut()
                     .code
                     .emit_store_local(tmp, 0, 0, u32::from(slot));
@@ -65,8 +87,6 @@ impl Compiler {
                 }
             }
         }
-        self.fn_mut().push_var(name.clone(), storage, is_const);
-        true
     }
 
     fn compile_return_flow(&mut self, values: &[Expr]) {

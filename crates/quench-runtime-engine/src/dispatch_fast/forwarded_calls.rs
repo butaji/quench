@@ -407,25 +407,24 @@ pub(super) fn native_call_value_in_lane(
     i: &LaneInstruction,
     native: Native,
 ) -> Result<Option<Value>, Resumed> {
-    // A call that returns its result completes its caller: an activation in the lane, or
-    // the frame in the general loop (`frame_return`).
+    // SAFETY: the call's window is registers of the running function, which the native
+    // call copies before anything can move them.
+    let args = unsafe { call_window_in_lane(r, i) };
+    // In-place intrinsics never run guest code or suspend, so returning their completion
+    // in place preserves proper tail calls without exiting the fast lane.
+    if let Some(value) = in_place_lane_native(cx, native, r.get(i.b), r.get(i.c), args) {
+        return Ok(Some(value));
+    }
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    // The running function is the same activation or, once the call made activations
-    // frames (`lane_call_native`), the frame it became.
     if returns && !returning_call_admitted(cx) {
         return Err(Resumed::Exit(exit(ip)));
     }
-    // A generator's `next` resumes it as an activation, which makes no frame of the caller's
-    // (one-frame-one-call.md, frame switches).
     if let Some((registers, start)) =
         generator_windows::resume_called_generator(cx, r, ip, i, native)
     {
         return Err(Resumed::At(registers, start, Carried::script(cx)));
     }
-    // SAFETY: the call's window is registers of the running function, which the native
-    // call copies before anything can move them.
-    let args = unsafe { call_window_in_lane(r, i) };
-    Ok(native_value_in_lane(
+    Ok(non_in_place_native_value_in_lane(
         cx,
         ip,
         i,

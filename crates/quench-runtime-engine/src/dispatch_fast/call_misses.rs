@@ -192,10 +192,13 @@ fn walked_callee_in_lane<'w>(
         note_forwarded_in_lane(vm, i, r.get(i.b), callee);
     }
     if let Some(FunctionKind::Native(native)) = kind {
+        if let Some(value) = in_place_lane_native(cx, native, callee, receiver, args) {
+            return Err(native_complete_in_lane(cx, ip, i, Some(value)));
+        }
         if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
             return Err(Resumed::Exit(exit(ip)));
         }
-        let value = native_value_in_lane(cx, ip, i, native, callee, receiver, args);
+        let value = non_in_place_native_value_in_lane(cx, ip, i, native, callee, receiver, args);
         return Err(native_complete_in_lane(cx, ip, i, value));
     }
     if matches!(kind, Some(FunctionKind::User(..))) {
