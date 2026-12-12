@@ -23,7 +23,7 @@ pub use backing::{
     Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
     plain_array_of, record_backing, writable_backing,
 };
-pub(crate) use backing::{any_backing_element, resizable_backing};
+pub(crate) use backing::{any_backing_element, resizable_backing, wide_array_backing};
 #[cfg(test)]
 pub(crate) use concrete::concrete_replace_element;
 pub(crate) use concrete::{

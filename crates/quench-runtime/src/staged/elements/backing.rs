@@ -37,6 +37,24 @@ pub fn array_backing<S: Stage>(
     Some(backing)
 }
 
+/// The wide dense backing of the direct array `base` (0-based or 1-based) among `record_base`:
+/// strips `LEN_FLAGS_MASK` from `backing.length`, rejecting narrow and double backings
+/// (`ENCODED_LEN`) as well as inline element arrays (`flagged_backing`).
+#[inline(always)]
+pub(crate) fn wide_array_backing<S: Stage>(
+    stage: &mut S,
+    record_base: S::Word,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<Backing<S::Word>> {
+    let mut backing = flagged_backing(stage, record_base, base, miss)?;
+    let flags = stage.and_imm(backing.length, u64::from(crate::heap::ENCODED_LEN));
+    let wide = stage.eq_imm(flags, 0u32);
+    stage.guard(wide, miss)?;
+    backing.length = stage.and_imm(backing.length, u64::from(!crate::heap::LEN_FLAGS_MASK));
+    Some(backing)
+}
+
 #[inline(always)]
 fn guarded_array_record<S: Stage>(
     stage: &mut S,

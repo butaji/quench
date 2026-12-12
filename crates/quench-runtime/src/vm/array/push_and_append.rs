@@ -158,7 +158,7 @@ impl Vm {
         };
         let one_based = array.is_one_based();
         let inline = array.is_inline_elements();
-        if one_based && value.is_undefined() {
+        if self.append_declined(array, one_based, value) {
             return false;
         }
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
@@ -174,6 +174,17 @@ impl Vm {
             return false;
         }
         self.append_at_dense_slot(this, slot, value)
+    }
+
+    #[inline(always)]
+    fn append_declined(
+        &self,
+        array: &crate::heap::ArrayObject,
+        one_based: bool,
+        value: Value,
+    ) -> bool {
+        (one_based && value.is_undefined())
+            || (self.atom.meta_hooks.newindex_installed && array.has_meta_descriptor())
     }
 
     #[inline(always)]
@@ -236,11 +247,20 @@ impl Vm {
             return false;
         };
         let room = object.elements().capacity();
-        object.elements().len() == slot
-            && slot < MAX_ARRAY_LENGTH
-            && object.holds_ordinary_elements()
-            && self.link_chain_holds_no_index(object.proto_link())
-            && self.push_in_room(this, value, room).is_some()
+        if object.elements().len() != slot
+            || slot >= room
+            || !object.holds_ordinary_elements()
+            || !self.link_chain_holds_no_index(object.proto_link())
+        {
+            return false;
+        }
+        let Some(records) = self.heap.array_record_base() else {
+            return false;
+        };
+        if self.heap.record_array_store_mut(this, value).is_none() {
+            return false;
+        }
+        crate::staged::builtins::concrete_array_push(records, this, room, value).is_some()
     }
 
     /// `define_array_literal_element` into a literal's dense storage: the hole `MakeArray`

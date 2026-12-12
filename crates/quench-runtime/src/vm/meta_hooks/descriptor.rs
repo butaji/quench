@@ -96,7 +96,11 @@ impl Vm {
             self.object_data_mut(descriptor)
                 .expect("descriptor object")
                 .mark_as_meta_descriptor();
-            self.invalidate_field_caches();
+            if self.same_value(descriptor, self.proto.string)
+                || self.same_value(descriptor, self.proto.number)
+            {
+                self.invalidate_field_caches();
+            }
         }
     }
 

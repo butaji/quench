@@ -88,6 +88,7 @@ impl Vm {
     pub fn register_meta_hooks(&mut self, names: [&str; META_HOOK_COUNT]) {
         let atoms = std::array::from_fn(|i| self.intern_atom(names[i]));
         self.atom.meta_hooks.atoms = Some(Box::new(atoms));
+        self.invalidate_field_caches();
     }
 
     /// Returns the registered atom for `hook`, if metadata hooks are enabled.

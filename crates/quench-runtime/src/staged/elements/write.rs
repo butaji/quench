@@ -140,13 +140,30 @@ fn fillable_backing<S: super::super::NumericStage>(
     let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
     let backing = Backing { length, ..flagged };
     resizable_backing(stage, backing, miss)?;
-    let held = stage.ne_imm(chain, 0u32);
-    stage.guard(held, miss)?;
     let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
-    let link = super::super::object::proto_link(stage, object);
-    let linked = stage.eq(link, chain);
-    stage.guard(linked, miss)?;
+    fillable_proto_free(stage, object, chain, miss)?;
     Some((backing, double, origin))
+}
+
+#[inline(always)]
+fn fillable_proto_free<S: super::super::NumericStage>(
+    stage: &mut S,
+    object: S::Word,
+    chain: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+    let aux = super::super::object::aux_word(stage, object);
+    let meta = stage.and_imm(aux, u64::from(OBJECT.meta_descriptor_flag));
+    let plain_meta = stage.eq_imm(meta, 0u32);
+    stage.guard(plain_meta, miss)?;
+    let link = super::super::object::proto_link(stage, object);
+    let null_proto = stage.eq_imm(link, u64::from(OBJECT.proto_mask));
+    let has_chain = stage.ne_imm(chain, 0u32);
+    let matches_chain = stage.eq(link, chain);
+    let proved = stage.both(has_chain, matches_chain);
+    let safe = stage.either(null_proto, proved);
+    stage.guard(safe, miss)
 }
 
 /// Adds `value` as the element at the int32 `key` (a value word) of the direct array `base` among
