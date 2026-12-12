@@ -8,7 +8,7 @@
 //! holds it, after that head, both puts work back on the same `W` (`W.push(`, `W.push_back(`,
 //! `W.push_front(` or `W.insert(`) and joins lattice states: it calls a function or method named
 //! `meet`, `join`, `merge` or `widen`, or one whose name starts with one of these and an underscore
-//! (`join_from`, `meet_rows`). A traversal that only marks nodes visited (reachability, a DFS) joins
+//! (`join_from`, `meet_rows`); a worklist held in `self` counts when its file refills it and joins. A traversal that only marks nodes visited (reachability, a DFS) joins
 //! nothing and does not count; neither does a join with no worklist. Each loop head counts once.
 //!
 //! `staged/fixpoint_debt.txt` holds the count per file; counts may only shrink, and a new file fails.
@@ -17,9 +17,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The trees scanned, relative to `crates/`: this crate's whole source (the AOT compiler included), the
-/// engine crate and the b-jit.
+/// The trees scanned, relative to `crates/`: this crate's whole source, the engine crate, the b-jit, and the
+/// AOT compiler (`quench/src`, whose residual kinds solver ran unscanned until 2026-12-11).
 const DRIVER_DIRECTORIES: &[&str] = &[
+    "quench/src",
     "quench-runtime/src",
     "quench-runtime-engine/src",
     "quench-bjit/src",
@@ -163,7 +164,8 @@ fn joins_states(code: &str) -> bool {
 }
 
 /// The fixpoint drivers of `code` (the production code of one file): the worklist loop heads whose
-/// innermost enclosing function refills the worklist after the head and joins states.
+/// innermost enclosing function refills the worklist after the head and joins states, or, for a worklist held in
+/// `self`, whose file does.
 fn drivers(code: &str) -> usize {
     let bodies = function_bodies(code);
     code.match_indices("while let Some(")
@@ -181,7 +183,13 @@ fn drivers(code: &str) -> usize {
             else {
                 return false;
             };
-            let after = &code[*at..end];
+            // A worklist held in `self` is refilled and joined by the type's other methods (a `run` that pops,
+            // a `transfer` that pushes): the whole file is its function.
+            let after = if worklist.starts_with("self.") {
+                code
+            } else {
+                &code[*at..end]
+            };
             REFILLS
                 .iter()
                 .any(|refill| after.contains(&format!("{worklist}{refill}")))

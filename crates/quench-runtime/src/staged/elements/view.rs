@@ -55,16 +55,7 @@ pub(crate) fn prove_view<S: Stage>(
             (backing.values, backing.length)
         }
         (true, Some(objects)) => {
-            let is_array = super::super::value::is_direct_array(stage, base);
-            let header = stage.choose_leaving(
-                is_array,
-                #[inline(always)]
-                |stage| {
-                    writable_array_backing(stage, records, base, miss).map(|backing| backing.header)
-                },
-                #[inline(always)]
-                |stage| object_writable_header(stage, objects, base, miss),
-            )?;
+            let header = writable_indexed_header(stage, records, objects, base, miss)?;
             header_backing(stage, header)
         }
     };
@@ -78,6 +69,26 @@ pub(crate) fn prove_view<S: Stage>(
         uncounted: false,
         origin: Some(origin),
     })
+}
+
+/// The header of `base`'s indexed store where it may be written: a direct array's among `records`
+/// (`writable_array_backing`), or a direct object's among `objects` (`object_writable_header`).
+#[inline(always)]
+fn writable_indexed_header<S: Stage>(
+    stage: &mut S,
+    records: S::Word,
+    objects: S::Word,
+    base: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let is_array = super::super::value::is_direct_array(stage, base);
+    stage.choose_leaving(
+        is_array,
+        #[inline(always)]
+        |stage| writable_array_backing(stage, records, base, miss).map(|backing| backing.header),
+        #[inline(always)]
+        |stage| object_writable_header(stage, objects, base, miss),
+    )
 }
 
 /// A backing's flagged length word (`ENCODED_LEN`) as a view reads it: the count, the double flag
@@ -250,6 +261,18 @@ fn replace_double<S: super::super::NumericStage>(
     let (address, old) = loaded_element(stage, view.values, index);
     let present = stage.ne_imm(old, crate::Value::DELETED.to_bits());
     stage.guard(present, miss)?;
+    store_replacement(stage, int, address, value);
+    Some(())
+}
+
+/// Stores a replaced element: an integer is widened to a double first, any other value as is.
+#[inline(always)]
+fn store_replacement<S: super::super::NumericStage>(
+    stage: &mut S,
+    int: S::Cond,
+    address: S::Word,
+    value: S::Word,
+) {
     stage.effect_if(
         int,
         #[inline(always)]
@@ -261,5 +284,4 @@ fn replace_double<S: super::super::NumericStage>(
         #[inline(always)]
         |stage| stage.store_u64(Region::Elements.mutable(), address, 0, value),
     );
-    Some(())
 }

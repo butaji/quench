@@ -152,7 +152,7 @@ pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
 /// The memory a shard's compile needs: its own peak from its last compile (`peak_file`), with
 /// slack, else `SHARD_MEMORY`. Shard 0 peaks well past the estimate, and a compile started on the
 /// estimate beside the engine's rustc (~9 GB) was killed three times.
-fn shard_memory_need(peak_file: &Path) -> u64 {
+pub(super) fn shard_memory_need(peak_file: &Path) -> u64 {
     fs::read_to_string(peak_file)
         .ok()
         .and_then(|peak| peak.trim().parse::<u64>().ok())
@@ -170,11 +170,17 @@ pub(super) fn copy_from_cache(shared: Option<&PathBuf>, building: &Path, object:
 pub(super) fn compile_once(job: &Shard, units: &Path, peak: &AtomicU64) -> std::process::Output {
     let _ = fs::remove_dir_all(units);
     fs::create_dir_all(units).unwrap();
-    let child = shard_command()
-        .args(&job.args)
-        .arg("--out-dir")
-        .arg(units)
-        .arg(SOURCE)
+    let mut command = shard_command();
+    command.args(&job.args).arg("--out-dir").arg(units).arg(SOURCE);
+    run_yielding(job, command, peak)
+}
+
+/// Runs a shard's rustc `command` (its unoptimized IR or its optimized compile) as the kernel's first out-of-memory
+/// victim (`yield_to_oom_killer`), with its peak resident memory sampled into `peak`. Every shard rustc runs so: one
+/// beside the runtime crates at the default `oom_score_adj` let the kernel kill quench-runtime-engine instead
+/// (2026-12-11: four IR emits of a hot edit beside the engine's 8-11 GB failed the build at -j4).
+pub(super) fn run_yielding(job: &Shard, mut command: Command, peak: &AtomicU64) -> std::process::Output {
+    let child = command
         .envs(job.envs.iter().map(|(name, path)| (*name, path)))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::inherit())

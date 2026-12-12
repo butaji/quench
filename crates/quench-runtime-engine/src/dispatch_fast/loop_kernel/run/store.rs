@@ -50,7 +50,7 @@ impl LoopKernel {
                     values.cast(),
                     (first as i64, step as i64),
                     len,
-                    &number,
+                    number,
                 )
             };
             return;
@@ -60,7 +60,7 @@ impl LoopKernel {
             _ => None,
         };
         // SAFETY: as in `stores_present`; a Number needs no write barrier.
-        unsafe { replace_words(values, (first, step), len, column, self.shape.exact, &number) };
+        unsafe { replace_words(values, (first, step), len, column, self.shape.exact, number) };
     }
 }
 

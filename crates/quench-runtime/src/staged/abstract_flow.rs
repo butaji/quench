@@ -5,8 +5,9 @@
 //! outcomes and no transfer function is written for any opcode (Van Horn and Might, "Abstracting
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
+use super::abstract_calls::realize;
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot, TableEntries};
-use super::abstract_program::{Calls, realize};
+use super::abstract_program::Calls;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
@@ -33,7 +34,7 @@ pub struct Solved {
 /// driver's other allocating steps).
 ///
 /// Solves function `index` of `program` from the frame `entry` over the shared `stage`, its calls
-/// realized against the program's `calls` (`abstract_program::realize`).
+/// realized against the program's `calls` (`abstract_calls::realize`).
 #[cold]
 pub(super) fn solve(
     (stage, calls): (&mut Abstract, &mut Calls),
@@ -314,9 +315,16 @@ fn row(
     (instruction, following): (WideInstruction, &[WideInstruction]),
     context: DecodeContext<'_>,
 ) -> Option<AbstractControl> {
-    match decoded((instruction, following), context)
+    let stepped = decoded((instruction, following), context)
         .map(|operation| super::step(stage, frame, operation))
-    {
+        // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the
+        // Equality row's, as a tier's equality row takes it.
+        .filter(|step| !matches!(step, Step::Unresolved))
+        .or_else(|| {
+            Operation::decode_equality(instruction)
+                .map(|operation| super::step(stage, frame, operation))
+        });
+    match stepped {
         Some(Step::Control(control)) => Some(control),
         // A row defines its registers itself; its word is the interpreter's to ignore too.
         Some(Step::Value(_)) => None,
@@ -332,7 +340,10 @@ fn row(
 #[cold]
 fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
     let read: Vec<Slot> = match crate::bytecode::unfold::read_registers(instruction) {
-        Ok(registers) => registers.into_iter().map(|register| frame.slot(register)).collect(),
+        Ok(registers) => registers
+            .into_iter()
+            .map(|register| frame.slot(register))
+            .collect(),
         Err(_) => frame.slots.iter().copied().chain([frame.this]).collect(),
     };
     stage.release(read);

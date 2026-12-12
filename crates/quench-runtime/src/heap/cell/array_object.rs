@@ -6,6 +6,8 @@
 
 use super::*;
 
+mod indexed_store;
+
 /// The memo of a layout is indexed by a Fibonacci hash of the 32-bit layout, into 16 entries.
 const LAYOUT_MEMO_MULTIPLIER: u32 = 0x9e37_79b9;
 const LAYOUT_MEMO_SHIFT: u32 = 28;
@@ -447,136 +449,5 @@ impl std::fmt::Debug for Object {
             .field("inline_properties", &self.inline_values())
             .field("extras", &self.extras())
             .finish()
-    }
-}
-
-impl Object {
-    /// Where an object keeps its indexed store, the one home of its index keys whatever its
-    /// kind: an array without extras in its payload word, any other object in its extras,
-    /// and an object without extras that is no array has none yet (the shared empty backing).
-    /// `array` is `is_array()`, a constant where the caller's type knows it (`ArrayObject`).
-    #[inline(always)]
-    pub(crate) fn elements_where(&self, array: bool) -> &super::ArrayElements {
-        debug_assert!(!(array && self.is_inline_array_elements()));
-        match self.extras() {
-            Some(extras) => &extras.elements,
-            // SAFETY: without extras, an array's payload word is the backing it owns.
-            None if array => unsafe {
-                super::ArrayElements::from_raw_ref(std::ptr::addr_of!(self.payload))
-            },
-            None => super::ArrayElements::empty_ref(),
-        }
-    }
-
-    /// `elements_where` for a change: an object that is no array takes extras first, which
-    /// then own its backing.
-    #[inline(always)]
-    pub(crate) fn elements_raw_mut_where(&mut self, array: bool) -> &mut super::ArrayElements {
-        if !array {
-            return &mut self.extras_mut().head.elements;
-        }
-        if self.is_inline_array_elements() {
-            self.materialize_inline_array_elements();
-        }
-        match self.extras_pointer() {
-            // SAFETY: owned by this object, and `&mut self` makes the borrow unique.
-            Some(extras) => unsafe { &mut (*extras).head.elements },
-            // SAFETY: as in `elements_where`, with `&mut self` making the borrow unique.
-            None => unsafe {
-                super::ArrayElements::from_raw_mut(std::ptr::addr_of_mut!(self.payload))
-            },
-        }
-    }
-
-    /// The indexed store of any object (`elements_where`).
-    #[inline(always)]
-    pub fn elements(&self) -> &super::ArrayElements {
-        self.elements_where(self.is_array())
-    }
-
-    /// The indexed store for any change, its backing's included: what `announce_shrinking`
-    /// retires goes first.
-    #[inline(always)]
-    pub fn elements_mut(&mut self) -> &mut super::ArrayElements {
-        self.announce_shrinking();
-        self.elements_raw_mut_where(self.is_array())
-    }
-
-    /// What a change to an object's elements that a proof may not bound retires: the proofs
-    /// that read a prototype's elements, and the running lane's array storage proofs. A change
-    /// the staged `array_pop` makes in place announces itself here, as `elements_mut` does.
-    #[inline(always)]
-    pub(crate) fn announce_shrinking(&self) {
-        // A prototype's elements answer index reads of the objects it is the prototype of.
-        self.note_prototype_elements_change();
-        super::array_proofs::retire_array_storage_proofs();
-    }
-
-    /// Whether its indexed store holds any index key: a dense element or hole, a sparse part or
-    /// an index-keyed descriptor. Its shape then lists only its other keys.
-    #[inline(always)]
-    pub(crate) fn holds_index_keys(&self) -> bool {
-        self.element_len_where(self.is_array()) != 0
-            || self.sparse().is_some()
-            || self.has_indexed_descriptors()
-    }
-
-    /// Whether its index keys are its indexed store's (`elements`, `sparse`): every object but a
-    /// String wrapper, a module namespace and a deferred one, whose indices are their own.
-    #[inline(always)]
-    pub(crate) fn owns_indexed_store(&self) -> bool {
-        self.boxed_primitive().is_none()
-            && !self.is_module_namespace()
-            && self.deferred_module().is_none()
-    }
-
-    /// The index keys an object's dense elements leave out, where it has any.
-    #[inline(always)]
-    pub(crate) fn sparse(&self) -> Option<&crate::heap::SparseElements> {
-        self.extras()?.rare()?.sparse.as_deref()
-    }
-
-    /// `sparse` for a change, made present.
-    pub(crate) fn sparse_mut(&mut self) -> &mut crate::heap::SparseElements {
-        self.extras_mut()
-            .rare_mut()
-            .sparse
-            .get_or_insert_with(Box::default)
-    }
-
-    /// Takes the sparse part away, leaving the object none.
-    pub(crate) fn take_sparse(&mut self) -> Option<crate::heap::SparseElements> {
-        let sparse = self
-            .extras_mut_existing()?
-            .rare_mut_existing()?
-            .sparse
-            .take()?;
-        Some(*sparse)
-    }
-
-    /// `ArrayObject::replace_in_place` for any object's indexed store, where the caller knows
-    /// `array` (`elements_where`).
-    #[inline(always)]
-    pub(crate) fn replace_element_in_place_where(
-        &mut self,
-        array: bool,
-        index: usize,
-        value: Value,
-    ) -> bool {
-        if array && self.is_inline_array_elements() {
-            if self.try_store_inline_element(index, value) {
-                self.note_prototype_elements_change();
-                return true;
-            }
-            return false;
-        }
-        if !self
-            .elements_raw_mut_where(array)
-            .replace_in_place(index, value)
-        {
-            return false;
-        }
-        self.note_prototype_elements_change();
-        true
     }
 }

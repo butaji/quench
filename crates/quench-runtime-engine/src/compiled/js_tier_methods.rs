@@ -159,9 +159,7 @@ impl Vm {
         // (`js_jit_compiled_call`); the activation completes at its `Return` with the result.
         if let Some(value) = self.js_jit_compiled_call(program, (id, function), false, parameters) {
             let body = program.function_get(function as usize)?;
-            let last_pc = body.code.len().checked_sub(1)?;
-            let terminal = body.code.get(last_pc)?.as_wide();
-            if meaning_compiled::is_return(terminal) {
+            if let Some((last_pc, terminal)) = super::js_entry_calls::final_return(body) {
                 return Some((last_pc, terminal.register_a(), value));
             }
         }
