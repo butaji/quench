@@ -359,7 +359,7 @@ impl super::emit::Emitter<'_, '_> {
         let bodies = &self.module.analysis.bodies;
         let function = self.module.program.function(bodies.origin(self.index));
         function.handlers.is_empty()
-            && super::stored_first::entry(bodies.code(constructor)).only_stores
+            && super::stored_first::entry(bodies, constructor).only_stores
             && super::param_escape::function_confines(
                 (
                     self.module.program,

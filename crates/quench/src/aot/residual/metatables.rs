@@ -121,7 +121,7 @@ fn birth(cx: &Context<'_>, pc: usize, argument: Register) -> Option<(usize, bool
         if cx.bodies.lands(cx.function, at + 1) || leaves(at, instruction) {
             return None;
         }
-        if !named_writes(cx, instruction).contains(&held) {
+        if !named_writes(cx.registers, instruction).contains(&held) {
             continue;
         }
         if super::bodies::is_literal(instruction) {
@@ -129,7 +129,7 @@ fn birth(cx: &Context<'_>, pc: usize, argument: Register) -> Option<(usize, bool
             return untouched(cx, &code[at + 1..pc], table, usize::from(argument))
                 .map(|read| (at, read));
         }
-        let (target, source) = copy(cx, instruction)?;
+        let (target, source) = copy(cx.registers, instruction)?;
         if usize::from(target) != held {
             return None;
         }
@@ -160,7 +160,7 @@ fn untouched(
         let Ok(read) = read_registers(*instruction) else {
             return None;
         };
-        let plain = copy(cx, *instruction);
+        let plain = copy(cx.registers, *instruction);
         let copied = plain
             .filter(|(_, source)| holders.contains(&usize::from(*source)))
             .map(|(target, _)| usize::from(target));
@@ -172,7 +172,7 @@ fn untouched(
             return None;
         }
         touched |= reads;
-        let written = named_writes(cx, *instruction);
+        let written = named_writes(cx.registers, *instruction);
         holders.retain(|held| !written.contains(held));
         holders.extend(copied);
     }

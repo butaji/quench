@@ -206,8 +206,8 @@ pub(super) fn self_step(
 }
 
 /// The local register a store or a definition of a local slot names (past the registers).
-pub(super) fn local_register(cx: &Context<'_>, instruction: WideInstruction) -> usize {
-    cx.registers + usize::from(quench_runtime::staged::window_slot(instruction.imm()))
+pub(super) fn local_register(registers: usize, instruction: WideInstruction) -> usize {
+    registers + usize::from(quench_runtime::staged::window_slot(instruction.imm()))
 }
 
 /// The registers a row of `rels` names that `instruction` writes, ascending: those whose value it changed between
@@ -219,7 +219,7 @@ fn written(
     (before, after): (&[Val], &[Val]),
     rels: &LeTable,
 ) -> Vec<u16> {
-    let named = named_writes(cx, instruction);
+    let named = named_writes(cx.registers, instruction);
     let mut rowed = quench_runtime::bitset::BitSet::new(after.len());
     for row in &rels.0 {
         rowed.insert_growing(usize::from(row.x));
@@ -234,27 +234,27 @@ fn written(
 
 /// The registers `instruction` names as written: its results, its numeric local target, and the local slot it stores
 /// or initializes.
-pub(super) fn named_writes(cx: &Context<'_>, instruction: WideInstruction) -> Vec<usize> {
+pub(super) fn named_writes(registers: usize, instruction: WideInstruction) -> Vec<usize> {
     let mut written: Vec<usize> = instruction.written_registers().map(usize::from).collect();
     written.extend(instruction.numeric_local_target().map(usize::from));
     let traits = instruction.op().traits();
     if traits.has(Traits::STORES_LOCAL_SLOT) || traits.has(Traits::TDZ_INITIALIZE) {
-        written.push(local_register(cx, instruction));
+        written.push(local_register(registers, instruction));
     }
     written
 }
 
 /// The `(dst, src)` an instruction copies: a store of a register into a local, or a load of a local into a register.
-pub(super) fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u16, u16)> {
+pub(super) fn copy(registers: usize, instruction: WideInstruction) -> Option<(u16, u16)> {
     let (dst, src) = if instruction.op().traits().has(Traits::STORES_LOCAL_SLOT) {
         (
-            local_register(cx, instruction),
+            local_register(registers, instruction),
             usize::from(instruction.register_a()),
         )
     } else if meaning::is_load_local(instruction) {
         (
             usize::from(instruction.result_register()),
-            local_register(cx, instruction),
+            local_register(registers, instruction),
         )
     } else if meaning::is_move(instruction) || meaning::is_to_numeric(instruction) {
         // A number's ToNumeric is the number itself: an int's copy, as its `Move` (the key of `a[i++]` is one).
@@ -292,7 +292,7 @@ pub(super) fn settle(
             None => rels.forget(register),
         }
     }
-    if let Some((dst, src)) = copy(cx, instruction) {
+    if let Some((dst, src)) = copy(cx.registers, instruction) {
         rels.forget(dst);
         rels.copy(dst, src);
     }

@@ -168,7 +168,7 @@ pub(super) fn transfer(
         return vec![None; before.len()];
     }
     let mut after = before.clone();
-    for register in trails::named_writes(cx, instruction) {
+    for register in trails::named_writes(cx.registers, instruction) {
         if let Some(slot) = after.get_mut(register) {
             *slot = None;
         }
@@ -184,7 +184,7 @@ pub(super) fn transfer(
     }
     if let Some((dst, src, step)) = trails::increment(instruction) {
         set(&mut after, dst, before, src, Some(step));
-    } else if let Some((dst, src)) = trails::copy(cx, instruction) {
+    } else if let Some((dst, src)) = trails::copy(cx.registers, instruction) {
         set(&mut after, dst, before, src, None);
     }
     after

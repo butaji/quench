@@ -21,7 +21,7 @@ impl Emitter<'_, '_> {
         let (source, constant) = self.sum_of(state, code[def], key)?;
         let cx = self.context();
         let kept = (def + 1..at)
-            .all(|pc| !super::trails::named_writes(&cx, code[pc]).contains(&usize::from(source)));
+            .all(|pc| !super::trails::named_writes(cx.registers, code[pc]).contains(&usize::from(source)));
         let range = kinds::register(state, source).ok()?.range()?;
         let exact = range.min >= 0 && range.max + i64::from(constant) <= i64::from(i32::MAX);
         let held = matches!(

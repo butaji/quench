@@ -221,7 +221,7 @@ fn head_loads_held(
         .collect();
     (test..=latch).all(|pc| {
         loads.iter().any(|load| same_load(*load, code[pc]))
-            || super::trails::named_writes(cx, code[pc])
+            || super::trails::named_writes(cx.registers, code[pc])
                 .iter()
                 .all(|written| !loaded.contains(written))
     })
