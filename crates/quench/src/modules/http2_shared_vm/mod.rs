@@ -29,7 +29,9 @@ pub(crate) use stream::member as stream_member;
 
 use crate::modules::buffer_codec;
 use crate::modules::host_members::{current, function, members};
-use crate::modules::js::{call_method, get, is_undefined, node_state, put, Context, Outcome};
+use crate::modules::js::{
+    THIRD_ARGUMENT, call_method, get, is_undefined, node_state, put, Context, Outcome,
+};
 use crate::modules::util_shared_vm::{validate_boolean, validate_function, validate_number};
 use argument_types::{assert_is_object, types_expectation};
 use connection::Connection;
@@ -412,7 +414,7 @@ pub(crate) fn module_member(c: &mut Context<'_>, _this: RootId, args: &[RootId])
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match current::<Module>(c)? {
-        Module::Connect => session::connect(c, at(0), at(1), at(2)),
+        Module::Connect => session::connect(c, at(0), at(1), at(THIRD_ARGUMENT)),
         Module::CreateServer => {
             let (mut options, mut handler) = (at(0), at(1));
             if c.is_callable_rooted(options)? {
@@ -453,9 +455,11 @@ fn url(c: &mut Context<'_>, text: RootId) -> Outcome {
     c.construct_rooted(class, class, &[text])
 }
 
+use quench_runtime::units::FIXED_EXPONENTIAL_FROM;
+
 /// Fault values whose message shows a number as JavaScript prints it.
 fn number_text(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e21 {
+    if value.fract() == 0.0 && value.abs() < FIXED_EXPONENTIAL_FROM {
         format!("{}", value as i64)
     } else {
         format!("{value}")

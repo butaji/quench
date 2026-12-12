@@ -3,7 +3,7 @@
 //! Core alone, so a residual image's edge rows run this same file (`aot::replay_support`).
 
 /// The magnitude from which `toFixed` writes `Number::toString` instead (step 8).
-pub(crate) const FIXED_EXPONENTIAL_FROM: f64 = 1e21;
+pub const FIXED_EXPONENTIAL_FROM: f64 = 1e21;
 /// The most bytes a `fixed` or `precision` text takes.
 pub(crate) const FORMAT_BYTES: usize = 128;
 

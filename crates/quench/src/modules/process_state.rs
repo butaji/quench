@@ -9,6 +9,8 @@ pub(crate) const NODE_VERSION: &str = "26.12.0";
 pub(crate) const NODE_API_SUPPORTED_VERSION_MAX: &str = "10";
 /// The Node-API version assumed for an addon that declares none.
 pub(crate) const NODE_API_DEFAULT_MODULE_API_VERSION: &str = "8";
+/// The `NODE_MODULE_VERSION` of this Node, as `process.config` spells it.
+const NODE_MODULE_VERSION: f64 = 127.0;
 
 pub(crate) fn openssl_version() -> String {
     #[cfg(all(unix, quench_openssl_provider))]
@@ -72,7 +74,7 @@ pub(crate) enum ProcessFact {
 pub(crate) fn config_variable_facts() -> &'static [(&'static str, ProcessFact)] {
     &[
         ("v8_enable_i18n_support", ProcessFact::Number(1.0)),
-        ("node_module_version", ProcessFact::Number(127.0)),
+        ("node_module_version", ProcessFact::Number(NODE_MODULE_VERSION)),
         (
             "napi_build_version",
             ProcessFact::String(NODE_API_SUPPORTED_VERSION_MAX),

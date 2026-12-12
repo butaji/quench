@@ -7,7 +7,7 @@ impl Heap {
     /// only the interpreter executes (`ExecutionMode::Interpreted`).
     #[inline]
     pub fn set_narrow_runs(&mut self, narrow: bool) {
-        self.narrow_runs = narrow;
+        self.flags.set(HeapFlags::NARROW_RUNS, narrow);
     }
 
     /// Observes the value before writing the named object's slot.

@@ -8,6 +8,8 @@ use icu_provider::{
     DataIdentifierBorrowed, DataMarkerAttributes, DataProvider, DataRequest, marker::DataMarkerExt,
 };
 
+use crate::locale_data::UNICODE_EXTENSION_KEY_LENGTH;
+
 pub struct CollatorOptions<'a> {
     pub ignore_punctuation: bool,
     pub sensitivity: &'a str,
@@ -82,6 +84,11 @@ struct RecentCollator {
     ascii: Option<AsciiWeights>,
 }
 
+/// The printable ASCII code units, the characters whose collation weights are tabled.
+const PRINTABLE_ASCII: std::ops::RangeInclusive<u8> = 0x20..=0x7E;
+/// The number of ASCII code units, the length of each weight table.
+const ASCII_UNIT_COUNT: usize = 128;
+
 /// The collation weights of printable ASCII (0x20..=0x7E) under a tertiary-strength
 /// collation in which each such character is one collation element with a primary weight,
 /// with no contraction among them: the root collation, and English's. Comparing two such
@@ -90,9 +97,9 @@ struct RecentCollator {
 /// weights are ranks the collator itself gives the characters, so they agree with it.
 struct AsciiWeights {
     /// Rank of each character's primary weight; 0 for a character the weights do not cover.
-    primary: [u8; 128],
+    primary: [u8; ASCII_UNIT_COUNT],
     /// Rank of each character among all of them.
-    full: [u8; 128],
+    full: [u8; ASCII_UNIT_COUNT],
 }
 
 impl AsciiWeights {
@@ -117,7 +124,7 @@ impl AsciiWeights {
             return None;
         }
         let text = |unit: u8| char::from(unit).to_string();
-        let mut units = (0x20u8..=0x7E).collect::<Vec<_>>();
+        let mut units = PRINTABLE_ASCII.collect::<Vec<_>>();
         units.sort_by(|left, right| icu.compare(&text(*left), &text(*right)));
         let base = Collator::try_new(CollatorPreferences::default(), {
             let mut base = IcuOptions::default();
@@ -126,8 +133,8 @@ impl AsciiWeights {
         })
         .ok()?;
         let mut weights = Self {
-            primary: [0; 128],
-            full: [0; 128],
+            primary: [0; ASCII_UNIT_COUNT],
+            full: [0; ASCII_UNIT_COUNT],
         };
         let mut primary = 0;
         for (index, unit) in units.iter().enumerate() {
@@ -299,7 +306,7 @@ fn locale_collation(locale: &str) -> Option<String> {
         .0;
     parts
         .get(collation + 1)
-        .filter(|value| value.len() != 2)
+        .filter(|value| value.len() != UNICODE_EXTENSION_KEY_LENGTH)
         .map(|value| (*value).to_owned())
 }
 

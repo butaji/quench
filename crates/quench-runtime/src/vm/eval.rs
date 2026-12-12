@@ -20,9 +20,9 @@ fn only_trivia(source: &str) -> bool {
     let mut index = 0;
     while index < bytes.len() {
         let next = match bytes[index] {
-            b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ' => Some(index + 1),
+            b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r' | b' ' => Some(index + 1),
             b'/' if bytes.get(index + 1) == Some(&b'/') => {
-                trivia_line_comment_end(source, index + 2)
+                trivia_line_comment_end(source, index + COMMENT_DELIMITER_LENGTH)
             }
             b'/' if bytes.get(index + 1) == Some(&b'*') => trivia_block_comment_end(bytes, index),
             _ => source[index..]
@@ -39,12 +39,13 @@ fn only_trivia(source: &str) -> bool {
     true
 }
 
-/// Skips a `//` comment body from `index` to its line terminator; `None` on invalid UTF-8 boundaries.
 /// The bytes of a comment delimiter: `//`, `/*` or `*/`.
 const COMMENT_DELIMITER_LENGTH: usize = 2;
 /// The UTF-8 bytes that begin U+2028 and U+2029, which end a line comment as a line break does.
 const LINE_SEPARATOR_PREFIX: [u8; 2] = [0xe2, 0x80];
 
+/// Skips a `//` comment body from `index` to its line terminator; `None` on invalid UTF-8
+/// boundaries.
 fn trivia_line_comment_end(source: &str, mut index: usize) -> Option<usize> {
     let bytes = source.as_bytes();
     while index < bytes.len() {

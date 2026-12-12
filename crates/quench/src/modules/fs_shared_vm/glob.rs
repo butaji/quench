@@ -25,6 +25,10 @@ struct Pattern {
     depth: Option<usize>,
 }
 
+/// `glob(pattern, options)` takes two arguments.
+const GLOB_ARGUMENTS: usize = 2;
+/// A brace alternative's bounds: the index of its start and of its end.
+const ALTERNATIVE_BOUNDS: usize = 2;
 const GLOB_CHARACTERS: &[char] = &['*', '?', '[', '{'];
 const GLOBSTAR: &str = "**";
 
@@ -58,7 +62,7 @@ fn expand_braces(pattern: &str) -> Vec<String> {
     bounds.push(close);
     let (before, after) = (&pattern[..open], &pattern[close + 1..]);
     bounds
-        .windows(2)
+        .windows(ALTERNATIVE_BOUNDS)
         .flat_map(|pair| {
             expand_braces(&format!(
                 "{before}{}{after}",
@@ -431,7 +435,7 @@ pub(crate) fn glob(c: &mut Context<'_>, call_args: &[RootId]) -> Call {
 /// `fsPromises.glob(pattern, options)`: an async iterator over the matches.
 pub(crate) fn promise_glob(c: &mut Context<'_>, _: RootId, call_args: &[RootId]) -> Outcome {
     let mut padded = call_args.to_vec();
-    padded.resize(2, c.undefined());
+    padded.resize(GLOB_ARGUMENTS, c.undefined());
     let Reply::Value(matches) = glob(c, &padded)?? else {
         return Err(RootedError::host("glob reports its matches as a value"));
     };

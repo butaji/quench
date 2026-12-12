@@ -91,6 +91,8 @@ mod platform {
     }
 
     const INVALID_FD: RawFd = -1;
+    /// A `pipe2` call's two descriptors: the read end and the write end.
+    const PIPE_ENDS: usize = 2;
     static WRITE_FD: AtomicI32 = AtomicI32::new(INVALID_FD);
     static ACTIVE_HANDLERS: AtomicUsize = AtomicUsize::new(0);
     // Standard signals may coalesce. If the OS pipe fills, preserve a pending
@@ -183,7 +185,7 @@ mod platform {
     }
     impl Hub {
         fn new() -> io::Result<Self> {
-            let mut fds = [INVALID_FD; 2];
+            let mut fds = [INVALID_FD; PIPE_ENDS];
             if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
                 return Err(io::Error::last_os_error());
             }

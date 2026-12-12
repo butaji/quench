@@ -145,7 +145,7 @@ pub(crate) fn count(
         return Ok(context.number(0.0));
     }
     let undefined = context.undefined();
-    let listener = args.get(2).copied().unwrap_or(undefined);
+    let listener = args.get(THIRD_ARGUMENT).copied().unwrap_or(undefined);
     let filtered = !context
         .rooted_value(listener)
         .is_some_and(|value| value.is_null() || value.is_undefined());

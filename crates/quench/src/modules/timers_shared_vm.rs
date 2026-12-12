@@ -1,5 +1,5 @@
 //! Shared timers, immediates and `timers/promises` for the shared VM.
-use crate::modules::js::{arg, get, node_state};
+use crate::modules::js::{THIRD_ARGUMENT, arg, get, node_state};
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::shared_event_loop::SharedCallback;
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -282,7 +282,7 @@ pub(crate) fn promise_set_timeout(
 ) -> Result<RootId, RootedError> {
     let delay = arg(context, args, 0);
     let value = arg(context, args, 1);
-    let options = arg(context, args, 2);
+    let options = arg(context, args, THIRD_ARGUMENT);
     promise_timer(
         context,
         PromiseTimerSpec::Timeout {
@@ -293,12 +293,15 @@ pub(crate) fn promise_set_timeout(
     )
 }
 
+/// `setTimeout(callback, delay)`: the positional arguments that schedule a timer, before `options`.
+const SCHEDULE_ARGUMENTS: usize = 2;
+
 pub(crate) fn set_unref_timeout(
     context: &mut NativeContext<'_>,
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    schedule_timer(context, &args[..args.len().min(2)], false, false)
+    schedule_timer(context, &args[..args.len().min(SCHEDULE_ARGUMENTS)], false, false)
 }
 
 pub(crate) fn internal_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {

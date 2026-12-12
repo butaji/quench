@@ -248,6 +248,7 @@ mod cell_kinds;
 mod edge_walks;
 mod heap_limits;
 mod heap_state;
+use heap_state::HeapFlags;
 mod mark_records;
 mod mark_state;
 mod mark_values;

@@ -98,6 +98,8 @@ const BUILT_LEAVES: usize = 2048;
 /// round and may be inlined in the next, so code grows by at most this many
 /// nested budgets per call site.
 const INLINE_ROUNDS: usize = 2;
+/// The operators that reset one local to its default: the default value and its store.
+const LOCAL_RESET_OPERATORS: usize = 2;
 
 /// A frontend operator stream that can be read again for every pass.
 pub(super) trait Operators<'a>:
@@ -223,7 +225,7 @@ impl Leaf {
             .flags()
             .filter(|assigned| !assigned)
             .count();
-        self.params.len() + 2 * resets + 1 + self.form.length
+        self.params.len() + LOCAL_RESET_OPERATORS * resets + 1 + self.form.length
     }
 }
 

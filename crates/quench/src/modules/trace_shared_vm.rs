@@ -24,6 +24,8 @@ pub(crate) use tracing::*;
 
 const MAX_ENABLED_TRACING_WITHOUT_WARNING: usize = 10;
 const MAX_SAFE_HANDLE: u64 = (1u64 << 53) - 1;
+/// `[columns, rows]`, the two slots of a `getWindowSize` result, both zeroed off a TTY.
+const WINDOW_SIZE_SLOTS: i32 = 2;
 
 fn put(
     context: &mut NativeContext<'_>,
@@ -235,7 +237,7 @@ pub(crate) fn tty_wrap_get_window_size(
         .first()
         .filter(|&&size| context.is_object_rooted(size).unwrap_or(false))
     {
-        for index in 0..2 {
+        for index in 0..WINDOW_SIZE_SLOTS {
             let key = context.number(f64::from(index));
             let zero = context.number(0.0);
             context.set_property_rooted(size, key, zero, size)?;

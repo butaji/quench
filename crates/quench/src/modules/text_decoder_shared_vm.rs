@@ -100,6 +100,7 @@ fn method(
 }
 
 use crate::modules::js::define_to_string_tag as to_string_tag;
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT};
 
 fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> RootId {
     match args.get(index) {
@@ -448,7 +449,7 @@ pub(crate) fn decode(
         .string_text(encoding_root)?
         .ok_or_else(|| RootedError::host("TextDecoder encoding is not a string"))?;
     let fatal = args
-        .get(2)
+        .get(THIRD_ARGUMENT)
         .and_then(|root| context.rooted_value(*root))
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
@@ -457,7 +458,7 @@ pub(crate) fn decode(
         return Err(invalid_encoded_data(context, &encoding)?);
     };
     let ignore_bom = args
-        .get(3)
+        .get(FOURTH_ARGUMENT)
         .and_then(|root| context.rooted_value(*root))
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
