@@ -239,7 +239,7 @@ def main():
         program = os.path.join(work, bench + ".js")
         with open(program, "w") as f:
             # Engines without `console` (Hermes, QuickJS's bare qjs) print through `print`.
-            f.write('if (typeof console === "undefined") var console = { log: print };\n')
+            f.write('if (typeof console === "undefined") globalThis.console = { log: print };\n')
             f.write(open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n")
         section = [f"### {bench}", ""]
         modes = [] if a.aot_only else [

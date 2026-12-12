@@ -49,12 +49,13 @@ impl Vm {
             return None;
         }
         // A name the chain lacks, as an absent `type`, is `undefined` by a data walk of the
-        // prototype chain, which the string's own index and `length` keys never shadow. A
-        // present one the site has not recorded is left to the general read, which records
+        // prototype chain, which the string's own index and `length` keys never shadow, unless
+        // the prototype is a host metatable whose `__index` answers it (a Lua string's
+        // methods). A present one the site has not recorded is left to the general read, which records
         // it (`get_string_field_miss`), so the site's later reads hit.
         self.string_prototype_field_hit(site).or_else(|| {
             match self.plain_property_lookup(self.proto.string, PropertyKey::string(atom)) {
-                Some(None) => Some(Value::UNDEFINED),
+                Some(None) if !self.string_prototype_is_metatable() => Some(Value::UNDEFINED),
                 _ => None,
             }
         })
@@ -93,6 +94,13 @@ impl Vm {
             && p.specialized
             && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && self.field_cache_atom_eligible(atom)
+    }
+
+    /// Whether strings' prototype is a host metatable (`set_string_prototype` of a Lua
+    /// `string` metatable), whose `__index` hook answers names its own chain lacks.
+    #[inline(always)]
+    fn string_prototype_is_metatable(&self) -> bool {
+        self.object_data(self.proto.string).is_some_and(|data| data.is_meta_descriptor())
     }
 
     /// The `String.prototype` data property site `site` caches, at a site that
