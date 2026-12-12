@@ -48,6 +48,7 @@ pub(super) struct LocalVar {
     pub(super) storage: VarStorage,
     pub(super) is_const: bool,
     pub(super) captured: bool,
+    pub(super) safe_int: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -263,7 +264,23 @@ impl FnState {
             storage,
             is_const,
             captured: false,
+            safe_int: false,
         });
+    }
+
+    pub(super) fn mark_top_var_safe_int(&mut self) {
+        if let Some(var) = self.scopes.last_mut().and_then(|s| s.vars.last_mut()) {
+            var.safe_int = true;
+        }
+    }
+
+    pub(super) fn is_safe_int_var(&self, name: &str) -> bool {
+        for scope in self.scopes.iter().rev() {
+            if let Some(var) = scope.vars.iter().rev().find(|v| v.name == name) {
+                return var.safe_int;
+            }
+        }
+        false
     }
 
     pub(super) fn declare_slot_var(&mut self, name: String, is_const: bool) -> u16 {

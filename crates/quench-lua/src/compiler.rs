@@ -31,6 +31,8 @@ pub(crate) struct Compiler {
     fn_stack: Vec<FnState>,
     cur_fn: usize,
     error: Option<String>,
+    pub(super) split_for_depth: u32,
+    pub(super) cold_for_depth: u32,
 }
 
 /// Compiles Lua source bytes into a validated runtime `ResidualProgram`.
@@ -92,6 +94,7 @@ fn custom_env_wrapper(wrapper_id: u32, chunk_id: u32) -> FnState {
         storage: VarStorage::Slot(0),
         is_const: false,
         captured: true,
+        safe_int: false,
     });
     let cl_reg = wrapper_fn.alloc_reg();
     wrapper_fn.code.emit_make_closure(cl_reg, chunk_id);
@@ -116,7 +119,13 @@ impl Compiler {
             fn_stack: Vec::new(),
             cur_fn: 0,
             error: None,
+            split_for_depth: 0,
+            cold_for_depth: 0,
         }
+    }
+
+    fn fn_state(&self) -> &FnState {
+        &self.fn_stack[self.cur_fn]
     }
 
     fn fn_mut(&mut self) -> &mut FnState {

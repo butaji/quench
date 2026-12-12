@@ -2,7 +2,8 @@
 
 use super::Compiler;
 use super::loops_num_scan::{
-    SAFE_FOR_LIMIT, block_allows_split, is_safe_int_literal, safe_const_step, step_cmp_op,
+    MAX_SPLIT_FOR_DEPTH, SAFE_FOR_LIMIT, block_allows_split, is_safe_int_literal, safe_const_step,
+    safe_int_start, step_cmp_op,
 };
 use super::scope::{HELPER_FOR_PREP_CHECK, HELPER_TAKE_EXTRA, VarStorage};
 use crate::ast::{Block, Expr};
@@ -42,6 +43,8 @@ impl Compiler {
             Some(expr) => safe_const_step(expr),
         };
         if let Some(step_val) = const_step
+            && self.cold_for_depth == 0
+            && self.split_for_depth < MAX_SPLIT_FOR_DEPTH
             && block_allows_split(&body.stmts)
         {
             self.compile_fast_split_for(var, start, stop, step_val, body);
@@ -63,16 +66,19 @@ impl Compiler {
         let r_lim = self.fn_mut().alloc_reg();
         self.compile_expr_single(start, r_ctrl);
         self.compile_expr_single(stop, r_lim);
-        let guard_jumps = self.emit_split_for_guards((start, r_ctrl), (stop, r_lim));
+        let start_int = safe_int_start(start, step_val, |name| self.fn_state().is_safe_int_var(name));
+        let guard_jumps = self.emit_split_for_guards((start_int, r_ctrl), (stop, r_lim));
         let loop_idx = self.push_loop();
         let head = self.fn_mut().code.pc();
-        let end_pc = self.emit_canonical_for_body(var, r_ctrl, r_lim, step_val, body);
+        self.split_for_depth += 1;
+        let end_pc = self.emit_canonical_for_body(var, (r_ctrl, r_lim, step_val, start_int), body);
+        self.split_for_depth -= 1;
         if guard_jumps.is_empty() {
             self.pop_loop(loop_idx, end_pc);
         } else {
             let after_cold = self.emit_cold_split_for_tail(
                 var,
-                (r_ctrl, r_lim, step_val),
+                (r_ctrl, r_lim, step_val, start_int),
                 &guard_jumps,
                 head,
                 body,
@@ -84,11 +90,11 @@ impl Compiler {
 
     fn emit_split_for_guards(
         &mut self,
-        (start, r_ctrl): (&Expr, Register),
+        (start_int, r_ctrl): (bool, Register),
         (stop, r_lim): (&Expr, Register),
     ) -> Vec<Pc> {
         let mut misses = Vec::new();
-        if !is_safe_int_literal(start) {
+        if !start_int {
             self.emit_num_range_guard(r_ctrl, &mut misses);
         }
         if !is_safe_int_literal(stop) {
@@ -100,9 +106,7 @@ impl Compiler {
     fn emit_canonical_for_body(
         &mut self,
         var: &str,
-        r_ctrl: Register,
-        r_lim: Register,
-        step_val: i64,
+        (r_ctrl, r_lim, step_val, start_int): (Register, Register, i64, bool),
         body: &Block,
     ) -> Pc {
         let head = self.fn_mut().code.pc();
@@ -111,18 +115,9 @@ impl Compiler {
         self.bind_for_body_and_close(
             var,
             r_ctrl,
-            Some(r_ctrl),
+            (Some(r_ctrl), start_int),
             body,
-            |this| {
-                let c_step = this.prog.const_exact_int(step_val);
-                let step_op = this.const_operand_or_load(c_step);
-                this.fn_mut().code.emit_binary(
-                    r_ctrl,
-                    Operand::register(r_ctrl),
-                    step_op,
-                    BINARY_OP_EXACT_ADD,
-                );
-            },
+            |this| this.emit_canonical_for_step(r_ctrl, step_val, start_int),
             head,
         );
         let end_pc = self.fn_mut().code.pc();
@@ -130,11 +125,28 @@ impl Compiler {
         end_pc
     }
 
+    fn emit_canonical_for_step(&mut self, r_ctrl: Register, step_val: i64, start_int: bool) {
+        if start_int && (step_val == 1 || step_val == -1) {
+            self.fn_mut()
+                .code
+                .emit_inc_dec(r_ctrl, r_ctrl, u32::from(step_val < 0));
+            return;
+        }
+        let c_step = self.prog.const_exact_int(step_val);
+        let step_op = self.const_operand_or_load(c_step);
+        self.fn_mut().code.emit_binary(
+            r_ctrl,
+            Operand::register(r_ctrl),
+            step_op,
+            BINARY_OP_EXACT_ADD,
+        );
+    }
+
     fn bind_for_body_and_close(
         &mut self,
         var: &str,
         src_ctrl: Register,
-        reuse_ctrl_reg: Option<Register>,
+        (reuse_ctrl_reg, safe_int): (Option<Register>, bool),
         body: &Block,
         emit_step: impl FnOnce(&mut Self),
         head: Pc,
@@ -150,6 +162,9 @@ impl Compiler {
             let var_storage = self.fn_mut().alloc_var_storage(var, false);
             self.fn_mut().push_var(var.to_owned(), var_storage, true);
             self.store_reg_to_storage(var_storage, src_ctrl);
+        }
+        if safe_int {
+            self.fn_mut().mark_top_var_safe_int();
         }
         let terminated = self.compile_block_stmts(&body.stmts);
         if !terminated {
@@ -167,7 +182,7 @@ impl Compiler {
     fn emit_cold_split_for_tail(
         &mut self,
         var: &str,
-        (r_ctrl, r_lim, step_val): (Register, Register, i64),
+        (r_ctrl, r_lim, step_val, start_int): (Register, Register, i64, bool),
         guard_jumps: &[Pc],
         head: Pc,
         body: &Block,
@@ -184,13 +199,17 @@ impl Compiler {
         self.fn_mut().code.emit_load_const(r_step_in, cs);
         self.call_for_prep_helper((r_ctrl, r_lim, r_step_in), state);
         let j_skip = self.emit_eq_int_jump(state.mode, MODE_SKIP);
-        let j_rem = self.emit_eq_int_jump(state.mode, MODE_REM);
-        self.fn_mut().code.emit_move(r_ctrl, state.ctrl);
-        self.fn_mut().code.emit_move(r_lim, state.lim);
-        self.fn_mut().code.jump(head);
-        let rem_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(j_rem, rem_pc);
+        if !start_int {
+            let j_rem = self.emit_eq_int_jump(state.mode, MODE_REM);
+            self.fn_mut().code.emit_move(r_ctrl, state.ctrl);
+            self.fn_mut().code.emit_move(r_lim, state.lim);
+            self.fn_mut().code.jump(head);
+            let rem_pc = self.fn_mut().code.pc();
+            self.fn_mut().code.patch_jump(j_rem, rem_pc);
+        }
+        self.cold_for_depth += 1;
         self.emit_cold_rem_loop(var, state, body);
+        self.cold_for_depth -= 1;
         let after_cold = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(j_after, after_cold);
         self.fn_mut().code.patch_jump(j_skip, after_cold);
@@ -208,7 +227,7 @@ impl Compiler {
         self.bind_for_body_and_close(
             var,
             state.ctrl,
-            None,
+            (None, false),
             body,
             |this| {
                 this.fn_mut().code.emit_binary(
@@ -254,7 +273,7 @@ impl Compiler {
         self.bind_for_body_and_close(
             var,
             state.ctrl,
-            None,
+            (None, false),
             body,
             |this| this.emit_general_for_step(state),
             head,
@@ -289,11 +308,18 @@ impl Compiler {
         let cs = self.prog.const_exact_int(step_val);
         self.fn_mut().code.emit_load_const(state.step, cs);
         let mut misses = Vec::new();
-        self.emit_num_range_guard(state.ctrl, &mut misses);
-        self.emit_num_range_guard(state.lim, &mut misses);
+        if !is_safe_int_literal(start) {
+            self.emit_num_range_guard(state.ctrl, &mut misses);
+        }
+        if !is_safe_int_literal(stop) {
+            self.emit_num_range_guard(state.lim, &mut misses);
+        }
         let mode = if step_val > 0 { MODE_ASC } else { MODE_DESC };
         let cm = self.prog.const_exact_int(mode);
         self.fn_mut().code.emit_load_const(state.mode, cm);
+        if misses.is_empty() {
+            return;
+        }
         let j_done = self.fn_mut().code.jump(0);
         let slow_pc = self.fn_mut().code.pc();
         for m in misses {
