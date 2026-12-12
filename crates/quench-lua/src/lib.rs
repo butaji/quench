@@ -31,11 +31,19 @@ pub fn execute_bytes(
 ) -> Result<(), String> {
     mode.set_process_mode();
     let program = compiler::compile_chunk(input, source_name)?;
-    let mut runtime = Runtime::new_bare(stdlib::LuaHost::new(source_name, script_args));
+    let mut runtime = std::mem::ManuallyDrop::new(Runtime::new_bare(stdlib::LuaHost::new(
+        source_name,
+        script_args,
+    )));
     runtime.set_execution_mode(mode.execution_mode());
-    runtime
+    let result = runtime
         .execute_bare(&program)
-        .map_err(|err| format!("{err}"))
+        .map_err(|err| format!("{err}"));
+    // A chunk's heap lives until the process exits, which reclaims it without a walk of the
+    // heap; only the host ends here.
+    // SAFETY: `runtime` is ended once, here, and never used again.
+    unsafe { Runtime::end_for_process_exit(&mut runtime) };
+    result
 }
 
 /// Parses Lua CLI flags/arguments and executes the selected chunks on the calling thread.
