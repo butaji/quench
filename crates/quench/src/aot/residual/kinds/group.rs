@@ -302,22 +302,20 @@ fn regroup(
 }
 
 /// The function a CommonJS wrapper's program makes and returns as its module body
-/// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
-pub(super) fn module_body(program: &ResidualProgram) -> Result<u32, String> {
-    // An ES module's body is the program's own function.
-    if program.kind == quench_runtime::bytecode::ProgramKind::Module {
-        return Ok(0);
-    }
+/// (`host::shared_vm::commonjs::WRAPPER_PREFIX`); a program no wrapper made (an ES module, a Lua
+/// chunk its front-end compiles whole) is its own body.
+pub(super) fn module_body(program: &ResidualProgram) -> u32 {
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
-            if is_make_closure_opcode(*make)
+            if program.kind != quench_runtime::bytecode::ProgramKind::Module
+                && is_make_closure_opcode(*make)
                 && rest
                     .iter()
                     .all(|i| is_load_const_opcode(*i) || is_return_opcode(*i)) =>
         {
-            Ok(make.imm())
+            make.imm()
         }
-        _ => Err("a program that is not one module body".into()),
+        _ => 0,
     }
 }
