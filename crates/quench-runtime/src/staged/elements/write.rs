@@ -64,37 +64,34 @@ fn write_appended<S: Stage>(
     length: S::Word,
     value: S::Word,
 ) -> S::Word {
-    let others = stage.load_u32(
-        Region::Elements.mutable(),
-        values,
-        crate::heap::OTHERS_FROM_VALUES,
-    );
-    let (added, none) = (other(stage, value), stage.constant(0));
-    let others = recount(stage, others, added, none);
-    stage.store_u32(
-        Region::Elements.mutable(),
-        values,
-        crate::heap::OTHERS_FROM_VALUES,
-        others,
-    );
+    count_other(stage, values, value);
     stage.store_u64(Region::Elements.mutable(), address, 0, value);
     let grown = stage.add_imm(length, 1u32);
-    // The length word keeps its flags (`LEN_FLAGS_MASK`: a 1-based origin) past the count.
-    let flagged = stage.load_u32(
-        Region::Elements.mutable(),
-        values,
-        crate::heap::LENGTH_FROM_VALUES,
-    );
-    let flags = stage.and_imm(flagged, u64::from(crate::heap::LEN_FLAGS_MASK));
-    let word = stage.or(flags, grown);
-    let word = stage.uextend32(word);
-    stage.store_u32(
-        Region::Elements.mutable(),
-        values,
-        crate::heap::LENGTH_FROM_VALUES,
-        word,
-    );
+    store_flagged_length(stage, values, grown);
     grown
+}
+
+/// Counts `value` among the others of the backing at `values`, as `replace_element` counts an
+/// element that replaces none.
+#[inline(always)]
+fn count_other<S: Stage>(stage: &mut S, values: S::Word, value: S::Word) {
+    let at = crate::heap::OTHERS_FROM_VALUES;
+    let others = stage.load_u32(Region::Elements.mutable(), values, at);
+    let (added, none) = (other(stage, value), stage.constant(0));
+    let others = recount(stage, others, added, none);
+    stage.store_u32(Region::Elements.mutable(), values, at, others);
+}
+
+/// Stores `length` as the count of the backing at `values`; the length word keeps its flags
+/// (`LEN_FLAGS_MASK`: a 1-based origin) past the count.
+#[inline(always)]
+fn store_flagged_length<S: Stage>(stage: &mut S, values: S::Word, length: S::Word) {
+    let at = crate::heap::LENGTH_FROM_VALUES;
+    let flagged = stage.load_u32(Region::Elements.mutable(), values, at);
+    let flags = stage.and_imm(flagged, u64::from(crate::heap::LEN_FLAGS_MASK));
+    let word = stage.or(flags, length);
+    let word = stage.uextend32(word);
+    stage.store_u32(Region::Elements.mutable(), values, at, word);
 }
 
 /// Appends `value` at `index` of the dense backing at `values`, which holds `length` values
@@ -166,10 +163,7 @@ pub fn store_added<S: super::super::NumericStage>(
     (base, key, value): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
-    let index = stage.add_imm(key, crate::value::ValueLayout::INT_TAG.wrapping_neg());
-    let over = stage.ugt_imm(index, u64::from(i32::MAX as u32));
-    let within_int = stage.not(over);
-    stage.guard(within_int, miss)?;
+    let index = int32_index(stage, key, miss)?;
     let (backing, double, origin) = fillable_backing(stage, record_base, chain, base, miss)?;
     let zero_origin = stage.eq_imm(origin, 0u32);
     let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
@@ -187,14 +181,36 @@ pub fn store_added<S: super::super::NumericStage>(
                     .map(|()| value)
             },
             #[inline(always)]
-            |stage| {
-                let (wide, at_end) = (stage.eq_imm(double, 0u32), stage.eq(slot, backing.length));
-                let appends = stage.both(wide, at_end);
-                stage.guard(appends, miss)?;
-                append_in_room(stage, backing, value, miss)
-            },
+            |stage| append_at_length(stage, backing, double, slot, value, miss),
         )
         .map(|_| ())
+}
+
+/// The index an int32 `key` (a value word) names; a negative one leaves at `miss`.
+#[inline(always)]
+fn int32_index<S: Stage>(stage: &mut S, key: S::Word, miss: S::Miss) -> Option<S::Word> {
+    let index = stage.add_imm(key, crate::value::ValueLayout::INT_TAG.wrapping_neg());
+    let over = stage.ugt_imm(index, u64::from(i32::MAX as u32));
+    let within_int = stage.not(over);
+    stage.guard(within_int, miss)?;
+    Some(index)
+}
+
+/// `value` appended at `slot` of a wide `backing` (`double` zero) whose length `slot` is, into
+/// its room (`append_in_room`); any other slot leaves at `miss`.
+#[inline(always)]
+fn append_at_length<S: super::super::NumericStage>(
+    stage: &mut S,
+    backing: Backing<S::Word>,
+    double: S::Word,
+    slot: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let (wide, at_end) = (stage.eq_imm(double, 0u32), stage.eq(slot, backing.length));
+    let appends = stage.both(wide, at_end);
+    stage.guard(appends, miss)?;
+    append_in_room(stage, backing, value, miss)
 }
 
 /// The hole at `slot` inside `backing` filled with `value`: a double backing's as

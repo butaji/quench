@@ -184,10 +184,9 @@ script_handler! {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
         let vm = unsafe { vm(cx) };
-        let Some(object) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) }) else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
-        };
-        let Some(value) = own_entry_hit(vm, code, object, i.c) else {
+        let Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
+            .and_then(|object| own_entry_hit(vm, code, object, i.c).map(|value| (object, value)))
+        else {
             sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
         };
         if !BOUND {
@@ -226,7 +225,8 @@ script_handler! {
             r.set(i.a, value);
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
-        // The hit is the read's value: the record takes the receiver's hint for its next read.
+        // The hit is the read's value: the record only moves to the receiver's layout, with no
+        // step (receivers of one shape under two prototypes alternate layouts at one site).
         set_field_hint(ip, hint);
         requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)));
         r.set(i.a, value);
