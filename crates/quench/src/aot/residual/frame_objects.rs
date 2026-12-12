@@ -21,10 +21,8 @@ use quench_runtime::bytecode::{
     Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::copied_register;
-use quench_runtime::staged::meaning_residual::{
-    is_get_field_opcode, is_set_field_opcode,
-};
+use quench_runtime::staged::meaning_facts::{copied_register, read_field_lookup};
+use quench_runtime::staged::meaning_residual::is_set_field_opcode;
 
 /// The registers that may hold the followed object (`fresh`), an object holding it in a field (`holders`), or an earlier
 /// one of either (`stale`) at a pc.
@@ -232,10 +230,7 @@ fn read(
 
 /// The base of a named field read (`FieldBase::THIS` or a register's).
 fn read_base(instruction: WideInstruction) -> Option<FieldBase> {
-    if !is_get_field_opcode(instruction) {
-        return None;
-    }
-    match instruction.field_lookup()? {
+    match read_field_lookup(performed(instruction).as_ref())? {
         FieldLookup::Atom { base, .. } => Some(base),
         _ => None,
     }
