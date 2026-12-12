@@ -7,34 +7,20 @@
 //! `--disallow-code-generation-from-strings` (`Vm::require_source_compilation`).
 #[cfg(feature = "source")]
 use super::Engine;
+use super::source_parse::SourceRequest;
 use super::{
-    AtomPrefix, Constant, Diagnostic, EvalRegExpLiteral, ParameterSite, ParsedProgramShape,
-    ReleasedRecords, SpecializationMode, StaticModuleAnalysis, StaticModuleOutcome,
+    AtomPrefix, Constant, Diagnostic, EvalRegExpLiteral, ParameterSite, StaticModuleAnalysis,
+    StaticModuleOutcome,
 };
 use crate::bytecode::{
-    CallSiteDescription, ChunkDelta, ProgramSource, ResidualProgram, SourceSpan, SourceText,
+    CallSiteDescription, ChunkDelta, ProgramSource, ResidualProgram, SourceSpan,
 };
-use oxc_span::SourceType;
 
 type Specialized = Result<ResidualProgram, Vec<Diagnostic>>;
 
 /// The routes `enable` installs.
 pub(crate) struct SourceRoutes {
-    pub(crate) specialize: fn(
-        &str,
-        &str,
-        SpecializationMode,
-        &dyn AtomPrefix,
-        SourceType,
-        bool,
-        bool,
-        bool,
-        &[(String, String)],
-        &[String],
-        ParsedProgramShape<'_>,
-        ReleasedRecords,
-        Option<SourceText>,
-    ) -> Specialized,
+    pub(crate) specialize: fn(&SourceRequest<'_>) -> Specialized,
     pub(crate) first_call_chunk: fn(
         &ResidualProgram,
         u32,
@@ -81,7 +67,7 @@ pub fn enable() {}
 #[cfg(feature = "source")]
 pub fn enable() {
     ROUTES.get_or_init(|| SourceRoutes {
-        specialize: Engine::specialize_source,
+        specialize: Engine::compile_source,
         first_call_chunk: Engine::specialize_first_call_chunk_source,
         append_first_call_chunk: Engine::append_first_call_chunk_source,
         recompile: super::replay::recompile_source,
