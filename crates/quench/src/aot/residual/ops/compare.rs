@@ -176,15 +176,14 @@ pub(in crate::aot::residual) fn decided(
         .or_else(|| super::super::instance::decided(facts, operator, left, right))
 }
 
-/// Whether `operator` is an equality that reads `null` and `undefined` as one, of an int32-or-absent value
-/// (`Val::Optional`) with `null` or `undefined`: whether the value is absent, read off its word (`closed_code::optional_present`).
+/// Whether `operator` is an equality that reads `null` and `undefined` as one, of a value that may be absent with
+/// `null` or `undefined`: whether the value is absent, read off its word (an int32-or-absent value's
+/// `closed_code::optional_present`, a closure set's 0).
 pub(in crate::aot::residual) fn absence_test(operator: u32, left: &Val, right: &Val) -> bool {
+    let tested = |kind: &Val| matches!(kind, Val::Optional(..) | Val::Closures(_, true));
+    let absent = |kind: &Val| matches!(kind, Val::Null | Val::Undefined);
     equality(operator).is_some_and(|equality| equality.absent_one)
-        && matches!(
-            (left, right),
-            (Val::Optional(..), Val::Null | Val::Undefined)
-                | (Val::Null | Val::Undefined, Val::Optional(..))
-        )
+        && (tested(left) && absent(right) || absent(left) && tested(right))
 }
 
 /// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the

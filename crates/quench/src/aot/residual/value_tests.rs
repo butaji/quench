@@ -13,6 +13,7 @@ use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation};
 use quench_runtime::staged::number_machine::number_relation;
 use quench_runtime::staged::numeric::Domain;
 use quench_runtime::staged::residual_word as word;
+use quench_runtime::staged::meaning;
 use quench_runtime::staged::sealed;
 use quench_runtime::vm::operations::NumberRelation;
 
@@ -48,12 +49,16 @@ impl Emitter<'_, '_> {
             return self.string_order_test(operator, pair).map(Some);
         }
         if ops::absence_test(operator, left_kind, right_kind) {
-            let ((Held::Number(word, RANK_OPTIONAL), _) | (_, Held::Number(word, RANK_OPTIONAL))) =
-                (left, right)
-            else {
-                return Err("an absence test of no int32-or-absent word".into());
+            let present = match (left, right) {
+                (Held::Number(word, RANK_OPTIONAL), _) | (_, Held::Number(word, RANK_OPTIONAL)) => {
+                    code::optional_present(self.b, word)
+                }
+                (Held::Pointer(word), _) | (_, Held::Pointer(word)) => {
+                    code::scalar_machine(self.b).raw_compare_imm(Relation::NotEqual, word, 0)
+                }
+                _ => return Err("an absence test of no word that may be absent".into()),
             };
-            return Ok(Some((code::optional_present(self.b, word), !affirms)));
+            return Ok(Some((present, !affirms)));
         }
         if let Some(known) = ops::boolean_equality(operator, left_kind, right_kind) {
             let ((Held::Boolean(byte), _) | (_, Held::Boolean(byte))) = (left, right) else {
@@ -124,6 +129,9 @@ impl Emitter<'_, '_> {
         state: &[Val],
         (instruction, returning): (WideInstruction, bool),
     ) -> Result<bool, String> {
+        if meaning::is_jump_binary_false(instruction) {
+            return self.tested_jump(pc, state, instruction);
+        }
         let held = match self.typeof_tested(state, instruction)? {
             Some(held) => Some(held),
             None => self.compared(state, instruction)?,
@@ -168,6 +176,21 @@ impl Emitter<'_, '_> {
         ))))
     }
 
+    /// A comparison jump a value test answers: to its target where the comparison is false.
+    fn tested_jump(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<bool, String> {
+        let operator = instruction.binary_operator_field();
+        let Some(Held::Boolean(holds)) = self.comparison_test(state, instruction, operator)? else {
+            return Ok(false);
+        };
+        let fails = code::scalar_machine(self.b).raw_binary_imm(Binary::Xor, holds, 1);
+        self.flow(pc, state, instruction, closed::Flow::Branch(fails)).map(|()| true)
+    }
+
     /// A binary operator's boolean a value test answers, or a comparison the kinds decide (`Held::Known`).
     fn compared(
         &mut self,
@@ -177,7 +200,17 @@ impl Emitter<'_, '_> {
         if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {
             return Ok(None);
         }
-        let operator = instruction.binary_operator();
+        self.comparison_test(state, instruction, instruction.binary_operator())
+    }
+
+    /// The boolean of a comparison by `operator` of `instruction`'s operands a value test answers, or one the kinds
+    /// decide (`Held::Known`).
+    fn comparison_test(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+        operator: u32,
+    ) -> Result<Option<Held>, String> {
         let cx = self.context();
         let left_kind = kinds::operand(&cx, state, instruction.operand_b())?;
         let right_kind = kinds::operand(&cx, state, instruction.operand_c())?;

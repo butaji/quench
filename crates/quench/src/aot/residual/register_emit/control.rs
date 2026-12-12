@@ -233,7 +233,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Realizes the control a row ended in at `pc`.
-    pub(super) fn flow(
+    pub(in crate::aot::residual) fn flow(
         &mut self,
         pc: usize,
         state: &[Val],
