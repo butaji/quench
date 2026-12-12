@@ -201,7 +201,8 @@ impl Vm {
     }
 
     /// Marks the array iterator `iterator` done, past its array's end.
-    fn finish_array_iterator(&mut self, iterator: Value) {
+    #[inline(always)]
+    pub(in crate::vm) fn finish_array_iterator(&mut self, iterator: Value) {
         if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
             *done = true;
             *source = Value::UNDEFINED;

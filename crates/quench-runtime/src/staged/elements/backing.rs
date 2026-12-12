@@ -3,6 +3,11 @@
 
 use super::*;
 
+#[path = "backing/writes.rs"]
+mod writes;
+pub use writes::writable_backing;
+pub(crate) use writes::{object_writable_header, resizable_backing};
+
 /// A dense array's backing as an access reaches it from the array value: the record, the
 /// backing's header, its first value and its length.
 #[derive(Clone, Copy)]
@@ -231,65 +236,6 @@ pub(crate) fn header_backing<S: Stage>(stage: &mut S, header: S::Word) -> (S::Wo
     )
 }
 
-/// The header of the direct object `base`'s indexed store where a present element may be replaced
-/// in place, as `Vm::try_replace_dense_element` requires of an object: not exotic (a mapped
-/// `arguments` mirrors its elements), not frozen, no index-keyed descriptor and no prototype's
-/// dependents (`ElementFacts`, in the extras head), and the backing owned by it alone. Any other
-/// value or object leaves at `miss`.
-#[inline(always)]
-pub(crate) fn object_writable_header<S: Stage>(
-    stage: &mut S,
-    object_records: S::Word,
-    base: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
-    let (_, record) =
-        super::super::object::direct_object_record(stage, base, object_records, miss)?;
-    let aux = super::super::object::aux_word(stage, record);
-    let exotic = stage.and_imm(aux, u64::from(OBJECT.exotic_access_mask));
-    let ordinary = stage.eq_imm(exotic, 0u32);
-    stage.guard(ordinary, miss)?;
-    let meta = super::super::object::header_u32(
-        stage,
-        Region::Records.mutable(),
-        record,
-        OBJECT.meta_offset,
-    );
-    let frozen = stage.and_imm(meta, u64::from(ARRAY.frozen_mask));
-    let unfrozen = stage.eq_imm(frozen, 0u32);
-    stage.guard(unfrozen, miss)?;
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        record,
-        OBJECT.payload_offset as i32,
-    );
-    let extras = super::super::object::has_extras(stage, payload);
-    stage.guard(extras, miss)?;
-    let extras = super::super::object::extras_pointer(stage, payload);
-    let facts = stage.load_u8(
-        Region::Payload.mutable(),
-        extras,
-        OBJECT.extras_element_facts_offset as i32,
-    );
-    let blocked = stage.and_imm(facts, u64::from(OBJECT.replace_blocking_facts));
-    let free = stage.eq_imm(blocked, 0u32);
-    stage.guard(free, miss)?;
-    let header = stage.load_u64(
-        Region::Payload.mutable(),
-        extras,
-        (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
-    );
-    let owners = stage.load_u32(
-        Region::Elements.mutable(),
-        header,
-        ARRAY.header_owners_offset as i32,
-    );
-    let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)?;
-    Some(header)
-}
-
 /// Proves `base` a direct array (among the array records at `record_base`) of no named property (the
 /// empty shape, as `Heap::alloc_array` makes one) whose prototype's link is `link`, else leaves at
 /// `miss`: a member read by name of it is its prototype's (`GlobalRead::NativeMember`'s `array_link`).
@@ -467,68 +413,6 @@ fn owned_unfrozen<S: Stage>(
     let held = stage.and_imm(meta, u64::from(ARRAY.frozen_mask));
     let clear = stage.eq_imm(held, 0u32);
     stage.guard(clear, miss)
-}
-
-/// `backing` as an in-place replacement needs it: its elements owned by this array alone, the
-/// array not frozen and without extras (indexed descriptors, an arguments map, sparse
-/// elements or a prototype watch), as `Vm::try_replace_record_element` requires. `None`
-/// leaves at `miss`.
-#[inline(always)]
-pub fn writable_backing<S: Stage>(
-    stage: &mut S,
-    backing: Backing<S::Word>,
-    miss: S::Miss,
-) -> Option<()> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    unbarred_backing(stage, backing, ARRAY.frozen_mask, miss)
-}
-
-/// `writable_backing` of an array that is also extensible, which a change of its length
-/// (`push`, `pop`) needs: `Object::holds_ordinary_elements`' integrity bits are all clear.
-#[inline(always)]
-pub(crate) fn resizable_backing<S: Stage>(
-    stage: &mut S,
-    backing: Backing<S::Word>,
-    miss: S::Miss,
-) -> Option<()> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    unbarred_backing(stage, backing, ARRAY.integrity_mask, miss)
-}
-
-/// `backing` unshared, plain, and with none of the meta bits `barred`.
-#[inline(always)]
-fn unbarred_backing<S: Stage>(
-    stage: &mut S,
-    backing: Backing<S::Word>,
-    barred: u32,
-    miss: S::Miss,
-) -> Option<()> {
-    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
-    let owners = stage.load_u32(
-        Region::Elements.mutable(),
-        backing.header,
-        ARRAY.header_owners_offset as i32,
-    );
-    let unique = stage.eq_imm(owners, 1u32);
-    stage.guard(unique, miss)?;
-    let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
-    let meta = super::super::object::header_u32(
-        stage,
-        Region::ShapeWord.mutable(),
-        object,
-        OBJECT.meta_offset,
-    );
-    let held = stage.and_imm(meta, u64::from(barred));
-    let clear = stage.eq_imm(held, 0u32);
-    stage.guard(clear, miss)?;
-    // Without extras, this word is the backing's header (`array_header`).
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        backing.record,
-        (ARRAY.object_offset + OBJECT.payload_offset) as i32,
-    );
-    let plain = super::super::object::plain_payload(stage, payload);
-    stage.guard(plain, miss)
 }
 
 /// The `length` of the direct array `base` as the int32 word it reads as: its dense backing's
