@@ -23,9 +23,8 @@ pub(super) use roots::live_masks;
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
 use solve::LiveMask;
-pub use solve::{
-    add_suspended_exception_roots, analyze_graph, analyze_transfers, analyze_wide_with,
-};
+pub(super) use solve::analyze_successors;
+pub use solve::{add_suspended_exception_roots, analyze_graph, analyze_wide_with};
 
 /// The registers a `RegisterSet` covers. Liveness, and with it root maps, register promotion
 /// and move coalescing, covers only functions whose registers fit.
