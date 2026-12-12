@@ -66,6 +66,7 @@ pub(in crate::aot::residual) fn present(kind: &Val) -> bool {
             | Val::Process
             | Val::Math
             | Val::Console
+            | Val::LuaGlobals
             | Val::Log
             | Val::LogBind
     )

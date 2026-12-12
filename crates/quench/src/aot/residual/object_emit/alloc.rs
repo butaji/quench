@@ -182,7 +182,10 @@ impl Emitter<'_, '_> {
     }
 
     /// The object `object_at` builds at `pc`, and its class, which a literal's key fields are written in.
-    pub(super) fn object_class_at(&mut self, pc: usize) -> Result<(ir::Value, u32), String> {
+    pub(in crate::aot::residual) fn object_class_at(
+        &mut self,
+        pc: usize,
+    ) -> Result<(ir::Value, u32), String> {
         let class = self
             .module
             .analysis

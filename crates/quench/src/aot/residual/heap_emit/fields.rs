@@ -176,6 +176,30 @@ impl Emitter<'_, '_> {
         self.object_read(&read)
     }
 
+    /// Where an indexed read whose key names field `atom` (`ops::keyed`) is: the object read of that field, as a named
+    /// read of the base register's object finds it (`object_read`).
+    pub(super) fn keyed_read(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        atom: u32,
+    ) -> Result<FieldAt, String> {
+        let result = self.after(pc)?[usize::from(instruction.result_register())];
+        if known_whole(&result) {
+            return Ok(FieldAt::Known(None));
+        }
+        let base = instruction.operand_b().register_index();
+        let slot = usize::from(base.ok_or("a table read of no base register")?);
+        let kind = *state.get(slot).ok_or("a table base past the frame")?;
+        self.object_read(&NamedRead {
+            atom,
+            result,
+            slot: Some(slot),
+            kind,
+        })
+    }
+
     /// The read's base: its slot in the frame (a register or a local, `stdin_lines::base_slot`) and its kind, which is
     /// `this`'s kind where the base is `this`.
     fn named_read(

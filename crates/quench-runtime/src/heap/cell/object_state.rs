@@ -75,7 +75,13 @@ impl Object {
 
     #[inline(never)]
     fn visit_extras_values(&self, mut visit: impl FnMut(Value)) {
-        let Some(extras) = self.extras().and_then(ObjectExtras::rare) else {
+        let Some(extras) = self.extras() else {
+            return;
+        };
+        if let Some(descriptor) = extras.meta_descriptor {
+            visit(descriptor);
+        }
+        let Some(extras) = extras.rare() else {
             return;
         };
         if let Some(value) = extras.boxed_primitive {
@@ -83,9 +89,6 @@ impl Object {
         }
         if let Some(realm) = extras.function_realm {
             visit(realm);
-        }
-        if let Some(descriptor) = extras.meta_descriptor {
-            visit(descriptor);
         }
         if let Some(ref value_keys) = extras.value_keys {
             value_keys.visit_roots(&mut visit);
@@ -122,28 +125,26 @@ impl Object {
     #[inline]
     pub(crate) fn has_meta_descriptor(&self) -> bool {
         self.extras()
-            .and_then(ObjectExtras::rare)
-            .is_some_and(|rare| rare.meta_descriptor.is_some())
+            .is_some_and(|extras| extras.meta_descriptor.is_some())
     }
 
     #[inline]
     pub(crate) fn meta_descriptor(&self) -> Option<Value> {
-        self.extras()?.rare()?.meta_descriptor
+        self.extras()?.meta_descriptor
     }
 
     pub(crate) fn set_meta_descriptor(&mut self, descriptor: Option<Value>) {
-        self.extras_mut().rare_mut().meta_descriptor = descriptor;
+        self.extras_mut().meta_descriptor = descriptor;
     }
 
     #[inline]
     pub(crate) fn is_meta_descriptor(&self) -> bool {
         self.extras()
-            .and_then(ObjectExtras::rare)
-            .is_some_and(|rare| rare.is_meta_descriptor)
+            .is_some_and(|extras| extras.is_meta_descriptor)
     }
 
     pub(crate) fn mark_as_meta_descriptor(&mut self) {
-        self.extras_mut().rare_mut().is_meta_descriptor = true;
+        self.extras_mut().is_meta_descriptor = true;
     }
 
     #[inline]

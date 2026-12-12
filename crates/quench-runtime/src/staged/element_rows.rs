@@ -167,6 +167,18 @@ fn read_view<S: NumericStage, F: ElementFrame<S>>(
     }
 }
 
+/// The field lookup of `atom` on `base` that an access at a key the frame proves named is (`ElementFrame::named_key`):
+/// the named access the key rule reduces it to, at no cache site of its own.
+#[cfg(not(stencil_build))]
+#[inline]
+fn named_lookup(base: crate::bytecode::FieldBase, atom: u32) -> crate::bytecode::FieldLookup {
+    crate::bytecode::FieldLookup::Atom {
+        atom,
+        base,
+        cache_site: crate::bytecode::SHARED_UNCACHED_SITE,
+    }
+}
+
 /// `base[key]`: the present dense element, else the VM's read; a typed array's element where the
 /// frame kept the view of one. The array and the key's int32 are proved first, and leave at the
 /// frame's miss edge where they do not hold, so the host read only ever follows a hole or an
@@ -178,6 +190,12 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
     base: Register,
     key: Operand,
 ) -> Option<S::Word> {
+    #[cfg(not(stencil_build))]
+    if let Some(atom) = frame.named_key(key) {
+        let miss = frame.miss();
+        let base = crate::bytecode::FieldBase::register(base);
+        return super::property::get_field(stage, frame, base, named_lookup(base, atom), miss);
+    }
     #[cfg(not(stencil_build))]
     if let Some(word) = frame.planned_element(stage, base, key) {
         return Some(word);

@@ -20,6 +20,11 @@ pub struct Prototypes {
     /// %Number.prototype% of the main realm: a number primitive's field read takes it
     /// through the site's cache as a string's takes `string_proto`.
     pub(super) number: Value,
+    /// The metadata descriptors (Lua metatables) of string and number primitives. A
+    /// descriptor's `__index` table is the primitive's `string` or `number` prototype above,
+    /// which its reads and their caches take as `String.prototype`'s.
+    pub(super) string_meta: Value,
+    pub(super) number_meta: Value,
     pub(super) array_buffer: Value,
     pub(super) shared_array_buffer: Value,
     pub(super) array_iterator: Value,
@@ -66,6 +71,8 @@ impl Prototypes {
         promise: Value::NULL,
         promise_constructor: Value::NULL,
         number: Value::NULL,
+        string_meta: Value::NULL,
+        number_meta: Value::NULL,
         array_buffer: Value::NULL,
         shared_array_buffer: Value::NULL,
         array_iterator: Value::NULL,
