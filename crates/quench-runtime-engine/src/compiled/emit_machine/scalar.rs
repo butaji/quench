@@ -336,6 +336,12 @@ fn compare_imm(
 }
 
 fn unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
+    // A value already of the lane's width is its own narrowing: its representation proved it.
+    if let Unary::Narrow(lane) = operation
+        && builder.func.dfg.value_type(a) == machine_type(lane)
+    {
+        return a;
+    }
     let ins = builder.ins();
     match operation {
         Unary::ZeroExtend(lane) => ins.uextend(machine_type(lane), a),

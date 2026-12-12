@@ -113,9 +113,7 @@ fn drop_dead_temps(
 
 /// The target of the first compare-and-jump in `header..=backedge`: the loop's exit.
 fn loop_exit(decoded: &[WideInstruction], header: usize, backedge: usize) -> Option<usize> {
-    (header..=backedge)
-        .find(|&pc| facts::is_compare_jump(decoded[pc]))
-        .map(|pc| decoded[pc].jump_target() as usize)
+    (header..=backedge).find_map(|pc| facts::compare_jump_target(decoded[pc]))
 }
 
 /// A register scalar of `shape` that every definition in the function loads with a non-number
@@ -139,12 +137,10 @@ fn never_number_scalar(
             if !register_in(definitions(instruction, &[]), usize::from(register)) {
                 continue;
             }
-            let non_number =
-                quench_runtime::staged::meaning_residual::is_load_const_opcode(instruction)
-                    && instruction.result_flags() == 0
-                    && constants
-                        .get(instruction.constant_index())
-                        .is_some_and(|constant| constant.as_number().is_none());
+            let non_number = instruction.result_flags() == 0
+                && quench_runtime::staged::meaning_facts::loaded_constant_index(instruction)
+                    .and_then(|index| constants.get(index))
+                    .is_some_and(|constant| constant.as_number().is_none());
             if !non_number {
                 return None;
             }

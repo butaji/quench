@@ -20,8 +20,9 @@ use quench_runtime::bytecode::{
     for_each_instruction_successor, unfold, ControlFlowLayout, FieldBase, FieldLookup, Register,
     Traits, ValueStep, WideInstruction,
 };
-use quench_runtime::staged::meaning_residual::{
-    is_get_field_opcode, is_move_opcode, is_set_field_opcode,
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::{
+    copied_register, field_store_registers, read_field_lookup,
 };
 
 /// The registers that may hold the followed object (`fresh`), an object holding it in a field (`holders`), or an earlier
@@ -230,10 +231,7 @@ fn read(
 
 /// The base of a named field read (`FieldBase::THIS` or a register's).
 fn read_base(instruction: WideInstruction) -> Option<FieldBase> {
-    if !is_get_field_opcode(instruction) {
-        return None;
-    }
-    match instruction.field_lookup()? {
+    match read_field_lookup(performed(instruction).as_ref())? {
         FieldLookup::Atom { base, .. } => Some(base),
         _ => None,
     }
@@ -285,10 +283,7 @@ fn kept(instruction: WideInstruction, held: &Holders, walk: Walk) -> Option<Made
 
 /// A copy makes its destination what its source is.
 fn copy(instruction: WideInstruction, held: &Holders) -> Option<Made> {
-    if !is_move_opcode(instruction) {
-        return None;
-    }
-    let source = instruction.register_b();
+    let source = copied_register(performed(instruction).as_ref())?;
     Some(
         match (held.holders.contains(&source), held.fresh.contains(&source)) {
             (true, _) => Made::Holder,
@@ -317,10 +312,7 @@ fn field_read(instruction: WideInstruction, held: &Holders) -> Option<Made> {
 
 /// A named store to the object of a value the walk does not follow, or to a holder of that or of the object.
 fn field_store(instruction: WideInstruction, held: &Holders) -> Option<Made> {
-    if !is_set_field_opcode(instruction) {
-        return None;
-    }
-    let (base, value) = (instruction.register_b(), instruction.register_a());
+    let (value, base) = field_store_registers(instruction)?;
     let into_holder = held.holders.contains(&base) && held.fresh.contains(&value);
     (held.follows(base) && (!held.follows(value) || into_holder)).then_some(Made::Nothing)
 }

@@ -41,9 +41,8 @@ pub(in crate::aot::residual) fn unbound(atom: u32) -> bool {
 /// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError, and
 /// nothing runs past it.
 pub(in crate::aot::residual) fn raises_unbound(instruction: WideInstruction) -> bool {
-    // The throwing name reads are the rows that decode under a proof of the name (`is_load_name`).
-    quench_runtime::staged::meaning_facts::is_load_name(instruction)
-        && unbound(instruction.atom_index())
+    // The throwing name reads are the rows that decode under a proof of the name (`loaded_name_atom`).
+    quench_runtime::staged::meaning_facts::loaded_name_atom(instruction).is_some_and(unbound)
 }
 
 /// The int32 constants `program` compares a value with (an operand of a comparison jump): where a counter's growth
@@ -98,7 +97,7 @@ pub(super) fn set_thresholds(program: &ResidualProgram) {
 }
 
 /// What runs a residual image.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::aot::residual) enum Host {
     /// An image of its own (`quench compile`), after which nothing runs; `stdin_alone` is the build-time proof that
     /// standard input is the program's sole pending source (`stdin_lines`).
@@ -202,9 +201,10 @@ pub(in crate::aot::residual) fn analyze_bodies(
     program: &ResidualProgram,
     bodies: crate::aot::residual::bodies::Bodies,
     splits: &mut Vec<crate::aot::residual::bodies::Specialized>,
+    run: &std::rc::Rc<crate::aot::residual::heap::Run>,
 ) -> Result<Analysis, String> {
     let entry = module_body(program);
-    let (mut functions, mut facts) = entry_state(program, &bodies, entry)?;
+    let (mut functions, mut facts) = entry_state(program, &bodies, (entry, run.clone()))?;
     let mut reach = Reach::default();
     let mut reuse = crate::aot::residual::reuse::Reuse::default();
     for round in 0..MOST_ROUNDS {
@@ -254,7 +254,7 @@ fn check_clash(
 fn entry_state(
     program: &ResidualProgram,
     bodies: &crate::aot::residual::bodies::Bodies,
-    entry: u32,
+    (entry, run): (u32, std::rc::Rc<crate::aot::residual::heap::Run>),
 ) -> Result<
     (
         Vec<Option<FunctionKinds>>,
@@ -266,7 +266,8 @@ fn entry_state(
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
-    let mut facts = crate::aot::residual::heap::Facts::new(bodies.count(), bodies.classes(), entry);
+    let mut facts =
+        crate::aot::residual::heap::Facts::new(bodies.count(), bodies.classes(), entry, run);
     crate::aot::residual::heap::share_prototypes(&mut facts, bodies.copy_origins());
     crate::aot::residual::stdin_lines::link(program, entry, &mut facts);
     Ok((functions, facts))

@@ -9,8 +9,9 @@ use super::heap::{FIELD_BYTES, Facts};
 use super::kinds::{Analysis, Context, FunctionKinds, Val, register};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Register, WideInstruction};
-use quench_runtime::staged::meaning_residual::is_get_field_opcode;
 use quench_runtime::vm::native_rows::object_prototype_has;
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::read_field_lookup;
 #[path = "union/align.rs"]
 mod align;
 pub(super) use align::*;
@@ -241,8 +242,7 @@ fn read_by_call(code: &[WideInstruction], pc: usize, call: WideInstruction, atom
         at -= 1;
         let read = code[at];
         if read.written_registers().any(|written| written == callee) {
-            return is_get_field_opcode(read)
-                && matches!(read.field_lookup(), Some(FieldLookup::Atom { atom: read_atom, base, .. })
+            return matches!(read_field_lookup(performed(read).as_ref()), Some(FieldLookup::Atom { atom: read_atom, base, .. })
                 if read_atom == atom && base != FieldBase::THIS && base.register_index().is_some_and(|base| {
                     base == receiver || copies(code, &entered, at, base, receiver)
                 }));

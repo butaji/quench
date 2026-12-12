@@ -114,6 +114,8 @@ pub(super) struct Facts {
     /// Whether the image checks a fact the analysis assumed and restarts on the engine where one fails: it then
     /// withholds its output until it ends (`fallback`).
     pub(super) restarts: bool,
+    /// The run this analysis is of: its host and what it assumed (`Run`).
+    pub(super) run: std::rc::Rc<Run>,
 }
 
 /// The word of a grown array's record that holds its length, an int32.
@@ -134,17 +136,47 @@ const PROTOTYPED: [Intrinsic; 2] = [Intrinsic::Array, Intrinsic::String];
 /// The prototypes past every class's: `PROTOTYPED`'s, then `Object.prototype`.
 const INTRINSIC_PROTOTYPES: usize = PROTOTYPED.len() + 1;
 
-std::thread_local! {
-    /// Whether the engine runs the program again where an assumed fact fails its check (`kinds::Host::Engine`), set
-    /// by `begin`.
-    static FALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static ASSUMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+/// One residual run's analysis, which every solve and re-solve of it shares through its facts: what runs the image,
+/// and whether the analysis so far assumed a fact the image checks (`assume`).
+#[derive(Debug)]
+pub(super) struct Run {
+    pub(super) host: super::kinds::Host,
+    assumed: std::cell::Cell<bool>,
 }
 
-/// Starts the analysis of a program whose run has (`fallback`) or lacks an exact fallback.
-pub(super) fn begin(fallback: bool) {
-    FALLBACK.with(|cell| cell.set(fallback));
-    ASSUMED.with(|cell| cell.set(false));
+impl Run {
+    /// The run of an image `host` runs, which has assumed nothing yet.
+    pub(super) fn of(host: super::kinds::Host) -> std::rc::Rc<Self> {
+        std::rc::Rc::new(Self {
+            host,
+            assumed: std::cell::Cell::new(false),
+        })
+    }
+
+    /// Whether the run has an exact fallback (`kinds::Host::Engine`), where a fact the analysis assumes is checked as
+    /// it is made: an analysis that relies on it records that the image checks one (`assumed`).
+    pub(super) fn assume(&self) -> bool {
+        let fallback = self.fallback();
+        self.assumed.set(self.assumed.get() || fallback);
+        fallback
+    }
+
+    /// Whether the run has the exact fallback an assumption needs, noting no assumption (`assume` notes one).
+    pub(super) fn fallback(&self) -> bool {
+        self.host == super::kinds::Host::Engine
+    }
+
+    /// Whether the run's analysis assumed a fact the image checks, and restarts on the engine where one fails.
+    pub(super) fn assumed(&self) -> bool {
+        self.assumed.get()
+    }
+}
+
+/// Facts are equal over the same host: what the analysis assumed is the run's, not a round's.
+impl PartialEq for Run {
+    fn eq(&self, other: &Self) -> bool {
+        self.host == other.host
+    }
 }
 
 /// Whether a field whose stores join to an `Integer` in `range` holds int32s instead, given whether it already does
@@ -153,33 +185,16 @@ pub(super) fn begin(fallback: bool) {
 /// integers. Where the run has an exact fallback it holds int32s from then on (a field once held stays held, so the
 /// join stays monotone): each store of a wider integer checks that it is one (`Emitter::converted_word`), and the
 /// readers add and index as int32s.
-fn held_integer(range: IntRange, held: bool) -> bool {
+fn held_integer(run: &Run, range: IntRange, held: bool) -> bool {
     let saturated =
         range.min == super::integral::INTEGRAL.min || range.max == super::integral::INTEGRAL.max;
-    (held || saturated) && assume()
+    (held || saturated) && run.assume()
 }
 
-/// Whether the run has an exact fallback (`begin`), where a fact the analysis assumes is checked as it is made: an
-/// analysis that relies on it records that the image checks one (`assumed`).
-pub(super) fn assume() -> bool {
-    let fallback = fallback();
-    ASSUMED.with(|cell| cell.set(cell.get() || fallback));
-    fallback
-}
-
-/// Whether the run has the exact fallback an assumption needs, noting no assumption (`assume` notes one).
-pub(super) fn fallback() -> bool {
-    FALLBACK.with(std::cell::Cell::get)
-}
-
-/// Whether the analysis since `begin` assumed a fact the image checks, and restarts on the engine where one fails.
-pub(super) fn assumed() -> bool {
-    ASSUMED.with(std::cell::Cell::get)
-}
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
-    pub(super) fn new(functions: usize, classes: usize, entry: u32) -> Self {
+    pub(super) fn new(functions: usize, classes: usize, entry: u32, run: std::rc::Rc<Run>) -> Self {
         Self {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
@@ -202,6 +217,7 @@ impl Facts {
             checked: Vec::new(),
             held_elements: Vec::new(),
             restarts: false,
+            run,
         }
     }
 
