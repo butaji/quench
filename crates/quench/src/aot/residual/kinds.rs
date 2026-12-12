@@ -12,7 +12,7 @@ use quench_runtime::bytecode::{
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_forwarding_call_opcode,
-    is_jump_opcode, is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
+    is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
 };
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
