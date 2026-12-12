@@ -167,7 +167,7 @@ fn parse_error_level(cx: &mut NativeContext<'_>, arg: Option<RootId>) -> Result<
 pub fn error_location(source: &str, line: u32) -> String {
     let short_src = if let Some(s) = source.strip_prefix('=') {
         s.to_owned()
-    } else if let Some(s) = source.strip_prefix('@') {
+    } else if let Some(s) = source.strip_prefix(crate::FILE_CHUNK_PREFIX) {
         s.to_owned()
     } else {
         format!("[string \"{source}\"]")

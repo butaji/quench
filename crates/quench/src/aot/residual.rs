@@ -224,7 +224,7 @@ fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> 
     let source =
         std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
     if entry.extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()) {
-        let name = entry.display().to_string();
+        let name = quench_lua::file_chunk_name(&entry.display().to_string());
         return quench_lua::compiler::compile_chunk(source.as_bytes(), &name);
     }
     let module =

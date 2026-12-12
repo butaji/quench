@@ -118,3 +118,15 @@ fn diff_49_load_of_literal_texts() {
     "#,
     );
 }
+
+#[test]
+fn diff_50_error_location_of_command_line_chunk() {
+    assert_matches_lua(
+        "error_location_command_line",
+        r#"
+        local ok, msg = pcall(function() error("x") end)
+        print(ok, msg)
+        print(pcall(function() error("lvl0", 0) end))
+    "#,
+    );
+}
