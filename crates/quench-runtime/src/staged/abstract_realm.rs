@@ -12,7 +12,7 @@ use super::{Allocation, Constant};
 use crate::heap::Native;
 use crate::typed_ir::Type;
 use crate::vm::native_rows::{
-    GLOBAL_HOLDERS, Global, Holder, MATH_CONSTANTS, holder_native, object_prototype_has,
+    GLOBAL_HOLDERS, Global, Holder, MATH_CONSTANTS, Made, holder_native, object_prototype_has,
 };
 use crate::{Value, ValueType};
 
@@ -61,7 +61,7 @@ fn function_site(allocation: Allocation, position: Position) -> bool {
 
 /// Whether a holder is a constructor the realm binds, whose chain goes on at `Function.prototype`.
 fn function_holder(holder: Holder) -> bool {
-    matches!(holder.global(), Some(Global::Constructor(_)))
+    matches!(holder.global(), Some(Global::Constructor(..)))
 }
 
 impl Abstract {
@@ -105,7 +105,7 @@ impl Abstract {
         (position, allocation): (Position, Allocation),
         (atom, name): (u32, &str),
     ) -> Option<Slot> {
-        let prototype = Some(atom) == self.objects.prototype;
+        let prototype = atom == self.objects.prototype;
         if prototype
             && matches!(
                 (allocation, position),
@@ -118,7 +118,7 @@ impl Abstract {
             parent_of(allocation, position),
             Parent::Realm(Holder::ArrayPrototype)
         );
-        if array && Some(atom) == self.objects.length {
+        if array && atom == self.objects.length {
             return Some(Slot {
                 ty: Type::NUMBER,
                 ..Slot::ANY
@@ -158,16 +158,16 @@ impl Abstract {
             return Some(Slot { value, ty });
         }
         match holder.global() {
-            Some(Global::Constructor(Some(object))) if prototype => {
+            Some(Global::Constructor(Some(object), _)) if prototype => {
                 Some(self.holder_object(object))
             }
-            Some(Global::Constructor(None)) if prototype => Some(Slot::ANY),
+            Some(Global::Constructor(None, _)) if prototype => Some(Slot::ANY),
             _ => None,
         }
     }
 
     /// The site of the realm object `holder`'s rows install on.
-    fn holder_site(&mut self, holder: Holder) -> Site {
+    pub(super) fn holder_site(&mut self, holder: Holder) -> Site {
         self.site_at(Position::Intrinsic(holder), Allocation::Empty)
     }
 
@@ -214,5 +214,23 @@ impl Abstract {
             })
             .collect();
         (!sites.is_empty() && natives.len() == sites.len()).then_some(natives)
+    }
+
+    /// What constructing `callee` makes where every site it names is a realm constructor whose
+    /// construction runs no guest code, the same for each.
+    #[cold]
+    pub fn made(&self, callee: Slot) -> Option<Made> {
+        let mut made =
+            self.sites(callee.value)
+                .iter()
+                .map(|&site| match self.sites[site as usize].0 {
+                    Position::Intrinsic(holder) => match holder.global() {
+                        Some(Global::Constructor(_, made)) => Some(made),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+        let first = made.next()??;
+        (first != Made::Opaque && made.all(|other| other == Some(first))).then_some(first)
     }
 }

@@ -158,3 +158,19 @@ fn mode_reads_count_reader_calls_and_execution_mode_comparisons() {
     );
     assert_eq!(mode_reads(&file), 5);
 }
+
+#[test]
+fn code_lines_leave_out_what_a_file_split_adds() {
+    let text = "//! doc\nuse a::b;\npub(crate) use c::d;\nmod e;\npub mod f;\n#[inline]\n\nfn g() {\n    1\n}\n";
+    assert_eq!(code_lines(text), 3);
+}
+
+#[test]
+fn slow_paths_are_cold_or_named_for_a_miss() {
+    let file = parse(
+        "#[cold] fn a() {} #[cfg_attr(not(x), cold, inline(never))] fn b() {} fn read_miss() {} \
+         fn generic_step() {} fn fast() {} fn missing_link() {} \
+         impl T { fn slow_path(&self) {} } #[cfg(test)] mod tests { fn x_miss() {} }",
+    );
+    assert_eq!(slow_paths(&file), 5);
+}

@@ -45,3 +45,48 @@ fn json_nests_per_file_counts_of_multi_file_metrics() {
     );
     assert_eq!(json_value(metric("opcodes"), &found), "2");
 }
+
+#[test]
+fn a_fall_to_zero_fails_as_a_blind_scanner() {
+    let recorded = parse_baseline("frame_structs 4\n");
+    let measured = [(
+        metric("frame_structs"),
+        Measurement {
+            total: 0,
+            files: BTreeMap::new(),
+        },
+    )];
+    let failures = regressions(&recorded, &measured);
+    assert_eq!(failures.len(), 1);
+    assert!(failures[0].contains("fell to 0"));
+}
+
+#[test]
+fn json_totals_read_back_both_shapes() {
+    let found = |total| Measurement {
+        total,
+        files: BTreeMap::from([("a.rs".to_string(), total)]),
+    };
+    let measured = [
+        (metric("opcodes"), found(290)),
+        (metric("frame_structs"), found(13)),
+    ];
+    let totals = parse_json_totals(&render_json(&measured));
+    assert_eq!(totals.get("opcodes"), Some(&290));
+    assert_eq!(totals.get("frame_structs"), Some(&13));
+}
+
+#[test]
+fn gaps_name_the_record_without_failing_against_the_tip() {
+    let recorded = parse_baseline("frame_structs 8\n");
+    let tip = parse_baseline("frame_structs 13\n");
+    let measured = [(
+        metric("frame_structs"),
+        Measurement {
+            total: 13,
+            files: BTreeMap::new(),
+        },
+    )];
+    assert_eq!(gaps(&recorded, &measured), ["census GAP: frame_structs 13 (record 8)"]);
+    assert!(regressions(&tip, &measured).is_empty());
+}

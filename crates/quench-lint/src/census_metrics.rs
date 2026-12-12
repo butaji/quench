@@ -129,15 +129,32 @@ pub fn hand_lowerings(text: &str) -> usize {
         .sum()
 }
 
-fn code_lines(text: &str) -> impl Iterator<Item = &str> {
+fn uncommented_lines(text: &str) -> impl Iterator<Item = &str> {
     text.lines()
         .filter(|line| !line.trim_start().starts_with("//"))
+}
+
+/// Lines of code: not blank, not a comment, and not what a file split repeats or adds (an import, a module
+/// declaration, an attribute line), so the count follows the code, not how it is cut into files.
+pub fn code_lines(text: &str) -> usize {
+    const SPLIT_LINES: [&str; 3] = ["use ", "mod ", "#["];
+    uncommented_lines(text)
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter(|line| {
+            let item = line.strip_prefix("pub ").or_else(|| {
+                line.strip_prefix("pub(").and_then(|rest| rest.split_once(") ").map(|(_, item)| item))
+            });
+            let item = item.unwrap_or(line);
+            !SPLIT_LINES.iter().any(|start| item.starts_with(start))
+        })
+        .count()
 }
 
 /// Second rows for one fact: staged functions named for the fact they assume (`_within`, `_proved`, `_known`).
 pub fn variant_rows(text: &str) -> usize {
     const SUFFIXES: [&str; 3] = ["_within", "_proved", "_known"];
-    code_lines(text)
+    uncommented_lines(text)
         .filter_map(|line| line.split("fn ").nth(1)?.split(['<', '(']).next())
         .filter(|name| SUFFIXES.iter().any(|suffix| name.ends_with(suffix)))
         .count()
@@ -146,7 +163,7 @@ pub fn variant_rows(text: &str) -> usize {
 /// Calls from staged rows into helpers no tier specializes.
 pub fn opaque_helper_calls(text: &str) -> usize {
     const OPAQUE: [&str; 4] = [".vm_step(", ".call_out(", ".call_helper(", ".call_native("];
-    code_lines(text)
+    uncommented_lines(text)
         .map(|line| {
             OPAQUE
                 .iter()
@@ -168,7 +185,7 @@ pub fn bjit_stencil_lines(text: &str) -> usize {
         "as *const",
         "as *mut",
     ];
-    code_lines(text)
+    uncommented_lines(text)
         .filter(|line| RAW.iter().any(|raw| line.contains(raw)))
         .count()
 }
@@ -464,8 +481,10 @@ pub fn untagged_memory_accesses(file: &syn::File) -> usize {
 
 mod calls;
 mod facts;
+mod slow_paths;
 pub use calls::{guest_reentries, mode_reads, stable_epoch_reads, wall_clock_reads};
 pub use facts::{epoch_fields, fact_homes};
+pub use slow_paths::slow_paths;
 
 #[cfg(test)]
 mod tests;
