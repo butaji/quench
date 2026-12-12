@@ -219,6 +219,12 @@ script_handler! {
         }
         // The hit proved the entry an own one of the receiver's shape.
         let hint = vm.form_hint(vm.field_cache_entry(i.c), object);
+        // The formed row already holds this hint and missed this object (a storage form it does
+        // not read, as a Lua table's array part): the hit is the read's value, with no step.
+        if i.field_hint().receiver == hint.receiver {
+            r.set(i.a, value);
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
         set_field_hint(ip, hint);
         requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
