@@ -21,8 +21,9 @@ use quench_runtime::bytecode::{
     Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::{copied_register, read_field_lookup};
-use quench_runtime::staged::meaning_residual::is_set_field_opcode;
+use quench_runtime::staged::meaning_facts::{
+    copied_register, field_store_registers, read_field_lookup,
+};
 
 /// The registers that may hold the followed object (`fresh`), an object holding it in a field (`holders`), or an earlier
 /// one of either (`stale`) at a pc.
@@ -311,10 +312,7 @@ fn field_read(instruction: WideInstruction, held: &Holders) -> Option<Made> {
 
 /// A named store to the object of a value the walk does not follow, or to a holder of that or of the object.
 fn field_store(instruction: WideInstruction, held: &Holders) -> Option<Made> {
-    if !is_set_field_opcode(instruction) {
-        return None;
-    }
-    let (base, value) = (instruction.register_b(), instruction.register_a());
+    let (value, base) = field_store_registers(instruction)?;
     let into_holder = held.holders.contains(&base) && held.fresh.contains(&value);
     (held.follows(base) && (!held.follows(value) || into_holder)).then_some(Made::Nothing)
 }

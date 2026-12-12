@@ -1,5 +1,6 @@
 //! Grouping the call sites of a solve by their callee and their argument kinds.
 use super::*;
+use quench_runtime::staged::meaning_facts::made_closure_function;
 
 /// Joins `call`'s arguments and `this` into its callee's: whether they changed.
 pub(super) fn enter(
@@ -309,12 +310,11 @@ pub(super) fn module_body(program: &ResidualProgram) -> u32 {
     match code.as_slice() {
         [make, rest @ ..]
             if program.kind != quench_runtime::bytecode::ProgramKind::Module
-                && is_make_closure_opcode(*make)
                 && rest
                     .iter()
                     .all(|i| is_load_const_opcode(*i) || is_return_opcode(*i)) =>
         {
-            make.imm()
+            made_closure_function(*make).unwrap_or(0)
         }
         _ => 0,
     }

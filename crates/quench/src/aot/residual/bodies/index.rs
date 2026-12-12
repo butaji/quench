@@ -3,9 +3,9 @@
 
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::WideInstruction;
+use quench_runtime::staged::meaning_facts::made_closure_function;
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_forwarding_call_opcode,
-    is_make_closure_opcode,
 };
 
 /// What one function's code states that the analysis reads per instruction: fixed once the code is, so computed once.
@@ -40,8 +40,7 @@ impl Index {
             reads_arguments: reads_arguments(code),
             made: code
                 .iter()
-                .filter(|instruction| is_make_closure_opcode(**instruction))
-                .map(|instruction| instruction.imm())
+                .filter_map(|instruction| made_closure_function(*instruction))
                 .collect(),
         }
     }

@@ -22,6 +22,7 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning;
+use quench_runtime::staged::meaning_facts::awaited_register;
 use quench_runtime::typed_ir::IntRange;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
@@ -323,10 +324,9 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
 
 /// Whether the instruction is an await of a step, which resumes with the step's result (`ClosedPlans::resumes`).
 pub(super) fn resumes(state: &[Val], instruction: WideInstruction) -> bool {
-    if !meaning::is_await(instruction) {
+    let Some(value) = awaited_register(meaning::performed(instruction).as_ref()) else {
         return false;
-    }
-    let value = instruction.register_b();
+    };
     state.get(usize::from(value)) == Some(&Val::LinePromise)
 }
 

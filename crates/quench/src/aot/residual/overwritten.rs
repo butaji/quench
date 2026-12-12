@@ -7,7 +7,8 @@
 //! `enumerate` unrolls its `for-in`). The driver solves again with the proof and checks the new solve proves it again.
 use super::kinds::{Context, Val};
 use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor, unfold};
-use quench_runtime::staged::meaning_residual::{is_set_field_opcode, makes_call, reads_register};
+use quench_runtime::staged::meaning_facts::field_store_registers;
+use quench_runtime::staged::meaning_residual::{makes_call, reads_register};
 use std::cell::RefCell;
 
 /// The fields of object literal `site` (`ResidualProgram::object_site_atoms`) in `function` a callee overwrites before
@@ -129,9 +130,8 @@ fn held_by_none(
 fn entry_stores(code: &[WideInstruction], home: Register) -> Vec<u32> {
     let mut atoms = Vec::new();
     for (pc, instruction) in code.iter().enumerate() {
-        let stores = is_set_field_opcode(*instruction)
-            && instruction.register_b() == home
-            && instruction.register_a() != home;
+        let stores = field_store_registers(*instruction)
+            .is_some_and(|(value, base)| base == home && value != home);
         if stores {
             atoms.push(instruction.atom_index());
             continue;

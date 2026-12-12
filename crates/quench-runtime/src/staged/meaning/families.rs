@@ -309,18 +309,6 @@ pub fn is_yield(instruction: WideInstruction) -> bool {
     )
 }
 
-/// An `await` (`Suspend` of `Suspension::Await`), which resumes with the result of the value in its register B.
-#[inline]
-pub fn is_await(instruction: WideInstruction) -> bool {
-    matches!(
-        performed(instruction),
-        Some(Operation::Suspend {
-            kind: Suspension::Await,
-            ..
-        })
-    )
-}
-
 /// Pushes an iterator's cleanup record (`IteratorCleanupPush`).
 #[inline]
 pub fn is_iterator_cleanup_push(instruction: WideInstruction) -> bool {
