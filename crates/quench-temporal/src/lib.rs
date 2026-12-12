@@ -42,16 +42,45 @@ pub fn timezone_primary_name(text: &str) -> &str {
         .unwrap_or(text)
 }
 
-const DAYS_PER_400_YEAR_CYCLE: i64 = 146_097;
+/// Years between leap-year candidates in the Julian four-year rule.
+const YEARS_PER_LEAP_CYCLE: i64 = 4;
+/// Years in a century; a century year is leap only when divisible by 400.
+const YEARS_PER_CENTURY: i64 = 100;
+/// Years after which the Gregorian leap pattern repeats exactly.
 const YEARS_PER_GREGORIAN_CYCLE: i64 = 400;
-const ISO_EPOCH_OFFSET_DAYS: i64 = 719_468;
+/// Days in a non-leap year.
 const DAYS_PER_COMMON_YEAR: i64 = 365;
-const DAYS_PER_4_YEAR_CYCLE: i64 = 1_460;
-const DAYS_PER_CENTURY: i64 = 36_524;
-const DAYS_BEFORE_LAST_400_YEAR_DAY: i64 = 146_096;
+/// Days in four years without their leap day, the divisor of the 4-year correction.
+const DAYS_PER_4_YEAR_CYCLE: i64 = YEARS_PER_LEAP_CYCLE * DAYS_PER_COMMON_YEAR;
+/// Days in a century: 365 per year plus its 24 leap days (the century year is not leap).
+const DAYS_PER_CENTURY: i64 =
+    YEARS_PER_CENTURY * DAYS_PER_COMMON_YEAR + YEARS_PER_CENTURY / YEARS_PER_LEAP_CYCLE - 1;
+/// Days in one Gregorian 400-year cycle: 365 per year plus its 97 leap days.
+const DAYS_PER_400_YEAR_CYCLE: i64 = YEARS_PER_GREGORIAN_CYCLE * DAYS_PER_COMMON_YEAR
+    + YEARS_PER_GREGORIAN_CYCLE / YEARS_PER_LEAP_CYCLE
+    - YEARS_PER_GREGORIAN_CYCLE / YEARS_PER_CENTURY
+    + 1;
+/// Divisor of the 400-year correction in `civil_from_days`: one less than a full cycle.
+const DAYS_BEFORE_LAST_400_YEAR_DAY: i64 = DAYS_PER_400_YEAR_CYCLE - 1;
+/// Days from 0000-03-01 to 1970-01-01, the epoch of the March-based day count.
+const ISO_EPOCH_OFFSET_DAYS: i64 = 719_468;
+/// Days in the five-month block March to July, which repeats in the day-of-year table.
 const DAYS_PER_MONTH_TRANSFORM_CYCLE: i64 = 153;
+/// Months in one `DAYS_PER_MONTH_TRANSFORM_CYCLE` block.
 const MONTH_TRANSFORM_DIVISOR: i64 = 5;
+/// Rounding phase that aligns the 153-day month table with the start of the March-based year.
+const MONTH_TRANSFORM_PHASE: i64 = 2;
+/// Month number of March, the first month of the March-based year.
+const MARCH: i64 = 3;
+/// Month number of February, the last month of the March-based year.
+const FEBRUARY: i64 = MARCH - 1;
+/// Months in a calendar year.
 const ISO_MONTHS_PER_YEAR: i64 = 12;
+/// March-based month index where January begins; smaller indices are March to December.
+const MONTHS_FROM_MARCH_TO_DECEMBER: i64 = ISO_MONTHS_PER_YEAR - FEBRUARY;
+/// Days in each month of a common year, indexed by `month - 1`.
+const DAYS_IN_MONTH: [u32; ISO_MONTHS_PER_YEAR as usize] =
+    [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 use units::ISO_DAYS_PER_WEEK;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,17 +91,16 @@ pub struct IsoDate {
 }
 
 pub fn is_leap_year(year: i32) -> bool {
-    year.rem_euclid(4) == 0 && (year.rem_euclid(100) != 0 || year.rem_euclid(400) == 0)
+    let year = i64::from(year);
+    year.rem_euclid(YEARS_PER_LEAP_CYCLE) == 0
+        && (year.rem_euclid(YEARS_PER_CENTURY) != 0
+            || year.rem_euclid(YEARS_PER_GREGORIAN_CYCLE) == 0)
 }
 
 pub fn days_in_month(year: i32, month: u32) -> Option<u32> {
-    Some(match month {
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        _ => return None,
-    })
+    let index = usize::try_from(month.checked_sub(1)?).ok()?;
+    let leap_day = u32::from(i64::from(month) == FEBRUARY && is_leap_year(year));
+    Some(*DAYS_IN_MONTH.get(index)? + leap_day)
 }
 
 /// Add calendar units, regulate the day, then add weeks and days. Bounds on
@@ -105,16 +133,23 @@ pub fn add_iso_date(
 }
 
 pub fn days_from_civil(date: IsoDate) -> i64 {
-    let year = i64::from(date.year) - i64::from(date.month <= 2);
+    let month = i64::from(date.month);
+    let year = i64::from(date.year) - i64::from(month <= FEBRUARY);
     let era = year.div_euclid(YEARS_PER_GREGORIAN_CYCLE);
     let year_of_era = year - era * YEARS_PER_GREGORIAN_CYCLE;
-    let adjusted_month = i64::from(date.month) + if date.month > 2 { -3 } else { 9 };
-    let day_of_year = (DAYS_PER_MONTH_TRANSFORM_CYCLE * adjusted_month + 2)
+    let adjusted_month = month
+        + if month > FEBRUARY {
+            -MARCH
+        } else {
+            ISO_MONTHS_PER_YEAR - MARCH
+        };
+    let day_of_year = (DAYS_PER_MONTH_TRANSFORM_CYCLE * adjusted_month + MONTH_TRANSFORM_PHASE)
         / MONTH_TRANSFORM_DIVISOR
         + i64::from(date.day)
         - 1;
-    let day_of_era =
-        year_of_era * DAYS_PER_COMMON_YEAR + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let day_of_era = year_of_era * DAYS_PER_COMMON_YEAR + year_of_era / YEARS_PER_LEAP_CYCLE
+        - year_of_era / YEARS_PER_CENTURY
+        + day_of_year;
     era * DAYS_PER_400_YEAR_CYCLE + day_of_era - ISO_EPOCH_OFFSET_DAYS
 }
 
@@ -127,15 +162,25 @@ pub fn civil_from_days(days: i64) -> Option<IsoDate> {
         - day_of_era / DAYS_BEFORE_LAST_400_YEAR_DAY)
         / DAYS_PER_COMMON_YEAR;
     let year = i32::try_from(year_of_era + era * YEARS_PER_GREGORIAN_CYCLE).ok()?;
-    let day_of_year =
-        day_of_era - (DAYS_PER_COMMON_YEAR * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_part = (MONTH_TRANSFORM_DIVISOR * day_of_year + 2) / DAYS_PER_MONTH_TRANSFORM_CYCLE;
+    let day_of_year = day_of_era
+        - (DAYS_PER_COMMON_YEAR * year_of_era + year_of_era / YEARS_PER_LEAP_CYCLE
+            - year_of_era / YEARS_PER_CENTURY);
+    let month_part = (MONTH_TRANSFORM_DIVISOR * day_of_year + MONTH_TRANSFORM_PHASE)
+        / DAYS_PER_MONTH_TRANSFORM_CYCLE;
     let day = u32::try_from(
-        day_of_year - (DAYS_PER_MONTH_TRANSFORM_CYCLE * month_part + 2) / MONTH_TRANSFORM_DIVISOR
+        day_of_year
+            - (DAYS_PER_MONTH_TRANSFORM_CYCLE * month_part + MONTH_TRANSFORM_PHASE)
+                / MONTH_TRANSFORM_DIVISOR
             + 1,
     )
     .ok()?;
-    let month = u32::try_from(month_part + if month_part < 10 { 3 } else { -9 }).ok()?;
-    let year = year + i32::from(month <= 2);
+    let month = month_part
+        + if month_part < MONTHS_FROM_MARCH_TO_DECEMBER {
+            MARCH
+        } else {
+            MARCH - ISO_MONTHS_PER_YEAR
+        };
+    let year = year + i32::from(month <= FEBRUARY);
+    let month = u32::try_from(month).ok()?;
     Some(IsoDate { year, month, day })
 }
