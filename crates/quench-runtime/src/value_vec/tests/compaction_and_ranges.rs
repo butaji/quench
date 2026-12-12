@@ -148,7 +148,7 @@ fn arena_exhaustion_migrates_live_slots_to_dictionary_storage() {
     assert!((0..BUCKETS).any(|bucket| arena.free_starts(bucket).contains(&(start as u32))));
 
     arena.release(vector);
-    assert!(arena.dictionaries.is_empty());
+    assert!(arena.dictionaries.iter().all(Option::is_none));
     assert_eq!(arena.free_dictionaries, vec![dictionary_id]);
 }
 

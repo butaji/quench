@@ -6,7 +6,7 @@
 
 use super::Stage;
 use super::region::Region;
-use super::value::{is_direct_string, length_value};
+use super::value::{is_direct_string, is_legacy_tag, length_value};
 use crate::Value;
 use crate::vm::wtf16::native_string as form;
 
@@ -305,7 +305,7 @@ pub fn content_pair<S: Stage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::
     let right_family = stage.and_imm(right, crate::value::ValueLayout::HEAP_FAMILY_MASK);
     let one_family = stage.eq(family, right_family);
     let string = is_direct_string(stage, left);
-    let legacy = stage.eq_imm(family, crate::value::ValueLayout::HEAP_TAG);
+    let legacy = is_legacy_tag(stage, family);
     let contents = stage.any(string, legacy);
     stage.all(one_family, contents)
 }

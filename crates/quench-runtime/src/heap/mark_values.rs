@@ -207,7 +207,6 @@ impl Heap {
     /// Marks a direct vector: it holds no heap edges, so marking it is the whole visit.
     pub(super) fn mark_vector(&mut self, record_id: RecordId) {
         // A vector holds no heap edges: marking it is the whole visit.
-        if self.v128_records.mark(record_id) {
-        }
+        if self.v128_records.mark(record_id) {}
     }
 }

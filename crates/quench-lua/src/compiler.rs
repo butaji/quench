@@ -40,7 +40,8 @@ pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram,
     let mut compiler = Compiler::new(source_name);
     compiler.prog.set_source_text(lossless_line_text(input));
     let main_id = compiler.prog.reserve_function();
-    let mut main_fn = FnState::new(main_id, None, 1, true, scan);
+    let rest = scan.reads_varargs;
+    let mut main_fn = FnState::new(main_id, None, u16::from(rest), rest, scan);
     let env_slot = main_fn.declare_slot_var(ENV_NAME.to_owned(), false);
     let tmp = main_fn.alloc_reg();
     let g_atom = compiler.prog.intern(GLOBAL_ENV_NAME);

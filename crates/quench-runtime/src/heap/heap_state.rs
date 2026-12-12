@@ -62,7 +62,6 @@ pub struct Heap {
     /// allocation is a bit scan. A collection hands back the unused ones first (`retire_bump`).
     pub(super) bump_bits: u64,
     pub(super) bump_base: usize,
-    pub(super) free_slots: usize, // AUDIT(TOD-2541 #71c) open work order (do it, then delete this comment; never delete it unfixed): Derive free_slots from the free bitsets, or claim and release through one transition fn; keep no second count beside them.
     pub(super) external_bytes: usize,
     /// The allocation weight charged since the heap was made or reset: one per cell or
     /// record plus its payload (`charge_allocation`). Pacing reads the weight since the last

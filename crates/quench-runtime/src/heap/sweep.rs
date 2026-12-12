@@ -13,7 +13,6 @@ struct CellRelease<'heap> {
 struct FreeSlotLists<'heap> {
     free_by_slab: &'heap mut Vec<FreeSlotBitmap>,
     free_slabs: &'heap mut Vec<u32>,
-    free_slot_count: &'heap mut usize,
     freed_cells: usize,
 }
 
@@ -25,7 +24,6 @@ struct SweepSettlement<'heap> {
     abandoned_contexts: &'heap mut AbandonedHostContexts,
     free_by_slab: &'heap mut Vec<FreeSlotBitmap>,
     free_slabs: &'heap mut Vec<u32>,
-    free_slot_count: &'heap mut usize,
 }
 
 impl<'slots> ParallelSweepSlab<'slots> {
@@ -107,13 +105,7 @@ impl SweepSettlement<'_> {
         self.abandoned_contexts.append(abandoned_contexts);
         let freed_cells = free_slots.len();
         if freed_cells > 0 {
-            self.list_free_slab(
-                slab,
-                &free_slots,
-                freed_cells,
-                released_properties,
-                external_bytes,
-            );
+            self.list_free_slab(slab, &free_slots, released_properties, external_bytes);
         }
         for cell in rc_cells {
             cell.drop_on_owner();
@@ -130,7 +122,6 @@ impl SweepSettlement<'_> {
         &mut self,
         slab: u32,
         free_slots: &FreeSlotBitmap,
-        freed_cells: usize,
         released_properties: Vec<ValueVec>,
         external_bytes: usize,
     ) {
@@ -139,7 +130,6 @@ impl SweepSettlement<'_> {
             self.free_slabs.push(slab);
         }
         slab_free.merge(free_slots);
-        *self.free_slot_count += freed_cells;
         for properties in released_properties {
             self.properties.release(properties);
         }
@@ -162,7 +152,6 @@ impl Heap {
             abandoned_contexts: &mut self.abandoned_contexts,
             free_by_slab: &mut self.free_by_slab,
             free_slabs: &mut self.free_slabs,
-            free_slot_count: &mut self.free_slots,
         };
 
         for batch in slabs.chunks_mut(PARALLEL_SWEEP_SLAB_BATCH_SIZE) {
@@ -246,7 +235,6 @@ impl<'heap> SerialSweep<'heap> {
             free: FreeSlotLists {
                 free_by_slab: &mut heap.free_by_slab,
                 free_slabs: &mut heap.free_slabs,
-                free_slot_count: &mut heap.free_slots,
                 freed_cells: 0,
             },
         }
@@ -347,9 +335,7 @@ impl FreeSlotLists<'_> {
             self.free_slabs.push(slab as u32);
         }
         slab_free.insert_word(word % FREE_SLOT_WORDS, bits);
-        let freed = bits.count_ones() as usize;
-        *self.free_slot_count += freed;
-        self.freed_cells += freed;
+        self.freed_cells += bits.count_ones() as usize;
     }
 }
 

@@ -90,7 +90,7 @@ impl Vm {
     pub fn own_length(&self, object: Value) -> Option<Value> {
         // The staged row answers either by the value's tag; a form it leaves is read through the
         // string's units, or the array's record.
-        self.length_value(object)
+        self.direct_array_or_string_length(object)
             .or_else(|| match self.heap_reads().string(object) {
                 Some(text) => Some(Value::length(text.len())),
                 // The row already missed this array, so only the general read can answer.

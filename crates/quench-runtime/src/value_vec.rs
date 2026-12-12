@@ -1,4 +1,5 @@
 use crate::Value;
+use crate::bitset::BitSet;
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
 use crate::typed_ir::SlotType;
 use rustc_hash::FxHashMap;
@@ -253,6 +254,9 @@ pub(crate) struct ValueVec {
 /// or one of the empty and inline markers.
 pub(crate) const VALUE_VEC_START_BITS: u32 = START_MASK;
 /// `ValueVec::start` bits that hold the object's integrity level, and the integrity bit of a frozen
+/// A sparse array's elements by index: indices are sparse by definition, so a hash map.
+pub(crate) type Dictionary = FxHashMap<u32, Value>;
+
 /// object, whose elements no store replaces (`staged::object_encoding`).
 pub(crate) use crate::staged::object_encoding::{VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS};
 
@@ -414,7 +418,7 @@ pub(crate) struct ValueArena {
     released_values: usize,
     /// Shapes a narrow run of which widened for a value without a narrow form: their objects
     /// keep ordinary runs from then on, so a run is not narrowed and widened again each cycle.
-    widened_shapes: rustc_hash::FxHashSet<u32>,
+    widened_shapes: BitSet,
     shape_lengths: Vec<u32>,
     /// The slot owners of every shape (`ValueArena::slot_owner`): each shape's chain starts at
     /// its `shape_chains` index in `chain_owners`, which names, per slot, the shape that added
@@ -439,9 +443,10 @@ pub(crate) struct ValueArena {
     /// alike only under one epoch, as `encodings_match` proved them.
     owner_epoch: u64,
     prototype_shape_mutations: u64,
-    dictionaries: FxHashMap<u32, FxHashMap<u32, Value>>,
+    /// Dictionary entries by dictionary id; `None` marks a released id, listed in
+    /// `free_dictionaries`. The length is the next id to allocate.
+    dictionaries: Vec<Option<Dictionary>>,
     free_dictionaries: Vec<u32>,
-    next_dictionary: u32,
     nursery: Nursery,
     /// Values the arena held, past its idle nursery and released runs, after the last full
     /// collection (`GenerationalPacing::arena_growth_reached`).
@@ -458,7 +463,7 @@ impl Default for ValueArena {
             values: PropertyBuffer::default(),
             free: [FreeRuns::EMPTY; BUCKETS],
             released_values: 0,
-            widened_shapes: rustc_hash::FxHashSet::default(),
+            widened_shapes: BitSet::default(),
             shape_lengths: vec![0],
             shape_chains: Vec::new(),
             chain_owners: Vec::new(),
@@ -468,9 +473,8 @@ impl Default for ValueArena {
             tracking: false,
             owner_epoch: 0,
             prototype_shape_mutations: 0,
-            dictionaries: FxHashMap::default(),
+            dictionaries: Vec::new(),
             free_dictionaries: Vec::new(),
-            next_dictionary: 0,
             nursery: Nursery::default(),
             settled_values: 0,
             reservations: [Reservation::default(); RESERVATIONS],

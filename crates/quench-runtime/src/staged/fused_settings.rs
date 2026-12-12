@@ -146,7 +146,7 @@ pub const FUSED_TARGET_PREFIX_ROWS: [u16; 3] =
     [LOAD_LOCAL_PLAIN_ROW, LOAD_CAPTURE_ROW, INC_DEC_ROW];
 
 /// The row a back edge's target run may carry between its prefix row and its test (`FUSED_TARGET`'s second
-/// prefix slot): a register copy (`copies_register`), whose destination the test reads.
+/// prefix slot): a register copy (`Op::copies_register`), whose destination the test reads.
 pub const FUSED_TARGET_COPY_ROWS: [u16; 1] = [MOVE_ROW];
 
 const _: () = {
@@ -161,7 +161,7 @@ const _: () = {
     let mut k = 0;
     while k < FUSED_TARGET_COPY_ROWS.len() {
         assert!(
-            copies_register(row_op(FUSED_TARGET_COPY_ROWS[k])),
+            row_op(FUSED_TARGET_COPY_ROWS[k]).copies_register(),
             "a FUSED_TARGET_COPY_ROWS entry is not a register copy"
         );
         k += 1;

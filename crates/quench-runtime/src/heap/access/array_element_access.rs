@@ -150,7 +150,10 @@ impl Heap {
         array: Value,
         grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
     ) -> Option<R> {
-        self.grow_elements_where(|heap| heap.array_mut(array).map(ArrayObject::elements_mut), grow)
+        self.grow_elements_where(
+            |heap| heap.array_mut(array).map(ArrayObject::elements_mut),
+            grow,
+        )
     }
 
     /// `grow_array_elements` of any object's indexed store (`Object::elements_mut`).
@@ -159,7 +162,10 @@ impl Heap {
         object: Value,
         grow: impl FnOnce(&mut super::super::UniqueElements) -> R,
     ) -> Option<R> {
-        self.grow_elements_where(|heap| heap.object_mut(object).map(Object::elements_mut), grow)
+        self.grow_elements_where(
+            |heap| heap.object_mut(object).map(Object::elements_mut),
+            grow,
+        )
     }
 
     /// The growth `grow_array_elements` charges, of the elements `elements` finds.
@@ -192,8 +198,7 @@ impl Heap {
             return false;
         };
         if !elements.is_double()
-            && (value.is_tagged()
-                || elements.capacity() != 0 && !elements.holds_only_int32())
+            && (value.is_tagged() || elements.capacity() != 0 && !elements.holds_only_int32())
         {
             return false;
         }

@@ -184,7 +184,6 @@ impl Heap {
         if bits != 0 {
             let bit = (u64::BITS - 1 - bits.leading_zeros()) as usize;
             self.bump_bits = bits & !(1 << bit);
-            self.free_slots -= 1;
             return Some(self.bump_base + bit);
         }
         self.refill_bump()
@@ -201,8 +200,6 @@ impl Heap {
                 self.free_slabs.pop();
                 continue;
             };
-            // Claimed slots stay counted free until taken.
-            self.free_slots -= 1;
             if self.free_by_slab[slab_index].is_empty() {
                 self.free_slabs.pop();
             }
