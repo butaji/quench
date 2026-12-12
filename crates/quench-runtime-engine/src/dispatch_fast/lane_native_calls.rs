@@ -73,7 +73,7 @@ pub(super) fn native_value_in_lane(
 /// The in-place value of a `HostFunction` intrinsic, a `DataView` Float64 access, or a `with`
 /// scope step, where the lane answers without boxing a `NativeContext`; `None` leaves to the
 /// general route.
-fn in_place_lane_native(
+pub(super) fn in_place_lane_native(
     cx: *mut LaneContext,
     native: Native,
     callee: Value,
