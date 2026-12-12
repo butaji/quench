@@ -297,35 +297,12 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         native: Native,
-        this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
             Native::IntlGetCanonicalLocales => self.intl_get_canonical_locales(p, args),
             Native::IntlSupportedValuesOf => self.intl_supported_values_of(p, args),
             Native::IntlLocale => Err(self.type_error(p, "Intl.Locale requires 'new'".into())),
-            Native::IntlLocaleToString
-            | Native::IntlLocaleMaximize
-            | Native::IntlLocaleMinimize
-            | Native::IntlLocaleGetCalendars
-            | Native::IntlLocaleGetCollations
-            | Native::IntlLocaleGetHourCycles
-            | Native::IntlLocaleGetNumberingSystems
-            | Native::IntlLocaleGetTimeZones
-            | Native::IntlLocaleGetTextInfo
-            | Native::IntlLocaleGetWeekInfo
-            | Native::IntlLocaleBaseNameGetter
-            | Native::IntlLocaleLanguageGetter
-            | Native::IntlLocaleScriptGetter
-            | Native::IntlLocaleRegionGetter
-            | Native::IntlLocaleVariantsGetter
-            | Native::IntlLocaleCalendarGetter
-            | Native::IntlLocaleCollationGetter
-            | Native::IntlLocaleHourCycleGetter
-            | Native::IntlLocaleCaseFirstGetter
-            | Native::IntlLocaleFirstDayOfWeekGetter
-            | Native::IntlLocaleNumberingSystemGetter
-            | Native::IntlLocaleNumericGetter => self.intl_locale_native(p, native, this),
             _ => Err(JsError("invalid Intl namespace operation".into())),
         }
     }

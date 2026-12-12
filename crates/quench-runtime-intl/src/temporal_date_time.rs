@@ -4,6 +4,7 @@ use crate::temporal_date::{
     iso_day_of_week, iso_day_of_year, iso_days_in_month, iso_days_in_year, iso_is_leap_year,
     temporal_iso_week,
 };
+use crate::temporal_date_projection::TemporalDateProjectionVm;
 use crate::temporal_plain_date_time_conversion::TIME_FIELDS;
 
 pub(crate) mod arithmetic;
@@ -87,12 +88,7 @@ impl Vm {
         crate::temporal_plain_date_time_conversion::validate_bounds(
             self, p, date.year, date.month, date.day, time,
         )?;
-        let prototype = self.constructor_prototype_value(p, new_target)?;
-        let prototype = if self.is_object_like(prototype) {
-            prototype
-        } else {
-            self.proto.object
-        };
+        let prototype = self.constructor_prototype(p, new_target, self.proto.object)?;
         Ok(self.allocate_plain_date_time(prototype, date, time, calendar))
     }
 

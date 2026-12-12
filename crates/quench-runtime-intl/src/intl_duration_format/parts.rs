@@ -22,7 +22,7 @@ pub(super) fn format_duration_parts(
     let mut groups: Vec<Vec<DurationPart>> = Vec::new();
     let mut need_separator = false;
     let mut show_negative = negative;
-    for (index, (&unit, raw)) in DURATION_UNITS.iter().zip(fields).enumerate() {
+    for (index, (&unit, raw)) in DURATION_FIELDS.iter().zip(fields).enumerate() {
         let unit_style = &options.units[index];
         let (number, combined) = unit_number(options, fields, index);
         if is_omitted_unit(options, fields, index, (raw, &number), need_separator) {
@@ -49,7 +49,7 @@ pub(super) fn format_duration_parts(
 
 /// The unit's number text, folding the sub-second units into this unit when they follow.
 fn unit_number(options: &DurationFormatOptions, fields: [f64; 10], index: usize) -> (String, bool) {
-    let unit = DURATION_UNITS[index];
+    let unit = DURATION_FIELDS[index];
     if combines_subseconds(options, index, unit) {
         let exponent = subsecond_exponent(unit);
         let number = duration_fraction(fields, index, exponent, options.fractional_digits);
@@ -69,7 +69,7 @@ fn is_omitted_unit(
     raw == 0.0
         && !number.contains('.')
         && options.displays[index] == "auto"
-        && !display_required(options, fields, DURATION_UNITS[index], need_separator)
+        && !display_required(options, fields, DURATION_FIELDS[index], need_separator)
 }
 
 fn join_unit_groups(
@@ -298,7 +298,7 @@ fn push_digital_date_unit(
     } else {
         value.to_string()
     };
-    let unit_name = DURATION_UNITS[index].trim_end_matches('s');
+    let unit_name = DURATION_FIELDS[index].trim_end_matches('s');
     parts.push(DurationPart {
         kind: "integer",
         value: number,
@@ -312,7 +312,7 @@ fn push_digital_date_unit(
     let label = if index == DAYS_INDEX && value != 1.0 {
         "days".into()
     } else {
-        duration_unit_label(DURATION_UNITS[index], &options.units[index], value)
+        duration_unit_label(DURATION_FIELDS[index], &options.units[index], value)
     };
     parts.push(DurationPart {
         kind: "unit",

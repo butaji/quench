@@ -1,3 +1,4 @@
+use super::with::clock_fields;
 use super::*;
 
 #[quench_macros::ext(TemporalZonedDateTimeGettersVm)]
@@ -300,18 +301,5 @@ fn clock_getter_value(native: Native, fields: [i32; 9]) -> Option<i32> {
     let index = ZONED_CLOCK_GETTERS
         .iter()
         .position(|getter| *getter == native)?;
-    let [
-        _,
-        _,
-        _,
-        hour,
-        minute,
-        second,
-        millisecond,
-        microsecond,
-        nanosecond,
-    ] = fields;
-    [hour, minute, second, millisecond, microsecond, nanosecond]
-        .get(index)
-        .copied()
+    clock_fields(fields).get(index).copied()
 }
