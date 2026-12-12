@@ -117,6 +117,8 @@ pub(super) struct Facts {
     /// Whether the image checks a fact the analysis assumed and restarts on the engine where one fails: it then
     /// withholds its output until it ends (`fallback`).
     pub(super) restarts: bool,
+    /// What runs the image: whether standard input is its sole pending source (`stdin_lines::plain_async`).
+    pub(super) host: super::kinds::Host,
 }
 
 /// The word of a grown array's record that holds its length, an int32.
@@ -182,7 +184,7 @@ pub(super) fn assumed() -> bool {
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
-    pub(super) fn new(functions: usize, classes: usize, entry: u32) -> Self {
+    pub(super) fn new(functions: usize, classes: usize, entry: u32, host: super::kinds::Host) -> Self {
         Self {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
@@ -206,6 +208,7 @@ impl Facts {
             held_elements: Vec::new(),
             unread_metatables: BitSet::new(classes),
             restarts: false,
+            host,
         }
     }
 

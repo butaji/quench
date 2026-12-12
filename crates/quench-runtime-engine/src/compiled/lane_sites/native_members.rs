@@ -40,11 +40,10 @@ impl Vm {
         &mut self,
         instruction: &quench_runtime::bytecode::WideInstruction,
     ) -> Option<GlobalRead> {
-        if !crate::compiled::meaning_compiled::is_get_field(*instruction) {
-            return None;
-        }
         let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) =
-            instruction.field_lookup()
+            quench_runtime::staged::meaning_facts::read_field_lookup(
+                quench_runtime::staged::meaning::performed(instruction).as_ref(),
+            )
         else {
             return None;
         };

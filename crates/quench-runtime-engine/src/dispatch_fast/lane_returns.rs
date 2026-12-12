@@ -141,6 +141,23 @@ return_handler! {
     }
 }
 
+/// `return_record_in_lane` of a record whose value count is settled (`Vm::settle_return_count`).
+#[inline(always)]
+pub(crate) fn return_counted_in_lane<const LEAF: u8>(
+    cx: *mut LaneContext,
+    window: Registers,
+    value: Value,
+) -> Option<Resumed> {
+    let one_op = quench_runtime::staged::call_return::step_return_one_op_of(
+        &mut completions::LaneScriptReturn::<LEAF> { cx, window },
+        value,
+    );
+    match one_op {
+        Some(returned) => Some(completions::resumed_script(cx, returned)),
+        None => completions::complete_past_op_in_lane::<LEAF>(cx, value),
+    }
+}
+
 return_handler! {
     /// A `Return` record's miss: a record of no values, which the staged decoder refuses
     /// (`RETURN_NO_VALUES`), settles its count and completes as the decoded record does
@@ -148,8 +165,8 @@ return_handler! {
     pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view) {
         if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
             // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-            unsafe { (*(*cx).vm).settle_return_count(i.b) };
-            if let Some(resumed) = completions::return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
+            unsafe { (*(*cx).vm).settle_return_count(true) };
+            if let Some(resumed) = return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
                 resume!(cx, resumed)
             }
         }
@@ -164,8 +181,9 @@ lane_handler! {
     /// line, so the lane's return row keeps its registers.
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
+        let no_values = i.b == quench_runtime::bytecode::RETURN_NO_VALUES;
         // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).settle_return_count(i.b) };
+        unsafe { (*(*cx).vm).settle_return_count(no_values) };
         let value = r.get(i.a);
         if let Some(resumed) = complete_native_step_in_lane(cx, value) {
             resume!(cx, resumed)

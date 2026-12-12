@@ -27,9 +27,7 @@
 //! could carry one past a change: entering a nested run, ending its own, and restoring a
 //! context a native's callback copied.
 
-#[cfg(test)]
-use super::ArrayElements;
-use super::{Heap, Object};
+use super::{ArrayElements, Heap, Object};
 use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -337,13 +335,11 @@ impl Heap {
     }
 }
 
-/// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one.
+/// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one,
+/// which keeps no backing to read.
 fn widen_for_proof(object: &mut Object, array: bool, inline: bool) {
-    if inline {
-        return;
-    }
-    let elements = object.elements_where(array);
-    if elements.is_encoded() && !elements.is_double() {
+    let narrow = |elements: &ArrayElements| elements.is_encoded() && !elements.is_double();
+    if !inline && narrow(object.elements_where(array)) {
         object.elements_raw_mut_where(array).widen();
     }
 }

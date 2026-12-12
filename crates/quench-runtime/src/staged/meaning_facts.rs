@@ -7,7 +7,7 @@ pub use super::meaning_instructions::*;
 pub use super::meaning_parts::*;
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
-use crate::bytecode::{Register, WideInstruction};
+use crate::bytecode::{FieldLookup, Register, WideInstruction};
 use crate::staged::numeric::{IncDecOperation, IntCaseOperation, ToNumericOperation};
 
 mod value_body;
@@ -237,6 +237,28 @@ pub fn is_super_call_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
 pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
         Some(Operation::Return { source }) => Some(*source),
+        _ => None,
+    }
+}
+
+/// The constant-pool index a `LoadConst` record loads, where `instruction` is one: decoding it
+/// needs the tier's pool (`Operation::LoadConst`), so an analysis without one reads the index.
+pub fn loaded_constant_index(instruction: WideInstruction) -> Option<usize> {
+    means(instruction, Meaning::LoadConst).then(|| instruction.constant_index())
+}
+
+/// The lookup a decoded `GetField` reads, where `operation` is one.
+pub fn read_field_lookup<W, P>(operation: Option<&Operation<W, P>>) -> Option<FieldLookup> {
+    match operation {
+        Some(Operation::GetField { lookup, .. }) => Some(*lookup),
+        _ => None,
+    }
+}
+
+/// The register a decoded `Move` copies, where `operation` is one.
+pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::Move { source, .. }) => Some(*source),
         _ => None,
     }
 }
