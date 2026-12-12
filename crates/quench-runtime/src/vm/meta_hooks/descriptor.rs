@@ -190,7 +190,7 @@ impl Vm {
         self.delete_shape_slot(object, slot, key);
     }
 
-    pub(super) fn prototype_chain_defines_atom(&self, receiver: Value, atom: Atom) -> bool {
+    pub(in crate::vm) fn prototype_chain_defines_atom(&self, receiver: Value, atom: Atom) -> bool {
         let key = PropertyKey::string(atom);
         let mut current = self
             .object_data(receiver)
