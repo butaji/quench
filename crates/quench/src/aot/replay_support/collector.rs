@@ -2,22 +2,25 @@
 //! allocates goes to the region arena (`arena`), released at its return; everything else lives here and is
 //! reclaimed when nothing reaches it, so the peak follows the live objects, as C's `free` keeps it.
 //!
-//! Objects carry no header. Memory is pages of one size class each (a cell's start follows from its address and the
-//! page's class) and spans of whole pages for large objects. A collection marks from the roots in a bitmap beside the
-//! heap, one bit per word, and sweeps every page: a dead cell goes on its class's free list, a page
-//! with no live cell goes back to the page pool. The roots are the live words of the residual frames, as each call
+//! Objects carry no header. Memory is runs of contiguous pages of one size class each (a cell's start follows from its
+//! address, its run's first page and the class) and spans of whole pages for large objects. A collection marks from
+//! the roots in a bitmap beside the heap, one bit per word, and sweeps every run: a dead cell goes on its class's free
+//! list, a run with no live cell goes back to the page pool. The roots are the live words of the residual frames, as each call
 //! site's stack map names them (`frames`), the image's writable records (its
 //! static storage, which the image's root table lists: `heap_start`), the region arena's live part and the
 //! message a row builds (`edges::TEXT`). A word that holds an address inside a cell keeps the cell: a residual
 //! value points at an object or into it (a string's bytes), and no word of a residual object hides an address, so the
 //! marking finds every live object.
 //!
-//! Allocation pops its class's free list. A page comes from the pool or the heap's top when the list is empty, and a
+//! Allocation pops its class's free list. A run comes from the pool or the heap's top when the list is empty, and a
 //! collection runs first once the bytes handed out since the last one (its free cells, then pages) reach its budget:
 //! a multiple of the bytes it found live (`LIVE_BUDGET`), at least `LEAST_BUDGET`.
 
-/// A page's bytes, as a shift: the unit of a size class's cells and of a large object's span.
-const PAGE_SHIFT: u32 = 16;
+/// A page's bytes, as a shift: the unit of a class's runs (`RUN_GROWTH_MOST`), of the pool and of a large object's
+/// span. Half an OS page, so the first runs of two classes share one resident page: a small image touches each class
+/// it uses, and at 64 KB pages richards' ten classes held 40 KB resident for a few KB of objects (peak 108 KB, 92 KB
+/// here, against C's 1.8 MB; 2026-12-12).
+const PAGE_SHIFT: u32 = 11;
 const PAGE_BYTES: usize = 1 << PAGE_SHIFT;
 /// A word's bytes, as a shift: the unit of the mark bitmap and of every object's size.
 const WORD_SHIFT: u32 = 3;
@@ -27,15 +30,13 @@ const BITMAP_WORD_BITS: usize = 64;
 /// The cell sizes of the size classes, in bytes: every object of at most `SMALL_MOST` bytes takes the least that holds
 /// it, so a cell wastes at most a fifth of itself past the smallest ones.
 const CLASS_BYTES: [usize; CLASSES] = [
-    16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768,
-    1024, 1280, 1536, 2048, 2560, 3072, 4096, 5120, 6144, 8192, 10240, 12288, 16384,
+    16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512,
 ];
-const CLASSES: usize = 34;
+const CLASSES: usize = 19;
 /// The size classes twice over: those past `CLASSES` hold objects with no pointer in them (a string's bytes), whose
 /// words the marking does not read.
 const KINDS: usize = 2 * CLASSES;
-/// The largest object a size class holds, four to a page; a larger one takes a span of pages. A string of a few
-/// thousand bytes (a `replace` of a long text) shares its page: alone, it held a whole page.
+/// The largest object a size class holds, four to a page; a larger one takes a span of pages.
 const SMALL_MOST: usize = CLASS_BYTES[CLASSES - 1];
 /// The page kinds past the class indices: a page of the pool, a large object's first page and one of its others.
 const PAGE_POOLED: u8 = 0xff;
@@ -47,6 +48,9 @@ const PAGE_LARGE_BYTES: u8 = 0xfc;
 /// overcommit, or under valgrind) half of it is asked for, down to `LEAST_HEAP_BYTES`.
 const HEAP_BYTES: usize = 1 << 35;
 const LEAST_HEAP_BYTES: usize = 1 << 26;
+/// Pages reserved past the heap's: one aligns its base, the other lets the marking read a cell that starts in a run's
+/// last page and reaches past its end (`mark::mark_word`).
+const HEAP_SLACK_PAGES: usize = 2;
 /// The least bytes of pages taken between two collections: a young generation that stays in a core's cache and keeps
 /// the peak near C's, which frees each object as it dies. A larger one bought no score where the live set is small
 /// (deltablue, raytrace at 16 MB: the same score in ten times the memory) and cost splay a fifth at a twelfth of the
@@ -60,18 +64,25 @@ const LEAST_BUDGET: usize = 1 << 20;
 const LIVE_BUDGET: usize = 4;
 /// Words of a mark-stack entry: an object's start and its bytes.
 const ENTRY_WORDS: usize = 2;
+/// The most pages a class's run takes, as a shift: each refill from fresh pages takes twice its last run, up to this,
+/// so a class that takes many pages refills once per 16 KB while one that takes few holds 2 KB of them. 64 KB runs
+/// held a tenth more resident (deltablue 1388 KB, splay 1676 KB against 1268 KB and 1540 KB) for no score; every
+/// offset in a run is at most 2^16, which the cell's reciprocal needs (`cells::Cut`).
+const RUN_GROWTH_MOST: u8 = 3;
 /// Words of the mark bitmap that cover one page.
 const PAGE_MARK_WORDS: usize = PAGE_BYTES / WORD_BYTES / BITMAP_WORD_BITS;
 
-/// The cells of a page: how many, and which one holds an address.
+/// The cells of a run: where they end, and which one holds an address.
 mod cells;
+/// Class runs and the pool's runs of pages.
+mod runs;
 /// The marking of a collection: the words of the roots and of each marked object.
 mod mark;
 /// Large objects: spans of whole pages.
 mod spans;
 /// The sweep: free runs and the pool rebuilt from the marks.
 mod sweep;
-use cells::cells;
+use cells::cells_end;
 pub(super) use cells::class_bytes;
 
 /// The collector's state: the reservation and its tables, the free lists and the roots. One thread owns it.
@@ -80,17 +91,20 @@ struct Heap {
     base: usize,
     limit: usize,
     top: usize,
-    /// Per page: its kind (a class index or a `PAGE_*`), and for a large object its span in pages (at its first page)
-    /// or its first page (at the others).
+    /// Per page: its kind (a class index or a `PAGE_*`); for a class's run its first page, at each of its pages; for a
+    /// large object its span in pages (at its first page) or its first page (at the others).
     kinds: *mut u8,
     spans: *mut u32,
     /// One bit per heap word: set where a marked object starts.
     marks: *mut u64,
     /// The mark stack: at most one entry per heap object, as each is pushed once.
     stack: *mut usize,
-    /// Each class's free cells, linked through their first word, and the pool's pages, linked the same way.
+    /// Each class's free cells, linked through their first word, and the pool's runs of pages, linked the same way
+    /// with their pages in the second word.
     free: [usize; KINDS],
     pool: usize,
+    /// Each class's next run from fresh pages, as a shift of its pages (`RUN_GROWTH_MOST`).
+    growth: [u8; KINDS],
     /// Bytes handed out since the last collection (each run of free cells its sweep left as allocation takes it, then
     /// each page taken) less the budget's bytes past `LEAST_BUDGET`, as a signed count: the next collection starts
     /// where it reaches `LEAST_BUDGET`, one compare with a constant on each run or page taken (`budget_spent`). A
@@ -116,6 +130,7 @@ static mut HEAP: Heap = Heap {
     stack: core::ptr::null_mut(),
     free: [0; KINDS],
     pool: 0,
+    growth: [0; KINDS],
     spent: 0,
     live: 0,
     stack_base: 0,
@@ -246,7 +261,7 @@ impl Heap {
         let mut size = HEAP_BYTES;
         while size >= LEAST_HEAP_BYTES {
             let pages = size >> PAGE_SHIFT;
-            let base = super::system::reserve(size + PAGE_BYTES) as usize;
+            let base = super::system::reserve(size + HEAP_SLACK_PAGES * PAGE_BYTES) as usize;
             let kinds = super::system::reserve(pages) as usize;
             let spans = super::system::reserve(pages * core::mem::size_of::<u32>()) as usize;
             let marks = super::system::reserve(size / BITMAP_WORD_BITS) as usize;
@@ -270,7 +285,7 @@ impl Heap {
     }
 
     /// Refills `class`'s cursor: with its next run of free cells, else with the first a collection frees where the
-    /// budget is spent, else with a page to carve.
+    /// budget is spent, else with a run of pages to carve.
     ///
     /// # Safety
     /// The run's one thread owns the heap.
@@ -287,11 +302,12 @@ impl Heap {
             if self.budget_spent() && self.collect_where(collects) && self.take_run(class) != 0 {
                 return;
             }
-            let page = self.take_page();
-            *self.kinds.add(self.page_index(page)) = class as u8;
-            let size = class_bytes(class);
+            let growth = self.growth.as_mut_ptr().add(class);
+            let (page, pages) = self.take_pages(1 << *growth);
+            *growth = (*growth + 1).min(RUN_GROWTH_MOST);
+            self.claim_run(page, pages, class);
             let (cursor, end) = carve(class);
-            (*cursor, *end) = (page, page + cells(size) * size);
+            (*cursor, *end) = (page, cells_end(page, pages, class_bytes(class)));
         }
     }
 
@@ -334,23 +350,6 @@ impl Heap {
             unsafe { self.collect() };
         }
         collects
-    }
-
-    /// A page: from the pool, or the heap's top.
-    ///
-    /// # Safety
-    /// The run's one thread owns the heap.
-    unsafe fn take_page(&mut self) -> usize {
-        unsafe {
-            self.spent += PAGE_BYTES as isize;
-            if self.pool != 0 {
-                let page = self.pool;
-                self.pool = *(page as *const usize);
-                *(page as *mut usize) = 0;
-                return page;
-            }
-            self.take_span(1)
-        }
     }
 
     fn page_index(&self, address: usize) -> usize {

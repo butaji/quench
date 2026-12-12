@@ -1,6 +1,5 @@
 // The derived-row design reads successors from the row; this relation stays for the callers
 // that still spell them while the compiler path is replaced.
-#![allow(dead_code)]
 use super::{ControlFlowLayout, Function, Instr, WideInstruction};
 
 /// `Function::widened` of a packed instruction not yet validated: `None` where its wide index
@@ -292,27 +291,6 @@ impl Successors {
             }
         });
         self.starts.push(pc_index(self.targets.len()));
-    }
-
-    /// This table after dropping the instructions `map` (old pc to new, one entry past the
-    /// end) gives no pc of their own, as `relocate` renumbers the code: each kept pc's
-    /// successors, renumbered, without decoding the code again.
-    pub(crate) fn relocated(&self, map: &[usize]) -> Self {
-        let kept = map.last().copied().unwrap_or_default();
-        let mut table = Self {
-            starts: Vec::with_capacity(kept + 1),
-            targets: Vec::with_capacity(self.targets.len()),
-            edges: Vec::with_capacity(self.edges.len()),
-        };
-        for pc in (0..map.len() - 1).filter(|&pc| map[pc] != map[pc + 1]) {
-            table.starts.push(pc_index(table.targets.len()));
-            for (target, edge) in self.at(pc) {
-                table.targets.push(pc_index(map[target]));
-                table.edges.push(edge);
-            }
-        }
-        table.starts.push(pc_index(table.targets.len()));
-        table
     }
 
     /// The successor table of `function`'s code as it stands.

@@ -67,14 +67,15 @@ impl Vm {
             HostIntrinsic::ExactCeil => self.intrinsic_exact_round(args, FloatUnary::Ceil),
             HostIntrinsic::ExactAbs => self.intrinsic_exact_abs(args),
             HostIntrinsic::ReturnMulti => Some(self.set_return_values(args)),
-            HostIntrinsic::ReturnMultiIfFirstHolds => self.intrinsic_return_multi_if_first_holds(args),
+            HostIntrinsic::ReturnMultiIfFirstHolds => self.intrinsic_return_if_first_holds(args),
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
             HostIntrinsic::TakeFirstExtraReturn => Some(self.take_first_extra_return()),
             _ => None,
         }
     }
 
-    fn intrinsic_return_multi_if_first_holds(&mut self, args: &[Value]) -> Option<Value> {
+    /// The values returned where the first holds: is neither undefined, null nor false.
+    fn intrinsic_return_if_first_holds(&mut self, args: &[Value]) -> Option<Value> {
         let first = *args.first()?;
         (!first.is_undefined() && !first.is_null() && first != Value::FALSE)
             .then(|| self.set_return_values(args))

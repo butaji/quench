@@ -4,7 +4,6 @@
 use crate::float_layout::binary64_parts;
 // The stencil build mounts the same file (`float_layout.rs`), which the runtime's root names `crate::float_layout`.
 #[cfg(stencil_build)]
-#[allow(dead_code)]
 #[path = "../float_layout.rs"]
 mod float_layout;
 #[cfg(stencil_build)]

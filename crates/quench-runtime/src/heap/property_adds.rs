@@ -24,13 +24,27 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
-        let index = match object.heap_reference() {
-            Some(HeapReference::LegacySlot(index)) => index as usize,
-            Some(HeapReference::ArrayRecord(id)) => {
-                return self.array_property_set_exact(id, shape, slot, value, layout);
+        match object.heap_reference() {
+            Some(HeapReference::LegacySlot(index)) => {
+                self.legacy_property_set_exact(index as usize, shape, slot, value, layout)
             }
-            _ => return false,
-        };
+            Some(HeapReference::ArrayRecord(id)) => {
+                self.array_property_set_exact(id, shape, slot, value, layout)
+            }
+            _ => false,
+        }
+    }
+
+    /// `cell_property_set_exact` for the legacy cell at `index`.
+    #[inline]
+    fn legacy_property_set_exact(
+        &mut self,
+        index: usize,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        layout: PropertyStoreLayout,
+    ) -> bool {
         let Self {
             slots, properties, ..
         } = &mut *self;
