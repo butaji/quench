@@ -12,7 +12,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::js::weak_position;
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
-    define, functions, node_state,
+    define, functions, node_state, remove_dead,
 };
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
@@ -91,26 +91,11 @@ pub(crate) fn new(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let shared = node_state(c);
-    let dead = shared
-        .borrow()
-        .modules
-        .crypto_signatures
-        .handles
-        .iter()
-        .enumerate()
-        .filter_map(|(index, handle)| {
-            c.resolve_host_weak_root(handle.identity)
-                .is_none()
-                .then_some(index)
-        })
-        .collect::<Vec<_>>();
-    for index in dead.into_iter().rev() {
-        let handle = shared
-            .borrow_mut()
-            .modules
-            .crypto_signatures
-            .handles
-            .remove(index);
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.crypto_signatures.handles,
+        |handle| c.host_weak_root_is_live(handle.identity),
+    );
+    for handle in dead {
         c.release_host_weak_root(handle.identity);
     }
     let identity = c.host_weak_root(receiver)?;

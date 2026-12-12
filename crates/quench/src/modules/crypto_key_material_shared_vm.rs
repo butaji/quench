@@ -4,7 +4,7 @@
 use super::crypto_asymmetric::OwnedKey;
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, node_state};
+use crate::modules::js::{Context, node_state, remove_dead};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
 #[derive(Clone)]
@@ -100,26 +100,11 @@ fn register(c: &mut Context<'_>, handle: RootId, value: Value) -> Result<(), Roo
 }
 pub(crate) fn prune_context(c: &mut Context<'_>) {
     let shared = node_state(c);
-    let dead = shared
-        .borrow()
-        .modules
-        .crypto_key_material
-        .handles
-        .iter()
-        .enumerate()
-        .filter_map(|(index, handle)| {
-            c.resolve_host_weak_root(handle.identity)
-                .is_none()
-                .then_some(index)
-        })
-        .collect::<Vec<_>>();
-    for index in dead.into_iter().rev() {
-        let handle = shared
-            .borrow_mut()
-            .modules
-            .crypto_key_material
-            .handles
-            .remove(index);
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.crypto_key_material.handles,
+        |handle| c.host_weak_root_is_live(handle.identity),
+    );
+    for handle in dead {
         c.release_host_weak_root(handle.identity);
     }
 }
@@ -133,24 +118,11 @@ impl crate::host::Teardown for State {
 
     fn prune(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        let dead = shared
-            .borrow()
-            .modules
-            .crypto_key_material
-            .handles
-            .iter()
-            .enumerate()
-            .filter_map(|(index, handle)| {
-                (!runtime.host_weak_root_is_live(handle.identity)).then_some(index)
-            })
-            .collect::<Vec<_>>();
-        for index in dead.into_iter().rev() {
-            let handle = shared
-                .borrow_mut()
-                .modules
-                .crypto_key_material
-                .handles
-                .remove(index);
+        let dead = remove_dead(
+            &mut shared.borrow_mut().modules.crypto_key_material.handles,
+            |handle| runtime.host_weak_root_is_live(handle.identity),
+        );
+        for handle in dead {
             runtime.release_host_weak_root(handle.identity);
         }
     }
