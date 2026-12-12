@@ -5,7 +5,10 @@ use super::*;
 /// Counts a proved call's entry, which only the tier's diagnostics make (`enter_plain_window`).
 #[cold]
 #[inline(never)]
-fn count_proved_entry_in_lane(vm: &mut Vm, target: &ScriptCallTarget) {
+pub(in crate::dispatch_fast) fn count_proved_entry_in_lane(
+    vm: &mut Vm,
+    target: &ScriptCallTarget,
+) {
     let (program, function) = (target.program(), target.function);
     vm.programs.record_js_jit_lane_entry(program, function);
 }

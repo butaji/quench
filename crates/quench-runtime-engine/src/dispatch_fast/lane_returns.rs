@@ -143,9 +143,9 @@ return_handler! {
 
 lane_handler! {
     /// The return past the common one (`complete_past_op_in_lane`): another
-    /// program's activation, which a program that calls across programs returns from as
-    /// often as the common return; any other completion takes `return_other_in_lane`. Out of
-    /// line, so the lane's return row keeps its registers.
+    /// program's activation or leaf, which a cross-module return hits once before
+    /// requickening to `return_cross_in_lane`; any other completion takes
+    /// `return_other_in_lane`. Out of line, so the lane's return row keeps its registers.
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
         // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
@@ -155,11 +155,49 @@ lane_handler! {
         } else {
             r.get(i.a)
         };
-        if let Some(resumed) = complete_native_step_in_lane(cx, value) {
+        let (callee_base, script) = unsafe { ((*cx).base, (*cx).script_calls) };
+        if !unsafe { (*cx).leaf.call }.is_null() {
+            let form = unsafe { (*cx).leaf.form };
+            let is_cross = unsafe { (*cx).leaf.caller_program }.is_some();
+            if let Some(returned) = complete_leaf_in_lane(cx, value, form) {
+                if is_cross && script {
+                    // SAFETY: `callee_base` is the returning view's base, captured before `complete_leaf_in_lane` restored caller.
+                    unsafe { requicken_at(callee_base, ip, lane_row!(return_cross_in_lane)) };
+                }
+                resume!(cx, completions::resumed_script(cx, returned))
+            }
+        }
+        if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
+            &mut completions::LaneChain { cx },
+            value,
+        ) {
+            if script {
+                // SAFETY: `callee_base` is the returning view's base, captured before `step_cross_return_of` switched to caller.
+                unsafe { requicken_at(callee_base, ip, lane_row!(return_cross_in_lane)) };
+            }
             resume!(cx, resumed)
         }
-        if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
-            resume!(cx, resumed)
+        sibling!(cx, return_other_in_lane, r, ip, view)
+    }
+}
+
+lane_handler! {
+    /// Specialized return handler for `Return` sites proven to return across programs
+    /// (`return_general_in_lane` requickens here so subsequent returns skip `protocol_row`).
+    #[inline(never)]
+    pub(super) fn return_cross_in_lane<>(cx, r, ip, i, view) {
+        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+        unsafe { (*(*cx).vm).apply_return_mode(i.b) };
+        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
+            Value::UNDEFINED
+        } else {
+            r.get(i.a)
+        };
+        if !unsafe { (*cx).leaf.call }.is_null() {
+            let form = unsafe { (*cx).leaf.form };
+            if let Some(returned) = complete_leaf_in_lane(cx, value, form) {
+                resume!(cx, completions::resumed_script(cx, returned))
+            }
         }
         if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
             &mut completions::LaneChain { cx },
@@ -167,11 +205,9 @@ lane_handler! {
         ) {
             resume!(cx, resumed)
         }
-        if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(
-            &mut completions::LaneChain { cx },
-            value,
-        ) {
-            resume!(cx, resumed)
+        let window = Registers(unsafe { vm(cx) }.lane_stack.plain.registers.get());
+        if let Some(returned) = lane_return_header::<false>(cx, window, value) {
+            resume!(cx, completions::resumed_script(cx, returned))
         }
         sibling!(cx, return_other_in_lane, r, ip, view)
     }
@@ -187,6 +223,18 @@ lane_handler! {
         } else {
             r.get(i.a)
         };
+        if let Some(resumed) = complete_native_step_in_lane(cx, value) {
+            resume!(cx, resumed)
+        }
+        if let Some(resumed) = lane_complete_wasm_activation(cx, value) {
+            resume!(cx, resumed)
+        }
+        if let Some(resumed) = quench_runtime::staged::call_return::step_returning_chain_of(
+            &mut completions::LaneChain { cx },
+            value,
+        ) {
+            resume!(cx, resumed)
+        }
         if let Some(resumed) = complete_returning_in_lane(cx, ip, value) {
             resume!(cx, resumed)
         }

@@ -57,6 +57,16 @@ pub(crate) const CROSS_PLAIN_3: u8 = 23;
 pub(crate) const CROSS_PLAIN_4: u8 = 24;
 /// The frame call row (`CallForm::frame`) and its miss, `script_call_frame_miss`.
 pub(crate) const FRAME: u8 = 25;
+/// `script_call_cross_leaf_miss::<0>`.
+pub(crate) const CROSS_LEAF_0: u8 = 26;
+/// `script_call_cross_leaf_miss::<1>`.
+pub(crate) const CROSS_LEAF_1: u8 = 27;
+/// `script_call_cross_leaf_miss::<2>`.
+pub(crate) const CROSS_LEAF_2: u8 = 28;
+/// `script_call_cross_leaf_miss::<3>`.
+pub(crate) const CROSS_LEAF_3: u8 = 29;
+/// `script_call_cross_leaf_miss::<4>`.
+pub(crate) const CROSS_LEAF_4: u8 = 30;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::SCRIPT_CALL | parameters })`).
@@ -129,6 +139,17 @@ const fn cross_miss_of(parameters: u8) -> Option<LaneRow> {
         CROSS_PLAIN_2 => lane_row!(script_call_cross_plain_miss::<{ ARGC_2 as u16 }>; ARGC_2 as u16),
         CROSS_PLAIN_3 => lane_row!(script_call_cross_plain_miss::<{ ARGC_3 as u16 }>; ARGC_3 as u16),
         CROSS_PLAIN_4 => lane_row!(script_call_cross_plain_miss::<{ ARGC_4 as u16 }>; ARGC_4 as u16),
+        _ => return cross_leaf_miss_of(parameters),
+    })
+}
+
+const fn cross_leaf_miss_of(parameters: u8) -> Option<LaneRow> {
+    Some(match parameters {
+        CROSS_LEAF_0 => lane_row!(script_call_cross_leaf_miss::<0>; 0),
+        CROSS_LEAF_1 => lane_row!(script_call_cross_leaf_miss::<1>; 1),
+        CROSS_LEAF_2 => lane_row!(script_call_cross_leaf_miss::<{ ARGC_2 as u16 }>; ARGC_2 as u16),
+        CROSS_LEAF_3 => lane_row!(script_call_cross_leaf_miss::<{ ARGC_3 as u16 }>; ARGC_3 as u16),
+        CROSS_LEAF_4 => lane_row!(script_call_cross_leaf_miss::<{ ARGC_4 as u16 }>; ARGC_4 as u16),
         _ => return None,
     })
 }

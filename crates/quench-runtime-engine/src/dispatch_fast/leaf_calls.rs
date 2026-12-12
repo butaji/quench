@@ -12,7 +12,7 @@ use quench_runtime::staged::call_leaf::LeafWindow;
 
 #[path = "leaf_calls/cross.rs"]
 mod cross;
-pub(crate) use cross::cross_leaf_call_in_lane;
+pub(crate) use cross::{cross_leaf_call_in_lane, enter_cross_leaf_in_lane};
 
 script_handler! {
     /// `script_call_leaf_prove_miss` of a site whose link is not proved: the target it links, whose
@@ -450,7 +450,7 @@ pub(crate) fn materialize_running_leaf_in_lane(cx: *mut LaneContext) {
 /// form binds its receiver, else the receiver itself when `binds_directly_in_lane` takes it. `None`
 /// where the binding reads the heap.
 #[inline]
-fn leaf_this_in_lane(
+pub(super) fn leaf_this_in_lane(
     vm: &Vm,
     target: &ScriptCallTarget,
     form: LeafForm,

@@ -9,7 +9,12 @@ use quench_runtime::staged::call_activation::{
 /// A plain window's entry in the lane (`staged::call_activation::step_entry_of`): the admitted call at
 /// `ip` of `target` from registers `r`, passed the values at `passed` (at most its parameters), with
 /// receiver `this`. `GENERAL` and `SETTLES` are `enter_window_of_in_lane`'s.
-pub(super) struct LanePlainEntry<'a, const GENERAL: bool, const SETTLES: bool> {
+pub(super) struct LanePlainEntry<
+    'a,
+    const GENERAL: bool,
+    const SETTLES: bool,
+    const COUNTED: bool = true,
+> {
     pub(super) cx: *mut LaneContext,
     pub(super) r: Registers,
     pub(super) ip: Ip,
@@ -19,7 +24,9 @@ pub(super) struct LanePlainEntry<'a, const GENERAL: bool, const SETTLES: bool> {
     pub(super) constructs: bool,
 }
 
-impl<'a, const GENERAL: bool, const SETTLES: bool> LanePlainEntry<'a, GENERAL, SETTLES> {
+impl<'a, const GENERAL: bool, const SETTLES: bool, const COUNTED: bool>
+    LanePlainEntry<'a, GENERAL, SETTLES, COUNTED>
+{
     pub(super) fn new(
         cx: *mut LaneContext,
         (r, ip): (Registers, Ip),
@@ -44,8 +51,8 @@ impl<'a, const GENERAL: bool, const SETTLES: bool> LanePlainEntry<'a, GENERAL, S
     }
 }
 
-impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
-    for LanePlainEntry<'_, GENERAL, SETTLES>
+impl<const GENERAL: bool, const SETTLES: bool, const COUNTED: bool> EntersCall<Concrete>
+    for LanePlainEntry<'_, GENERAL, SETTLES, COUNTED>
 {
     type Out = (Registers, Ip);
     type Bound = ();
@@ -93,7 +100,7 @@ impl<const GENERAL: bool, const SETTLES: bool> EntersCall<Concrete>
                 .set_top(registers.add(usize::from(target.registers) + lane_values::CONTEXT))
         };
         let (r, ip, this, constructs) = (self.r, self.ip, self.this, self.constructs);
-        enter_window_of_in_lane::<GENERAL, SETTLES, true>(
+        enter_window_of_in_lane::<GENERAL, SETTLES, COUNTED>(
             self.cx,
             vm,
             r,

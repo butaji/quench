@@ -375,6 +375,28 @@ pub(super) fn cross_plain_handler(argc: u16) -> LaneRow {
     }
 }
 
+/// The `script_call_cross_leaf_miss` instantiation of a leaf window of `argc` values, at most
+/// `FIXED_ARGUMENT_COPIES`.
+pub(super) fn cross_leaf_handler(argc: u16) -> LaneRow {
+    match argc {
+        0 => call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_LEAF_0 as u16 },
+        >(),
+        1 => call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_LEAF_1 as u16 },
+        >(),
+        CROSS_PLAIN_ARGC_2 => call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_LEAF_2 as u16 },
+        >(),
+        CROSS_PLAIN_ARGC_3 => call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_LEAF_3 as u16 },
+        >(),
+        _ => call_row::<
+            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_LEAF_4 as u16 },
+        >(),
+    }
+}
+
 /// The resolution of the by-name load of `atom` in the function `cx` runs. A native an internal
 /// name stands for is recorded for its reads (`Vm::intrinsic_natives`). An internal name is no
 /// binding source text can declare, except the internal globals the realm installs on its global

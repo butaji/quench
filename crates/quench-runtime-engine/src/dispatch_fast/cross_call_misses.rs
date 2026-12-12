@@ -32,7 +32,12 @@ script_handler! {
             sibling!(cx, row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         // A leaf runs on a window without an activation, as its own program's calls run it.
+        let caller_base = unsafe { (*cx).base };
         if let Some((registers, base)) = leaf_calls::cross_leaf_call_in_lane(cx, r, ip, i, target) {
+            let argc = ImmediateLayout::argument_count(i.imm());
+            i.call_link.set(i.call_link.get() | PLAIN_LINK);
+            // SAFETY: `caller_base` is the caller's view base, captured before `cross_leaf_call_in_lane` entered the callee.
+            unsafe { requicken_at(caller_base, ip, cross_leaf_handler(argc)) };
             next!(cx, registers, base, Carried::script(cx))
         }
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
@@ -110,9 +115,42 @@ script_handler! {
         let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
             sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
         };
+        if vm.programs.js_jit_diagnostics_enabled() {
+            count_proved_entry_in_lane(vm, target);
+        }
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
+        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
+        next!(cx, registers, base, Carried::script(cx))
+    }
+}
+
+script_handler! {
+    /// `script_call_cross_miss` at a site whose last callee was another program's leaf (`CallEntry::leaf`)
+    /// of `ARGC` arguments: activates the leaf window directly without an activation record.
+    pub(super) fn script_call_cross_leaf_miss<ARGC: u16>(cx, r, ip, i, view) {
+        let vm = unsafe { vm(cx) };
+        let callee = r.get(i.b);
+        let index = usize::from(i.call_link.get() ^ PLAIN_LINK);
+        if !vm.cross_call_holds(index, callee) || !unsafe { (*cx).leaf.call }.is_null() {
+            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+        }
+        // SAFETY: `cross_call_holds` proved `index` is valid in `cross_targets` and admitted.
+        let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
+        let form = target.entry.leaf_form();
+        if form == NOT_LEAF || vm.scope.with_entered || vm.lane_stack.refuses() {
+            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+        }
+        let Some(this) = leaf_calls::leaf_this_in_lane(vm, target, form, r.get(i.c)) else {
+            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+        };
+        let Some(argc) = leaf_window_argc(vm, target, ARGC) else {
+            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+        };
+        if vm.programs.js_jit_diagnostics_enabled() {
+            count_proved_entry_in_lane(vm, target);
+        }
+        let (registers, base) = leaf_calls::enter_cross_leaf_in_lane(cx, r, ip, i, target, form, argc, this);
         next!(cx, registers, base, Carried::script(cx))
     }
 }

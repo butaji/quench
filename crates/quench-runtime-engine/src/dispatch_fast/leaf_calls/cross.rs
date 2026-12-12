@@ -42,7 +42,7 @@ pub(crate) fn cross_leaf_call_in_lane(
 /// entered.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn enter_cross_leaf_in_lane(
+pub(crate) fn enter_cross_leaf_in_lane(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
