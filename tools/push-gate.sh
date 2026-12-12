@@ -17,6 +17,17 @@ grep -E "^(warning|error)" "$LOG/build.log" | grep -vE "^warning: [a-z0-9_-]+@[0
 
 flock "$LOCK" cargo test --profile test-cycle -j3 -p quench-runtime --test staged_guards > "$LOG/guards.log" 2>&1
 grep -q "test result: ok" "$LOG/guards.log" || { cat "$LOG/guards.log"; fail "staged_guards"; }
+
+# Census (quench-lint --census, the JIT completeness counts): measured with this tree's scanners on the v2-merged
+# tip the push lands on and on this tree, every count must shrink or hold against the tip; a count that falls to 0
+# fails as a scanner that reads nothing. GAP lines are the distance to census.txt's records, which never rise.
+flock "$LOCK" cargo build --quiet -p quench-lint || fail "quench-lint build"
+mkdir -p "$LOG/census-base"
+git archive origin/v2-merged crates | tar -x -C "$LOG/census-base" || fail "census base tree"
+(cd "$LOG/census-base" && "$ROOT/target/debug/quench-lint" --census > "$LOG/census-base.json" 2>/dev/null)
+target/debug/quench-lint --census --against "$LOG/census-base.json" > "$LOG/census.json" 2> "$LOG/census.log"; census=$?
+cat "$LOG/census.log"
+[ $census -eq 0 ] || fail "census moved away from done against v2-merged"
 echo "staged_guards ok; $(grep '# total' crates/quench-runtime/src/staged/derivation_debt.txt)"
 
 tools/ir-gate.sh target/experiment/quench > "$LOG/ir.log" 2>&1; ir=$?

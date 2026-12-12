@@ -4,7 +4,7 @@
 use super::*;
 
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
-pub(super) fn loop_pending(mut input: LoopCompile<'_>) -> Option<PendingOsrRegion> {
+pub(crate) fn loop_pending(mut input: LoopCompile<'_>) -> Option<PendingOsrRegion> {
     if !cfg!(feature = "jit") {
         return None; // no run-time compile without the JIT: only image bodies run natively
     }
@@ -26,13 +26,12 @@ struct LoopFacts {
 impl LoopFacts {
     /// The facts `input`'s region and program hold at the start of its compile.
     fn of(input: &mut LoopCompile<'_>) -> Self {
-        let globals = (input.base && input.region.inlining.is_none() && input.stores.is_some())
-            .then(|| {
-                (input.global_reads)(
-                    &loop_unit(input.program.function(input.function_id as usize)),
-                    GlobalTable::Base,
-                )
-            });
+        let globals = (input.base && input.region.inlining.is_none() && input.stores).then(|| {
+            (input.global_reads)(
+                &loop_unit(input.program.function(input.function_id as usize)),
+                GlobalTable::Base,
+            )
+        });
         let mut fields = loop_fields(input.region, input.observation);
         stored_after_reads(input.region.instructions(), &mut fields);
         Self {
@@ -67,7 +66,7 @@ fn loop_constants(
 fn known_pending(mut input: LoopCompile<'_>, facts: LoopFacts) -> Option<PendingOsrRegion> {
     let reads = field_reads(&facts.fields);
     let filled = |site: u16| !reads(site).is_empty();
-    let stored = input.stores.is_some();
+    let stored = input.stores;
     let filled = stored.then_some(&filled as &dyn Fn(u16) -> bool);
     let reads = stored.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>);
     let known = super::super::base_region::Known {
@@ -230,7 +229,6 @@ fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> O
             holders: std::mem::take(&mut body.holders),
             chains: std::mem::take(&mut body.chains),
             instanceofs: std::mem::take(&mut body.instanceofs),
-            atoms: std::mem::take(&mut body.atoms),
             layouts: std::mem::take(&mut body.layouts),
             slots: std::mem::take(&mut body.slot_types),
             ..Default::default()

@@ -5,7 +5,19 @@ use super::scope::{
     HELPER_PACK_SPREAD, HELPER_PACK_TAIL, HELPER_RET, HELPER_RET_SPREAD, HELPER_RET_TAIL,
 };
 use crate::ast::{CallExpr, Expr};
-use quench_runtime::bytecode::{ImmediateLayout, Op, RETURN_REGISTER, Register};
+use quench_runtime::bytecode::{
+    CallResult, RETURN_MODE_EMPTY, RETURN_MODE_PRESERVE_MULTI, RETURN_MODE_SINGLE, Register, Window,
+};
+use quench_runtime::bytecode::{Emit as _, Operations as _};
+
+/// A call's result: the caller's own return for a tail call, else `dst`.
+fn call_result(dst: Register, tail: bool) -> CallResult {
+    if tail {
+        CallResult::Returned(dst)
+    } else {
+        CallResult::To(dst)
+    }
+}
 
 impl Compiler {
     pub(super) fn compile_call_expr(&mut self, call: &CallExpr, dst: Register, tail: bool) {
@@ -18,7 +30,7 @@ impl Compiler {
         let this_reg = self.fn_mut().alloc_reg();
         self.compile_expr_single(&call.callee, callee_reg);
         let cu = self.prog.const_undefined();
-        self.fn_mut().emit(Op::LoadConst, this_reg, 0, 0, cu);
+        self.fn_mut().code.emit_load_const(this_reg, cu);
         self.finish_dynamic_call(callee_reg, this_reg, None, call, dst, tail);
         self.fn_mut().next_reg = saved;
     }
@@ -37,9 +49,11 @@ impl Compiler {
         self.compile_expr_single(&call.callee, recv_reg);
         let atom = self.prog.intern(method_name);
         let site = self.prog.next_cache_site();
-        self.fn_mut().emit(Op::GetField, callee_reg, recv_reg, site, atom);
+        self.fn_mut()
+            .code
+            .get_field(callee_reg, recv_reg, site, atom);
         let cu = self.prog.const_undefined();
-        self.fn_mut().emit(Op::LoadConst, this_reg, 0, 0, cu);
+        self.fn_mut().code.emit_load_const(this_reg, cu);
         self.finish_dynamic_call(callee_reg, this_reg, Some(recv_reg), call, dst, tail);
         self.fn_mut().next_reg = saved;
     }
@@ -59,11 +73,12 @@ impl Compiler {
         if has_trailing_multival(args) {
             let arr_reg = self.fn_mut().alloc_reg();
             self.build_packed_call_args(first_arg, args, arr_reg);
-            let target_dst = if tail { dst | RETURN_REGISTER } else { dst };
-            let imm = ImmediateLayout::call_immediate(arr_reg, 1, false, false);
-            let call_pc = self
-                .fn_mut()
-                .emit(Op::CallArray, target_dst, callee_reg, this_reg, imm);
+            let call_pc = self.fn_mut().code.call_spread(
+                call_result(dst, tail),
+                callee_reg,
+                this_reg,
+                arr_reg,
+            );
             self.fn_mut().record_pc_offset(call_pc, span_offset);
             return;
         }
@@ -85,12 +100,12 @@ impl Compiler {
     ) {
         let mut idx = 0_u16;
         if let Some(recv) = first_arg {
-            self.fn_mut().emit(Op::Move, base, recv, 0, 0);
+            self.fn_mut().code.emit_move(base, recv);
             idx += 1;
         }
         for (arg_idx, arg) in args.iter().enumerate() {
             if arg_idx == 0 && empty_first_object {
-                self.fn_mut().emit(Op::MakeObject, base + idx, 0, 0, 0);
+                self.fn_mut().code.emit_make_object(base + idx);
             } else {
                 self.compile_expr_single(arg, base + idx);
             }
@@ -108,7 +123,7 @@ impl Compiler {
         let helper_reg = self.fn_mut().alloc_reg();
         let undef_reg = self.fn_mut().alloc_reg();
         let cu = self.prog.const_undefined();
-        self.fn_mut().emit(Op::LoadConst, undef_reg, 0, 0, cu);
+        self.fn_mut().code.emit_load_const(undef_reg, cu);
         let prefix_len = args.len().saturating_sub(1) + usize::from(first_arg.is_some());
         let arg_base = self.fn_mut().alloc_regs((prefix_len + 1) as u16);
         let tail_reg = arg_base + self.emit_packed_prefix_args(first_arg, args, arg_base);
@@ -132,7 +147,7 @@ impl Compiler {
     ) -> u16 {
         let mut cursor = 0_u16;
         if let Some(recv) = first_arg {
-            self.fn_mut().emit(Op::Move, arg_base, recv, 0, 0);
+            self.fn_mut().code.emit_move(arg_base, recv);
             cursor += 1;
         }
         for arg in &args[..args.len() - 1] {
@@ -160,10 +175,13 @@ impl Compiler {
         if values.len() == 1 && !values[0].is_multival() {
             let r = self.fn_mut().alloc_reg();
             self.compile_expr_single(&values[0], r);
-            self.fn_mut().emit(Op::Return, r, 0, 0, 0);
+            self.fn_mut().code.emit_return(r, RETURN_MODE_SINGLE);
             return;
         }
-        if values.len() == 1 && allow_ptc && let Expr::Call(call) = &values[0] {
+        if values.len() == 1
+            && allow_ptc
+            && let Expr::Call(call) = &values[0]
+        {
             let r = self.fn_mut().alloc_reg();
             self.compile_call_expr(call, r, true);
             return;
@@ -173,20 +191,14 @@ impl Compiler {
 
     fn compile_multi_return(&mut self, values: &[Expr]) {
         if values.is_empty() {
-            self.fn_mut().emit(
-                Op::Return,
-                0,
-                quench_runtime::bytecode::RETURN_MODE_EMPTY,
-                0,
-                0,
-            );
+            self.fn_mut().code.emit_return(0, RETURN_MODE_EMPTY);
             return;
         }
         let saved = self.fn_mut().next_reg;
         let helper_reg = self.fn_mut().alloc_reg();
         let undef_reg = self.fn_mut().alloc_reg();
         let cu = self.prog.const_undefined();
-        self.fn_mut().emit(Op::LoadConst, undef_reg, 0, 0, cu);
+        self.fn_mut().code.emit_load_const(undef_reg, cu);
         let arg_base = self.fn_mut().alloc_regs(values.len() as u16);
         self.emit_multi_return_args(values, helper_reg, arg_base);
         let ret_reg = self.fn_mut().alloc_reg();
@@ -198,19 +210,24 @@ impl Compiler {
             ret_reg,
             false,
         );
-        self.fn_mut().emit(
-            Op::Return,
-            ret_reg,
-            quench_runtime::bytecode::RETURN_MODE_PRESERVE_MULTI,
-            0,
-            0,
-        );
+        self.fn_mut()
+            .code
+            .emit_return(ret_reg, RETURN_MODE_PRESERVE_MULTI);
         self.fn_mut().next_reg = saved;
     }
 
-    fn emit_multi_return_args(&mut self, values: &[Expr], helper_reg: Register, arg_base: Register) {
+    fn emit_multi_return_args(
+        &mut self,
+        values: &[Expr],
+        helper_reg: Register,
+        arg_base: Register,
+    ) {
         let tail_multival = values.last().is_some_and(Expr::is_multival);
-        let limit = if tail_multival { values.len() - 1 } else { values.len() };
+        let limit = if tail_multival {
+            values.len() - 1
+        } else {
+            values.len()
+        };
         for (i, expr) in values[..limit].iter().enumerate() {
             self.compile_expr_single(expr, arg_base + i as u16);
         }
@@ -237,10 +254,12 @@ impl Compiler {
         dst: Register,
         tail: bool,
     ) -> usize {
-        let target_dst = if tail { dst | RETURN_REGISTER } else { dst };
-        let imm = ImmediateLayout::call_immediate(base, count, false, false);
-        self.fn_mut()
-            .emit(Op::Call, target_dst, callee_reg, this_reg, imm)
+        self.fn_mut().code.call(
+            call_result(dst, tail),
+            callee_reg,
+            this_reg,
+            Window { base, count },
+        )
     }
 
     pub(super) fn emit_load_helper(&mut self, name: &'static str, dst: Register) {
@@ -257,14 +276,16 @@ impl Compiler {
             }
         };
         let site = self.prog.next_cache_site();
-        self.fn_mut().emit(Op::LoadName, dst, 0, site, atom);
+        self.fn_mut().code.emit_load_name(dst, site, atom);
     }
 
     pub(super) fn emit_load_vararg_slot(&mut self, dst: Register) {
         if let Some(slot) = self.fn_mut().rest_slot {
-            self.fn_mut().emit(Op::LoadLocal, dst, 0, 0, u32::from(slot));
+            self.fn_mut()
+                .code
+                .emit_load_local(dst, 0, 0, u32::from(slot));
         } else {
-            self.fn_mut().emit(Op::MakeArray, dst, 0, 0, 0);
+            self.fn_mut().code.emit_make_array(dst, 0, 0, 0);
         }
     }
 }

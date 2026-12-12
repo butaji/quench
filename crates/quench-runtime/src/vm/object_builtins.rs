@@ -120,7 +120,7 @@ impl Vm {
         self.set_builtin_function_name(proxy, "Proxy")?;
         self.set_builtin_named(program, proxy, "revocable", Native::ProxyRevocable)?;
         self.seal_initialized_intrinsic(proxy);
-        self.global(program, "Proxy", proxy)
+        self.global(program, crate::vm::native_rows::Holder::ProxyConstructor.global_name(), proxy)
     }
 
     /// The `caller` and `arguments` of the function prototype: undefined data properties whose
@@ -172,9 +172,9 @@ impl Vm {
         let proxy = self.native_value(Native::Proxy);
         self.set_builtin_function_name(proxy, "Proxy")?;
         self.install_native_rows(program, proxy, Holder::ProxyConstructor)?;
-        self.global(program, "Proxy", proxy)?;
+        self.global(program, crate::vm::native_rows::Holder::ProxyConstructor.global_name(), proxy)?;
         self.install_object_prototype_methods(program, self.proto.object, None)?;
         self.install_native_rows(program, object, Holder::ObjectConstructor)?;
-        self.global(program, "Object", object)
+        self.global(program, crate::vm::native_rows::Holder::ObjectConstructor.global_name(), object)
     }
 }

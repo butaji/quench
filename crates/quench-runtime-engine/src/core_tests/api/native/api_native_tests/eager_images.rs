@@ -1,17 +1,7 @@
 //! Eager native images: the publisher's lane bodies and the frozen whole-program facts it folds
-//! (method atoms, globals, prototype values, heap-string constants) with their retirement.
+//! (globals, prototype values, heap-string constants) with their retirement.
 use super::*;
 use crate::ext_traits::*;
-
-/// Records a method-cache name on the runtime's VM.
-trait NameMethodAtom {
-    fn name_method_atom(&mut self, atom: quench_runtime::bytecode::Atom);
-}
-impl<H: quench_runtime::Host> NameMethodAtom for quench_runtime::Runtime<H> {
-    fn name_method_atom(&mut self, atom: quench_runtime::bytecode::Atom) {
-        self.vm.name_method_atom(atom);
-    }
-}
 
 /// The program source of `eager_publication_counts_its_functions_and_runs_native_only`.
 const EAGER_PUBLICATION_SOURCE: &str = r#"
@@ -51,47 +41,33 @@ fn compile_frozen(source: &str) -> (ResidualProgram, quench_runtime::NativeJsPro
     (program, native)
 }
 
-/// The source of the method-atom tests: a store loop on `o.a` and a method named `a`.
+/// The source of the store test: a store loop on `o.a` and a method named `a`.
 const METHOD_ATOM_SOURCE: &str = "var o={a:1,b:2}; var owner={a(){return 1},m(){return 2}}; \
      function write(x){for(var i=0;i<3;i++){o.a=x} return o.a} \
      globalThis.answer = write(2) + write(3) + owner.a(); \
      if (globalThis.answer !== 6) throw Error('answer ' + globalThis.answer);";
 
-/// Runs `native` native-only in a fresh runtime that has named `atom` first when given.
-fn run_naming(
-    native: &quench_runtime::NativeJsProgram,
-    atom: Option<quench_runtime::bytecode::Atom>,
-) {
+// Rewritten from the frozen-method-atom tests: an eager image folds no frozen facts any more
+// (`FrozenAssumptions` is never built), and a store holds no method-cache name.
+#[test]
+fn an_eager_image_runs_its_stores_native_only() {
+    let (_, native) = compile_frozen(METHOD_ATOM_SOURCE);
+    run_native(&native);
+    assert!(
+        !native.frozen_invalidated(),
+        "an image without frozen facts has nothing to retire"
+    );
+}
+
+/// Runs `native` native-only in a fresh runtime.
+fn run_native(native: &quench_runtime::NativeJsProgram) {
     let mut runtime = Runtime::new(TestHost::default());
-    if let Some(atom) = atom {
-        runtime.name_method_atom(atom);
-    }
     runtime.set_execution_mode(quench_runtime::ExecutionMode::NativeOnly);
     runtime.execute_native(native).unwrap();
     assert_eq!(
         runtime.native_execution_rejections(),
         0,
         "the image runs every function"
-    );
-}
-
-// Rewritten from the frozen-method-atom tests: an eager image folds no frozen facts any more
-// (`FrozenAssumptions` is never built), so a method-cache name changes nothing it runs.
-#[test]
-fn an_eager_image_runs_its_stores_whether_or_not_a_cache_names_their_atom() {
-    let (program, native) = compile_frozen(METHOD_ATOM_SOURCE);
-    let a = program.atoms.iter().position(|name| name == "a").unwrap()
-        as quench_runtime::bytecode::Atom;
-    assert!(
-        native.frozen_atoms().is_empty(),
-        "held atoms: {:?}",
-        native.frozen_atoms()
-    );
-    run_naming(&native, None);
-    run_naming(&native, Some(a));
-    assert!(
-        !native.frozen_invalidated(),
-        "an image without frozen facts has nothing to retire"
     );
 }
 
@@ -127,8 +103,8 @@ fn an_eager_image_reads_changed_globals_redefined_prototypes_and_string_constant
     ] {
         let (_program, native) = compile_frozen(source);
         assert_eq!(native.materialized_constants(), 0, "no frozen constants");
-        run_naming(&native, None);
-        run_naming(&native, None);
+        run_native(&native);
+        run_native(&native);
     }
 }
 

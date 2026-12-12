@@ -29,7 +29,7 @@ struct Probe {
     local_steps: Vec<(LocalStep, Option<Register>)>,
     gathered_calls: Vec<GatheredCall>,
     deletes: Vec<(Register, Register, bool)>,
-    global_writes: Vec<(u32, u16, u64, bool)>,
+    global_writes: Vec<(u16, u64, bool)>,
     /// The immutable global a read of this frame resolves, if any.
     constant: Option<Value>,
     /// The value a dependency holds for the global a read of this frame resolves, if any.
@@ -226,13 +226,12 @@ impl GlobalFrame<Concrete> for Probe {
         &mut self,
         _stage: &mut Concrete,
         _source: Register,
-        atom: u32,
         site: u16,
         value: u64,
         initialize: bool,
     ) -> Option<()> {
         self.answers()
-            .then(|| self.global_writes.push((atom, site, value, initialize)))
+            .then(|| self.global_writes.push((site, value, initialize)))
     }
     fn global_typeof(
         &mut self,

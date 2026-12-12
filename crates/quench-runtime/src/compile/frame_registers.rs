@@ -5,10 +5,9 @@
 //! holds exactly what the slot would; opening its dead zone writes nothing anyone reads.
 
 use super::CompileScratch;
+use super::early::ARGUMENTS;
 use super::liveness::ROOT_MAP_REGISTERS;
 use super::rewrite::relocate;
-/// The binding legacy argument reflection looks for.
-const ARGUMENTS_NAME: &str = "arguments"; // AUDIT(TOD-2540 #36) open work order (do it, then delete this comment; never delete it unfixed): Delete this copy; compare the one fixed well-known atom id for arguments (early.rs ARGUMENTS) by id, not by string.
 
 use crate::bytecode::initialization;
 use crate::bytecode::{
@@ -198,7 +197,7 @@ fn exclude_arguments_local<'a>(
     eligible: &mut crate::bitset::BitSet,
 ) {
     for (slot, atom) in function.local_atoms.iter().enumerate() {
-        if atom_name(*atom as usize) == Some(ARGUMENTS_NAME) {
+        if atom_name(*atom as usize) == Some(ARGUMENTS) {
             eligible.remove(slot);
         }
     }

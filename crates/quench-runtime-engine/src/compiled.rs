@@ -91,9 +91,10 @@ pub(crate) mod base_rows;
 pub(crate) mod stencil_run;
 pub(crate) use lane_facts::bind_callees as bind_region_callees;
 #[cfg(feature = "jit")]
-pub(crate) use osr_compile::compile_osr_region;
+pub(crate) use osr_compile::loop_pending;
 pub(crate) use osr_compile::{
-    CallCode, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart, start_osr_region,
+    CallCode, LoopCompile, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart,
+    start_osr_region,
 };
 use quench_runtime::typed_ir;
 pub(crate) use region_facts::ElementViews;

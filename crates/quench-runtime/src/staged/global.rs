@@ -151,7 +151,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
         None
     }
 
-    /// The global-name store of register `source`, whose word is `value`, to `atom` through
+    /// The global-name store of register `source`, whose word is `value`, to its global name through
     /// cache `site`, an initialization where `initialize`: a direct write to the global's slot
     /// where the frame holds it (`GlobalSlot`) and the value's type fits it; `None` calls out.
     #[inline(always)]
@@ -159,7 +159,6 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _source: Register,
-        _atom: u32,
         _site: u16,
         _value: S::Word,
         _initialize: bool,

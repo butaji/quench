@@ -60,8 +60,6 @@ impl Vm {
         self.programs.invalidate_shape_bindings();
         self.method.caches.clear_all();
         self.method.megamorphic.clear();
-        self.method.cache_atoms.clear();
-        self.method.cache_sites.clear();
     }
 
 }

@@ -118,7 +118,6 @@ impl Vm {
         }
         self.heap.set_object_shape(object, parent);
         self.reconfigure_function_name(object, key);
-        self.invalidate_method_caches_for_key(key);
     }
 
     pub(in crate::vm) fn delete_shape_property(&mut self, object: Value, key: PropertyKey) {
@@ -141,7 +140,6 @@ impl Vm {
         self.heap.set_object_shape(object, next_id);
         self.pack_owned_dictionary(object, next_id);
         self.reconfigure_function_name(object, key);
-        self.invalidate_method_caches_for_key(key);
     }
 }
 

@@ -30,11 +30,8 @@ pub struct JsStepHead<V> {
     /// through callouts; growth/compaction update its base/length in place.
     pub property_buffer: usize,
     pub field_entries: usize,
-    /// The names method caches hold (`Vm::method_caches_may_name`), one bit each, and its
-    /// length in words; and whether the VM and program run specialized, which a cached store
-    /// requires (`Vm::cached_field_store_hit`).
-    pub method_cache_atoms: usize,
-    pub method_cache_atom_words: usize,
+    /// Whether the VM and program run specialized, which a cached store requires
+    /// (`Vm::cached_field_store_hit`).
     pub stores_specialized: usize,
     /// What watches a store (`Heap::store_watch_word`): bit `STORE_WATCH_TRACKS` while the property
     /// arena records its slots' value classes. The store gate requires it zero; an immediate store,

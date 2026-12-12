@@ -194,9 +194,7 @@ pub struct OsrFacts {
     pub slot_dependencies: Vec<crate::code_dependencies::SlotDependency>,
     /// The heap identities the code names (a call's callee), which its publication keeps alive.
     pub roots: crate::folded_roots::FoldedRoots,
-    /// The Stable facts a BaseJIT region folded: atoms its stores run in place for, which no method
-    /// cache names (a cache naming one retires it, `MethodCacheAtoms::name`), and the global cells
-    /// that hold the callees it inlines.
+    /// The Stable facts a BaseJIT region folded: the global cells that hold the callees it inlines.
     pub stable: StableFacts,
     /// What the callees its calls name depend on (`LaneDependencies::of`).
     pub calls: LaneDependencies,

@@ -158,8 +158,7 @@ impl Vm {
     #[inline(always)]
     /// Store through the field cache when it covers the write: a plain data
     /// object whose shape hits the site. Strictness only shapes failures, so
-    /// a hit is the same store either way; a miss changes nothing. `store_owed` is false when
-    /// `cached_own_store_hit` already probed the store half and missed, leaving the add half.
+    /// a hit is the same store either way; a miss changes nothing.
     pub(in crate::vm) fn set_field_cache_hit(
         &mut self,
         p: &ResidualProgram,
@@ -167,7 +166,6 @@ impl Vm {
         atom: Atom,
         value: Value,
         site: u16,
-        store_owed: bool,
     ) -> bool {
         if !self.field_cache_program_eligible(p, object, atom, value) {
             return false;
@@ -182,17 +180,15 @@ impl Vm {
             p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined();
         let (shape, link, extensible) = (data.shape(), data.proto_link(), data.is_extensible());
         let site = self.field_cache_index(site);
-        (store_owed && self.try_cached_field_store(object, atom, shape, value, site))
-            || (!disallow_add
-                && extensible
-                && self.field_cache_atom_eligible(atom)
-                && self.try_cached_field_add(object, atom, shape, link, value, site))
+        !disallow_add
+            && extensible
+            && self.field_cache_atom_eligible(atom)
+            && self.try_cached_field_add(object, atom, shape, link, value, site)
     }
 
     pub(super) fn try_cached_field_store(
         &mut self,
         object: Value,
-        atom: Atom,
         shape: u32,
         value: Value,
         site: usize,
@@ -205,16 +201,10 @@ impl Vm {
         } else {
             return false;
         };
-        // Callable writes matter only to method caches, so atoms no cache names skip the probe.
-        let invalidates_method = self.method_caches_may_name(atom)
-            && self.cached_store_is_callable(object, cache.slot as usize, value);
         // SAFETY: a matching immutable shape proves the cached slot layout.
         unsafe {
             self.heap
                 .property_set_unchecked(object, cache.slot as usize, value);
-        }
-        if invalidates_method {
-            self.invalidate_method_caches_for_atom(atom);
         }
         true
     }

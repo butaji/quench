@@ -407,6 +407,12 @@ impl ResidualProgram {
         instruction: super::WideInstruction,
         bounds: ValidationBounds,
     ) -> Result<(), String> {
+        if instruction.op().traits().has(Traits::LANE_RECORD) {
+            return Err(format!(
+                "function {index} holds a lane record {:?}",
+                instruction.op()
+            ));
+        }
         if !instruction.result_flags_valid() {
             return Err(format!("function {index} result flags are invalid"));
         }

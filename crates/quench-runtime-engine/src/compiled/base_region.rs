@@ -89,10 +89,9 @@ pub(crate) struct Known<'a> {
     pub(crate) program: &'a ResidualProgram,
     /// The compiling VM's stitch-inlining thresholds (`tier_policy::Stitch`), a Static fact of the code.
     pub(crate) stitch: &'static super::tier_policy::Stitch,
-    /// The names method caches hold now, where the VM and the program run specialized, so a
-    /// store of an unnamed atom may run in place; `None` where none may. Code that stores holds
-    /// each such atom unnamed as a Stable fact (`Body::atoms`), which a cache naming it retires.
-    pub(crate) stores: Option<&'a quench_runtime::vm::method_cache::AtomBits>,
+    /// Whether the VM and the program run specialized, so a store may run in place: a method
+    /// cache stands on its owner's own facts (`MethodFact`), which a store retires itself.
+    pub(crate) stores: bool,
     /// The loads a cache site proves for a read (`Vm::native_field_read_descriptors`), where the VM and
     /// the program run specialized and the code may hold Stable facts: a read of a field its receiver's
     /// prototype chain holds folds to the value the holder holds now (`folded_read`), which a change of the
@@ -155,12 +154,6 @@ pub(crate) struct RealmProof {
 }
 
 impl Known<'_> {
-    /// Whether a store of `atom` may run in place: no method cache names it.
-    fn stores_in_place(&self, atom: Atom) -> bool {
-        self.stores
-            .is_some_and(|names| !names.contains(atom as usize))
-    }
-
     /// Whether `atom` names `length`.
     fn names_length(&self, atom: Atom) -> bool {
         super::names_length(self.program, atom)

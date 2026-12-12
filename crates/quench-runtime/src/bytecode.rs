@@ -179,6 +179,8 @@ macro_rules! opcodes {
         #[quench_macros::native_operation_exports(19, "quench_js_op_")]
         pub enum Op { $($name),+ }
 
+        quench_macros::opcode_emitters! { $($name ($a, $b, $c) [$($immediate_role)?]),+ }
+
         /// The catalog's opcode indices, generated here so tiers never spell an opcode name.
         #[allow(non_upper_case_globals, dead_code)]
         pub mod index {
@@ -456,6 +458,9 @@ pub use program_source::*;
 mod residual_program;
 pub use residual_program::*;
 
+#[path = "bytecode/code_buffer.rs"]
+mod code_buffer;
+pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
 #[path = "bytecode/program_builder.rs"]
 mod program_builder;
 pub use program_builder::*;

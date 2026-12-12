@@ -68,14 +68,13 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
         &mut self,
         _stage: &mut Concrete,
         _source: Register,
-        atom: u32,
         _site: u16,
         value: u64,
         _initialize: bool,
     ) -> Option<()> {
         let GlobalStore { cx, hint } = self.global_store?;
         // SAFETY: the store was made for the lane context this frame runs in.
-        unsafe { global_name_store(cx, hint, atom, Value::from_bits(value)) }.then_some(())
+        unsafe { global_name_store(cx, hint, Value::from_bits(value)) }.then_some(())
     }
 
     /// `LoadGlobalLexical`'s read in the lane context (`global_lexical_in_lane`).

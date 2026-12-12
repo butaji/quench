@@ -166,8 +166,7 @@ pub(in crate::staged) fn guard_receiver_layout<S: Stage, F: PropertyFrame<S>>(
 
 /// The value at `slot` of `owner`'s object of the ahead image's layout `id` (`guard_receiver_layout`):
 /// through the run the frame kept, else the arena run the layout proves, which the frame keeps.
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 pub(super) fn image_layout_slot<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

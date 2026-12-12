@@ -5,16 +5,16 @@ use super::*;
 
 row_table! {
     // `Array.prototype`, in installation order.
-    (ArrayPrototype, "push", ArrayPush, 1, LANE_METHOD),
-    (ArrayPrototype, "pop", ArrayPop, 0, LANE_METHOD),
+    (ArrayPrototype, "push", ArrayPush, 1, LANE_METHOD, ELEMENTS_IN),
+    (ArrayPrototype, "pop", ArrayPop, 0, LANE_METHOD, ELEMENT_OUT),
     (ArrayPrototype, "slice", ArraySlice, 2),
     (ArrayPrototype, "includes", ArrayIncludes, 1),
     (ArrayPrototype, "join", ArrayJoin, 1),
     (ArrayPrototype, "concat", ArrayConcat, 1),
     (ArrayPrototype, "flat", ArrayFlat, 0),
     (ArrayPrototype, "reverse", ArrayReverse, 0),
-    (ArrayPrototype, "shift", ArrayShift, 0),
-    (ArrayPrototype, "unshift", ArrayUnshift, 1),
+    (ArrayPrototype, "shift", ArrayShift, 0, ELEMENT_OUT),
+    (ArrayPrototype, "unshift", ArrayUnshift, 1, ELEMENTS_IN),
     (ArrayPrototype, "splice", ArraySplice, 2),
     (ArrayPrototype, "fill", ArrayFill, 1),
     (ArrayPrototype, "at", ArrayAt, 1, LANE_METHOD),

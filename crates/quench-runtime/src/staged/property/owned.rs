@@ -160,8 +160,7 @@ fn formable_arena_slot<S: Stage, F: PropertyFrame<S>>(
 
 /// The ops after the shape guard `shape` of `run_owned`: a formable arena slot reads through its
 /// own word, else the guard is proved and kept.
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn shape_guarded_run<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,

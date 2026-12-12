@@ -88,7 +88,7 @@ impl Vm {
         constructor: Value,
     ) -> Result<(), JsError> {
         if global == self.realm.globals {
-            self.global(program, "Date", constructor)
+            self.global(program, crate::vm::native_rows::Holder::DateConstructor.global_name(), constructor)
         } else {
             let atom = self.intern_atom("Date");
             self.set_property_with_attributes(

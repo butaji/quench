@@ -206,14 +206,6 @@ impl Vm {
             self.heap
                 .initialize_object_properties(this, entry.shape, &entry.values[..len]);
         }
-        // As each add would (`create_shape_data_property`), though a fresh receiver is no
-        // prototype any cached method was found on.
-        for slot in 0..len {
-            let atom = self.call.preshaped_receivers[index].atoms[slot];
-            if self.method_caches_may_name(atom) {
-                self.invalidate_method_caches_for_prototype_add(this, atom);
-            }
-        }
     }
 
     /// Whether `receiver`, a base class constructor's fresh receiver at the run of leading constant

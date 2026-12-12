@@ -21,7 +21,7 @@ impl Vm {
         };
         self.check_property_key_write(object, key, old.is_some())?;
         match slot {
-            Some(slot) => self.write_shape_slot(object, key, slot, old, value),
+            Some(slot) => self.write_shape_slot(object, key, slot, value),
             None => return self.create_shape_property(object, key, value),
         }
         Ok(())
@@ -67,7 +67,6 @@ impl Vm {
         self.check_property_key_write(object, key, false)?;
         let next_shape = self.transition_data_property_shape(shape, key, attributes);
         self.heap.property_add(object, value, next_shape);
-        self.invalidate_method_caches_for_add(object, key);
         self.note_meta_descriptor_write(object, key);
         self.note_prototype_property_added(object, key);
         Ok(())
@@ -102,8 +101,6 @@ impl Vm {
         if recorded.table_accessors() {
             self.heap.write_barrier(object);
         }
-        self.invalidate_method_caches_for_add(object, key);
-        self.invalidate_method_caches_for_key(key);
         self.note_prototype_property_added(object, key);
         Ok(())
     }
@@ -128,14 +125,5 @@ impl Vm {
             },
         );
         (next_shape, recorded)
-    }
-
-    /// Drops the method caches that may name `key` once it is added to `object`.
-    fn invalidate_method_caches_for_add(&mut self, object: Value, key: PropertyKey) {
-        if let PropertyKey::String(atom) = key
-            && self.method_caches_may_name(atom)
-        {
-            self.invalidate_method_caches_for_prototype_add(object, atom);
-        }
     }
 }

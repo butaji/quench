@@ -333,15 +333,15 @@ pub(crate) const fn sink_site(site: u8) -> bool {
     site == SINK_SITE
 }
 
-/// The store `(atom, cache)` of the sinking read `i` (`SINK_SITE`): its site's sink.
+/// The cache of the store the sinking read `i` makes (`SINK_SITE`): its site's sink.
 #[inline(always)]
-pub(crate) fn sink_operands(
-    cx: *mut LaneContext,
-    i: &LaneInstruction,
-) -> Option<(quench_runtime::bytecode::Atom, u16)> {
+pub(crate) fn sink_operands(cx: *mut LaneContext, i: &LaneInstruction) -> Option<u16> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    code.field_sites.get(i.imm() as usize)?.sink
+    code.field_sites
+        .get(i.imm() as usize)?
+        .sink
+        .map(|(_, cache)| cache)
 }
 
 /// Whether site `site` reads through a VM entry lookup (`FieldPlan::Entry`, `FieldPlan::Hinted`).

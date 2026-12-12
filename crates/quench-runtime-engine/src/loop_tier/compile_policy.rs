@@ -165,39 +165,36 @@ fn start_region(
             ),
             facts: Default::default(),
         })
-        .compiled();
-    program.zip(admitted).and_then(|(program, admitted)| {
-        crate::compiled::start_osr_region(
-            region,
-            tier.views,
-            observation,
-            machine.programs.tiers(),
-            program,
-            function,
-            crate::compiled::process_lane_helpers(),
-            &mut |unit, table| machine.global_table(program, function, unit, table),
-            (&tier.widened, stores.as_ref()),
-            calls,
-            base,
-            admitted,
-            online_constants(cx, base),
-        )
+        .compiled()
+        .is_some();
+    let program = program.filter(|_| admitted)?;
+    crate::compiled::start_osr_region(crate::compiled::LoopCompile {
+        region,
+        views: tier.views,
+        observation,
+        tiers: machine.programs.tiers(),
+        program,
+        function_id: function,
+        helpers: crate::compiled::process_lane_helpers(),
+        global_reads: &mut |unit, table| machine.global_table(program, function, unit, table),
+        widened: &tier.widened,
+        stores,
+        calls,
+        base,
+        online: online_constants(cx, base),
     })
 }
 
 /// The calls and the in-place store atoms a region's compile plans from. A b-jit region inlines the
 /// calls its sites recorded, a Cranelift region calls the callees its sites reached by their entries,
-/// and stores run in place for the atoms no method cache names, while the VM and the program run specialized.
+/// and stores run in place while the VM and the program run specialized.
 fn region_plans(
     cx: *mut LaneContext,
     machine: &mut Vm,
     program: Option<&ResidualProgram>,
     function: u32,
     base: bool,
-) -> (
-    crate::compiled::RegionCalls,
-    Option<quench_runtime::vm::method_cache::AtomBits>,
-) {
+) -> (crate::compiled::RegionCalls, bool) {
     let calls = program
         .map(|program| {
             if base {
@@ -207,9 +204,7 @@ fn region_plans(
             }
         })
         .unwrap_or_default();
-    let stores = program
-        .filter(|program| machine.specialized && program.specialized)
-        .map(|_| machine.method.cache_atoms.bits().clone());
+    let stores = program.is_some_and(|program| machine.specialized && program.specialized);
     (calls, stores)
 }
 

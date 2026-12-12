@@ -191,11 +191,10 @@ fn word_row(instruction: WideInstruction, value: Value) -> Decoded {
     }
 }
 
-/// The store of register A to the slot, in place only for an atom no method cache names (a Stable fact:
-/// a cache naming it retires the code, `Decoded::atom`).
+/// The store of register A to the slot, in place where stores may run in place (`Known::stores`).
 fn store_row(known: Known, instruction: WideInstruction, access: Access) -> Option<Decoded> {
     let atom = instruction.atom_index();
-    known.stores_in_place(atom).then(|| {
+    known.stores.then(|| {
         let value = Some(Source::Register(instruction.register_a()));
         Decoded {
             hole: access.offset(),
