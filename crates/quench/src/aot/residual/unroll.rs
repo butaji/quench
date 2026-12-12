@@ -15,11 +15,12 @@ use quench_runtime::bytecode::{
     for_each_instruction_successor,
 };
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::{copied_register, loaded_constant_index};
+use quench_runtime::staged::meaning_facts::{
+    compare_jump_target, copied_register, jump_destination, loaded_constant_index,
+};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode, is_jump_opcode,
-    is_make_closure_opcode,
+    is_arguments_length_opcode, is_inc_dec_opcode, is_make_closure_opcode,
 };
 use quench_runtime::vm::tier_policy::{
     RESIDUAL_UNROLL_INSTRUCTIONS, RESIDUAL_UNROLL_LOOPS, RESIDUAL_UNROLL_TRIPS,
@@ -89,10 +90,7 @@ fn sources_of(code: &[WideInstruction]) -> Vec<Vec<usize>> {
 /// The head of the loop `latch` closes: an unconditional jump back to an earlier pc.
 fn back_edge(code: &[WideInstruction], latch: usize) -> Option<usize> {
     let instruction = code[latch];
-    if !is_jump_opcode(instruction) {
-        return None;
-    }
-    let head = usize::try_from(instruction.jump_target()).ok()?;
+    let head = jump_destination(instruction)?;
     (head < latch).then_some(head)
 }
 
@@ -185,10 +183,7 @@ fn plan(
     (head, latch): (usize, usize),
 ) -> Option<Plan> {
     let test = code[head];
-    if !is_jump_binary_false_opcode(test) || shape.guarded {
-        return None;
-    }
-    let exit = usize::try_from(test.jump_target()).ok()?;
+    let exit = compare_jump_target(test).filter(|_| !shape.guarded)?;
     if exit != latch + 1 {
         return None;
     }
