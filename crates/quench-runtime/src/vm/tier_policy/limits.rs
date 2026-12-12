@@ -183,3 +183,24 @@ pub const RESIDUAL_BOXED_WORK_PER_INSTRUCTION: u64 = 4 * RESIDUAL_WORK_PER_INSTR
 /// slots per pc. Past this the compile declines before it allocates them. Dense, earley-boyer's module body held 472
 /// per instruction (967 slots at 6,848 pcs, 212 MB); sparse, about 63 per pc of the body (Dec 7 2026).
 pub const RESIDUAL_STATE_VALUES_PER_INSTRUCTION: u64 = 128;
+
+// Loop body offers (dispatch_fast/loop_body/offer), lane lowering priors (compiled/lane_facts), OSR loop budgets
+// (compiled/osr_loop/loop_ops) and residual unrolling (aot::residual::unroll)
+/// The warm-ups of iterations per entry past which a loop no region runs runs long (`offer_body`).
+pub const LONG_TRIP_WARMUPS: u64 = 4;
+
+/// The bytecodes of evidence the prior `Loops::ir_per_bytecode` counts as, against the compiles' measured ratio.
+pub const PRIOR_BYTECODES: u64 = 256;
+
+/// The backward edges one native run may take before it leaves to the interpreter, which re-enters the loop (a run's
+/// budget is the record's first word, primed here and debited by the stencils' `count_edge` and the lane's flush).
+pub const BACKEDGE_BUDGET: i64 = 1 << 20;
+
+/// The most iterations a loop unrolls.
+pub const RESIDUAL_UNROLL_TRIPS: usize = 16;
+
+/// The most instructions the copies of one loop take.
+pub const RESIDUAL_UNROLL_INSTRUCTIONS: usize = 256;
+
+/// The most loops one function unrolls.
+pub const RESIDUAL_UNROLL_LOOPS: usize = 8;

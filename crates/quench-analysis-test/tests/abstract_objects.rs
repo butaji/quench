@@ -97,3 +97,12 @@ fn a_store_of_an_unknown_key_reaches_every_named_read() {
         "f",
     );
 }
+
+#[test]
+fn an_arguments_object_holds_what_its_call_passed() {
+    entered(
+        "function f() { return arguments[0](); } function g() { return 4; } \
+         function run() { return f(g); } run();",
+        "g",
+    );
+}
