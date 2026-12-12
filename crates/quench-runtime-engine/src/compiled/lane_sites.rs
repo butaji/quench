@@ -136,10 +136,10 @@ impl Vm {
             return read;
         };
         let instruction = unit.instructions[pc];
-        if !quench_runtime::staged::meaning_facts::is_load_name(instruction) {
+        let Some(atom) = quench_runtime::staged::meaning_facts::loaded_name_atom(instruction)
+        else {
             return read;
-        }
-        let atom = instruction.atom_index();
+        };
         let Some(slot) = self.stable_global_slot(atom, false) else {
             return read;
         };
@@ -200,12 +200,12 @@ impl Vm {
     /// binding's word read live (`Vm::global_lexical_slot`); `read` otherwise.
     fn slot_load(&mut self, unit: &lane_unit::Unit, pc: usize, read: GlobalRead) -> GlobalRead {
         let instruction = unit.instructions[pc];
-        let loads = matches!(read, GlobalRead::Stable { .. } | GlobalRead::Dynamic)
-            && quench_runtime::staged::meaning_facts::is_load_name(instruction);
-        if !loads {
+        let loaded = matches!(read, GlobalRead::Stable { .. } | GlobalRead::Dynamic)
+            .then(|| quench_runtime::staged::meaning_facts::loaded_name_atom(instruction))
+            .flatten();
+        let Some(atom) = loaded else {
             return read;
-        }
-        let atom = instruction.atom_index();
+        };
         match self.stable_global_slot(atom, false) {
             Some(slot) => GlobalRead::Slot(slot),
             None => self
