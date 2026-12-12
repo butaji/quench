@@ -21,7 +21,7 @@ use std::{
 
 use quench_test262::{
     HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
-    select_files,
+    select_files, test262_root_or,
 };
 
 use quench_test262::WORK_BATCH;
@@ -200,16 +200,13 @@ fn option_value(values: &mut impl Iterator<Item = String>, option: &str) -> Resu
 }
 
 fn test262_root() -> PathBuf {
-    env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let manifest = Path::new(env!("CARGO_MANIFEST_DIR")); // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): replace with the shared runner_support::test262_root; keep the CARGO_MANIFEST_DIR fallback only if it is the one shared behavior.
-            manifest
-                .parent()
-                .and_then(|p| p.parent())
-                .map(|root| root.join("tests/test262"))
-        })
-        .unwrap_or_else(|| PathBuf::from("tests/test262"))
+    test262_root_or(|| {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        manifest.parent().and_then(|p| p.parent()).map_or_else(
+            || PathBuf::from("tests/test262"),
+            |root| root.join("tests/test262"),
+        )
+    })
 }
 
 #[derive(Clone)]

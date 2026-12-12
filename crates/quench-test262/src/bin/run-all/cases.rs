@@ -6,8 +6,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStderr, Command, ExitCode, Stdio},
     sync::{
-        atomic::{AtomicUsize, Ordering},
         Mutex, RwLock,
+        atomic::{AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
@@ -15,12 +15,12 @@ use std::{
 
 use quench_runtime::ExecutionMode;
 use quench_test262::{
-    execution_mode_flag, take_dynamic_source, take_execution_mode, worker_jobs, HarnessCache,
-    Test262Runner, Test262RuntimeHost, TestOutcome,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, execution_mode_flag,
+    take_dynamic_source, take_execution_mode, test262_root, worker_jobs,
 };
 use wait_timeout::ChildExt;
 
-use super::{fail, test262_root};
+use super::fail;
 
 const AOT_SERIAL_SOURCE_BYTES_ENV: &str = "TEST262_AOT_SERIAL_SOURCE_BYTES";
 
