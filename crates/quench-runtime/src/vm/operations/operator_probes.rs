@@ -99,11 +99,18 @@ impl Vm {
             RelationProbe::BigInts => self.bigint_relation(operator, left, right),
             RelationProbe::Primitives => self.primitive_comparison(operator, left, right),
             RelationProbe::ValueEqual => self.value_equal_without_guest(operator, left, right),
-            RelationProbe::NumberTruth => self.number_binary(operator, left, right)?.truthiness(),
+            RelationProbe::NumberTruth => self.number_truth(operator, left, right),
             RelationProbe::Numbers
             | RelationProbe::LooseUnconverted
             | RelationProbe::StrictEqual
             | RelationProbe::Identity => None,
         }
+    }
+
+    /// The `NumberTruth` probe, kept out of line: inlined, its whole arithmetic table is
+    /// speculated ahead of every relation's probe dispatch, strings' included.
+    #[inline(never)]
+    fn number_truth(&mut self, operator: u32, left: Value, right: Value) -> Option<bool> {
+        self.number_binary(operator, left, right)?.truthiness()
     }
 }
