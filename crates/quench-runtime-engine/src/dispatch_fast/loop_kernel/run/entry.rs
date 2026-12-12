@@ -35,7 +35,7 @@ impl LoopKernel {
         )
         .min(int32_trips);
         if state.trip < KERNEL_MIN_TRIP {
-            self.declines.set(self.declines.get() + 1);
+            self.note_decline();
             state.chunk = DECLINE_COUNTED;
             return None;
         }
@@ -44,7 +44,7 @@ impl LoopKernel {
         if shape.exact && !exact_floats_sound(shape, state, scalar_floats, phi_floats) {
             return None;
         }
-        self.immediate_stores_valid(state)?;
+        self.prepare_direct_stores(r, state)?;
         state.limit = self.limit(state)?;
         let (chunk, carried) = self.chunk_plan(state)?;
         state.carried_scalar = carried;
@@ -52,15 +52,25 @@ impl LoopKernel {
         Some(())
     }
 
-    fn immediate_stores_valid(&self, state: &State) -> Option<()> {
-        let valid = self.shape.stores.iter().all(|store| match store.value {
-            StoreValue::Immediate(_) => {
-                let s = state.spans[usize::from(store.base)];
-                s.typed.is_none() && !s.double
-            }
-            StoreValue::Number(_) => true,
-        });
-        valid.then_some(())
+    fn prepare_direct_stores(&self, r: Registers, state: &mut State) -> Option<()> {
+        for (idx, store) in self.shape.stores.iter().enumerate() {
+            let s = state.spans[usize::from(store.base)];
+            state.store_words[idx] = match store.value {
+                StoreValue::Immediate(bits) => {
+                    (s.typed.is_none() && !s.double).then_some(bits)?
+                }
+                StoreValue::Register(reg) => {
+                    let val = r.get(reg);
+                    if s.typed.is_none() && !s.double {
+                        (!val.is_heap() && val != Value::DELETED).then_some(val.to_bits())?
+                    } else {
+                        val.as_number()?.to_bits()
+                    }
+                }
+                StoreValue::Number(_) => continue,
+            };
+        }
+        Some(())
     }
 
     fn entry_phis(&self, r: Registers, state: &mut State) -> Option<u32> {
@@ -340,7 +350,7 @@ fn exact_floats_sound(shape: &Shape, state: &State, scalar_floats: u32, phi_floa
         && shape.temps.iter().all(|&(_, arg)| check(arg))
         && shape.stores.iter().all(|store| match store.value {
             StoreValue::Number(arg) => check(arg),
-            StoreValue::Immediate(_) => true,
+            StoreValue::Immediate(_) | StoreValue::Register(_) => true,
         })
 }
 

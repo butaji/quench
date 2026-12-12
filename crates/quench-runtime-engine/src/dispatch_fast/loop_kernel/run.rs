@@ -47,7 +47,7 @@ impl LoopKernel {
             // Every declined entry counts, whatever declined it: a loop whose kernel never enters
             // stands down (`KERNEL_SHORT_DECLINES`) rather than trying again at each iteration's head.
             if state.chunk != DECLINE_COUNTED {
-                self.declines.set(self.declines.get() + 1);
+                self.note_decline();
             }
             return false;
         };
@@ -61,6 +61,10 @@ impl LoopKernel {
         if done == 0 {
             return false;
         }
+        let earned = done.min(u64::from(MAX_KERNEL_CREDITS)) as u32;
+        self.credits
+            .set(self.credits.get().saturating_add(earned).min(MAX_KERNEL_CREDITS));
+        self.declines.set(0);
         // The work clock counts the iterations the kernel ran in place of the records.
         quench_runtime::clock::charge_work(done * WORK_PER_ITERATION);
         self.write_back(state, r, done);

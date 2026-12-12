@@ -1,6 +1,7 @@
 //! A chunk's stores: the elements each stored array receives as `ArrayStorageProofs::replace`
 //! makes them, and the proof that every element a chunk replaces is present.
 use super::super::shape::{Arg, NodeOp, Store, StoreValue};
+use super::state::Span;
 use super::*;
 use quench_runtime::staged::elements::{concrete_replace_elements, concrete_replace_run};
 
@@ -43,37 +44,50 @@ impl LoopKernel {
 
     /// The chunk's stores, as `ArrayStorageProofs::replace` makes them.
     pub(super) fn commit(&self, state: &State, scratch: &[f64], done: u64, len: usize) {
-        for store in &self.shape.stores {
-            self.commit_store(state, scratch, store, done, len);
+        for (idx, store) in self.shape.stores.iter().enumerate() {
+            self.commit_store(state, scratch, (idx, store), done, len);
         }
     }
 
     /// The chunk's stores to one array, as `ArrayStorageProofs::replace` makes them (`commit`).
-    fn commit_store(&self, state: &State, scratch: &[f64], store: &Store, done: u64, len: usize) {
+    fn commit_store(
+        &self,
+        state: &State,
+        scratch: &[f64],
+        (idx, store): (usize, &Store),
+        done: u64,
+        len: usize,
+    ) {
         let span = state.spans[usize::from(store.base)];
-        let values = span.values;
         let first = (self.index(state, store.index, done) - span.origin) as isize;
         let step = state.steps[usize::from(store.index)] as isize;
-        if let StoreValue::Immediate(bits) = store.value {
-            // SAFETY: `limit` keeps every index below the span's writable length, and `enter`
-            // verified that immediate stores target tagged record arrays only.
-            unsafe { write_immediate(values, (first, step), len, Value::from_bits(bits)) };
-            return;
+        match store.value {
+            StoreValue::Immediate(_) | StoreValue::Register(_) if !span.double && span.typed.is_none() => unsafe {
+                write_immediate(span.values, (first, step), len, Value::from_bits(state.store_words[idx]));
+            },
+            StoreValue::Register(_) => commit_constant_number(span, (first, step), len, f64::from_bits(state.store_words[idx])),
+            StoreValue::Immediate(_) => unreachable!("non-tagged immediate store validated at entry"),
+            StoreValue::Number(arg) => self.commit_number_store((state, scratch, span), (first, step, done, len), arg),
         }
-        let StoreValue::Number(arg) = store.value else {
-            unreachable!("non-number store handled above")
-        };
+    }
+
+    fn commit_number_store(
+        &self,
+        (state, scratch, span): (&State, &[f64], Span),
+        (first, step, done, len): (isize, isize, u64, usize),
+        arg: Arg,
+    ) {
         let number = |k: usize| self.value(state, scratch, arg, k, done);
         if let Some((kind, _)) = span.typed {
             // SAFETY: `limit` keeps every index below the span's writable length.
-            unsafe { typed::store(kind, values.cast(), first, step, (0..len).map(&number)) };
+            unsafe { typed::store(kind, span.values.cast(), first, step, (0..len).map(&number)) };
             return;
         }
         if span.double {
             // SAFETY: as above.
             unsafe {
                 quench_runtime::double_write_run(
-                    values.cast(),
+                    span.values.cast(),
                     (first as i64, step as i64),
                     len,
                     number,
@@ -86,7 +100,30 @@ impl LoopKernel {
             _ => None,
         };
         // SAFETY: as in `stores_present`; a Number needs no write barrier.
-        unsafe { replace_words(values, (first, step), len, column, self.shape.exact, number) };
+        unsafe { replace_words(span.values, (first, step), len, column, self.shape.exact, number) };
+    }
+}
+
+/// Writes `len` copies of numeric constant `val` into a typed or double array span.
+///
+/// # Safety
+///
+/// `limit` keeps every written index within `span.writable`.
+fn commit_constant_number(span: Span, (first, step): (isize, isize), len: usize, val: f64) {
+    let number = |_| val;
+    if let Some((kind, _)) = span.typed {
+        // SAFETY: caller ensures span is valid and in bounds.
+        unsafe { typed::store(kind, span.values.cast(), first, step, (0..len).map(number)) };
+    } else {
+        // SAFETY: caller ensures span is valid, double, and in bounds.
+        unsafe {
+            quench_runtime::double_write_run(
+                span.values.cast(),
+                (first as i64, step as i64),
+                len,
+                number,
+            )
+        };
     }
 }
 

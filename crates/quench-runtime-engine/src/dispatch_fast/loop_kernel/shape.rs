@@ -124,11 +124,13 @@ pub(crate) struct Node {
     pub(crate) dead: bool,
 }
 
-/// The value written by a kernel's store: a numeric operand or a non-heap immediate constant's bits.
+/// The value written by a kernel's store: a numeric operand, a non-heap immediate constant's
+/// bits, or an unwritten register read once at entry (`State::store_words`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum StoreValue {
     Number(Arg),
     Immediate(u64),
+    Register(u16),
 }
 
 #[derive(Clone, Copy, Debug)]

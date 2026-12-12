@@ -22,8 +22,8 @@ impl LoopKernel {
             if !self.carried_eval_nodes(state, &mut vals, iter) {
                 return (k, false);
             }
-            for store in &self.shape.stores {
-                self.carried_commit_store(state, &vals, store, iter);
+            for (idx, store) in self.shape.stores.iter().enumerate() {
+                self.carried_commit_store(state, &vals, (idx, store), iter);
             }
         }
         (len, true)
@@ -84,15 +84,25 @@ impl LoopKernel {
     }
 
     #[inline]
-    fn carried_commit_store(&self, state: &State, vals: &[f64], store: &Store, iter: u64) {
+    fn carried_commit_store(
+        &self,
+        state: &State,
+        vals: &[f64],
+        (store_idx, store): (usize, &Store),
+        iter: u64,
+    ) {
         let span = state.spans[usize::from(store.base)];
-        let idx = self.index(state, store.index, iter) as isize;
+        let idx = (self.index(state, store.index, iter) - span.origin) as isize;
         let val = match store.value {
-            StoreValue::Immediate(bits) => {
+            StoreValue::Immediate(_) | StoreValue::Register(_)
+                if !span.double && span.typed.is_none() =>
+            {
                 // SAFETY: `limit` keeps `idx` in bounds of the unique tagged record array.
-                unsafe { *span.values.offset(idx) = Value::from_bits(bits) };
+                unsafe { *span.values.offset(idx) = Value::from_bits(state.store_words[store_idx]) };
                 return;
             }
+            StoreValue::Register(_) => f64::from_bits(state.store_words[store_idx]),
+            StoreValue::Immediate(_) => unreachable!("non-tagged immediate store validated at entry"),
             StoreValue::Number(arg) => self.carried_arg(state, vals, arg, iter),
         };
         if let Some((kind, _)) = span.typed {

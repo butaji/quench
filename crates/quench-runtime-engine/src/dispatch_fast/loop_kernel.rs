@@ -53,6 +53,9 @@ const REGISTRY_SHRINK_FACTOR: usize = 4;
 const REGISTRY_MIN_SLOTS: usize = 8;
 
 use crate::compiled::tier_policy::KERNEL_SHORT_DECLINES;
+/// Maximum decline credits accumulated by successful kernel runs (keeps memory bounded while
+/// protecting triangular/variable-trip loops from standing down on short tail iterations).
+const MAX_KERNEL_CREDITS: u32 = 1 << 20;
 /// A loop's kernel: its shape, the test record's own handler, and its run state.
 pub(crate) struct LoopKernel {
     pub shape: Shape,
@@ -62,6 +65,7 @@ pub(crate) struct LoopKernel {
     /// nothing.
     pub original: std::cell::Cell<LaneRow>,
     pub declines: std::cell::Cell<u32>,
+    pub credits: std::cell::Cell<u32>,
     /// The loop's parked site (`install_loop_sites`), null where it has none or the kernel stood
     /// down: the kernel places it at the loop's jump where it stands down (`stand_down`).
     pub parked: std::cell::Cell<*const LoopSite>,
@@ -219,12 +223,22 @@ impl LoopKernel {
             slot: NO_CALL_LINK,
             original: std::cell::Cell::new(original),
             declines: std::cell::Cell::new(0),
+            credits: std::cell::Cell::new(0),
             parked: std::cell::Cell::new(std::ptr::null()),
             scratch: std::cell::UnsafeCell::new(Vec::new()),
             state: std::cell::UnsafeCell::new(None),
         });
         kernel.slot = register(&kernel)?;
         Some(kernel)
+    }
+
+    pub(super) fn note_decline(&self) {
+        let credits = self.credits.get();
+        if credits > 0 {
+            self.credits.set(credits - 1);
+        } else {
+            self.declines.set(self.declines.get().saturating_add(1));
+        }
     }
 
     fn original(&self) -> Handler {

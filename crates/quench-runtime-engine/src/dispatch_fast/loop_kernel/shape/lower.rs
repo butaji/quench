@@ -57,12 +57,16 @@ impl Lowering<'_> {
 
     /// The body's stores.
     fn stores(&mut self, graph: &Graph) -> Option<Vec<Store>> {
+        (graph.stores.len() <= MAX_SLOTS).then_some(())?;
         graph
             .stores
             .iter()
             .map(|&(base, index, value, order)| {
                 let value = match value {
                     Sym::ConstBits(bits) => StoreValue::Immediate(bits),
+                    Sym::Affine(reg, 0) if !self.written.contains(usize::from(reg)) => {
+                        StoreValue::Register(reg)
+                    }
                     other => StoreValue::Number(self.arg(other)?),
                 };
                 Some(Store {
@@ -133,7 +137,7 @@ fn mark_dead(nodes: &mut [Node], phis: &[(u16, Arg)], temps: &[(u16, Arg)], stor
         .map(|&(_, arg)| arg)
         .chain(stores.iter().filter_map(|store| match store.value {
             StoreValue::Number(arg) => Some(arg),
-            StoreValue::Immediate(_) => None,
+            StoreValue::Immediate(_) | StoreValue::Register(_) => None,
         }))
         .filter_map(|arg| if let Arg::Col(n) = arg { Some(n) } else { None })
         .collect();

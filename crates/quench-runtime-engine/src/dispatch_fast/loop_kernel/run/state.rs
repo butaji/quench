@@ -39,6 +39,8 @@ pub(crate) struct State {
     pub steps: [i64; SLOTS],
     pub spans: [Span; MAX_BASES],
     pub phis: [f64; SLOTS],
+    /// Direct non-heap or f64 store words validated once at entry (`StoreValue::Immediate`/`Register`).
+    pub store_words: [u64; SLOTS],
     /// The written registers' values at the last committed iteration: recurrences, then temps.
     pub finals: [f64; 2 * SLOTS],
     pub trip: u64,
@@ -55,6 +57,7 @@ impl State {
         steps: [0; SLOTS],
         spans: [NO_SPAN; MAX_BASES],
         phis: [0.0; SLOTS],
+        store_words: [0; SLOTS],
         finals: [0.0; 2 * SLOTS],
         trip: 0,
         limit: 0,
