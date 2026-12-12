@@ -33,7 +33,8 @@ pub(in crate::aot::residual) struct Equality {
 }
 
 impl Equality {
-    /// Whether the equality compares two words by identity, `undefined`'s word its own (`register_emit::UNDEFINED_WORD`).
+    /// Whether the equality compares two words by identity, `undefined`'s word its own
+    /// (`register_emit::UNDEFINED_WORD`).
     pub(in crate::aot::residual) fn by_word(self) -> bool {
         self.strict && !self.absent_one && !self.hooked
     }
@@ -45,8 +46,18 @@ impl Equality {
 pub(in crate::aot::residual) fn equality(operator: u32) -> Option<Equality> {
     use quench_runtime::staged::Comparison;
     Some(match Comparison::of_operator(operator) {
-        Comparison::Equality { strict, negated } => Equality { strict, absent_one: !strict, hooked: false, negated },
-        Comparison::ValueEquality { negated } => Equality { strict: true, absent_one: true, hooked: true, negated },
+        Comparison::Equality { strict, negated } => Equality {
+            strict,
+            absent_one: !strict,
+            hooked: false,
+            negated,
+        },
+        Comparison::ValueEquality { negated } => Equality {
+            strict: true,
+            absent_one: true,
+            hooked: true,
+            negated,
+        },
         _ => return None,
     })
 }
@@ -181,9 +192,8 @@ pub(in crate::aot::residual) fn decided(
 /// `closed_code::optional_present`, a closure set's 0).
 pub(in crate::aot::residual) fn absence_test(operator: u32, left: &Val, right: &Val) -> bool {
     let tested = |kind: &Val| matches!(kind, Val::Optional(..) | Val::Closures(_, true));
-    let absent = |kind: &Val| matches!(kind, Val::Null | Val::Undefined);
     equality(operator).is_some_and(|equality| equality.absent_one)
-        && (tested(left) && absent(right) || absent(left) && tested(right))
+        && (tested(left) && right.absent() || left.absent() && tested(right))
 }
 
 /// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the
@@ -269,12 +279,17 @@ pub(in crate::aot::residual) fn compared_rank(
     numeric_relation_rank(operator, left, right)
 }
 
-/// The rank of a relation of two Numbers' kinds, where the operator is one a comparison of Numbers answers.
+/// The rank of a relation of two Numbers' kinds, where the operator is one a comparison of Numbers answers. Lua's
+/// value equality is a row over boxed words (`generic::decide_value_equal`), with no Number relation to read numbers
+/// held unboxed.
 fn numeric_relation_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
     let (left, right) = &numeric_pair(operator, left, right);
     let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b))?;
-    (relational(operator) || equality(operator).is_some())
-        .then_some(rank)
+    let numbers = matches!(
+        quench_runtime::staged::Comparison::of_operator(operator),
+        quench_runtime::staged::Comparison::Relation { .. } | quench_runtime::staged::Comparison::Equality { .. }
+    );
+    numbers.then_some(rank)
 }
 
 /// The int32 a sum, difference or product reads an int32-or-hole `kind` (`Val::Optional`, never `null`) as beside a

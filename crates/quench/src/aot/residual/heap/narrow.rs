@@ -10,8 +10,7 @@ pub(in crate::aot::residual) fn pointer_rank(operator: u32, left: &Val, right: &
     let equality = super::super::ops::equality(operator)?;
     // `undefined` and `null` are words apart, which a loose equality reads as one (`register_emit::UNDEFINED_WORD`).
     let word = |kind: &Val| kind.is_pointer() || *kind == Val::Undefined;
-    let absent = |kind: &Val| matches!(kind, Val::Null | Val::Undefined);
-    let unhooked = !equality.hooked || absent(left) || absent(right);
+    let unhooked = !equality.hooked || left.absent() || right.absent();
     (word(left) && word(right) && unhooked && !blurred(equality, left, right))
         .then_some(super::super::kinds::RANK_POINTER)
 }
@@ -179,12 +178,14 @@ fn held_edge<'s>(
 /// not-null one, and whether the test reads `null` and `undefined` as one. `None` where the operator is no equality.
 fn null_test(operator: u32, taken: bool) -> Option<(bool, bool)> {
     let equality = super::super::ops::equality(operator)?;
-    // A test that tells `null` from `undefined` leaves `undefined` on its not-null edge (`register_emit::UNDEFINED_WORD`).
+    // A test that tells `null` from `undefined` leaves `undefined` on its not-null edge
+    // (`register_emit::UNDEFINED_WORD`).
     Some((equality.negated != taken, equality.absent_one))
 }
 
 /// `state` with each operand a `null` is compared with narrowed on the edge where it is `null` or not (`not_null`),
-/// `None` where the test decides that the edge is never taken. A `loose` test against `undefined` is one against `null`.
+/// `None` where the test decides that the edge is never taken. A `loose` test against `undefined` is one against
+/// `null`.
 fn null_narrowed<'s>(
     cx: &Context<'_>,
     pc: usize,

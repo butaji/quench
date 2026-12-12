@@ -488,7 +488,7 @@ pub(super) fn faults(state: &[Val], instruction: WideInstruction) -> bool {
         && base
             .register_index()
             .and_then(|register| state.get(usize::from(register)))
-            .is_some_and(|base| matches!(base, Val::Null | Val::Undefined))
+            .is_some_and(Val::absent)
 }
 
 /// Whether `function` reads its `this`: the engine's one fact of it (`bytecode::activation_reads_this`).

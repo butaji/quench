@@ -51,6 +51,11 @@ impl Val {
         self.rank().is_some() || self.may_be_absent()
     }
 
+    /// Whether it is `null` or `undefined`.
+    pub(in crate::aot::residual) fn absent(&self) -> bool {
+        matches!(self, Self::Null | Self::Undefined)
+    }
+
     /// Whether a numeric kind may hold `undefined` or `null` (`Optional`, `NumberOptional`).
     pub(in crate::aot::residual) fn may_be_absent(&self) -> bool {
         matches!(self, Self::Optional(..) | Self::NumberOptional(_))
@@ -176,6 +181,8 @@ impl Val {
                 | Self::Lines
                 | Self::LineIterator
                 | Self::LineNext
+                | Self::LuaGlobals
+                | Self::HostFunction(_)
         ) || self.host_method()
     }
 

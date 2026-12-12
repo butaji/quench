@@ -24,6 +24,8 @@ fn present_types(kind: &Val) -> Option<u8> {
         Val::NullishStr => STRING_TYPE,
         Val::Bool(_) | Val::Boolean => BOOLEAN_TYPE,
         Val::Object(_) | Val::Ref(_) | Val::Union(..) | Val::Nullish(Some(_)) => OBJECT_TYPE,
+        // A function is an object.
+        Val::Closure(_) | Val::Closures(..) => OBJECT_TYPE,
         Val::Null | Val::Undefined | Val::Nullish(None) => 0,
         _ => return None,
     })
@@ -34,7 +36,9 @@ fn absent_types(kind: &Val) -> u8 {
     match kind {
         Val::Null | Val::Ref(_) => NULL_TYPE,
         Val::Undefined => UNDEFINED_TYPE,
-        Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr => NULL_TYPE | UNDEFINED_TYPE,
+        Val::Nullish(_) | Val::Union(_, true) | Val::NullishStr | Val::Closures(_, true) => {
+            NULL_TYPE | UNDEFINED_TYPE
+        }
         Val::Optional(_, null) => UNDEFINED_TYPE | (NULL_TYPE * u8::from(*null)),
         _ => 0,
     }
