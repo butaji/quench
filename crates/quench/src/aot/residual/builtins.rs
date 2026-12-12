@@ -143,10 +143,10 @@ fn print(arguments: &[Val]) -> Result<Val, String> {
 }
 
 /// `error` of one message whose text the residual writes (`ops::lua_text`): the call raises it at level 1
-/// (`Emitter::lua_error`) and answers nothing. A level, or a value that is no text, declines.
+/// (`Emitter::lua_error`) and never returns (`Val::Raised`). A level, or a value that is no text, declines.
 fn raised(arguments: &[Val]) -> Result<Val, String> {
     match arguments {
-        [message] if super::ops::lua_text(message) => Ok(Val::Undefined),
+        [message] if super::ops::lua_text(message) => Ok(Val::Raised),
         arguments => Err(format!("error of {arguments:?}")),
     }
 }

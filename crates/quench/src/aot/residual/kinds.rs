@@ -128,6 +128,9 @@ pub(in crate::aot::residual) enum Cut {
 pub(in crate::aot::residual) enum Val {
     /// No path has defined it yet.
     Unset,
+    /// The result of a call that raises and never returns (Lua's `error`): the call has no successor
+    /// (`fixpoint::propagate`).
+    Raised,
     Undefined,
     /// A Number that is an int32 in this range (`typed_ir::IntRange`, within int32's): a constant's own, a
     /// mask's `0..=k`, a sum or product no overflow reaches, an int32 a branch proved below another.

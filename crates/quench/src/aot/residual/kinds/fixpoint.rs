@@ -69,6 +69,9 @@ pub(super) fn propagate(
     (state, rels): (&[Val], &LeTable),
 ) -> Result<Option<usize>, String> {
     let (after, mut held) = (state, None);
+    if raises(instruction, state) {
+        return Ok(held);
+    }
     for next in successors(pc, instruction) {
         let jumps = next != pc + 1;
         let Some(narrowed) =
@@ -126,6 +129,13 @@ fn successors(pc: usize, instruction: WideInstruction) -> smallvec::SmallVec<[us
         targets.push(next)
     });
     targets
+}
+
+/// Whether `instruction`, which leaves the kinds `after`, is a call that raises (`Val::Raised`): it has no successor,
+/// so what follows it is reached only by other edges.
+pub(in crate::aot::residual) fn raises(instruction: WideInstruction, after: &[Val]) -> bool {
+    let result = instruction.defined_register().and_then(|result| after.get(usize::from(result)));
+    result == Some(&Val::Raised)
 }
 
 /// Joins `state` into the kinds of `next`, the edge `(pc, next)`: a point one edge enters holds the state that edge

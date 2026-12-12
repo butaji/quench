@@ -207,25 +207,24 @@ impl<'a, 'f> Emitter<'a, 'f> {
             ),
             // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
             Val::LineNext => self.next_line(),
-            // Lua's `print` writes its line; any other Lua host function's call is its one argument's value, or a
-            // value the build holds (`builtins::host_call`).
-            Val::HostFunction(function) if function == quench_lua::stdlib::PRINT_ID.0 => {
-                self.log_call(state, call.window)
-            }
-            Val::HostFunction(function) if function == quench_lua::stdlib::ERROR_ID.0 => {
-                self.lua_error(call.pc, state, call.window)
-            }
-            // `load`'s chunk, a closure of no parent, holds no word (`builtins::host_call`).
-            Val::HostFunction(function)
-                if call.window.count == 0 || function == quench_lua::stdlib::LOAD_ID.0 =>
-            {
-                Ok(Held::Known)
-            }
-            Val::HostFunction(_) => {
+            Val::HostFunction(function) => self.called_lua(state, call, function),
+            kind => self.called_native(state, call, kind),
+        }
+    }
+
+    /// The call of Lua host function `function`: `print` writes its line and `error` raises; any other's call is its
+    /// one argument's value, or a value the build holds (`builtins::host_call`), as `load`'s chunk is, a closure of no
+    /// parent, which holds no word.
+    fn called_lua(&mut self, state: &[Val], call: Call, function: u32) -> Result<Held, String> {
+        match quench_runtime::HostFunctionId(function) {
+            quench_lua::stdlib::PRINT_ID => self.log_call(state, call.window),
+            quench_lua::stdlib::ERROR_ID => self.lua_error(call.pc, state, call.window),
+            quench_lua::stdlib::LOAD_ID => Ok(Held::Known),
+            _ if call.window.count == 0 => Ok(Held::Known),
+            _ => {
                 let kind = kinds::register(state, call.window.base)?;
                 Ok(self.read(usize::from(call.window.base), &kind))
             }
-            kind => self.called_native(state, call, kind),
         }
     }
 

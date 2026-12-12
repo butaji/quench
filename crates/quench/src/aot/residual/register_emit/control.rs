@@ -326,7 +326,7 @@ impl Emitter<'_, '_> {
     }
 
     /// Returns what `register` holds in the kinds `state`.
-    pub(super) fn returned(&mut self, state: &[Val], register: Register) -> Result<(), String> {
+    pub(in crate::aot::residual) fn returned(&mut self, state: &[Val], register: Register) -> Result<(), String> {
         let kind = kinds::register(state, register)?;
         let held = self.read(usize::from(register), &kind);
         self.ret(held, &kind)

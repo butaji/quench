@@ -47,9 +47,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
     pub(in crate::aot::residual) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
-        // A field read of `null` or `undefined` faults at its load and raises there (`ops::faults`): control never
-        // leaves it, and the solve reached nothing past it.
-        if !self.kinds.states.reached(to) && ops::faults(&self.state(from)?, self.code[from]) {
+        // A field read of `null` or `undefined` faults at its load and raises there (`ops::faults`), and a call that
+        // raises never returns (`kinds::raises`): control never leaves it, and the solve reached nothing past it.
+        let never_leaves = |emitter: &Self| -> Result<bool, String> {
+            let instruction = emitter.code[from];
+            Ok(ops::faults(&emitter.state(from)?, instruction)
+                || super::super::kinds::raises(instruction, &emitter.after(from)?))
+        };
+        if !self.kinds.states.reached(to) && never_leaves(self)? {
             code::unreachable(self.b);
             return Ok(());
         }

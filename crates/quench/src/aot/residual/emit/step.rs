@@ -48,6 +48,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         if self.tested(pc, &state, (instruction, returning))? {
             return Ok(());
         }
+        // A `Return` of no values, which the staged row leaves to the general return, settles the count of values
+        // only a row that takes extra returns reads, which the residual declines (`builtins::host_call`): it returns
+        // its register, `undefined`.
+        if instruction.returns_no_values() {
+            return self.returned(&state, instruction.register_a());
+        }
         if self.step(pc, &state, instruction, returning)? {
             self.provenance.row += 1;
             return Ok(());
