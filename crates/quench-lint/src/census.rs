@@ -264,7 +264,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let recorded = parse_baseline(&fs::read_to_string(CENSUS).unwrap_or_default());
     gaps(&recorded, &measured).iter().for_each(|gap| eprintln!("{gap}"));
     let against = match args.iter().position(|arg| arg == AGAINST_FLAG) {
-        None => recorded.clone(),
+        None => recorded,
         Some(at) => match args.get(at + 1).map(fs::read_to_string) {
             Some(Ok(text)) => parse_json_totals(&text),
             _ => {

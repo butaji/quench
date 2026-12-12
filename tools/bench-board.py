@@ -195,6 +195,8 @@ def main():
     ap.add_argument("--work", default=None)
     ap.add_argument("--node", default="node")
     ap.add_argument("--bun", default="bun")
+    ap.add_argument("--hermes", default="/opt/rivals/hermes/hermes", help="Hermes CLI for the no-jit table (skipped when absent)")
+    ap.add_argument("--qjs", default="/opt/rivals/quickjs/qjs", help="QuickJS for the no-jit table (skipped when absent)")
     ap.add_argument("--no-aot", action="store_true", help="skip the AOT vs C rows (no image links)")
     ap.add_argument("--aot-only", action="store_true", help="only the AOT vs C tables (skip no-jit and JIT)")
     ap.add_argument("--base", default=None, help="LABEL=PATH of a second Quench build shown beside the first")
@@ -232,19 +234,25 @@ def main():
         timed = compiled and reason is None
         start_q[label] = measure([empty_image], None, env, max(a.runs, 5), fresh_cache=True, fresh_copy_of=empty_image)[2] if timed else None
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
+    scores = {}
     for bench in benches:
         program = os.path.join(work, bench + ".js")
         with open(program, "w") as f:
+            # Engines without `console` (Hermes, QuickJS's bare qjs) print through `print`.
+            f.write('if (typeof console === "undefined") var console = { log: print };\n')
             f.write(open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n")
         section = [f"### {bench}", ""]
         modes = [] if a.aot_only else [
             ("no-jit", ["--no-jit"],
-             [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]),
+             [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]
+             + [(name, [path, program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)]),
             ("JIT", [],
              [("Node", [a.node, program], None), ("Bun", [a.bun, program], None)]),
         ]
         for mode, flags, others in modes:
             rows = [(name, measure(argv, js_score, e, a.runs)) for name, argv, e in others]
+            for name, r in rows:
+                scores.setdefault((mode, name), []).append(r[0])
             best_score = max((r[0] for _, r in rows if r[0] is not None), default=None)
             best_rss = min((r[1] for _, r in rows if r[1] is not None), default=None)
             mine = [(f"Quench {'--no-jit' if flags else 'default'} ({label})", measure([q] + flags + [program], js_score, env, a.runs, fresh_cache=True))
@@ -252,6 +260,8 @@ def main():
             section += [f"| {mode} engine | score | peak RSS (MB) | note |", "|---|---:|---:|---|"]
             for name, r in mine + rows:
                 section.append(f"| {name} | {fmt(r[0])} | {fmt(r[1])} | {r[3]} |")
+            for name, r in mine:
+                scores.setdefault((mode, name.split(" (")[0]), []).append(r[0])
             for name, r in mine:
                 sr, sv = ratio_cell(r[0], best_score, 1.5, True)
                 rr, rv = ratio_cell(r[1], best_rss, 0.5, False)
@@ -286,9 +296,24 @@ def main():
                 section.append(f"| note | {qa[3]} | {ca[3]} | | |")
             section.append("")
         emit(out, section)
+    emit(out, composite(scores, len(benches)))
     emit(out, ["Startup is an image of `console.log(1)` against a C program that prints and exits; binary size is the bench's image against its C analogue; compile time is `quench compile` vs `cc -O2` wall, the median of the runs, each cold: no warm-up build, fresh empty cache. Every Quench run starts cold: a fresh empty XDG_CACHE_HOME and, for images, a fresh copy of the image, with QUENCH_STARTUP_SNAPSHOT=off."])
     table = "\n".join(out)
     open(os.path.join(work, "board.md"), "w").write(table + "\n")
+
+
+def composite(scores, benches):
+    """The suite's composite per engine and mode: the geometric mean of its bench scores (as bench-v8
+    reports it), over engines that scored every bench; each against the best other engine of its mode."""
+    lines = ["### composite (geometric mean of bench scores)", "", "| mode | engine | composite | vs best rival |", "|---|---|---:|---:|"]
+    for mode in sorted({m for m, _ in scores}):
+        rows = {name: statistics.geometric_mean(v) for (m, name), v in scores.items()
+                if m == mode and len(v) == benches and all(x for x in v)}
+        for name, value in sorted(rows.items(), key=lambda kv: -kv[1]):
+            rivals = [v for n, v in rows.items() if not n.startswith("Quench") and n != name]
+            best = max(rivals, default=None)
+            lines.append(f"| {mode} | {name} | {fmt(value)} | {f'{value / best:.2f}x' if best else '-'} |")
+    return lines + [""]
 
 
 if __name__ == "__main__":

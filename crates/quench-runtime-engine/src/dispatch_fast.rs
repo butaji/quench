@@ -419,14 +419,14 @@ mod store_and_loop_rows;
 pub(crate) use miss_handlers::general_step;
 pub use {
     activations::*, call_target_resolution::*, callback_runs::*, deferred_callbacks::*,
-    frame_pushes::*, handler_table::*, keeping_calls::*, lane_entry::*, lane_plan_report::*,
+    frame_pushes::*, handler_table::*, lane_entry::*, lane_plan_report::*,
     lane_records::*, lane_runs::*, lane_stack_frames::*, lane_stack_storage::*, lane_views::*,
     loop_continuation::*, materialization::*, memo_leaves::*, native_call_misses::*,
     native_callbacks::*, prepared_callbacks::*, registers::*, script_call_entries::*,
     script_call_target_tables::*, stack_access::*,
 };
 use {
-    call_misses::*, cross_call_misses::*, field_define_rows::*, field_read_rows::*,
+    call_misses::*, cross_call_misses::*, keeping_calls::*, field_define_rows::*, field_read_rows::*,
     instruction_words::*, leaf_reads::*, miss_handlers::*, name_resolution_misses::*,
     store_and_loop_rows::*,
 };
