@@ -8,15 +8,29 @@ pub(crate) struct NetSocket {
     pub(crate) write_callbacks: std::collections::VecDeque<quench_runtime::RootId>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)] // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): fold exit and terminal facts into this one lifecycle enum (Running, Exited{code,signal}, Closing, Closed) and delete the separate flags.
+/// A child's exit: its code, else the signal that ended it.
+pub(crate) type ExitFact = (Option<i32>, Option<String>);
+
+/// A child handle's lifecycle: open until the loop takes its exit, then closing for that poll and
+/// closed after it, the exit kept for its `close` event. // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): fold the terminal-stream facts into this one lifecycle enum and delete the separate flags.
 pub(crate) enum ChildHandlePhase {
     Open,
-    Closing,
-    Closed,
+    Closing(ExitFact),
+    Closed(ExitFact),
+}
+
+impl ChildHandlePhase {
+    /// The exit the child has, once the loop took it.
+    pub(crate) fn exit(&self) -> Option<&ExitFact> {
+        match self {
+            Self::Open => None,
+            Self::Closing(exit) | Self::Closed(exit) => Some(exit),
+        }
+    }
 }
 
 pub(crate) struct SharedChildProcess {
-    pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation, // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): store only the ChildHandlePhase lifecycle here; close_dispatched and exit facts become variants.
+    pub(crate) cancel: crate::modules::child_process_shared_vm::Cancellation, // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): store only the ChildHandlePhase lifecycle here; close_dispatched becomes a variant.
     pub(crate) handle_phase: ChildHandlePhase,
     pub(crate) referenced: bool,
     pub(crate) close_dispatched: bool,
@@ -44,7 +58,6 @@ pub(crate) struct SharedChildProcess {
     pub(crate) reap: Option<std::sync::mpsc::Sender<()>>,
     pub(crate) stdout_terminal: bool,
     pub(crate) stderr_terminal: bool,
-    pub(crate) exit: Option<(Option<i32>, Option<String>)>,
 }
 
 pub(crate) enum ChildProcessEvent {
