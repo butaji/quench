@@ -111,20 +111,8 @@ pub(super) fn relocate_source_positions(
     wide: &[WideInstruction],
     map: &[usize],
 ) {
-    let relocated = relocated_source_positions(code_len, source_positions, old_code, wide, map);
+    let relocated = push_relocated_positions(code_len, source_positions, old_code, wide, map);
     *source_positions = relocated.freeze();
-}
-
-/// The table `source_positions` becomes once the code is relocated through `map`. Surviving
-/// entries stream in pc order, one ahead of the cursor, so no list of them is built.
-pub(super) fn relocated_source_positions(
-    code_len: usize,
-    source_positions: &crate::bytecode::SourcePositions,
-    old_code: &[Instr],
-    wide: &[WideInstruction],
-    map: &[usize],
-) -> crate::bytecode::SourcePositionsBuilder {
-    push_relocated_positions(code_len, source_positions, old_code, wide, map)
 }
 
 /// Streams the surviving entries of `source_positions` into the relocated table, in pc order.
