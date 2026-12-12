@@ -22,6 +22,7 @@ pub(crate) fn dispatch_in_lane(cx: *mut LaneContext, mut ip: Ip) -> Ip {
             view.reach,
             quench_runtime::value::IntegerEncoding::TAG,
             acc,
+            cx,
         );
         let (ip_next, left) = exited(next);
         if left {

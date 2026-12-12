@@ -99,7 +99,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
             let step = match fixed {
                 Step::Unresolved => {
                     let fields = LaneFields::<A, { $flag }>(i);
-                    let Some(operation) = row_step!(decode A, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
+                    let Some(operation) = row_step!(decode A, { $flag }, fields) else { sibling!(cx, general_step_in_lane, r, ip, view) };
                     if const { plain_equality(FAMILY, CMP).is_some() } { frame.reads = Reads::of_jump(cx, None); }
                     row_step!(LaneFields::<A>::OPCODE, &mut stage, &mut frame, operation)
                 }
@@ -112,7 +112,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                         r.set(i.a, raw_word(raw_result, value));
                     }
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<A>::OPCODE) }.dispatch(), r, ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(cx, const { row_miss::<{ $flag }>(LaneFields::<A>::OPCODE) }.dispatch(), r, ip, view),
             }
         }}; }
         if proven && LaneFields::<A>::FLAG_ROLE {
@@ -130,7 +130,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
         let i = unsafe { &*ip };
         let fields = LaneFields::<B>(i);
         if const { jumps_by_row(LaneFields::<B>::OPCODE) } {
-            let Some(operation) = row_step!(decode B, FLAG_UNREAD, fields) else { sibling!(general_step_in_lane, r, ip, view) };
+            let Some(operation) = row_step!(decode B, FLAG_UNREAD, fields) else { sibling!(cx, general_step_in_lane, r, ip, view) };
             let mut stage = Concrete::new(std::ptr::null());
             let carried = if const { LaneFields::<B>::RESULT_A } { Carried::past_result(view) } else { view };
             // The jump's direction: a branch table's is its `BACKWARD` (entry edges); any other jump's is the record's `MODE_BACKWARD`.
@@ -157,15 +157,15 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 Step::Control(LaneControl::Resumed(_) | LaneControl::Suspend(_) | LaneControl::Edge(Edge::Transfer)) => unreachable!("a jump transfers no control"),
                 Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following(ip), carried),
                 Step::Unresolved => if backward {
-                    sibling!(const { jump_row_miss::<true>(LaneFields::<B>::OPCODE) }, r, ip, view)
+                    sibling!(cx, const { jump_row_miss::<true>(LaneFields::<B>::OPCODE) }, r, ip, view)
                 } else {
-                    sibling!(const { jump_row_miss::<false>(LaneFields::<B>::OPCODE) }, r, ip, view)
+                    sibling!(cx, const { jump_row_miss::<false>(LaneFields::<B>::OPCODE) }, r, ip, view)
                 },
             }
         }
         macro_rules! step_b { ($flag:expr) => {{
             let fields = LaneFields::<B, { $flag }>(i);
-            let Some(operation) = row_step!(decode B, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
+            let Some(operation) = row_step!(decode B, { $flag }, fields) else { sibling!(cx, general_step_in_lane, r, ip, view) };
             let property_values = if const { matches!(LaneFields::<B>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
                 unsafe { vm(cx) }.heap_reads().arena_values_base()
             } else { std::ptr::null() };
@@ -186,7 +186,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                     }
                     next!(cx, r, following(ip), view)
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<B>::OPCODE) }.dispatch(), r, ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(cx, const { row_miss::<{ $flag }>(LaneFields::<B>::OPCODE) }.dispatch(), r, ip, view),
             }
         }}; }
         if LaneFields::<B>::FLAG_ROLE {
@@ -220,7 +220,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
         // Link `$k` at flag `$flag`; its double result is raw where `mode`'s raw mask has bit `$k`.
         macro_rules! link_flag { ($ip:ident, $i:ident, $L:ident, $k:literal, $flag:expr) => {{
             let fields = LaneFields::<$L, { $flag }>($i);
-            let Some(operation) = row_step!(decode $L, { $flag }, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
+            let Some(operation) = row_step!(decode $L, { $flag }, fields) else { sibling!(cx, general_step_in_lane, r, $ip, view) };
             let property_values = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
                 unsafe { vm(cx) }.heap_reads().arena_values_base()
             } else { std::ptr::null() };
@@ -234,7 +234,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
                         r.set($i.a, raw_word(raw_result, value));
                     }
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(cx, const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
             }
         }}; }
         macro_rules! value_link { ($ip:ident, $i:ident, $L:ident, $k:literal) => {
@@ -246,7 +246,7 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
         }; }
         macro_rules! last_flag { ($ip:ident, $i:ident, $L:ident, $flag:expr) => {{
             let fields = LaneFields::<$L, { $flag }>($i);
-            let Some(operation) = row_step!(decode $L, { $flag }, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
+            let Some(operation) = row_step!(decode $L, { $flag }, fields) else { sibling!(cx, general_step_in_lane, r, $ip, view) };
             let property_values = if const { matches!(LaneFields::<$L>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Names)) } {
                 unsafe { vm(cx) }.heap_reads().arena_values_base()
             } else { std::ptr::null() };
@@ -267,13 +267,13 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
                     }
                     next!(cx, r, following($ip), view)
                 }
-                Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(cx, const { row_miss::<{ $flag }>(LaneFields::<$L>::OPCODE) }.dispatch(), r, $ip, view),
             }
         }}; }
         macro_rules! last_link { ($ip:ident, $i:ident, $L:ident) => {{
         let fields = LaneFields::<$L>($i);
             if const { jumps_by_row(LaneFields::<$L>::OPCODE) } {
-                let Some(operation) = row_step!(decode $L, FLAG_UNREAD, fields) else { sibling!(general_step_in_lane, r, $ip, view) };
+                let Some(operation) = row_step!(decode $L, FLAG_UNREAD, fields) else { sibling!(cx, general_step_in_lane, r, $ip, view) };
                 let mut stage = Concrete::new(std::ptr::null());
                 // A chain's last link is never a branch table, so its direction is the record's `MODE_BACKWARD`.
                 let backward = mode & quench_runtime::staged::MODE_BACKWARD != 0;
@@ -286,9 +286,9 @@ sharded_handler! { view_handler, chain_rows_shards, chain_rows_handler, [L0, L1,
                     Step::Control(LaneControl::Resumed(_) | LaneControl::Suspend(_) | LaneControl::Edge(Edge::Transfer)) => unreachable!("a jump transfers no control"),
                     Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following($ip), carried),
                     Step::Unresolved => if backward {
-                        sibling!(const { jump_row_miss::<true>(LaneFields::<$L>::OPCODE) }, r, $ip, view)
+                        sibling!(cx, const { jump_row_miss::<true>(LaneFields::<$L>::OPCODE) }, r, $ip, view)
                     } else {
-                        sibling!(const { jump_row_miss::<false>(LaneFields::<$L>::OPCODE) }, r, $ip, view)
+                        sibling!(cx, const { jump_row_miss::<false>(LaneFields::<$L>::OPCODE) }, r, $ip, view)
                     },
                 }
             }

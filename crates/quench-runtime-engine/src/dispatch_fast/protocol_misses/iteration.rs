@@ -127,7 +127,7 @@ script_handler! {
         let frame = &mut LaneIteration { cx, r, ip, exit, past };
         match step_iteration_of(&mut Concrete::new(std::ptr::null()), frame, site, ()) {
             Some(next) => next!(cx, r, next, Carried::script_in(cx, view)),
-            None => sibling!(general_step_in_lane, r, ip, view),
+            None => sibling!(cx, general_step_in_lane, r, ip, view),
         }
     }
 }

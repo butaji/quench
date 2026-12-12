@@ -249,10 +249,10 @@ script_handler! {
         }
         let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
         if r.int(i.b, &edge).is_none() || r.int(i.c, &edge).is_none() {
-            sibling!(general, r, ip, view)
+            sibling!(cx, general, r, ip, view)
         }
         let fields = LaneFields::<OP, FLAG_REGISTERS>(i);
-        let Some(operation) = row_step!(decode OP, FLAG_REGISTERS, fields) else { sibling!(general, r, ip, view) };
+        let Some(operation) = row_step!(decode OP, FLAG_REGISTERS, fields) else { sibling!(cx, general, r, ip, view) };
         let step = if const { operator_frame_row(LaneFields::<OP, FLAG_REGISTERS>::OPCODE) } {
             let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
             frame.general = false;
@@ -271,7 +271,7 @@ script_handler! {
                 }
                 next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view })
             }
-            Step::Control(_) | Step::Unresolved => sibling!(general, r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(cx, general, r, ip, view),
         }
     }
 }

@@ -13,17 +13,17 @@ view_handler! {
         // instance, which every table and handler set still names. It continues as the row that
         // reads none, so its code is this one jump rather than another copy of the row.
         if const { ACC != ACC_NONE && !accumulator_readable(LaneFields::<OP, FLAG>::OPCODE, ACC) } {
-            sibling!(lane_row!(generated_row; OP, ACC_NONE, FLAG).dispatch(), r, ip, view)
+            sibling!(cx, lane_row!(generated_row; OP, ACC_NONE, FLAG).dispatch(), r, ip, view)
         }
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
             requicken(cx, ip, flagged);
-            sibling!(flagged.dispatch(), r, ip, view)
+            sibling!(cx, flagged.dispatch(), r, ip, view)
         }
         // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,
         // which reads through the site's cache and rebinds the hint; a held read, the site's holder entry.
         macro_rules! property_miss { () => {
-            sibling!(property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)).dispatch(), r, ip, Carried::script_in(view.memory.bytes.cast(), view))
+            sibling!(cx, property_miss_of::<OP, ACC, FLAG>(reads_this::<FLAG>(i)).dispatch(), r, ip, Carried::script_in(view.memory.bytes.cast(), view))
         } }
         // A deletion shares the property decoder but reads no named property: its misses and results are
         // the generic ones (the call-out's, below), not a named read's plan.
@@ -69,7 +69,7 @@ view_handler! {
         // A private read (its brand check throws) and a general read (it may run a getter) take the record's
         // address and the lane's helpers, so they leave the row through `field_read_slow_row`.
         if property && const { crate::dispatch_fast::private_field_site(FLAG) || crate::dispatch_fast::general_site(FLAG) } {
-            sibling!(field_read_slow_row::<OP, ACC, FLAG>, r, ip, view)
+            sibling!(cx, field_read_slow_row::<OP, ACC, FLAG>, r, ip, view)
         }
         if property && const { crate::dispatch_fast::cached_field_site(FLAG) } {
             let script: *mut LaneContext = view.memory.bytes.cast();
@@ -106,7 +106,7 @@ view_handler! {
             row_step!(decode OP, FLAG, fields)
         })
         .map(|operation| if const { FLAG == FLAG_ROOT } { operation.rooted() } else { operation });
-        let Some(operation) = decoded else { sibling!(general_step_in_lane, r, ip, view) };
+        let Some(operation) = decoded else { sibling!(cx, general_step_in_lane, r, ip, view) };
         // A row that reads records in place (`Decoder::Names`) or a planned named read may read a slot of the property arena.
         let property_values = if property && !store {
             // A JavaScript view carries its context (`script_handler!`), so no thread-local load.
@@ -128,7 +128,7 @@ view_handler! {
         let local = if const { local_result_site(OP, FLAG) } {
             let register = i.a & quench_runtime::bytecode::REGISTER_MASK;
             let Some(slot) = (unsafe { crate::dispatch_fast::numeric_local_slot(cx, register) }) else {
-                sibling!(general_step_in_lane, r, ip, view)
+                sibling!(cx, general_step_in_lane, r, ip, view)
             };
             Some((register, slot, r.get(register)))
         } else { None };
@@ -141,7 +141,7 @@ view_handler! {
         }
         if store {
             let script: *mut LaneContext = view.memory.bytes.cast();
-            if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
+            if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } { sibling!(cx, general_step_in_lane, r, ip, Carried::script_in(script, view)) }
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
@@ -195,7 +195,7 @@ view_handler! {
                 let records = unsafe { (*script).binding.object_base } as u64;
                 let hint = i.field_hint();
                 if records == 0 || hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
-                    sibling!(crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
+                    sibling!(cx, crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
                 }
                 frame.plan = Some(RecordPlan::own_word(hint.receiver, hint.slot, None, records));
             } else if const { crate::dispatch_fast::inherited_site(FLAG) } {
@@ -348,9 +348,9 @@ view_handler! {
                 // its object records: its first miss binds them.
                 if records == 0 {
                     if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) {
-                        sibling!(row_get_field_own_refresh::<true, false>, r, ip, Carried::script_in(script, view))
+                        sibling!(cx, row_get_field_own_refresh::<true, false>, r, ip, Carried::script_in(script, view))
                     }
-                    sibling!(row_get_field_own_refresh::<false, false>, r, ip, Carried::script_in(script, view))
+                    sibling!(cx, row_get_field_own_refresh::<false, false>, r, ip, Carried::script_in(script, view))
                 }
             }
             debug_assert_ne!(records, 0, "an own-field row runs over bound object records");
@@ -432,10 +432,10 @@ view_handler! {
                 // store repeats the read from the registers as they were.
                 if const { crate::dispatch_fast::sink_site(FLAG) } {
                     let Some(site) = crate::dispatch_fast::sink_operands(script, i) else {
-                        sibling!(crate::dispatch_fast::row_get_field_sink, r, ip, Carried::script_in(script, view))
+                        sibling!(cx, crate::dispatch_fast::row_get_field_sink, r, ip, Carried::script_in(script, view))
                     };
                     if quench_runtime::staged::property::PropertyFrame::sink_store(&mut frame, &mut stage, site, value.to_bits()).is_none() {
-                        sibling!(crate::dispatch_fast::row_get_field_sink, r, ip, Carried::script_in(script, view))
+                        sibling!(cx, crate::dispatch_fast::row_get_field_sink, r, ip, Carried::script_in(script, view))
                     }
                     r.set(i.a & quench_runtime::bytecode::REGISTER_MASK, value);
                     next!(script, r, following(ip), Carried::script_in(script, view))
@@ -471,18 +471,18 @@ view_handler! {
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element))
                 && matches!(LaneFields::<OP, FLAG>::OPCODE.field_layout(quench_runtime::bytecode::InstructionField::A), quench_runtime::bytecode::FieldLayout::ResultRegister) } => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(get_index_miss_in_lane, r, ip, Carried::script_in(script, view))
+                sibling!(cx, get_index_miss_in_lane, r, ip, Carried::script_in(script, view))
             }
             // A keyed write past its in-place replacement: an append, a hole, a typed array, a key.
             Step::Unresolved if const { matches!(LaneFields::<OP, FLAG>::OPCODE.staged(), Some(quench_runtime::bytecode::Decoder::Element)) } => {
                 let script: *mut LaneContext = view.memory.bytes.cast();
-                sibling!(set_index_miss, r, ip, Carried::script_in(script, view))
+                sibling!(cx, set_index_miss, r, ip, Carried::script_in(script, view))
             }
             // A transfer (a Wasm return) resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),
             Step::Control(_) | Step::Unresolved => {
                 if let Some((register, _, kept)) = local { r.set(register, kept); }
-                sibling!(const { row_miss::<FLAG>(LaneFields::<OP, FLAG>::OPCODE) }.dispatch(), r, ip, view)
+                sibling!(cx, const { row_miss::<FLAG>(LaneFields::<OP, FLAG>::OPCODE) }.dispatch(), r, ip, view)
             }
         }
     }

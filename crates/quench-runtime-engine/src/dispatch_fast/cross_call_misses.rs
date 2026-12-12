@@ -18,18 +18,18 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
         if constructing_in_lane(vm, callee) {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(target) = vm.linked_cross_call_entry(callee, &i.call_link) else {
             requicken(cx, ip, script_call_handler(i.imm()));
-            sibling!(script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         // A callee that needs a frame takes it by the frame call row.
         if target.entry.takes_frame_across() {
             let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
-            sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
+            sibling!(cx, row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         // A leaf runs on a window without an activation, as its own program's calls run it.
         if let Some((registers, base)) = leaf_calls::cross_leaf_call_in_lane(cx, r, ip, i, target) {
@@ -97,7 +97,7 @@ script_handler! {
         // other callee or a refused run falls to the general form, which decides and relinks.
         let index = usize::from(i.call_link.get() ^ PLAIN_LINK);
         if !vm.cross_call_holds(index, callee) {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
         }
         // SAFETY: `cross_call_holds` found the entry within the cache; nothing below resolves a
         // target or collects.
@@ -105,10 +105,10 @@ script_handler! {
         debug_assert!((target.entry.activates_registers_only() || target.entry == CallEntry::AppendsCapture) && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
         if !activation_room_in_lane(vm, target) {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_cross_miss, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };

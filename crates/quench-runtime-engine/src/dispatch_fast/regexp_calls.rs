@@ -17,7 +17,7 @@ script_handler! {
     fn string_replace_length_miss<>(cx, r, ip, i, view) {
         let (vm, callee) = (unsafe { vm(cx) }, r.get(i.b));
         if !matches!(vm.function_record(callee), Some(FunctionRecord { kind: FunctionKind::Native(Native::StringReplace), .. })) {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         // SAFETY: the site's next record is the `GetField` that reads this result.
         let read = unsafe { &*following(ip) };
@@ -26,7 +26,7 @@ script_handler! {
         let registers = r.0.expose_provenance() as u64;
         let length = step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), site, ());
         if length.is_none() && body.raised.is_none() {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         // The call's allocations may make a collection due, which the lane's safepoints take.
         note_allocation(vm);

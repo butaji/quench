@@ -466,7 +466,7 @@ script_handler! {
         });
         let Some(value) = held else {
             requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>());
-            sibling!(get_field_getter_miss, r, ip, Carried::script(cx))
+            sibling!(cx, get_field_getter_miss, r, ip, Carried::script(cx))
         };
         r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script(cx))

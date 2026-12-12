@@ -45,7 +45,7 @@ script_handler! {
                 r.set(i.a, value);
                 next!(cx, r, following(ip), Carried { acc: Slot::of(value), ..view })
             }
-            None => sibling!(generated_row!(OP, ACC_NONE, FLAG_UNREAD), r, ip, view),
+            None => sibling!(cx, generated_row!(OP, ACC_NONE, FLAG_UNREAD), r, ip, view),
         }
     }
 }

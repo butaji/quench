@@ -180,7 +180,7 @@ script_handler! {
             resume!(cx, native_complete_in_lane(cx, ip, i, None))
         }
         if called.is_none() {
-            sibling!(native_call_miss, r, ip, Carried::script(cx))
+            sibling!(cx, native_call_miss, r, ip, Carried::script(cx))
         }
         note_allocation(vm);
         next!(cx, r, following(ip), Carried::script(cx))
@@ -198,7 +198,7 @@ script_handler! {
         // SAFETY: the context's program outlives the lane run.
         let mut body = InPlaceLane::<ROW> { cx, code: unsafe { &*(*cx).code }, callee: r.get(i.b), count: usize::from(ImmediateLayout::argument_count(i.imm())) };
         if in_place_call(cx, r, i, const { in_place_slot(ROW) }, const { in_place_row_native(ROW) }, &mut body).is_none() {
-            sibling!(native_call_miss, r, ip, Carried::script(cx))
+            sibling!(cx, native_call_miss, r, ip, Carried::script(cx))
         }
         // An in-place body may allocate; a due collection runs at the lane's next safepoint.
         note_allocation(unsafe { vm(cx) });

@@ -69,7 +69,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         if const { FLAG == FLAG_LOOP } {
             let site = i.loop_site();
             if unsafe { (*cx).fuel } == 0 || !site.warm_backedge() {
-                sibling!(crate::dispatch_fast::loop_jump_miss, r, ip, view)
+                sibling!(cx, crate::dispatch_fast::loop_jump_miss, r, ip, view)
             }
             unsafe { (*cx).fuel -= 1 };
             let header = unsafe { ip.byte_offset(site.jump) };
@@ -97,13 +97,13 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| nullish_jump_row::<BACKWARD>(operator, constant)) {
                 requicken(cx, ip, handler);
-                sibling!(handler.dispatch(), r, ip, view)
+                sibling!(cx, handler.dispatch(), r, ip, view)
             }
             // A register tested against a constant Boolean (`x === true`, `x !== false`): identity decides it (`Comparison::Boolean`).
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| boolean_jump_row::<BACKWARD>(operator, constant)) {
                 requicken(cx, ip, handler);
-                sibling!(handler.dispatch(), r, ip, view)
+                sibling!(cx, handler.dispatch(), r, ip, view)
             }
             // A register tested against a direct string constant under strict/value equality: compare word bits first, then string content.
             if decodes_so
@@ -114,7 +114,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                 // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
                 unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
                 requicken(cx, ip, handler);
-                sibling!(handler.dispatch(), r, ip, view)
+                sibling!(cx, handler.dispatch(), r, ip, view)
             }
             if decodes_so && formable && let Some(handler) = compare_jump_row::<BACKWARD>(operator, Operand(i.b), right) {
                 if let Some(constant) = constant.filter(|_| formed_with_constant(operator, Operand(i.b), right)) {
@@ -122,7 +122,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                     unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
                 }
                 requicken(cx, ip, handler);
-                sibling!(handler.dispatch(), r, ip, view)
+                sibling!(cx, handler.dispatch(), r, ip, view)
             }
         }
         // `instanceof` of two registers decides its steady case under the constructor's proof
@@ -131,7 +131,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         if const { FLAG == FLAG_COMPARE_INSTANCEOF && TEST == quench_runtime::staged::NO_LINK } {
             let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
             let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(i.b & payload), r.get(i.c & payload)) else {
-                sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
+                sibling!(cx, plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
             };
             let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
             if holds != negate {
@@ -202,7 +202,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             row_step!(decode OP, FLAG_UNREAD, fields)
         };
         let Some(operation) = decoded else {
-            sibling!(general_step_in_lane, r, ip, view)
+            sibling!(cx, general_step_in_lane, r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
         // A loop's exit writes its result register, so no producer's accumulator carries past it.
@@ -248,7 +248,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             Step::Control(LaneControl::Edge(Edge::Leave)) => unreachable!("a jump leaves no lane run"),
             Step::Control(LaneControl::Resumed(_) | LaneControl::Suspend(_) | LaneControl::Edge(Edge::Transfer)) => unreachable!("a jump transfers no control"),
             Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following(ip), carried),
-            Step::Unresolved => sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view),
+            Step::Unresolved => sibling!(cx, const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view),
         }
     }
 }

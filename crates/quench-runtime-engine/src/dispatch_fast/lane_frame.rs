@@ -210,6 +210,8 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The heap whose records a row reads in place (`Frame::heap_records`), where the row is one
     /// that does (`Decoder::Names`).
     heap: Option<*const Vm>,
+    /// The thread's held index-free chain proof word cached on `LaneContext`.
+    index_free_chain: Option<*const u64>,
     /// The running frame's `this` where the lane's context word does not hold it (`this_in_lane`),
     /// read only by a row that asks for `this`.
     frame_this: Option<*mut LaneContext>,

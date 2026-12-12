@@ -27,7 +27,7 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn binary_miss_in_lane<>(cx, r, ip, i, view) {
         let (Some(left), Some(right)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, general_step_in_lane, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: the record is an arithmetic record of the running view.
         unsafe { note_operands(cx, ip, left, right) };
@@ -48,7 +48,7 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn get_index_miss_in_lane<>(cx, r, ip, i, view) {
         let (Some(base), Some(key)) = (operand_value_in_lane(cx, r, i.b), operand_value_in_lane(cx, r, i.c)) else {
-            sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, general_step_in_lane, r, ip, Carried::script_in(cx, view))
         };
         if let Some(value) = indexed_rows::read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key) {
             r.set(i.a, value);
@@ -187,7 +187,7 @@ script_handler! {
         let Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
             .and_then(|object| own_entry_hit(vm, code, object, i.c).map(|value| (object, value)))
         else {
-            sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, row_get_field_miss, r, ip, Carried::script_in(cx, view))
         };
         if !BOUND {
             // SAFETY: a successful direct-object lookup proves the range is reserved.

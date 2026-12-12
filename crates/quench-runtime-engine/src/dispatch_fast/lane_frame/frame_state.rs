@@ -18,6 +18,7 @@ macro_rules! vacant_frame {
             decisions: None,
             capture_slots: None,
             heap: None,
+            index_free_chain: None,
             frame_this: None,
             arguments: None,
             kept_binding: None,

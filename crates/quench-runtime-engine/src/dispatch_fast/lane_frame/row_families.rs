@@ -91,6 +91,7 @@ fn heap_frame<const ACC: u8>(cx: *mut LaneContext, r: Registers, view: Carried) 
     let heap: *const Vm = unsafe { vm(cx) };
     LaneFrame::<ACC> {
         heap: Some(heap),
+        index_free_chain: Some(unsafe { (*cx).binding.index_free_chain }),
         ..LaneFrame::<ACC>::new(r, view)
     }
 }
@@ -115,6 +116,7 @@ fn element_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     let heap: *const Vm = unsafe { vm(script) };
     Some(LaneFrame::<ACC> {
         heap: Some(heap),
+        index_free_chain: Some(unsafe { (*script).binding.index_free_chain }),
         element_span: (FLAG == FLAG_SET).then_some(script),
         ..LaneFrame::<ACC>::new(r, view)
     })
@@ -207,6 +209,7 @@ fn names_frame<const OP: u16, const ACC: u8, const FLAG: u8>(
     let window = quench_runtime::staged::window_base(i.imm());
     Some(LaneFrame::<ACC> {
         heap: Some(heap),
+        index_free_chain: Some(unsafe { (*cx).binding.index_free_chain }),
         arguments: Some((cx, FLAG)),
         kept,
         environment: Some(EnvironmentReads::of(cx, window)),

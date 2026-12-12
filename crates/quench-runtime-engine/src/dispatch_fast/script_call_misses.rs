@@ -48,14 +48,14 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let Some(target) = vm.linked_script_call_entry(r.get(i.b), &i.call_link) else {
             let Some(form) = resolved_call_form(cx, ip, i, r.get(i.b)) else { return exit(ip) };
-            sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
+            sibling!(cx, form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
         let target = unsafe { &*target };
         if target.entry != CallEntry::Activates {
             let form = entry_call_form(target.entry, i);
             requicken(cx, ip, form);
-            sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
+            sibling!(cx, form.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         let argc = call_argument_count::<ARGC>(i);
@@ -66,7 +66,7 @@ script_handler! {
             next!(cx, registers, base, Carried::script(cx))
         }
         if argc > FIXED_ARGUMENT_COPIES || !quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(argc)) {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         // The proof (`Admission::UNPROVEN`): the entry, which the link names, now admits the row's calls
         // from every site whose arguments it takes.
@@ -84,14 +84,14 @@ script_handler! {
                     next!(cx, registers, base, Carried::script(cx))
                 }
                 Some(Err(resumed)) => resume!(cx, resumed),
-                None => sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view)),
+                None => sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view)),
             }
         }
         entry.admission.0 &= !Admission::UNPROVEN;
         debug_assert!(entry.admission == vm.lane_stack.admission, "an admitted entry's word is the lane's");
         i.call_link.set(i.call_link.get() | PLAIN_LINK);
         let row = script_call_row(ARGC, PLAIN, returns);
-        sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
+        sibling!(cx, row.dispatch(), r, ip, Carried::script_in(cx, view))
     }
 }
 
@@ -153,32 +153,32 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
         if constructing_in_lane(vm, callee) {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
             let Some(form) = resolved_call_form(cx, ip, i, callee) else { return exit(ip) };
-            sibling!(form.dispatch(), r, ip, Carried::script_in(cx, view))
+            sibling!(cx, form.dispatch(), r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; a read resolves no target and collects nothing.
         let target = &unsafe { *target };
         if target.entry == CallEntry::Frame {
             let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
-            sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
+            sibling!(cx, row.dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if target.entry == CallEntry::Environment {
             // The site calls its environment target's form directly from now on.
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>());
-            sibling!(script_call_environment_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_environment_miss, r, ip, Carried::script_in(cx, view))
         }
         if target.settles() {
-            sibling!(script_call_settles_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_settles_miss, r, ip, Carried::script_in(cx, view))
         }
         if target.forwards() {
-            sibling!(script_call_keeping_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_keeping_miss, r, ip, Carried::script_in(cx, view))
         }
         // A receiver whose binding reads the heap takes the general form.
         let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
-            sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_general_miss, r, ip, Carried::script_in(cx, view))
         };
         let arguments = ImmediateLayout::call_window_base(i.imm());
         let argc = ImmediateLayout::argument_count(i.imm());
@@ -212,7 +212,7 @@ script_handler! {
                 || (returns && !returning_call_admitted(cx))
                 || vm.scope.with_entered
             {
-                sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
+                sibling!(cx, script_call_general_miss, r, ip, Carried::script_in(cx, view))
             }
             // SAFETY: the call's window of `r` holds its `argc` values.
             let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
@@ -246,7 +246,7 @@ script_handler! {
         let Some(target) = target.map(|target| unsafe { &*target }).filter(|target| {
             !matches!(target.entry, CallEntry::Frame | CallEntry::Environment | CallEntry::Settles) && !target.forwards()
         }) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
             return exit(ip);
@@ -274,14 +274,14 @@ script_handler! {
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
         if constructing_in_lane(vm, callee) {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         // The site's linked entry, which a fresh closure of a function already resolved relinks
         // (`Vm::linked_script_call_entry`); a callee with no target yet resolves in the full form.
         // No entry exists while the run calls no script functions, so that case takes the full
         // form too, which exits (`script_call_full_miss`).
         let Some(target) = vm.linked_script_call_entry(callee, &i.call_link) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         debug_assert!(unsafe { (*cx).script_calls });
         // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
@@ -289,7 +289,7 @@ script_handler! {
         if target.entry != CallEntry::Environment {
             // A site this form serves calls the full form once its callee's target differs.
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
             return exit(ip);
@@ -332,7 +332,7 @@ script_handler! {
         // SAFETY: as `Vm::script_call_entry`; the target is copied before anything allocates.
         let Some(target) = target.map(|target| unsafe { *target }).filter(ScriptCallTarget::settles) else {
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         // A returning call of a body that may suspend takes the general path, as

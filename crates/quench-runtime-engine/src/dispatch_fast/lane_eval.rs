@@ -262,7 +262,7 @@ script_handler! {
     #[inline(never)]
     fn direct_eval_row<>(cx, r, ip, i, view) {
         let Some(value) = direct_eval_in_window(cx, r, ip, i) else {
-            sibling!(direct_eval_miss, r, ip, Carried::script(cx))
+            sibling!(cx, direct_eval_miss, r, ip, Carried::script(cx))
         };
         resume!(cx, native_complete_in_lane(cx, ip, i, Some(value)))
     }

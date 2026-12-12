@@ -43,7 +43,7 @@ script_handler! {
         let slot = quench_runtime::staged::window_slot(i.imm());
         let mut stage = EnvSlotOpen(cx);
         if !quench_runtime::staged::environment::step_open_environment_slot_of(&mut stage, slot) {
-            sibling!(general_step_in_lane, r, ip, view)
+            sibling!(cx, general_step_in_lane, r, ip, view)
         }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }

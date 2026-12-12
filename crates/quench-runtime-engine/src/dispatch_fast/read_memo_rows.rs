@@ -19,7 +19,7 @@ script_handler! {
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         // A run that admits no read call leaves the memo to the next.
         if !unsafe { (*cx).script_calls } || (returns && !returning_call_admitted(cx)) {
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         }
         // The callee admitted against the memo's, then its steps (`MemoLane`); a returning call
         // writes its own register before it completes.
@@ -31,7 +31,7 @@ script_handler! {
         });
         let Some(value) = value.map(Value::from_bits) else {
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
-            sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
         if !returns {
             next!(cx, r, following(ip), Carried::script_in(cx, view))
@@ -64,9 +64,9 @@ script_handler! {
                     });
                     let Some(value) = value else {
                         if KIND == RETURNING_FIELD_POLYMORPHIC {
-                            sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
+                            sibling!(cx, returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                         }
-                        sibling!(row_returning_field_miss::<LEAF>, r, ip, Carried::script_in(cx, view))
+                        sibling!(cx, row_returning_field_miss::<LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)
                 }
@@ -75,13 +75,13 @@ script_handler! {
                     let value = field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b))
                         .and_then(|object| lane_frame::LaneFrame::<ACC_NONE>::private_value(cx, ip.addr(), code, object, i.imm()));
                     let Some(value) = value else {
-                        sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
+                        sibling!(cx, returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)
                 }
                 RETURNING_FIELD_NESTED => {
                     let Some(value) = nested_hit_in_lane(cx, r, ip, i) else {
-                        sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
+                        sibling!(cx, returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script_in(cx, view))
                     };
                     Some(value)
                 }
@@ -93,7 +93,7 @@ script_handler! {
                         Ok((registers, base)) => next!(cx, registers, base, Carried::script(cx)),
                         // A native getter that raised is not called again: the general path raises it.
                         Err(next) if (vm(cx)).lane.completion.is_raised() => next,
-                        Err(_) => sibling!(returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script(cx)),
+                        Err(_) => sibling!(cx, returning_miss::<RETURNING_FIELD, LEAF>, r, ip, Carried::script(cx)),
                     };
                 }
                 RETURNING_FIELD => match field_value_in_lane(cx, r, i) {

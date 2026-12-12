@@ -98,7 +98,7 @@ script_handler! {
         let callee = r.get(i.b);
         let native = match (unsafe { vm(cx) }).function_record(callee) {
             Some(FunctionRecord { kind: FunctionKind::Native(native), .. }) if native.is_array_callback() => *native,
-            _ => sibling!(native_call_miss, r, ip, Carried::script_in(cx, view)),
+            _ => sibling!(cx, native_call_miss, r, ip, Carried::script_in(cx, view)),
         };
         // SAFETY: the call's window is registers of the running function, which the native
         // call copies before anything can move them, or reads in place where nothing does
@@ -119,11 +119,11 @@ script_handler! {
     pub(super) fn call_math_miss<>(cx, r, ip, i, view) {
         let callee = r.get(i.b);
         let Some(mut body) = MathLane::of(unsafe { vm(cx) }, callee, i) else {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_call_miss, r, ip, Carried::script_in(cx, view))
         };
         let registers = r.0.expose_provenance() as u64;
         if step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), in_place_site(i), ()).is_none() {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_call_miss, r, ip, Carried::script_in(cx, view))
         }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
@@ -157,16 +157,16 @@ script_handler! {
         };
         let Some(entry) = entry else {
             if script_target_in_lane(cx, callee).is_some_and(|target| target.constructs()) {
-                sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
+                sibling!(cx, script_construct_miss, r, ip, Carried::script_in(cx, view))
             }
-            sibling!(native_construct_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_construct_miss, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: as `Vm::script_call_entry`; the planned construction below resolves no
         // target, and any other path copies the target first.
         let target = unsafe { &*entry };
         // A class constructor's target constructs with entry `Frame`, which its calls take.
         if !target.constructs() {
-            sibling!(native_construct_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, native_construct_miss, r, ip, Carried::script_in(cx, view))
         }
         // A planned construction, the common `new C(…)` or `return new C(…)`: the receiver
         // is the finished object, and the body completed with `undefined`.
@@ -196,7 +196,7 @@ script_handler! {
             // The site constructs a forwarding target: later runs enter the keeping
             // construction directly, which moves the record back for any other target.
             requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT_KEEPING as u16 }>());
-            sibling!(script_construct_keeping_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_construct_keeping_miss, r, ip, Carried::script_in(cx, view))
         }
         let built = if target.initializes() {
             match planned_construction_in_lane(vm, callee, r, i) {
@@ -251,7 +251,7 @@ script_handler! {
         let call = &mut LanePlannedConstruct::<false> { cx, r, i };
         match step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()) {
             Ok(()) => next!(cx, r, following(ip), Carried::script_in(cx, view)),
-            Err(Some(())) => sibling!(planned_construct_full_in_lane, r, ip, Carried::script_in(cx, view)),
+            Err(Some(())) => sibling!(cx, planned_construct_full_in_lane, r, ip, Carried::script_in(cx, view)),
             Err(None) => exit(ip),
         }
     }
@@ -265,7 +265,7 @@ script_handler! {
         let call = &mut LanePlannedConstruct::<true> { cx, r, i };
         if step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()).is_err() {
             requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>());
-            sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, script_construct_miss, r, ip, Carried::script_in(cx, view))
         }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
@@ -282,7 +282,7 @@ script_handler! {
             Ok(resumed) => resume!(cx, resumed),
             Err(Some(())) => {
                 requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>());
-                sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
+                sibling!(cx, script_construct_miss, r, ip, Carried::script_in(cx, view))
             }
             Err(None) => exit(ip),
         }
@@ -303,7 +303,7 @@ script_handler! {
             // the full form once its callee keeps nothing.
             Err(None) => {
                 requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
-                sibling!(script_call_full_miss, r, ip, Carried::script_in(cx, view))
+                sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
             }
         };
         let stage = &mut Concrete::new(std::ptr::null());
@@ -354,7 +354,7 @@ script_handler! {
             Err(Some(next)) => next,
             Err(None) => {
                 requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>());
-                sibling!(script_construct_miss, r, ip, Carried::script_in(cx, view))
+                sibling!(cx, script_construct_miss, r, ip, Carried::script_in(cx, view))
             }
         }
     }

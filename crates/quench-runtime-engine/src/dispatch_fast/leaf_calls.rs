@@ -32,7 +32,7 @@ script_handler! {
         debug_assert!(unsafe { (*cx).script_calls } || target.is_none());
         // SAFETY: as `Vm::script_call_entry`; nothing in the leaf resolves a target or collects.
         let Some(target) = target.map(|target| unsafe { &*target }) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script(cx))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script(cx))
         };
         // A site meeting other callees too calls each as its own form would: a plain
         // activation's in place, another leaf form's through it, any other through the
@@ -46,10 +46,10 @@ script_handler! {
                         next!(cx, registers, base, Carried::script(cx))
                     }
                     Some(Err(resumed)) => resume!(cx, resumed),
-                    None => sibling!(script_call_full_miss, r, ip, Carried::script(cx)),
+                    None => sibling!(cx, script_call_full_miss, r, ip, Carried::script(cx)),
                 }
             }
-            sibling!(other_leaf_form::<ARGC>(target.entry).dispatch(), r, ip, Carried::script(cx))
+            sibling!(cx, other_leaf_form::<ARGC>(target.entry).dispatch(), r, ip, Carried::script(cx))
         }
         // The proof: a leaf call runs its leaf here whether its cell holds a body or not, so the
         // proved form makes the same call; a leaf entry activates as `Activates` from a plain
@@ -68,14 +68,14 @@ script_handler! {
         // materializes (`materialize_leaf_in_lane`), which a binding past the receiver's own
         // bits could not.
         let Some(this) = leaf_this_in_lane(vm, target, LEAF, r.get(i.c)) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script(cx))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script(cx))
         };
         // The cached target is of the running program (`Vm::script_call_holds`).
         debug_assert!(!crosses_in_lane::<true>(cx, target));
         // An admitted target runs under no `with` scope (`LaneStack::refuse_cached_calls`).
         debug_assert!(!vm.scope.with_entered);
         let Some(argc) = leaf_window_argc(vm, target, ARGC) else {
-            sibling!(script_call_full_miss, r, ip, Carried::script(cx))
+            sibling!(cx, script_call_full_miss, r, ip, Carried::script(cx))
         };
         vm.programs.record_js_jit_lane_entry(target.program(), target.function);
         // SAFETY: the target is the running program's admitted leaf of form `LEAF`, whose

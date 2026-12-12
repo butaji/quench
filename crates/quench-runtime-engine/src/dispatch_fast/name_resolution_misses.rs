@@ -98,7 +98,7 @@ script_handler! {
             && code.function_get(function as usize).is_some_and(|function| function.names_resolve_statically(code))
             && vm.programs.names_are_global(unsafe { (*cx).program });
         if global {
-            sibling!(store_global_name_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, store_global_name_miss, r, ip, Carried::script_in(cx, view))
         }
         if code.function_get(function as usize).is_some_and(|body| body.call_plan(code).holds_window_scope()) {
             let scoped = lane_frame::scoped_store_row();
@@ -177,7 +177,7 @@ script_handler! {
                 }
             }
             quench_runtime::vm::field_cache::GlobalNameRead::Uninitialized => {}
-            quench_runtime::vm::field_cache::GlobalNameRead::Miss => sibling!(global_name_read_miss::<KIND>, r, ip, Carried::script_in(cx, view)),
+            quench_runtime::vm::field_cache::GlobalNameRead::Miss => sibling!(cx, global_name_read_miss::<KIND>, r, ip, Carried::script_in(cx, view)),
         }
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }

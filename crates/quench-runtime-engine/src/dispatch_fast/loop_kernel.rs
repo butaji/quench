@@ -395,7 +395,7 @@ script_handler! {
         // The loop's own records continue from where the kernel left the registers: its
         // head runs, then its test, which fails where the kernel ran the whole loop.
         loop_edge_step(&mut frame);
-        sibling!(kernel.original(), r, ip, Carried::script_in(cx, view))
+        sibling!(cx, kernel.original(), r, ip, Carried::script_in(cx, view))
     }
 }
 

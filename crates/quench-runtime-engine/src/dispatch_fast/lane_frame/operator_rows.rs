@@ -17,7 +17,7 @@ script_handler! {
     /// value itself.
     pub(crate) fn returning_operator_row<OP: u16, OPERATOR: u8, LEAF: u8, INT32: bool, MISS: u16>(cx, r, ip, i, view) {
         if i.a & !quench_runtime::bytecode::REGISTER_MASK != quench_runtime::bytecode::RETURN_REGISTER {
-            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
+            sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         }
         let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
         // The register's payload and the one constant the record holds (`Reads::of_jump`'s immediate),
@@ -35,7 +35,7 @@ script_handler! {
             quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, destination, left, right)
         };
         let Some(number) = number else {
-            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
+            sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
@@ -54,7 +54,7 @@ script_handler! {
                 };
                 resume!(cx, returned_in_lane::<LEAF>(cx, ip, value))
             }
-            Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view),
         }
     }
 }
@@ -108,13 +108,13 @@ script_handler! {
     #[inline(never)]
     pub(crate) fn equality_row<OP: u16, ACC: u8>(cx, r, ip, i, view) {
         let Some(operation) = Operation::decode_equality(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))) else {
-            sibling!(general_step_in_lane, r, ip, view)
+            sibling!(cx, general_step_in_lane, r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
         match quench_runtime::staged::step_of::<{ quench_runtime::staged::op_kind::EQUALITY }, _, _>(&mut stage, &mut frame, operation) {
             Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
-            Step::Control(_) | Step::Unresolved => sibling!(general_step_in_lane, r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(cx, general_step_in_lane, r, ip, view),
         }
     }
 }
@@ -144,7 +144,7 @@ script_handler! {
     pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let full: Handler = operator_row_full::<OP, ACC, OPERATOR, FORM>;
         if const { ACC != ACC_NONE || !(FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN || FORM == OPERANDS_PROVEN_INT32 || FORM == OPERANDS_GUARDED) } {
-            sibling!(full, r, ip, view)
+            sibling!(cx, full, r, ip, view)
         }
         // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
         // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
@@ -161,10 +161,10 @@ script_handler! {
         // A guarded pair of int32s runs the proven body here, its operands already decoded.
         let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
         if const { FORM == OPERANDS_GUARDED } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
-            sibling!(full, r, ip, view)
+            sibling!(cx, full, r, ip, view)
         }
         if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left, &edge).is_none() {
-            sibling!(full, r, ip, view)
+            sibling!(cx, full, r, ip, view)
         }
         let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
         let proven = const { FORM == OPERANDS_PROVEN || FORM == OPERANDS_GUARDED };
@@ -177,7 +177,7 @@ script_handler! {
         } else {
             quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
         };
-        let Some(number) = number else { sibling!(full, r, ip, view) };
+        let Some(number) = number else { sibling!(cx, full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
         frame.general = false;
@@ -187,7 +187,7 @@ script_handler! {
         frame.operands_int = true;
         match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => next!(cx, r, following(ip), Carried { acc: Slot::of(Value::from_bits(value)), ..view }),
-            Step::Control(_) | Step::Unresolved => sibling!(full, r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(cx, full, r, ip, view),
         }
     }
 }
@@ -226,11 +226,11 @@ script_handler! {
             let (left, right) = unsafe { (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked()) };
             let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
             if r.int(left, &edge).is_some() && r.int(right, &edge).is_some() {
-                sibling!(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN).dispatch(), r, ip, view)
+                sibling!(cx, lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN).dispatch(), r, ip, view)
             }
             let general = lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS);
             requicken(cx, ip, general);
-            sibling!(general.dispatch(), r, ip, view)
+            sibling!(cx, general.dispatch(), r, ip, view)
         }
         let (left, right) = (Operand(i.b), Operand(i.c));
         let number = if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
@@ -240,7 +240,7 @@ script_handler! {
         };
         let Some(number) = number else {
             requicken(cx, ip, generic);
-            sibling!(generic.dispatch(), r, ip, view)
+            sibling!(cx, generic.dispatch(), r, ip, view)
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
@@ -293,7 +293,7 @@ script_handler! {
                     resume!(cx, general_step(cx, r, ip, view))
                 };
                 requicken(cx, ip, widened);
-                sibling!(widened.dispatch(), r, ip, view)
+                sibling!(cx, widened.dispatch(), r, ip, view)
             }
         }
     }

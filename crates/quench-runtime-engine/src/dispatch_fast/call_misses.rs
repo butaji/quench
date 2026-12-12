@@ -234,18 +234,18 @@ script_handler! {
             }) => *native,
             // A script callee runs by the frame call row.
             _ => match frame_call_row(cx, i) {
-                Some(row) => sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view)),
+                Some(row) => sibling!(cx, row.dispatch(), r, ip, Carried::script_in(cx, view)),
                 None => return exit(ip),
             },
         };
         if matches!(native, Native::FunctionCall | Native::FunctionBoundCall) {
-            sibling!(function_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, function_call_miss, r, ip, Carried::script_in(cx, view))
         }
         if matches!(native, Native::FunctionApply | Native::ReflectApply) {
-            sibling!(apply_call_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, apply_call_miss, r, ip, Carried::script_in(cx, view))
         }
         if native == Native::ReflectGet {
-            sibling!(reflect_get_call_handler().dispatch(), r, ip, Carried::script_in(cx, view))
+            sibling!(cx, reflect_get_call_handler().dispatch(), r, ip, Carried::script_in(cx, view))
         }
         if native == Native::AsyncGeneratorNext
             && let Some(resumed) = async_requests::async_generator_next_in_lane(cx, r, ip, i)
@@ -376,6 +376,6 @@ script_handler! {
             let rest = vm.rest_parameter_array(unsafe { std::slice::from_raw_parts(kept, usize::from(count)) });
             r.set(window, rest);
         }
-        sibling!(call_spread_miss, r, ip, view)
+        sibling!(cx, call_spread_miss, r, ip, view)
     }
 }

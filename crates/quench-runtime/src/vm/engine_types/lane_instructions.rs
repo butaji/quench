@@ -368,6 +368,7 @@ pub struct LaneBinding {
     /// (`retire_lane_binding`), for its owning Host.
     pub retire: unsafe fn(*mut ()),
     pub object_base: *const Object,
+    pub index_free_chain: *const u64,
 }
 
 /// What a lane run starts from.

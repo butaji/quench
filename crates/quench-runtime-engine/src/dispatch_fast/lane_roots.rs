@@ -217,7 +217,7 @@ impl Vm {
             script_constructs: start.script_constructs,
             tiers_run: self.tiers_run_in_lanes(),
             ahead_rebinds: self.rebinds_ahead(&start),
-            returns_script_frame: false, // on only where `inline_calls` is
+            returns_script_frame: false,
             instance: Value::DELETED,
             walks: NO_LANE_WALKS,
             wasm_table: NO_WASM_RUN_TABLE,
@@ -287,6 +287,8 @@ impl Vm {
                 .unwrap_or(std::ptr::null()),
             resume: resume_lane_binding,
             retire: retire_lane_binding,
+            index_free_chain: quench_runtime::tier_surface::index_free_chain_link_address()
+                as *const u64,
         }
     }
 

@@ -61,7 +61,7 @@ lane_handler! {
         {
             resume!(cx, resumed)
         }
-        sibling!(return_general_in_lane, r, ip, view)
+        sibling!(cx, return_general_in_lane, r, ip, view)
     }
 }
 
@@ -173,7 +173,7 @@ lane_handler! {
         ) {
             resume!(cx, resumed)
         }
-        sibling!(return_other_in_lane, r, ip, view)
+        sibling!(cx, return_other_in_lane, r, ip, view)
     }
 }
 

@@ -87,7 +87,7 @@ script_handler! {
         let tier = field_site_tier_in_lane(unsafe { vm(cx) }, code, i);
         let mut stage = LaneLocalFieldMiss { cx, ip, i, tier };
         let Some(value) = quench_runtime::staged::property::step_local_field_miss_of(&mut stage) else {
-            sibling!(row_get_field_miss, r, ip, Carried::script(cx))
+            sibling!(cx, row_get_field_miss, r, ip, Carried::script(cx))
         };
         r.set(i.a, value);
         next!(cx, r, following(ip), Carried::script(cx))

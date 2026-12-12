@@ -97,6 +97,7 @@ pub(crate) type Handler = extern "rust-preserve-none" fn(
     Slot<isize>,
     quench_runtime::value::IntegerEncoding,
     Slot<Value>,
+    *mut LaneContext,
 ) -> Ip;
 
 /// A plain `#[thread_local]` cell. `thread_local!` in this position-independent rlib reads

@@ -83,7 +83,7 @@ macro_rules! target_prefix_row {
                 ($flag:expr) => {{
                     let fields = LaneFields::<$prefix, { $flag }>(prefix_i);
                     let Some(operation) = row_step!(decode $prefix, { $flag }, fields) else {
-                        sibling!(general_step_in_lane, $r, $at, $carried)
+                        sibling!($cx, general_step_in_lane, $r, $at, $carried)
                     };
                     let mut stage = Concrete::new(std::ptr::null());
                     let mut frame =
@@ -111,6 +111,7 @@ macro_rules! target_prefix_row {
                             $at = following($at);
                         }
                         Step::Control(_) | Step::Unresolved => sibling!(
+                            $cx,
                             const { row_miss::<{ $flag }>(LaneFields::<$prefix>::OPCODE) }.dispatch(),
                             $r,
                             $at,
@@ -169,7 +170,7 @@ macro_rules! target_test {
             (_, decoded) => decoded,
         };
         let Some(operation) = decoded else {
-            sibling!(general_step_in_lane, $r, $at, $carried)
+            sibling!($cx, general_step_in_lane, $r, $at, $carried)
         };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = row_frame::<$test, ACC_NONE, FLAG_UNREAD>($cx, $r, $at, $test_i, $carried);
@@ -196,6 +197,7 @@ macro_rules! target_test {
                 next!($cx, $r, following($at), $carried)
             }
             Step::Control(_) | Step::Unresolved => sibling!(
+                $cx,
                 const { row_miss::<FLAG_UNREAD>(LaneFields::<$test>::OPCODE) }.dispatch(),
                 $r,
                 $at,
@@ -267,7 +269,7 @@ macro_rules! target_run {
             // code, fixed at install in the record's `mode` (`TARGET_TEST_SHIFT`), names its shared instance; any other is rare.
             // SAFETY: `$ip` is the handler's own record.
             let code = (unsafe { (*$ip).mode } >> TARGET_TEST_SHIFT) as usize & 15;
-            if code != 0 { sibling!(TARGET_TESTS[code - 1], $r, at, carried) }
+            if code != 0 { sibling!($cx, TARGET_TESTS[code - 1], $r, at, carried) }
             target_run!(@rare $rare, $cx, $r, at, carried);
         }
         test_run!(None::<Comparison>, None::<bool>)

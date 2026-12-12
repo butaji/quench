@@ -206,7 +206,7 @@ script_handler! {
         };
         let frame = InlinedFrame { identity: i.mode, passed: count(0), fill: count(FILL_SHIFT) };
         if step_inlined_call_of(&mut quench_runtime::staged::Concrete::new(std::ptr::null()), words, frame, ()).is_none() {
-            sibling!(leave_inlined as Handler, r, ip, view)
+            sibling!(cx, leave_inlined as Handler, r, ip, view)
         }
         next!(cx, r, following(ip), view)
     }

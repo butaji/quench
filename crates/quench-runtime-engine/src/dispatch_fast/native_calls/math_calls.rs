@@ -63,7 +63,7 @@ script_handler! {
     pub(crate) fn math_native_miss<ROW: u8>(cx, r, ip, i, view) {
         let mut body = MathLane { call: const { math_row_call(ROW) }, count: usize::from(ImmediateLayout::argument_count(i.imm())) };
         if in_place_call(cx, r, i, const { math_slot(ROW) }, const { math_row_native(ROW) }, &mut body).is_none() {
-            sibling!(call_math_miss, r, ip, Carried::script_in(cx, view))
+            sibling!(cx, call_math_miss, r, ip, Carried::script_in(cx, view))
         }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }

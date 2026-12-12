@@ -6,7 +6,6 @@ macro_rules! next {
     ($cx:expr, $r:expr, $ip:expr, $view:expr) => {{
         let ip: Ip = $ip;
         let view: Carried = $view;
-        let _ = $cx;
         become handler(ip)(
             $r,
             ip,
@@ -14,6 +13,7 @@ macro_rules! next {
             view.memory.reach,
             view.integers,
             view.acc,
+            $cx,
         );
     }};
 }
@@ -31,7 +31,7 @@ macro_rules! next {
 /// then keeps no state across a slow path that needs more registers.
 #[cfg(quench_lane_tail_calls)]
 macro_rules! sibling {
-    ($handler:expr, $r:expr, $ip:expr, $view:expr) => {{
+    ($cx:expr, $handler:expr, $r:expr, $ip:expr, $view:expr) => {{
         let view: Carried = $view;
         become $handler(
             $r,
@@ -40,13 +40,14 @@ macro_rules! sibling {
             view.memory.reach,
             view.integers,
             view.acc,
+            $cx,
         );
     }};
 }
 
 #[cfg(not(quench_lane_tail_calls))]
 macro_rules! sibling {
-    ($handler:expr, $r:expr, $ip:expr, $view:expr) => {{
+    ($cx:expr, $handler:expr, $r:expr, $ip:expr, $view:expr) => {{
         let view: Carried = $view;
         return $handler(
             $r,
@@ -55,6 +56,7 @@ macro_rules! sibling {
             view.memory.reach,
             view.integers,
             view.acc,
+            $cx,
         );
     }};
 }
@@ -98,22 +100,22 @@ macro_rules! jump_on_edge {
 /// `$view` the current memory view.
 macro_rules! lane_handler {
     ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
-        lane_handler!(@define bytes [context_in_lane()] $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
+        lane_handler!(@define $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
     };
-    (@define $bytes:ident [$context:expr] $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
+    (@define $(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
         $(#[$meta])*
         #[allow(unused_variables)]
         $vis extern "rust-preserve-none" fn $name<$(const $param: $ty),*>(
             $r: Registers,
             $ip: Ip,
-            $bytes: *mut u8,
+            bytes: *mut u8,
             reach: Slot<isize>,
             integers: quench_runtime::value::IntegerEncoding,
             acc: Slot<Value>,
+            $cx: *mut LaneContext,
         ) -> Ip {
-            let $cx: *mut LaneContext = $context;
             let $view = Carried {
-                memory: MemoryView { bytes: $bytes, reach },
+                memory: MemoryView { bytes, reach },
                 integers,
                 acc,
             };
@@ -124,24 +126,15 @@ macro_rules! lane_handler {
     };
 }
 
-/// `lane_handler!` for a handler only JavaScript views dispatch: the run's context comes
-/// from the carried view (`MemoryView::script`) rather than the thread-local load.
 macro_rules! script_handler {
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
-        lane_handler!(@define bytes [{
-            let cx: *mut LaneContext = bytes.cast();
-            debug_assert_eq!(cx, context_in_lane(), "a JavaScript view carries its context");
-            cx
-        }] $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
+    ($($tt:tt)*) => {
+        lane_handler!($($tt)*);
     };
 }
 
-/// `lane_handler!` for a handler whose records a Wasm view also dispatches: the prologue takes
-/// the view's bytes (`MemoryView::script` makes them the lane context) and the body reads the
-/// thread's where its record is a Wasm one (`thread_context_row`).
 macro_rules! view_handler {
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
-        lane_handler!(@define bytes [{ bytes.cast::<LaneContext>() }] $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
+    ($($tt:tt)*) => {
+        lane_handler!($($tt)*);
     };
 }
 
@@ -180,14 +173,8 @@ macro_rules! sharded_handler {
 /// (`LaneView::specialize_leaf_returns`): a leaf's records are JavaScript, so its form takes
 /// the context as `script_handler!` does, and only the others load it.
 macro_rules! return_handler {
-    ($(#[$meta:meta])* $vis:vis fn $name:ident<$($param:ident: $ty:ty),*>($cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) $body:block) => {
-        lane_handler!(@define bytes [if LEAF == NOT_LEAF {
-            context_in_lane()
-        } else {
-            let cx: *mut LaneContext = bytes.cast();
-            debug_assert_eq!(cx, context_in_lane(), "a JavaScript view carries its context");
-            cx
-        }] $(#[$meta])* $vis fn $name<$($param: $ty),*>($cx, $r, $ip, $i, $view) $body);
+    ($($tt:tt)*) => {
+        lane_handler!($($tt)*);
     };
 }
 
@@ -244,7 +231,7 @@ macro_rules! lane_at_header {
         if held.kind() == RowKind::NONE || held.kind() == RETIRED_HEADER.kind() {
             next!($cx, $r, $header, Carried::script($cx))
         }
-        sibling!(held.dispatch(), $r, $header, Carried::script($cx))
+        sibling!($cx, held.dispatch(), $r, $header, Carried::script($cx))
     }};
 }
 

@@ -129,7 +129,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
         // proved call (`call_frame`, `CallFrame::call_hand_over`).
         if const { call_form(MISS).is_some() } {
             // A call row's records are JavaScript, whose view carries its context (`script_handler!`).
-            debug_assert_eq!(view.memory.bytes.cast::<LaneContext>(), context_in_lane(), "a JavaScript view carries its context");
+            debug_assert_eq!(view.memory.bytes.cast::<LaneContext>(), cx, "a JavaScript view carries its context");
             // The call decoder reads a returning call's flag itself (`Invocation::of`).
             let fields = LaneFields::<OP>(i);
             let decoded = match const { LaneFields::<OP>::OPCODE.staged() } {
@@ -138,7 +138,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
                 _ => None,
             };
             let Some(operation) = decoded else {
-                sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
+                sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view)
             };
             let mut stage = Concrete::new(std::ptr::null());
             let mut frame = call_frame::<OP, ACC, MISS>(cx, r, ip, i, view);
@@ -158,16 +158,16 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
                 // The frame activated the callee (`CallFrame::call_hand_over`): its first record, as the
                 // proved handlers continue (`script_call_prove_miss`, `script_call_leaf_prove_miss`).
                 Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),
-                Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
+                Step::Control(_) | Step::Unresolved => sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view),
             }
         }
         // A record whose result carries flags is its miss's (`returning_row` completes a return).
         if const { LaneFields::<OP>::OPCODE.result_layout().allowed_flags() != 0 } && i.a > quench_runtime::bytecode::REGISTER_MASK {
-            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
+            sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         }
         let fields = LaneFields::<OP>(i);
         let Some(operation) = row_step!(decode OP, FLAG_UNREAD, fields) else {
-            sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view)
+            sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view)
         };
         let step = if const { literal_row(LaneFields::<OP>::OPCODE) } {
             literal_step::<OP, ACC, FLAG_UNREAD>(cx, r, ip, view, operation)
@@ -192,7 +192,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
             Step::Control(LaneControl::Edge(Edge::Leave)) => return exit(ip),
             // A transfer resumes the register file the frame switched to.
             Step::Control(LaneControl::Resumed(resumed)) => resume!(cx, resumed),
-            Step::Control(_) | Step::Unresolved => sibling!(const { protocol_miss(MISS) }.dispatch(), r, ip, view),
+            Step::Control(_) | Step::Unresolved => sibling!(cx, const { protocol_miss(MISS) }.dispatch(), r, ip, view),
         }
     }
 }
