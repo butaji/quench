@@ -446,3 +446,18 @@ fn diff_41_wave3_retained_nil_one_field_record_and_root_capture() {
     "#,
     );
 }
+
+#[test]
+fn diff_42_string_method_site_reread_through_the_metatable() {
+    // A string method site read again once specialized answers through the string metatable's
+    // `__index` (the `string` table), not the metatable's own names (AWFY Json's `input:sub`).
+    assert_matches_lua(
+        "string_method_site_reread",
+        r#"
+        local function first(s) return s:sub(1, 1), s:len(), s:upper() end
+        for i = 1, 8 do print(first("ab" .. i)) end
+        local P = setmetatable({}, { __index = function() return nil end })
+        print(("x"):rep(3), P.missing)
+    "#,
+    );
+}
