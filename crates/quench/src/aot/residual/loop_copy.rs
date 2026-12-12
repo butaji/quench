@@ -100,8 +100,8 @@ impl Emitter<'_, '_> {
         })
     }
 
-    /// Emits the fast copy of the copy `copy`'s span, then its guard. The guard's head loads and stepped addresses come
-    /// first, since the fast copy reads them as values of the block it is entered from.
+    /// Emits the guard of the copy `copy`, then the fast copy of its span. The guard's head loads and stepped addresses
+    /// come first, since the fast copy reads them as values of the block it is entered from; its branch closes the block.
     pub(super) fn emit_copy(&mut self, copy: usize) -> Result<(), String> {
         let (head, latch) = (
             self.copies[copy].version.head,
@@ -110,6 +110,7 @@ impl Emitter<'_, '_> {
         self.b.switch_to_block(self.copies[copy].guard);
         self.emit_guard_loads(copy)?;
         self.emit_steps(copy)?;
+        self.emit_guard(copy)?;
         self.active = Some(copy);
         self.skipped = None;
         let test = self.copies[copy].version.counter.test;
@@ -132,6 +133,6 @@ impl Emitter<'_, '_> {
         }
         self.active = None;
         self.vars.steps.clear();
-        self.emit_guard(copy)
+        Ok(())
     }
 }

@@ -22,15 +22,13 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    /// Emits the test of the copy `copy`'s guard and the branch to the fast or checked head, in its guard block.
+    /// Emits the test of the copy `copy`'s guard and the branch to the fast or checked head, closing its guard block.
     pub(super) fn emit_guard(&mut self, copy: usize) -> Result<(), String> {
-        let guard = self.copies[copy].guard;
         let head = self.copies[copy].version.head;
         let fast = self.copies[copy]
             .entry()
             .ok_or("a loop head no fast block reaches")?;
         let checked = self.blocks[head].ok_or("a loop head no block reaches")?;
-        self.b.switch_to_block(guard);
         let holds = self.guard_holds(copy)?;
         code::branch(self.b, holds, fast, checked);
         Ok(())
