@@ -127,8 +127,6 @@ static NEXT: AtomicU32 = AtomicU32::new(1);
 static MAP: Mutex<Option<FxHashMap<u64, u32>>> = Mutex::new(None);
 
 const CACHE_BITS: u32 = 12;
-/// The Fibonacci multiplier that spreads a header word over the cache's slots.
-const CACHE_HASH_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 static CACHE: [AtomicU32; 1 << CACHE_BITS] = [const { AtomicU32::new(0) }; 1 << CACHE_BITS];
 
 /// The base address of the table, entry `id` at `id * 8` past it.
@@ -173,7 +171,7 @@ pub(crate) fn intern(word: u64) -> u32 {
     if word == 0 {
         return 0;
     }
-    let slot = (word.wrapping_mul(CACHE_HASH_MULTIPLIER) >> (u64::BITS - CACHE_BITS)) as usize;
+    let slot = crate::fibonacci::slot(word, CACHE_BITS);
     // Acquire pairs with `intern_slow`'s Release store to `CACHE[slot]`, establishing happens-before
     // for the non-atomic table read in `self::word(id)`.
     let id = CACHE[slot].load(Ordering::Acquire);

@@ -14,8 +14,8 @@ const TEMPLATE_TEXTS: usize = 2;
 const PARTS_KNOWN_LIMIT: usize = 64;
 /// Direct-mapped entries of `ConcatMemo`.
 const CONCAT_MEMO_ENTRIES: usize = 256;
-/// The odd multiplier (2^64 / golden ratio) and right-key rotation spreading a key pair.
-const CONCAT_MEMO_MIX: (u64, u32) = (0x9e37_79b9_7f4a_7c15, 17);
+/// The rotation of a right key that spreads a key pair before Fibonacci hashing.
+const CONCAT_MEMO_ROTATION: u32 = 17;
 
 /// The string ids of a `string_of_parts` read in order, how many of them are texts, and the
 /// Number with its place among the parts.
@@ -44,9 +44,10 @@ impl ConcatMemo {
 
     #[inline(always)]
     fn index(left: u64, right: u64) -> usize {
-        let (multiplier, rotation) = CONCAT_MEMO_MIX;
-        let mixed = (left ^ right.rotate_left(rotation)).wrapping_mul(multiplier);
-        (mixed >> (u64::BITS - CONCAT_MEMO_ENTRIES.trailing_zeros())) as usize
+        crate::fibonacci::slot(
+            left ^ right.rotate_left(CONCAT_MEMO_ROTATION),
+            CONCAT_MEMO_ENTRIES.trailing_zeros(),
+        )
     }
 }
 

@@ -229,15 +229,11 @@ struct Reservation {
     cycle: u32,
 }
 
-/// The multiplier of Fibonacci hashing: the 32-bit golden ratio, odd.
-const FIBONACCI_HASH_MULTIPLIER: u32 = 0x9E37_79B9;
-
 impl Reservation {
     #[inline(always)]
     fn index(start: usize) -> usize {
         // Fibonacci hashing: reserved runs lie a few classes apart.
-        ((start as u32).wrapping_mul(FIBONACCI_HASH_MULTIPLIER)
-            >> (u32::BITS - RESERVATIONS.trailing_zeros())) as usize
+        crate::fibonacci::slot32(start as u32, RESERVATIONS.trailing_zeros())
     }
 }
 

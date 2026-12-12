@@ -82,6 +82,7 @@ pub mod dense_map;
 pub mod float_layout;
 #[doc(hidden)]
 pub mod folded_roots;
+pub mod fibonacci;
 pub mod fnv;
 #[doc(hidden)]
 #[cfg(feature = "test-support")]

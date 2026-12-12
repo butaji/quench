@@ -237,9 +237,8 @@ impl FieldCacheSet {
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(in crate::vm) fn get(&self, receiver: u32, holder: u32) -> Option<FieldCache> {
-        let key = field_cache_layout::pair_key(receiver, holder);
         if let Some(entries) = &self.overflow {
-            return entries.get(&key).copied();
+            return entries.get(receiver, holder);
         }
         self.recorded()
             .find(|entry| entry.receiver == receiver && entry.holder == holder)
@@ -247,18 +246,8 @@ impl FieldCacheSet {
     }
     pub(super) fn insert(&mut self, cache: FieldCache) {
         self.holds_own |= cache.holder == NO_FIELD_HOLDER;
-        let key = field_cache_layout::pair_key(cache.receiver, cache.holder);
         if let Some(entries) = &mut self.overflow {
-            let room = entries.len() < FIELD_MEGAMORPHIC_LIMIT;
-            match entries.entry(key) {
-                std::collections::hash_map::Entry::Occupied(mut slot) => {
-                    slot.insert(cache);
-                }
-                std::collections::hash_map::Entry::Vacant(slot) if room => {
-                    slot.insert(cache);
-                }
-                std::collections::hash_map::Entry::Vacant(_) => {}
-            }
+            entries.insert(cache);
             return;
         }
         if let Some(entry) = self.entries[..usize::from(self.len)]
@@ -270,16 +259,9 @@ impl FieldCacheSet {
             self.entries[usize::from(self.len)] = cache;
             self.len += 1;
         } else {
-            let mut entries = FxHashMap::default();
-            entries.extend(
-                self.entries
-                    .iter()
-                    .map(|entry| {
-                        (field_cache_layout::pair_key(entry.receiver, entry.holder), *entry)
-                    }),
-            );
-            entries.insert(key, cache);
-            self.overflow = Some(Box::new(entries));
+            let mut entries = field_overflow::OverflowEntries::of(&self.entries);
+            entries.insert(cache);
+            self.overflow = Some(entries);
         }
     }
     #[cfg(test)]
