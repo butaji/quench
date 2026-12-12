@@ -39,7 +39,7 @@ impl Heap {
     }
 
     /// Marks the object `word` points at or into, if it is a heap object not yet marked: a cell of the class its page
-    /// holds, below the page's last cell, here; a large object's on its cold way (`mark_spanned`).
+    /// holds, here; a large object's on its cold way (`mark_spanned`).
     ///
     /// # Safety
     /// The run's one thread owns the heap.
@@ -55,15 +55,15 @@ impl Heap {
             // SAFETY: the caller's contract.
             return unsafe { self.mark_spanned(page, trace) };
         };
-        let page_start = self.base + (page << PAGE_SHIFT);
+        // SAFETY: the span table covers the heap.
+        let start = self.base + ((unsafe { *self.spans.add(page) } as usize) << PAGE_SHIFT);
         let cell =
-            (((word - page_start) as u64 * u64::from(cut.reciprocal)) >> RECIPROCAL_SHIFT) as usize;
-        if cell >= usize::from(cut.cells) {
-            return trace;
-        }
+            (((word - start) as u64 * u64::from(cut.reciprocal)) >> RECIPROCAL_SHIFT) as usize;
         let size = usize::from(cut.bytes);
-        // SAFETY: the cell lies in the heap; the caller's contract.
-        unsafe { self.mark_object((page_start + cell * size, size), kind < CLASSES, trace) }
+        // SAFETY: the cell starts in the run; one in the tail past its last cell (a word no object holds, as a number
+        // may look like) reaches at most a cell into the next page or the reservation's slack (`HEAP_SLACK_PAGES`),
+        // and its mark is cleared with the run's (`sweep`): it keeps what it names, which is only memory.
+        unsafe { self.mark_object((start + cell * size, size), kind < CLASSES, trace) }
     }
 
     /// `mark_word` on a page no class holds: the large object it starts or continues, or nothing in the pool's.

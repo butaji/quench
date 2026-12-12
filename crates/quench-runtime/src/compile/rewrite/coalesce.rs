@@ -137,7 +137,8 @@ fn finish_coalescing(
 ) -> bool {
     if live_exact {
         debug_assert!(
-            liveness::analyze_transfers(function, &analysis.transfers) == analysis.live,
+            liveness::analyze_successors(function, &analysis.transfers, &analysis.successors)
+                == analysis.live,
             "coalesced liveness matches the code"
         );
         *current = Some(CodeFacts::Live(analysis));

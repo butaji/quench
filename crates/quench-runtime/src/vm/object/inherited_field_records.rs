@@ -3,8 +3,8 @@
 use super::*;
 
 impl Vm {
-    /// Records `cache` as the site's newest inherited entry. An entry for its receiver shape
-    /// is replaced in place; a site holding `INHERITED_FIELD_CACHE_WAYS` entries reuses its
+    /// Records `cache` as the site's newest inherited entry. An entry for its receiver shape and
+    /// prototype is replaced in place; a site holding `INHERITED_FIELD_CACHE_WAYS` entries reuses its
     /// oldest one's storage, so a site's entries stay bounded however many shapes reach it.
     /// `shapes` are the entry's chain, which the cache interns (`Dependencies::intern_inherited_chain`).
     pub(super) fn record_inherited_field(
@@ -41,7 +41,7 @@ impl Vm {
         if self.needs_meta_index_fallback(receiver) {
             return None;
         }
-        let (index, cache) = self.inherited_entry_for(site, receiver.shape())?;
+        let (index, cache) = self.inherited_entry_for(site, receiver)?;
         if function_receiver && !cache.function_links {
             return None;
         }
@@ -80,9 +80,14 @@ impl Vm {
         Some((hit, index, Some(proof)))
     }
 
-    /// The entry of the inherited field cache site `site` recorded for the receiver shape `shape`,
-    /// with its index, following the site's chain of entries.
-    fn inherited_entry_for(&self, site: usize, shape: u32) -> Option<(u32, &InheritedFieldCache)> {
+    /// The entry of the inherited field cache site `site` recorded for `receiver`'s shape and
+    /// prototype, with its index, following the site's chain of entries.
+    fn inherited_entry_for(
+        &self,
+        site: usize,
+        receiver: &Object,
+    ) -> Option<(u32, &InheritedFieldCache)> {
+        let (shape, prototype) = (receiver.shape(), receiver.proto_link());
         // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other
         // index was installed together with its entry.
         let mut index = unsafe { self.field.inherited_indices.get_unchecked(site) };
@@ -92,7 +97,7 @@ impl Vm {
             }
             // SAFETY: a site's index names a recorded entry (`record_inherited_field`).
             let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-            if cache.receiver == shape {
+            if cache.receiver == shape && cache.prototype == prototype {
                 return Some((index, cache));
             }
             index = cache.next;
@@ -238,16 +243,17 @@ impl Vm {
             && !self.needs_meta_index_fallback(object)
     }
 
-    /// The entry `inherited_field` starts from for a receiver of `shape` reading `atom`: no chain
-    /// and no answer yet.
+    /// The entry `inherited_field` starts from for `receiver` reading `atom`: no chain and no
+    /// answer yet.
     fn inherited_field_entry(
-        shape: u32,
+        receiver: &Object,
         atom: Atom,
         function_links: bool,
         builtin_answers: bool,
     ) -> InheritedFieldCache {
         InheritedFieldCache {
-            receiver: shape,
+            receiver: receiver.shape(),
+            prototype: receiver.proto_link(),
             atom,
             chain: 0,
             depth: 0,
@@ -284,7 +290,7 @@ impl Vm {
         }
         let function_links = self.function_links_answer(atom);
         let cache = Self::inherited_field_entry(
-            object.shape(),
+            object,
             atom,
             function_links,
             self.builtin_answers_atom(atom),

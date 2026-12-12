@@ -38,6 +38,11 @@ snapshot_enum!(promise_rejection: crate::heap::PromiseRejectionPhase {
 });
 snapshot_enum!(lexical_binding_kind: crate::bytecode::LexicalBindingKind { Mutable, Immutable, FunctionName, PrivateName });
 
+/// The stack data tag of a call-site record, the third `StackData` variant.
+const STACK_DATA_CALL_SITE_TAG: u8 = 2;
+/// The call-site name tag of an anonymous call site, the third `CallSiteName` variant.
+const CALL_SITE_ANONYMOUS_TAG: u8 = 2;
+
 /// The cell tags, in the order `Cell` declares its variants.
 mod tag {
     pub(super) const ARRAY_BUFFER: u8 = 2;
@@ -214,7 +219,7 @@ fn read_call_site(reader: &mut Reader<'_>) -> SnapshotResult<CallSiteRecord> {
     let name = match reader.u8()? {
         0 => CallSiteName::Callable(reader.value()?),
         1 => CallSiteName::Static(JsString::read_snapshot(reader)?),
-        2 => CallSiteName::Anonymous,
+        CALL_SITE_ANONYMOUS_TAG => CallSiteName::Anonymous,
         _ => return Err(SnapshotError("invalid snapshot call site name".into())),
     };
     Ok(CallSiteRecord {
@@ -242,7 +247,7 @@ fn read_stack_data(reader: &mut Reader<'_>) -> SnapshotResult<StackData> {
             },
         },
         1 => StackData::Formatted(reader.value()?),
-        2 => StackData::CallSite(read_call_site(reader)?),
+        STACK_DATA_CALL_SITE_TAG => StackData::CallSite(read_call_site(reader)?),
         _ => return Err(SnapshotError("invalid snapshot stack data".into())),
     })
 }

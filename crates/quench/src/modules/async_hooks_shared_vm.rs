@@ -29,6 +29,10 @@ pub(crate) use resource_init::*;
 mod scopes;
 pub(crate) use scopes::*;
 
+#[path = "async_hooks_shared_vm/public.rs"]
+mod public;
+pub(crate) use public::*;
+
 pub(super) const ASYNC_ID: &str = "\0quench:async_hooks:id";
 pub(super) const MANUAL_DESTROY: &str = "\0quench:async_hooks:manualDestroy";
 pub(super) const TRIGGER_ID: &str = "\0quench:async_hooks:trigger";
@@ -308,7 +312,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 
     let api = super::async_hook_registry_shared_vm::initialize(context)?;
     let module = context
-        .with_startup_intrinsics(|context| super::async_hooks_public::build(context, api))?;
+        .with_startup_intrinsics(|context| public::build(context, api))?;
     let queue_destroy = context.host_function(crate::host::shared_vm::operation!(
         "asyncQueueDestroyAsyncId",
     ))?;

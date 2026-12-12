@@ -19,6 +19,7 @@ mod private_read;
 mod raw;
 
 use ffi::{EVP_PKEY_eq, EVP_PKEY_private_check};
+use crate::modules::crypto_secret_job_shared_vm::BITS_PER_BYTE;
 use pqc::octet_param;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,7 +235,7 @@ impl OwnedKey {
             let ec = key.ec_key()?;
             Ok(ec
                 .private_key()
-                .to_vec_padded(ec.group().degree().div_ceil(8) as i32)?)
+                .to_vec_padded(ec.group().degree().div_ceil(BITS_PER_BYTE) as i32)?)
         } else {
             Ok(key.raw_private_key()?)
         }

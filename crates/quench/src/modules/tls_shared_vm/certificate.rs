@@ -113,7 +113,7 @@ fn escaped_utf8_name(value: &str) -> String {
             ',' => out.push_str("\\u002c"),
             character if character.is_control() => {
                 let code = character as u32;
-                if code <= 0xff {
+                if code <= LATIN1_ESCAPE_MAX {
                     out.push_str(&format!("\\u00{code:02x}"));
                 } else {
                     out.push_str(&format!("\\u{code:04x}"));
@@ -217,7 +217,7 @@ fn registered_id(object: *mut openssl_sys::ASN1_OBJECT) -> Option<String> {
         return None;
     }
     let required = unsafe { openssl_sys::OBJ_obj2txt(std::ptr::null_mut(), 0, object, 1) };
-    if required <= 0 || required > 4096 {
+    if required <= 0 || required > MAX_REGISTERED_ID_LEN {
         return None;
     }
     let mut buffer = vec![0u8; required as usize + 1];
@@ -227,6 +227,10 @@ fn registered_id(object: *mut openssl_sys::ASN1_OBJECT) -> Option<String> {
     (written > 0).then(|| String::from_utf8_lossy(&buffer[..written as usize]).into_owned())
 }
 
+/// Longest dotted OID text `OBJ_obj2txt` may report, bounding the buffer allocated for it.
+const MAX_REGISTERED_ID_LEN: std::ffi::c_int = 4096;
+/// Largest code point written as a two-digit `\u00XX` escape (Latin-1).
+const LATIN1_ESCAPE_MAX: u32 = 0xff;
 /// ASN.1 universal tags of the string types that OtherName values carry.
 const ASN1_UTF8STRING_TAG: std::ffi::c_int = 12;
 const ASN1_IA5STRING_TAG: std::ffi::c_int = 22;

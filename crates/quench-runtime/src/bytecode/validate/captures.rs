@@ -65,7 +65,7 @@ pub(super) fn selective_capture_layout_is_eligible(
     script_root: Option<bool>,
     atoms: &super::super::AtomTable,
 ) -> bool {
-    let has_closure = function.makes_closure();
+    let has_closure = super::super::makes_closure_in(function.scanned_instructions());
     let captured = function
         .selective_capture_slots
         .as_deref()

@@ -1,7 +1,10 @@
 //! `node:punycode` in Rust: Punycode.js (RFC 3492 Bootstring), which lib/punycode.js is.
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{node_state, Context};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
+
+mod decode;
+use decode::decode_points;
 
 /// Punycode.js's `version`.
 const VERSION: &str = "2.1.0";
@@ -14,6 +17,17 @@ const DAMP: u32 = 700;
 const INITIAL_BIAS: u32 = 72;
 const INITIAL_N: u32 = 0x80;
 const DELIMITER: u16 = b'-' as u16;
+/// ASCII code units of the digits `0`-`9` and the letters `A`-`Z` and `a`-`z`.
+const DIGIT_ZERO: u16 = b'0' as u16;
+const DIGIT_NINE: u16 = b'9' as u16;
+const UPPER_A: u16 = b'A' as u16;
+const UPPER_Z: u16 = b'Z' as u16;
+const LOWER_A: u16 = b'a' as u16;
+const LOWER_Z: u16 = b'z' as u16;
+/// The distance from an upper-case letter to its lower-case form: the ASCII case bit.
+const ASCII_CASE_OFFSET: u16 = LOWER_A - UPPER_A;
+/// The digit values of the letters `a`-`z` (0 to 25); the digits `0`-`9` take 26 to 35.
+const LETTERS: u32 = 26;
 /// The largest value Punycode.js's integers hold (`0x7FFFFFFF`).
 const MAX_INT: u32 = i32::MAX as u32;
 /// Code points at least this large are not basic.
@@ -71,21 +85,18 @@ fn threshold(k: u32, bias: u32) -> u32 {
 
 fn basic_to_digit(unit: u16) -> u32 {
     match unit {
-        0x30..=0x39 => 26 + u32::from(unit - 0x30),
-        0x41..=0x5a => u32::from(unit - 0x41),
-        0x61..=0x7a => u32::from(unit - 0x61),
+        DIGIT_ZERO..=DIGIT_NINE => LETTERS + u32::from(unit - DIGIT_ZERO),
+        UPPER_A..=UPPER_Z => u32::from(unit - UPPER_A),
+        LOWER_A..=LOWER_Z => u32::from(unit - LOWER_A),
         _ => BASE,
     }
 }
 
 fn digit_to_basic(digit: u32) -> u16 {
-    const LOWERCASE_A: u32 = b'a' as u32;
-    const DIGIT_ZERO: u32 = b'0' as u32;
-    const LETTERS: u32 = 26;
     (if digit < LETTERS {
-        LOWERCASE_A + digit
+        u32::from(LOWER_A) + digit
     } else {
-        DIGIT_ZERO + digit - LETTERS
+        u32::from(DIGIT_ZERO) + digit - LETTERS
     }) as u16
 }
 
@@ -100,75 +111,13 @@ fn ucs2_encode(points: &[u32]) -> Vec<u16> {
     let mut units = Vec::with_capacity(points.len());
     for &point in points {
         match char::from_u32(point) {
-            Some(character) => units.extend(character.encode_utf16(&mut [0; 2]).iter()),
+            Some(character) => {
+                units.extend(character.encode_utf16(&mut [0; char::MAX_LEN_UTF16]).iter())
+            }
             None => units.push(point as u16),
         }
     }
     units
-}
-
-/// The basic code points before the last delimiter, which `decode` copies through.
-fn decode_basic_units(input: &[u16], basic: usize) -> Result<Vec<u32>, Failure> {
-    let mut output = Vec::with_capacity(input.len());
-    for &unit in &input[..basic] {
-        if u32::from(unit) >= BASIC_LIMIT {
-            return Err(Failure::NotBasic);
-        }
-        output.push(u32::from(unit));
-    }
-    Ok(output)
-}
-
-/// Reads one generalized variable-length integer of the delta stream, adding it to `i`.
-fn read_delta(input: &[u16], index: &mut usize, mut i: u32, bias: u32) -> Result<u32, Failure> {
-    let mut w = 1u32;
-    let mut k = BASE;
-    loop {
-        let unit = *input.get(*index).ok_or(Failure::InvalidInput)?;
-        *index += 1;
-        let digit = basic_to_digit(unit);
-        if digit >= BASE {
-            return Err(Failure::InvalidInput);
-        }
-        if digit > (MAX_INT - i) / w {
-            return Err(Failure::Overflow);
-        }
-        i += digit * w;
-        let t = threshold(k, bias);
-        if digit < t {
-            return Ok(i);
-        }
-        if w > MAX_INT / (BASE - t) {
-            return Err(Failure::Overflow);
-        }
-        w *= BASE - t;
-        k += BASE;
-    }
-}
-
-/// `punycode.decode`: the code points a Punycode string encodes.
-fn decode_points(input: &[u16]) -> Result<Vec<u32>, Failure> {
-    let basic = input
-        .iter()
-        .rposition(|unit| *unit == DELIMITER)
-        .unwrap_or(0);
-    let mut output = decode_basic_units(input, basic)?;
-    let (mut i, mut n, mut bias) = (0u32, INITIAL_N, INITIAL_BIAS);
-    let mut index = if basic > 0 { basic + 1 } else { 0 };
-    while index < input.len() {
-        let old = i;
-        i = read_delta(input, &mut index, i, bias)?;
-        let out = output.len() as u32 + 1;
-        bias = adapt(i - old, out, old == 0);
-        if i / out > MAX_INT - n {
-            return Err(Failure::Overflow);
-        }
-        n += i / out;
-        i %= out;
-        output.insert(i as usize, n);
-        i += 1;
-    }
-    Ok(output)
 }
 
 /// The encoder's running state (RFC 3492 `encode`): the next code point `n`, the pending
@@ -315,8 +264,8 @@ fn to_unicode_units(input: &[u16]) -> Result<Vec<u16>, Failure> {
             let lower: Vec<u16> = label[prefix.len()..]
                 .iter()
                 .map(|unit| {
-                    if (0x41..=0x5a).contains(unit) {
-                        unit + 0x20
+                    if (UPPER_A..=UPPER_Z).contains(unit) {
+                        unit + ASCII_CASE_OFFSET
                     } else {
                         *unit
                     }

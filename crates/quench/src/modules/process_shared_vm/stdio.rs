@@ -1,6 +1,7 @@
 //! Standard streams: the terminal facts, `process.stdout`/`stderr` streams, their writes and ends, and `process._rawDebug`.
 
 use super::*;
+use crate::modules::js::THIRD_ARGUMENT;
 use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
 /// Whether the stream's descriptor is a terminal, as `isTTY`.
@@ -66,7 +67,7 @@ pub(crate) fn stdio_end(
         (chunk, Some(encoding)) if context.is_callable_rooted(encoding)? => {
             (chunk, None, Some(encoding))
         }
-        (chunk, encoding) => (chunk, encoding, args.get(2).copied()),
+        (chunk, encoding) => (chunk, encoding, args.get(THIRD_ARGUMENT).copied()),
     };
     if let Some(chunk) = chunk {
         write_end_chunk(context, stream, chunk, encoding)?;

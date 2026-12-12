@@ -1,5 +1,8 @@
 //! Native callbackify lifecycle: call original, settle, queue, invoke.
 use crate::modules::js::{get, set};
+
+/// A promise settles one way or the other, so a callbackified call attaches two handlers.
+const SETTLEMENT_HANDLERS: usize = 2;
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -68,7 +71,7 @@ pub(crate) fn callbackified(
     }
     let promise = context.call_rooted(original, receiver, &args[..args.len() - 1])?;
     let then = get(context, promise, "then")?;
-    let mut handlers = Vec::with_capacity(2);
+    let mut handlers = Vec::with_capacity(SETTLEMENT_HANDLERS);
     for rejection in [false, true] {
         let rejection = context.boolean(rejection);
         let data = context.array_rooted(&[callback, receiver, rejection])?;

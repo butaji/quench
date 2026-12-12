@@ -31,7 +31,7 @@ impl Vm {
         if let Some((_, cache)) = self.field_add_entry(site, shape, atom) {
             let (target_shape, slot) = (cache.target_shape, cache.slot);
             debug_assert!(self.class_field_is_plain_add(object, key));
-            self.apply_cached_field_add(object, shape, target_shape, slot, value);
+            self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
         }
         self.define_field_missed(p, object, atom, value, site, shape, function)

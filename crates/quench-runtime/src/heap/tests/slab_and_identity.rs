@@ -49,7 +49,7 @@ fn slab_local_free_bitmap_reuses_slots_across_slab_boundaries() {
     }
 
     assert_eq!(heap.collect([]), []);
-    assert_eq!(heap.free_slots, slot_count);
+    assert_eq!(heap.free_slots(), slot_count);
 
     let first = heap.alloc(Cell::Error("first".into()));
     let second = heap.alloc(Cell::Error("second".into()));
@@ -57,7 +57,7 @@ fn slab_local_free_bitmap_reuses_slots_across_slab_boundaries() {
     assert_eq!(first.heap_index(), Some((slot_count - 1) as u32));
     assert_eq!(second.heap_index(), Some((slot_count - 2) as u32));
     assert_eq!(third.heap_index(), Some((slot_count - 3) as u32));
-    assert_eq!(heap.free_slots, slot_count - 3);
+    assert_eq!(heap.free_slots(), slot_count - 3);
 }
 
 #[test]

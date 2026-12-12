@@ -1,3 +1,4 @@
+use crate::bitset::{ConstBitSet, words_for};
 use crate::bytecode::{
     FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, ImmediateRole,
     InstructionField, Op, Operand, Register, Superinstruction, WideInstruction,
@@ -23,9 +24,8 @@ pub(super) use roots::live_masks;
 pub(crate) use roots::mark_register_roots;
 pub(crate) use roots::{derive_entry_live_keeping, register_roots_from};
 use solve::LiveMask;
-pub use solve::{
-    add_suspended_exception_roots, analyze_graph, analyze_transfers, analyze_wide_with,
-};
+pub(super) use solve::analyze_successors;
+pub use solve::{add_suspended_exception_roots, analyze_graph, analyze_wide_with};
 
 /// The registers a `RegisterSet` covers. Liveness, and with it root maps, register promotion
 /// and move coalescing, covers only functions whose registers fit.
@@ -142,13 +142,16 @@ pub(super) fn live_out(
 /// superinstruction (`uses`, `definitions`). Most instructions are of such ops.
 #[derive(Clone, Copy)]
 struct FixedTransfer {
-    /// The fields, in `InstructionField::ALL` order, whose register the op reads.
-    reads: [bool; 3],
-    /// The fields, in that order, whose register the op writes.
-    writes: [bool; 3],
+    /// The fields, by their index in `InstructionField::ALL`, whose register the op reads.
+    reads: FieldSet,
+    /// The fields, by that index, whose register the op writes.
+    writes: FieldSet,
     reads_result: bool,
     has_result: bool,
 }
+
+/// One bit per instruction field, in `InstructionField::ALL` order.
+type FieldSet = ConstBitSet<{ words_for(InstructionField::ALL.len()) }>;
 
 /// Whether `op`'s immediate is a packed operand pair or window, or an indexed one whose reads
 /// are not fixed.
@@ -162,8 +165,8 @@ impl FixedTransfer {
         if has_packed_or_indexed_immediate(op) {
             return None;
         }
-        let mut reads = [false; 3];
-        let mut writes = [false; 3];
+        let mut reads = FieldSet::empty();
+        let mut writes = FieldSet::empty();
         let mut index = 0;
         while index < InstructionField::ALL.len() {
             let layout = op.field_layout(InstructionField::ALL[index]);
@@ -178,8 +181,12 @@ impl FixedTransfer {
                 | FieldLayout::NumericLocalTarget => return None,
                 _ => {}
             }
-            reads[index] = layout.reads_register();
-            writes[index] = layout.writes_register();
+            if layout.reads_register() {
+                reads.insert(index);
+            }
+            if layout.writes_register() {
+                writes.insert(index);
+            }
             index += 1;
         }
         Some(Self {
@@ -192,11 +199,11 @@ impl FixedTransfer {
 
     /// The registers of `instruction`'s fields that `flags` marks.
     #[inline(always)]
-    fn registers(instruction: WideInstruction, flags: [bool; 3]) -> RegisterSet {
+    fn registers(instruction: WideInstruction, fields: FieldSet) -> RegisterSet {
         let mut set = RegisterSet::default();
         let mut index = 0;
-        while index < flags.len() {
-            if flags[index] {
+        while index < InstructionField::ALL.len() {
+            if fields.contains(index) {
                 set |= register_bit(instruction.field_value(InstructionField::ALL[index]));
             }
             index += 1;

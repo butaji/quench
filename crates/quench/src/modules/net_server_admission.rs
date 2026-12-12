@@ -1,5 +1,5 @@
 //! Admission and connection counts follow the original net.Server callback.
-use crate::modules::js::{get, node_state, set};
+use crate::modules::js::{THIRD_ARGUMENT, get, node_state, set};
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 fn emit(
@@ -64,7 +64,7 @@ pub(crate) fn on_connection(
 ) -> Result<RootId, RootedError> {
     let receiver = args[0];
     let error = args[1];
-    let handle = args[2];
+    let handle = args[THIRD_ARGUMENT];
     let owner_key = super::net_reference_shared_vm::owner_symbol(context)?;
     let server = context.get_property_rooted(receiver, owner_key)?;
     if context.truthy_rooted(error)? {

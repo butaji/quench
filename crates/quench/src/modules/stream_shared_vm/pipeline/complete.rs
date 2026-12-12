@@ -133,3 +133,13 @@ fn call_back(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     }
     Ok(())
 }
+
+/// Counts `count` more finishes on the pipeline record.
+pub(crate) fn add_finishes(
+    c: &mut Context<'_>,
+    record: RootId,
+    count: f64,
+) -> Result<(), RootedError> {
+    let current = number(c, record, "finishCount")?;
+    put_number(c, record, "finishCount", current + count)
+}

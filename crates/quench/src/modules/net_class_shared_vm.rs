@@ -4,7 +4,9 @@
 //! module's operation table (its function data) for the transport operations it projects.
 
 use crate::host::shared_vm::MarkedOperation;
-use crate::modules::js::{arg, call_method, get, is_undefined, set, Context, Outcome};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_undefined, set,
+};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "net_class_shared_vm/connect.rs"]
@@ -375,7 +377,7 @@ fn invoke_or_callback(
 }
 
 pub(crate) fn socket_write_chunk(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, callback) = (arg(c, args, 0), arg(c, args, 2));
+    let (chunk, callback) = (arg(c, args, 0), arg(c, args, THIRD_ARGUMENT));
     invoke_or_callback(c, "write", &[this, chunk, callback], callback)?;
     Ok(c.undefined())
 }
@@ -383,8 +385,8 @@ pub(crate) fn socket_write_chunk(c: &mut Context<'_>, this: RootId, args: &[Root
 pub(crate) fn socket_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let chunk = arg(c, args, 0);
     let mut encoding = arg(c, args, 1);
-    let mut callback = arg(c, args, 2);
-    let accounted = arg(c, args, 3);
+    let mut callback = arg(c, args, THIRD_ARGUMENT);
+    let accounted = arg(c, args, FOURTH_ARGUMENT);
     if c.is_callable_rooted(encoding)? {
         callback = encoding;
         encoding = c.undefined();
@@ -403,7 +405,7 @@ pub(crate) fn socket_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
 pub(crate) fn socket_end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let mut chunk = arg(c, args, 0);
     let mut encoding = arg(c, args, 1);
-    let mut callback = arg(c, args, 2);
+    let mut callback = arg(c, args, THIRD_ARGUMENT);
     if c.is_callable_rooted(chunk)? {
         callback = chunk;
         chunk = c.undefined();
@@ -416,7 +418,11 @@ pub(crate) fn socket_end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 }
 
 pub(crate) fn server_rejection(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (error, event, socket) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (error, event, socket) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     if c.string_text(event)?.as_deref() == Some("connection") {
         call_method(c, socket, "destroy", &[error])?;
     } else {

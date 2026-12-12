@@ -20,8 +20,6 @@ use crate::{
     step::Verdict,
 };
 
-/// The crate whose test generates and holds the predictions (`Emit` is private to it).
-const PACKAGE: &str = "quench-runtime-engine";
 const TEST: &str = "ir_predict";
 /// The report, under the cargo target directory.
 const REPORT: &str = "ir-predict.txt";
@@ -46,7 +44,8 @@ struct Joined<'a> {
 }
 
 pub fn run(config: &Config) -> Verdict {
-    let tally = runtime_tests::package_tally(config, PACKAGE, PROFILE, &[TEST.to_owned()])?;
+    // The engine's test generates and holds the predictions (`Emit` is private to it).
+    let tally = runtime_tests::tally(config, &runtime_tests::ENGINE, PROFILE, &[TEST])?;
     if !tally.failed.is_empty() {
         return Err(tally.excerpt);
     }

@@ -6,6 +6,7 @@
 
 use super::frame::{self, flags, ErrorCode, Kind, SettingId};
 use super::hpack::{Decoder, Encoder, Field};
+use crate::modules::half_close::HalfClose;
 use crate::modules::net_socket_options::MILLISECONDS_PER_SECOND;
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
@@ -187,8 +188,7 @@ pub(super) enum StreamPhase {
 struct Stream {
     send_window: i64,
     recv_unacked: i64,
-    local_closed: bool, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with a half-close enum (Open, LocalClosed, ...) shared with the peer side; delete this bool.
-    remote_closed: bool,
+    close: HalfClose,
     /// Data awaiting the window, and how much of the first chunk was already framed.
     queue: VecDeque<Vec<u8>>,
     sent_of_first: usize,
@@ -208,7 +208,7 @@ impl Stream {
     /// Whether flushing would frame something for this stream: data the windows allow, or
     /// the end of a drained stream.
     fn sendable(&self, connection_window: i64) -> bool {
-        if self.local_closed || !self.head_sent {
+        if self.close.is_local_closed() || !self.head_sent {
             return false;
         }
         if self.queue.is_empty() {

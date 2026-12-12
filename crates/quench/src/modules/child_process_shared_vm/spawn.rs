@@ -267,7 +267,6 @@ impl Streams {
             reap: Some(reap),
             stdout_terminal: !stdio[STDOUT].piped(),
             stderr_terminal: !stdio[STDERR].piped(),
-            exit: None,
         }
     }
 }

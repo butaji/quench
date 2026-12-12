@@ -168,8 +168,7 @@ pub(super) fn module_record(
     let map = get(context, api, "map")?;
     let setter = get(context, api, "set")?;
     context.call_rooted(setter, map, &[module, parent])?;
-    let loaded = context.boolean(false); // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): insert the record as CJS enum Absent/Loading/Loaded/Failed with one load transition; derive module.loaded from it.
-    set(context, module, "loaded", loaded)?;
+    set_load_state(context, module, LoadState::Loading)?; // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): insert the record as CJS enum Absent/Loading/Loaded/Failed with one load transition; derive module.loaded from it.
     let children = context.array_rooted(&[])?;
     set(context, module, "children", children)?;
     let paths = crate::modules::module_shared_vm::node_search_paths(directory)
@@ -299,6 +298,23 @@ pub(super) fn set(
             "cannot set module property {name}"
         )))
     }
+}
+
+/// A CommonJS record's load lifecycle; the record's `loaded` property is derived from it.
+#[derive(Clone, Copy)]
+pub(super) enum LoadState {
+    Loading,
+    Loaded,
+}
+
+/// The one load transition: writes the record's `loaded` from its state.
+pub(super) fn set_load_state(
+    context: &mut Context<'_>,
+    module: RootId,
+    state: LoadState,
+) -> Result<(), RootedError> {
+    let loaded = context.boolean(matches!(state, LoadState::Loaded));
+    set(context, module, "loaded", loaded)
 }
 
 /// Installs the record's hot-reload handle when the file is watched for hot replacement.

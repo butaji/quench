@@ -5,7 +5,9 @@
 //! handle's parts own the bytes, so slices share them.
 
 use crate::modules::blob_binding_shared_vm as binding;
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{
+    Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, put,
+};
 use crate::modules::webstreams_shared_vm::{
     self as web, Brand, ClassMember, WebError, custom_inspect, deferred, install, literal, record,
     rejected_with, throw,
@@ -14,7 +16,13 @@ use crate::{
     modules::host_members::{captured, current, function, members},
     modules::js::node_state,
 };
+use quench_runtime::units::HEX_DIGITS_PER_BYTE;
 use quench_runtime::{RootId, RootedError};
+
+/// The declared parameter count of the `File` constructor `(fileBits, fileName, options)`.
+const FILE_LENGTH: u32 = 2;
+/// The declared parameter count of a `[util.inspect.custom]` method `(depth, options)`.
+pub(crate) const INSPECT_CUSTOM_LENGTH: u32 = 2;
 
 members!(
     Member,
@@ -144,7 +152,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let blob = class(c, Member::BlobConstruct, BLOB, 0, Member::BlobInspect)?;
     let prototype = get(c, blob, "prototype")?;
     install(c, prototype, &BLOB_MEMBERS)?;
-    let file = class(c, Member::FileConstruct, FILE, 2, Member::FileInspect)?;
+    let file = class(c, Member::FileConstruct, FILE, FILE_LENGTH, Member::FileInspect)?;
     let file_prototype = get(c, file, "prototype")?;
     install(c, file_prototype, &FILE_MEMBERS)?;
     c.set_prototype_rooted(file_prototype, prototype)?;
@@ -167,7 +175,12 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
     let registry = get(c, symbol, "for")?;
     let description = c.string_rooted("nodejs.util.inspect.custom");
     let key = c.call_rooted(registry, symbol, &[description])?;
-    let function = web::method_function(c, inspect, "[nodejs.util.inspect.custom]", 2)?;
+    let function = web::method_function(
+        c,
+        inspect,
+        "[nodejs.util.inspect.custom]",
+        INSPECT_CUSTOM_LENGTH,
+    )?;
     c.define_data_property_rooted(prototype, key, function, true, false, true)?;
     Ok(constructor)
 }
@@ -303,7 +316,7 @@ fn clamp(
 fn slice(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = this_blob(c, this)?;
     let length = web::num(c, state, LENGTH)?;
-    let (start, end, kind) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (start, end, kind) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     let start = clamp(c, start, length, 0.0)?;
     let end = clamp(c, end, length, length)?;
     let kind = if is_undefined(c, kind) {
@@ -350,7 +363,7 @@ fn random_uuid() -> String {
     bytes[UUID_VERSION_BYTE] = (bytes[UUID_VERSION_BYTE] & UUID_VERSION_MASK) | UUID_VERSION_4;
     bytes[UUID_VARIANT_BYTE] =
         (bytes[UUID_VARIANT_BYTE] & UUID_VARIANT_MASK) | UUID_VARIANT_RFC4122;
-    let mut text = String::with_capacity(UUID_BYTES * 2 + UUID_GROUP_ENDS.len());
+    let mut text = String::with_capacity(UUID_BYTES * HEX_DIGITS_PER_BYTE + UUID_GROUP_ENDS.len());
     for (index, byte) in bytes.iter().enumerate() {
         if UUID_GROUP_ENDS.contains(&index) {
             text.push('-');

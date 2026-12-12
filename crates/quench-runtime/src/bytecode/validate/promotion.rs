@@ -11,7 +11,7 @@ pub(super) fn promoted_local_layout_is_valid(
         return true;
     }
     let has_dynamic_local_resolution = resolves_promoted_by_name(function, promoted);
-    let makes_closures = function.makes_closure();
+    let makes_closures = super::super::makes_closure_in(function.scanned_instructions());
     promotion_eligible(
         function,
         atoms,

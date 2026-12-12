@@ -49,20 +49,37 @@ pub(super) unsafe fn resume_lane_binding(context: *mut ()) {
     unsafe { (*cx).binding.object_base = base };
 }
 
+/// Whether the running frame of `function` keeps its local `slot` as the binding itself (any slot where
+/// `None`): a function other than the root, or the root's own binding of `slot`
+/// (`ResidualProgram::root_slot_is_own_binding`), which no global or import rule reads past.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline(always)]
+pub(super) unsafe fn frame_binds_slot(
+    cx: *mut LaneContext,
+    function: u32,
+    slot: Option<u16>,
+) -> bool {
+    function != quench_runtime::vm::ROOT_FUNCTION_ID
+        || slot
+            .is_some_and(|slot| unsafe { &*(*cx).code }.root_slot_is_own_binding(usize::from(slot)))
+}
+
 /// The storage of the running frame's captured environment (`LaneContext::frame_storage`),
-/// for a frame run of a function other than the root whose frame holds one; `None` leaves
-/// the access to the heap.
+/// where it binds `slot` there (`frame_binds_slot`); `None` leaves the access to the heap.
 ///
 /// # Safety
 /// Callers receive a raw pointer so no `&'static mut` aliases `vm(cx)`.
 #[inline(always)]
 pub(super) fn frame_storage_in_lane(
     cx: *mut LaneContext,
+    slot: Option<u16>,
 ) -> Option<*mut quench_runtime::tier_surface::EnvironmentSlots> {
     let vm = unsafe { vm(cx) };
     let index = unsafe { (*cx).frame() };
     let frame = &vm.frames[index];
-    if !frame.captured || frame.function == quench_runtime::vm::ROOT_FUNCTION_ID {
+    if !frame.captured || !unsafe { frame_binds_slot(cx, frame.function, slot) } {
         return None;
     }
     let known = unsafe { (*cx).walks.frame_storage };

@@ -57,22 +57,47 @@ fn non_string_request_error(
     Ok(context.throw(error))
 }
 
+/// A request's resolved file, and whether the requesting module keeps it as its resolution.
+pub(super) enum Resolution {
+    Found(PathBuf),
+    Recorded { parent: PathBuf, target: PathBuf },
+}
+
 pub(super) fn resolve_filename(
     context: &mut Context<'_>,
     specifier: &str,
     parent: RootId,
 ) -> Result<PathBuf, RootedError> {
-    resolve_filename_in(context, specifier, parent, None)
+    let resolution = resolve_filename_in(context, specifier, parent, None)?;
+    record_resolution(context, specifier, resolution)
+}
+
+/// Records the resolution a parent keeps, then yields the file it names.
+pub(super) fn record_resolution(
+    context: &mut Context<'_>,
+    specifier: &str,
+    resolution: Resolution,
+) -> Result<PathBuf, RootedError> {
+    match resolution {
+        Resolution::Found(target) => Ok(target),
+        Resolution::Recorded { parent, target } => {
+            node_host(context)
+                .record_module_resolution(&parent, specifier, &target)
+                .map_err(RootedError::host)?;
+            Ok(target)
+        }
+    }
 }
 
 /// `Module._resolveFilename`: `lookup` holds `options.paths`, the directories a request
-/// resolves from in order instead of its parent's directory. // AUDIT(TOD-2544 #57) open work order (do it, then delete this comment; never delete it unfixed): return a Resolution value here and record it once at the caller, not in this fn
+/// resolves from in order instead of its parent's directory. Only a request without `lookup`
+/// that resolves from a parent with a filename is kept as that parent's resolution.
 pub(super) fn resolve_filename_in(
     context: &mut Context<'_>,
     specifier: &str,
     parent: RootId,
     lookup: Option<&[PathBuf]>,
-) -> Result<PathBuf, RootedError> {
+) -> Result<Resolution, RootedError> {
     let filename = get(context, parent, "filename")?;
     let filename = context.string_text(filename)?;
     #[cfg(feature = "native-execution")]
@@ -81,19 +106,18 @@ pub(super) fn resolve_filename_in(
             .as_deref()
             .and_then(|parent| node_host(context).embedded_resolution(Path::new(parent), specifier))
         {
-            return Ok(target);
+            return Ok(Resolution::Found(target));
         }
     }
-    let resolved =
-        resolve_filename_from_host(context, specifier, parent, lookup, filename.as_deref());
-    if lookup.is_none() {
-        if let (Some(parent), Ok(target)) = (filename.as_deref(), &resolved) {
-            node_host(context)
-                .record_module_resolution(Path::new(parent), specifier, target)
-                .map_err(RootedError::host)?;
-        }
-    }
-    resolved
+    let target =
+        resolve_filename_from_host(context, specifier, parent, lookup, filename.as_deref())?;
+    Ok(match filename {
+        Some(parent) if lookup.is_none() => Resolution::Recorded {
+            parent: PathBuf::from(parent),
+            target,
+        },
+        _ => Resolution::Found(target),
+    })
 }
 
 /// The directory a request resolves from: the requesting file's, else its parent's `path`.

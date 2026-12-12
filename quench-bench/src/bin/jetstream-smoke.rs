@@ -42,10 +42,11 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const COLD_ENVIRONMENT: &[(&str, &str)] = &[("XDG_CACHE_HOME", "/dev/null")];
 
 fn main() -> ExitCode {
+    const ERROR_EXIT_CODE: u8 = 2;
     let mut args = env::args().skip(1);
     let Some(quench) = args.next() else {
         eprintln!("usage: jetstream-smoke QUENCH_NODE [--no-jit] [TEST...]");
-        return ExitCode::from(2);
+        return ExitCode::from(ERROR_EXIT_CODE);
     };
     let (no_jit, tests): (Vec<String>, Vec<String>) = args.partition(|arg| arg == "--no-jit");
     let tests: Vec<String> = if tests.is_empty() {
@@ -55,13 +56,13 @@ fn main() -> ExitCode {
     };
     if let Some(unknown) = tests.iter().find(|test| !known(test)) {
         eprintln!("jetstream-smoke: unknown JetStream test {unknown}");
-        return ExitCode::from(2);
+        return ExitCode::from(ERROR_EXIT_CODE);
     }
     let prelude =
         env::temp_dir().join(format!("jetstream-smoke-prelude-{}.js", std::process::id()));
     if let Err(error) = fs::write(&prelude, jetstream::prelude()) {
         eprintln!("jetstream-smoke: cannot write the prelude: {error}");
-        return ExitCode::from(2);
+        return ExitCode::from(ERROR_EXIT_CODE);
     }
     let failures = tests
         .iter()

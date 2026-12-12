@@ -1,7 +1,10 @@
 //! SSL_CTX ownership is weakly tied to its VM object; SSL streams retain OpenSSL refs.
-use crate::{host::NodeHost, modules::js::node_state};
+use crate::{
+    host::NodeHost,
+    modules::js::{THIRD_ARGUMENT, node_state},
+};
 use foreign_types::ForeignTypeRef;
-use openssl::ssl::{NameType, Ssl, SslContextBuilder};
+use openssl::ssl::{NameType, Ssl, SslContextBuilder, SslOptions, SslSessionCacheMode};
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
 use std::sync::OnceLock;
 #[path = "contexts/alpn.rs"]
@@ -179,11 +182,10 @@ pub(crate) fn initialize(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    use openssl::ssl::{SslOptions, SslSessionCacheMode};
     let index = owner(context, receiver)?;
     let protocol = args.first().copied().unwrap_or_else(|| context.undefined());
     let min = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let max = args.get(2).copied().unwrap_or_else(|| context.undefined());
+    let max = args.get(THIRD_ARGUMENT).copied().unwrap_or_else(|| context.undefined());
     let min = raw_version(context, min)?;
     let max = raw_version(context, max)?;
     let max = if max == 0 {

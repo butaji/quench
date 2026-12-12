@@ -14,6 +14,7 @@ use super::{
     size_algorithm, this_state, throw, upon,
 };
 use crate::modules::host_members::{function, members};
+use crate::modules::js::THIRD_ARGUMENT;
 use crate::modules::webstreams_shared_vm::publish_class;
 use quench_runtime::{RootId, RootedError};
 
@@ -400,7 +401,13 @@ fn start_transformer(
 fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let transformer = dictionary(c, args, 0, "transformer", Dictionary::Objects)?;
     let writable_strategy = dictionary(c, args, 1, "writableStrategy", Dictionary::ObjectsAndNull)?;
-    let readable_strategy = dictionary(c, args, 2, "readableStrategy", Dictionary::ObjectsAndNull)?;
+    let readable_strategy = dictionary(
+        c,
+        args,
+        THIRD_ARGUMENT,
+        "readableStrategy",
+        Dictionary::ObjectsAndNull,
+    )?;
     reject_type_members(c, transformer)?;
     let start = optional(c, transformer, "start")?;
     let readable_high_water_mark = optional(c, readable_strategy, HIGH_WATER_MARK)?;

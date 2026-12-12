@@ -1,5 +1,6 @@
 //! Running a batch of stage cases on worker threads, each case in its own test process under a timeout.
 use super::*;
+use quench_test262::bounded_run::{Bounded, run_bounded};
 
 /// The test process of one case: `executable` run as a test worker on `path` with its piped
 /// stderr, under the timeout the worker reads.
@@ -26,47 +27,11 @@ fn run_test_with_timeout(
     path: &Path,
     timeout: Duration,
 ) -> Result<Result<(), String>, String> {
-    let mut child = spawn_worker(executable, root, path, timeout)?; // AUDIT(TOD-2545 #60) open work order (do it, then delete this comment; never delete it unfixed): replace the spawn and kill logic with the one shared bounded-run primitive (argv, timeout, stderr to status plus output) used by all five runners.
-    let stderr = child.stderr.take().expect("piped worker stderr");
-    let stderr_reader = drain_stderr(stderr);
-    let status = match child.wait_timeout(timeout) {
-        Ok(Some(status)) => status,
-        Ok(None) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = stderr_reader.join();
-            return Ok(Err(format!(
-                "test timed out after {}ms",
-                timeout.as_millis()
-            )));
-        }
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = stderr_reader.join();
-            return Err(format!("stage test process wait failed: {error}"));
-        }
-    };
-    let stderr = stderr_reader
-        .join()
-        .map_err(|_| "stage test stderr reader panicked".to_string())?
-        .map_err(|error| format!("stage test stderr read failed: {error}"))?;
-    if status.success() {
-        Ok(Ok(()))
-    } else {
-        Ok(Err(quench_test262::reporting::process_failure(
-            status,
-            String::from_utf8_lossy(&stderr).into_owned(),
-        )))
-    }
-}
-
-fn drain_stderr(stderr: ChildStderr) -> thread::JoinHandle<io::Result<Vec<u8>>> {
-    thread::spawn(move || {
-        let mut stderr = stderr;
-        let mut output = Vec::new();
-        stderr.read_to_end(&mut output)?;
-        Ok(output)
+    let child = spawn_worker(executable, root, path, timeout)?;
+    Ok(match run_bounded(child, timeout)? {
+        Bounded::Passed => Ok(()),
+        Bounded::Failed(report) => Err(report),
+        Bounded::TimedOut => Err(format!("test timed out after {}ms", timeout.as_millis())),
     })
 }
 

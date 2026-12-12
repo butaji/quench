@@ -56,12 +56,6 @@ mod shape_storage;
 mod this_binding;
 pub(super) use mru_chain::MRU_CHAIN_END;
 use mru_chain::record_mru_entry;
-/// The slot word of a stored field entry: the slot in the low half, a store class in byte 2
-/// (`general_store`), and in byte 3 how many places of a lane body's leaves named the site
-/// (`Vm::note_field_leave`), written on that path only and kept across refills.
-pub(super) const FIELD_LEAVES_SHIFT: u32 = 24; // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the field-cache leaves byte into staged/field_cache_layout and derive FIELD_LEAVES_SHIFT there, not from a second const.
-pub const FIELD_BYTE: u32 = 0xff; // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the leaves byte mask into staged/field_cache_layout beside the shift; extend the decode-location test to cover it.
-
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
 /// Bit set of facts derived from an atom's text; `DERIVED` marks the set as computed.

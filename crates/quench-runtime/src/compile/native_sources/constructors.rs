@@ -7,22 +7,28 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{Scoping, SymbolId};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The kinds in a set: one bit per position in `Kind::ALL`.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct Kinds([bool; Kind::ALL.len()]);
+struct Kinds(u64);
+const _: () = assert!(Kind::ALL.len() <= u64::BITS as usize);
 impl Kinds {
+    fn bit(kind: Kind) -> u64 {
+        let position = Kind::ALL
+            .iter()
+            .position(|candidate| *candidate == kind)
+            .expect("every kind is listed in ALL");
+        1 << position
+    }
     fn one(kind: Kind) -> Self {
-        Self(Kind::ALL.map(|candidate| candidate == kind))
+        Self(Self::bit(kind))
     }
     fn merge(&mut self, other: Self) {
-        for (present, incoming) in self.0.iter_mut().zip(other.0) {
-            *present |= incoming;
-        }
+        self.0 |= other.0;
     }
     fn iter(self) -> impl Iterator<Item = Kind> {
         Kind::ALL
             .into_iter()
-            .zip(self.0)
-            .filter_map(|(kind, present)| present.then_some(kind))
+            .filter(move |&kind| self.0 & Self::bit(kind) != 0)
     }
 }
 

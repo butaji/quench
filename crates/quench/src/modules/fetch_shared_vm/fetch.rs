@@ -13,6 +13,7 @@ use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is
 use crate::modules::webstreams_shared_vm::{
     self as web, byte, deferred, flag, literal, num, put_flag, readable, record, slots,
 };
+use quench_runtime::units::{HEX_DIGITS_PER_BYTE, HEXADECIMAL_RADIX};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "fetch/outgoing.rs"]
@@ -64,6 +65,8 @@ use field::*;
 
 /// The fields of one raw header list entry: a name and a value.
 const RAW_HEADER_STRIDE: usize = 2;
+/// A percent-encoded byte: a `%` and the hex digits that spell it.
+const PERCENT_ESCAPE_LENGTH: usize = 1 + HEX_DIGITS_PER_BYTE;
 
 /// `TypeError('fetch failed', { cause })`.
 fn network_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
@@ -198,12 +201,12 @@ fn percent_decode(text: &str) -> Vec<u8> {
     while index < bytes.len() {
         if bytes[index] == b'%' {
             if let Some(byte) = bytes
-                .get(index + 1..index + 3)
+                .get(index + 1..index + PERCENT_ESCAPE_LENGTH)
                 .and_then(|hex| std::str::from_utf8(hex).ok())
-                .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+                .and_then(|hex| u8::from_str_radix(hex, HEXADECIMAL_RADIX).ok())
             {
                 output.push(byte);
-                index += 3;
+                index += PERCENT_ESCAPE_LENGTH;
                 continue;
             }
         }

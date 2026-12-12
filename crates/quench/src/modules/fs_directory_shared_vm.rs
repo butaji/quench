@@ -1,6 +1,6 @@
 //! Raw directory scanning for the configured Node filesystem policy.
 use super::fs_shared_vm::{self as fs, UV_DIRENT_DIR, UV_DIRENT_LINK, UV_DIRENT_UNKNOWN};
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 pub(crate) struct Entry {
@@ -175,8 +175,11 @@ pub(crate) fn internal_module_stat(
     Ok(c.number(f64::from(status)))
 }
 
+/// An asynchronous directory read's arguments: path, encoding and the file-types flag.
+const READ_ARGUMENTS: usize = THIRD_ARGUMENT + 1;
+
 fn read(c: &mut Context<'_>, args: &[RootId], recursive: bool) -> Result<RootId, RootedError> {
-    if args.len() != 3 {
+    if args.len() != READ_ARGUMENTS {
         return Err(RootedError::host(
             "asynchronous directory binding is unavailable",
         ));
@@ -190,7 +193,7 @@ fn read(c: &mut Context<'_>, args: &[RootId], recursive: bool) -> Result<RootId,
         super::buffer_codec::canonical_encoding(&encoding).unwrap_or("utf8")
     };
     let enabled = c.boolean(true);
-    let with_types = c.strict_equal_rooted(args[2], enabled)?;
+    let with_types = c.strict_equal_rooted(args[THIRD_ARGUMENT], enabled)?;
     let walk = Walk {
         root: &root,
         input: &input,
@@ -383,8 +386,8 @@ pub(crate) fn write_file_utf8(
     let (target, data, flags, mode) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     let file = fs::ops::file_argument(c, target)?;
     let bytes = c

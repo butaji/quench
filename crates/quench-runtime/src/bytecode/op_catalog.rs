@@ -6,13 +6,11 @@
 //! `Op::generic_step` and `Op::traits`.
 // Catalog helpers the derived-row design no longer asks for are kept beside the columns they
 // describe until the compiler path that named them is replaced.
-#![allow(dead_code)]
 use super::Op;
 pub use super::opcode_table::{OPCODE_COUNT, opcode_name};
 /// A tier's operation family, declared once by the catalog (`Op::class`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-#[allow(dead_code)]
 pub enum Class {
     Other,
     Move,
@@ -168,13 +166,6 @@ pub enum Class {
     BodyEntry,
 }
 
-impl Class {
-    /// Equality usable in a `const` context (the derived `PartialEq` is not const).
-    pub(crate) const fn eq(self, other: Self) -> bool {
-        self as u8 == other as u8
-    }
-}
-
 /// The decoder of an opcode's staged operation (`Operation::decode`): the one column that
 /// says which opcodes have a staged operation and which family builds it. An opcode with no
 /// decoder is the interpreter's hand path alone (a tier leaves at its exact PC).
@@ -277,7 +268,6 @@ pub use super::denotation::JsDenotation;
 /// table load (unlike `Op::class()`), for per-instruction loops.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate these predicates from the opcodes! trait columns in this catalog; delete the hand-listed `is_x => X` table below.
 macro_rules! op_predicates {
     ($($method:ident => $($op:ident)|+),+ $(,)?) => {
-        #[allow(dead_code)]
         impl Op { $(
             pub const fn $method(self) -> bool { matches!(self, $(Op::$op)|+) }
         )+ }
@@ -285,10 +275,7 @@ macro_rules! op_predicates {
 }
 op_predicates! {
     is_return => Return,
-    is_yield => Yield,
-    is_await => Await,
     is_get_field => GetField,
-    is_jump_true => JumpTrue,
     is_binary => Binary,
     is_move => Move,
     is_get_index => GetIndex,
@@ -299,57 +286,22 @@ op_predicates! {
     is_make_object => MakeObject,
     is_define_field => DefineField,
     is_unary => Unary,
-    is_numeric_add => NumericAdd,
-    is_numeric_multiply => NumericMultiply,
     is_load_const => LoadConst,
     is_load_capture => LoadCapture,
-    is_load_name => LoadName,
-    is_load_env_local => LoadEnvLocal,
-    is_make_array => MakeArray,
-    is_make_const_array => MakeConstArray,
-    is_make_object2 => MakeObject2,
     is_jump_binary_false => JumpBinaryFalse,
-    is_jump_false => JumpFalse,
     is_jump => Jump,
     is_inc_dec => IncDec,
-    is_to_numeric => ToNumeric,
     is_load_this => LoadThis,
     is_nop => Nop,
     is_call => Call,
-    is_call_array => CallArray,
-    is_load_name_call => LoadNameCall,
-    is_store_capture => StoreCapture,
-    is_wasm_jump_i32_non_zero => WasmJumpI32NonZero,
-    is_wasm_simd => WasmSimd,
-    is_yield_star => YieldStar,
     is_call_known => CallKnown,
     is_throw => Throw,
     is_wasm_ref_cast => WasmRefCast,
     is_set_field => SetField,
-    is_set_this_field => SetThisField,
-    is_require_object_coercible => RequireObjectCoercible,
     is_define_array_element => DefineArrayElement,
     is_string_case_index => StringCaseIndex,
     is_construct => Construct,
-    is_require_iterator_result => RequireIteratorResult,
-    is_call_forwarding_arguments => CallForwardingArguments,
     is_wasm_memory_address => WasmMemoryAddress,
-    is_wasm_instance_binding => WasmInstanceBinding,
-    is_wasm_branch_table => WasmBranchTable,
-    is_wasm_i32_add_immediate => WasmI32AddImmediate,
-    is_wasm_i32_and_immediate => WasmI32AndImmediate,
-    is_wasm_i32_shift_right_unsigned_and_immediate => WasmI32ShiftRightUnsignedAndImmediate,
-    is_wasm_i32_load => WasmI32Load,
-    is_wasm_i32_store => WasmI32Store,
-    is_wasm_f64_load => WasmF64Load,
-    is_wasm_f64_store => WasmF64Store,
-    is_wasm_f64_binary => WasmF64Binary,
-    is_wasm_simd_shuffle => WasmSimdShuffle,
-    is_wasm_f64_unary => WasmF64Unary,
-    is_wasm_fill_registers => WasmFillRegisters,
-    is_store_env_local => StoreEnvLocal,
-    is_wasm_i32_add => WasmI32Add,
-    is_wasm_i32_subtract_immediate => WasmI32SubtractImmediate,
 }
 
 #[cfg(test)]

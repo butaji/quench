@@ -71,6 +71,8 @@ pub(super) enum ShapeEntries<'a> {
 
 /// The entries a walked shape keeps inline (`ShapeEntries::Walked`); a wider chain spills.
 const WALKED_SHAPE_ENTRIES: usize = 8;
+/// How many vacant entries per live one a dictionary tolerates before it compacts.
+const VACANT_PER_LIVE_LIMIT: usize = 2;
 
 impl Iterator for ShapeEntries<'_> {
     type Item = (PropertyKey, u32);
@@ -214,7 +216,7 @@ impl ShapeLookupIndex {
         let position = found.ok()?.remove().0;
         self.entries[position as usize].1 = VACANT_SLOT;
         set_stored_attributes(&mut self.attributes, slot, None);
-        if self.entries.len() > 2 * self.live_len() {
+        if self.entries.len() > VACANT_PER_LIVE_LIMIT * self.live_len() {
             self.compact();
         }
         Some(())

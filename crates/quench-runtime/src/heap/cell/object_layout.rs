@@ -150,7 +150,9 @@ impl Object {
             | HeapReference::AwaitRecord(_)
             | HeapReference::StringRecord(_)
             | HeapReference::V128Record(_)
-            | HeapReference::EnvironmentRecord(_)) => object_extras::unreachable_prototype(reference),
+            | HeapReference::EnvironmentRecord(_)) => {
+                object_extras::unreachable_prototype(reference)
+            }
         }
     }
 

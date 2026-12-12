@@ -2,7 +2,7 @@
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, node_state};
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
@@ -151,7 +151,7 @@ pub(crate) fn decode(
             crate::modules::codes::INVALID_ARG_TYPE,
         ));
     };
-    let flags = c.to_number(args[2])? as u32;
+    let flags = c.to_number(args[THIRD_ARGUMENT])? as u32;
     let shared = node_state(c);
     let identities = shared
         .borrow()
@@ -169,7 +169,7 @@ pub(crate) fn decode(
     match result {
         Ok(units) => Ok(c.string_units_rooted(&units)),
         Err(()) => {
-            let encoding = c.to_string(args[3])?;
+            let encoding = c.to_string(args[FOURTH_ARGUMENT])?;
             Err(throw_type_error(
                 c,
                 &format!("The encoded data was not valid for encoding {encoding}"),
@@ -206,7 +206,7 @@ pub(crate) fn string_width(
     let width = super::text_decoder_icu::string_width(
         &units,
         boolean(c, 1) == Some(true),
-        boolean(c, 2) != Some(false),
+        boolean(c, THIRD_ARGUMENT) != Some(false),
     );
     Ok(c.number(f64::from(width)))
 }
@@ -219,7 +219,7 @@ pub(crate) fn transcode(
         return Err(RootedError::host("ICU transcode requires a byte view"));
     };
     let from = c.to_string(args[1])?;
-    let to = c.to_string(args[2])?;
+    let to = c.to_string(args[THIRD_ARGUMENT])?;
     match super::text_decoder_icu::transcode(&bytes, &from, &to) {
         Ok(bytes) => super::buffer_shared_vm::from_bytes(c, &bytes),
         Err(status) => Ok(c.number(f64::from(status))),

@@ -1,7 +1,7 @@
 //! Native provider facts consumed by the configured SDK normalization policy.
 #[path = "crypto_provider_facts.rs"]
 pub(crate) mod native;
-use crate::modules::js::{Context, define, get};
+use crate::modules::js::{Context, THIRD_ARGUMENT, define, get};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
@@ -227,7 +227,7 @@ fn random_fill(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedErr
         }
     };
     let offset = integer(c, 1)?;
-    let size = integer(c, 2)?;
+    let size = integer(c, THIRD_ARGUMENT)?;
     let (destination, set) = random_destination(c, input, offset, size)?;
     let mut bytes = vec![0; size];
     openssl::rand::rand_bytes(&mut bytes)

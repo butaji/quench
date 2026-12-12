@@ -203,7 +203,9 @@ pub fn array_index(name: &str) -> Option<u32> {
         if !byte.is_ascii_digit() {
             return None;
         }
-        index = index.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+        index = index
+            .checked_mul(crate::units::DECIMAL_RADIX)?
+            .checked_add(u32::from(byte - b'0'))?;
     }
     (index < u32::MAX).then_some(index)
 }

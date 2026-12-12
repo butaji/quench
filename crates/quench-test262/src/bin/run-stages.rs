@@ -1,8 +1,7 @@
 use std::{
     env,
-    io::{self, Read},
     path::{Path, PathBuf},
-    process::{ChildStderr, Command, ExitCode, Stdio},
+    process::{Command, ExitCode, Stdio},
     sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -17,7 +16,6 @@ use quench_test262::{
     HarnessCache, ResolvedStage, Test262Runner, Test262RuntimeHost, TestOutcome,
     required_timeout_ms, resolve_stages, worker_jobs,
 };
-use wait_timeout::ChildExt;
 
 const MAX_CASES_PER_BATCH: usize = 100;
 const DEFAULT_MAX_FAILURES: usize = 12;

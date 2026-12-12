@@ -10,6 +10,7 @@ const MICROSECONDS_FIELD: usize = 8;
 const NANOSECONDS_FIELD: usize = 9;
 const DURATION_FIELD_COUNT: usize = NANOSECONDS_FIELD + 1;
 const DATE_FIELD_COUNT: usize = 4;
+use crate::units::DECIMAL_RADIX;
 const TIME_FIELD_COUNT: usize = 3;
 const DATE_FIELDS: [(char, usize); DATE_FIELD_COUNT] = [
     ('Y', YEARS_FIELD),
@@ -133,7 +134,7 @@ fn parse_duration_number(number: &str) -> Option<(f64, f64)> {
     let fraction = if fraction.is_empty() {
         0.0
     } else {
-        let scale = 10_f64.powi(fraction.len().try_into().ok()?);
+        let scale = f64::from(DECIMAL_RADIX).powi(fraction.len().try_into().ok()?);
         fraction.parse::<f64>().ok()? / scale
     };
     Some((whole, fraction))

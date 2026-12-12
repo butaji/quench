@@ -9,6 +9,8 @@ use crate::modules::js::{Context, arg, define, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `bob::Status` values a reader reports to its pull callback.
+/// The `[handle, length, type]` arguments of `storeDataObject`.
+const ENTRY_ARGUMENTS: std::ops::Range<usize> = 1..4;
 const STATUS_EOS: f64 = 0.0;
 const STATUS_CONTINUE: f64 = 1.0;
 /// The scheme and opaque-path base of the URLs `URL.createObjectURL` makes.
@@ -411,7 +413,7 @@ pub(crate) fn store_data_object(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = arg(c, args, 0);
-    let entry = args.get(1..4).unwrap_or_default();
+    let entry = args.get(ENTRY_ARGUMENTS).unwrap_or_default();
     store(c, id, entry)?;
     Ok(c.undefined())
 }

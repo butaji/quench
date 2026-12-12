@@ -3,11 +3,10 @@
 use super::hooks::{dispatch, dispatch_exit, Payload};
 use super::*;
 use crate::host::node_host::ChildProcessEvent; // AUDIT(TOD-2543 #31) open work order (do it, then delete this comment; never delete it unfixed): drive lifecycle transitions from events here, so the close test is a match on ChildHandlePhase, not a seven-term check per poll.
-use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};
+use crate::host::node_host::{ChildHandlePhase, ExitFact, SharedChildProcess};
 use crate::modules::child_process_input_shared_vm::Progress as InputProgress;
 
 /// A child's exit as the waiter observed it: its code and signal name.
-type ExitFact = (Option<i32>, Option<String>);
 
 /// What one drain of a child yields to the poll: its streams, the events in order, the exit it
 /// observed, the close it is ready for, and its input progress.
@@ -124,7 +123,7 @@ fn drain_child(
     events.extend(observed);
     let exit = record_exit(process, &events);
     let close = close_ready(process, raw_ipc_closed, &input)
-        .then(|| process.exit.clone())
+        .then(|| process.handle_phase.exit().cloned())
         .flatten();
     Some(ChildDrain {
         child: process.child,
@@ -139,8 +138,8 @@ fn drain_child(
 
 /// A closing handle becomes closed once its exit has been taken for this poll.
 fn settle_handle_phase(process: &mut SharedChildProcess) {
-    if process.handle_phase == ChildHandlePhase::Closing {
-        process.handle_phase = ChildHandlePhase::Closed;
+    if let ChildHandlePhase::Closing(exit) = &mut process.handle_phase {
+        process.handle_phase = ChildHandlePhase::Closed(std::mem::take(exit));
     }
 }
 
@@ -174,7 +173,7 @@ fn request_outputs_after_exit(process: &mut SharedChildProcess, observed: &[Chil
     #[cfg(not(unix))]
     let _ = (process, observed);
     #[cfg(unix)]
-    if process.exit.is_some()
+    if process.handle_phase.exit().is_some()
         || observed
             .iter()
             .any(|event| matches!(event, ChildProcessEvent::Exit(_, _)))
@@ -248,8 +247,7 @@ fn record_exit(process: &mut SharedChildProcess, events: &[ChildProcessEvent]) -
         ChildProcessEvent::Exit(code, signal) => Some((*code, signal.clone())),
         _ => None,
     })?;
-    process.handle_phase = ChildHandlePhase::Closing;
-    process.exit = Some(exit.clone());
+    process.handle_phase = ChildHandlePhase::Closing(exit.clone());
     Some(exit)
 }
 
@@ -260,7 +258,7 @@ fn close_ready(process: &SharedChildProcess, raw_ipc_closed: bool, input: &Input
         && !process.close_dispatched
         && process.stdout_terminal
         && process.stderr_terminal
-        && process.exit.is_some()
+        && process.handle_phase.exit().is_some()
         && process.ipc.as_ref().is_none_or(|channel| channel.closed())
         && !process.stdin.has_pending()
         && io_closed(process)
@@ -349,7 +347,7 @@ fn retire_finished(
         .child_processes
         .get(&id)
         .is_some_and(|process| {
-            process.close_dispatched && process.handle_phase == ChildHandlePhase::Closed
+            process.close_dispatched && matches!(process.handle_phase, ChildHandlePhase::Closed(_))
         });
     if !finished {
         return false;
@@ -382,8 +380,8 @@ pub(crate) fn has_pending(
 
 #[cfg(unix)]
 fn has_work(process: &SharedChildProcess) -> bool {
-    (process.referenced && process.handle_phase == ChildHandlePhase::Open)
-        || process.handle_phase == ChildHandlePhase::Closing
+    (process.referenced && matches!(process.handle_phase, ChildHandlePhase::Open))
+        || matches!(process.handle_phase, ChildHandlePhase::Closing(_))
         || process.stdin.has_pending()
         || process
             .extra_inputs
@@ -403,7 +401,7 @@ fn has_work(process: &SharedChildProcess) -> bool {
 
 #[cfg(not(unix))]
 fn has_work(process: &SharedChildProcess) -> bool {
-    process.referenced && process.exit.is_none()
+    process.referenced && process.handle_phase.exit().is_none()
         || !process.stdout_terminal
         || !process.stderr_terminal
         || process.stdin.has_pending()

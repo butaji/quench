@@ -5,7 +5,6 @@
 use super::region::Region;
 use super::{Stage, Table};
 use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, PlainPropertyStorage};
-use crate::value::ValueLayout;
 
 #[path = "object/layout.rs"]
 mod layout;
@@ -221,8 +220,7 @@ fn instance_answer<S: Stage>(
         },
         #[inline(always)]
         |stage| {
-            let tag = stage.and_imm(value, ValueLayout::TAG_MASK);
-            let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
+            let heap = super::value::is_heap(stage, value);
             let immediate = stage.not(heap);
             let string = super::value::is_direct_string(stage, value);
             let primitive = stage.any(immediate, string);

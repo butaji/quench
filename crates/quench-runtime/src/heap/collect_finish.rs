@@ -39,7 +39,7 @@ impl Heap {
             let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
             // Native tiers read backings in place as wide values: only an interpreted run
             // keeps narrow ones (`narrow_runs`).
-            if self.narrow_runs {
+            if self.flags.get(HeapFlags::NARROW_RUNS) {
                 array.survive_nursery();
             } else {
                 array.leave_nursery();
@@ -94,7 +94,7 @@ impl Heap {
     /// a cost of its own for a small arena of many objects.
     fn narrow_property_runs(&mut self, full: bool) {
         if full
-            && self.narrow_runs
+            && self.flags.get(HeapFlags::NARROW_RUNS)
             && self.properties.resident_words() >= Self::NARROW_PASS_MIN_ARENA_WORDS
         {
             let resident = self.properties.resident_words();
@@ -124,7 +124,7 @@ impl Heap {
             .external_bytes
             .max(self.pacing().minimum_external_budget);
         if cycle.full {
-            self.settle_full_collection(swept, live, live_weight);
+            self.settle_full_collection(live, live_weight);
         }
         if cycle.trims_environments && has_closure_reads {
             self.live_at_environment_trim = Some(live);
@@ -137,11 +137,12 @@ impl Heap {
 
     /// What a full collection starts over: its weights and resident figures, the nursery, the
     /// remembered set and the marks of the remembered owners.
-    fn settle_full_collection(&mut self, swept: &Swept, live: usize, live_weight: usize) {
+    fn settle_full_collection(&mut self, live: usize, live_weight: usize) {
         self.weight_between_fulls = self.allocated_since_full();
         self.allocated_at_full = self.allocated;
         self.reclaimable_program_bytes_since_full = 0;
-        self.old_live = swept.legacy_live;
+        // The slots the sweep kept: every slot but the free ones (`occupied_slots`).
+        self.old_live = self.occupied_slots();
         self.young.clear();
         self.remembered.clear();
         self.remembered_marks.fill(0);

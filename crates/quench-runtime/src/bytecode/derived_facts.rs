@@ -37,23 +37,8 @@ pub enum KeptArguments {
     Passes,
 }
 
-/// The facts before the call plan in `Function::derived_facts`' packing, by bit position.
-#[derive(Clone, Copy)] // AUDIT(TOD-2540 #19) open work order (do it, then delete this comment; never delete it unfixed): Delete this enum and its bit() by using LazyFlag, the one fact enum, for the packed derived_facts bits.
-pub(crate) enum DerivedFact {
-    ActivationBindings,
-    LiveParameters,
-    StaticNameScope,
-    DynamicScopeAccess,
-}
-
-impl DerivedFact {
-    #[inline]
-    pub(crate) const fn bit(self) -> u32 {
-        1 << self as u32
-    }
-}
-
-pub(super) const DERIVED_FACT_COUNT: u32 = DerivedFact::DynamicScopeAccess as u32 + 1;
+/// The number of facts before the call plan in `Function::derived_facts`' packing.
+pub(super) const DERIVED_FACT_COUNT: u32 = LazyFlag::DERIVED_FACTS.len() as u32;
 
 /// The tables a function's derived facts read beyond its record (`Function::derived_facts`):
 /// its program's atom names, the kinds of the functions it makes and the superinstructions.
@@ -96,11 +81,13 @@ impl ResidualProgram {
             function
                 .instructions()
                 .filter(|instruction| instruction.op().loads_name())
-                .find_map(|instruction| match self.atom_name(instruction.atom_index() as usize) {
-                    Some("eval") => Some("eval"),
-                    Some("Function") => Some("the Function constructor"),
-                    _ => None,
-                })
+                .find_map(
+                    |instruction| match self.atom_name(instruction.atom_index() as usize) {
+                        Some("eval") => Some("eval"),
+                        Some("Function") => Some("the Function constructor"),
+                        _ => None,
+                    },
+                )
         })
     }
 }

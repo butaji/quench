@@ -7,6 +7,7 @@ mod jwk;
 mod raw;
 mod store;
 
+use super::crypto_key_layout::Kind as NativeKind;
 pub(crate) use super::crypto_key_material_shared_vm::{
     asymmetric as key, register_asymmetric as register,
 };
@@ -15,8 +16,10 @@ use super::{
     crypto_secret_material::Material,
 };
 use crate::modules::codes;
-use crate::modules::js::{define, get, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT, define, get,
+};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 pub(crate) use ec_pkcs8::export_ec_private_pkcs8;
 use errors::native_error;
 use jwk::import_jwk;
@@ -36,6 +39,14 @@ fn optional_bytes(c: &mut Context<'_>, value: RootId) -> Option<Material> {
 
 fn optional_string(c: &mut Context<'_>, value: RootId) -> Result<Option<String>, RootedError> {
     c.string_text(value)
+}
+
+/// The native KeyType code of a key kind.
+pub(crate) fn native_key_type(kind: KeyKind) -> u32 {
+    match kind {
+        KeyKind::Public => NativeKind::Public as u32,
+        KeyKind::Private => NativeKind::Private as u32,
+    }
 }
 
 fn encoding(value: u32) -> Option<Encoding> {
@@ -71,9 +82,9 @@ pub(crate) fn initialize(
 ) -> Result<u32, RootedError> {
     let missing = c.undefined();
     let arg = |n: usize| args.get(n).copied().unwrap_or(missing);
-    let kind = match number(c, arg(0))? {
-        1 => KeyKind::Public,
-        2 => KeyKind::Private,
+    let kind = match NativeKind::from_native(number(c, arg(0))?) {
+        Some(NativeKind::Public) => KeyKind::Public,
+        Some(NativeKind::Private) => KeyKind::Private,
         _ => {
             return Err(throw_plain_coded(
                 c,
@@ -85,8 +96,14 @@ pub(crate) fn initialize(
     };
     let owned = import_input(c, kind, args)?;
     register(c, handle, owned)?;
-    Ok(if kind == KeyKind::Public { 1 } else { 2 })
+    Ok(native_key_type(kind))
 }
+
+/// Positions of the native key-input ABI `[targetType,data,format,type,passphrase,namedCurve]`.
+const FORMAT_ARG: usize = THIRD_ARGUMENT;
+const TYPE_ARG: usize = FOURTH_ARGUMENT;
+const PASSPHRASE_ARG: usize = FIFTH_ARGUMENT;
+const NAMED_CURVE_ARG: usize = SIXTH_ARGUMENT;
 
 /// `args` is the native [targetType,data,format,type,passphrase,namedCurve] ABI.
 /// Jobs and key consumers borrow this same parser without allocating a JS handle.
@@ -100,12 +117,12 @@ pub(crate) fn import_input(
     if let Some(old) = key(c, arg(1))? {
         return reuse_key(c, kind, old);
     }
-    let input_format = number(c, arg(2))?;
-    if input_format == 2 {
+    let input_format = number(c, arg(FORMAT_ARG))?;
+    if input_format == super::crypto_key_layout::Format::Jwk as u32 {
         return import_jwk(c, arg(1), kind);
     }
     if input_format == super::crypto_key_layout::Format::Store as u32 {
-        return import_store_uri(c, kind, arg(1), arg(4));
+        return import_store_uri(c, kind, arg(1), arg(PASSPHRASE_ARG));
     }
     let bytes = optional_bytes(c, arg(1)).ok_or_else(|| {
         throw_plain_coded(
@@ -116,8 +133,16 @@ pub(crate) fn import_input(
         )
     })?;
     match raw_format(input_format) {
-        Some(format) => import_raw(c, kind, &bytes, format, arg(3), arg(5)),
-        None => import_encoded(c, kind, &bytes, input_format, arg(3), arg(4), arg(5)),
+        Some(format) => import_raw(c, kind, &bytes, format, arg(TYPE_ARG), arg(NAMED_CURVE_ARG)),
+        None => import_encoded(
+            c,
+            kind,
+            &bytes,
+            input_format,
+            arg(TYPE_ARG),
+            arg(PASSPHRASE_ARG),
+            arg(NAMED_CURVE_ARG),
+        ),
     }
 }
 
@@ -205,8 +230,8 @@ pub(crate) fn export(
             "Unsupported key encoding",
         )
     })?;
-    let cipher = optional_string(c, arg(2))?;
-    let passphrase = optional_bytes(c, arg(3));
+    let cipher = optional_string(c, arg(THIRD_ARGUMENT))?;
+    let passphrase = optional_bytes(c, arg(FOURTH_ARGUMENT));
     let bytes = Material::new(
         key.export(format, enc, cipher.as_deref(), passphrase.as_deref())
             .map_err(|e| native_error(c, e))?,

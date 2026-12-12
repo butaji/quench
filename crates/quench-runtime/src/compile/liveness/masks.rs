@@ -2,7 +2,7 @@
 //! width the register file needs, and the windowed form for bodies past one set's width.
 
 use super::{ROOT_MAP_REGISTERS, RegisterSet, live_masks, register_dead, windows};
-use crate::bytecode::{FieldSite, Function, Superinstruction};
+use crate::bytecode::{FieldSite, Function, Successors, Superinstruction};
 use std::mem::size_of_val;
 
 /// The words of a `Half` mask: the two `u64` chunks of a `u128`.
@@ -85,20 +85,40 @@ impl RegisterMasks {
         if !super::budget::admits(function) {
             return Some(Self::Wide(Box::default()));
         }
+        let successors = Successors::of_code(function);
         if function.registers > ROOT_MAP_REGISTERS {
             return Some(
-                windows::masked(function, methods, fields, superinstructions)
+                windows::masked(function, methods, fields, superinstructions, &successors)
                     .unwrap_or_else(|| Self::Wide(Box::default())),
             );
         }
-        Some(if u32::from(function.registers) <= u64::BITS {
+        Some(Self::by_width(
+            function,
+            methods,
+            fields,
+            superinstructions,
+            &successors,
+        ))
+    }
+
+    /// The masks of a body whose registers fit a root map, solved at the narrowest word that holds
+    /// them all.
+    fn by_width(
+        function: &Function,
+        methods: &(impl super::MethodArguments + ?Sized),
+        fields: &[FieldSite],
+        superinstructions: &[Superinstruction],
+        successors: &Successors,
+    ) -> Self {
+        if u32::from(function.registers) <= u64::BITS {
             Self::Narrow(
-                live_masks::<u64>(function, methods, fields, superinstructions).into_boxed_slice(),
+                live_masks::<u64>(function, methods, fields, superinstructions, successors)
+                    .into_boxed_slice(),
             )
         } else if u32::from(function.registers) <= u128::BITS {
             // Solved at two words, a quarter of a set's work per transfer.
             Self::new(
-                live_masks::<u128>(function, methods, fields, superinstructions)
+                live_masks::<u128>(function, methods, fields, superinstructions, successors)
                     .into_iter()
                     .map(RegisterSet::from)
                     .collect(),
@@ -109,8 +129,9 @@ impl RegisterMasks {
                 methods,
                 fields,
                 superinstructions,
+                successors,
             ))
-        })
+        }
     }
 
     /// The registers live before instruction `pc`, one past the last included. A windowed
@@ -213,5 +234,4 @@ impl RegisterMasks {
             Self::Windowed { masks, .. } => size_of_val::<[RegisterSet]>(masks),
         }
     }
-
 }

@@ -1,5 +1,5 @@
 //! TLS Server projects accepted TCP owners into actual SSL sessions.
-use crate::modules::js::{call_method, get, set};
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The handshake deadline a server gives each connection unless `handshakeTimeout` sets
@@ -32,8 +32,8 @@ pub(crate) fn construct(
     let receiver = args[0];
     let target = args[1];
     let undefined = context.undefined();
-    let options = args.get(2).copied().unwrap_or(undefined);
-    let listener = args.get(3).copied().unwrap_or(undefined);
+    let options = args.get(THIRD_ARGUMENT).copied().unwrap_or(undefined);
+    let listener = args.get(FOURTH_ARGUMENT).copied().unwrap_or(undefined);
     if context
         .rooted_value(target)
         .is_some_and(|value| value.is_undefined())

@@ -31,6 +31,7 @@ mod native_forms;
 mod normalize;
 mod shape;
 mod test_paths;
+mod token_text;
 
 pub(crate) use test_paths::in_test_path;
 

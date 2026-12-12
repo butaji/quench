@@ -20,6 +20,9 @@
 //! or an inherent method of the same name still is.
 //!
 //! A merge that removes a twin or a run shrinks the measure; a new one fails the lint.
+//!
+//! Boundary: a concept defined outside its homes is found by definition name and spelled text,
+//! not whole-body identity, so a near-copy counts here; identical bodies are `duplicates`'.
 
 use std::{fs, path::PathBuf};
 
@@ -27,6 +30,7 @@ use quote::ToTokens;
 use syn::visit::Visit;
 
 use crate::shape::{Measures, is_test};
+use crate::token_text;
 
 /// How a definition of a concept is recognized.
 enum Mark {
@@ -390,13 +394,7 @@ impl Items<'_> {
     }
 
     fn take(&mut self, tokens: impl ToTokens) {
-        self.text.extend(
-            tokens
-                .to_token_stream()
-                .to_string()
-                .chars()
-                .filter(|unit| !unit.is_whitespace()),
-        );
+        self.text.push_str(&token_text::compact(&tokens));
     }
 }
 

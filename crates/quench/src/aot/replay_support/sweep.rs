@@ -1,9 +1,10 @@
-//! The collector's sweep (`collector`): after a marking, each page's runs of dead cells go onto their class's free
-//! list, each page with no live object and each dead large object's pages into the pool, and the marks are cleared.
+//! The collector's sweep (`collector`): after a marking, each class run's stretches of dead cells go onto its class's
+//! free list, each stretch of pages no live object holds (class runs with no live cell, dead large objects, pooled
+//! pages) into the pool as one run, and the marks are cleared.
 
 use super::{
     BITMAP_WORD_BITS, Heap, KINDS, PAGE_LARGE, PAGE_LARGE_BYTES, PAGE_MARK_WORDS, PAGE_POOLED,
-    PAGE_SHIFT, WORD_SHIFT, cells, class_bytes,
+    PAGE_SHIFT, WORD_SHIFT, cells_end, class_bytes,
 };
 
 impl Heap {
@@ -18,13 +19,21 @@ impl Heap {
             super::empty_runs();
             self.pool = 0;
             let pages = self.page_index(self.top);
-            let mut page = 0;
+            let (mut page, mut freed) = (0, 0);
             while page < pages {
-                page += match *self.kinds.add(page) {
-                    PAGE_POOLED => self.pool_pages(page, 1),
+                let (span, dead) = match *self.kinds.add(page) {
+                    PAGE_POOLED => (1, true),
                     PAGE_LARGE | PAGE_LARGE_BYTES => self.sweep_large(page),
-                    class => self.sweep_page(page, usize::from(class)),
+                    class => self.sweep_run(page, class),
                 };
+                if !dead && freed > 0 {
+                    self.pool_pages(page - freed, freed);
+                }
+                freed = if dead { freed + span } else { 0 };
+                page += span;
+            }
+            if freed > 0 {
+                self.pool_pages(page - freed, freed);
             }
         }
     }
@@ -70,56 +79,35 @@ impl Heap {
         start + (span_end - start + size - 1).checked_div(size).unwrap_or(1) * size
     }
 
-    /// Sweeps the large object at page `first`: kept where marked, else its pages pooled. Its span in pages.
+    /// Sweeps the large object at page `first`: its span in pages, and whether it died (its pages to pool).
     ///
     /// # Safety
     /// `first` is a large object's first page; the run's one thread owns the heap.
-    unsafe fn sweep_large(&mut self, first: usize) -> usize {
+    unsafe fn sweep_large(&mut self, first: usize) -> (usize, bool) {
         unsafe {
             let pages = *self.spans.add(first) as usize;
-            let start = self.base + (first << PAGE_SHIFT);
-            if self.take_mark(start) {
-                return pages;
-            }
-            self.pool_pages(first, pages)
+            (pages, !self.take_mark(self.base + (first << PAGE_SHIFT)))
         }
     }
 
-    /// Puts `pages` pages from `first` in the pool: their count.
+    /// Sweeps the run of `class` at page `first`: each stretch of dead cells onto the free list as one entry (its first
+    /// two words: the next entry and the stretch's end), then clears its marks. A stretch of a mark word's span with no
+    /// mark is passed whole, so the work is the marks' words and the live cells, not every cell. Its pages, and whether
+    /// none lives (its marks all clear), when its pages go to the pool.
     ///
     /// # Safety
-    /// The pages are heap pages no live object holds; the run's one thread owns the heap.
-    unsafe fn pool_pages(&mut self, first: usize, pages: usize) -> usize {
+    /// `first` is the first page of a run of `class`; the run's one thread owns the heap.
+    unsafe fn sweep_run(&mut self, first: usize, kind: u8) -> (usize, bool) {
         unsafe {
-            for page in first..first + pages {
-                let start = self.base + (page << PAGE_SHIFT);
-                *self.kinds.add(page) = PAGE_POOLED;
-                *(start as *mut usize) = self.pool;
-                self.pool = start;
+            let (pages, class) = (self.run_pages(first, kind), usize::from(kind));
+            let words = pages * PAGE_MARK_WORDS;
+            let marks = self.marks.add(first * PAGE_MARK_WORDS);
+            if core::slice::from_raw_parts(marks, words).iter().all(|word| *word == 0) {
+                return (pages, true);
             }
-            pages
-        }
-    }
-
-    /// Sweeps a page of `class`: each run of dead cells onto the free list as one entry (its first two words: the next
-    /// entry and the run's end), or the whole page pooled where none lives (its marks all clear); then clears its
-    /// marks. A stretch of a mark word's span with no mark is passed whole, so the work is the marks' words and the
-    /// live cells, not every cell. One page.
-    ///
-    /// # Safety
-    /// `page` is a page of `class`; the run's one thread owns the heap.
-    unsafe fn sweep_page(&mut self, page: usize, class: usize) -> usize {
-        unsafe {
             let size = class_bytes(class);
-            let start = self.base + (page << PAGE_SHIFT);
-            let marks = self.marks.add(page * PAGE_MARK_WORDS);
-            if core::slice::from_raw_parts(marks, PAGE_MARK_WORDS)
-                .iter()
-                .all(|word| *word == 0)
-            {
-                return self.pool_pages(page, 1);
-            }
-            let end = start + cells(size) * size;
+            let start = self.base + (first << PAGE_SHIFT);
+            let end = cells_end(start, pages, size);
             let mut cell = start;
             while cell < end {
                 if self.marked(cell) {
@@ -134,8 +122,8 @@ impl Heap {
                 *(run as *mut usize).add(1) = cell;
                 *self.free.as_mut_ptr().add(class) = run;
             }
-            core::ptr::write_bytes(marks, 0, PAGE_MARK_WORDS);
-            1
+            core::ptr::write_bytes(marks, 0, words);
+            (pages, false)
         }
     }
 }

@@ -1,10 +1,9 @@
 //! Public async-hooks classes over the shared context and hook engines.
-use super::async_hooks_shared_vm as engine; // AUDIT(TOD-2544 #71f) open work order (do it, then delete this comment; never delete it unfixed): merge async_hooks_public and async_hooks_shared_vm into one module and delete this alias import
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{arg, call_method, get, node_state, put, Context};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
-#[path = "async_hooks_public/resources.rs"]
+#[path = "public/resources.rs"]
 mod resources;
 pub(crate) use resources::{
     bound_dynamic, bound_fixed, resource, resource_bind, resource_destroy, resource_finalize,
@@ -169,7 +168,7 @@ const ENGINE_FUNCTIONS: [(&str, MarkedOperation); 4] = [
     ),
 ];
 
-pub(super) fn private(
+pub(crate) fn private(
     c: &mut Context<'_>,
     object: RootId,
     name: &str,
@@ -178,7 +177,7 @@ pub(super) fn private(
     let key = get(c, data, name)?;
     c.get_property_rooted(object, key)
 }
-pub(super) fn set_private(
+pub(crate) fn set_private(
     c: &mut Context<'_>,
     object: RootId,
     name: &str,
@@ -189,7 +188,7 @@ pub(super) fn set_private(
     c.define_data_property_rooted(object, key, value, true, false, false)?;
     Ok(())
 }
-pub(super) use crate::modules::js::require_new as new_only;
+pub(crate) use crate::modules::js::require_new as new_only;
 pub(crate) fn validate_function(
     c: &mut Context<'_>,
     value: RootId,
@@ -198,9 +197,9 @@ pub(crate) fn validate_function(
     if c.is_callable_rooted(value)? {
         return Ok(());
     }
-    let error = super::util_shared_vm::argument_type_error(c, value, name, "function")?;
+    let error = crate::modules::util_shared_vm::argument_type_error(c, value, name, "function")?;
     if let Some(exception) = error.exception {
-        super::node_errors_shared_vm::hide_type_error(
+        crate::modules::node_errors_shared_vm::hide_type_error(
             c,
             exception,
             crate::modules::codes::INVALID_ARG_TYPE,
@@ -212,7 +211,7 @@ pub(crate) fn validate_function(
 /// `AsyncContextFrame.current() || enabledHooksExist()`, which `queueMicrotask` tests.
 pub(crate) fn microtask_carries_context(c: &mut Context<'_>) -> Result<bool, RootedError> {
     let store = node_state(c).borrow().async_hooks.has_visible_store();
-    Ok(store || super::async_hook_registry_shared_vm::hooks_exist(c)?)
+    Ok(store || crate::modules::async_hook_registry_shared_vm::hooks_exist(c)?)
 }
 fn method(
     c: &mut Context<'_>,
@@ -341,7 +340,7 @@ fn install_finalizer(c: &mut Context<'_>, api: RootId, data: RootId) -> Result<(
 /// `asyncWrapProviders`: each provider type's code, frozen.
 fn install_providers(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let providers = c.null_object_rooted()?;
-    for (code, name) in super::native_async_wrap::PROVIDER_TYPES.iter().enumerate() {
+    for (code, name) in crate::modules::native_async_wrap::PROVIDER_TYPES.iter().enumerate() {
         let code = c.number(code as f64);
         put(c, providers, name, code)?;
     }

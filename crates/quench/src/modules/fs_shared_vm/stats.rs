@@ -45,6 +45,8 @@ const BIGINT_FIELDS: [&str; 18] = [
     "ctimeNs",
     "birthtimeNs",
 ];
+/// The fraction at which `Math.round` rounds up.
+const ROUND_UP_FRACTION: f64 = 0.5;
 const BASE_COUNT: usize = 10;
 const NUMBER_COUNT: usize = NUMBER_FIELDS.len();
 pub(crate) const BASE_FIELDS: &[&str] = NUMBER_FIELDS.split_at(BASE_COUNT).0;
@@ -57,7 +59,9 @@ pub(crate) const STATFS_FIELDS: [&str; 8] = [
     "type", "bsize", "frsize", "blocks", "bfree", "bavail", "files", "ffree",
 ];
 
-use quench_runtime::units::{NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND};
+use quench_runtime::units::{
+    MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND,
+};
 
 /// The predicates `StatsBase.prototype` and `Dirent.prototype` share, with the `S_IFMT` type
 /// each tests and the `UV_DIRENT_*` type a directory entry carries.
@@ -123,7 +127,7 @@ fn exact_time_ns(time: SystemTime) -> i128 {
 fn milliseconds(time: i128) -> f64 {
     let seconds = time.div_euclid(NANOSECONDS_PER_SECOND) as f64;
     let nanoseconds = time.rem_euclid(NANOSECONDS_PER_SECOND) as f64;
-    seconds * 1e3 + nanoseconds / NANOSECONDS_PER_MILLISECOND as f64
+    seconds * MILLISECONDS_PER_SECOND + nanoseconds / NANOSECONDS_PER_MILLISECOND as f64
 }
 
 /// The object of `class` whose own fields are `names` holding `values`, made at its final
@@ -310,7 +314,7 @@ pub(crate) fn time_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outco
 /// `Math.round`: halves round toward positive infinity.
 fn round_half_up(value: f64) -> f64 {
     let floor = value.floor();
-    if value - floor >= 0.5 {
+    if value - floor >= ROUND_UP_FRACTION {
         floor + 1.0
     } else {
         floor

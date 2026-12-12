@@ -5,10 +5,10 @@ pub(crate) fn code_for(error: &std::io::Error) -> (&'static str, i32) {
     }
     use std::io::ErrorKind::*;
     match error.kind() {
-        NotFound => ("ENOENT", -2),
-        PermissionDenied => ("EACCES", -13),
-        AlreadyExists => ("EEXIST", -17),
-        _ => ("EIO", -5),
+        NotFound => ("ENOENT", -libc::ENOENT),
+        PermissionDenied => ("EACCES", -libc::EACCES),
+        AlreadyExists => ("EEXIST", -libc::EEXIST),
+        _ => ("EIO", -libc::EIO),
     }
 }
 
@@ -17,18 +17,24 @@ fn code_name(raw: i32) -> &'static str {
     super::util_system_error_shared_vm::system_error_code(-f64::from(raw)).unwrap_or("EIO")
 }
 
+/// The errno values Node names, for platforms whose errors carry no code name of their own.
+#[cfg(not(unix))]
+const NAMED_ERRNOS: [(i32, &str); 7] = [
+    (libc::ENOENT, "ENOENT"),
+    (libc::EIO, "EIO"),
+    (libc::EACCES, "EACCES"),
+    (libc::EEXIST, "EEXIST"),
+    (libc::ENOTDIR, "ENOTDIR"),
+    (libc::EISDIR, "EISDIR"),
+    (libc::EINVAL, "EINVAL"),
+];
+
 #[cfg(not(unix))]
 fn code_name(raw: i32) -> &'static str {
-    match raw {
-        2 => "ENOENT",
-        5 => "EIO",
-        13 => "EACCES",
-        17 => "EEXIST",
-        20 => "ENOTDIR",
-        21 => "EISDIR",
-        22 => "EINVAL",
-        _ => "EIO",
-    }
+    NAMED_ERRNOS
+        .iter()
+        .find(|(errno, _)| *errno == raw)
+        .map_or("EIO", |(_, name)| name)
 }
 
 /// Messages for the codes Node reports by name; any other code reads as a generic I/O error.

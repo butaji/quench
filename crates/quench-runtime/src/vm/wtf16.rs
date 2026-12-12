@@ -83,14 +83,12 @@ const DEFERRED_DECODE_MIN_BYTES: usize = 64 << 10;
 /// The most UTF-16 units one character encodes to.
 const MAX_UNITS_PER_CHARACTER: usize = 2;
 /// The units of a surrogate pair, which one character takes in UTF-16.
-#[cfg(test)]
-const UNITS_PER_PAIR: usize = 2;
+pub(super) const UNITS_PER_PAIR: usize = 2;
 /// The first UTF-8 byte that is not a continuation byte, and the first lead byte of a four-byte
 /// character.
 const UTF8_LEAD_MIN: u8 = 0xC0;
 const UTF8_FOUR_BYTE_LEAD_MIN: u8 = 0xF0;
 /// The first unit whose UTF-8 encoding takes two bytes, and three bytes.
-#[cfg(test)]
 const TWO_BYTE_UTF8_MIN: u16 = 0x80;
 #[cfg(test)]
 const THREE_BYTE_UTF8_MIN: u16 = 0x800;
@@ -302,7 +300,7 @@ pub(crate) const SHORT_ASCII_CAPACITY: usize = 3 * size_of::<usize>() - 2;
 const _: () = assert!(size_of::<FlatUnits>() == 3 * size_of::<usize>());
 
 fn is_ascii_unit(unit: u16) -> bool {
-    unit < 0x80
+    unit < TWO_BYTE_UTF8_MIN
 }
 
 /// The largest unit a one-byte (Latin-1) form holds.

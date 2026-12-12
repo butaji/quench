@@ -21,7 +21,7 @@ use std::{
 
 use quench_test262::{
     HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
-    required_timeout_ms, select_files, test262_root,
+    select_files, test262_root_or,
 };
 
 use quench_test262::WORK_BATCH;
@@ -79,7 +79,7 @@ fn main() -> ExitCode {
     {
         return compare_saved_reports(&arguments[1..]);
     }
-    if let Err(error) = required_timeout_ms() {
+    if let Err(error) = quench_test262::required_timeout_ms() {
         return fail(error);
     }
     let args = match parse_args() {
@@ -142,7 +142,6 @@ fn select_target_files(root: &Path, args: &Args) -> Result<Vec<PathBuf>, String>
     Ok(files)
 }
 
-
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
         target: PathBuf::from("test"),
@@ -189,6 +188,15 @@ fn option_value(values: &mut impl Iterator<Item = String>, option: &str) -> Resu
         .ok_or_else(|| format!("{option} requires a value"))
 }
 
+fn test262_root() -> PathBuf {
+    test262_root_or(|| {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        manifest.parent().and_then(|p| p.parent()).map_or_else(
+            || PathBuf::from("tests/test262"),
+            |root| root.join("tests/test262"),
+        )
+    })
+}
 
 #[derive(Clone)]
 struct TestSource {
@@ -348,7 +356,7 @@ fn dispatch_with_timeout(harness_root: &Path, fixture: TestSource) -> Result<Tes
             let _ = sender.send(result);
         })
         .expect("spawn timeout worker");
-    let timeout = std::time::Duration::from_millis(required_timeout_ms()?);
+    let timeout = std::time::Duration::from_millis(quench_test262::required_timeout_ms()?);
     let outcome = match receiver.recv_timeout(timeout) {
         Ok(result) => result,
         Err(_) => Err("test execution timed out".to_string()),

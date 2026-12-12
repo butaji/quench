@@ -1,5 +1,10 @@
 use super::*;
 
+/// The arguments of the `super` property read helper: base, key and receiver.
+const SUPER_GET_ARGUMENTS: u16 = 3;
+/// The arguments of the `super` property write helper: base, key, value, receiver and strictness.
+const SUPER_SET_ARGUMENTS: u16 = 5;
+
 impl FunctionCompiler<'_, '_> {
     pub(super) fn super_get(
         &mut self,
@@ -21,7 +26,9 @@ impl FunctionCompiler<'_, '_> {
             result,
             callee,
             this,
-            crate::bytecode::ImmediateLayout::call_immediate(start, 3, false, false),
+            crate::bytecode::ImmediateLayout::call_immediate(
+                start, SUPER_GET_ARGUMENTS, false, false,
+            ),
         );
         result
     }
@@ -47,7 +54,9 @@ impl FunctionCompiler<'_, '_> {
             result,
             callee,
             this,
-            crate::bytecode::ImmediateLayout::call_immediate(start, 5, false, false),
+            crate::bytecode::ImmediateLayout::call_immediate(
+                start, SUPER_SET_ARGUMENTS, false, false,
+            ),
         );
     }
 

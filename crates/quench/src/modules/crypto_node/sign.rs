@@ -14,7 +14,7 @@ use crate::modules::crypto_asymmetric_operations::{
     self as operations, RsaOperation, RsaOptions, SignatureOptions,
 };
 use crate::modules::crypto_digest::Digest;
-use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome, THIRD_ARGUMENT};
 use openssl::md_ctx::MdCtx;
 use openssl::rsa::Padding;
 use quench_runtime::{RootId, RootedError};
@@ -98,7 +98,8 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 /// `_write(chunk, encoding, callback)`: `update`, then `callback()`.
 pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, encoding, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (chunk, encoding, callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     super::call_method(c, this, "update", &[chunk, encoding])?;
     let undefined = c.undefined();
     c.call_rooted(callback, undefined, &[])?;
@@ -202,7 +203,8 @@ pub(crate) fn sign(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
 
 /// `verify.verify(publicKey, signature[, signatureEncoding])`.
 pub(crate) fn verify(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (options, signature, encoding) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (options, signature, encoding) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     let key = asymmetric_key(c, options, KeyUse::ConsumePublic)?;
     let settings = signature_options(c, options)?;
     let signature = super::binary_like(c, signature, "signature", encoding)?;

@@ -1,4 +1,6 @@
 //! One fact, one definition; one piece of work, one function.
+//! Boundary: whole function bodies and module constants whose token text repeats; a repeated
+//! `match` inside bodies is `decision_trees`' and a concept defined twice is `concepts`'.
 //!
 //! - `duplicate-function`: two functions whose bodies are token-identical (at least
 //!   [`MIN_BODY_TOKENS`] tokens) do the same work; keep one and call it.
@@ -9,9 +11,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::visit::Visit;
+
+use crate::token_text;
 
 /// Smaller bodies are accessors and forwarding shims whose repetition carries no knowledge.
 const MIN_BODY_TOKENS: usize = 40;
@@ -37,7 +40,7 @@ pub struct Duplicates(Findings);
 
 impl Duplicates {
     pub fn scan(&mut self, file: &str, syntax: &syn::File) {
-        let mut local_items = LocalItems::default(); // AUDIT(TOD-2537 #61) open work order (do it, then delete this comment; never delete it unfixed): duplicates.rs, concepts.rs and decision_trees.rs each fingerprint token text; share one fingerprint helper and document each detector's boundary.
+        let mut local_items = LocalItems::default();
         local_items.visit_file(syntax);
         let mut collector = Collector {
             file,
@@ -127,8 +130,8 @@ impl<'ast> Visit<'ast> for Collector<'_> {
             let mut key = format!(
                 "{}: {} = {}",
                 item.ident,
-                item.ty.to_token_stream(),
-                item.expr.to_token_stream()
+                token_text::spelling(&item.ty),
+                token_text::spelling(&item.expr)
             );
             // A macro (`include_str!`, `env!`) expands against its own file and crate.
             if matches!(*item.expr, syn::Expr::Macro(_)) {
@@ -143,41 +146,17 @@ impl<'ast> Visit<'ast> for Collector<'_> {
 impl Collector<'_> {
     fn function(&mut self, signature: &syn::Signature, body: &syn::Block) {
         let mut text = String::new();
-        if self.flatten(body.to_token_stream(), &mut text) >= MIN_BODY_TOKENS {
+        let tokens = token_text::flatten(
+            body.to_token_stream(),
+            self.local_items,
+            self.file,
+            &mut text,
+        );
+        if tokens >= MIN_BODY_TOKENS {
             self.record(Rule::DuplicateFunction, text, &signature.ident);
         }
         self.function_depth += 1;
         syn::visit::visit_block(self, body);
         self.function_depth -= 1;
-    }
-
-    /// Appends a canonical spelling of `tokens` to `text` and returns how many tokens it held.
-    fn flatten(&self, tokens: TokenStream, text: &mut String) -> usize {
-        tokens
-            .into_iter()
-            .map(|token| match token {
-                TokenTree::Group(group) => {
-                    let (open, close) = match group.delimiter() {
-                        Delimiter::Brace => ("{", "}"),
-                        Delimiter::Parenthesis => ("(", ")"),
-                        Delimiter::Bracket => ("[", "]"),
-                        Delimiter::None => ("", ""),
-                    };
-                    text.push_str(open);
-                    let inner = self.flatten(group.stream(), text);
-                    text.push_str(close);
-                    inner + 1
-                }
-                TokenTree::Ident(ident) if self.local_items.contains(&ident.to_string()) => {
-                    text.push_str(&format!("{ident}@{} ", self.file));
-                    1
-                }
-                other => {
-                    text.push_str(&other.to_string());
-                    text.push(' ');
-                    1
-                }
-            })
-            .sum()
     }
 }

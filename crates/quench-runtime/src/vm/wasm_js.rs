@@ -294,6 +294,9 @@ pub(super) fn is_wasm_js_constructor(native: Native) -> bool {
     )
 }
 
+/// The `length` of `WebAssembly.Module.customSections`: the module and the section name.
+const CUSTOM_SECTIONS_LENGTH: f64 = 2.0;
+
 pub(super) const fn wasm_js_native_length(native: Native) -> Option<f64> {
     Some(match native {
         Native::WebAssemblyValidate
@@ -320,7 +323,7 @@ pub(super) const fn wasm_js_native_length(native: Native) -> Option<f64> {
         | Native::WasmTableLengthGetter
         | Native::WasmGlobalValueGetter
         | Native::WasmGlobalValueOf => 0.0,
-        Native::WasmModuleCustomSections => 2.0,
+        Native::WasmModuleCustomSections => CUSTOM_SECTIONS_LENGTH,
         _ => return None,
     })
 }

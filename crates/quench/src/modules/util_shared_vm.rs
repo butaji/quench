@@ -114,6 +114,8 @@ pub(crate) use arguments::{
 
 pub(crate) use bindings::{key_binding, symbols_binding, types_binding};
 
+/// `kRejected` of `internalBinding('util')`: the `promiseDetails` state of a rejected promise.
+const K_REJECTED: u32 = 2;
 const ONLY_WRITABLE: u32 = 1;
 const ONLY_ENUMERABLE: u32 = 2;
 const ONLY_CONFIGURABLE: u32 = 4;
@@ -259,7 +261,7 @@ pub(crate) fn promise_details(
             return context.array_rooted(&[state]);
         }
         PromiseSnapshot::Fulfilled(value) => (1, value),
-        PromiseSnapshot::Rejected(value) => (2, value),
+        PromiseSnapshot::Rejected(value) => (K_REJECTED, value),
     };
     let state = context.number(f64::from(state));
     context.array_rooted(&[state, result])

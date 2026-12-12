@@ -1,5 +1,5 @@
 //! execFile output collection and its single terminal callback transition.
-use crate::modules::js::call_method;
+use crate::modules::js::{THIRD_ARGUMENT, call_method};
 
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -84,7 +84,7 @@ pub(crate) fn promise_settled(
     let undefined = context.undefined();
     let error = args.first().copied().unwrap_or(undefined);
     let stdout = args.get(1).copied().unwrap_or(undefined);
-    let stderr = args.get(2).copied().unwrap_or(undefined);
+    let stderr = args.get(THIRD_ARGUMENT).copied().unwrap_or(undefined);
     let (function, value) = if context
         .rooted_value(error)
         .is_some_and(|value| value.is_null())
@@ -118,7 +118,7 @@ pub(crate) fn exec(
     };
     reject_null_bytes(context, &text, command)?;
     let mut source_options = args.get(1).copied().unwrap_or(undefined);
-    let mut callback = args.get(2).copied().unwrap_or(undefined);
+    let mut callback = args.get(THIRD_ARGUMENT).copied().unwrap_or(undefined);
     if context.is_callable_rooted(source_options)? {
         callback = source_options;
         source_options = undefined;

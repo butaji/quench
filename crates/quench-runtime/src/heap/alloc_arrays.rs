@@ -211,8 +211,6 @@ impl Heap {
     #[inline]
     pub(crate) fn alloc_exact_int64(&mut self, value: i64) -> Value {
         self.allocated += 1;
-        self.alloc_in_slot_with(self.tracks_young_cells(), false, || {
-            Cell::ExactInt64(value)
-        })
+        self.alloc_in_slot_with(self.tracks_young_cells(), false, || Cell::ExactInt64(value))
     }
 }

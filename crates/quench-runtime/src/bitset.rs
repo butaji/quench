@@ -7,6 +7,8 @@
 use smallvec::SmallVec;
 
 pub const WORD_BITS: usize = u64::BITS as usize;
+/// Bits in a byte: the packing unit of `words_from_le_bytes`.
+const BYTE_BITS: usize = u8::BITS as usize;
 /// Words kept inline: 128 members without allocation.
 pub(crate) const INLINE_WORDS: usize = 2;
 
@@ -30,8 +32,8 @@ pub(crate) const fn slot_bit(index: usize) -> (usize, u64) {
 /// past `len` are dropped.
 pub(crate) fn words_from_le_bytes(len: usize, bytes: &[u8]) -> Vec<u64> {
     let mut words = vec![0; words_for(len)];
-    for (byte, &bits) in bytes.iter().enumerate().take(len.div_ceil(8)) {
-        words[byte / 8] |= u64::from(bits) << (byte % 8 * 8);
+    for (byte, &bits) in bytes.iter().enumerate().take(len.div_ceil(BYTE_BITS)) {
+        words[byte / BYTE_BITS] |= u64::from(bits) << (byte % BYTE_BITS * BYTE_BITS);
     }
     if !len.is_multiple_of(WORD_BITS)
         && let Some(last) = words.last_mut()
@@ -199,6 +201,22 @@ impl BitSet {
             .iter()
             .enumerate()
             .flat_map(|(index, &word)| word_members(index, word))
+    }
+
+    /// One flag per index below `len`: whether the index is a member.
+    pub(crate) fn flags(&self) -> impl Iterator<Item = bool> + '_ {
+        (0..self.len).map(|index| self.contains(index))
+    }
+
+    /// Appends one index per flag, a member where the flag is true; `len` grows by the count.
+    pub(crate) fn extend_flags(&mut self, flags: impl IntoIterator<Item = bool>) {
+        for flag in flags {
+            let index = self.len;
+            self.grow(index + 1);
+            if flag {
+                self.insert(index);
+            }
+        }
     }
 
     /// The membership words, lowest index first.

@@ -134,7 +134,8 @@ pub(crate) fn extension_sep(f: &[char], i: usize, last_common_sep: isize) -> isi
 
 pub(crate) fn parent_steps(f: &[char], last_common_sep: isize) -> String {
     let mut out = String::new();
-    for k in (last_common_sep + 2) as usize..=f.len() {
+    let sep = 1 + last_common_sep;
+    for k in (sep + 1) as usize..=f.len() {
         if k == f.len() || f[k] == '/' {
             out.push_str(if out.is_empty() { ".." } else { "/.." });
         }
@@ -151,8 +152,9 @@ pub(crate) fn relative_exact_base(
     if to_len <= length {
         return None;
     }
-    if t[1 + i] == '/' {
-        return Some(t[2 + i..].iter().collect());
+    let sep = 1 + i;
+    if t[sep] == '/' {
+        return Some(t[sep + 1..].iter().collect());
     }
     if i == 0 {
         return Some(t[1..].iter().collect());

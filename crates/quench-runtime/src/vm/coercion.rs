@@ -385,10 +385,12 @@ impl Vm {
     pub fn truthy_under(&self, v: Value, truth: crate::staged::TruthRule) -> bool {
         match truth {
             crate::staged::TruthRule::Coercive => self.truthy(v),
-            crate::staged::TruthRule::NullishOrFalse => crate::staged::value::nullish_or_false_truthy(
-                &mut crate::staged::Concrete::new(std::ptr::null()),
-                v.to_bits(),
-            ),
+            crate::staged::TruthRule::NullishOrFalse => {
+                crate::staged::value::nullish_or_false_truthy(
+                    &mut crate::staged::Concrete::new(std::ptr::null()),
+                    v.to_bits(),
+                )
+            }
         }
     }
 
@@ -417,14 +419,27 @@ pub fn typeof_name_index(kind: crate::ValueType) -> usize {
     match kind {
         T::Undefined => 0,
         T::Null | T::Object => 1,
-        T::Boolean => 2,
-        T::Number => 3,
-        T::String => 4,
-        T::BigInt => 5,
-        T::Symbol => 6,
-        T::Function => 7,
+        T::Boolean => BOOLEAN_TYPEOF_INDEX,
+        T::Number => NUMBER_TYPEOF_INDEX,
+        T::String => STRING_TYPEOF_INDEX,
+        T::BigInt => BIGINT_TYPEOF_INDEX,
+        T::Symbol => SYMBOL_TYPEOF_INDEX,
+        T::Function => FUNCTION_TYPEOF_INDEX,
     }
 }
+
+/// `bytecode::TYPEOF_NAMES` index of `"boolean"`, read from the name table that owns the indexes.
+const BOOLEAN_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("boolean").unwrap();
+/// `bytecode::TYPEOF_NAMES` index of `"number"`.
+const NUMBER_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("number").unwrap();
+/// `bytecode::TYPEOF_NAMES` index of `"string"`.
+const STRING_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("string").unwrap();
+/// `bytecode::TYPEOF_NAMES` index of `"bigint"`.
+const BIGINT_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("bigint").unwrap();
+/// `bytecode::TYPEOF_NAMES` index of `"symbol"`.
+const SYMBOL_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("symbol").unwrap();
+/// `bytecode::TYPEOF_NAMES` index of `"function"`.
+const FUNCTION_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("function").unwrap();
 
 /// The text `typeof` yields for a value of `kind`.
 pub fn typeof_text(kind: crate::ValueType) -> &'static str {

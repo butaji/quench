@@ -26,7 +26,7 @@ pub(super) fn write_declared_types(
 fn write_declared_entries(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
     out.u32(declared.declared.len() as u32);
     for entry in &declared.declared {
-        out.u8(entry.kind as u8);
+        out.u8(entry.kind.binary_tag());
         out.string(entry.name.as_deref().unwrap_or(""));
         out.bool(entry.name.is_some());
         out.u32(entry.start);

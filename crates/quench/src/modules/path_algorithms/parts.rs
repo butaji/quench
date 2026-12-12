@@ -1,7 +1,9 @@
 //! Runtime-neutral basename and extension operations.
 
-use super::common::{is_device_root, is_path_separator, is_posix_separator};
-use super::win32::{DRIVE_ROOT_LEN, UNC_PREFIX_LEN, WIN32_DRIVE_PREFIX_LEN};
+use super::common::{
+    DRIVE_ROOT_LEN, UNC_PREFIX_LEN, WIN32_DRIVE_PREFIX_LEN, is_device_root, is_path_separator,
+    is_posix_separator,
+};
 
 pub(crate) struct TailScan {
     pub start_part: usize,

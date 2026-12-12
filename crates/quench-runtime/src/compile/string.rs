@@ -7,6 +7,10 @@ const OCTAL_ESCAPE_DIGITS_FOR_ZERO_TO_THREE: usize = 3;
 const OCTAL_ESCAPE_DIGITS_FOR_FOUR_TO_SEVEN: usize = 2;
 /// The digits of a `\xHH` escape.
 const HEX_BYTE_ESCAPE_DIGITS: usize = 2;
+/// The value of the hexadecimal digits `a` and `A`, the first letter digit (ECMA-262 `HexDigit`).
+const HEX_LETTER_DIGIT_BASE: u8 = 10;
+/// The most UTF-16 code units one `char` encodes to.
+const MAX_UNITS_PER_CHAR: usize = char::MAX.len_utf16();
 /// The character escapes that denote one control unit, as `(escape, unit)`.
 const SIMPLE_ESCAPE_UNITS: [(char, u16); 6] = [
     ('b', 8),
@@ -163,14 +167,14 @@ fn read_octal_escape(chars: &mut std::str::Chars<'_>, first: char) -> u16 {
         let Some(next) = chars.next() else {
             break;
         };
-        value = value * 8 + (next as u16 - b'0' as u16);
+        value = value * crate::units::OCTAL_RADIX as u16 + (next as u16 - b'0' as u16);
         digits += 1;
     }
     value
 }
 
 fn push_char(units: &mut Vec<u16>, value: char) {
-    let mut buffer = [0; 2];
+    let mut buffer = [0; MAX_UNITS_PER_CHAR];
     units.extend(value.encode_utf16(&mut buffer).iter().copied());
 }
 
@@ -183,8 +187,8 @@ fn read_hex(chars: &mut std::str::Chars<'_>, count: usize) -> u32 {
 fn hex(value: char) -> Option<u8> {
     match value {
         '0'..='9' => Some(value as u8 - b'0'),
-        'a'..='f' => Some(value as u8 - b'a' + 10),
-        'A'..='F' => Some(value as u8 - b'A' + 10),
+        'a'..='f' => Some(value as u8 - b'a' + HEX_LETTER_DIGIT_BASE),
+        'A'..='F' => Some(value as u8 - b'A' + HEX_LETTER_DIGIT_BASE),
         _ => None,
     }
 }

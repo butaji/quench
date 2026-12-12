@@ -156,7 +156,11 @@ impl ArrayElements {
     pub(super) fn copy_double(&mut self) {
         debug_assert!(self.is_double() && self.header().owners != 1);
         super::super::array_proofs::retire_array_storage_proofs();
-        let (len, capacity, origin) = (self.len(), self.capacity(), self.header().len & ORIGIN_ONE_LEN);
+        let (len, capacity, origin) = (
+            self.len(),
+            self.capacity(),
+            self.header().len & ORIGIN_ONE_LEN,
+        );
         let copy = Self::allocate(capacity, len);
         let words = self.double_words();
         for index in 0..len {

@@ -27,7 +27,8 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     let record = stage.any(object, array);
     match stage.choose_leaving(
         record,
-        #[inline(always)] |_| Some(word),
+        #[inline(always)]
+        |_| Some(word),
         #[inline(always)]
         |stage| frame.object_like(stage, word).map(|()| word),
     ) {
@@ -141,8 +142,7 @@ pub(crate) fn for_in_next<S: Stage>(
 ) -> Option<S::Word> {
     let backing = current_state::<S, true>(stage, (arrays, objects), state, epoch, miss)?;
     let cursor = state_word(stage, backing.values, FOR_IN_CURSOR);
-    let int_tag = stage.constant(crate::value::ValueLayout::INT_TAG);
-    let index = stage.sub(cursor, int_tag);
+    let index = value::int_payload(stage, cursor);
     let wide = stage.ugt_imm(index, u64::from(u32::MAX));
     let narrow = stage.not(wide);
     stage.guard(narrow, miss)?;
@@ -215,8 +215,7 @@ fn listed_slot<S: Stage>(
     let slots = state_word(stage, values, FOR_IN_SLOTS);
     let slots = private_backing(stage, arrays, slots, miss)?;
     let (_, slot) = elements::dense_element(stage, slots.values, slots.length, index, miss)?;
-    let int_tag = stage.constant(crate::value::ValueLayout::INT_TAG);
-    let slot = stage.sub(slot, int_tag);
+    let slot = value::int_payload(stage, slot);
     let wide = stage.ugt_imm(slot, u64::from(u16::MAX));
     let narrow = stage.not(wide);
     stage.guard(narrow, miss)?;

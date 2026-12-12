@@ -154,9 +154,10 @@ enum CommandLine {
 }
 
 fn main() {
+    const ERROR_EXIT_CODE: i32 = 2;
     if let Err(error) = run(parse_args()) {
         eprintln!("task61-fixed-work-guard: {error}");
-        std::process::exit(2);
+        std::process::exit(ERROR_EXIT_CODE);
     }
 }
 

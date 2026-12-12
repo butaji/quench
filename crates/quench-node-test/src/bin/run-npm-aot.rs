@@ -5,9 +5,10 @@ mod options;
 mod process;
 
 use options::Options;
-use process::{digest, effects, observation, observe, read_json, success};
+use process::{effects, observation, observe, read_json, success};
 use quench_node_test::case_process::CaseObservation;
-use serde_json::{json, Value};
+use quench_node_test::inventory::sha256_hex;
+use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
     fs,
@@ -26,7 +27,7 @@ fn stage(result: Result<Value, String>) -> Value {
 
 fn file_digest(path: &Path) -> Result<String, String> {
     fs::read(path)
-        .map(|bytes| digest(&bytes))
+        .map(|bytes| sha256_hex(&bytes))
         .map_err(|e| e.to_string())
 }
 
@@ -100,7 +101,7 @@ fn compile(options: &Options, entry: &Path, directory: &Path) -> Result<Value, S
     let emitted = success(&observed) && binary.is_file() && payload["status"] == "compiled";
     let identity = if emitted {
         let bytes = fs::read(&binary).map_err(|e| e.to_string())?;
-        json!({"bytes":bytes.len(),"sha256":digest(&bytes),"path":binary})
+        json!({"bytes":bytes.len(),"sha256":sha256_hex(&bytes),"path":binary})
     } else {
         Value::Null
     };
@@ -226,7 +227,7 @@ impl Run {
             "source_revision":git_output(&self.root,&["rev-parse","HEAD"])?,"source_dirty":!git_output(&self.root,&["status","--porcelain"])?.is_empty(),
             "process_environment":{"set":OBSERVATION_ENVIRONMENT,"remove":REMOVED_OBSERVATION_ENVIRONMENT},"target_host":format!("{}-{}",std::env::consts::ARCH,std::env::consts::OS),
             "node":self.node,"node_sha256":file_digest(&options.node)?,
-            "sdk_report":options.sdk_report.as_ref().map(|path|fs::read(path).map(|bytes|json!({"path":path,"sha256":digest(&bytes)}))).transpose().map_err(|e|e.to_string())?,
+            "sdk_report":options.sdk_report.as_ref().map(|path|fs::read(path).map(|bytes|json!({"path":path,"sha256":sha256_hex(&bytes)}))).transpose().map_err(|e|e.to_string())?,
             "compiler":options.compiler,"compiler_sha256":file_digest(&options.compiler)?,"profile":options.profile,
             "compile_timeout_seconds":options.compile_timeout.as_secs(),"execute_timeout_seconds":options.execute_timeout.as_secs(),
             "inventory_sha256":file_digest(&suite.join("inventory.json"))?,"lock_sha256":file_digest(&suite.join("package-lock.json"))?,
@@ -338,7 +339,7 @@ impl Run {
         fs::write(&entry, &input).map_err(|e| e.to_string())?;
         let mut result = compile(&self.options, &entry, directory.path())?;
         result["input"] =
-            json!({"source":input,"sha256":digest(input.as_bytes()),"specifier":specifier});
+            json!({"source":input,"sha256":sha256_hex(input.as_bytes()),"specifier":specifier});
         if result["linked"] == true {
             initialization_match(
                 &self.options,

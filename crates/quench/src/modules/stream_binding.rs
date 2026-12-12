@@ -2,7 +2,7 @@
 use super::native_async_wrap::{Provider, Resource, View};
 use super::net_shared_vm as net;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, get, node_state, set};
+use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state, set};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::{
     cell::Cell,
@@ -340,7 +340,7 @@ pub(crate) fn deliver_read(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let count = c.to_number(args[1])? as i32;
-    let socket = c.to_number(args[2])? as u64;
+    let socket = c.to_number(args[THIRD_ARGUMENT])? as u64;
     let result = call_onread(c, handle, args[0], count, 0);
     net::release_delivery(&mut node_state(c).borrow_mut().tcp, socket);
     if count <= 0 {

@@ -1,8 +1,8 @@
 //! `internalBinding('url')` (src/node_url.cc): WHATWG URL parsing and setters for Node's
 //! lib/internal/url.js. The `url` crate stands in for ada; both implement the WHATWG URL
 //! Standard, and ada's component offsets are derived from the crate's.
-use crate::modules::js::{arg, define, Context};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::js::{Context, THIRD_ARGUMENT, arg, define};
+use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
 
@@ -23,18 +23,32 @@ mod slot {
     pub(super) const SCHEME_TYPE: usize = 8;
 }
 
-/// `ada::scheme::type`.
+/// The `ada::scheme::type` codes: the special schemes, and the code of every other scheme.
+mod scheme {
+    pub(super) const HTTP: u32 = 0;
+    pub(super) const NOT_SPECIAL: u32 = 1;
+    pub(super) const HTTPS: u32 = 2;
+    pub(super) const WS: u32 = 3;
+    pub(super) const FTP: u32 = 4;
+    pub(super) const WSS: u32 = 5;
+    pub(super) const FILE: u32 = 6;
+}
+
+/// `ada::scheme::type` of a URL's scheme.
 fn scheme_type(scheme: &str) -> u32 {
     match scheme {
-        "http" => 0,
-        "https" => 2,
-        "ws" => 3,
-        "ftp" => 4,
-        "wss" => 5,
-        "file" => 6,
-        _ => 1,
+        "http" => scheme::HTTP,
+        "https" => scheme::HTTPS,
+        "ws" => scheme::WS,
+        "ftp" => scheme::FTP,
+        "wss" => scheme::WSS,
+        "file" => scheme::FILE,
+        _ => scheme::NOT_SPECIAL,
     }
 }
+
+/// The flags `format` reads after the href: hash, unicode, search and auth.
+const FORMAT_FLAGS: usize = 4;
 
 /// `url_update_action` (lib/internal/url.js `updateActions`).
 #[derive(Clone, Copy)]
@@ -168,6 +182,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// A string argument as UTF-8 (`Utf8Value`); `None` for a non-string.
+/// The boolean argument at `index`, or false when it is not a boolean.
+fn flag_argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> bool {
+    let value = arg(c, args, index);
+    c.rooted_value(value)
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
 fn text(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<Option<String>, RootedError> {
     let value = arg(c, args, index);
     c.string_text(value)
@@ -224,11 +246,7 @@ pub(crate) fn parse(
 ) -> Result<RootId, RootedError> {
     let input = required_text(c, args, 0)?;
     let base_text = text(c, args, 1)?;
-    let raise = arg(c, args, 2);
-    let raise = c
-        .rooted_value(raise)
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false);
+    let raise = flag_argument(c, args, THIRD_ARGUMENT);
     let base = match &base_text {
         Some(base) => match Url::parse(base) {
             Ok(base) => Some(base),
@@ -279,7 +297,7 @@ pub(crate) fn update(
     let href = required_text(c, args, 0)?;
     let action = arg(c, args, 1);
     let action = c.to_number(action)? as usize;
-    let value = required_text(c, args, 2)?;
+    let value = required_text(c, args, THIRD_ARGUMENT)?;
     let action = *Action::ALL
         .get(action)
         .ok_or_else(|| RootedError::host("Unsupported URL update action"))?;
@@ -304,13 +322,9 @@ pub(crate) fn format(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let href = required_text(c, args, 0)?;
-    let mut flags = [false; 4];
+    let mut flags = [false; FORMAT_FLAGS];
     for (flag, index) in flags.iter_mut().zip(1..) {
-        let value = arg(c, args, index);
-        *flag = c
-            .rooted_value(value)
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false);
+        *flag = flag_argument(c, args, index);
     }
     let [hash, unicode, search, auth] = flags;
     let Ok(mut url) = Url::parse(&href) else {
@@ -431,12 +445,8 @@ pub(crate) fn path_to_file_url(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let path = required_text(c, args, 0)?;
-    let windows = arg(c, args, 1);
-    let windows = c
-        .rooted_value(windows)
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false);
-    let hostname = text(c, args, 2)?;
+    let windows = flag_argument(c, args, 1);
+    let hostname = text(c, args, THIRD_ARGUMENT)?;
     let Ok(mut url) = Url::parse(&encode_path_chars(&path, windows)) else {
         return Err(invalid_url(c, Some(&path), None));
     };
