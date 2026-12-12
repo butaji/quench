@@ -198,9 +198,8 @@ impl Emitter<'_, '_> {
         let program = self.module.program;
         let line = u32::try_from(pc)
             .ok()
-            .and_then(|at| program.source_position(self.index, at))
-            .ok_or("an error call with no source line")?
-            .line;
+            .and_then(|at| program.source_line(self.index, at))
+            .ok_or("an error call with no source line")?;
         let location = quench_lua::stdlib::error_location(&program.source_name, line);
         let message = kinds::register(state, window.base)?;
         let (bytes, length) = self.text_of(&location, usize::from(window.base), &message)?;

@@ -198,6 +198,10 @@ const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[TONUMBER_ID.0 as usize].name.as_bytes(),
     b"tonumber"
 ));
+/// `error`, whose raise of a text a projection builds as an error record (`base::host_error`).
+pub const ERROR_ID: HostFunctionId = HostFunctionId(15);
+
+const _: () = assert!(bytes_eq(LUA_HOST_FUNCTIONS[ERROR_ID.0 as usize].name.as_bytes(), b"error"));
 /// `print`, whose line of one value a projection writes as `console.log` does (`base::host_print`).
 pub const PRINT_ID: HostFunctionId = HostFunctionId(10);
 

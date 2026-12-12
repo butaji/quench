@@ -109,6 +109,13 @@ impl ResidualProgram {
         self.offset_position(offset)
     }
 
+    /// The source line of the entry in effect at `pc` of `function` (`source_position`): the line a host's error
+    /// location names.
+    #[inline]
+    pub fn source_line(&self, function: u32, pc: u32) -> Option<u32> {
+        self.source_position(function, pc).map(|position| position.line)
+    }
+
     /// The line and column of compiled-source byte `offset`, which the kept source text maps.
     #[inline]
     pub(crate) fn offset_position(&self, offset: u32) -> Option<SourcePosition> {
