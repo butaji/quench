@@ -55,9 +55,8 @@ impl Vm {
         self.string_prototype_field_hit(site).or_else(|| self.absent_primitive_field(self.proto.string, atom))
     }
 
-    /// `undefined` for a name `prototype`'s chain lacks, by a data walk. A metadata descriptor (a
-    /// Lua string metatable) answers reads through its `__index` hook, not its own names, so its
-    /// reads are left to the general path.
+    /// `undefined` for a name `prototype`'s chain lacks, by a data walk. A prototype that is
+    /// itself a metatable is left to the general path.
     fn absent_primitive_field(&self, prototype: Value, atom: Atom) -> Option<Value> {
         if self.object_data(prototype)?.is_meta_descriptor() {
             return None;
