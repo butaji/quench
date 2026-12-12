@@ -48,14 +48,23 @@ fn index_read(
     {
         return Some(value);
     }
-    if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, raw_key) {
-        return Some(value);
-    }
-    if typed_keys(cx)
-        && let Some(value) = vm.typed_read_without_meta(base, raw_key)
-    {
-        return Some(value);
-    }
+    vm.site_keyed_own_read(ip.addr(), base, raw_key)
+        .or_else(|| {
+            typed_keys(cx)
+                .then(|| vm.typed_read_without_meta(base, raw_key))
+                .flatten()
+        })
+        .or_else(|| canonical_element_read(cx, vm, ip, base, raw_key, typed))
+}
+
+fn canonical_element_read(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    ip: Ip,
+    base: Value,
+    raw_key: Value,
+    typed: TypedRead,
+) -> Option<Value> {
     let key = vm.canonical_index_key(raw_key);
     let hit = if quench_runtime::staged::value::is_direct_array(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
@@ -66,7 +75,7 @@ fn index_read(
         ordinary_element(cx, vm, ip, base, key, typed)
     };
     hit.or_else(|| {
-        unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
+        typed_keys(cx)
             .then(|| vm.try_typed_index_get_in_lane(base, raw_key))
             .flatten()
     })

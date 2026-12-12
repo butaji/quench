@@ -221,7 +221,7 @@ impl ProgramBuilder {
             .functions
             .get_mut(id as usize)
             .expect("reserved function id out of bounds");
-        *slot = Some(assemble_function(draft));
+        *slot = Some(draft_function(draft));
     }
 
     /// Reserves and immediately defines a function slot, returning its index.
@@ -248,11 +248,7 @@ impl ProgramBuilder {
 
     /// Finalizes the `ResidualProgram` without validating.
     pub fn build(self) -> ResidualProgram {
-        let functions = self
-            .functions
-            .into_iter()
-            .map(|entry| entry.expect("reserved function slot left undefined").into())
-            .collect::<Vec<_>>();
+        let functions: Vec<_> = self.functions.into_iter().map(finalize_slot).collect();
         ResidualProgram {
             specialized: true,
             kind: ProgramKind::Script,
@@ -311,11 +307,14 @@ fn freeze_source_positions(offsets: &[(u32, u32)]) -> SourcePositions {
     builder.freeze()
 }
 
-/// The function a draft states. A body whose environment holds every local (`locals_use_environment`,
-/// no selective layout) addresses them as environment locals, as the capture layout lays out a
-/// compiled one (`locals_to_environment`).
-fn assemble_function(draft: FunctionDraft) -> Function {
-    let mut function = draft_function(draft);
+fn finalize_slot(entry: Option<Function>) -> super::FunctionSlot {
+    finalize_draft_function(entry.expect("reserved function slot left undefined")).into()
+}
+
+/// Finalizes a drafted function after optional `apply_capture_layout`: a body whose environment
+/// holds every local (`locals_use_environment`, no selective layout) addresses them as
+/// environment locals, as the capture layout lays out a compiled one (`locals_to_environment`).
+fn finalize_draft_function(mut function: Function) -> Function {
     if function.selective_capture_slots.is_none() && function.locals_use_environment() {
         super::locals_to_environment(&mut function.code, &mut function.wide);
     }
