@@ -134,7 +134,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     #[inline(always)]
     fn index_offset(&mut self, stage: &mut S, key: Operand, miss: S::Miss) -> Option<S::Word> {
         let bits = self.key_word(stage, key)?;
-        let offset = stage.add_imm(bits, crate::value::ValueLayout::INT_TAG.wrapping_neg());
+        let offset = value::int_payload(stage, bits);
         let over = stage.ugt_imm(offset, u64::from(i32::MAX as u32));
         let index = stage.not(over);
         stage.guard(index, miss)?;
