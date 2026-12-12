@@ -118,16 +118,37 @@ pub(crate) fn return_counted_in_lane<const LEAF: u8>(
 }
 
 return_handler! {
-    /// A `Return` record's miss: a record of no values, which the staged decoder refuses
-    /// (`RETURN_NO_VALUES`), settles its count and completes as the decoded record does
-    /// (`return_counted_in_lane`); any other return takes `return_general_in_lane`.
+    /// A `Return` record's miss: a record of no values (`RETURN_NO_VALUES`) settles its zero
+    /// return count inline when no extra returns are pending and completes the activation
+    /// without a stack frame; any multi-return cleanup or non-void return takes `return_general_in_lane`.
     pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view) {
-        if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
-            // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-            unsafe { (*(*cx).vm).settle_return_count(true) };
-            if let Some(resumed) = return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
-                resume!(cx, resumed)
-            }
+        if i.b != quench_runtime::bytecode::RETURN_NO_VALUES {
+            sibling!(cx, return_general_in_lane, r, ip, view)
+        }
+        // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+        let vm = unsafe { vm(cx) };
+        if vm.last_return_count() > 1 {
+            sibling!(cx, return_general_in_lane, r, ip, view)
+        }
+        vm.set_zero_return_count_inline();
+        let one_op = quench_runtime::staged::call_return::step_return_one_op_of(
+            &mut completions::LaneScriptReturn::<LEAF> { cx, window: r },
+            r.get(i.a),
+        );
+        if let Some(returned) = one_op {
+            resume!(cx, completions::resumed_script(cx, returned))
+        }
+        sibling!(cx, return_past_op_miss::<LEAF>, r, ip, view)
+    }
+}
+
+return_handler! {
+    /// Cold tail continuation for `return_miss` when the caller frame requires slow-path pop.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn return_past_op_miss<LEAF: u8>(cx, r, ip, i, view) {
+        if let Some(resumed) = return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
+            resume!(cx, resumed)
         }
         sibling!(cx, return_general_in_lane, r, ip, view)
     }

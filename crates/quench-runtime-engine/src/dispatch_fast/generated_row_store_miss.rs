@@ -15,12 +15,10 @@ macro_rules! store_miss { ($op:ident, $flag:ident, $r:ident, $ip:ident, $view:id
                     requicken(script, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::TRACKED_SITE));
                 }
             }
-            // A store instance missed: it retires to the plain row, which stores it, with the VM's stores the
-            // instance does not carry (`frame.stores`), and re-chooses the instance from the hint it leaves
-            // (`requicken_store_form`); a hint the VM's store moved to a form no instance fixes keeps the plain row.
+            // A store instance missed: route through `store_formed_miss` so the hot formed store
+            // keeps no inline `requicken` call and no stack frame.
             if const { crate::dispatch_fast::store_formed_site($flag) } {
-                requicken(script, $ip, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD));
-                sibling!(script, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD).dispatch(), $r, $ip, Carried::script_in(script, $view))
+                sibling!(script, store_formed_miss::<$op, $flag>, $r, $ip, $view)
             }
             if $this_store {
                 sibling!(script, crate::dispatch_fast::row_set_field_classify::<$op, true>, $r, $ip, Carried::script_in(script, $view))

@@ -38,7 +38,7 @@ pub(super) fn reads_through_this(
 }
 
 /// The instructions whose field hints the lane records: the field accesses (`names` false) or the
-/// global name accesses (`names` true), except a hookable loop header.
+/// global name accesses (`names` true), except a hookable loop header for name accesses.
 pub(super) fn hinted_records(
     decoded: &[WideInstruction],
     loops: &[LoopSite],
@@ -50,9 +50,10 @@ pub(super) fn hinted_records(
         .filter(|&(pc, instruction)| {
             holds_field_hint(instruction.op())
                 && is_global_name_access(instruction.op()) == names
-                && !loops
-                    .iter()
-                    .any(|site| site.hookable && site.header as usize == pc)
+                && (!names
+                    || !loops
+                        .iter()
+                        .any(|site| site.hookable && site.header as usize == pc))
         })
         .map(|(pc, _)| pc as u32)
         .collect()

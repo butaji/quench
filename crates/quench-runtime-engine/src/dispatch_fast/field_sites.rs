@@ -128,7 +128,7 @@ pub(super) const fn field_store_row_at<const FLAG: u8>(store: FieldStore) -> Lan
 }
 
 /// Whether store opcode `op` takes `this` as its receiver (`THIS_FIELD_STORE`, `THIS_FIELD_STORE_STRICT`).
-pub(super) const fn this_store_op(op: u16) -> bool {
+pub(crate) const fn this_store_op(op: u16) -> bool {
     op == THIS_FIELD_STORE || op == THIS_FIELD_STORE_STRICT
 }
 
@@ -159,16 +159,34 @@ pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow
     }
 }
 
+/// Whether a plain own-field store site may specialize to a layout-form row (`store_formed_handler`):
+/// tracked arenas stay plain, and Lua (`KeyRule::TypedValue`) declines inlined sites, metatable hook
+/// writes, and any run with `__newindex` installed (cleared reactively via `clear_field_hints`).
+fn store_form_admitted(machine: &Vm, script: *mut LaneContext, ip: Ip) -> bool {
+    if machine.heap_reads().tracks_slot_representations() {
+        return false;
+    }
+    if unsafe { (*(*script).code).key_rule } == quench_runtime::bytecode::KeyRule::TypedValue {
+        return !crate::dispatch_fast::inlined_views::may_be_inlined(ip)
+            && !machine.is_meta_hook_write_atom(unsafe { (*ip).imm() })
+            && !machine.meta_newindex_installed();
+    }
+    true
+}
+
 /// Requickens the plain own-field store of `script`'s record at `ip` to the instance of its hint's storage
-/// form (`store_formed_handler`), the hint `layout` the store just matched or a VM store set. The arena that
-/// keeps slot representations (`tracks_slot_representations`) leaves a store plain: its tracked site owns it.
+/// form (`store_formed_handler`), the hint `layout` the store just matched or a VM store set.
 #[inline(never)]
 pub(crate) fn requicken_store_form<const OP: u16>(script: *mut LaneContext, ip: Ip, layout: u32) {
-    if unsafe { vm(script) }
-        .heap_reads()
-        .tracks_slot_representations()
-    {
+    let machine = unsafe { vm(script) };
+    if !store_form_admitted(machine, script, ip) {
         return;
+    }
+    if unsafe { (*script).binding.object_base }.is_null() {
+        let Some(base) = machine.heap_reads().object_record_base() else {
+            return;
+        };
+        unsafe { (*script).binding.object_base = base };
     }
     if let Some(handler) = store_formed_handler::<OP>(own_form_index(Some(layout))) {
         requicken(script, ip, handler);

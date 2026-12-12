@@ -141,10 +141,21 @@ view_handler! {
         }
         if store {
             let script: *mut LaneContext = view.memory.bytes.cast();
-            if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } { sibling!(cx, general_step_in_lane, r, ip, Carried::script_in(script, view)) }
+            if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                if r.get(i.a).is_undefined() {
+                    sibling!(cx, store_formed_miss::<OP, FLAG>, r, ip, view)
+                }
+            } else if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } {
+                sibling!(cx, general_step_in_lane, r, ip, Carried::script_in(script, view))
+            }
             // The live record table: a direct object receiver proves it reserved, and any other
-            // receiver leaves at the row's family test before it is addressed.
-            let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
+            // receiver leaves at the row's family test before it is addressed. Formed stores read
+            // the lane binding's cached `object_base` proven on requicken and refreshed on resume.
+            let records = if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                unsafe { (*script).binding.object_base as u64 }
+            } else {
+                unsafe { vm(script).heap_reads().live_object_records() as u64 }
+            };
             // `this` as the VM's own-field hit resolves it (`fixed_this_in_lane`), so a fixed one stores;
             // a plain own-field store row keeps the record's `this` and no call on its path.
             if this_store {
@@ -410,9 +421,6 @@ view_handler! {
                 if const { FLAG == FLAG_UNREAD } {
                     let layout = frame.stored.map_or_else(|| i.field_hint().receiver, |hint| hint.receiver);
                     crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout);
-                }
-                if const { crate::dispatch_fast::store_formed_site(FLAG) } && frame.stored.is_some() {
-                    requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD));
                 }
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }

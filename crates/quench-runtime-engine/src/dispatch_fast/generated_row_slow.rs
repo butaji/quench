@@ -50,3 +50,59 @@ unsafe fn typed_key_store_misses(
         vm(script).typed_store_needs_general(receiver, i.imm(), r.get(i.a), is_add_site)
     }
 }
+
+/// Retires a formed own-field store row back to `FLAG_UNREAD` and returns its handler.
+fn retire_plain_store<const OP: u16>(script: *mut LaneContext, ip: Ip) -> Handler {
+    let plain = lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD);
+    requicken(script, ip, plain);
+    plain.dispatch()
+}
+
+/// Checks whether storing `undefined`/`nil` is admitted on `script`'s key rule.
+fn undefined_store_admitted(
+    script: *mut LaneContext,
+    r: Registers,
+    i: &LaneInstruction,
+    this_store: bool,
+) -> bool {
+    if unsafe { (*(*script).code).key_rule } != quench_runtime::bytecode::KeyRule::TypedValue {
+        return true;
+    }
+    let receiver = if this_store { r.this() } else { r.get(i.b) };
+    unsafe { vm(script) }.typed_undefined_store_admitted(receiver, i.imm())
+}
+
+view_handler! {
+    /// Cold miss path for `store_formed_site`: non-undefined misses retire to `FLAG_UNREAD`;
+    /// undefined (`nil`) stores check admission and run the staged own-field plan when possible.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn store_formed_miss<OP: u16, FLAG: u8>(cx, r, ip, i, view) {
+        let script: *mut LaneContext = view.memory.bytes.cast();
+        if !r.get(i.a).is_undefined() {
+            sibling!(script, retire_plain_store::<OP>(script, ip), r, ip, Carried::script_in(script, view))
+        }
+        let this_store = const { crate::dispatch_fast::this_store_op(OP) };
+        if !undefined_store_admitted(script, r, i, this_store) {
+            sibling!(cx, general_step_in_lane, r, ip, Carried::script_in(script, view))
+        }
+        let hint = i.field_hint();
+        let records = unsafe { (*script).binding.object_base as u64 };
+        let fields = LaneFields::<OP, FLAG>(i);
+        let Some(operation) = row_step!(decode OP, FLAG, fields) else {
+            sibling!(script, retire_plain_store::<OP>(script, ip), r, ip, Carried::script_in(script, view))
+        };
+        if hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER || records == 0 {
+            sibling!(script, retire_plain_store::<OP>(script, ip), r, ip, Carried::script_in(script, view))
+        }
+        let mut stage = Concrete::storing_in(unsafe { vm(script) });
+        let mut frame = row_frame::<OP, ACC_NONE, FLAG>(cx, r, ip, i, view);
+        frame.trust_this = TRUSTS_THIS;
+        if this_store { frame.this = r.this(); }
+        frame.plan = Some(RecordPlan::own_store(hint.receiver, hint.slot, records));
+        match row_step!(LaneFields::<OP, FLAG>::OPCODE, &mut stage, &mut frame, operation) {
+            Step::Value(_) => next!(script, r, following(ip), Carried::script_in(script, view)),
+            _ => sibling!(script, retire_plain_store::<OP>(script, ip), r, ip, Carried::script_in(script, view)),
+        }
+    }
+}

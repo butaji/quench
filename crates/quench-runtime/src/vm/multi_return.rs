@@ -70,6 +70,14 @@ impl Vm {
         }
     }
 
+    /// Sets return count to zero when `last_return_count <= 1` (checked by caller).
+    #[inline]
+    pub fn set_zero_return_count_inline(&mut self) {
+        debug_assert!(self.call.last_return_count <= SINGLE_RETURN_COUNT);
+        self.call.last_return_count = 0;
+        self.call.return_gen = self.call.return_gen.wrapping_add(1);
+    }
+
     #[cold]
     #[inline(never)]
     fn set_empty_return_cold(&mut self) {

@@ -272,11 +272,17 @@ impl LaneView {
     pub fn clear_hints(&self, pcs: &[u32]) {
         for &pc in pcs {
             let record = std::cell::UnsafeCell::raw_get(&self.records[pc as usize]);
-            // SAFETY: each listed record's operand is `field`, and it is no loop's header
-            // (`holds_field_hint`); its handler reads the hint whole, between runs that write it.
+            // SAFETY: each listed record's operand is `field`; hookable loop headers keep
+            // their loop-site offset in `call_link` while clearing their cached field shape.
             unsafe {
                 (*record).operand.field.shape = crate::vm::NO_FIELD_RECEIVER;
-                (*record).call_link.set(NO_CALL_LINK);
+                if !self
+                    .loops
+                    .iter()
+                    .any(|site| site.hookable && site.header == pc)
+                {
+                    (*record).call_link.set(NO_CALL_LINK);
+                }
             }
         }
     }
