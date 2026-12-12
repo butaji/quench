@@ -54,7 +54,9 @@ impl Emitter<'_, '_> {
         let (Some(kind), Some(other)) = (kind, other) else {
             return;
         };
-        let Some(present) = ops::checked_present(operator, kind, other) else {
+        let Some(present) =
+            ops::checked_present(&self.module.analysis.facts.run, operator, kind, other)
+        else {
             return;
         };
         let slot = usize::from(register);

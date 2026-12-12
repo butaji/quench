@@ -10,7 +10,7 @@ impl Facts {
     pub(in crate::aot::residual) fn push(&mut self, site: (u32, u32), value: &Val) {
         let held = self.held_elements.contains(&site);
         let value = &match value {
-            Val::Integer(range) if held_integer(*range, held) => {
+            Val::Integer(range) if held_integer(&self.run, *range, held) => {
                 if !held {
                     self.held_elements.push(site);
                 }
@@ -188,7 +188,8 @@ pub(in crate::aot::residual) fn store_element(
     if matches!(kind, Val::Unset) {
         return Ok(());
     }
-    let Some((low, high)) = literal_span(state, rels, (key, array, shared), &kind, length)? else {
+    let span = literal_span((state, rels, facts), (key, array, shared), &kind, length)?;
+    let Some((low, high)) = span else {
         // A key past the literal, where the run has an exact fallback, makes it a growing array; the store then
         // joins its values (`grow_literal`).
         grow_literal(facts, site, length)?;
@@ -239,7 +240,7 @@ fn push_store(
         Val::Int(range) | Val::Integer(range) if range.min >= 0 => true,
         // A key that may be negative or no int32, where the run has an exact fallback, is checked where it is
         // stored (`Emitter::element_grow`).
-        kind if kind.rank().is_some() && assume() => true,
+        kind if kind.rank().is_some() && facts.run.assume() => true,
         other => {
             return Err(format!(
                 "an element store into a growing array at {other:?}"
@@ -257,8 +258,7 @@ fn push_store(
 /// in-bounds key or an int32 range below the length names. `None` where a key past the literal, which the run's exact
 /// fallback makes a growing array (`grow_literal`), is still to be checked.
 fn literal_span(
-    state: &[Val],
-    rels: &LeTable,
+    (state, rels, facts): (&[Val], &LeTable, &Facts),
     (key, array, shared): (Register, Bound, bool),
     kind: &Val,
     length: usize,
@@ -271,7 +271,7 @@ fn literal_span(
         Val::Int(range) if range.min >= 0 && range.max < length as i64 => {
             Ok(Some((range.min as usize, range.max as usize)))
         }
-        _ if !shared && kind.rank().is_some() && assume() => Ok(None),
+        _ if !shared && kind.rank().is_some() && facts.run.assume() => Ok(None),
         other => Err(format!(
             "an element store at {other:?}, not bounded into its literal"
         )),

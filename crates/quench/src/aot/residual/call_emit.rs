@@ -52,7 +52,7 @@ impl Emitter<'_, '_> {
     /// leaves to the engine. It ends the block: nothing runs past it.
     pub(super) fn trap(&mut self) {
         // An image with no exact fallback links no restart: a point it traps at is one its solve proved unreached.
-        if super::heap::fallback() {
+        if self.module.analysis.facts.run.fallback() {
             self.edge_call(Edge::Restart, &[]);
         }
         code::unreachable(self.b);

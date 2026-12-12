@@ -173,22 +173,32 @@ pub(in crate::aot::residual) fn binary(
     if tested_by_value(cx.facts, operator, &left, &right) {
         return Ok(Val::Boolean);
     }
-    let (left, right) = numeric_pair(operator, &left, &right);
+    let (left, right) = numeric_pair(&cx.facts.run, operator, &left, &right);
     // A comparison of words `comparison` reads (numbers, or addresses and `undefined`) is a Boolean.
-    if compared_rank(operator, &left, &right).is_some() {
+    if compared_rank(&cx.facts.run, operator, &left, &right).is_some() {
         return Ok(Val::Boolean);
     }
     if left.rank().is_some() && right.rank().is_some() {
-        let constants = [
-            constant_number(cx, instruction.operand_b()),
-            constant_number(cx, instruction.operand_c()),
-        ];
-        let truncated = cx.bodies.truncated(cx.function, pc);
-        return number(instruction, (&left, &right), constants, truncated)
+        return number_at(cx, (pc, instruction), (&left, &right))
             .map(|(_, kind)| kind)
             .ok_or_else(|| format!("binary operator {operator}"));
     }
     concatenation(pc, operator, left, right)
+}
+
+/// `number` of the numeric `Binary` at `pc` over `kinds`: with its constant operands, and whether every use of its
+/// value truncates it.
+pub(in crate::aot::residual) fn number_at(
+    cx: &Context<'_>,
+    (pc, instruction): (usize, WideInstruction),
+    kinds: (&Val, &Val),
+) -> Option<(NumberOperation, Val)> {
+    let constants = [
+        constant_number(cx, instruction.operand_b()),
+        constant_number(cx, instruction.operand_c()),
+    ];
+    let truncated = cx.bodies.truncated(cx.function, pc);
+    number(&cx.facts.run, instruction, kinds, constants, truncated)
 }
 
 /// The string `+` at `pc` builds of `left` and `right`, where ToPrimitive leaves a string on a side; else it adds
