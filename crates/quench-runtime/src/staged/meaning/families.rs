@@ -209,6 +209,12 @@ pub fn is_call(instruction: WideInstruction) -> bool {
     }
 }
 
+/// The register a call (`is_call`) names its callee by; `None` for any other record.
+#[inline]
+pub fn callee_register(instruction: WideInstruction) -> Option<Register> {
+    is_call(instruction).then(|| instruction.register_b())
+}
+
 /// A construction (`Construct`), plain or `super(...)`.
 #[inline]
 pub fn is_construct(instruction: WideInstruction) -> bool {

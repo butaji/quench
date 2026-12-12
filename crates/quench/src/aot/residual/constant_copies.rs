@@ -49,11 +49,9 @@ fn copyable_callee(
     caller: u32,
     (pc, instruction, state): (usize, WideInstruction, &[Val]),
 ) -> Option<u32> {
-    if !meaning::is_call(instruction) {
-        return None;
-    }
+    let callee = meaning::callee_register(instruction)?;
     let bodies = &analysis.bodies;
-    let copyable = match state.get(usize::from(instruction.register_b()))? {
+    let copyable = match state.get(usize::from(callee))? {
         Val::Closure(callee) => {
             let target =
                 super::kinds::copy_target((program, bodies, &analysis.facts), caller, *callee);

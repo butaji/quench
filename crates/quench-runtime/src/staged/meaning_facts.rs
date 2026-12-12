@@ -269,6 +269,18 @@ fn jump_target_of(instruction: WideInstruction, meaning: Meaning) -> Option<usiz
     means(instruction, meaning).then(|| instruction.jump_target() as usize)
 }
 
+/// The register a decoded increment or decrement reads (`IncDec`, into a register or a numeric
+/// local), where `operation` is one.
+pub fn inc_dec_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(
+            Operation::Number(NumberOperation::IncDec(IncDecOperation { source, .. }))
+            | Operation::IncDecLocal { source, .. },
+        ) => Some(*source),
+        _ => None,
+    }
+}
+
 /// The register a decoded `Move` copies, where `operation` is one.
 pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {

@@ -16,11 +16,11 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::meaning::performed;
 use quench_runtime::staged::meaning_facts::{
-    compare_jump_target, copied_register, jump_destination, loaded_constant_index,
+    compare_jump_target, copied_register, inc_dec_source, jump_destination, loaded_constant_index,
 };
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_arguments_length_opcode, is_inc_dec_opcode, is_make_closure_opcode,
+    is_arguments_length_opcode, is_make_closure_opcode,
 };
 use quench_runtime::vm::tier_policy::{
     RESIDUAL_UNROLL_INSTRUCTIONS, RESIDUAL_UNROLL_LOOPS, RESIDUAL_UNROLL_TRIPS,
@@ -255,8 +255,7 @@ fn induction(body: &[WideInstruction], counter: Register) -> Option<(usize, i64)
         .filter(|(_, instruction)| instruction.written_registers().any(|r| r == counter));
     let (at, step) = steps.next()?;
     if steps.next().is_some()
-        || !is_inc_dec_opcode(*step)
-        || step.register_b() != counter
+        || inc_dec_source(performed(*step).as_ref()) != Some(counter)
         || step.result_register() != counter
     {
         return None;
