@@ -184,7 +184,7 @@ fn null_test(operator: u32, taken: bool) -> Option<(bool, bool)> {
 }
 
 /// `state` with each operand a `null` is compared with narrowed on the edge where it is `null` or not (`not_null`),
-/// `None` where the test decides that the edge is never taken.
+/// `None` where the test decides that the edge is never taken. A `loose` test against `undefined` is one against `null`.
 fn null_narrowed<'s>(
     cx: &Context<'_>,
     pc: usize,
@@ -193,7 +193,8 @@ fn null_narrowed<'s>(
     (not_null, loose): (bool, bool),
 ) -> Option<Cow<'s, [Val]>> {
     for (at, side) in sides.iter().enumerate() {
-        if kinds[1 - at] != Val::Null {
+        let null = kinds[1 - at] == Val::Null || loose && kinds[1 - at] == Val::Undefined;
+        if !null {
             continue;
         }
         state = narrow_against_null(cx, pc, state, side, &kinds[at], (not_null, loose))?;
