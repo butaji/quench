@@ -60,4 +60,68 @@ impl<W: Copy> ArrayRecord<W> {
         stage.guard(plain, miss)?;
         Some(header)
     }
+
+    /// The backing's header of a backed array whose payload is either plain or ordinary `extras`
+    /// (`exotic_access_mask == 0` and none of `blocking_facts` set), else leave at `miss`.
+    #[cfg_attr(not(stencil_build), inline)]
+    #[cfg_attr(stencil_build, inline(always))]
+    pub fn writable_header<S: Stage<Word = W>>(
+        self,
+        stage: &mut S,
+        blocking_facts: u8,
+        miss: S::Miss,
+        _edge: &FactEdge<'_>,
+    ) -> Option<W> {
+        use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
+        let object = stage.add_imm(self.0, ARRAY.object_offset as u64);
+        let inline = super::super::object::inline_storage(stage, object);
+        let backed = stage.not(inline);
+        stage.guard(backed, miss)?;
+        let payload = stage.load_u64(
+            super::super::region::Region::Payload.mutable(),
+            self.0,
+            (ARRAY.elements_offset + ARRAY.elements_header_offset) as i32,
+        );
+        let plain = super::super::object::plain_payload(stage, payload);
+        stage.choose_leaving(
+            plain,
+            #[inline(always)]
+            |_| Some(payload),
+            #[inline(always)]
+            |stage| extras_array_header(stage, object, payload, blocking_facts, miss),
+        )
+    }
+}
+
+/// Validates an array's `extras` (`exotic_access_mask` & `blocking_facts`) and reads its header.
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+pub(crate) fn extras_array_header<S: Stage>(
+    stage: &mut S,
+    object: S::Word,
+    payload: S::Word,
+    blocking_facts: u8,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+    let extras = super::super::object::has_extras(stage, payload);
+    stage.guard(extras, miss)?;
+    let aux = super::super::object::aux_word(stage, object);
+    let exotic = stage.and_imm(aux, u64::from(OBJECT.exotic_access_mask));
+    let ordinary = stage.eq_imm(exotic, 0u32);
+    stage.guard(ordinary, miss)?;
+    let extras = super::super::object::extras_pointer(stage, payload);
+    let facts = stage.load_u8(
+        super::super::region::Region::Payload.mutable(),
+        extras,
+        OBJECT.extras_element_facts_offset as i32,
+    );
+    let blocked = stage.and_imm(facts, u64::from(blocking_facts));
+    let free = stage.eq_imm(blocked, 0u32);
+    stage.guard(free, miss)?;
+    Some(stage.load_u64(
+        super::super::region::Region::Payload.mutable(),
+        extras,
+        (ARRAY.extras_elements_offset + ARRAY.elements_header_offset) as i32,
+    ))
 }

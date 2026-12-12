@@ -95,28 +95,42 @@ pub fn writable_backing<S: Stage>(
     backing: Backing<S::Word>,
     miss: S::Miss,
 ) -> Option<()> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    unbarred_backing(stage, backing, ARRAY.frozen_mask, miss)
+    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+    unbarred_backing(
+        stage,
+        backing,
+        ARRAY.frozen_mask,
+        OBJECT.replace_blocking_facts,
+        miss,
+    )
 }
 
 /// `writable_backing` of an array that is also extensible, which a change of its length
-/// (`push`, `pop`) needs: `Object::holds_ordinary_elements`' integrity bits are all clear.
+/// (`push`, `pop`) needs: `Object::holds_ordinary_elements`' integrity bits and `resize_blocking_facts`
+/// are all clear.
 #[inline(always)]
 pub(crate) fn resizable_backing<S: Stage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,
 ) -> Option<()> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    unbarred_backing(stage, backing, ARRAY.integrity_mask, miss)
+    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
+    unbarred_backing(
+        stage,
+        backing,
+        ARRAY.integrity_mask,
+        OBJECT.resize_blocking_facts,
+        miss,
+    )
 }
 
-/// `backing` unshared, plain, and with none of the meta bits `barred`.
+/// `backing` unshared, ordinary (plain or unblocked `extras`), and with none of the meta bits `barred`.
 #[inline(always)]
 fn unbarred_backing<S: Stage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     barred: u32,
+    blocking_facts: u8,
     miss: S::Miss,
 ) -> Option<()> {
     use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
@@ -137,12 +151,39 @@ fn unbarred_backing<S: Stage>(
     let held = stage.and_imm(meta, u64::from(barred));
     let clear = stage.eq_imm(held, 0u32);
     stage.guard(clear, miss)?;
-    // Without extras, this word is the backing's header (`array_header`).
     let payload = stage.load_u64(
         Region::Payload.mutable(),
         backing.record,
         (ARRAY.object_offset + OBJECT.payload_offset) as i32,
     );
+    ordinary_array_payload(stage, object, payload, blocking_facts, miss)
+}
+
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn ordinary_array_payload<S: Stage>(
+    stage: &mut S,
+    object: S::Word,
+    payload: S::Word,
+    blocking_facts: u8,
+    miss: S::Miss,
+) -> Option<()> {
     let plain = crate::staged::object::plain_payload(stage, payload);
-    stage.guard(plain, miss)
+    stage
+        .choose_leaving(
+            plain,
+            #[inline(always)]
+            |_| Some(payload),
+            #[inline(always)]
+            |stage| {
+                crate::staged::proof::extras_array_header(
+                    stage,
+                    object,
+                    payload,
+                    blocking_facts,
+                    miss,
+                )
+            },
+        )
+        .map(|_| ())
 }

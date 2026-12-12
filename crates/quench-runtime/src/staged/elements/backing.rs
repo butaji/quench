@@ -56,7 +56,7 @@ pub(crate) fn wide_array_backing<S: Stage>(
 }
 
 #[inline(always)]
-fn guarded_array_record<S: Stage>(
+pub(super) fn guarded_array_record<S: Stage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -387,7 +387,15 @@ pub(super) fn writable_array_backing<S: Stage>(
     use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let edge = super::super::FactEdge::core_check_debt();
     let proved = super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?;
-    let (record, header) = (proved.record(), proved.plain_header(stage, miss, &edge)?);
+    let (record, header) = (
+        proved.record(),
+        proved.writable_header(
+            stage,
+            crate::heap::NATIVE_OBJECT_LAYOUT.replace_blocking_facts,
+            miss,
+            &edge,
+        )?,
+    );
     // The length word keeps its flags: `prove_view` reads the backing's form from them.
     let length = stage.load_u32(
         Region::Elements.mutable(),

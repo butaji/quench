@@ -242,6 +242,10 @@ script_handler! {
         if !index_write(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a)) {
             resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
         }
+        // Reactively demote proved-array write sites that append so iterations stop re-proving storage.
+        if i.handler() == lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET).dispatch() as *const () {
+            requicken(cx, ip, element_protocol_row(false));
+        }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
 }
@@ -262,6 +266,9 @@ fn symbol_or_element_store(
     key: Value,
     value: Value,
 ) -> bool {
+    if key.as_int().is_some() {
+        return int_element_store(cx, vm, ip, object, key, value);
+    }
     vm.try_fill_record_hole(object, key, value)
         || vm.site_symbol_set(ip.addr(), object, key, value)
         || vm.try_replace_dense_element(object, key, value)
@@ -269,6 +276,21 @@ fn symbol_or_element_store(
         || vm.try_fill_dense_hole(object, key, value)
         || vm.try_site_symbol_set(ip.addr(), object, key, value)
         || vm.try_host_private_symbol_set(object, key, value)
+        || row_typed_store(cx, ip, vm, object, key, value)
+}
+
+fn int_element_store(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    ip: Ip,
+    object: Value,
+    key: Value,
+    value: Value,
+) -> bool {
+    vm.try_append_dense_element(object, key, value)
+        || vm.try_fill_record_hole(object, key, value)
+        || vm.try_replace_dense_element(object, key, value)
+        || vm.try_fill_dense_hole(object, key, value)
         || row_typed_store(cx, ip, vm, object, key, value)
 }
 

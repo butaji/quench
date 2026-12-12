@@ -38,6 +38,10 @@ pub(crate) const VALUE_VEC_INTEGRITY_BITS: u32 = NON_EXTENSIBLE | FROZEN;
 pub(crate) const VALUE_VEC_FROZEN: u32 = FROZEN;
 /// The extras head's element fact of an index-keyed descriptor (`ElementFacts::INDEXED_DESCRIPTORS`).
 pub const INDEXED_DESCRIPTORS_FACT: u8 = 1 << 0;
+/// The extras head's element fact of a `length` descriptor (`ElementFacts::LENGTH_DESCRIPTOR`).
+pub const LENGTH_DESCRIPTOR_FACT: u8 = 1 << 1;
+/// The extras head's element fact of sparse elements (`ElementFacts::SPARSE_ELEMENTS`).
+pub const SPARSE_ELEMENTS_FACT: u8 = 1 << 3;
 /// The extras head's element fact of an object used as a prototype (`ElementFacts::PROTOTYPE`).
 pub const PROTOTYPE_FACT: u8 = 1 << 4;
 /// Properties an object keeps in its record (`value_vec::INLINE_PROPERTY_COUNT`).

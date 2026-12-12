@@ -40,12 +40,14 @@ impl ElementFacts {
     pub(crate) const INDEXED_DESCRIPTORS: u8 =
         crate::staged::object_encoding::INDEXED_DESCRIPTORS_FACT;
     /// A `length` descriptor has been recorded, as a non-writable array length is.
-    pub(crate) const LENGTH_DESCRIPTOR: u8 = 1 << 1;
+    pub(crate) const LENGTH_DESCRIPTOR: u8 =
+        crate::staged::object_encoding::LENGTH_DESCRIPTOR_FACT;
     /// Any property descriptor beside the shape has been recorded (`Vm::insert_descriptor`).
     pub(crate) const SIDE_DESCRIPTORS: u8 = 1 << 2;
     /// The array has held sparse elements (`Heap::sparse_set`), so its length may exceed its
     /// dense elements'. An array without extras has its dense length.
-    pub(crate) const SPARSE_ELEMENTS: u8 = 1 << 3;
+    pub(crate) const SPARSE_ELEMENTS: u8 =
+        crate::staged::object_encoding::SPARSE_ELEMENTS_FACT;
     /// The object has been used as a prototype (`Object::mark_as_prototype`): a change to its
     /// elements retires its dependents' proofs, which a native store does not.
     pub(crate) const PROTOTYPE: u8 = crate::staged::object_encoding::PROTOTYPE_FACT;

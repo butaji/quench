@@ -167,10 +167,18 @@ impl Vm {
         if self.try_fast_append_dense(this, one_based, inline, slot, index, value) {
             return true;
         }
-        if self.dense_array_length(this) != Some(slot)
-            || index >= MAX_ARRAY_LENGTH
-            || !self.inherited_index_unclaimed(this, index)
-        {
+        let Some(array) = self.heap.array(this) else {
+            return false;
+        };
+        let len_matches = if inline {
+            self.dense_array_length(this) == Some(slot)
+        } else {
+            array.holds_ordinary_elements() && array.elements().len() == slot
+        };
+        let unclaimed = len_matches
+            && index < MAX_ARRAY_LENGTH
+            && (array.proto().is_null() || self.inherited_index_unclaimed(this, index));
+        if !unclaimed {
             return false;
         }
         self.append_at_dense_slot(this, slot, value)
@@ -229,7 +237,7 @@ impl Vm {
         {
             return true;
         }
-        if self.heap.push_double_element(this, value) {
+        if value.as_number().is_some() && self.heap.push_double_element(this, value) {
             return true;
         }
         if self

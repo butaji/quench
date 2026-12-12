@@ -13,6 +13,9 @@ use crate::value::{
 /// The upper words of the narrow constants, their codes following the families' codes.
 const CONSTANT_UPPER_WORDS: [u64; 4] = [TAG_UNDEFINED, TAG_NULL, TAG_BOOL, TAG_DELETED];
 const FIRST_CONSTANT_CODE: u64 = NARROW_HEAP_FAMILIES as u64;
+/// The narrow word of `Value::DELETED` (an empty inline element slot).
+pub(crate) const DELETED_NARROW: u64 =
+    (FIRST_CONSTANT_CODE + (CONSTANT_UPPER_WORDS.len() as u64 - 1)) << NarrowLayout::CODE_SHIFT;
 /// A bit mask's complement in the low word: the upper word of a value.
 pub(super) const UPPER_WORD: u64 = !(u32::MAX as u64);
 /// The word a value that has no narrow form (a Number, a wide reference) yields.

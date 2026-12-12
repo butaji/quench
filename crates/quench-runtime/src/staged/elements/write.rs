@@ -1,7 +1,7 @@
 //! Dense array writes: element replacement with the backing's count of others kept, appends into
 //! room, and the fills of holes a store may make in place.
 
-use super::backing::{Backing, flagged_backing, resizable_backing};
+use super::backing::{Backing, guarded_array_record, record_backing, resizable_backing};
 use super::view::wide_or_double;
 use super::*;
 
@@ -123,23 +123,23 @@ pub fn append_element<S: Stage>(
 /// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
 /// (`resizable_backing`), with its prototype's link `chain` while the index-free chain proof is
 /// held. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
-#[inline(always)]
-fn fillable_backing<S: super::super::NumericStage>(
+/// Guards that `object`'s prototype is null or equals the held index-free chain proof `chain`.
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+pub(super) fn index_free_proto<S: super::super::NumericStage>(
     stage: &mut S,
-    record_base: S::Word,
+    object: S::Word,
     chain: S::Word,
-    base: S::Word,
     miss: S::Miss,
-) -> Option<(Backing<S::Word>, S::Word, S::Word)> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
-    let flagged = flagged_backing(stage, record_base, base, miss)?;
-    let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
-    let backing = Backing { length, ..flagged };
-    resizable_backing(stage, backing, miss)?;
-    let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
-    fillable_proto_free(stage, object, chain, miss)?;
-    Some((backing, double, origin))
+) -> Option<()> {
+    use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+    let link = super::super::object::proto_link(stage, object);
+    let null_proto = stage.eq_imm(link, u64::from(OBJECT.proto_mask));
+    let has_chain = stage.ne_imm(chain, 0u32);
+    let matches_chain = stage.eq(link, chain);
+    let proved = stage.both(has_chain, matches_chain);
+    let safe = stage.either(null_proto, proved);
+    stage.guard(safe, miss)
 }
 
 #[inline(always)]
@@ -154,24 +154,13 @@ fn fillable_proto_free<S: super::super::NumericStage>(
     let meta = stage.and_imm(aux, u64::from(OBJECT.meta_descriptor_flag));
     let plain_meta = stage.eq_imm(meta, 0u32);
     stage.guard(plain_meta, miss)?;
-    let link = super::super::object::proto_link(stage, object);
-    let null_proto = stage.eq_imm(link, u64::from(OBJECT.proto_mask));
-    let has_chain = stage.ne_imm(chain, 0u32);
-    let matches_chain = stage.eq(link, chain);
-    let proved = stage.both(has_chain, matches_chain);
-    let safe = stage.either(null_proto, proved);
-    stage.guard(safe, miss)
+    index_free_proto(stage, object, chain, miss)
 }
 
 /// Adds `value` as the element at the int32 `key` (a value word) of the direct array `base` among
 /// the array records at `record_base`, whose store the caller proved passes the write barrier
-/// unlogged, where the element is absent: OrdinarySet then defines a plain data element, one write
-/// in place, where the backing is wide or double, the array's own, extensible and plain
-/// (`resizable_backing`) and its prototype's link is `chain`, the held index-free chain proof's
-/// (`heap::index_free_chain_link_address`, zero while none is held). The element is a hole inside
-/// the backing, filled (`fill_present_hole`), or the slot at its length of a wide backing with
-/// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no
-/// `undefined`, its absence. `None` (leaving at `miss`, before any write) for any other store.
+/// unlogged, where the element is absent: inline array slot stored if `OBJECT_INLINE_STORAGE`, else
+/// backed hole filled (`fill_present_hole`) or appended in room (`append_in_room`).
 #[inline(always)]
 pub fn store_added<S: super::super::NumericStage>(
     stage: &mut S,
@@ -180,27 +169,56 @@ pub fn store_added<S: super::super::NumericStage>(
     (base, key, value): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
+    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
     let index = int32_index(stage, key, miss)?;
-    let (backing, double, origin) = fillable_backing(stage, record_base, chain, base, miss)?;
+    let record = guarded_array_record(stage, record_base, base, miss)?;
+    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let inline = super::super::object::inline_storage(stage, object);
+    stage
+        .choose_leaving(
+            inline,
+            #[inline(always)]
+            |stage| {
+                inline_backing::store_inline_element(stage, object, chain, index, value, miss)
+                    .map(|()| value)
+            },
+            #[inline(always)]
+            |stage| store_backed_added(stage, (record, object), chain, index, value, miss),
+        )
+        .map(|_| ())
+}
+
+#[cfg_attr(not(stencil_build), inline)]
+#[cfg_attr(stencil_build, inline(always))]
+fn store_backed_added<S: super::super::NumericStage>(
+    stage: &mut S,
+    (record, object): (S::Word, S::Word),
+    chain: S::Word,
+    index: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<S::Word> {
+    let flagged = record_backing(stage, record);
+    let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
+    let backing = Backing { length, ..flagged };
+    resizable_backing(stage, backing, miss)?;
+    fillable_proto_free(stage, object, chain, miss)?;
     let zero_origin = stage.eq_imm(origin, 0u32);
     let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
     let present = stage.either(zero_origin, defined);
     stage.guard(present, miss)?;
-    // An index below the origin wraps past every length, and leaves at both tests below.
     let slot = stage.sub(index, origin);
     let inside = stage.ult(slot, backing.length);
-    stage
-        .choose_leaving(
-            inside,
-            #[inline(always)]
-            |stage| {
-                fill_present_hole(stage, backing, (double, zero_origin), slot, value, miss)
-                    .map(|()| value)
-            },
-            #[inline(always)]
-            |stage| append_at_length(stage, backing, double, slot, value, miss),
-        )
-        .map(|_| ())
+    stage.choose_leaving(
+        inside,
+        #[inline(always)]
+        |stage| {
+            fill_present_hole(stage, backing, (double, zero_origin), slot, value, miss)
+                .map(|()| value)
+        },
+        #[inline(always)]
+        |stage| append_at_length(stage, backing, double, slot, value, miss),
+    )
 }
 
 /// The index an int32 `key` (a value word) names; a negative one leaves at `miss`.

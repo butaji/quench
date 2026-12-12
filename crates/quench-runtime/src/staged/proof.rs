@@ -20,6 +20,7 @@ mod numeric_guards;
 #[path = "proof/word_guards.rs"]
 mod word_guards;
 pub use arrays::ArrayRecord;
+pub(crate) use arrays::extras_array_header;
 
 /// The low 32 bits of an int32, proved; the stage's word otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
