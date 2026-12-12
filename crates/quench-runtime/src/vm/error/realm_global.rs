@@ -5,17 +5,6 @@ use super::*;
 mod function_kinds;
 mod iterators;
 
-/// The attributes of a builtin data property that is neither writable nor enumerable.
-pub(super) fn hidden_attributes(configurable: bool) -> PropertyAttributes {
-    PropertyAttributes {
-        writable: false,
-        enumerable: false,
-        configurable,
-        accessor: false,
-        getter: None,
-        setter: None,
-    }
-}
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -88,7 +77,7 @@ impl Vm {
             self.set_property_attributes(
                 global,
                 PropertyKey::string(atom),
-                hidden_attributes(false),
+                PropertyAttributes::FROZEN,
             );
         }
         Ok(())
@@ -243,7 +232,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             PropertyKey::string(prototype_atom),
-            hidden_attributes(false),
+            PropertyAttributes::FROZEN,
         );
         self.install_realm_native_rows(
             object,
@@ -255,14 +244,7 @@ impl Vm {
         self.set_property_attributes(
             global,
             PropertyKey::string(object_name),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         Ok(())
     }

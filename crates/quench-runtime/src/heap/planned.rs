@@ -219,22 +219,13 @@ impl Heap {
         value: Value,
         shape: u32,
     ) -> bool {
-        if self.object_records.store_logs(record_id, value) {
-            return false;
-        }
-        let Self {
-            object_records,
-            properties,
-            ..
-        } = &mut *self;
-        // SAFETY: the caller read the record from a direct-object Value; `&mut self` is
-        // exclusive, and the barrier logs nothing for this store.
-        let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
-        if !data.admits_reserved_append(properties, slot) {
-            return false;
-        }
-        data.append_reserved(properties, slot, value, shape);
-        true
+        self.append_unlogged(record_id, value, |data, properties| {
+            let admitted = data.admits_reserved_append(properties, slot);
+            if admitted {
+                data.append_reserved(properties, slot, value, shape);
+            }
+            admitted
+        })
     }
 
     /// `alloc_object` of a fresh object of `prototype` with no properties (`Object::new`),

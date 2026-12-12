@@ -109,14 +109,7 @@ impl Vm {
         self.set_property_attributes(
             self.realm.globals,
             key,
-            PropertyAttributes {
-                writable: true,
-                enumerable: true,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::data(true, true, false),
         );
         Ok(())
     }
@@ -139,14 +132,7 @@ impl Vm {
                 self.set_property_attributes(
                     self.realm.globals,
                     key,
-                    PropertyAttributes {
-                        writable: true,
-                        enumerable: true,
-                        configurable: false,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
+                    PropertyAttributes::data(true, true, false),
                 );
             } else if !attributes.permits_global_function_declaration() {
                 return Err(self.type_error(program, "cannot declare global function".into()));
@@ -174,14 +160,7 @@ impl Vm {
                 self.realm.globals,
                 atom,
                 Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: true,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::data(true, true, false),
             )?;
         }
         Ok(())

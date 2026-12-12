@@ -221,14 +221,7 @@ impl Vm {
                     globals,
                     atom,
                     Value::UNDEFINED,
-                    PropertyAttributes {
-                        writable: true,
-                        enumerable: true,
-                        configurable: true,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
+                    PropertyAttributes::data(true, true, true),
                 )?;
             }
         }

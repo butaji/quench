@@ -45,14 +45,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(format_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(getter),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(getter), None),
         );
         let resolved =
             self.native_with_realm(Native::IntlDateTimeFormatResolvedOptions, global, global);
@@ -92,13 +85,6 @@ fn set_non_writable_property(vm: &mut Vm, object: Value, name: &str) {
     vm.set_property_attributes(
         object,
         PropertyKey::string(atom),
-        PropertyAttributes {
-            writable: false,
-            enumerable: false,
-            configurable: false,
-            accessor: false,
-            getter: None,
-            setter: None,
-        },
+        PropertyAttributes::FROZEN,
     );
 }

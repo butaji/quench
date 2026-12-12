@@ -10,8 +10,9 @@ pub(crate) use normalize::IntlDatetimeNormalizeVm;
 const DATE_TIME_MAX_FRACTIONAL_DIGITS: f64 = 3.0;
 /// The length of a Unicode extension key, such as `ca` or `nu`.
 const DATE_TIME_UNICODE_KEY_LENGTH: usize = 2;
-/// The options a `dateStyle` or `timeStyle` may not be combined with.
-const DATE_STYLE_EXCLUSIVE_OPTIONS: &[&str] = &[
+/// The date and time component options, in `resolvedOptions` order: those a `dateStyle` or
+/// `timeStyle` may not be combined with.
+pub(super) const DATE_TIME_COMPONENT_OPTIONS: &[&str] = &[
     "weekday",
     "era",
     "year",
@@ -346,7 +347,7 @@ impl Vm {
                 "style is incompatible with required date/time components".into(),
             ));
         }
-        if DATE_STYLE_EXCLUSIVE_OPTIONS
+        if DATE_TIME_COMPONENT_OPTIONS
             .iter()
             .any(|key| self.has_option(resolved, key))
         {

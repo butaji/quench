@@ -313,14 +313,7 @@ impl Vm {
             self.set_property_attributes(
                 namespace,
                 crate::vm::property_key::PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::FROZEN,
             );
         }
         if let Some(object) = self.object_data_mut(namespace) {

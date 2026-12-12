@@ -208,21 +208,21 @@ fn index_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
+/// The kinds of the named property operations (`property_step_of`).
+pub(in crate::staged) const PROPERTY_KINDS: &[u16] = &[
+    op_kind::GET_FIELD,
+    op_kind::SET_FIELD,
+    op_kind::STORE_FIELD,
+    op_kind::FIELD_GET_HOST,
+    op_kind::FIELD_ADD,
+    op_kind::INDEX_GET_HOST,
+];
+
 /// The operations of no kind the property rows admit under `KIND`: none reaches a property row.
 #[inline(always)]
 fn outside_step<const KIND: u16, S: NumericStage>() -> Option<S::Word> {
     if const {
-        op_kind::outside(
-            KIND,
-            &[
-                op_kind::GET_FIELD,
-                op_kind::SET_FIELD,
-                op_kind::STORE_FIELD,
-                op_kind::FIELD_GET_HOST,
-                op_kind::FIELD_ADD,
-                op_kind::INDEX_GET_HOST,
-            ],
-        )
+        op_kind::outside(KIND, PROPERTY_KINDS)
     } {
         None
     } else {
