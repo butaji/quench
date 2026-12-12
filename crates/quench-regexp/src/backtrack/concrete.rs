@@ -19,7 +19,7 @@ impl<T: Text + ?Sized> MatchStage for Concrete<'_, T> {
     type Unit = u32;
     type Flag = bool;
     type Test = UnitTest;
-    matcher::scalar_match_ops!();
+    crate::backtrack::matcher::scalar_match_ops!();
 
     #[inline(always)]
     fn length(&mut self) -> usize {
