@@ -18,6 +18,13 @@ pub(crate) fn dynamic_scope_access_in(
         || scanned.any(WideInstruction::resolves_dynamic_scope)
 }
 
+/// Whether a body makes a closure among the instructions `scanned` of its code and wide table: the
+/// one predicate behind `Function::makes_closure`, which the validator's scan of unvalidated code
+/// shares.
+pub(crate) fn makes_closure_in(mut scanned: impl Iterator<Item = WideInstruction>) -> bool {
+    scanned.any(|instruction| instruction.op().makes_closure())
+}
+
 /// Whether `record` has no result flags.
 /// A body's register layouts, from the most general to the narrowest (`register_layout`).
 #[derive(Clone, Copy)]

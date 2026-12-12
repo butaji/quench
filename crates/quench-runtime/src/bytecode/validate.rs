@@ -182,15 +182,9 @@ fn selective_capture_scope_unsafe(
     let inherited_dynamic_scope = inherited_dynamic_scope(functions);
     let mut unsafe_layout = crate::bitset::BitSet::new(functions.len());
     for (id, function) in functions.iter().enumerate() {
-        // Scanned unvalidated: an instruction whose wide index is out of range is skipped, and
-        // the whole wide table is read, where `Function::has_dynamic_scope_access` decodes only
-        // the code and must not see an unvalidated program.
-        let scanned = function
-            .code
-            .iter()
-            .filter_map(|packed| instruction_at(function, *packed))
-            .chain(function.wide.iter().copied());
-        if !super::dynamic_scope_access_in(function, scanned)
+        // Scanned unvalidated, not through the cached `Function` flags: they must not see an
+        // unvalidated program.
+        if !super::dynamic_scope_access_in(function, function.scanned_instructions())
             && !inherited_dynamic_scope.contains(id)
             && !function.contains_with_statement(is_with_enter)
         {

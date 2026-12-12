@@ -228,44 +228,23 @@ impl Function {
         tables: &impl FactTables,
         names_resolve_statically: bool,
     ) -> u32 {
-        let facts = [
-            (
-                DerivedFact::ActivationBindings,
-                self.activation_bindings_observable(tables),
-            ),
-            (
-                DerivedFact::LiveParameters,
-                self.reflects_live_parameters(tables),
-            ),
-            (DerivedFact::StaticNameScope, names_resolve_statically),
-            (
-                DerivedFact::DynamicScopeAccess,
-                self.has_dynamic_scope_access(),
-            ),
-        ];
-        let flags = facts.iter().fold(
-            0,
-            |bits, &(fact, holds)| if holds { bits | fact.bit() } else { bits },
-        );
+        let holds = LazyFlag::DERIVED_FACTS.map(|fact| match fact {
+            LazyFlag::ActivationBindings => self.activation_bindings_observable(tables),
+            LazyFlag::LiveParameters => self.reflects_live_parameters(tables),
+            LazyFlag::StaticNameScope => names_resolve_statically,
+            _ => self.has_dynamic_scope_access(),
+        });
+        let flags = (0..)
+            .zip(holds)
+            .fold(0, |bits, (bit, holds)| bits | (u32::from(holds) << bit));
         flags | (self.call_plan(tables).to_bits() << DERIVED_FACT_COUNT)
     }
 
     /// Seeds the facts `derived_facts` packed; a fact already derived keeps its value.
     pub(crate) fn seed_derived_facts(&self, bits: u32) {
-        let fact = |fact: DerivedFact| bits & fact.bit() != 0;
-        self.seed_lazy_flag(
-            LazyFlag::ActivationBindings,
-            fact(DerivedFact::ActivationBindings),
-        );
-        self.seed_lazy_flag(LazyFlag::LiveParameters, fact(DerivedFact::LiveParameters));
-        self.seed_lazy_flag(
-            LazyFlag::StaticNameScope,
-            fact(DerivedFact::StaticNameScope),
-        );
-        self.seed_lazy_flag(
-            LazyFlag::DynamicScopeAccess,
-            fact(DerivedFact::DynamicScopeAccess),
-        );
+        for (bit, fact) in (0..).zip(LazyFlag::DERIVED_FACTS) {
+            self.seed_lazy_flag(fact, bits & (1 << bit) != 0);
+        }
         let _ = self
             .call_plan
             .set(u16::try_from(bits >> DERIVED_FACT_COUNT).expect("the plan's flags fit 16 bits"));
