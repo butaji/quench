@@ -1,6 +1,6 @@
 //! The kinds a branch's edge narrows: a truthiness test, a comparison's operands against `null`, and the pointer
 //! comparisons that keep their identity.
-use super::super::kinds::{Context, Val, operand, register};
+use super::super::kinds::{Context, Val, branch_truth, operand, register};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{Operand, Traits, WideInstruction};
 use std::borrow::Cow;
@@ -71,10 +71,10 @@ fn truthiness_narrowed<'s>(
     (pc, instruction): (usize, WideInstruction),
     taken: bool,
 ) -> Option<Cow<'s, [Val]>> {
-    // A truthiness branch the register's kind decides follows its one edge (`Val::truth`).
+    // A truthiness branch the register's kind decides follows its one edge (`kinds::branch_truth`).
     let traits = instruction.op().traits();
     let kind = register(state, instruction.register_a()).ok();
-    let Some(truth) = kind.as_ref().and_then(Val::truth) else {
+    let Some(truth) = branch_truth(state, instruction).ok().flatten() else {
         return Some(maybe_null_narrowed(
             cx,
             state,

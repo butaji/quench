@@ -18,6 +18,7 @@ pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
 pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
+pub use registry::{TONUMBER_ID, function_intrinsic, global_function};
 use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
 use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use std::time::Instant;
@@ -114,6 +115,9 @@ impl Host for LuaHost {
     }
 }
 
+/// The global that holds the script's arguments: its name at index 0, its arguments from 1.
+pub const ARG_TABLE_NAME: &str = "arg";
+
 fn install_arg_table(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let arg_len = cx.host_as::<LuaHost>().script_args.len();
     let arg_tbl = cx.create_indexed_table(arg_len, true);
@@ -127,6 +131,6 @@ fn install_arg_table(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), 
         let va = helpers::alloc_lua_bytes(cx, a.as_bytes());
         cx.raw_set(arg_tbl, ki, va)?;
     }
-    let arg_k = cx.string_rooted("arg");
+    let arg_k = cx.string_rooted(ARG_TABLE_NAME);
     cx.raw_set(globals, arg_k, arg_tbl)
 }

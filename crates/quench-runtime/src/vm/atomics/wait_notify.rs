@@ -125,7 +125,7 @@ impl Vm {
         timeout
             .filter(|value| value.is_finite() && *value > 0.0)
             .map(|value| {
-                Instant::now() + std::time::Duration::from_secs_f64(value / AGENT_SLEEP_UNIT_MS)
+                crate::clock::host_instant() + std::time::Duration::from_secs_f64(value / AGENT_SLEEP_UNIT_MS)
             })
     }
 
@@ -279,7 +279,7 @@ impl Vm {
                 woken += 1;
                 waiter.woken = true;
                 if let Some(promise) = waiter.async_promise.take() {
-                    waiter.deadline = Some(Instant::now());
+                    waiter.deadline = Some(crate::clock::host_instant());
                     promises.push(promise);
                 }
             }

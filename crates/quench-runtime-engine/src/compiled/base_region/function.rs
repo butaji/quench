@@ -223,7 +223,7 @@ unsafe fn build(
     callees: &Callees,
     helpers: LaneHelpers,
 ) -> Result<Body, String> {
-    let started = std::time::Instant::now();
+    let started = quench_runtime::clock::host_instant();
     // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };
     let function = spec.known.program.function(spec.function as usize);

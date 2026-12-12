@@ -9,11 +9,11 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
-use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_forwarding_call_opcode,
     is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
 };
+use quench_runtime::staged::{Operation, TruthRule};
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
 use std::rc::Rc;
@@ -168,6 +168,10 @@ pub(in crate::aot::residual) enum Val {
     /// A Lua chunk's global table, the one name its front-end loads (`quench_lua::compiler::GLOBAL_ENV_NAME`): its
     /// globals are this table's fields (`ops::lua_global`).
     LuaGlobals,
+    /// A host function of the Lua realm, by its index in the host's function table, that a global binds
+    /// (`builtins::lua_function`): a Static value, since no store of the closed program reaches a global. Its call
+    /// answers from the argument kinds (`builtins::host_call`).
+    HostFunction(u32),
     Log,
     /// `console.log`'s own `bind`: what it returns given at most a `this` calls as `console.log` does, since Node's
     /// console methods are bound to their console already (`ops::call`).

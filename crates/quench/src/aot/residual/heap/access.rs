@@ -70,6 +70,7 @@ pub(in crate::aot::residual) fn store_named_key(
     let atom = match keyed(cx.program, &register(state, instruction.register_c())?)? {
         Keyed::Element => return Ok(false),
         Keyed::Unsolved => return Ok(true),
+        Keyed::Valued => return Err("a store of a table's value-keyed entry".into()),
         Keyed::Named(atom) => atom,
     };
     let value = register(state, instruction.register_a())?;

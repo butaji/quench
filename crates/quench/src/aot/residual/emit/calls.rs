@@ -191,8 +191,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
     }
 
-    /// The call of a host function or constructor: `console.log`, `String(value)`, an error constructor, and standard
-    /// input's next line; the rest are builtins (`called_native`).
+    /// The call of a host function or constructor: `console.log`, `String(value)`, an error constructor, standard
+    /// input's next line, and a host row; the rest are builtins (`called_native`).
     fn called_host(&mut self, state: &[Val], call: Call, kind: Val) -> Result<Held, String> {
         match kind {
             Val::Log => self.log_call(state, call.window),
@@ -207,6 +207,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
             ),
             // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
             Val::LineNext => self.next_line(),
+            // A Lua host function's call is its one argument's value, or `undefined` the build holds
+            // (`builtins::host_call`).
+            Val::HostFunction(_) if call.window.count == 0 => Ok(Held::Known),
+            Val::HostFunction(_) => {
+                let kind = kinds::register(state, call.window.base)?;
+                Ok(self.read(usize::from(call.window.base), &kind))
+            }
             kind => self.called_native(state, call, kind),
         }
     }

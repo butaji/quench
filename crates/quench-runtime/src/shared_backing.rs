@@ -372,7 +372,7 @@ impl SharedBacking {
         interrupt: Option<&crate::ExecutionInterrupt>,
     ) -> Result<WaitResult, AccessError> {
         wait_width(width)?;
-        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
+        let deadline = timeout.and_then(|d| crate::clock::host_instant().checked_add(d));
         let waiter = Waiter::new(deadline);
         if let Some(result) = self.enroll_if_expected(offset, width, expected, &waiter)? {
             return Ok(result);
@@ -426,7 +426,7 @@ impl SharedBacking {
                     break;
                 };
                 let mut state = waiter.notified.lock().map_err(|_| AccessError::Poisoned)?;
-                if waiter.deadline.is_some_and(|d| Instant::now() >= d)
+                if waiter.deadline.is_some_and(|d| crate::clock::host_instant() >= d)
                     || !state.settle(WaitState::Notified)
                 {
                     continue;
@@ -457,7 +457,7 @@ impl SharedBacking {
         if timeout == Some(Duration::ZERO) {
             return Ok(AsyncStart::Ready(WaitResult::TimedOut));
         }
-        let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
+        let deadline = timeout.and_then(|d| crate::clock::host_instant().checked_add(d));
         let waiter = Waiter::new(deadline);
         storage.enroll(offset, waiter.clone())?;
         Ok(AsyncStart::Pending(AsyncWait {
