@@ -79,7 +79,7 @@ fn main() -> ExitCode {
     {
         return compare_saved_reports(&arguments[1..]);
     }
-    if let Err(error) = required_timeout() {
+    if let Err(error) = quench_test262::required_timeout_ms() {
         return fail(error);
     }
     let args = match parse_args() {
@@ -140,17 +140,6 @@ fn select_target_files(root: &Path, args: &Args) -> Result<Vec<PathBuf>, String>
         args.threads
     );
     Ok(files)
-}
-
-fn required_timeout() -> Result<std::time::Duration, String> {
-    let timeout_ms = env::var("TEST262_TEST_TIMEOUT_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|timeout_ms| *timeout_ms > 0)
-        .ok_or_else(|| {
-            "TEST262_TEST_TIMEOUT_MS must be set to a positive timeout in milliseconds".to_string()
-        })?; // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): delete and call the shared runner_support::required_timeout_ms (runner_support.rs:143) converted to Duration.
-    Ok(std::time::Duration::from_millis(timeout_ms))
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -367,7 +356,7 @@ fn dispatch_with_timeout(harness_root: &Path, fixture: TestSource) -> Result<Tes
             let _ = sender.send(result);
         })
         .expect("spawn timeout worker");
-    let timeout = required_timeout()?;
+    let timeout = std::time::Duration::from_millis(quench_test262::required_timeout_ms()?);
     let outcome = match receiver.recv_timeout(timeout) {
         Ok(result) => result,
         Err(_) => Err("test execution timed out".to_string()),
