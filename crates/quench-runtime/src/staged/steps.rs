@@ -2,12 +2,29 @@
 //! `Concrete` and the tiers generate with `Emit`.
 use super::*;
 
+/// The body of a dispatcher's arm. Unoptimized (`cfg(quench_unoptimized)`), each arm is a frame of
+/// its own: LLVM keeps every always-inlined row's locals apart without optimization, so one frame
+/// holding them all would take megabytes, and a guest call nested in a host call would overflow
+/// the stack. Optimized, the arm is pasted in place.
+#[cfg(quench_unoptimized)]
+macro_rules! arm_frame {
+    ($body:expr) => {
+        (|| $body)()
+    };
+}
+#[cfg(not(quench_unoptimized))]
+macro_rules! arm_frame {
+    ($body:expr) => {
+        $body
+    };
+}
+
 /// The arm of an operation a dispatcher for `KIND` admits (`op_kind::admits` over `kinds`): `$body`, and
 /// `unreachable` for any other kind, which the match never sends it.
 macro_rules! admitted_arm {
     ($KIND:ident, $kinds:expr, $body:expr) => {
         if const { super::op_kind::admits($KIND, $kinds) } {
-            $body
+            arm_frame!($body)
         } else {
             unreachable!()
         }
@@ -19,7 +36,7 @@ macro_rules! admitted_arm {
 macro_rules! excluded_arm {
     ($KIND:ident, $kinds:expr, $body:expr) => {
         if const { super::op_kind::outside($KIND, $kinds) } {
-            $body
+            arm_frame!($body)
         } else {
             unreachable!()
         }
