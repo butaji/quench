@@ -300,41 +300,33 @@ impl Heap {
         }
     }
 
+    /// The store `base` names to prove, with whether it is an array; `None` if none or element-less.
+    fn proof_subject(&mut self, base: Value) -> Option<(&mut Object, bool)> {
+        // SAFETY: direct-array and direct-object Values name live records; `&mut self` is
+        // exclusive; proving writes nothing into the record, so no barrier applies.
+        if let Some(record_id) = base.direct_array_index() {
+            let object = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
+            return Some((object, true));
+        }
+        let record_id = base.direct_object_index()?;
+        let object = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
+        if object.elements_where(false).is_empty() {
+            return None;
+        }
+        Some((object, false))
+    }
+
     pub fn prove_array_storage(
         &mut self,
         proofs: &mut ArrayStorageProofs,
         register: u16,
         base: Value,
     ) -> bool {
-        // SAFETY: direct-array and direct-object Values name live records; `&mut self` is
-        // exclusive; proving writes nothing into the record, so no barrier applies.
-        let (object, array): (&mut Object, bool) =
-            if let Some(record_id) = base.direct_array_index() {
-                (
-                    unsafe { self.array_records.get_live_mut_unbarriered(record_id) },
-                    true,
-                )
-            } else if let Some(record_id) = base.direct_object_index() {
-                let object = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
-                // An object without elements has no store to prove (its extras hold its backing).
-                if object.elements_where(false).is_empty() {
-                    return false;
-                }
-                (object, false)
-            } else {
-                return false;
-            };
-        // A proof's reads read `Value` words, which a double backing's are not: such a store keeps
-        // its kind, settled as declined (`ArrayStorageProofs::declines`), and takes the element rows'
-        // own check, which decodes it. Widening it would lose the kind for good (`KEEP_WIDE`). Any
-        // other store a lane proves is hot (an inline element array is declined, `ArrayStorageProofs::prove`): its reads take the proof's wide values.
+        let Some((object, array)) = self.proof_subject(base) else {
+            return false;
+        };
         let inline = array && object.is_inline_array_elements();
-        if !inline
-            && object.elements_where(array).is_encoded()
-            && !object.elements_where(array).is_double()
-        {
-            object.elements_raw_mut_where(array).widen();
-        }
+        widen_for_proof(object, array, inline);
         let armed: *mut ArrayStorageProofs = proofs;
         if ARMED_PROOFS.get() != armed {
             retire_array_storage_proofs();
@@ -342,6 +334,14 @@ impl Heap {
         }
         proofs.prove(register, base, object, array);
         !inline
+    }
+}
+
+/// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one.
+fn widen_for_proof(object: &mut Object, array: bool, inline: bool) {
+    let elements = object.elements_where(array);
+    if !inline && elements.is_encoded() && !elements.is_double() {
+        object.elements_raw_mut_where(array).widen();
     }
 }
 

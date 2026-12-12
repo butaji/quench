@@ -15,7 +15,7 @@ use quench_runtime::code_dependencies::Invalidation;
 mod base_pending;
 mod loop_shapes;
 mod pending;
-use base_pending::loop_pending;
+pub(crate) use base_pending::loop_pending;
 use loop_shapes::*;
 pub use pending::PendingOsrRegionOps1;
 
@@ -128,164 +128,36 @@ impl OsrFacts {
     }
 }
 
-/// The arguments of a loop region's compile (`compile_osr_region`), as one value.
+/// The arguments of a loop region's compile (`start_osr_region`), as one value.
 pub(crate) struct LoopCompile<'a> {
-    region: &'a LoopRegion,
-    views: super::ElementViews,
-    observation: &'a Observation,
-    tiers: &'static Tiers,
-    program: &'a quench_runtime::bytecode::ResidualProgram,
-    function_id: u32,
-    helpers: LaneHelpers,
-    global_reads: &'a mut dyn FnMut(
+    pub(crate) region: &'a LoopRegion,
+    pub(crate) views: super::ElementViews,
+    pub(crate) observation: &'a Observation,
+    pub(crate) tiers: &'static Tiers,
+    pub(crate) program: &'a quench_runtime::bytecode::ResidualProgram,
+    pub(crate) function_id: u32,
+    pub(crate) helpers: LaneHelpers,
+    pub(crate) global_reads: &'a mut dyn FnMut(
         &lane_unit::Unit,
         GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
-    widened: &'a [usize],
-    stores: bool,
-    calls: RegionCalls,
-    base: bool,
-    online: Option<OsrOnline>,
+    )
+        -> quench_runtime::vm::global_facts::GlobalReads,
+    pub(crate) widened: &'a [usize],
+    pub(crate) stores: bool,
+    pub(crate) calls: RegionCalls,
+    pub(crate) base: bool,
+    pub(crate) online: Option<OsrOnline>,
 }
 
-/// Starts compiling `region`'s code over its entry's element `views` from `observation`, or `None`
-/// where it lowers no code (a typed plan hoisting no view would leave at an access), or without the JIT's routes (`jit_routes`).
-/// A Cranelift region is planned here and lowered on the code generator's thread with its code (`LoopJob`): lowering on the loop's own thread stalled it as compiling did.
-pub(crate) fn start_osr_region(
-    region: &LoopRegion,
-    views: super::ElementViews,
-    observation: &Observation,
-    tiers: &'static Tiers,
-    program: &ResidualProgram,
-    function_id: u32,
-    helpers: LaneHelpers,
-    global_reads: &mut dyn FnMut(
-        &lane_unit::Unit,
-        GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
-    widened_stores: (
-        &[usize],
-        bool,
-    ),
-    calls: RegionCalls,
-    base: bool,
-    admitted: super::admission::CompiledUnit,
-    online: Option<OsrOnline>,
-) -> Option<PendingOsrRegion> {
-    (crate::jit_routes::jit()?.region)(
-        region,
-        views,
-        observation,
-        tiers,
-        program,
-        function_id,
-        helpers,
-        global_reads,
-        widened_stores,
-        calls,
-        base,
-        admitted,
-        online,
-    )
+/// Starts compiling a loop region's code over its entry's element views, or `None` where it lowers
+/// no code (a typed plan hoisting no view would leave at an access), or without the JIT's routes
+/// (`jit_routes`).
+pub(crate) fn start_osr_region(compile: LoopCompile<'_>) -> Option<PendingOsrRegion> {
+    (crate::jit_routes::jit()?.region)(compile)
 }
 
 /// `start_osr_region`'s route, which `jit_routes` installs.
-pub(crate) type RegionStart = fn(
-    &LoopRegion,
-    super::ElementViews,
-    &Observation,
-    &'static Tiers,
-    &ResidualProgram,
-    u32,
-    LaneHelpers,
-    &mut dyn FnMut(&lane_unit::Unit, GlobalTable) -> quench_runtime::vm::global_facts::GlobalReads,
-    (
-        &[usize],
-        bool,
-    ),
-    RegionCalls,
-    bool,
-    super::admission::CompiledUnit,
-    Option<OsrOnline>,
-) -> Option<PendingOsrRegion>;
-
-pub(crate) fn compile_osr_region(
-    region: &LoopRegion,
-    views: super::ElementViews,
-    observation: &Observation,
-    tiers: &'static Tiers,
-    program: &ResidualProgram,
-    function_id: u32,
-    helpers: LaneHelpers,
-    global_reads: &mut dyn FnMut(
-        &lane_unit::Unit,
-        GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
-    (widened, stores): (
-        &[usize],
-        bool,
-    ),
-    calls: RegionCalls,
-    base: bool,
-    admitted: super::admission::CompiledUnit,
-    online: Option<OsrOnline>,
-) -> Option<PendingOsrRegion> {
-    start_osr_region_compiled(
-        region,
-        views,
-        observation,
-        tiers,
-        program,
-        function_id,
-        helpers,
-        global_reads,
-        (widened, stores),
-        calls,
-        base,
-        admitted,
-        online,
-    )
-}
-
-/// Starts the loop region's compile; an execution-only build (no `jit`) starts none.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn start_osr_region_compiled(
-    region: &LoopRegion,
-    views: super::ElementViews,
-    observation: &Observation,
-    tiers: &'static Tiers,
-    program: &ResidualProgram,
-    function_id: u32,
-    helpers: LaneHelpers,
-    global_reads: &mut dyn FnMut(
-        &lane_unit::Unit,
-        GlobalTable,
-    ) -> quench_runtime::vm::global_facts::GlobalReads,
-    (widened, stores): (
-        &[usize],
-        bool,
-    ),
-    calls: RegionCalls,
-    base: bool,
-    _admitted: super::admission::CompiledUnit,
-    online: Option<OsrOnline>,
-) -> Option<PendingOsrRegion> {
-    loop_pending(LoopCompile {
-        region,
-        views,
-        observation,
-        tiers,
-        program,
-        function_id,
-        helpers,
-        global_reads,
-        widened,
-        stores,
-        calls,
-        base,
-        online,
-    })
-}
+pub(crate) type RegionStart = for<'a> fn(LoopCompile<'a>) -> Option<PendingOsrRegion>;
 
 #[cfg(test)]
 #[path = "osr_compile/math_replacement_tests.rs"]

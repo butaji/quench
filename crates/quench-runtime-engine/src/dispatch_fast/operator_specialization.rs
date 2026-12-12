@@ -46,39 +46,29 @@ fn arithmetic_binary_operator(instruction: WideInstruction) -> bool {
 fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRow> {
     use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
     use quench_runtime::bytecode::{
-        UNARY_ADD_OPERAND_STRING, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
-        UNARY_OP_SEQUENCE_LENGTH, UNARY_TO_STRING_PRIMITIVE,
+        UNARY_ADD_OPERAND_STRING, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT, UNARY_OP_SEQUENCE_LENGTH,
+        UNARY_TO_STRING_PRIMITIVE,
     };
     const OP: u16 = quench_runtime::staged::UNARY_ROW;
     const NEGATION: u32 = UnaryNegation as u32;
     const PLUS: u32 = UnaryPlus as u32;
+    // The row of one fixed operator: its operator is both the row's parameter and its field.
+    macro_rules! fixed {
+        ($operator:expr) => {
+            lane_row!(lane_frame::fixed_unary_row::<OP, { $operator as u8 }>; OP, $operator as u8)
+        };
+    }
     if instruction.result_flags() != 0 || instruction.numeric_local_target().is_some() {
         return None;
     }
     Some(match instruction.unary_operator() {
-        NEGATION => {
-            lane_row!(lane_frame::fixed_unary_row::<OP, { NEGATION as u8 }>; OP, NEGATION as u8)
-        }
-        UNARY_OP_EXACT_NEG => {
-            lane_row!(lane_frame::fixed_unary_row::<OP, { UNARY_OP_EXACT_NEG as u8 }>; OP, UNARY_OP_EXACT_NEG as u8)
-        }
-        UNARY_OP_INT64_NOT => {
-            lane_row!(lane_frame::fixed_unary_row::<OP, { UNARY_OP_INT64_NOT as u8 }>; OP, UNARY_OP_INT64_NOT as u8)
-        }
-        UNARY_OP_SEQUENCE_LENGTH => {
-            lane_row!(lane_frame::fixed_unary_row::<OP, { UNARY_OP_SEQUENCE_LENGTH as u8 }>; OP, UNARY_OP_SEQUENCE_LENGTH as u8)
-        }
-        PLUS => lane_row!(lane_frame::fixed_unary_row::<OP, { PLUS as u8 }>; OP, PLUS as u8),
-        UNARY_TO_STRING_PRIMITIVE => lane_row!(
-            lane_frame::fixed_unary_row::<OP, { UNARY_TO_STRING_PRIMITIVE as u8 }>;
-            OP,
-            UNARY_TO_STRING_PRIMITIVE as u8
-        ),
-        UNARY_ADD_OPERAND_STRING => lane_row!(
-            lane_frame::fixed_unary_row::<OP, { UNARY_ADD_OPERAND_STRING as u8 }>;
-            OP,
-            UNARY_ADD_OPERAND_STRING as u8
-        ),
+        NEGATION => fixed!(NEGATION),
+        UNARY_OP_EXACT_NEG => fixed!(UNARY_OP_EXACT_NEG),
+        UNARY_OP_INT64_NOT => fixed!(UNARY_OP_INT64_NOT),
+        UNARY_OP_SEQUENCE_LENGTH => fixed!(UNARY_OP_SEQUENCE_LENGTH),
+        PLUS => fixed!(PLUS),
+        UNARY_TO_STRING_PRIMITIVE => fixed!(UNARY_TO_STRING_PRIMITIVE),
+        UNARY_ADD_OPERAND_STRING => fixed!(UNARY_ADD_OPERAND_STRING),
         _ => return None,
     })
 }

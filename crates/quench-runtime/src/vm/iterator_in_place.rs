@@ -91,22 +91,25 @@ impl Vm {
             None
         };
         let Some(value) = value else {
-            if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-                *done = true;
-                *source = Value::UNDEFINED;
-            }
+            self.finish_array_iterator(iterator);
             return Some(None);
         };
         // A hole's Get reaches the prototype chain: `undefined` where neither the array nor
         // any prototype holds the index (`absent_array_element`, the chain's proof past the
         // array), else the native's step.
-        let value = if value.is_deleted() {
-            self.absent_array_element(source, Value::number(position as f64))?
-        } else {
-            value
-        };
+        let value = self.read_array_slot(source, value, position)?;
         self.heap.store_iterator_position(iterator, position + 1);
         Some(Some(value))
+    }
+
+    /// The value a Get of array `source`'s slot at `position` reads: a hole reads through the prototype chain.
+    #[inline(always)]
+    fn read_array_slot(&self, source: Value, value: Value, position: usize) -> Option<Value> {
+        if value.is_deleted() {
+            self.absent_array_element(source, Value::number(position as f64))
+        } else {
+            Some(value)
+        }
     }
 
     /// Whether a Get of any hole of plain array `array` reads `undefined`: no prototype holds

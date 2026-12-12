@@ -463,8 +463,7 @@ fn inline_plan<S: Stage, F: PropertyFrame<S>>(
 
 /// Compound and prototype-chain plans used by compiled tiers (`Arms`, `Inherited`, `Readable`,
 /// `Probed`, `Chain`); kept out of line in concrete handlers so lane rows do not inline them.
-#[cfg_attr(not(stencil_build), inline(never))]
-#[cfg_attr(stencil_build, inline(always))]
+#[inline(always)]
 fn compound_plan_read<S: Stage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
