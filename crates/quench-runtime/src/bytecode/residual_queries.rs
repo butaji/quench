@@ -27,8 +27,7 @@ impl ResidualProgram {
     }
 
     /// The registers live at `pc` in `function`, when liveness covers it.
-    #[allow(dead_code)]
-    #[inline]
+    #[cfg(test)]
     pub(crate) fn register_root_mask(
         &self,
         function: u32,

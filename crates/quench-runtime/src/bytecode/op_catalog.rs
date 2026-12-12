@@ -12,7 +12,6 @@ pub use super::opcode_table::{OPCODE_COUNT, opcode_name};
 /// A tier's operation family, declared once by the catalog (`Op::class`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-#[allow(dead_code)]
 pub enum Class {
     Other,
     Move,
@@ -277,7 +276,6 @@ pub use super::denotation::JsDenotation;
 /// table load (unlike `Op::class()`), for per-instruction loops.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate these predicates from the opcodes! trait columns in this catalog; delete the hand-listed `is_x => X` table below.
 macro_rules! op_predicates {
     ($($method:ident => $($op:ident)|+),+ $(,)?) => {
-        #[allow(dead_code)]
         impl Op { $(
             pub const fn $method(self) -> bool { matches!(self, $(Op::$op)|+) }
         )+ }

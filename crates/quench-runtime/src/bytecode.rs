@@ -186,7 +186,6 @@ macro_rules! opcodes {
             $(pub const $name: u16 = super::Op::$name as u16;)+
         }
 
-        #[allow(dead_code)]
         impl Op {
             pub const COUNT: usize = [$(stringify!($name)),+].len();
             pub const NAMES: [&'static str; Self::COUNT] = [$(stringify!($name)),+];

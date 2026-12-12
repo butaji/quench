@@ -243,7 +243,6 @@ pub fn object_record_at<S: Stage>(stage: &mut S, records: S::Word, id: S::Word) 
 /// record table at `records`; `miss` for any other word, or where the VM has no table (zero).
 /// The Cranelift projection of the same read is `ObjectRecord::prove`.
 #[inline(always)]
-#[allow(dead_code)] // read by the stencil build (`quench-bjit/stencils/ic_rows.rs`), which includes this file
 pub(crate) fn direct_object_record<S: Stage>(
     stage: &mut S,
     bits: S::Word,

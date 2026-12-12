@@ -296,7 +296,6 @@ pub struct LaneTops<W> {
 }
 
 /// The lane's state addresses, from the dispatch payload.
-#[allow(dead_code)] // the b-jit stencils' call rows
 #[inline(always)]
 pub fn lane_tops<S: Stage>(stage: &mut S, payload: S::Word) -> LaneTops<S::Word> {
     let values_at = stage.load_u64(
@@ -318,7 +317,6 @@ pub fn lane_tops<S: Stage>(stage: &mut S, payload: S::Word) -> LaneTops<S::Word>
 }
 
 /// Moves the plain frames to `depth`, with the innermost window at `registers` (`PlainFrames`).
-#[allow(dead_code)] // the b-jit stencils' call rows
 #[inline(always)]
 pub fn set_plain<S: Stage>(stage: &mut S, plain_at: S::Word, depth: S::Word, registers: S::Word) {
     stage.store_u64(
@@ -347,7 +345,6 @@ pub struct BodyHeader<W> {
 
 /// Writes a body frame's header at `window`: each word at its `frame::CONTEXT_*` index counted down from
 /// register 0. The receiver and captures words are the caller's to write (`CONTEXT_THIS`, `CONTEXT_BODY`).
-#[allow(dead_code)] // the b-jit stencils' call rows
 #[inline(always)]
 pub fn push_body_header<S: Stage>(stage: &mut S, window: S::Word, header: BodyHeader<S::Word>) {
     use super::frame::{

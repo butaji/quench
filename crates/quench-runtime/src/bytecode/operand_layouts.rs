@@ -56,7 +56,6 @@ impl Op {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstructionField {
-    #[allow(dead_code)]
     A,
     B,
     C,

@@ -2,7 +2,6 @@
 use super::*;
 
 /// A function of a finished program, compiled again.
-#[allow(dead_code)]
 pub(crate) struct Recompiled {
     pub(crate) function: crate::bytecode::Function,
 }
