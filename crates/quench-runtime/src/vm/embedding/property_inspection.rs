@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::api::DescriptorFields;
+use crate::bitset::BitSet;
 
 impl Vm {
     pub(crate) fn embedding_prototype(&mut self, root: RootId) -> Result<Value, JsError> {
@@ -135,7 +136,7 @@ impl Vm {
         .into_iter()
         .map(|key| self.root(key))
         .collect::<Vec<_>>();
-        let mut retained = vec![false; keys.len()];
+        let mut retained = BitSet::new(keys.len());
         let outcome = self.retain_enumerable_keys(
             &program,
             value,
@@ -145,8 +146,8 @@ impl Vm {
             include_indices,
             enumerable_only,
         );
-        for (key, retained) in keys.into_iter().zip(retained) {
-            if outcome.is_err() || !retained {
+        for (index, key) in keys.into_iter().enumerate() {
+            if outcome.is_err() || !retained.contains(index) {
                 self.release_root(key);
             }
         }
@@ -160,7 +161,7 @@ impl Vm {
         program: &ResidualProgram,
         value: Value,
         keys: &[RootId],
-        retained: &mut [bool],
+        retained: &mut BitSet,
         include_symbols: bool,
         include_indices: bool,
         enumerable_only: bool,
@@ -182,7 +183,7 @@ impl Vm {
             let found = self.own_property_enumerable(program, value, property)?;
             if found.is_some_and(|enumerable| enumerable || !enumerable_only) {
                 enumerable.push(*key);
-                retained[index] = true;
+                retained.insert(index);
             }
         }
         Ok(enumerable)

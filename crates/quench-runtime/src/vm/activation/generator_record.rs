@@ -116,7 +116,10 @@ impl GeneratorRecord {
     /// running window's.
     #[inline(always)]
     fn parks_resumable(&self) -> bool {
-        matches!(self.life, GeneratorLife::Suspended(_) | GeneratorLife::Busy(_))
+        matches!(
+            self.life,
+            GeneratorLife::Suspended(_) | GeneratorLife::Busy(_)
+        )
     }
 
     /// The continuation parked in the record, suspended or busy.

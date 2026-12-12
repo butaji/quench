@@ -354,12 +354,6 @@ impl Continuation {
         });
         out.push(self.promise);
     }
-
-    pub(crate) fn roots(&self) -> Vec<Value> {
-        let mut roots = Vec::new();
-        self.extend_roots(&mut roots);
-        roots
-    }
 }
 
 use crate::snapshot::Snap;
