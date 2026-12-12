@@ -12,22 +12,43 @@ pub(in crate::aot::residual) fn decided_comparison(
     left: &Val,
     right: &Val,
 ) -> Option<bool> {
-    let Some((strict, negated)) = equality(operator) else {
+    let Some(equality) = equality(operator) else {
         return undefined_relation(operator, left, right);
     };
-    let same = same_value(strict, left, right)?;
-    Some(same != negated)
+    let same = same_value(equality, left, right)?;
+    Some(same != equality.negated)
 }
 
-/// Whether an equality by `operator` is strict and whether it is negated (`Comparison::of_operator`): Lua's value
-/// equality is strict, as the runtime's relation canonicalizes it, past the `__eq` of two objects, which
-/// `same_value` never decides.
-fn equality(operator: u32) -> Option<(bool, bool)> {
-    match quench_runtime::staged::Comparison::of_operator(operator) {
-        quench_runtime::staged::Comparison::Equality { strict, negated } => Some((strict, negated)),
-        quench_runtime::staged::Comparison::ValueEquality { negated } => Some((true, negated)),
-        _ => None,
+/// How an equality reads its operands (`Comparison::of_operator`).
+#[derive(Clone, Copy)]
+pub(in crate::aot::residual) struct Equality {
+    /// Values of two types are unequal: no operand converts.
+    pub(in crate::aot::residual) strict: bool,
+    /// `null` and `undefined` are one value, so a read takes `undefined`'s word as `null`'s.
+    pub(in crate::aot::residual) absent_one: bool,
+    /// Two objects may compare by a hook the build does not see (Lua's `__eq`).
+    pub(in crate::aot::residual) hooked: bool,
+    /// The operator holds where its operands are unequal.
+    pub(in crate::aot::residual) negated: bool,
+}
+
+impl Equality {
+    /// Whether the equality compares two words by identity, `undefined`'s word its own (`register_emit::UNDEFINED_WORD`).
+    pub(in crate::aot::residual) fn by_word(self) -> bool {
+        self.strict && !self.absent_one && !self.hooked
     }
+}
+
+/// The equality `operator` is, if any. Lua's value equality converts no operand, as the runtime's canonical strict
+/// relation, and has one absent value, nil, which its compiler writes as `undefined` and its library reads `null` as
+/// too (`quench_lua` `helpers`), so it reads `undefined` and `null` as one.
+pub(in crate::aot::residual) fn equality(operator: u32) -> Option<Equality> {
+    use quench_runtime::staged::Comparison;
+    Some(match Comparison::of_operator(operator) {
+        Comparison::Equality { strict, negated } => Equality { strict, absent_one: !strict, hooked: false, negated },
+        Comparison::ValueEquality { negated } => Equality { strict: true, absent_one: true, hooked: true, negated },
+        _ => return None,
+    })
 }
 
 /// A relation of `undefined` with a Number holds for no value: `undefined` is NaN to ToNumber, so `false`.
@@ -37,10 +58,9 @@ fn undefined_relation(operator: u32, left: &Val, right: &Val) -> Option<bool> {
     (undefined_number && relational(operator)).then_some(false)
 }
 
-/// Whether two operands are the same value under a `strict` or loose equality, where their kinds decide it (`None`
-/// where they do not).
-fn same_value(strict: bool, left: &Val, right: &Val) -> Option<bool> {
-    if let Some(same) = absent_same(strict, left, right) {
+/// Whether two operands are the same value under `equality`, where their kinds decide it (`None` where they do not).
+fn same_value(equality: Equality, left: &Val, right: &Val) -> Option<bool> {
+    if let Some(same) = absent_same(equality.absent_one, left, right) {
         return Some(same);
     }
     Some(match (left, right) {
@@ -48,7 +68,7 @@ fn same_value(strict: bool, left: &Val, right: &Val) -> Option<bool> {
         (Val::Bool(a), Val::Bool(b)) => a == b,
         // A value is strictly equal to no value of another type.
         (left, right)
-            if strict
+            if equality.strict
                 && super::super::types::types(left)
                     .zip(super::super::types::types(right))
                     .is_some_and(|(a, b)| a & b == 0) =>
@@ -62,11 +82,11 @@ fn same_value(strict: bool, left: &Val, right: &Val) -> Option<bool> {
     })
 }
 
-/// Whether an absent operand is the same value as the other: `null` and `undefined` are each one value, loosely equal
-/// to each other, and equal to no value never absent.
-fn absent_same(strict: bool, left: &Val, right: &Val) -> Option<bool> {
+/// Whether an absent operand is the same value as the other: `null` and `undefined` are each one value, the same where
+/// the equality reads them as one (`absent_one`), and equal to no value never absent.
+fn absent_same(absent_one: bool, left: &Val, right: &Val) -> Option<bool> {
     match (left, right) {
-        (Val::Null | Val::Undefined, Val::Null | Val::Undefined) => Some(!strict || left == right),
+        (Val::Null | Val::Undefined, Val::Null | Val::Undefined) => Some(absent_one || left == right),
         (Val::Null | Val::Undefined, other) | (other, Val::Null | Val::Undefined)
             if super::super::types::never_absent(other) =>
         {
@@ -78,9 +98,7 @@ fn absent_same(strict: bool, left: &Val, right: &Val) -> Option<bool> {
 
 /// Whether `operator` holds where its operands are equal (`==`, `===`).
 pub(in crate::aot::residual) fn affirms_equality(operator: u32) -> bool {
-    [B::Equality, B::StrictEquality]
-        .iter()
-        .any(|op| *op as u32 == operator)
+    equality(operator).is_some_and(|equality| !equality.negated)
 }
 
 /// Whether `operator` is an equality of two strings the build does not decide (`decided_comparison` decides two texts
@@ -89,7 +107,7 @@ pub(in crate::aot::residual) fn affirms_equality(operator: u32) -> bool {
 pub(in crate::aot::residual) fn string_equality(operator: u32, left: &Val, right: &Val) -> bool {
     let string =
         |kind: &Val, other: &Val| kind.string() || (*kind == Val::NullishStr && other.string());
-    EQUALITIES.iter().any(|op| *op as u32 == operator)
+    equality(operator).is_some()
         && string(left, right)
         && string(right, left)
         && !matches!((left, right), (Val::Text(_), Val::Text(_)))
@@ -130,10 +148,7 @@ pub(in crate::aot::residual) fn boolean_equality(
     else {
         return None;
     };
-    EQUALITIES
-        .iter()
-        .any(|op| *op as u32 == operator)
-        .then_some(*known)
+    equality(operator).is_some().then_some(*known)
 }
 
 /// The tag whose address a word holds exactly where an `instanceof` by `operator` holds (`instance::Instance::Tagged`).
@@ -161,21 +176,14 @@ pub(in crate::aot::residual) fn decided(
         .or_else(|| super::super::instance::decided(facts, operator, left, right))
 }
 
-/// Whether `operator` is a loose equality of an int32-or-absent value (`Val::Optional`) with `null`: whether the value
-/// is absent, `null` and `undefined` alike, read off its word (`closed_code::optional_present`).
+/// Whether `operator` is an equality that reads `null` and `undefined` as one, of an int32-or-absent value
+/// (`Val::Optional`) with `null`: whether the value is absent, read off its word (`closed_code::optional_present`).
 pub(in crate::aot::residual) fn absence_test(operator: u32, left: &Val, right: &Val) -> bool {
-    [B::Equality, B::Inequality]
-        .iter()
-        .any(|op| *op as u32 == operator)
+    equality(operator).is_some_and(|equality| equality.absent_one)
         && matches!(
             (left, right),
             (Val::Optional(..), Val::Null) | (Val::Null, Val::Optional(..))
         )
-}
-
-/// Whether `operator` is a strict (in)equality, which compares values of two types as unequal.
-pub(in crate::aot::residual) fn strict(operator: u32) -> bool {
-    operator == B::StrictEquality as u32 || operator == B::StrictInequality as u32
 }
 
 /// Whether a relation (`<`, `<=`, `>`, `>=`) compares `null` with a Number: ToNumber reads `null` as 0, so the
@@ -205,14 +213,6 @@ pub(in crate::aot::residual) fn is_number(kind: &Val) -> bool {
     )
 }
 
-/// The equality operators, which tell `undefined` and `null` from a Number by identity.
-pub(in crate::aot::residual) const EQUALITIES: [B; 4] = [
-    B::StrictEquality,
-    B::StrictInequality,
-    B::Equality,
-    B::Inequality,
-];
-
 /// How the operator of `instruction` reads its operands that may be absent (`closed::Absence`): an equality of two
 /// such operands by the absence-aware equality, any other operator `null` as 0 where an operand may hold it, else
 /// absent as NaN.
@@ -221,9 +221,7 @@ pub(in crate::aot::residual) fn absence(
     operands: [&Val; 2],
 ) -> Absence {
     let equality = instruction.op().immediate_role() == ImmediateRole::BinaryOperator
-        && EQUALITIES
-            .iter()
-            .any(|op| *op as u32 == instruction.binary_operator());
+        && equality(instruction.binary_operator()).is_some();
     let null = operands
         .iter()
         .any(|kind| matches!(kind, Val::NumberOptional(true) | Val::Optional(_, true)));
@@ -275,19 +273,7 @@ pub(in crate::aot::residual) fn compared_rank(
 fn numeric_relation_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
     let (left, right) = &numeric_pair(operator, left, right);
     let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b))?;
-    let known = [
-        B::LessThan,
-        B::LessEqualThan,
-        B::GreaterThan,
-        B::GreaterEqualThan,
-        B::StrictEquality,
-        B::StrictInequality,
-        B::Equality,
-        B::Inequality,
-    ];
-    known
-        .iter()
-        .any(|op| *op as u32 == operator)
+    (relational(operator) || equality(operator).is_some())
         .then_some(rank)
 }
 

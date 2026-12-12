@@ -259,13 +259,12 @@ fn identity_test(
     held: &Holders,
     kind: &dyn Fn(Register) -> Option<Val>,
 ) -> Option<Made> {
-    use oxc_ast::ast::BinaryOperator as B;
     if instruction.op().value_step() != Some(ValueStep::CompareJump) {
         return None;
     }
-    let operator = instruction.binary_operator_field();
-    let strict = operator == B::StrictEquality as u32 || operator == B::StrictInequality as u32;
-    let loose = operator == B::Equality as u32 || operator == B::Inequality as u32;
+    let equality = super::ops::equality(instruction.binary_operator_field())?;
+    let strict = equality.by_word();
+    let loose = !equality.strict;
     let sides = unfold::read_registers(instruction).ok()?;
     let objects_only = sides.iter().all(|side| {
         held.follows(*side) || kind(*side).is_some_and(|kind| kind.holds_only_objects())

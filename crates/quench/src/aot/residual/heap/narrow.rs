@@ -1,31 +1,28 @@
 //! The kinds a branch's edge narrows: a truthiness test, a comparison's operands against `null`, and the pointer
 //! comparisons that keep their identity.
 use super::super::kinds::{Context, Val, branch_truth, operand, register};
-use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{Operand, Traits, WideInstruction};
 use std::borrow::Cow;
 
-/// The rank of the equalities a comparison of pointers keeps (an object's identity, or null); `None` for another.
+/// The rank of the equalities a comparison of pointers keeps (an object's identity, or null); `None` for another, and
+/// for two objects a hook may compare (`Equality::hooked`).
 pub(in crate::aot::residual) fn pointer_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
-    let equality = [
-        B::StrictEquality,
-        B::StrictInequality,
-        B::Equality,
-        B::Inequality,
-    ]
-    .iter()
-    .any(|op| *op as u32 == operator);
+    let equality = super::super::ops::equality(operator)?;
     // `undefined` and `null` are words apart, which a loose equality reads as one (`register_emit::UNDEFINED_WORD`).
     let word = |kind: &Val| kind.is_pointer() || *kind == Val::Undefined;
-    (equality && word(left) && word(right) && !blurred(operator, left, right))
+    let absent = |kind: &Val| matches!(kind, Val::Null | Val::Undefined);
+    let unhooked = !equality.hooked || absent(left) || absent(right);
+    (word(left) && word(right) && unhooked && !blurred(equality, left, right))
         .then_some(super::super::kinds::RANK_POINTER)
 }
 
-/// Whether a strict equality of `left` and `right` cannot tell `null` from `undefined`. A closure set that may be absent
-/// holds both as 0, so a strict equality of it with a value that may be absent too declines.
-fn blurred(operator: u32, left: &Val, right: &Val) -> bool {
-    let strict = operator == B::StrictEquality as u32 || operator == B::StrictInequality as u32;
-    strict && (absent_set(left) || absent_set(right)) && may_be_absent(left) && may_be_absent(right)
+/// Whether an equality that tells `null` from `undefined` cannot tell them in `left` and `right`. A closure set that
+/// may be absent holds both as 0, so such an equality of it with a value that may be absent too declines.
+fn blurred(equality: super::super::ops::Equality, left: &Val, right: &Val) -> bool {
+    !equality.absent_one
+        && (absent_set(left) || absent_set(right))
+        && may_be_absent(left)
+        && may_be_absent(right)
 }
 
 /// Whether `kind` is a closure set that may be absent.
@@ -179,17 +176,11 @@ fn held_edge<'s>(
 }
 
 /// Whether a comparison `operator` is a null test on the edge `taken`, as `(not_null, loose)`: whether that edge is the
-/// not-null one, and whether the test is loose (`==`, `!=`). `None` where the operator is no equality.
+/// not-null one, and whether the test reads `null` and `undefined` as one. `None` where the operator is no equality.
 fn null_test(operator: u32, taken: bool) -> Option<(bool, bool)> {
-    let unequal = operator == B::Inequality as u32 || operator == B::StrictInequality as u32;
-    let equal = operator == B::Equality as u32 || operator == B::StrictEquality as u32;
-    if !unequal && !equal {
-        return None;
-    }
-    let not_null = (unequal && !taken) || (equal && taken);
-    // A strict test against `null` leaves `undefined` on its not-null edge (`register_emit::UNDEFINED_WORD`).
-    let loose = operator == B::Equality as u32 || operator == B::Inequality as u32;
-    Some((not_null, loose))
+    let equality = super::super::ops::equality(operator)?;
+    // A test that tells `null` from `undefined` leaves `undefined` on its not-null edge (`register_emit::UNDEFINED_WORD`).
+    Some((equality.negated != taken, equality.absent_one))
 }
 
 /// `state` with each operand a `null` is compared with narrowed on the edge where it is `null` or not (`not_null`),

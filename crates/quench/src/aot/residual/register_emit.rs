@@ -22,15 +22,14 @@ pub(super) use slots::{
 /// `undefined`'s word among objects (`Val::Nullish`, an array's hole); a loose read (`loosely`) takes it as `null`'s.
 pub(super) use code::UNDEFINED_WORD;
 
-/// Whether `instruction` reads its operands loosely, where `undefined` and `null` are one: a truthiness test, or a
-/// loose equality.
+/// Whether `instruction` reads its operands loosely, where `undefined` and `null` are one: a truthiness test, or an
+/// equality that reads them as one (`ops::Equality::absent_one`).
 fn loosely(instruction: WideInstruction) -> bool {
-    use oxc_ast::ast::BinaryOperator as B;
     use quench_runtime::bytecode::Traits;
     instruction.op().traits().has(Traits::TRUTHINESS_JUMP)
-        || binary_operator_of(instruction).is_some_and(|operator| {
-            operator == B::Equality as u32 || operator == B::Inequality as u32
-        })
+        || binary_operator_of(instruction)
+            .and_then(super::ops::equality)
+            .is_some_and(|equality| equality.absent_one)
 }
 
 /// The binary operator `instruction` applies to its two operands (`operand_b`, `operand_c`), if it has one.

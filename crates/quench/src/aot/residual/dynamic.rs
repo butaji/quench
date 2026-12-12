@@ -116,7 +116,7 @@ pub(super) fn identity(operator: u32, left: &Val, right: &Val) -> Option<Identit
     let ((Val::Dynamic(..), other) | (other, Val::Dynamic(..))) = (left, right) else {
         return None;
     };
-    if !super::ops::strict(operator) || !boxable(other) || *other == Val::NullishStr {
+    if !super::ops::equality(operator).is_some_and(super::ops::Equality::by_word) || !boxable(other) || *other == Val::NullishStr {
         return None;
     }
     Some(match other {

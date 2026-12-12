@@ -160,15 +160,9 @@ fn integral_row(
 /// operator converts it with hint number (ToPrimitive calls the Date's `valueOf`): every operator but `+` (whose
 /// hint is default: a Date's string) and the equalities (which compare a Date as the object it is).
 pub(in crate::aot::residual) fn numeric(operator: u32, kind: &Val) -> Val {
-    let by_identity = [
-        B::Addition,
-        B::StrictEquality,
-        B::StrictInequality,
-        B::Equality,
-        B::Inequality,
-    ];
+    let by_identity = operator == B::Addition as u32 || equality(operator).is_some();
     match kind {
-        Val::Date if !by_identity.iter().any(|op| *op as u32 == operator) => Val::Number,
+        Val::Date if !by_identity => Val::Number,
         // A text the build holds, read by an arithmetic operator, is its StringToNumber (`text_number`).
         Val::Text(text) if reads_text_as_number(operator) => {
             text_number(&text.get()).map_or_else(|| *kind, super::super::kinds::number_kind)
@@ -255,13 +249,7 @@ fn adds_to_number(operator: u32, kind: &Val, other: &Val) -> bool {
 /// Whether an equality with `other` compares `kind` as a Number: `kind` may be absent and `other` is a Number or
 /// `undefined`.
 fn equals_number(operator: u32, kind: &Val, other: &Val) -> bool {
-    let equalities = [
-        B::StrictEquality,
-        B::StrictInequality,
-        B::Equality,
-        B::Inequality,
-    ];
-    equalities.iter().any(|op| *op as u32 == operator)
+    equality(operator).is_some()
         && kind.may_be_absent()
         && other.numeric_or_undefined()
 }
