@@ -74,14 +74,14 @@ impl Vm {
 
     /// Whether an array pattern of `count` elements (`[a, b] = source`) reads `source`'s
     /// elements `0..count` with no observable step: the iteration is intact
-    /// (`intact_spread_length`: a plain array of present data elements on the realm's
-    /// `Array.prototype`, whose `@@iterator` and `next` are the intrinsics), it holds at least
-    /// `count` elements, so each of the `count` steps yields its element and none reports
-    /// done, and the array iterator's chain lacks `return`, so the close that follows calls
-    /// nothing. `false` leaves the pattern to the iterator protocol.
+    /// (`intact_pattern_length`: a plain array whose first `count` elements are present data
+    /// on the realm's `Array.prototype`, whose `@@iterator` and `next` are the intrinsics), it
+    /// holds at least `count` elements, so each of the `count` steps yields its element and none
+    /// reports done, and the array iterator's chain lacks `return`, so the close that follows
+    /// calls nothing. `false` leaves the pattern to the iterator protocol.
     pub fn array_pattern_fits(&mut self, source: Value, count: usize) -> bool {
         if !self
-            .intact_spread_length(source)
+            .intact_pattern_length(source, count)
             .is_some_and(|length| length >= count)
         {
             return false;

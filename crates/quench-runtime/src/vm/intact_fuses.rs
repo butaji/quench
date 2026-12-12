@@ -162,6 +162,19 @@ impl Vm {
     /// present own data elements, no indexed descriptor, sparse storage or hole. One array
     /// read answers what `array_iteration_intact` and `present_dense_elements` answer apart.
     pub fn intact_spread_length(&mut self, list: Value) -> Option<usize> {
+        self.intact_elements_length(list, usize::MAX)
+    }
+
+    /// The length of `list` when an array pattern of `count` elements reads its elements
+    /// `0..count` with no observable step: `intact_spread_length` requiring only the first
+    /// `count` elements present. The pattern's steps never read a later element, so a hole
+    /// past them does not fail the check, and the check costs O(count), not O(length).
+    pub fn intact_pattern_length(&mut self, list: Value, count: usize) -> Option<usize> {
+        self.intact_elements_length(list, count)
+    }
+
+    /// `intact_spread_length`, looking for holes among the first `scanned` elements only.
+    fn intact_elements_length(&mut self, list: Value, scanned: usize) -> Option<usize> {
         let array = self.heap.array(list)?;
         if array.is_inline_elements()
             || array.is_arguments_object()
@@ -179,10 +192,11 @@ impl Vm {
         let length = elements.len();
         // A narrow backing holds no hole; a wide one is scanned in place (`as_slice` would copy
         // a narrow one out).
-        if elements
-            .wide_values()
-            .is_some_and(|values| values.iter().any(|value| value.is_deleted()))
-            || (ever_sparse && self.heap.sparse_length(list).is_some())
+        if elements.wide_values().is_some_and(|values| {
+            values[..scanned.min(length)]
+                .iter()
+                .any(|value| value.is_deleted())
+        }) || (ever_sparse && self.heap.sparse_length(list).is_some())
         {
             return None;
         }
