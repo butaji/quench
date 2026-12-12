@@ -18,8 +18,8 @@ pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
 pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
-pub use registry::{PRINT_ID, TONUMBER_ID, function_intrinsic, global_function};
-use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
+pub use registry::{METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID, function_intrinsic, global_function};
+use registry::LUA_HOST_FUNCTIONS;
 use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use std::time::Instant;
 

@@ -35,9 +35,20 @@ const PRIMITIVES: &[(&str, Expect)] = &[
     ("lines_throw.ts", Expect::Declines("IteratorClose")),
 ];
 
-#[test]
-fn residual_readline_primitives() {
-    for (name, expect) in PRIMITIVES {
+/// Lua's `setmetatable` of a table at its birth links its class to the `__index` table (`metatables`); a metatable of
+/// another hook, or a table read before its metatable is set, declines.
+const LUA_METATABLES: &[(&str, Expect)] = &[
+    ("lua_class_methods.lua", Expect::Rows),
+    (
+        "lua_metatable_hooks.lua",
+        Expect::Declines("a metatable of the fields"),
+    ),
+    ("lua_metatable_late.lua", Expect::Declines("may read before")),
+];
+
+/// Asserts the residual compiler does with each fixture of `rows` what its row expects.
+fn check(rows: &[(&str, Expect)]) {
+    for (name, expect) in rows {
         let outcome = super::program_object(&fixture(name), &Default::default(), true);
         match (expect, outcome) {
             (Expect::Rows, Ok(_)) => {}
@@ -48,6 +59,16 @@ fn residual_readline_primitives() {
             (Expect::Declines(_), Ok(_)) => panic!("{name}: compiled, but must decline"),
         }
     }
+}
+
+#[test]
+fn residual_readline_primitives() {
+    check(PRIMITIVES);
+}
+
+#[test]
+fn residual_lua_metatables() {
+    check(LUA_METATABLES);
 }
 
 /// Without the build-time proof an `await` may resume after other work, so the async function is

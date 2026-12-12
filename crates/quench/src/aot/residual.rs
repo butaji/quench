@@ -56,6 +56,8 @@ mod loop_version;
 mod lower;
 #[path = "residual/memory.rs"]
 mod memory;
+/// Lua's `setmetatable` of a table at its birth: its `__index` table is its class's prototype.
+mod metatables;
 mod object_emit;
 mod offset_key;
 #[path = "residual/ops.rs"]

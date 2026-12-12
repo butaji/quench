@@ -3,7 +3,8 @@
 use super::helpers as h;
 use quench_runtime::{HostFunction, HostFunctionId, HostIntrinsic, META_HOOK_COUNT};
 
-pub(super) const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
+/// The metatable field each `MetaHook` names, by the hook's index.
+pub const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
     "__index",
     "__newindex",
     "__call",

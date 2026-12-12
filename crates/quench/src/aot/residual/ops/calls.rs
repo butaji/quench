@@ -80,6 +80,10 @@ fn known_call(
         }
         // `f.call(receiver, ...)`: `f`'s call with its first argument as `this` and the rest as its arguments.
         Val::Invoke(function) => invoke(cx, pc, out, *function, arguments)?,
+        // `setmetatable(table, metatable)`: the table, whose class takes the metatable's `__index` as its prototype.
+        Val::HostFunction(function) if crate::aot::residual::metatables::sets_metatable(*function) => {
+            return crate::aot::residual::metatables::call(cx, (pc, instruction), out, arguments).map(Some);
+        }
         _ => return Ok(None),
     }))
 }

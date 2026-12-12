@@ -63,11 +63,13 @@ pub(super) fn lua_value(global: &str) -> Option<Val> {
 }
 
 /// The host function of the Lua realm a global binds, where the residual answers its call (`host_call`): the return
-/// row (`HostIntrinsic::ReturnMulti`), `assert` (`ReturnMultiIfFirstHolds`), `tonumber`, `print` and `error`.
+/// row (`HostIntrinsic::ReturnMulti`), `assert` (`ReturnMultiIfFirstHolds`), `tonumber`, `print`, `error` and
+/// `setmetatable` (`metatables::call`).
 pub(super) fn lua_function(global: &str) -> Option<Val> {
     quench_lua::stdlib::global_function(global)
         .filter(|function| {
             ANSWERED.contains(function)
+                || super::metatables::sets_metatable(function.0)
                 || matches!(
                     quench_lua::stdlib::function_intrinsic(*function),
                     Some(HostIntrinsic::ReturnMulti | HostIntrinsic::ReturnMultiIfFirstHolds)
