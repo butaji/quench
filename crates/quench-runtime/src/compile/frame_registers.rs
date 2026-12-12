@@ -68,8 +68,8 @@ pub(super) fn drop_unread_self_binding<'a>(
 /// plan mentions it.
 fn slot_is_named(function: &Function, superinstructions: &[Superinstruction], slot: u16) -> bool {
     function.instructions().any(|instruction| {
-        if instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex {
-            return superinstructions[instruction.superinstruction_index()]
+        if let Some(index) = instruction.immediate_as(ImmediateRole::SuperinstructionIndex) {
+            return superinstructions[index as usize]
                 .wide
                 .iter()
                 .any(|member| member.addressed_local_slots().any(|addressed| addressed == slot));
@@ -125,15 +125,10 @@ fn environment_clone_indices<'a>(
         .chain(
             function
                 .instructions()
-                .filter(|instruction| {
-                    instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
+                .filter_map(|instruction| {
+                    instruction.immediate_as(ImmediateRole::SuperinstructionIndex)
                 })
-                .flat_map(|instruction| {
-                    superinstructions[instruction.superinstruction_index()]
-                        .wide
-                        .iter()
-                        .copied()
-                }),
+                .flat_map(|index| superinstructions[index as usize].wide.iter().copied()),
         )
         .filter(|instruction| instruction.op().traits().has(Traits::ENVIRONMENT_CLONE))
         .map(|instruction| instruction.environment_clone_index())
@@ -216,8 +211,8 @@ fn exclude_unpromotable_slots(
     let mut by_name = std::mem::take(&mut scratch.by_name);
     by_name.clear();
     for instruction in function.instructions() {
-        if instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex {
-            for member in superinstructions[instruction.superinstruction_index()].wide {
+        if let Some(index) = instruction.immediate_as(ImmediateRole::SuperinstructionIndex) {
+            for member in superinstructions[index as usize].wide {
                 member
                     .addressed_local_slots()
                     .for_each(|slot| exclude(usize::from(slot)));
@@ -230,10 +225,11 @@ fn exclude_unpromotable_slots(
         if let Some(target) = instruction.numeric_local_target() {
             exclude(usize::from(target));
         }
-        if instruction.op().immediate_role() == ImmediateRole::LocalSlot
-            && !promotable_local_access(instruction)
+        if let Some(slot) = instruction
+            .immediate_as(ImmediateRole::LocalSlot)
+            .filter(|_| !promotable_local_access(instruction))
         {
-            exclude(instruction.local_slot());
+            exclude(slot as usize);
         }
     }
     exclude_resolved_locals(function, &mut by_name, eligible);

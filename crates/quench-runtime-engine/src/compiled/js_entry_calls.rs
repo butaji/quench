@@ -8,7 +8,9 @@ use quench_runtime::vm::program_store::JsTierState;
 pub(super) fn final_return(function: &Function) -> Option<(usize, WideInstruction)> {
     let pc = function.code.len().checked_sub(1)?;
     let terminal = function.code.get(pc)?.as_wide();
-    meaning_compiled::is_return(terminal).then_some((pc, terminal))
+    let returned = quench_runtime::staged::meaning::performed(terminal);
+    quench_runtime::staged::meaning_facts::returned_register(returned.as_ref())
+        .map(|_| (pc, terminal))
 }
 
 #[quench_macros::ext(CompiledVm4)]

@@ -23,7 +23,6 @@ const MMAP_THRESHOLD_VARIABLE: &str = "MALLOC_MMAP_THRESHOLD_";
 pub extern "C" fn fault_only_touched_pages() {
     super::resident_pages::map_touched_pages_only();
     super::resident_pages::release_read_only_pages_at_start();
-    super::start_text::populate();
     quench_runtime::set_compile_phase_boundary(super::resident_pages::at_compile_phase);
     quench_runtime::set_record_read(super::resident_pages::release_read_record);
 }
@@ -42,6 +41,26 @@ pub fn begin_main() -> Result<(), String> {
         unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD_BYTES) };
     }
     Ok(())
+}
+
+/// The start code a run maps at once (`start_text::populate`), by the frontend it chose and the
+/// tiers it runs: the effect of that choice.
+#[derive(Clone, Copy)]
+pub enum StartSpan {
+    /// Every function a JavaScript start executes, the JIT's included.
+    JavaScript,
+    /// The functions a JavaScript start executes under `--no-jit`.
+    JavaScriptInterpreter,
+    /// The functions a Lua start executes under `--no-jit`.
+    Lua,
+}
+
+/// Maps the code of the start `start` in one call.
+pub fn map_start(start: StartSpan) {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    super::start_text::populate(start);
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let _ = start;
 }
 
 /// The standard descriptors.

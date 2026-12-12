@@ -60,7 +60,7 @@ pub(crate) const fn return_miss_of(parameters: u8) -> LaneRow {
     let kind = parameters / LEAF_FORMS;
     let leaf = parameters % LEAF_FORMS;
     match kind {
-        RETURN_KIND => lane_row!(return_general_in_lane),
+        RETURN_KIND => leaf_arms!(leaf, |L| lane_row!(return_miss::<L>; L)),
         CONSTANT_KIND => leaf_arms!(leaf, |L| lane_row!(return_constant_miss::<L>; L)),
         kind if kind >= OPERATOR_KIND => leaf_arms!(
             leaf,
