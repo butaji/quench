@@ -86,12 +86,16 @@ fn scan_hex_number(
 }
 
 fn parse_decimal_literal(slice: &str, is_float: bool, span: Span) -> Result<NumLit, String> {
-    if !is_float && slice.len() <= MAX_DECIMAL_INT_CHARS {
-        if let Ok(int_val) = slice.parse::<i64>() {
-            return Ok(NumLit::Int(int_val));
-        }
+    if !is_float
+        && slice.len() <= MAX_DECIMAL_INT_CHARS
+        && let Ok(int_val) = slice.parse::<i64>()
+    {
+        return Ok(NumLit::Int(int_val));
     }
-    slice.parse::<f64>().map(NumLit::Float).map_err(|_| bad_num(span))
+    slice
+        .parse::<f64>()
+        .map(NumLit::Float)
+        .map_err(|_| bad_num(span))
 }
 
 fn parse_hex_int(digits: &[u8]) -> NumLit {
@@ -106,7 +110,10 @@ fn parse_hex_int(digits: &[u8]) -> NumLit {
 }
 
 fn trim_leading_zeros(digits: &[u8]) -> &[u8] {
-    let first_nz = digits.iter().position(|&b| b != b'0').unwrap_or(digits.len());
+    let first_nz = digits
+        .iter()
+        .position(|&b| b != b'0')
+        .unwrap_or(digits.len());
     &digits[first_nz..]
 }
 
@@ -131,12 +138,7 @@ pub(super) fn hex_nibble(b: u8) -> u8 {
     }
 }
 
-fn scan_exponent(
-    bytes: &[u8],
-    pos: &mut usize,
-    col: &mut u32,
-    span: Span,
-) -> Result<i32, String> {
+fn scan_exponent(bytes: &[u8], pos: &mut usize, col: &mut u32, span: Span) -> Result<i32, String> {
     advance(pos, col, 1);
     let mut sign = 1_i32;
     if bytes.get(*pos) == Some(&b'+') {

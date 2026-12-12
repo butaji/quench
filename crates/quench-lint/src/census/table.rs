@@ -254,6 +254,21 @@ pub(super) const METRICS: &[Metric] = &[
         ],
         extract: Extract::Text(extract::code_lines),
     },
+    // Slow paths (user 2026-12-12: "Can we remove slow executions at all?"): functions marked cold or named for a
+    // miss, a slow, generic or general step, a fallback, a deopt or a bailout, in every tier and the AOT compiler.
+    // Each is where a fact the edge did not prove sends execution; proving it deletes the path. Target 0.
+    Metric {
+        name: "slow_paths",
+        direction: Direction::Down,
+        sources: &[
+            Source::Tree(RUNTIME, &[]),
+            Source::Tree(ENGINE, &[]),
+            Source::Tree("crates/quench-bjit/src", &[]),
+            Source::Tree("crates/quench-bjit/stencils", &[]),
+            Source::Tree("crates/quench/src/aot", &[]),
+        ],
+        extract: Extract::Syntax(extract::slow_paths),
+    },
     // The duplication guards' allowances (SSOT 2, TOD-2232), each shrink-only in its own test: the
     // hand copies of a JS meaning (`semantics_duplication.rs`), the opcode and family names of the
     // derivation debt (`coverage.rs`), and the fixpoint drivers beside `dataflow::solve` (`fixpoint_drivers.rs`).

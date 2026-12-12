@@ -28,6 +28,7 @@ tier_order_violations 26
 tier_inversions_b_jit 9
 tier_inversions_default 94
 lane_dispatch_code_lines 46545
+slow_paths 516
 semantics_debt_lines 54
 opcode_name_debt 0
 fixpoint_drivers 3

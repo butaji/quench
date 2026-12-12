@@ -29,7 +29,7 @@ pub(super) fn setup_multi_return_program() -> ResidualProgram {
     ];
     let c99 = b.const_exact_int(99);
     b.reserve_function();
-    let c_fwd = add_ret_three_call(&mut b, cu, cs, 0 | RETURN_REGISTER);
+    let c_fwd = add_ret_three_call(&mut b, cu, cs, RETURN_REGISTER);
     let f_fwd = add_simple_fn(&mut b, Some(0), 0, 0, 6, vec![], c_fwd);
     let mut c_clear = add_ret_three_call(&mut b, cu, cs, 5);
     c_clear.extend([
@@ -41,13 +41,13 @@ pub(super) fn setup_multi_return_program() -> ResidualProgram {
     c_nc.extend([
         load_global(&mut b, 0, "ret_one"),
         Instr::new(Op::LoadConst, 2, 0, 0, c99),
-        call_ins(0 | RETURN_REGISTER, 0, 1, 2, 1),
+        call_ins(RETURN_REGISTER, 0, 1, 2, 1),
     ]);
     let f_nc = add_simple_fn(&mut b, Some(0), 0, 0, 6, vec![], c_nc);
     let c_zero = vec![
         load_global(&mut b, 0, "ret_zero"),
         Instr::new(Op::LoadConst, 1, 0, 0, cu),
-        call_ins(0 | RETURN_REGISTER, 0, 1, 2, 0),
+        call_ins(RETURN_REGISTER, 0, 1, 2, 0),
     ];
     let f_zero = add_simple_fn(&mut b, Some(0), 0, 0, 3, vec![], c_zero);
     finish_driver_program(b, &[f_fwd, f_clear, f_nc, f_zero])
@@ -175,7 +175,7 @@ fn add_status_yielders(b: &mut ProgramBuilder, cu: u32) -> (u32, u32) {
             g_yield,
             Instr::new(Op::LoadConst, 1, 0, 0, cu),
             Instr::new(Op::LoadConst, 2, 0, 0, c7),
-            call_ins(0 | RETURN_REGISTER, 0, 1, 2, 1),
+            call_ins(RETURN_REGISTER, 0, 1, 2, 1),
         ],
     );
     let f_nested = add_simple_fn(
@@ -188,7 +188,7 @@ fn add_status_yielders(b: &mut ProgramBuilder, cu: u32) -> (u32, u32) {
         vec![
             Instr::new(Op::MakeClosure, 0, 0, 0, f_ret_yield),
             Instr::new(Op::LoadConst, 1, 0, 0, cu),
-            call_ins(0 | RETURN_REGISTER, 0, 1, 2, 0),
+            call_ins(RETURN_REGISTER, 0, 1, 2, 0),
         ],
     );
     (f_ret_yield, f_nested)
@@ -211,7 +211,7 @@ fn add_status_child(b: &mut ProgramBuilder, cu: u32) -> u32 {
             call_ins(3, 0, 1, 2, 1),
             g_yield,
             Instr::new(Op::Move, 2, 3, 0, 0),
-            call_ins(0 | RETURN_REGISTER, 0, 1, 2, 1),
+            call_ins(RETURN_REGISTER, 0, 1, 2, 1),
         ],
     )
 }
