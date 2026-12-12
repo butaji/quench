@@ -303,6 +303,7 @@ mod realm_state;
 pub use realm_state::*;
 #[path = "vm/field_entries.rs"]
 mod field_entries;
+mod field_overflow;
 pub use field_entries::*;
 #[path = "vm/site_entries.rs"]
 mod site_entries;
