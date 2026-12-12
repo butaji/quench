@@ -36,7 +36,7 @@ pub(crate) use view::{prove_view, read_element, replace_present};
 #[cfg(stencil_build)]
 pub(crate) use write::append_in_room;
 pub use write::{
-    append_element, fill_hole, replace_element, replace_uncounted_element, uncount_backing,
+    append_element, store_added, replace_element, replace_uncounted_element, uncount_backing,
 };
 pub(super) use write::{other, recount};
 

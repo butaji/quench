@@ -9,7 +9,7 @@ use crate::bytecode::{Operand, Register};
 
 /// The element frame's contract for a stencil. The only method a stencil frame must override is
 /// `array_records`; every other element method refuses by default (`None`, the row's miss edge):
-/// `kept_view`, `array_store_gate`, `index_set_host` and `proved_view`/`keep_view`. `index_key`,
+/// `kept_view`, `array_store_gate`, `index_free_chain` and `proved_view`/`keep_view`. `index_key`,
 /// `index_offset` and `element_probed` carry the stage logic every frame shares (an int32 guard and
 /// the fast-then-host join), so they are not overrides. `index_get_host` is declared on `PropertyFrame`,
 /// which this trait extends, and refuses there (`None`); `stored` is the same fast-then-slow join as
@@ -90,17 +90,12 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
-    /// The VM's store of `value` to `base[key]` where no in-place replacement answers it: an
-    /// added element, a typed array, a keyed property, a setter; a failure leaves at `miss`.
+    /// The word of the held index-free chain proof (`heap::index_free_chain_link_address`): the
+    /// encoded prototype link of `Array.prototype` while the proof covers its chain, else zero.
+    /// An element store that adds an element in place (`elements::store_added`) matches the
+    /// array's link against it; a frame that reads none leaves such a store to the VM.
     #[inline(always)]
-    fn index_set_host(
-        &mut self,
-        _stage: &mut S,
-        _base: S::Word,
-        _key: S::Word,
-        _value: S::Word,
-        _miss: S::Miss,
-    ) -> Option<()> {
+    fn index_free_chain(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
 

@@ -81,17 +81,6 @@ impl ElementFrame<Concrete> for Probe {
     fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
         Some(self.records)
     }
-    fn index_set_host(
-        &mut self,
-        _stage: &mut Concrete,
-        _base: u64,
-        _key: u64,
-        _value: u64,
-        _miss: (),
-    ) -> Option<()> {
-        self.log.push("index_set_host");
-        Some(())
-    }
 }
 
 impl crate::staged::CallFrame<Concrete> for Probe {}
@@ -202,7 +191,7 @@ fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
 }
 
 #[test]
-fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest_to_the_host() {
+fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5), Value::DELETED]);
     let mut frame = probe(
@@ -222,11 +211,11 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest_to_the_host()
         (0, Type::ANY, array),
     ] {
         let mut frame = probe(&heap, [array, Value::integer(key), value], fact);
-        assert_eq!(run(&mut frame, WRITE), Some(value), "index {key}");
         assert_eq!(
-            frame.log,
-            ["index_set_host"],
-            "a hole, an index past the backing or a value that needs the barrier"
+            run(&mut frame, WRITE),
+            None,
+            "index {key}: a hole, an index past the backing or a value that needs the barrier \
+             leaves where the frame holds no index-free chain proof"
         );
     }
 }

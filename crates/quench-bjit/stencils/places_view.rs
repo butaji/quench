@@ -8,7 +8,7 @@
 //! An entry row's array is not a frame slot of its row: the hole the frame would name holds the
 //! entry's site offset (or another operand), so `PlacesView::tagged` answers the array register
 //! with 0 and never loads it. Nothing reads that word: a kept view answers the access, and the
-//! element rows' host path (`index_get_host`, `index_set_host`) is the trait default, which leaves.
+//! element rows' host path (`index_get_host`) is the trait default, which leaves.
 //!
 //! Holes: the dense entry read and store take the entry site at hole 1 (read) or 0 (store), the
 //! typed rows the same site at hole 1 (read) or 0 (store), exactly as the hand rows read them.
@@ -230,6 +230,11 @@ impl<'a> ElementFrame<Concrete> for PlacesView<'a> {
     #[inline(always)]
     fn index_key(&mut self, stage: &mut Concrete, key: Operand, miss: ()) -> Option<u64> {
         ElementFrame::<Concrete>::index_key(&mut *self.places, stage, key, miss)
+    }
+
+    #[inline(always)]
+    fn index_free_chain(&mut self, stage: &mut Concrete) -> Option<u64> {
+        ElementFrame::<Concrete>::index_free_chain(&mut *self.places, stage)
     }
 
     #[inline(always)]
