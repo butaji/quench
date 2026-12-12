@@ -7,14 +7,18 @@ Ir per run = (Ir(hi) - Ir(lo)) / (hi - lo) for the image (K runs), and / ((hi - 
 (iterations, each with its inner loop), so setup and startup cancel. Writes WORK/BENCH-breakdown.md and prints it.
 It ends with the typed Jones verdict; --strict exits 3 when that verdict fails (the exit is 0 otherwise).
 """
-import argparse, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, importlib.util, os, re, subprocess, sys, tempfile, time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
 C_DIR = os.path.join(ROOT, "quench-bench", "c-analogues")
-CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
+board = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(board)
+CLEAN_ENV = board.CLEAN_ENV
 PROFILE_JOBS = 2
 OTHER = "other"
 Profile = namedtuple("Profile", "collected cg")
@@ -119,18 +123,11 @@ def build_c(source, exe):
     return timed(["cc", "-O2", "-g", "-o", exe, source, "-lm"], CLEAN_ENV, "cc -O2")
 
 
-def fresh_copy(work, image):
-    """A copy of the image in its own new directory, so no other run's files sit beside it."""
-    copy = os.path.join(tempfile.mkdtemp(dir=work), os.path.basename(image))
-    shutil.copy2(image, copy)
-    return copy
-
-
 def profile_jobs(work, image, exe, lo, hi):
     """(label, argv, callgrind file, stdout line a clean run prints or None) for the four runs."""
     jobs = []
     for k in (lo, hi):
-        jobs.append((f"aot-{k}", [fresh_copy(work, image), str(k)], os.path.join(work, f"aot-{k}.cg"), f"done {k}"))
+        jobs.append((f"aot-{k}", [board.fresh_copy(image, work), str(k)], os.path.join(work, f"aot-{k}.cg"), f"done {k}"))
         jobs.append((f"c-{k}", [exe, str(k)], os.path.join(work, f"c-{k}.cg"), None))
     return jobs
 

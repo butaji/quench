@@ -110,9 +110,9 @@ def fresh_env(env):
     return dict(env, XDG_CACHE_HOME=tempfile.mkdtemp(dir=WORK))
 
 
-def fresh_copy(image):
-    """A new copy of `image` in its own new directory, so no earlier run's files sit beside it."""
-    copy = os.path.join(tempfile.mkdtemp(dir=WORK), os.path.basename(image))
+def fresh_copy(image, work):
+    """A new copy of `image` in its own new directory under `work`, so no earlier run's files sit beside it."""
+    copy = os.path.join(tempfile.mkdtemp(dir=work), os.path.basename(image))
     shutil.copy2(image, copy)
     return copy
 
@@ -153,7 +153,7 @@ def measure(argv, score_of, env, runs, fresh_cache=False, fresh_copy_of=None):
     fresh_cache: each run gets a fresh empty XDG_CACHE_HOME. fresh_copy_of: each run executes a fresh copy of that image as argv[0]."""
     scores, rss, walls, notes = [], [], [], set()
     for _ in range(runs):
-        run_argv = [fresh_copy(fresh_copy_of)] + argv[1:] if fresh_copy_of else argv
+        run_argv = [fresh_copy(fresh_copy_of, WORK)] + argv[1:] if fresh_copy_of else argv
         run_env = fresh_env(env) if fresh_cache else env
         began = time.perf_counter()
         out, status, peak = run(run_argv, run_env)
