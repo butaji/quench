@@ -4,6 +4,8 @@ use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{Arm, Expr, ExprMatch, FnArg, ImplItemFn, Pat, Signature, Stmt, parse_macro_input};
 
+#[path = "emitters.rs"]
+mod emitters;
 #[path = "native_exports.rs"]
 mod native_exports;
 use native_exports::{NativeExportLayout, derive_native_exports};
@@ -16,6 +18,14 @@ pub fn native_operation_exports(attribute: TokenStream, input: TokenStream) -> T
     let layout = parse_macro_input!(attribute as NativeExportLayout);
     let operations = parse_macro_input!(input as syn::ItemEnum);
     derive_native_exports(layout, operations)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// The `Emit` trait of the opcode rows: one typed constructor per row (`emitters.rs`).
+#[proc_macro]
+pub fn opcode_emitters(input: TokenStream) -> TokenStream {
+    emitters::derive_emitters(input.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
