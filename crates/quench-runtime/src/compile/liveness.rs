@@ -16,6 +16,7 @@ mod solve;
 pub(crate) mod windows;
 // The interpreter runs raw webs once their opcode forms land (`raw-registers-design.md`).
 mod methods;
+pub(crate) use methods::FlatMethods;
 pub(crate) mod raw_webs;
 mod roots;
 pub use masks::RegisterMasks;

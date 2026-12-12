@@ -132,7 +132,11 @@ fusion_recipes! {
     // Its pairs are derived, not listed: every op whose row declares a returnable result
     // (`ResultLayout::allows_return`) followed by the `Return` of that result (`rules_for`).
     ReturnResult => |mut first: Instr, second: Instr, _: &mut SiteTable<'_, FieldSite>| {
-        if first.result_register() != second.register_a() { return None; }
+        if second.b() != crate::bytecode::RETURN_MODE_SINGLE
+            || first.result_register() != second.register_a()
+        {
+            return None;
+        }
         first.set_returns_from_frame();
         Some(first)
     };
@@ -171,6 +175,25 @@ pub(super) fn apply(
     superinstructions: &mut SiteTable<'_, Superinstruction>,
     scratch: &mut CompileScratch,
 ) {
+    apply_with(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
+        false,
+    );
+}
+
+/// Runs the specializing bytecode rewrites over `function`, optionally preserving explicit `Return` ops.
+pub(super) fn apply_with(
+    function: &mut BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &mut SiteTable<'_, FieldSite>,
+    superinstructions: &mut SiteTable<'_, Superinstruction>,
+    scratch: &mut CompileScratch,
+    preserve_returns: bool,
+) {
     thread_jumps(function);
     invert_branches_over_jumps(function);
     while rewrite_super_window(function, superinstructions) {}
@@ -183,6 +206,7 @@ pub(super) fn apply(
         superinstructions,
         &mut liveness,
         scratch,
+        preserve_returns,
     );
     if let Some(facts) = liveness {
         facts.recycle(scratch);
@@ -197,6 +221,7 @@ fn run_later_passes(
     superinstructions: &mut SiteTable<'_, Superinstruction>,
     liveness: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
+    preserve_returns: bool,
 ) {
     coalesce_distant_producer_moves(
         function,
@@ -221,6 +246,7 @@ fn run_later_passes(
         superinstructions.as_slice(),
         liveness,
         scratch,
+        preserve_returns,
     );
 }
 

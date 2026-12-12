@@ -53,7 +53,9 @@ pub struct ProgramBuilder {
     cache_sites: u16,
     method_sites: Vec<MethodSite>,
     method_arguments: Vec<Register>,
+    field_sites: Vec<super::FieldSite>,
     object_sites: Vec<ObjectSite>,
+    superinstructions: Vec<super::Superinstruction>,
     closure_reads: Option<Rc<super::ClosureReads>>,
 }
 
@@ -77,7 +79,9 @@ impl ProgramBuilder {
             cache_sites: 0,
             method_sites: Vec::new(),
             method_arguments: Vec::new(),
+            field_sites: Vec::new(),
             object_sites: Vec::new(),
+            superinstructions: Vec::new(),
             closure_reads: None,
         }
     }
@@ -246,6 +250,31 @@ impl ProgramBuilder {
         }
     }
 
+    /// Runs specializing bytecode rewrites, plain-local promotion, object scalar replacement,
+    /// loop-constant hoisting, and register-root derivation over every drafted function.
+    pub fn optimize(&mut self) {
+        let undefined = self.const_undefined();
+        let mut functions: Vec<Function> = self
+            .functions
+            .iter_mut()
+            .map(|entry| entry.take().expect("reserved function slot left undefined"))
+            .collect();
+        let (field_sites, superinstructions) = crate::compile::optimize_program_builder(
+                &mut functions,
+                &self.atoms,
+                self.key_rule,
+                &self.object_sites,
+                &self.method_sites,
+                &self.method_arguments,
+                undefined,
+            );
+        self.field_sites = field_sites;
+        self.superinstructions = superinstructions;
+        for (slot, function) in self.functions.iter_mut().zip(functions) {
+            *slot = Some(function);
+        }
+    }
+
     /// Finalizes the `ResidualProgram` without validating.
     pub fn build(self) -> ResidualProgram {
         let functions: Vec<_> = self.functions.into_iter().map(finalize_slot).collect();
@@ -265,11 +294,11 @@ impl ProgramBuilder {
             cache_sites: self.cache_sites.into(),
             method_sites: self.method_sites.into(),
             method_arguments: self.method_arguments.into(),
-            field_sites: vec![].into(),
+            field_sites: self.field_sites.into(),
             object_sites: self.object_sites.into(),
             regexp_literal_sites: vec![].into(),
             literal_templates: Vec::new().into(),
-            superinstructions: vec![].into(),
+            superinstructions: self.superinstructions.into(),
             rewrite_ranges: Default::default(),
             replay: None,
             template_sites: 0,

@@ -72,37 +72,38 @@ pub(super) fn rewrite_once(
     superinstructions: &[Superinstruction],
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
+    preserve_returns: bool,
 ) -> bool {
-    // A pass without a rule-shaped pair changes nothing, and liveness is needed only to judge
-    // pairs. A pair is an instruction and the next one that is not a `Nop`.
     if !has_rewrite_pair(&function.code) {
         return false;
     }
-    let Some(facts) = CodeLiveness::of(
-        current,
-        function,
-        methods,
-        field_sites.as_slice(),
-        superinstructions,
-        scratch,
-    ) else {
+    let fields = field_sites.as_slice();
+    let Some(facts) =
+        CodeLiveness::of(current, function, methods, fields, superinstructions, scratch)
+    else {
         return false;
     };
+    finish_rewrite_pass(function, methods, field_sites, superinstructions, current, scratch, preserve_returns, facts)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_rewrite_pass(
+    function: &mut BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &mut SiteTable<'_, FieldSite>,
+    superinstructions: &[Superinstruction],
+    current: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+    preserve_returns: bool,
+    facts: CodeLiveness,
+) -> bool {
     let protected = protected_of(function);
-    let rewritten = rewrite_pairs(function, field_sites, superinstructions, &protected, &facts);
+    let rewritten = rewrite_pairs(function, field_sites, superinstructions, &protected, &facts, preserve_returns);
     if rewritten.is_empty() {
         *current = Some(CodeFacts::Live(facts));
         return false;
     }
-    *current = Some(finish_rewrites(
-        facts,
-        &rewritten,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    ));
+    *current = Some(finish_rewrites(facts, &rewritten, function, methods, field_sites, superinstructions, scratch));
     true
 }
 
@@ -162,6 +163,7 @@ fn rewrite_pairs(
     superinstructions: &[Superinstruction],
     protected: &crate::bitset::BitSet,
     facts: &CodeLiveness,
+    preserve_returns: bool,
 ) -> Vec<usize> {
     let mut rewritten = Vec::new();
     for index in 0..function.code.len() {
@@ -178,6 +180,7 @@ fn rewrite_pairs(
             live_out,
             field_sites,
             superinstructions,
+            preserve_returns,
         );
         if let Some(instruction) = replacement {
             function.code[index] = instruction;
@@ -219,12 +222,16 @@ fn pair_replacement(
     live_out: RegisterSet,
     field_sites: &mut SiteTable<'_, FieldSite>,
     superinstructions: &[Superinstruction],
+    preserve_returns: bool,
 ) -> Option<Instr> {
     let first = function.code[index];
     let second = function.code[second_pc];
     let original_definitions = liveness::definitions(first.as_wide(), superinstructions)
         | liveness::definitions(second.as_wide(), superinstructions);
     rules.iter().find_map(|&rule| {
+        if preserve_returns && matches!(rule, Recipe::ReturnResult) {
+            return None;
+        }
         let replacement = apply_rule(
             rule,
             first,

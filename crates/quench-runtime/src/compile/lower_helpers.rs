@@ -156,3 +156,63 @@ pub(super) fn track_script_completion(
     function.emit(REGISTER_MOVE, completion, initial, 0, 0);
     function.statement_completion = StatementCompletion::Track(completion);
 }
+
+/// Runs the specializing bytecode rewrites and lowering passes over a `ProgramBuilder` chunk.
+pub(crate) fn optimize_program_builder(
+    functions: &mut [BcFunction],
+    atoms: &[std::rc::Rc<str>],
+    key_rule: crate::bytecode::KeyRule,
+    object_sites: &[ObjectSite],
+    method_sites: &[crate::bytecode::MethodSite],
+    method_arguments: &[Register],
+    undefined_constant: u32,
+) -> (Vec<FieldSite>, Vec<crate::bytecode::Superinstruction>) {
+    let mut field_sites = SiteTable::default();
+    let mut superinstructions = SiteTable::default();
+    let mut scratch = CompileScratch::default();
+    let methods = liveness::FlatMethods(method_sites, method_arguments);
+    let preserve_returns = key_rule == crate::bytecode::KeyRule::TypedValue;
+    for function in functions.iter_mut() {
+        optimize_builder_function(
+            function,
+            atoms,
+            object_sites,
+            &methods,
+            &mut field_sites,
+            &mut superinstructions,
+            &mut scratch,
+            undefined_constant,
+            preserve_returns,
+        );
+    }
+    (field_sites.into_vec(), superinstructions.into_vec())
+}
+
+fn optimize_builder_function(
+    function: &mut BcFunction,
+    atoms: &[std::rc::Rc<str>],
+    object_sites: &[ObjectSite],
+    methods: &liveness::FlatMethods<'_>,
+    field_sites: &mut SiteTable<'_, FieldSite>,
+    superinstructions: &mut SiteTable<'_, crate::bytecode::Superinstruction>,
+    scratch: &mut CompileScratch,
+    undefined_constant: u32,
+    preserve_returns: bool,
+) {
+    if function.selective_capture_slots.is_none() && function.locals_use_environment() {
+        crate::bytecode::locals_to_environment(&mut function.code, &mut function.wide);
+    }
+    rewrite::apply_with(function, methods, field_sites, superinstructions, scratch, preserve_returns);
+    if !preserve_returns {
+        rewrite::return_through_shared_returns(function);
+    }
+    rewrite::express_strict_sets(function);
+    let tables = LoweringTables {
+        object_sites, methods, field_sites: field_sites.as_slice(),
+        superinstructions: superinstructions.as_slice(), specialized: true, undefined_constant,
+    };
+    let solved = lower_settled(function, &tables, |id| atoms.get(id).map(|s| &**s), scratch);
+    let (fields, supers) = (field_sites.as_slice(), superinstructions.as_slice());
+    function.register_roots = liveness::register_roots_from(function, methods, fields, supers, solved);
+    function.shrink_to_fit();
+}

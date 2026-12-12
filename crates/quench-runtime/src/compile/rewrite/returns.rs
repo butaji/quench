@@ -43,9 +43,11 @@ pub(in crate::compile) fn return_through_shared_returns(function: &mut BcFunctio
 /// Whether `producer` is a result-carrying instruction without result flags that feeds `next`, a
 /// `Return` of its result register.
 pub(super) fn feeds_return(producer: WideInstruction, next: WideInstruction) -> bool {
-    fuses(producer.op(), RETURN, |recipe| {
-        matches!(recipe, Recipe::ReturnResult)
-    }) && producer.result_flags() == 0
+    next.b() == crate::bytecode::RETURN_MODE_SINGLE
+        && fuses(producer.op(), RETURN, |recipe| {
+            matches!(recipe, Recipe::ReturnResult)
+        })
+        && producer.result_flags() == 0
         && producer.result_register() == next.register_a()
 }
 

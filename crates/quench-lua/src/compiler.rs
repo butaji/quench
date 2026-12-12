@@ -55,6 +55,7 @@ pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram,
 
     compiler.compile_chunk_body(&block, None)?;
     compiler.prog.apply_capture_layout();
+    compiler.prog.optimize();
     compiler.prog.build_validated()
 }
 
@@ -79,6 +80,7 @@ pub fn compile_chunk_with_custom_env(
     compiler.cur_fn = 0;
     compiler.finish_current_function(None)?;
     compiler.prog.apply_capture_layout();
+    compiler.prog.optimize();
     compiler.prog.build_validated()
 }
 
