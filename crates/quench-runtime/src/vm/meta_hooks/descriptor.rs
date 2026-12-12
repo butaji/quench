@@ -134,11 +134,32 @@ impl Vm {
     }
 
     /// Readies `proto` to answer reads as a prototype: no retained nil of its own shadows
-    /// the chain, and its names and record are marked as a prototype's.
+    /// the chain, and its names and record are marked as a prototype's. A prototype keeps no
+    /// retained nil (`typed_undefined_store_needs_general`) and marks each atom it gains
+    /// (`sync_prototype_nil_invalidation`), so one adopted before needs no scan again.
     fn adopt_prototype(&mut self, proto: Value) {
-        self.purge_undefined_named_properties(proto);
-        self.mark_prototype_shape_atoms(proto);
+        if !self
+            .object_data(proto)
+            .is_some_and(Object::was_used_as_prototype)
+        {
+            self.purge_undefined_named_properties(proto);
+            self.mark_prototype_shape_atoms(proto);
+        }
         self.heap.mark_prototype(proto);
+    }
+
+    /// Whether any named slot of `target` holds `undefined`: `undefined_named_atoms`'s question
+    /// without its lists, which most tables answer no.
+    fn holds_undefined_named(&self, target: Value) -> bool {
+        let Some(data) = self.object_data(target) else {
+            return false;
+        };
+        self.shape_entries(data.shape()).any(|(key, slot)| {
+            matches!(key, PropertyKey::String(_))
+                && self
+                    .slot_data_value(data, slot as usize)
+                    .is_some_and(Value::is_undefined)
+        })
     }
 
     fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {
@@ -160,6 +181,9 @@ impl Vm {
     }
 
     fn purge_shadowing_undefined_properties(&mut self, target: Value) {
+        if !self.holds_undefined_named(target) {
+            return;
+        }
         let undefined_atoms = self.undefined_named_atoms(target);
         if undefined_atoms.is_empty() {
             return;
