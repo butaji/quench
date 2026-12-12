@@ -202,13 +202,13 @@ fn moved_compare_jump<const BACKWARD: bool>(kind: RowKind) -> bool {
 }
 
 /// Every plain comparison jump instance of one direction: the operator rows, the formed rows, the nullish
-/// and the boolean tests, and `instanceof` over two registers.
+/// and the boolean tests, `instanceof` over two registers, and the constant-string equality rows.
 fn compare_jump_instances<const BACKWARD: bool>() -> [LaneRow;
     COMPARE_OPERATORS as usize
         + 4 * FORMED_COMPARISONS.len()
         + NULLISH_TESTS.len()
         + BOOLEAN_TESTS.len()
-        + 1] {
+        + 3] {
     macro_rules! row {
         ($flag:expr) => {
             lane_row!(
@@ -223,14 +223,14 @@ fn compare_jump_instances<const BACKWARD: bool>() -> [LaneRow;
         };
     }
     macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
-    rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62)
+    rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64)
 }
 const _: () = assert!(
     COMPARE_OPERATORS as usize
         + 4 * FORMED_COMPARISONS.len()
         + NULLISH_TESTS.len()
         + BOOLEAN_TESTS.len()
-        + 1
-        == 63
-        && FLAG_COMPARE as usize + 63 == FLAG_COMPARE_INSTANCEOF as usize + 1
+        + 3
+        == 65
+        && FLAG_COMPARE as usize + 65 == FLAG_COMPARE_STRING_NE as usize + 1
 );

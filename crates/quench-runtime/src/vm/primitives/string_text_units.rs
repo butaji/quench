@@ -107,4 +107,10 @@ impl Vm {
         self.heap
             .alloc_unit_run(super::super::wtf16::Units::Ascii(&[byte]))
     }
+
+    /// Content equality of two string values (`left` and a constant `right`) after bit identity failed.
+    #[inline]
+    pub fn equal_to_string_constant(&self, left: Value, right: Value) -> bool {
+        matches!((self.heap.string(left), self.heap.string(right)), (Some(l), Some(r)) if l == r)
+    }
 }

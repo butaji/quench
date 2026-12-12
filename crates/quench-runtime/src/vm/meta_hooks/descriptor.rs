@@ -4,6 +4,8 @@ use super::super::property_key::PropertyKey;
 use super::super::*;
 use super::MetaHook;
 
+const INLINE_UNDEFINED_ATOMS: usize = 8;
+
 impl Vm {
     /// Attaches or clears `meta` on `target`, unifying prototype lookup when `Index` is an object.
     pub(crate) fn set_meta_descriptor(
@@ -17,7 +19,7 @@ impl Vm {
         let next_meta = (!meta.is_undefined() && !meta.is_null()).then_some(meta);
         if let Some(descriptor) = next_meta {
             self.mark_descriptor_object(descriptor);
-            self.note_newindex_on_descriptor(descriptor);
+            self.note_hooks_on_descriptor(descriptor);
             self.unify_descriptor_prototype(target, descriptor);
             self.store_meta_descriptor_link(target, Some(descriptor));
             if self
@@ -34,17 +36,22 @@ impl Vm {
         Ok(())
     }
 
-    fn note_newindex_on_descriptor(&mut self, descriptor: Value) {
-        let has_newindex = self
-            .meta_hook_atom(MetaHook::NewIndex)
+    fn descriptor_has_hook(&self, descriptor: Value, hook: MetaHook) -> bool {
+        self.meta_hook_atom(hook)
             .and_then(|atom| {
                 let d = self.object_data(descriptor)?;
                 let slot = self.shape_slot(d.shape(), atom)?;
                 self.slot_data_value(d, slot)
             })
-            .is_some_and(|v| !v.is_undefined());
-        if has_newindex {
+            .is_some_and(|v| !v.is_undefined())
+    }
+
+    fn note_hooks_on_descriptor(&mut self, descriptor: Value) {
+        if self.descriptor_has_hook(descriptor, MetaHook::NewIndex) {
             self.record_meta_newindex_installed();
+        }
+        if self.descriptor_has_hook(descriptor, MetaHook::Eq) {
+            self.atom.meta_hooks.eq_installed = true;
         }
     }
 
@@ -153,23 +160,83 @@ impl Vm {
         })
     }
 
-    fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {
-        self.own_named_slots(target)
-            .into_iter()
-            .filter(|&(_, slot)| {
-                self.object_data(target)
-                    .and_then(|data| self.slot_data_value(data, slot))
+    fn collect_undefined_named_atoms_rev(
+        &self,
+        target: Value,
+    ) -> smallvec::SmallVec<[Atom; INLINE_UNDEFINED_ATOMS]> {
+        let mut out = smallvec::SmallVec::new();
+        let Some(data) = self.object_data(target) else {
+            return out;
+        };
+        let shape = data.shape();
+        let entry = &self.shapes[shape as usize];
+        if !entry.is_dictionary() {
+            if let Some(index) = entry.lookup_index.get() {
+                self.push_undefined_from_index(data, index, &mut out);
+                return out;
+            }
+            if !entry.facts.deletions() {
+                self.push_undefined_from_adds(data, shape, &mut out);
+                return out;
+            }
+        }
+        for (atom, slot) in self.own_named_slots(target).into_iter().rev() {
+            if self.slot_data_value(data, slot).is_some_and(Value::is_undefined) {
+                out.push(atom);
+            }
+        }
+        out
+    }
+
+    fn push_undefined_from_index(
+        &self,
+        data: &Object,
+        index: &ShapeLookupIndex,
+        out: &mut smallvec::SmallVec<[Atom; INLINE_UNDEFINED_ATOMS]>,
+    ) {
+        for &(key, slot) in index.entries.iter().rev() {
+            if let PropertyKey::String(atom) = key
+                && slot != super::super::shape_lookup::VACANT_SLOT
+                && !self.is_internal_property_name(atom)
+                && self
+                    .slot_data_value(data, slot as usize)
                     .is_some_and(Value::is_undefined)
-            })
-            .map(|(atom, _)| atom)
-            .collect()
+            {
+                out.push(atom);
+            }
+        }
+    }
+
+    fn push_undefined_from_adds(
+        &self,
+        data: &Object,
+        shape: u32,
+        out: &mut smallvec::SmallVec<[Atom; INLINE_UNDEFINED_ATOMS]>,
+    ) {
+        let mut current = Some(shape);
+        while let Some(id) = current {
+            let link = &self.shapes[id as usize];
+            if let ShapeTransition::Add {
+                key: PropertyKey::String(atom),
+                slot,
+                ..
+            } = link.transition
+                && !self.is_internal_property_name(atom)
+                && self
+                    .slot_data_value(data, slot as usize)
+                    .is_some_and(Value::is_undefined)
+            {
+                out.push(atom);
+            }
+            current = link.parent();
+        }
     }
 
     fn purge_undefined_named_properties(&mut self, target: Value) {
         if !self.has_undefined_named_slot(target) {
             return;
         }
-        for atom in self.undefined_named_atoms(target).into_iter().rev() {
+        for atom in self.collect_undefined_named_atoms_rev(target) {
             self.delete_typed_named_property(target, atom);
         }
     }
@@ -178,7 +245,7 @@ impl Vm {
         if !self.has_undefined_named_slot(target) {
             return;
         }
-        let undefined_atoms = self.undefined_named_atoms(target);
+        let undefined_atoms = self.collect_undefined_named_atoms_rev(target);
         if undefined_atoms.is_empty() {
             return;
         }
@@ -186,7 +253,7 @@ impl Vm {
             && self
                 .object_data(target)
                 .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
-        for atom in undefined_atoms.into_iter().rev() {
+        for atom in undefined_atoms {
             if !retain_nil || self.prototype_chain_defines_atom(target, atom) {
                 self.delete_typed_named_property(target, atom);
             } else {

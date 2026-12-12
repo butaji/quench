@@ -13,6 +13,7 @@ pub enum HostIntrinsic {
     ReturnMulti,
     TakeExtraReturns,
     TakeFirstExtraReturn,
+    PackTail,
     RawNext,
     SequenceConcatOneBased,
     SequenceAppendOneBased,

@@ -55,6 +55,7 @@ pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) atoms: Option<Box<[Atom; META_HOOK_COUNT]>>,
     pub(in crate::vm) index_mutated: bool,
     pub(in crate::vm) newindex_installed: bool,
+    pub(in crate::vm) eq_installed: bool,
     pub(in crate::vm) nil_retained_proto_epoch: Option<u64>,
     pub(in crate::vm) proto_mutated_after_nil: bool,
     pub(in crate::vm) prototype_atoms: Vec<u64>,
@@ -98,11 +99,13 @@ impl Vm {
             .map(|atoms| atoms[hook.index()])
     }
 
-    /// Reports whether `atom` names `MetaHook::Index` or `MetaHook::NewIndex`.
+    /// Reports whether `atom` names `MetaHook::Index`, `MetaHook::NewIndex`, or `MetaHook::Eq`.
     #[inline]
     pub fn is_meta_hook_write_atom(&self, atom: Atom) -> bool {
         self.atom.meta_hooks.atoms.as_deref().is_some_and(|atoms| {
-            atoms[MetaHook::Index.index()] == atom || atoms[MetaHook::NewIndex.index()] == atom
+            atoms[MetaHook::Index.index()] == atom
+                || atoms[MetaHook::NewIndex.index()] == atom
+                || atoms[MetaHook::Eq.index()] == atom
         })
     }
 
@@ -186,6 +189,8 @@ impl Vm {
             self.record_meta_index_mutation();
         } else if key == PropertyKey::string(atoms[MetaHook::NewIndex.index()]) {
             self.record_meta_newindex_installed();
+        } else if key == PropertyKey::string(atoms[MetaHook::Eq.index()]) {
+            self.atom.meta_hooks.eq_installed = true;
         }
     }
 

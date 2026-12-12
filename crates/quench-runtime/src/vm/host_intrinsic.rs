@@ -19,6 +19,7 @@ const SLICE_END_ARG: usize = 2;
 const SETMETA_MIN_ARGS: usize = 2;
 const FIRST_ONE_BASED: i64 = 1;
 const LAST_INDEX_SENTINEL: i64 = -1;
+const PACK_TAIL_INLINE_CAP: usize = 8;
 
 impl Vm {
     /// Attempts to execute a `Native::HostFunction` callee directly via its declared `HostIntrinsic`
@@ -84,6 +85,7 @@ impl Vm {
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
             HostIntrinsic::AssertTruthy => self.intrinsic_assert_truthy(args),
             HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
+            HostIntrinsic::PackTail => Some(self.intrinsic_pack_tail(args)),
             _ => None,
         }
     }
@@ -129,6 +131,11 @@ impl Vm {
         Some(out)
     }
 
+    fn alloc_dense_slice(&mut self, values: &[Value]) -> Value {
+        let elements = ArrayElements::from_slice(values);
+        self.heap.alloc_fresh_array(Value::NULL, elements)
+    }
+
     fn intrinsic_take_extra_returns(&mut self) -> Value {
         let extra = self.take_extra_returns();
         if extra.is_empty() {
@@ -143,6 +150,27 @@ impl Vm {
         }
         self.heap
             .alloc_fresh_array(Value::NULL, ArrayElements::from_slice(&extra))
+    }
+
+    fn intrinsic_pack_tail(&mut self, args: &[Value]) -> Value {
+        let last_count = self.last_return_count();
+        if last_count == 1 && self.call.extra_returns.is_empty() {
+            return self.alloc_dense_slice(args);
+        }
+        let extra = self.take_extra_returns();
+        let Some((&tail_first, prefix)) = args.split_last() else {
+            return self.hole_array_with_origin(0, false);
+        };
+        let mut out: smallvec::SmallVec<[Value; PACK_TAIL_INLINE_CAP]> =
+            smallvec::SmallVec::with_capacity(
+                prefix.len() + if last_count == 0 { 0 } else { 1 + extra.len() },
+            );
+        out.extend_from_slice(prefix);
+        if last_count > 0 {
+            out.push(tail_first);
+            out.extend_from_slice(&extra);
+        }
+        self.alloc_dense_slice(&out)
     }
 
     fn intrinsic_raw_next(&mut self, args: &[Value]) -> Option<Value> {

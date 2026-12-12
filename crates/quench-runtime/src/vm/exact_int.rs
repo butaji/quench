@@ -190,11 +190,25 @@ impl Vm {
     }
 
     /// Equality without implicit cross-type coercion (`ExactInt64` compares mathematically with `f64`).
+    #[inline]
     pub(crate) fn value_equal(&self, left: Value, right: Value) -> bool {
-        if let (Some(l), Some(r)) = (self.as_exact_int64(left), self.as_exact_int64(right)) {
+        if left == right {
+            return !left.as_number().is_some_and(f64::is_nan);
+        }
+        if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
             return l == r;
         }
+        if left.is_direct_object_family() && right.is_direct_object_family() {
+            return false;
+        }
+        self.value_equal_numeric(left, right)
+    }
+
+    fn value_equal_numeric(&self, left: Value, right: Value) -> bool {
         if let Some(l) = self.as_exact_int64(left) {
+            if let Some(r) = self.as_exact_int64(right) {
+                return l == r;
+            }
             return right
                 .as_number()
                 .is_some_and(|r| exact_int64_float_cmp(l, r) == Some(Ordering::Equal));
@@ -204,16 +218,10 @@ impl Vm {
                 .as_number()
                 .is_some_and(|l| exact_int64_float_cmp(r, l) == Some(Ordering::Equal));
         }
-        if let (Some(l), Some(r)) = (left.as_number(), right.as_number()) {
-            return l == r;
+        match (left.as_number(), right.as_number()) {
+            (Some(l), Some(r)) => l == r,
+            _ => false,
         }
-        if left.as_number().is_some() || right.as_number().is_some() {
-            return false;
-        }
-        if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
-            return l == r;
-        }
-        left == right
     }
 
     /// Total/partial ordering of two numbers (including `ExactInt64`) or two strings.

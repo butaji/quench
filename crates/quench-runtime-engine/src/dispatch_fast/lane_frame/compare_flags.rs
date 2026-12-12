@@ -214,6 +214,38 @@ pub(super) const fn compare_operands(flag: u8) -> Option<bool> {
 /// The `FLAG` of an `instanceof` jump over two registers (`compare_jump_row`): past the proven instances.
 pub(super) const FLAG_COMPARE_INSTANCEOF: u8 =
     FLAG_COMPARE_PROVEN + 2 * FORMED_COMPARISONS.len() as u8;
+/// The `FLAG`s of a strict/value equality jump against a constant string (`FLAG_COMPARE_STRING_EQ` / `_NE`).
+pub(super) const FLAG_COMPARE_STRING_EQ: u8 = FLAG_COMPARE_INSTANCEOF + 1;
+pub(super) const FLAG_COMPARE_STRING_NE: u8 = FLAG_COMPARE_INSTANCEOF + 2;
+const _: () = assert!(FLAG_COMPARE_STRING_NE as usize + 1 <= 256);
+
+/// Constant-string equality instance of a comparison jump whose right operand is a direct string constant
+/// and whose operator is strict equality or Lua value equality (`===`, `!==`, `==` / `~=` in Lua); `None`
+/// for loose JS `==`/`!=` or non-equality operators.
+pub(super) fn string_constant_jump_row<const BACKWARD: bool>(operator: u32) -> Option<LaneRow> {
+    let (strict, negated) = primitive_equality_operator(operator, true)?;
+    if !strict {
+        return None;
+    }
+    macro_rules! row {
+        ($flag:expr) => {
+            lane_row!(
+                row_jump;
+                quench_runtime::staged::COMPARE_JUMP_ROW,
+                BACKWARD,
+                $flag,
+                quench_runtime::staged::NO_LINK,
+                quench_runtime::staged::NO_LINK,
+                quench_runtime::staged::NO_LINK
+            )
+        };
+    }
+    Some(if negated {
+        row!(FLAG_COMPARE_STRING_NE)
+    } else {
+        row!(FLAG_COMPARE_STRING_EQ)
+    })
+}
 
 /// Whether a comparison jump's `flag` is a proven instance (`FLAG_COMPARE_PROVEN`), whose operands are int32s.
 pub(super) const fn proven_compare_flag(flag: u8) -> bool {

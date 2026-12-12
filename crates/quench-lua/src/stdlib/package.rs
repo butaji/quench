@@ -114,7 +114,32 @@ fn load_module_file(
         ));
     }
     Ok((chunk, file_root))
->>>>>>> origin/v2-merged
+}
+
+/// The loader for `name` and its extra argument: a `package.preload` entry, else a chunk loaded
+/// from the file `package.path` finds.
+fn find_loader(
+    cx: &mut NativeContext<'_>,
+    package: RootId,
+    name: &str,
+) -> Result<(RootId, RootId), RootedError> {
+    let preload = field(cx, package, "preload");
+    let key = cx.string_rooted(name);
+    let preloaded = cx.raw_get(preload, key);
+    if !is_nil(cx, preloaded) {
+        return Ok((preloaded, cx.string_rooted(":preload:")));
+    }
+    let path_value = field(cx, package, "path");
+    let path = extract_lua_bytes(cx, path_value)?
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let file = search_path(name, &path).map_err(|tried| {
+        raise_msg(
+            cx,
+            &format!("module '{name}' not found:\n\tno field package.preload['{name}']{tried}"),
+        )
+    })?;
+    load_module_file(cx, name, &file)
 }
 
 pub(crate) fn host_require(

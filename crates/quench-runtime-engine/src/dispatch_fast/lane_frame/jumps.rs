@@ -105,6 +105,17 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
                 requicken(cx, ip, handler);
                 sibling!(handler.dispatch(), r, ip, view)
             }
+            // A register tested against a direct string constant under strict/value equality: compare word bits first, then string content.
+            if decodes_so
+                && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
+                && let Some(constant) = constant.filter(|c| c.direct_string_index().is_some())
+                && let Some(handler) = string_constant_jump_row::<BACKWARD>(operator)
+            {
+                // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
+                unsafe { (*ip.cast_mut()).mode = constant.to_bits() };
+                requicken(cx, ip, handler);
+                sibling!(handler.dispatch(), r, ip, view)
+            }
             if decodes_so && formable && let Some(handler) = compare_jump_row::<BACKWARD>(operator, Operand(i.b), right) {
                 if let Some(constant) = constant.filter(|_| formed_with_constant(operator, Operand(i.b), right)) {
                     // SAFETY: `ip` is this record of the running view, whose handler changes with it here.
@@ -124,6 +135,20 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             };
             let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
             if holds != negate {
+                resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
+            }
+            next!(cx, r, following(ip), view)
+        }
+        // Strict/value equality of a register and a direct string constant stored in `i.mode`.
+        if const { (FLAG == FLAG_COMPARE_STRING_EQ || FLAG == FLAG_COMPARE_STRING_NE) && TEST == quench_runtime::staged::NO_LINK } {
+            debug_assert!(Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false()));
+            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
+            let left = r.get(i.b & payload);
+            let equal = left.to_bits() == i.mode
+                || (left.direct_string_index().is_some()
+                    && unsafe { vm(cx) }.equal_to_string_constant(left, Value::from_bits(i.mode)));
+            let holds = equal != const { FLAG == FLAG_COMPARE_STRING_NE };
+            if !holds {
                 resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, None))
             }
             next!(cx, r, following(ip), view)
