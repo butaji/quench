@@ -61,10 +61,9 @@ fn array_annotations_record_element_types() {
         declared.declared_local_elements(u32::MAX, "xs"),
         Some(bit(V::Number))
     );
-    assert_eq!(
-        declared.declared_local(u32::MAX, "xs"),
-        Some(bit(V::Object))
-    );
+    // An array annotation declares the exact array language, not the object family.
+    let array = Some(crate::staged::value::language::ARRAY);
+    assert_eq!(declared.declared_local(u32::MAX, "xs"), array);
     assert_eq!(
         declared.declared_local_elements(f, "ys"),
         Some(bit(V::String))
@@ -73,7 +72,7 @@ fn array_annotations_record_element_types() {
         declared.declared_local_elements(f, "zs"),
         Some(bit(V::Boolean))
     );
-    assert_eq!(declared.declared_local(f, "zs"), None);
+    assert_eq!(declared.declared_local(f, "zs"), array);
     assert_eq!(declared.declared_local_elements(f, "missing"), None);
 }
 
