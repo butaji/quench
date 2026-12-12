@@ -348,9 +348,11 @@ impl Emitter<'_, '_> {
 
     /// The table the empty table constructor at `pc` builds (`bodies::is_table`): an object of its site's class whose
     /// every field holds `nil` until its first store, written as the field's nil word (`nil_word`); a field the build
-    /// holds whole is no word.
+    /// holds whole is no word, and nor is one the fields stored first (`table_stored_words`) store before any read.
     pub(super) fn table_at(&mut self, pc: usize) -> Result<ir::Value, String> {
-        let (object, class) = self.object_class_at(pc)?;
+        let class = self.literal_class_at(pc)?;
+        let stored = self.table_stored_words(pc, class);
+        let object = self.allocate_of(pc, class, &stored);
         let analysis = self.module.analysis;
         let fields: Vec<(u32, usize, Val)> = analysis
             .facts
@@ -361,6 +363,7 @@ impl Emitter<'_, '_> {
             .enumerate()
             .filter(|(_, (_, kind))| !kind.whole())
             .map(|(index, (atom, kind))| (*atom, analysis.field_offset(class, index), *kind))
+            .filter(|(_, offset, _)| !stored.contains(&(offset / super::heap::FIELD_BYTES)))
             .collect();
         for (atom, offset, kind) in fields {
             let word = self.absent_value(nil_word(&kind)?);

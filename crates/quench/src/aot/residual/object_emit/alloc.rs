@@ -186,18 +186,32 @@ impl Emitter<'_, '_> {
         &mut self,
         pc: usize,
     ) -> Result<(ir::Value, u32), String> {
-        let class = self
-            .module
+        let class = self.literal_class_at(pc)?;
+        Ok((self.allocate_of(pc, class, &[]), class))
+    }
+
+    /// The class of the object literal or table at `pc` (`Bodies::literal_class`).
+    pub(in crate::aot::residual) fn literal_class_at(&self, pc: usize) -> Result<u32, String> {
+        self.module
             .analysis
             .bodies
             .literal_class(self.index, pc)
-            .ok_or("an object literal at no site")?;
-        let allocated = self.allocate(
-            pc,
-            self.module.analysis.object_bytes(class),
-            self.tagged(class),
-        );
+            .ok_or_else(|| "an object literal at no site".into())
+    }
+
+    /// An object of `class` allocated at `pc`, whose words the class's tag does not write and `stored` does not
+    /// name left as the allocation holds them: the fields `stored` names are stored before anything reads them.
+    pub(in crate::aot::residual) fn allocate_of(
+        &mut self,
+        pc: usize,
+        class: u32,
+        stored: &[usize],
+    ) -> ir::Value {
+        let tagged = self.tagged(class);
+        let allocated = self.allocate(pc, self.module.analysis.object_bytes(class), |word| {
+            tagged(word) || stored.contains(&word)
+        });
         self.tag(allocated, class);
-        Ok((allocated, class))
+        allocated
     }
 }
