@@ -51,6 +51,11 @@ fn index_read(
     if let Some(value) = vm.site_keyed_own_read(ip.addr(), base, raw_key) {
         return Some(value);
     }
+    if typed_keys(cx)
+        && let Some(value) = vm.typed_read_without_meta(base, raw_key)
+    {
+        return Some(value);
+    }
     let key = vm.canonical_index_key(raw_key);
     let hit = if quench_runtime::staged::value::is_direct_array(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
@@ -209,8 +214,9 @@ fn index_write(
     }
     let wrote = symbol_or_element_store(cx, vm, ip, object, key, value)
         || index_or_key_store(vm, object, key, value)
-        || (unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
-            && vm.try_typed_index_set_in_lane(object, key, value));
+        || (typed_keys(cx)
+            && (vm.try_typed_index_set_in_lane(object, key, value)
+                || vm.typed_store_without_meta(object, key, value)));
     if !wrote {
         return false;
     }
@@ -229,6 +235,12 @@ script_handler! {
         }
         next!(cx, r, following(ip), Carried::script_in(cx, view))
     }
+}
+
+/// Whether the running program keys its tables by value (`KeyRule::TypedValue`, as Lua does).
+fn typed_keys(cx: *mut LaneContext) -> bool {
+    // SAFETY: the context's program outlives the lane run.
+    unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
 }
 
 /// The stores of `index_write` that the record's hole, symbol, dense and typed paths serve, in
