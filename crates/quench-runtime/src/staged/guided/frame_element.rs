@@ -389,21 +389,8 @@ impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F
             .planned_element_store(stage.inner(), base, key, value)
             .map(top::<S>)
     }
-    fn index_set_host(
-        &mut self,
-        stage: &mut Guided<S>,
-        base: GuidedWord<S>,
-        key: GuidedWord<S>,
-        value: GuidedWord<S>,
-        miss: S::Miss,
-    ) -> Option<()> {
-        self.inner.index_set_host(
-            stage.inner(),
-            inner::<S>(base),
-            inner::<S>(key),
-            inner::<S>(value),
-            miss,
-        )
+    fn index_free_chain(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
+        self.inner.index_free_chain(stage.inner()).map(top::<S>)
     }
     fn array_records(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.array_records(stage.inner()).map(top::<S>)

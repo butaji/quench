@@ -6,7 +6,7 @@
 //! (`ElementView::Typed`, proved once at its loop's entering edge) answers the same rows with the
 //! typed element (`typed_elements`): a Number read, a Number store converted to the kind. What the dense arm cannot decide (a hole, an
 //! index past the backing, a store that adds an element or needs the barrier's log, a key that
-//! is no int32) is the frame's host path (`PropertyFrame::index_get_host`, `index_set_host`):
+//! is no int32) is the frame's host path (`PropertyFrame::index_get_host`, `store_added`):
 //! the VM's own element step, which the interpreter makes itself.
 //!
 //! The interpreter's reads and replacements of a record array are the same rows without a
@@ -255,6 +255,22 @@ fn store_present<S: NumericStage, F: ElementFrame<S>>(
     replace_present(stage, view, index, word, general)
 }
 
+/// `base[key] = value` adding the element (`elements::store_added`): a hole filled or the slot at
+/// the length appended, in place, under the held index-free chain proof and the array's write
+/// barrier; any other store leaves at `miss` for the VM.
+#[inline(always)]
+fn store_added<S: NumericStage, F: ElementFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (object, key, word): (S::Word, S::Word, S::Word),
+    miss: S::Miss,
+) -> Option<()> {
+    let records = frame.array_records(stage)?;
+    let chain = frame.index_free_chain(stage)?;
+    frame.array_store_gate(stage, object, word, miss)?;
+    super::elements::store_added(stage, records, chain, (object, key, word), miss)
+}
+
 /// `base[key] = value`: the present dense element replaced in place where the array owns its
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
 /// else the VM's store; a typed array's element where the frame kept the view of one.
@@ -288,7 +304,7 @@ fn write<S: NumericStage, F: ElementFrame<S>>(
             store_present(stage, frame, fact, (base, key), (object, word), general)
         },
         #[inline(always)]
-        |stage, frame, miss| frame.index_set_host(stage, object, tagged_key, word, miss),
+        |stage, frame, miss| store_added(stage, frame, (object, tagged_key, word), miss),
     )?;
     Some(word)
 }

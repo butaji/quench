@@ -74,27 +74,12 @@ impl ElementFrame<Concrete> for Places {
         )
     }
 
-    /// The VM's store where no replacement answers it, as far as a row takes it: a hole of a direct
-    /// array filled in place (`elements::fill_hole`) while the held index-free chain proof covers the
-    /// array's prototype and the write barrier admits `value` unlogged. Any other store leaves.
+    /// The held index-free chain proof's word, through the dispatch payload's address of it
+    /// (`JsStepDispatch::array_chain_index_free_address`).
     #[inline(always)]
-    fn index_set_host(
-        &mut self,
-        stage: &mut Concrete,
-        base: u64,
-        key: u64,
-        value: u64,
-        miss: (),
-    ) -> Option<()> {
-        value::is_direct_array(stage, base).then_some(())?;
-        self.array_store_gate(stage, base, value, miss)?;
-        let payload = payload(&self.s);
-        let records = record_table(payload)?;
-        let chain = word_at(
-            word_at(payload, JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS) as usize,
-            0,
-        );
-        elements::fill_hole(stage, records, chain, (base, key, value), miss)
+    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
+        let address = word_at(payload(&self.s), JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS) as usize;
+        Some(word_at(address, 0))
     }
 
     /// A typed array's element reads deliver the element's Value word (`typed_read_value`), as the rows' places hold.

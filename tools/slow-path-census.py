@@ -21,6 +21,8 @@ def calls(argv):
         subprocess.run(["valgrind", "--tool=callgrind", f"--callgrind-out-file={out.name}", *argv],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
         names, counts, target = {}, {k: 0 for k in FALLBACKS}, None
+        counts["Ir"] = next(int(line.split()[1]) for line in open(out.name, errors="replace")
+                            if line.startswith("summary:"))
         for line in open(out.name, errors="replace"):
             m = re.match(r"cfn=\((\d+)\)(?: (.*))?", line)
             if m:
@@ -47,8 +49,8 @@ def main():
     ap.add_argument("--mode", default="--no-jit")
     a = ap.parse_args()
     total = 0.0
-    print("| primitive | lang | " + " | ".join(FALLBACKS) + " | per iteration |")
-    print("|---|---|" + "---:|" * (len(FALLBACKS) + 1))
+    print("| primitive | lang | " + " | ".join(FALLBACKS) + " | per iteration | Ir/iter | lua5.4 Ir/iter |")
+    print("|---|---|" + "---:|" * (len(FALLBACKS) + 3))
     for name in sorted(f[:-4] for f in os.listdir(PRIMITIVES) if f.endswith(".lua")):
         for ext in ("lua", "js"):
             program = os.path.join(PRIMITIVES, f"{name}.{ext}")
@@ -56,8 +58,13 @@ def main():
             full = calls([a.quench, a.mode, program, str(a.n)])
             per = {k: (full[k] - base[k]) / a.n for k in FALLBACKS}
             row = sum(per.values())
+            ir = (full["Ir"] - base["Ir"]) / a.n
+            rival = ""
+            if ext == "lua":
+                lua0, lua1 = calls(["lua5.4", program, "0"]), calls(["lua5.4", program, str(a.n)])
+                rival = f"{(lua1['Ir'] - lua0['Ir']) / a.n:.0f}"
             total += row
-            print(f"| {name} | {ext} | " + " | ".join(f"{per[k]:.2f}" for k in FALLBACKS) + f" | {row:.2f} |")
+            print(f"| {name} | {ext} | " + " | ".join(f"{per[k]:.2f}" for k in FALLBACKS) + f" | {row:.2f} | {ir:.0f} | {rival} |")
     print(f"\nslow-path total {total:.2f}")
 
 
