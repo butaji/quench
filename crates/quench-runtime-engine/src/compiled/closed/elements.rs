@@ -97,6 +97,10 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             ElementAt::Through { values, element } => self.keyed_read(stage, values, key, element),
         }
     }
+    /// The atom the caller proved the key names (`ClosedPlans::named`).
+    fn named_key(&self, _key: Operand) -> Option<u32> {
+        self.plans.named
+    }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
     /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A
     /// growing array's store past its length makes room first (`store_past_length`).

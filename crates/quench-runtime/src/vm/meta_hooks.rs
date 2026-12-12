@@ -154,6 +154,7 @@ impl Vm {
             return;
         }
         if key == PropertyKey::string(atoms[MetaHook::Index.index()]) {
+            self.note_primitive_meta_index_write(object);
             self.record_meta_index_mutation();
         } else if key == PropertyKey::string(atoms[MetaHook::NewIndex.index()]) {
             self.record_meta_newindex_installed();
@@ -299,13 +300,13 @@ impl Vm {
         if let Some(data) = self.object_data(value) {
             return data.meta_descriptor();
         }
-        if self.heap.is_string(value) && !self.proto.string.is_null() {
-            return Some(self.proto.string);
+        if self.heap.is_string(value) && !self.proto.string_meta.is_null() {
+            return Some(self.proto.string_meta);
         }
         let is_num = value.as_number().is_some()
             || matches!(self.heap.get(value), Some(Cell::ExactInt64(_)));
-        if is_num && !self.proto.number.is_null() {
-            return Some(self.proto.number);
+        if is_num && !self.proto.number_meta.is_null() {
+            return Some(self.proto.number_meta);
         }
         None
     }

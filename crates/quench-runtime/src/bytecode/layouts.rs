@@ -165,3 +165,40 @@ pub enum KeyRule {
 }
 
 binary_tags!(KeyRule { CoerceToString = 0, TypedValue = 1 });
+
+/// The type of a dynamic key, as far as a key rule reads it (`KeyRule::classify`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyType {
+    /// `undefined` (Lua's `nil`) or a deleted hole: no key at all.
+    Absent,
+    /// A string.
+    String,
+    /// Any other value: a number, a boolean, an object.
+    Value,
+}
+
+/// Where an indexed access's key goes under a key rule (`KeyRule::classify`): the one home of that decision, which
+/// the interpreter runs per access on the key it holds and a projection runs once on the key's type it proves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyClass {
+    /// No entry: a read finds nothing, a store is refused.
+    Absent,
+    /// The named property of the key's text (its atom): a string under typed-value keys.
+    Named,
+    /// A numeric slot or another value-keyed entry: any other key under typed-value keys.
+    Valued,
+    /// ECMAScript's `ToPropertyKey` decides it, an array index or a name alike (`KeyRule::CoerceToString`).
+    Coerced,
+}
+
+impl KeyRule {
+    /// Where a key of type `key` goes under this rule.
+    pub const fn classify(self, key: KeyType) -> KeyClass {
+        match (self, key) {
+            (Self::CoerceToString, _) => KeyClass::Coerced,
+            (Self::TypedValue, KeyType::Absent) => KeyClass::Absent,
+            (Self::TypedValue, KeyType::String) => KeyClass::Named,
+            (Self::TypedValue, KeyType::Value) => KeyClass::Valued,
+        }
+    }
+}

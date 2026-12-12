@@ -313,3 +313,6 @@ fn diff_17_const_and_close_order_and_errors() {
 
 #[path = "differential/extra.rs"]
 mod extra;
+
+#[path = "differential/meta.rs"]
+mod meta;

@@ -75,6 +75,8 @@ macro_rules! vm_field_guard {
                 array: _,
                 string: _,
                 number: _,
+                string_meta: _,
+                number_meta: _,
                 promise: _,
                 promise_constructor: _,
                 array_buffer: _,
