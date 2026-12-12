@@ -45,8 +45,11 @@ impl<'a> ScanCursor<'a> {
     /// The number a primitive `LoadConst` loads.
     #[inline]
     pub(super) fn number(self, load: &WideInstruction) -> Option<f64> {
+        if load.op() != Op::LoadConst {
+            return None;
+        }
         match self.constants.get(load.constant_index()) {
-            Some(Constant::Number(number)) if load.op() == Op::LoadConst => Some(*number),
+            Some(Constant::Number(number)) => Some(*number),
             _ => None,
         }
     }
@@ -114,19 +117,23 @@ impl InitializerScan {
     /// give, so the scan reads those defines. It covers only constant loads and field defines.
     pub(super) fn held_fields_skip(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [test, jump] = cursor.window::<HELD_FIELDS_SKIP_RECORDS>()?;
+        // The opcodes say which fields the records hold, so they are read only once proved.
+        if test.op() != Op::ConstantFieldsHeld || jump.op() != Op::JumpTrue {
+            return None;
+        }
         let receiver = self.receiver_register()?;
+        if test.register_b() != receiver || jump.register_a() != test.result_register() {
+            return None;
+        }
         let covered = cursor
             .instructions
             .get(cursor.pc + HELD_FIELDS_SKIP_RECORDS..jump.jump_target() as usize)?;
-        let defines_only = covered.iter().all(|record| {
-            record.op().traits().has(Traits::CONSTANT_LOAD)
-                || (record.op() == Op::DefineField && record.register_b() == receiver)
-        });
-        (test.op() == Op::ConstantFieldsHeld
-            && test.register_b() == receiver
-            && jump.op() == Op::JumpTrue
-            && jump.register_a() == test.result_register()
-            && defines_only)
+        covered
+            .iter()
+            .all(|record| {
+                record.op().traits().has(Traits::CONSTANT_LOAD)
+                    || (record.op() == Op::DefineField && record.register_b() == receiver)
+            })
             .then_some(HELD_FIELDS_SKIP_RECORDS)
     }
 
@@ -194,11 +201,11 @@ impl InitializerScan {
         }
         let p = cursor.parameter(jump.register_a())?;
         let k = cursor.number(load)?;
-        let copied = copy.result_register();
-        let shaped = conditional_jump_shaped(cursor, jump, copy, skip, p)
-            && load.result_register() == copied
-            && set.stores_to_this()
-            && set.register_a() == copied;
+        // The copy's result register is read once `conditional_jump_shaped` proved it a `Move`.
+        let shaped = conditional_jump_shaped(cursor, jump, copy, skip, p) && {
+            let copied = copy.result_register();
+            load.result_register() == copied && set.stores_to_this() && set.register_a() == copied
+        };
         if !shaped || self.fallbacks[usize::from(p)].is_some() {
             return None;
         }
