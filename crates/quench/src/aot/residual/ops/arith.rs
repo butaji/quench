@@ -170,11 +170,7 @@ pub(in crate::aot::residual) fn numeric(operator: u32, kind: &Val) -> Val {
         // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`); a
         // binary64 Number-or-absent holds `null` apart (`closed_code::NULL_NUMBER`), which the row reads as 0
         // (`absence`).
-        Val::Optional(..) | Val::NumberOptional(_)
-            if !by_identity.iter().any(|op| *op as u32 == operator) =>
-        {
-            Val::Number
-        }
+        Val::Optional(..) | Val::NumberOptional(_) if !by_identity => Val::Number,
         kind => *kind,
     }
 }
