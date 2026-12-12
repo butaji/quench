@@ -1,8 +1,6 @@
 //! Whether a function's captured environment, activation splits, closures and `arguments` object
 //! admit the selective capture layout it was compiled to.
 
-use super::*;
-
 /// Whether every local the runtime resolves by name lives in the environment: each local atom is a
 /// static name, and the locals that need the environment are captured.
 pub(super) fn local_atoms_are_static(
@@ -67,7 +65,7 @@ pub(super) fn selective_capture_layout_is_eligible(
     script_root: Option<bool>,
     atoms: &super::super::AtomTable,
 ) -> bool {
-    let has_closure = makes_any_closure(function);
+    let has_closure = super::super::makes_closure_in(function.scanned_instructions());
     let captured = function
         .selective_capture_slots
         .as_deref()
@@ -93,17 +91,6 @@ pub(super) fn selective_capture_layout_is_eligible(
         && function.arguments_own_their_slots(|atom| atoms.get(atom))
         && local_atoms_are_static
         && mapped_arguments_are_captured
-}
-
-/// Whether any instruction of `function`, wide or not, makes a closure. // AUDIT(TOD-2540 #16) open work order (do it, then delete this comment; never delete it unfixed): Delete this twin of any_makes_closure; use the shared lazy Function::makes_closure() instead of rescanning code and wide.
-#[inline]
-pub(super) fn makes_any_closure(function: &super::super::Function) -> bool {
-    function
-        .code
-        .iter()
-        .filter_map(|packed| instruction_at(function, *packed))
-        .chain(function.wide.iter().copied())
-        .any(|instruction| instruction.op().makes_closure())
 }
 
 /// A mapped `arguments` object shares the captured parameters, so it lives in the environment

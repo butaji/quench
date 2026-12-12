@@ -1,6 +1,7 @@
 //! ANSI color facts and native util.styleText policy.
-use crate::modules::js::{get, is_nullish, set};
+use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, set};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 #[path = "util_style_shared_vm/cache.rs"]
@@ -10,6 +11,14 @@ use cache::{CachedStyle, cached_style_text};
 const DEFAULT_FOREGROUND: u16 = 39;
 const BOLD: u16 = 1;
 const DIM: u16 = 2;
+/// The digits of a `#rgb` color, one per channel.
+const SHORT_HEX_LEN: usize = 3;
+/// The digits of a `#rrggbb` color, two per channel.
+const LONG_HEX_LEN: usize = 6;
+/// The red, green and blue channels of a color.
+const COLOR_CHANNELS: usize = 3;
+/// The hex digits that encode one channel of a `#rrggbb` color.
+const CHANNEL_DIGITS: usize = 2;
 /// The `getColorDepth()` value of a terminal without color: two bits, so at most monochrome.
 const MONOCHROME_DEPTH: f64 = 2.0;
 /// `util.styleText`, reading colors from `inspect.colors`.
@@ -78,10 +87,12 @@ fn codes(context: &mut NativeContext<'_>, value: RootId) -> Result<Style, Rooted
 }
 fn hex(format: &str) -> Option<Style> {
     let value = format.strip_prefix('#')?;
-    if !matches!(value.len(), 3 | 6) || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !matches!(value.len(), SHORT_HEX_LEN | LONG_HEX_LEN)
+        || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
         return None;
     }
-    let expanded = if value.len() == 3 {
+    let expanded = if value.len() == SHORT_HEX_LEN {
         value
             .chars()
             .flat_map(|character| [character, character])
@@ -89,11 +100,17 @@ fn hex(format: &str) -> Option<Style> {
     } else {
         value.to_owned()
     };
-    let rgb = (0..3)
-        .map(|channel| u8::from_str_radix(&expanded[channel * 2..channel * 2 + 2], 16).ok())
+    let rgb = (0..COLOR_CHANNELS)
+        .map(|channel| {
+            let start = channel * CHANNEL_DIGITS;
+            u8::from_str_radix(&expanded[start..start + CHANNEL_DIGITS], HEXADECIMAL_RADIX).ok()
+        })
         .collect::<Option<Vec<_>>>()?;
+    let [red, green, blue] = rgb.as_slice() else {
+        return None;
+    };
     Some(Style {
-        open: sequence(&format!("38;2;{};{};{}", rgb[0], rgb[1], rgb[2])),
+        open: sequence(&format!("38;2;{red};{green};{blue}")),
         close: sequence(&DEFAULT_FOREGROUND.to_string()),
         keep_close: false,
     })
@@ -107,7 +124,7 @@ pub(crate) fn style_text(
     let undefined = context.undefined();
     let format = args.first().copied().unwrap_or(undefined);
     let text = args.get(1).copied().unwrap_or(undefined);
-    let options = args.get(2).copied().unwrap_or(undefined);
+    let options = args.get(THIRD_ARGUMENT).copied().unwrap_or(undefined);
     let validate = validate_option(context, options, undefined)?;
     let data = context.host_function_data()?;
     let inspect = get(context, data, "0")?;

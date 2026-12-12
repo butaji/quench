@@ -33,29 +33,36 @@ pub(crate) enum WebCryptoFormat {
     Spki = 2,
     Jwk = 3,
 }
-impl Format {
+impl Kind {
+    /// A native code is the position of its variant in declaration order.
     pub(crate) fn from_native(value: u32) -> Option<Self> {
-        Some(match value {
-            0 => Self::Der,
-            1 => Self::Pem,
-            2 => Self::Jwk,
-            3 => Self::RawPublic,
-            4 => Self::RawPrivate,
-            5 => Self::RawSeed,
-            6 => Self::Store,
-            _ => return None,
-        })
+        [Self::Secret, Self::Public, Self::Private]
+            .get(value as usize)
+            .copied()
+    }
+}
+impl Format {
+    /// A native code is the position of its variant in declaration order.
+    pub(crate) fn from_native(value: u32) -> Option<Self> {
+        [
+            Self::Der,
+            Self::Pem,
+            Self::Jwk,
+            Self::RawPublic,
+            Self::RawPrivate,
+            Self::RawSeed,
+            Self::Store,
+        ]
+        .get(value as usize)
+        .copied()
     }
 }
 impl Encoding {
+    /// A native code is the position of its variant in declaration order.
     pub(crate) fn from_native(value: u32) -> Option<Self> {
-        Some(match value {
-            0 => Self::Pkcs1,
-            1 => Self::Pkcs8,
-            2 => Self::Spki,
-            3 => Self::Sec1,
-            _ => return None,
-        })
+        [Self::Pkcs1, Self::Pkcs8, Self::Spki, Self::Sec1]
+            .get(value as usize)
+            .copied()
     }
     #[cfg(quench_openssl_provider)]
     pub(crate) fn provider(self) -> super::crypto_asymmetric::Encoding {

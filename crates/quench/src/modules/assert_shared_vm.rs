@@ -36,6 +36,11 @@ const OPERAND_COUNT: usize = 2;
 const MESSAGE_ARG: usize = 2;
 /// The argument position of the legacy `fail`'s `operator`.
 const OPERATOR_ARG: usize = 3;
+/// The declared parameter count of the legacy `assert.fail(actual, expected, message, operator,
+/// stackStartFn)`.
+const FAIL_LENGTH: f64 = 5.0;
+/// The declared parameter count of a comparison assertion `(actual, expected, message)`.
+const COMPARISON_LENGTH: f64 = 3.0;
 
 /// Every assertion function; its function data is its position in `ALL`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -114,13 +119,13 @@ impl Assertion {
     fn length(self) -> f64 {
         match self {
             Assertion::Ok | Assertion::Strict => 0.0,
-            Assertion::Fail => 5.0,
+            Assertion::Fail => FAIL_LENGTH,
             Assertion::Throws
             | Assertion::Rejects
             | Assertion::DoesNotThrow
             | Assertion::DoesNotReject
             | Assertion::IfError => 1.0,
-            _ => 3.0,
+            _ => COMPARISON_LENGTH,
         }
     }
 

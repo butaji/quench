@@ -144,8 +144,8 @@ impl<'a, I: Clone> SourceTable<'a, I> for Vec<Source<I>> {
 /// of such a local follows that write. Observes a body's operators in order.
 pub(super) struct FirstUse {
     params: u16,
-    assigned: Vec<bool>,
-    seen: Vec<bool>,
+    assigned: BitSet,
+    seen: BitSet,
     nesting: usize,
 }
 
@@ -153,8 +153,8 @@ impl FirstUse {
     pub(super) fn new(params: u16, declared: usize) -> Self {
         Self {
             params,
-            assigned: vec![false; declared],
-            seen: vec![false; declared],
+            assigned: BitSet::new(declared),
+            seen: BitSet::new(declared),
             nesting: 0,
         }
     }
@@ -164,17 +164,16 @@ impl FirstUse {
         | Operator::LocalSet { local_index }
         | Operator::LocalTee { local_index } = operator
             && let Some(index) = (*local_index as usize).checked_sub(usize::from(self.params))
-            && index < self.seen.len()
-            && !self.seen[index]
+            && self.seen.checked_insert(index) == Some(true)
+            && self.nesting == 0
+            && !matches!(operator, Operator::LocalGet { .. })
         {
-            self.seen[index] = true;
-            self.assigned[index] =
-                self.nesting == 0 && !matches!(operator, Operator::LocalGet { .. });
+            self.assigned.insert(index);
         }
         self.nesting = nesting_after(self.nesting, operator);
     }
 
-    pub(super) fn finish(self) -> Vec<bool> {
+    pub(super) fn finish(self) -> BitSet {
         self.assigned
     }
 }
@@ -189,7 +188,7 @@ pub(super) struct Form {
     counts: Vec<usize>,
     /// Per local, whether its first use is a write at function-body nesting
     /// (`FirstUse`).
-    pub(super) assigned_first: Vec<bool>,
+    pub(super) assigned_first: BitSet,
     /// The Memory32 bindings the body accesses directly, by memory index.
     pub(super) memories: BitSet,
     /// The globals the body reads or writes, ascending.
@@ -221,8 +220,8 @@ impl Leaf {
         let resets = self
             .form
             .assigned_first
-            .iter()
-            .filter(|assigned| !**assigned)
+            .flags()
+            .filter(|assigned| !assigned)
             .count();
         self.params.len() + 2 * resets + 1 + self.form.length
     }
@@ -452,7 +451,7 @@ struct Copies {
     /// Operators, locals (with their first writes) and accesses the copies add.
     length: usize,
     locals: Vec<ValType>,
-    assigned_first: Vec<bool>,
+    assigned_first: BitSet,
     memories: BitSet,
     globals: Vec<u32>,
     /// A call the round keeps, and whether a later round may copy into the body.
@@ -473,11 +472,11 @@ impl Copies {
         self.locals
             .extend(leaf.params.iter().chain(&leaf.form.locals).copied());
         self.assigned_first
-            .extend(std::iter::repeat_n(top, leaf.params.len()));
-        self.assigned_first.extend(
+            .extend_flags(std::iter::repeat_n(top, leaf.params.len()));
+        self.assigned_first.extend_flags(
             leaf.form
                 .assigned_first
-                .iter()
+                .flags()
                 .map(|assigned| !assigned && top),
         );
         self.memories.grow(leaf.form.memories.len());

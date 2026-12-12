@@ -1,12 +1,21 @@
 //! Native RSA primitives called by unchanged internal/crypto/cipher.js policy.
 use super::{
-    crypto_asymmetric::KeyKind,
+    crypto_asymmetric::{KeyKind, OwnedKey},
     crypto_asymmetric_operations::{RsaOperation, RsaOptions},
+    crypto_asymmetric_shared_vm::native_key_type,
     crypto_digest::Digest,
 };
-use crate::modules::js::Context;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{
+    Context, EIGHTH_ARGUMENT, NINTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, TENTH_ARGUMENT,
+};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
+
+const INPUT_ARG: usize = SIXTH_ARGUMENT;
+const PADDING_ARG: usize = SEVENTH_ARGUMENT;
+const DIGEST_ARG: usize = EIGHTH_ARGUMENT;
+const LABEL_ARG: usize = NINTH_ARGUMENT;
+const MGF1_DIGEST_ARG: usize = TENTH_ARGUMENT;
 fn digest(c: &mut Context<'_>, arg: RootId) -> Result<Option<Digest>, RootedError> {
     let name = c.string_text(arg)?;
     name.map(|name| {
@@ -21,6 +30,19 @@ fn digest(c: &mut Context<'_>, arg: RootId) -> Result<Option<Digest>, RootedErro
     })
     .transpose()
 }
+/// The key the arguments before `INPUT_ARG` describe, imported as `kind`.
+fn operation_key(
+    c: &mut Context<'_>,
+    kind: KeyKind,
+    args: &[RootId],
+) -> Result<std::sync::Arc<OwnedKey>, RootedError> {
+    let target = c.number(f64::from(native_key_type(kind)));
+    let missing = c.undefined();
+    let key_args = (0..INPUT_ARG).map(|n| args.get(n).copied().unwrap_or(missing));
+    let input: Vec<RootId> = std::iter::once(target).chain(key_args).collect();
+    super::crypto_asymmetric_shared_vm::import_input(c, kind, &input)
+}
+
 pub(crate) fn operation(
     c: &mut Context<'_>,
     _: RootId,
@@ -34,18 +56,16 @@ pub(crate) fn operation(
     } else {
         KeyKind::Public
     };
+    let key = operation_key(c, kind, args)?;
     let missing = c.undefined();
     let arg = |n: usize| args.get(n).copied().unwrap_or(missing);
-    let target = c.number(if private { 2.0 } else { 1.0 });
-    let input = [target, arg(0), arg(1), arg(2), arg(3), arg(4)];
-    let key = super::crypto_asymmetric_shared_vm::import_input(c, kind, &input)?;
     let input = c
-        .bytes_prefix_rooted(arg(5), usize::MAX)
+        .bytes_prefix_rooted(arg(INPUT_ARG), usize::MAX)
         .ok_or_else(|| RootedError::host("Native RSA input is not a BufferSource"))?;
-    let padding = openssl::rsa::Padding::from_raw(c.to_number(arg(6))? as i32);
-    let md = digest(c, arg(7))?;
-    let mgf1 = digest(c, arg(9))?;
-    let label = c.bytes_prefix_rooted(arg(8), usize::MAX);
+    let padding = openssl::rsa::Padding::from_raw(c.to_number(arg(PADDING_ARG))? as i32);
+    let md = digest(c, arg(DIGEST_ARG))?;
+    let mgf1 = digest(c, arg(MGF1_DIGEST_ARG))?;
+    let label = c.bytes_prefix_rooted(arg(LABEL_ARG), usize::MAX);
     let options = RsaOptions {
         padding,
         digest: md.as_ref(),

@@ -3,6 +3,9 @@
 use super::common as shared;
 use super::win32::unc_scan;
 
+/// Node's `toNamespacedPath` returns a path this short or shorter unchanged.
+const UNNAMESPACED_MAX_LEN: usize = 2;
+
 pub(crate) fn normalize_str(path: &str) -> String {
     if path.is_empty() {
         return ".".into();
@@ -36,14 +39,18 @@ pub(crate) fn normalize_str(path: &str) -> String {
 
 pub(crate) fn to_namespaced_path(path: &str) -> String {
     let chars: Vec<char> = path.chars().collect();
-    if chars.len() <= 2 {
+    if chars.len() <= UNNAMESPACED_MAX_LEN {
         return path.to_owned();
     }
     if chars[0] == '\\' && chars[1] == '\\' {
-        if chars[2] != '?' && chars[2] != '.' {
-            return format!("\\\\?\\UNC\\{}", chars[2..].iter().collect::<String>());
+        let server = shared::UNC_PREFIX_LEN;
+        if chars[server] != '?' && chars[server] != '.' {
+            return format!("\\\\?\\UNC\\{}", chars[server..].iter().collect::<String>());
         }
-    } else if super::common::is_device_root(chars[0]) && chars[1] == ':' && chars[2] == '\\' {
+    } else if shared::is_device_root(chars[0])
+        && chars[1] == ':'
+        && chars[shared::DRIVE_ROOT_LEN - 1] == '\\'
+    {
         return format!("\\\\?\\{path}");
     }
     path.to_owned()
@@ -83,7 +90,7 @@ pub(crate) fn unc_root(chars: &[char], root: &mut NormalizeRoot) {
     match device {
         UncDevice::Device(name) => {
             root.device = Some(format!("\\\\{name}"));
-            root.root_end = 4;
+            root.root_end = shared::DEVICE_NAMESPACE_PREFIX_LEN;
             reserved_device(chars, root);
         }
         UncDevice::UncOnly(server, share) => {
@@ -109,7 +116,10 @@ pub(crate) fn match_unc_full(chars: &[char]) -> Option<(UncDevice, usize)> {
     }
     let share: String = chars[last..j].iter().collect();
     if first_part == "." || first_part == "?" {
-        Some((UncDevice::Device(first_part), 4))
+        Some((
+            UncDevice::Device(first_part),
+            shared::DEVICE_NAMESPACE_PREFIX_LEN,
+        ))
     } else if j == chars.len() {
         Some((UncDevice::UncOnly(first_part, share), j))
     } else {
@@ -122,16 +132,18 @@ pub(crate) fn reserved_device(chars: &[char], root: &mut NormalizeRoot) {
     let Some(colon_index) = colon_index else {
         return;
     };
-    if colon_index < 4 {
+    if colon_index < shared::DEVICE_NAMESPACE_PREFIX_LEN {
         return;
     }
-    let possible: String = chars[4..=colon_index].iter().collect();
+    let possible: String = chars[shared::DEVICE_NAMESPACE_PREFIX_LEN..=colon_index]
+        .iter()
+        .collect();
     if shared::is_reserved_name(
         &possible.chars().collect::<Vec<_>>(),
         possible.chars().count() - 1,
     ) {
         root.device = Some(format!("\\\\?\\{possible}"));
-        root.root_end = 4 + possible.chars().count();
+        root.root_end = shared::DEVICE_NAMESPACE_PREFIX_LEN + possible.chars().count();
     }
 }
 
@@ -144,11 +156,13 @@ pub(crate) fn device_root(chars: &[char], root: &mut NormalizeRoot) {
         return;
     }
     if shared::is_device_root(chars[0]) && colon_index == 1 {
-        root.device = Some(chars[..2].iter().collect());
-        root.root_end = 2;
-        if len > 2 && shared::is_path_separator(chars[2]) {
+        root.device = Some(chars[..shared::WIN32_DRIVE_PREFIX_LEN].iter().collect());
+        root.root_end = shared::WIN32_DRIVE_PREFIX_LEN;
+        if len >= shared::DRIVE_ROOT_LEN
+            && shared::is_path_separator(chars[shared::DRIVE_ROOT_LEN - 1])
+        {
             root.absolute = true;
-            root.root_end = 3;
+            root.root_end = shared::DRIVE_ROOT_LEN;
         }
     } else if shared::is_reserved_name(chars, colon_index) {
         root.device = Some(chars[..=colon_index].iter().collect());
@@ -187,7 +201,7 @@ pub(crate) fn finish_normalize(chars: &[char], root: &NormalizeRoot, tail: Strin
 
 pub(crate) fn cve_check(chars: &[char], tail: &str) -> Option<String> {
     let t: Vec<char> = tail.chars().collect();
-    if t.len() >= 2 && shared::is_device_root(t[0]) && t[1] == ':' {
+    if t.len() >= shared::WIN32_DRIVE_PREFIX_LEN && shared::is_device_root(t[0]) && t[1] == ':' {
         return Some(format!(".\\{tail}"));
     }
     let len = chars.len();

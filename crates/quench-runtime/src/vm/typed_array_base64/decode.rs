@@ -1,14 +1,8 @@
 //! Base64 chunk reading and decoding, with the last-chunk rules of the Forgiving Base64 decoder.
 use super::*;
 
-/// Characters in a full group, which decodes to three bytes.
-const GROUP_CHARS: usize = 4;
 /// The fewest characters a padded group can have: one character alone holds no whole byte.
 const MIN_PADDED_CHARS: usize = 2;
-/// Bits carried by one alphabet character.
-const SEXTET_BITS: u32 = 6;
-/// Bits in a full group.
-const GROUP_BITS: u32 = SEXTET_BITS * GROUP_CHARS as u32;
 
 #[derive(Clone, Copy, PartialEq)]
 enum ChunkKind {
@@ -30,7 +24,7 @@ fn take_group(
     let index = skip_whitespace(bytes, index);
     if bytes.get(index) != Some(&b'=') {
         let kind = match group.len() {
-            GROUP_CHARS => ChunkKind::Full,
+            CHARS_PER_GROUP => ChunkKind::Full,
             1 => ChunkKind::PartialOne,
             _ => ChunkKind::Partial,
         };
@@ -46,7 +40,7 @@ fn take_group(
 fn collect_group(alphabet: &[u8; 64], bytes: &[u8], start: usize) -> Option<(Vec<u8>, usize)> {
     let mut group = Vec::new();
     let mut index = start;
-    while group.len() < GROUP_CHARS {
+    while group.len() < CHARS_PER_GROUP {
         index = skip_whitespace(bytes, index);
         if index >= bytes.len() || bytes[index] == b'=' {
             break;
@@ -67,7 +61,7 @@ fn padded_chunk(group_len: usize, bytes: &[u8], index: usize) -> (ChunkKind, usi
     }
     let padding = index - start_padding;
     index = skip_whitespace(bytes, index);
-    let expected_padding = GROUP_CHARS - group_len;
+    let expected_padding = CHARS_PER_GROUP - group_len;
     let kind = if padding == expected_padding && index == bytes.len() {
         ChunkKind::Padded
     } else if padding < expected_padding && index == bytes.len() {
@@ -82,15 +76,15 @@ fn padded_chunk(group_len: usize, bytes: &[u8], index: usize) -> (ChunkKind, usi
 fn decode_group(alphabet: &[u8; 64], group: &[u8], strict: bool) -> Option<Vec<u8>> {
     let mut word = 0u32;
     for byte in group {
-        word = word << SEXTET_BITS | alphabet_value(alphabet, *byte)?;
+        word = word << CHARACTER_BITS | alphabet_value(alphabet, *byte)?;
     }
-    let bits = group.len() as u32 * SEXTET_BITS;
+    let bits = group.len() as u32 * CHARACTER_BITS;
     let leftover_bits = bits % u8::BITS;
     let byte_count = (bits / u8::BITS) as usize;
     if byte_count == 0 || (strict && word & ((1 << leftover_bits) - 1) != 0) {
         return None;
     }
-    let aligned = (word << (GROUP_BITS - bits)).to_be_bytes();
+    let aligned = (word << (PACKED_GROUP_BITS - bits)).to_be_bytes();
     Some(aligned[1..=byte_count].to_vec())
 }
 

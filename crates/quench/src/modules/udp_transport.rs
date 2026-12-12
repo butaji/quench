@@ -21,6 +21,8 @@ pub(crate) use membership::Membership;
 pub(crate) const REUSE_ADDR: u32 = super::util_system_error_shared_vm::UV_UDP_REUSEADDR as u32;
 pub(crate) const REUSE_PORT: u32 = 64; // libuv UV_UDP_REUSEPORT, deps/uv/include/uv.h.
 pub(crate) const DATAGRAM_CAPACITY: usize = u16::MAX as usize;
+/// The `sa_data` width of `struct sockaddr` on Linux and macOS, where POSIX leaves it open.
+const SOCKADDR_DATA_LEN: usize = 14;
 pub(crate) struct Pending<T> {
     pub(crate) token: T,
     pub(crate) bytes: Vec<u8>,
@@ -355,12 +357,12 @@ impl<T> Endpoint<T> {
             let address = libc::sockaddr {
                 sa_len: std::mem::size_of::<libc::sockaddr>() as u8,
                 sa_family: libc::AF_UNSPEC as libc::sa_family_t,
-                sa_data: [0; 14],
+                sa_data: [0; SOCKADDR_DATA_LEN],
             };
             #[cfg(not(target_os = "macos"))]
             let address = libc::sockaddr {
                 sa_family: libc::AF_UNSPEC as libc::sa_family_t,
-                sa_data: [0; 14],
+                sa_data: [0; SOCKADDR_DATA_LEN],
             };
             let result = unsafe {
                 libc::connect(

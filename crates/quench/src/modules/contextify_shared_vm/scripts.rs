@@ -275,6 +275,22 @@ pub(super) fn wrapper_prefix(extensions: usize, parameters: &[String]) -> String
     )
 }
 
+/// `compileFunction`'s source as the engine compiles it, `source` inside the wrapper and padded to
+/// its offsets, and the origin the wrapped source's first line of `source` reports.
+pub(super) fn wrapped_source(
+    extensions: usize,
+    parameters: &[String],
+    offsets: Offsets,
+    source: &impl std::fmt::Display,
+) -> (String, (u32, u32)) {
+    let prefix = wrapper_prefix(extensions, parameters);
+    let (wrapper_lines, _) = quench_runtime::wrapper_origin(&prefix).unwrap_or_default();
+    let suffix = "\n}; })";
+    let (line, column) = offsets.origin();
+    let wrapped = format!("{prefix}{}{source}{suffix}", offsets.padding());
+    (wrapped, (wrapper_lines + line, column))
+}
+
 /// Evaluates the wrapper in `global`, then calls the function it returns with the context
 /// extensions: the compiled function's closure.
 pub(super) fn wrapped_function(

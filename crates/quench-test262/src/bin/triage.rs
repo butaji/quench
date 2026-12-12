@@ -15,7 +15,7 @@ use serde_json::json;
 
 use quench_test262::{
     HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
-    required_timeout_ms, select_files,
+    required_timeout_ms, select_files, test262_root,
 };
 
 /// Per-thread outcomes for one contiguous chunk of files.
@@ -452,10 +452,4 @@ fn print_report(passed: usize, failed: usize, buckets: &[(usize, String, Vec<Pat
 fn fail(message: &str) -> ExitCode {
     eprintln!("FAIL: {message}");
     ExitCode::from(1)
-}
-
-fn test262_root() -> PathBuf {
-    env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tests/test262"))
 }

@@ -256,19 +256,26 @@ impl Function {
     /// Whether a body without a selective layout keeps its locals in an environment: one its
     /// code addresses (`rewrite_all_locals_to_environment`), captures or makes closures over,
     /// a root's, or one a dynamic lookup or suspension reaches. A closure-free body keeps every
-    /// local in its frame (`capture_layout`'s early return), read by plain local ops. // AUDIT(TOD-2540 #16) open work order (do it, then delete this comment; never delete it unfixed): Replace the per-call op scan for makes_closure with the shared lazy Function::makes_closure() flag.
+    /// local in its frame (`capture_layout`'s early return), read by plain local ops.
     pub(crate) fn locals_use_environment(&self) -> bool {
         self.lazy_flag(LazyFlag::LocalsUseEnvironment, || {
             self.parent.is_none()
                 || self.is_generator
                 || self.is_async
                 || self.has_dynamic_scope_access()
+                || self.makes_closure()
                 || self
-                    .instructions_of(|op| {
-                        op.captures_environment() || op.addresses_env_local() || op.makes_closure()
-                    })
+                    .instructions_of(|op| op.captures_environment() || op.addresses_env_local())
                     .next()
                     .is_some()
+        })
+    }
+
+    /// Whether the body makes a closure, in its code or its wide table. Derived once per function.
+    #[inline]
+    pub fn makes_closure(&self) -> bool {
+        self.lazy_flag(LazyFlag::MakesClosure, || {
+            makes_closure_in(self.scanned_instructions())
         })
     }
 }

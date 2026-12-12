@@ -17,6 +17,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 pub(crate) const WORKER_ID_VARIABLE: &str = "NODE_UNIQUE_ID";
 const COMMAND: &str = "NODE_CLUSTER";
 /// Node's scheduling policies.
+/// The `(message, handle)` arguments a worker's IPC event carries to its listeners.
+const FORWARDED_ARGUMENTS: usize = 2;
 const SCHED_NONE: f64 = 1.0;
 const SCHED_RR: f64 = 2.0;
 const POLICY_VARIABLE: &str = "NODE_CLUSTER_SCHED_POLICY";
@@ -258,7 +260,7 @@ fn forward(c: &mut Context<'_>, event: &str, args: &[RootId]) -> Result<RootId, 
     let worker = c.host_function_data()?;
     let event = c.string_rooted(event);
     let mut arguments = vec![event];
-    arguments.extend(args.iter().copied().take(2));
+    arguments.extend(args.iter().copied().take(FORWARDED_ARGUMENTS));
     call_method(c, worker, "emit", &arguments)
 }
 

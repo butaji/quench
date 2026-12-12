@@ -8,7 +8,10 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{
+    Context, EIGHTH_ARGUMENT, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, THIRD_ARGUMENT,
+    define, node_state,
+};
 use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
 #[derive(Default)]
@@ -212,10 +215,10 @@ pub(crate) fn create_hash(
         result.map_err(|error| errors::throw(c, Operation::Hash, error))?
     } else {
         let name = string(c, algorithm)?;
-        let (digest, id) = resolve(c, &name, args.get(2).copied())
+        let (digest, id) = resolve(c, &name, args.get(THIRD_ARGUMENT).copied())
             .map_err(|error| errors::throw(c, Operation::Hash, error))?;
-        cache(c, &name, id, args.get(3).copied())?;
-        let (function_name, customization) = options(c, args, 4)?;
+        cache(c, &name, id, args.get(FOURTH_ARGUMENT).copied())?;
+        let (function_name, customization) = options(c, args, FIFTH_ARGUMENT)?;
         HashState::new(
             digest,
             output_length,
@@ -318,10 +321,10 @@ pub(crate) fn one_shot(
     let name = string(c, arg(0))?;
     let (digest, id) =
         resolve(c, &name, Some(arg(1))).map_err(|error| one_shot_error(c, &name, error))?;
-    cache(c, &name, id, Some(arg(2)))?;
-    let input = input(c, arg(3), None)?;
-    let output_length = length(c, Some(arg(6)))?;
-    let (function_name, customization) = options(c, args, 7)?;
+    cache(c, &name, id, Some(arg(THIRD_ARGUMENT)))?;
+    let input = input(c, arg(FOURTH_ARGUMENT), None)?;
+    let output_length = length(c, Some(arg(SEVENTH_ARGUMENT)))?;
+    let (function_name, customization) = options(c, args, EIGHTH_ARGUMENT)?;
     let mut state = HashState::new(
         digest,
         output_length,
@@ -335,7 +338,7 @@ pub(crate) fn one_shot(
     let bytes = state
         .digest()
         .map_err(|error| one_shot_error(c, &name, error))?;
-    output(c, &bytes, Some(arg(4)))
+    output(c, &bytes, Some(arg(FIFTH_ARGUMENT)))
 }
 fn one_shot_error(c: &mut Context<'_>, name: &str, error: DigestError) -> RootedError {
     let message = match error {

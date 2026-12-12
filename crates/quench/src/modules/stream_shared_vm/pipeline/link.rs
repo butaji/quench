@@ -8,6 +8,9 @@ use crate::modules::js::{arg, call_method, captures, closure, get, put, Context,
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
 use crate::modules::stream_shared_vm::{eos, next_tick, on, once, put_bool, utils};
 
+/// A `pipe()` link to a Node readable counts two finishes: its source and its destination.
+pub(super) const PIPE_FINISHES: f64 = 2.0;
+
 /// `pipe(src, dst, finish, finishOnlyHandleError, { end })`: the destination's cleanup.
 pub(super) fn pipe(
     c: &mut Context<'_>,

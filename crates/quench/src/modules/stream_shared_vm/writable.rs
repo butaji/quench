@@ -18,7 +18,7 @@ pub(crate) use completion::{after_write_tick_info, on_write};
 pub(crate) use finish::{finish_if_needed_tick, finish_tick, on_final};
 pub(crate) use prototype::build;
 
-use self::accept::{write_chunk, Written};
+use self::accept::{Written, write_chunk};
 use self::buffer::clear_buffer;
 use self::completion::{after_write, on_write_error};
 use self::finish::{end_stream, finish_maybe, settle_end_callback, write_final_chunk};
@@ -31,11 +31,12 @@ use super::readable::{
 use super::state::{self, bits, change, reset_buffer, writable::*};
 use super::utils;
 use super::{
-    attempt, define_methods, emit, get_slot, intrinsic, next_tick, number, put_number, put_slot,
-    tick, Class, Key, Slot, Tick,
+    Class, Key, Slot, Tick, attempt, define_methods, emit, get_slot, intrinsic, next_tick, number,
+    put_number, put_slot, tick,
 };
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome,
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, captures, closure, get,
+    is_null, is_nullish, is_string, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -161,7 +162,11 @@ pub(crate) fn set_default_encoding(c: &mut Context<'_>, this: RootId, args: &[Ro
 }
 
 pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, mut encoding, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (chunk, mut encoding, mut callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     if !is_nullish(c, encoding) && c.is_callable_rooted(encoding)? {
         callback = encoding;
         encoding = c.null();
@@ -174,7 +179,11 @@ pub(crate) fn write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
 }
 
 pub(crate) fn default_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, encoding, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (chunk, encoding, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let writev = get(c, this, "_writev")?;
     if !c.truthy_rooted(writev)? {
         return Err(errors::throw(
@@ -193,8 +202,11 @@ pub(crate) fn default_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 /// `Writable.prototype.end(chunk, encoding, cb)`.
 pub(crate) fn end(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = state_of(c, this)?;
-    let (mut chunk, mut encoding, mut callback) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (mut chunk, mut encoding, mut callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     if c.is_callable_rooted(chunk)? {
         callback = chunk;
         chunk = c.null();
@@ -219,8 +231,8 @@ pub(crate) fn after_write_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     let (stream, state, count, callback) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     let count = c.to_number(count)?;
     after_write(c, stream, state, count, callback)?;
@@ -231,8 +243,8 @@ pub(crate) fn on_write_error_tick(c: &mut Context<'_>, _: RootId, args: &[RootId
     let (stream, state, error, callback) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     on_write_error(c, stream, state, error, callback)?;
     Ok(c.undefined())

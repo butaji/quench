@@ -2,7 +2,7 @@
 #[cfg(unix)]
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{Context, THIRD_ARGUMENT, define, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "tcp_binding/natives.rs"]
@@ -136,7 +136,7 @@ fn bind(
     };
     let port = args.get(1).copied().unwrap_or_else(|| c.undefined());
     let port = c.to_number(port)? as u16;
-    let flags = if let Some(r) = args.get(2) {
+    let flags = if let Some(r) = args.get(THIRD_ARGUMENT) {
         c.to_number(*r)? as u32
     } else {
         0

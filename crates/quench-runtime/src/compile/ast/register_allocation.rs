@@ -42,8 +42,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         self.regs
             .local_slots
             .get(&atom)
-            .and_then(|slot| self.regs.clobbered_locals.get(usize::from(*slot)))
-            .is_some_and(|clobbered| *clobbered)
+            .is_some_and(|slot| self.regs.clobbered_locals.contains(usize::from(*slot)))
     }
 
     /// Whether `register` holds a promoted local: promoted locals occupy the registers

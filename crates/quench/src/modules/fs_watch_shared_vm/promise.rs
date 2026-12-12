@@ -1,5 +1,5 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
-use crate::modules::js::{define, get, is_nullish, node_state};
+use crate::modules::js::{THIRD_ARGUMENT, define, get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -378,7 +378,7 @@ pub(crate) fn event(
 ) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let kind = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let filename = args.get(2).copied().unwrap_or_else(|| context.undefined());
+    let filename = args.get(THIRD_ARGUMENT).copied().unwrap_or_else(|| context.undefined());
     let matcher = get(context, data, "matcher")?;
     if is_ignored(context, matcher, filename)? {
         return Ok(context.undefined());
