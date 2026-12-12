@@ -99,15 +99,10 @@ fn in_loop(loops: &[(usize, usize)], pc: usize) -> bool {
 
 /// The closure `instruction` calls where its state names one closure (`Val::Closure`), a call the decision can see.
 pub(super) fn closure_callee(instruction: WideInstruction, state: &[Val]) -> Option<u32> {
-    match state.get(usize::from(callee_register(instruction)?))? {
+    match state.get(usize::from(meaning::callee_register(instruction)?))? {
         Val::Closure(callee) => Some(*callee),
         _ => None,
     }
-}
-
-/// The register a call names its callee by; `None` for any other instruction.
-pub(super) fn callee_register(instruction: WideInstruction) -> Option<quench_runtime::bytecode::Register> {
-    meaning::is_call(instruction).then(|| instruction.register_b())
 }
 
 /// The static call graph of `analysis`: each function's callees among the reached calls that name one closure.

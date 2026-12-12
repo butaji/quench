@@ -11,7 +11,7 @@ pub(in crate::aot::residual::kinds) fn solve(
     out: &mut Out,
 ) -> Result<FunctionKinds, String> {
     let function = program.function(bodies.origin(index as u32));
-    let resumable = plain_function(function, index, facts.host)?;
+    let resumable = plain_function(function, index, facts.run.host)?;
     let code = bodies.code(index as u32);
     let cx = Context {
         program,

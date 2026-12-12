@@ -9,7 +9,7 @@ use super::{binary_operator_of, loosely, successors};
 use quench_layers::engine::closed::{self, ClosedPlans, Flow, Rep, Stepped};
 use quench_layers::engine::closed_code::ir;
 use quench_runtime::bytecode::{Constant, Register, WideInstruction};
-use quench_runtime::staged::{DecodeContext, meaning};
+use quench_runtime::staged::{DecodeContext, meaning, meaning_facts};
 
 /// What a row reads of its operands beyond their kinds: the loose reading of `undefined`, the null and text relations,
 /// and the homes a store or a call reads from.
@@ -302,8 +302,8 @@ impl Emitter<'_, '_> {
     /// no handler protects it.
     pub(super) fn fused(&self, pc: usize, result: Register) -> Option<usize> {
         let next = *self.code.get(pc + 1)?;
-        let at = if meaning::is_jump(next) {
-            next.jump_target() as usize
+        let at = if let Some(target) = meaning_facts::jump_destination(next) {
+            target
         } else if self.enters_elsewhere(pc + 1, pc) {
             // A fallthrough is fused only into a join another reachable edge enters: the join keeps that edge, so its
             // phi pass has a predecessor (`remove_constant_phis` rejects a join that loses its only one).

@@ -10,6 +10,7 @@ use exact::exact_arithmetic;
 /// an operation whose row would leave on these facts (a zero-fill shift by a count that
 /// may be zero), which residual images do not keep.
 pub(in crate::aot::residual) fn number(
+    run: &crate::aot::residual::heap::Run,
     instruction: WideInstruction,
     kinds: (&Val, &Val),
     constants: [Option<f64>; 2],
@@ -26,7 +27,7 @@ pub(in crate::aot::residual) fn number(
         NumberOperation::Arithmetic(op)
             if op.mode == numeric::ArithmeticMode::Canonical =>
         {
-            arithmetic_kind(decoded, kinds, constants, truncated)
+            arithmetic_kind(run, decoded, kinds, constants, truncated)
         }
         // `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested),
         // else the binary64 row, which never leaves.
@@ -70,6 +71,7 @@ fn remainder_kind(
 /// The kind of an arithmetic operation: a unit factor's identity, an integer range's int32 or wrapping int32 row, a
 /// checked int32 row, or else the binary64 row with the kind its operands' ranges and quotient give it.
 fn arithmetic_kind(
+    run: &crate::aot::residual::heap::Run,
     decoded: NumberOperation,
     kinds: (&Val, &Val),
     constants: [Option<f64>; 2],
@@ -87,14 +89,14 @@ fn arithmetic_kind(
     ) {
         return Some(identity);
     }
-    Some(arithmetic_row(decoded, op, kinds, constants, truncated))
+    Some(arithmetic_row(run, (decoded, op), kinds, constants, truncated))
 }
 
 /// The kind of an arithmetic row that is no unit factor: the int32 row where its operands rule out every exit, a
 /// wrapping int32 row, a checked int32 row, or else the binary64 row (each kind read off its row).
 fn arithmetic_row(
-    decoded: NumberOperation,
-    op: numeric::ArithmeticOperation,
+    run: &crate::aot::residual::heap::Run,
+    (decoded, op): (NumberOperation, numeric::ArithmeticOperation),
     kinds: (&Val, &Val),
     constants: [Option<f64>; 2],
     truncated: bool,
@@ -119,7 +121,7 @@ fn arithmetic_row(
         ),
         // Two int32s whose result may leave int32, where the run has an exact fallback: the int32 result,
         // checked (an overflow restarts the run as the engine's, `Emitter::trap_block`).
-        _ if checked_int32(op.operation, kinds) => (
+        _ if checked_int32(run, op.operation, kinds) => (
             integral_row(op, Domain::Int32, Overflow::Exit, zero),
             Val::Int(IntRange::FULL),
         ),
@@ -203,7 +205,12 @@ pub(in crate::aot::residual) fn text_number(text: &str) -> Option<f64> {
 /// (`Val::Optional`) and a Number is a Number too: with no string or object on either side, ToPrimitive leaves both
 /// as they are and `+` adds (`undefined` NaN). An equality of an int32-or-absent and a Number is the binary64
 /// comparison too: `undefined` and `null` equal no Number, strictly or loosely, as their NaN equals none.
-pub(in crate::aot::residual) fn numeric_pair(operator: u32, left: &Val, right: &Val) -> (Val, Val) {
+pub(in crate::aot::residual) fn numeric_pair(
+    run: &crate::aot::residual::heap::Run,
+    operator: u32,
+    left: &Val,
+    right: &Val,
+) -> (Val, Val) {
     // A relation's `null` is the int32 zero ToNumber reads it as (`null_relation`).
     if null_relation(operator, left, right) {
         let zero = Val::Int(IntRange::singleton(0));
@@ -216,7 +223,8 @@ pub(in crate::aot::residual) fn numeric_pair(operator: u32, left: &Val, right: &
         };
         return (convert(left), convert(right));
     }
-    let present = |kind: &Val, other: &Val| checked_present(operator, kind, other).unwrap_or(*kind);
+    let present =
+        |kind: &Val, other: &Val| checked_present(run, operator, kind, other).unwrap_or(*kind);
     let (left, right) = (present(left, right), present(right, left));
     let (left, right) = (numeric(operator, &left), numeric(operator, &right));
     (
@@ -265,19 +273,20 @@ pub(in crate::aot::residual) fn arithmetic(instruction: WideInstruction) -> bool
 /// branch's bound below another int32, a narrow integer), or where the run has an exact fallback, which checks the
 /// step (`Overflow::Exit`, `Emitter::value_plan`); else a Number.
 pub(in crate::aot::residual) fn inc_dec(
+    run: &crate::aot::residual::heap::Run,
     state: &[Val],
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     let kind = register(state, instruction.register_b())?;
     Ok(
         match (
-            checked_present(B::Addition as u32, &kind, &STEP).unwrap_or(kind),
+            checked_present(run, B::Addition as u32, &kind, &STEP).unwrap_or(kind),
             instruction.boolean_flag(),
         ) {
             (kind @ (Val::Int(_) | Val::Below(..) | Val::Length(_)), Some(decrement)) => {
                 match stepped(&kind, decrement, Domain::Int32) {
                     Some(kind) => kind,
-                    None if super::super::heap::assume() => Val::Int(IntRange::FULL),
+                    None if run.assume() => Val::Int(IntRange::FULL),
                     None => stepped(&kind, decrement, Domain::Float64).unwrap_or(Val::Number),
                 }
             }

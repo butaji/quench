@@ -216,7 +216,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         left != Val::Unset
             && right != Val::Unset
-            && ops::compared_rank(instruction.binary_operator(), &left, &right).is_some()
+            && ops::compared_rank(&cx.facts.run, instruction.binary_operator(), &left, &right)
+                .is_some()
     }
 
     /// The plan of a `+` whose value is a concatenation the build holds as Static pieces (`Val::Concat`): each
@@ -382,21 +383,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let cx = self.context();
         let kinds = ops::numeric_pair(
+            &cx.facts.run,
             instruction.binary_operator(),
             &kinds::operand(&cx, state, instruction.operand_b()).ok()?,
             &kinds::operand(&cx, state, instruction.operand_c()).ok()?,
         );
-        let constants = [
-            ops::constant_number(&cx, instruction.operand_b()),
-            ops::constant_number(&cx, instruction.operand_c()),
-        ];
-        ops::number(
-            instruction,
-            (&kinds.0, &kinds.1),
-            constants,
-            cx.bodies.truncated(cx.function, pc),
-        )
-        .map(|(operation, _)| operation)
+        ops::number_at(&cx, (pc, instruction), (&kinds.0, &kinds.1)).map(|(operation, _)| operation)
     }
 
     /// The int32 arm of a dense `switch`'s case slot (`operation`) on its discriminant `source`: planned where the

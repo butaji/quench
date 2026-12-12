@@ -245,18 +245,10 @@ impl Function {
         Some(slots[index].1 as usize)
     }
 
-    /// The declaration kinds of local `slot`'s name (none for a slot outside the function).
+    /// The declaration kinds of local `slot`'s name (none for a slot outside the function): one
+    /// read of the function's per-slot table, which a global binding's every read asks.
+    #[inline]
     pub(crate) fn slot_declaration(&self, slot: usize) -> SlotDeclaration {
-        let (var, lexical) = (self.global_var_atoms(), self.global_lexical_atoms());
-        if var.len() <= LOCAL_SLOT_SCAN && lexical.len() <= LOCAL_SLOT_SCAN {
-            return self
-                .local_atoms
-                .get(slot)
-                .map_or_else(SlotDeclaration::default, |atom| SlotDeclaration {
-                    global_var: var.contains(atom),
-                    global_lexical: lexical.contains(atom),
-                });
-        }
         self.declared_atoms()
             .slots
             .get(slot)

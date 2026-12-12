@@ -214,7 +214,7 @@ fn text_call(
 ) -> Result<Option<Val>, String> {
     Ok(Some(match callee {
         Val::CharCodeAt => char_code_at(cx, state, (pc, instruction), arguments)?,
-        Val::FromCharCode => from_char_code(arguments)?,
+        Val::FromCharCode => from_char_code(&cx.facts.run, arguments)?,
         Val::CharAt => char_at(state, instruction, arguments)?,
         Val::Substring(cut) => substring(cut, state, instruction, arguments)?,
         Val::OwnString => own_string(state, instruction, arguments)?,
@@ -259,14 +259,11 @@ fn char_code_at(
 /// `String.fromCharCode(unit)` of one int32 its range proves ASCII, or of one number or int32-or-absent value
 /// where the run has an exact fallback: the one-unit string of an ASCII unit, which the call checks it is unless
 /// the range proved it (`Emitter::unit_string`).
-fn from_char_code(arguments: &[Val]) -> Result<Val, String> {
+fn from_char_code(run: &crate::aot::residual::heap::Run, arguments: &[Val]) -> Result<Val, String> {
     match arguments {
         [Val::Unset] => Ok(Val::Unset),
         [unit] if crate::aot::residual::text_units::ascii_unit_kind(unit) => Ok(Val::Str),
-        [unit]
-            if (narrows_to_int32(unit) || matches!(unit, Val::Optional(..)))
-                && crate::aot::residual::heap::assume() =>
-        {
+        [unit] if (narrows_to_int32(unit) || matches!(unit, Val::Optional(..))) && run.assume() => {
             Ok(Val::Str)
         }
         arguments => Err(format!("fromCharCode of {arguments:?}")),

@@ -39,7 +39,8 @@ pub enum RelationProbe {
 
 use RelationProbe::*;
 
-const STRICT: &[RelationProbe] = &[Numbers, StrictEqual];
+/// `strict_equal` decides Numbers too, so no Numbers probe runs ahead of it.
+const STRICT: &[RelationProbe] = &[StrictEqual];
 const LOOSE: &[RelationProbe] = &[Numbers, LooseUnconverted, Identity];
 const VALUE_EQUAL: &[RelationProbe] = &[Numbers, ValueEqual];
 const ORDERING: &[RelationProbe] = &[Numbers, Strings, BigInts, Primitives];

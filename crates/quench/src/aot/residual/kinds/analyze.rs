@@ -201,10 +201,10 @@ pub(in crate::aot::residual) fn analyze_bodies(
     program: &ResidualProgram,
     bodies: crate::aot::residual::bodies::Bodies,
     splits: &mut Vec<crate::aot::residual::bodies::Specialized>,
-    host: Host,
+    run: &std::rc::Rc<crate::aot::residual::heap::Run>,
 ) -> Result<Analysis, String> {
     let entry = module_body(program);
-    let (mut functions, mut facts) = entry_state(program, &bodies, (entry, host))?;
+    let (mut functions, mut facts) = entry_state(program, &bodies, (entry, run.clone()))?;
     let mut reach = Reach::default();
     let mut reuse = crate::aot::residual::reuse::Reuse::default();
     for round in 0..MOST_ROUNDS {
@@ -254,7 +254,7 @@ fn check_clash(
 fn entry_state(
     program: &ResidualProgram,
     bodies: &crate::aot::residual::bodies::Bodies,
-    (entry, host): (u32, Host),
+    (entry, run): (u32, std::rc::Rc<crate::aot::residual::heap::Run>),
 ) -> Result<
     (
         Vec<Option<FunctionKinds>>,
@@ -267,7 +267,7 @@ fn entry_state(
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
     let mut facts =
-        crate::aot::residual::heap::Facts::new(bodies.count(), bodies.classes(), entry, host);
+        crate::aot::residual::heap::Facts::new(bodies.count(), bodies.classes(), entry, run);
     crate::aot::residual::heap::share_prototypes(&mut facts, bodies.copy_origins());
     crate::aot::residual::stdin_lines::link(program, entry, &mut facts);
     Ok((functions, facts))
