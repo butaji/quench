@@ -92,15 +92,7 @@ pub(super) fn async_call_resumed_in_lane(
             Resumed::At(r, following(ip), Carried::script(cx))
         }
         Err(error) => {
-            if unobserved {
-                vm.lane.deferred = Some(DeferredLaneCall {
-                    cx: cx.cast(),
-                    call_pc,
-                    frames: vm.frames.len(),
-                });
-                vm.materialize_deferred_lane();
-            }
-            vm.lane.completion.raise(error);
+            vm.raise_deferred_error(cx, call_pc, unobserved, error);
             Resumed::Exit(exit(ip))
         }
     }
@@ -112,11 +104,7 @@ pub(super) fn async_call_resumed_in_lane(
 pub(super) fn park_async_caller_in_lane(vm: &mut Vm, cx: *mut LaneContext, call_pc: usize) -> bool {
     let beside = vm.lane_stack.has_frames();
     if beside {
-        vm.lane.deferred = Some(DeferredLaneCall {
-            cx: cx.cast(),
-            call_pc,
-            frames: vm.frames.len(),
-        });
+        vm.defer_lane_call(cx, call_pc);
     } else {
         // SAFETY: the context outlives the lane run.
         let frame = unsafe { (*cx).frame() };
