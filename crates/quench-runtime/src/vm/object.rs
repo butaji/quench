@@ -56,12 +56,6 @@ mod shape_storage;
 mod this_binding;
 pub(super) use mru_chain::MRU_CHAIN_END;
 use mru_chain::record_mru_entry;
-/// The slot word of a stored field entry: the slot in the low half, a store class in byte 2
-/// (`general_store`), and in byte 3 how many places of a lane body's leaves named the site
-/// (`Vm::note_field_leave`), written on that path only and kept across refills.
-pub(super) const FIELD_LEAVES_SHIFT: u32 = 24; // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the field-cache leaves byte into staged/field_cache_layout and derive FIELD_LEAVES_SHIFT there, not from a second const.
-pub const FIELD_BYTE: u32 = 0xff; // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the leaves byte mask into staged/field_cache_layout beside the shift; extend the decode-location test to cover it.
-
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
 /// Bit set of facts derived from an atom's text; `DERIVED` marks the set as computed.
@@ -222,11 +216,6 @@ enum OrdinarySetLevel {
     End,
 }
 
-#[inline(always)] // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Move the receiver<<32|holder pair-key packing into staged/field_cache_layout and extend the decode-location test to it.
-fn field_cache_key(receiver: u32, holder: u32) -> u64 {
-    (u64::from(receiver) << u32::BITS) | u64::from(holder)
-}
-
 impl FieldCacheSet {
     pub(super) fn with_pair(first: FieldCache, second: FieldCache) -> Self {
         let mut entries = [EMPTY_CACHE; crate::vm::tier_policy::POLYMORPHISM];
@@ -248,7 +237,7 @@ impl FieldCacheSet {
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(in crate::vm) fn get(&self, receiver: u32, holder: u32) -> Option<FieldCache> {
-        let key = field_cache_key(receiver, holder);
+        let key = field_cache_layout::pair_key(receiver, holder);
         if let Some(entries) = &self.overflow {
             return entries.get(&key).copied();
         }
@@ -258,7 +247,7 @@ impl FieldCacheSet {
     }
     pub(super) fn insert(&mut self, cache: FieldCache) {
         self.holds_own |= cache.holder == NO_FIELD_HOLDER;
-        let key = field_cache_key(cache.receiver, cache.holder);
+        let key = field_cache_layout::pair_key(cache.receiver, cache.holder);
         if let Some(entries) = &mut self.overflow {
             let room = entries.len() < FIELD_MEGAMORPHIC_LIMIT;
             match entries.entry(key) {
@@ -285,7 +274,9 @@ impl FieldCacheSet {
             entries.extend(
                 self.entries
                     .iter()
-                    .map(|entry| (field_cache_key(entry.receiver, entry.holder), *entry)),
+                    .map(|entry| {
+                        (field_cache_layout::pair_key(entry.receiver, entry.holder), *entry)
+                    }),
             );
             entries.insert(key, cache);
             self.overflow = Some(Box::new(entries));
