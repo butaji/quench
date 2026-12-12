@@ -5,7 +5,7 @@
 //! spilling to a wide record where a field does not fit the packed one.
 use super::{
     Atom, Emit, FieldBase, ImmediateLayout, Instr, Op, Operand, RETURN_REGISTER, Register,
-    WideInstruction, wide_entry_mut,
+    WideInstruction, env_local_twin, wide_entry_mut,
 };
 
 /// The field count `MakeObject2` builds, its values in two consecutive registers.
@@ -147,3 +147,18 @@ pub trait Operations: Emit {
 }
 
 impl<E: Emit + ?Sized> Operations for E {}
+
+/// Every relocatable frame-local access of `code` and `wide` rewritten to its environment twin
+/// (`env_local_twin`), for an activation whose environment holds all its local slots.
+pub(crate) fn locals_to_environment(code: &mut [Instr], wide: &mut [WideInstruction]) {
+    for instruction in code {
+        if instruction.op().is_relocatable_local_access() {
+            instruction.set_op(env_local_twin(instruction.op()));
+        }
+    }
+    for instruction in wide {
+        if instruction.op().is_relocatable_local_access() {
+            instruction.set_op(env_local_twin(instruction.op()));
+        }
+    }
+}
