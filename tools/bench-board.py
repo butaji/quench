@@ -236,16 +236,17 @@ def main():
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
     scores = {}
     for bench in benches:
-        program = os.path.join(work, bench + ".js")
-        with open(program, "w") as f:
-            # Engines without `console` (Hermes, QuickJS's bare qjs) print through `print`.
-            f.write('if (typeof console === "undefined") var console = { log: print };\n')
-            f.write(open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n")
+        program, print_program = os.path.join(work, bench + ".js"), os.path.join(work, bench + ".print.js")
+        source = open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n"
+        open(program, "w").write(source)
+        # Engines without `console` (Hermes, QuickJS's bare qjs) print through `print`. Only their copy binds it: in a
+        # CommonJS module the shim's `var console` hoists and shadows Node's console.
+        open(print_program, "w").write('if (typeof console === "undefined") var console = { log: print };\n' + source)
         section = [f"### {bench}", ""]
         modes = [] if a.aot_only else [
             ("no-jit", ["--no-jit"],
              [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]
-             + [(name, [path, program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)]),
+             + [(name, [path, print_program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)]),
             ("JIT", [],
              [("Node", [a.node, program], None), ("Bun", [a.bun, program], None)]),
         ]
