@@ -96,14 +96,12 @@ const LITERAL_STEP_JSON: u8 = 4;
 const PACKED_PAYLOAD_BITS: usize = 7;
 const PACKED_CONTINUATION: u8 = 0x80;
 const PACKED_PAYLOAD_MASK: u8 = 0x7f;
-/// The bits a packed `u32` may span: five payloads of `PACKED_PAYLOAD_BITS`.
-const PACKED_MAX_BITS: usize = 35;
+/// The bits a packed `u32` may span: as many whole payloads of `PACKED_PAYLOAD_BITS` as cover it.
+const PACKED_MAX_BITS: usize =
+    PACKED_PAYLOAD_BITS * (u32::BITS as usize).div_ceil(PACKED_PAYLOAD_BITS);
 /// An unlowered record's buffer reserve, before its estimate per instruction.
 const PACKED_RESERVE_BYTES: usize = 64;
 const PACKED_BYTES_PER_RECORD: usize = 6;
-/// Bytes an instruction's packed record takes at most: the opcode and three fields, each up to
-/// three bytes, and an immediate of up to five.
-const PACKED_INSTRUCTION_MAX_BYTES: usize = 2 * 3 + 3 * 3 + 5; // AUDIT(TOD-2540 #70) open work order (do it, then delete this comment; never delete it unfixed): Derive this max size from the one field-list macro that also generates the packed read and write, not a hand sum.
 
 /// The constant tags of a `Constant` in an encoding, which `encode.rs` writes and `decode.rs` reads.
 const CONSTANT_NUMBER: u8 = 0;

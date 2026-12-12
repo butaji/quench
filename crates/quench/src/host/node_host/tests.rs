@@ -33,7 +33,6 @@ fn dummy_child_process(root: RootId) -> SharedChildProcess {
         reap: None,
         stdout_terminal: false,
         stderr_terminal: false,
-        exit: None,
     }
 }
 

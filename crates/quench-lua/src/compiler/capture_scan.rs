@@ -8,6 +8,9 @@ pub(super) struct FnScan {
     pub(super) captured: FxHashSet<String>,
     pub(super) makes_closure: bool,
     pub(super) has_gotos: bool,
+    /// The names bound inside the nested functions being walked, innermost last: a nested
+    /// function's reference to one of them is its own local, not a capture of this function's.
+    bound: Vec<String>,
 }
 
 impl FnScan {
@@ -18,8 +21,36 @@ impl FnScan {
             captured,
             makes_closure: false,
             has_gotos: false,
+            bound: Vec::new(),
         }
     }
+
+    /// Notes a nested function's reference to `name`: a capture unless the nested functions
+    /// bind it themselves.
+    fn reference(&mut self, name: &str, in_child: bool) {
+        if in_child && !self.bound.iter().any(|bound| bound == name) {
+            self.captured.insert(name.to_owned());
+        }
+    }
+
+    /// Binds `names` in the nested function's current scope (the walk tracks no bindings of
+    /// this function's own: none of them can shadow a capture).
+    fn bind<'a>(&mut self, names: impl IntoIterator<Item = &'a String>, in_child: bool) {
+        if in_child {
+            self.bound.extend(names.into_iter().cloned());
+        }
+    }
+}
+
+/// Walks `walk` in a block scope: the bindings it makes end with it.
+fn scoped(scan: &mut FnScan, walk: impl FnOnce(&mut FnScan)) {
+    let mark = scan.bound.len();
+    walk(scan);
+    scan.bound.truncate(mark);
+}
+
+fn walk_block(block: &Block, scan: &mut FnScan, in_child: bool) {
+    scoped(scan, |scan| walk_stmts(&block.stmts, scan, in_child));
 }
 
 pub(super) fn scan_block(block: &Block) -> FnScan {
@@ -36,19 +67,33 @@ fn walk_stmts(stmts: &[Stmt], scan: &mut FnScan, in_child: bool) {
 
 fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
     match stmt {
-        Stmt::Do { body } => walk_stmts(&body.stmts, scan, in_child),
+        Stmt::Do { body } => walk_block(body, scan, in_child),
         Stmt::Assign {
             targets, values, ..
         } => walk_assign(targets, values, scan, in_child),
-        Stmt::Local { values, .. } | Stmt::Return { values, .. } => {
+        Stmt::Local { names, values, .. } => {
             walk_exprs(values, scan, in_child);
+            scan.bind(names.iter().map(|(name, _)| name), in_child);
         }
-        Stmt::LocalFunc { func, .. } => walk_child_fn(None, func, scan),
-        Stmt::FuncDecl { path, func, .. } => {
-            let root = in_child.then(|| path.first()).flatten();
-            walk_child_fn(root, func, scan);
-        }
+        Stmt::Return { values, .. } => walk_exprs(values, scan, in_child),
         Stmt::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
+        _ => walk_stmt_declaration(stmt, scan, in_child),
+    }
+}
+
+/// A function declaration, a jump target or a jump; else a control statement.
+fn walk_stmt_declaration(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
+        Stmt::LocalFunc { name, func } => {
+            scan.bind([name], in_child);
+            walk_child_fn(func, None, scan);
+        }
+        Stmt::FuncDecl { path, method, func } => {
+            if let Some(root) = path.first() {
+                scan.reference(root, in_child);
+            }
+            walk_child_fn(func, method.as_ref(), scan);
+        }
         Stmt::Goto { .. } | Stmt::Label { .. } => {
             if !in_child {
                 scan.has_gotos = true;
@@ -74,45 +119,66 @@ fn walk_stmt_control(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
         } => {
             for (cond, body) in branches {
                 walk_expr(cond, scan, in_child);
-                walk_stmts(&body.stmts, scan, in_child);
+                walk_block(body, scan, in_child);
             }
             if let Some(blk) = else_block {
-                walk_stmts(&blk.stmts, scan, in_child);
+                walk_block(blk, scan, in_child);
             }
         }
-        Stmt::While { cond, body } | Stmt::Repeat { body, cond } => {
+        Stmt::While { cond, body } => {
             walk_expr(cond, scan, in_child);
-            walk_stmts(&body.stmts, scan, in_child);
+            walk_block(body, scan, in_child);
         }
+        // The condition sees the body's locals.
+        Stmt::Repeat { body, cond } => scoped(scan, |scan| {
+            walk_stmts(&body.stmts, scan, in_child);
+            walk_expr(cond, scan, in_child);
+        }),
+        Stmt::ForNum { .. } | Stmt::ForIn { .. } => walk_for(stmt, scan, in_child),
+        _ => {}
+    }
+}
+
+/// A numeric or generic `for`: its control expressions, then its body with its variables bound.
+fn walk_for(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
         Stmt::ForNum {
+            var,
             start,
             stop,
             step,
             body,
             ..
         } => {
-            walk_expr(start, scan, in_child);
-            walk_expr(stop, scan, in_child);
-            if let Some(s) = step {
-                walk_expr(s, scan, in_child);
-            }
-            walk_stmts(&body.stmts, scan, in_child);
+            walk_exprs([start, stop].into_iter().chain(step), scan, in_child);
+            walk_loop_body([var], body, scan, in_child);
         }
-        Stmt::ForIn { iters, body, .. } => {
+        Stmt::ForIn {
+            vars, iters, body, ..
+        } => {
             walk_exprs(iters, scan, in_child);
-            walk_stmts(&body.stmts, scan, in_child);
+            walk_loop_body(vars, body, scan, in_child);
         }
         _ => {}
     }
 }
 
+/// A loop's body, in whose scope its control variables are bound.
+fn walk_loop_body<'a>(
+    vars: impl IntoIterator<Item = &'a String>,
+    body: &Block,
+    scan: &mut FnScan,
+    in_child: bool,
+) {
+    scoped(scan, |scan| {
+        scan.bind(vars, in_child);
+        walk_stmts(&body.stmts, scan, in_child);
+    });
+}
+
 fn walk_lvalue(target: &LValue, scan: &mut FnScan, in_child: bool) {
     match target {
-        LValue::Name { name, .. } => {
-            if in_child {
-                scan.captured.insert(name.clone());
-            }
-        }
+        LValue::Name { name, .. } => scan.reference(name, in_child),
         LValue::Field { table, .. } => walk_expr(table, scan, in_child),
         LValue::Index { table, key, .. } => {
             walk_expr(table, scan, in_child);
@@ -126,7 +192,7 @@ fn walk_call(callee: &Expr, args: &[Expr], scan: &mut FnScan, in_child: bool) {
     walk_exprs(args, scan, in_child);
 }
 
-fn walk_exprs(exprs: &[Expr], scan: &mut FnScan, in_child: bool) {
+fn walk_exprs<'a>(exprs: impl IntoIterator<Item = &'a Expr>, scan: &mut FnScan, in_child: bool) {
     for expr in exprs {
         walk_expr(expr, scan, in_child);
     }
@@ -134,11 +200,7 @@ fn walk_exprs(exprs: &[Expr], scan: &mut FnScan, in_child: bool) {
 
 fn walk_expr(expr: &Expr, scan: &mut FnScan, in_child: bool) {
     match expr {
-        Expr::Name(name, _) => {
-            if in_child {
-                scan.captured.insert(name.clone());
-            }
-        }
+        Expr::Name(name, _) => scan.reference(name, in_child),
         Expr::Paren(inner, _)
         | Expr::Unary { expr: inner, .. }
         | Expr::Field { table: inner, .. } => {
@@ -155,7 +217,7 @@ fn walk_expr(expr: &Expr, scan: &mut FnScan, in_child: bool) {
         }
         Expr::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
         Expr::Table { fields, .. } => walk_table_fields(fields, scan, in_child),
-        Expr::Function(func) => walk_child_fn(None, func, scan),
+        Expr::Function(func) => walk_child_fn(func, None, scan),
         Expr::Nil(_)
         | Expr::Bool(..)
         | Expr::Int(..)
@@ -177,10 +239,10 @@ fn walk_table_fields(fields: &[TableField], scan: &mut FnScan, in_child: bool) {
     }
 }
 
-fn walk_child_fn(root: Option<&String>, func: &FuncBody, scan: &mut FnScan) {
+/// A nested function, whose parameters (and a method's `self`) it binds itself.
+fn walk_child_fn(func: &FuncBody, method: Option<&String>, scan: &mut FnScan) {
+    const SELF: &str = "self";
     scan.makes_closure = true;
-    if let Some(name) = root {
-        scan.captured.insert(name.clone());
-    }
-    walk_stmts(&func.body.stmts, scan, true);
+    let receiver = method.map(|_| SELF.to_owned());
+    walk_loop_body(func.params.iter().chain(&receiver), &func.body, scan, true);
 }

@@ -61,14 +61,12 @@ impl Vm {
         self.invalidate_field_caches();
     }
 
+    /// Marks `descriptor` a metatable. No cache depends on the mark: a store of a hook the mark
+    /// guards (`is_meta_hook_write_atom`) is never cached, and the prototype a descriptor's
+    /// `__index` gives its target invalidates as a prototype change (`sync_meta_prototype`).
     pub(in crate::vm) fn mark_descriptor_object(&mut self, descriptor: Value) {
-        if let Some(meta_data) = self.object_data(descriptor)
-            && !meta_data.is_meta_descriptor()
-        {
-            self.object_data_mut(descriptor)
-                .expect("descriptor object")
-                .mark_as_meta_descriptor();
-            self.invalidate_field_caches();
+        if let Some(meta_data) = self.object_data_mut(descriptor) {
+            meta_data.mark_as_meta_descriptor();
         }
     }
 

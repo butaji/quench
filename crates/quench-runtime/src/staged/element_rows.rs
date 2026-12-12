@@ -26,6 +26,9 @@ use crate::typed_ir::Type;
 #[path = "element_rows/host_steps.rs"]
 mod host_steps;
 use host_steps::read_host;
+#[path = "element_rows/write_steps.rs"]
+mod write_steps;
+use write_steps::write;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -193,120 +196,6 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
         },
     };
     read_view(stage, frame, view, object, key, miss)
-}
-
-/// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
-/// to the element's kind. Any other value, key or index leaves at the frame's miss edge.
-#[inline(always)]
-fn write_typed<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    view: TypedView<S::Word>,
-    (value, key): (Register, Register),
-) -> Option<S::Word> {
-    let miss = frame.miss();
-    // A value the frame holds as an int32 (its facts prove it) stores its low bytes into a
-    // wrapping integer kind as they are (`typed_write_int`), with no Number made and truncated.
-    if let super::typed_elements::ViewKind::Static(native) = view.kind
-        && native.wraps_int32()
-        && let Some(int) = frame
-            .held_int(stage, Operand::register(value))
-            .map(super::Int32::word)
-    {
-        let index = frame.index_key(stage, Operand::register(key), miss)?;
-        let index = stage.uextend32(index);
-        typed_write_int(stage, view, index, int, miss)?;
-        return Some(int);
-    }
-    let number = frame
-        .number_operand(stage, Operand::register(value), miss)
-        .map(super::Float64::word)?;
-    let index = frame.index_key(stage, Operand::register(key), miss)?;
-    let index = stage.uextend32(index);
-    typed_write(stage, view, index, number, miss)?;
-    Some(number)
-}
-
-/// The present dense element of `object` replaced in place with `word`, where the array owns its
-/// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
-fn store_present<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    fact: Type,
-    (base, key): (Register, Operand),
-    (object, word): (S::Word, S::Word),
-    general: S::Miss,
-) -> Option<()> {
-    if fact.is_subtype(Type::IMMEDIATE) {
-        // An immediate needs no log unless old records keep counts (`Stage::immediate_store_open`).
-        let open = stage.immediate_store_open();
-        stage.guard(open, general)?;
-    } else {
-        frame.array_store_gate(stage, object, word, general)?;
-    }
-    let view = match frame.proved_view(stage, base, true) {
-        Some(view) => view,
-        None => dense_view(stage, frame, object, true, general)?,
-    };
-    let index = frame.index_key(stage, key, general)?;
-    let index = stage.uextend32(index);
-    replace_present(stage, view, index, word, general)
-}
-
-/// `base[key] = value` adding the element (`elements::store_added`): a hole filled or the slot at
-/// the length appended, in place, under the held index-free chain proof and the array's write
-/// barrier; any other store leaves at `miss` for the VM.
-#[inline(always)]
-fn store_added<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (object, key, word): (S::Word, S::Word, S::Word),
-    miss: S::Miss,
-) -> Option<()> {
-    let records = frame.array_records(stage)?;
-    let chain = frame.index_free_chain(stage)?;
-    frame.array_store_gate(stage, object, word, miss)?;
-    super::elements::store_added(stage, records, chain, (object, key, word), miss)
-}
-
-/// `base[key] = value`: the present dense element replaced in place where the array owns its
-/// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
-/// else the VM's store; a typed array's element where the frame kept the view of one.
-#[inline(always)]
-fn write<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (value, base, key): (Register, Register, Register),
-) -> Option<S::Word> {
-    #[cfg(not(stencil_build))]
-    if let Some(word) = frame.planned_element_store(stage, base, key, value) {
-        return Some(word);
-    }
-    let miss = frame.miss();
-    let object = frame.tagged(stage, base);
-    if let Some(ElementView::Typed(view)) = frame.kept_view(stage, object, true) {
-        return write_typed(stage, frame, view, (value, key));
-    }
-    let fact = frame.value_fact(value);
-    let word = frame.tagged(stage, value);
-    let key = Operand::register(key);
-    // Every operand's tagged word is made before the paths split, so the join sees only words
-    // both paths dominate.
-    let tagged_key = frame.key_word(stage, key)?;
-    frame.stored(
-        stage,
-        Owner::Register(base),
-        miss,
-        #[inline(always)]
-        |stage, frame, general| {
-            store_present(stage, frame, fact, (base, key), (object, word), general)
-        },
-        #[inline(always)]
-        |stage, frame, miss| store_added(stage, frame, (object, tagged_key, word), miss),
-    )?;
-    Some(word)
 }
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it
