@@ -155,7 +155,7 @@ pub(super) unsafe fn read_answer_in_lane(
         unsafe { call_read_in_lane(cx, target, arguments, this) }
     };
     if result.is_some() {
-        // Inline-answered reads bypass `apply_return_mode`, so clear stale multi-return state.
+        // Inline-answered reads bypass `settle_return_count`, so clear stale multi-return state.
         unsafe { vm(cx) }.reset_extra_returns_if_set();
     }
     result

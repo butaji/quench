@@ -46,26 +46,27 @@ impl Vm {
         self.call.last_return_count
     }
 
-    /// Fast inline guard run before non-tail returns to avoid stale trailing return state.
-    #[inline]
-    pub fn reset_extra_returns_if_set(&mut self) {
-        if self.call.last_return_count != SINGLE_RETURN_COUNT {
-            self.clear_extra_returns_cold();
-        }
-    }
-
-    /// Updates multi-return state according to an `Op::Return` instruction's `b` mode operand.
+    /// The value count a `Return` leaves its caller: zero for a `Return` of no values
+    /// (`RETURN_NO_VALUES` in field B), else one, clearing any stale trailing values.
     #[inline(always)]
-    pub fn apply_return_mode(&mut self, mode: u16) {
-        if mode == crate::bytecode::RETURN_MODE_SINGLE {
-            self.reset_extra_returns_if_set();
-        } else if mode == crate::bytecode::RETURN_MODE_EMPTY {
+    pub fn settle_return_count(&mut self, flag: Register) {
+        if flag == crate::bytecode::RETURN_NO_VALUES {
             if self.call.last_return_count > SINGLE_RETURN_COUNT {
                 self.set_empty_return_cold();
             } else {
                 self.call.last_return_count = 0;
                 self.call.return_gen = self.call.return_gen.wrapping_add(1);
             }
+        } else {
+            self.reset_extra_returns_if_set();
+        }
+    }
+
+    /// Fast inline guard run before non-tail returns to avoid stale trailing return state.
+    #[inline]
+    pub fn reset_extra_returns_if_set(&mut self) {
+        if self.call.last_return_count != SINGLE_RETURN_COUNT {
+            self.clear_extra_returns_cold();
         }
     }
 

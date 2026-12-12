@@ -235,6 +235,11 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_a(),
             },
             Op::Nop => Self::Nop,
+            // A `Return` of no values settles the value count, which only the tiers' general
+            // returns do (`Vm::settle_return_count`).
+            Op::Return if instruction.register_b() == crate::bytecode::RETURN_NO_VALUES => {
+                return None;
+            }
             _ => Self::Return {
                 source: instruction.register_a(),
             },

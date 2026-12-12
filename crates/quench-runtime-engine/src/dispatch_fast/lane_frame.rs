@@ -302,9 +302,9 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The lane context whose completion a raw `WasmReturn64` row hands its returned word
     /// (`lane_complete_wasm_activation`), where the row is one (`returns_raw_row`). `None` otherwise.
     wasm_return: Option<*mut LaneContext>,
-    /// The lane context, leaf form (`return_form`), and mode (`i.b`) of a `Return` record,
+    /// The lane context and leaf form (`return_form`) of a `Return` record,
     /// where the row is one: its completion in the lane is `Frame::ret`. `None` otherwise.
-    returns: Option<(*mut LaneContext, u8, u16)>,
+    returns: Option<(*mut LaneContext, u8)>,
     /// The row's double result keeps its double bits, not an int32 canonical form: set for a fused
     /// record's raw producer (its `mode` raw mask: `raw_bit(0)` for `A`, or a last link with `MODE_RAW_OUT`),
     /// whose one reader is the next Number row. A NaN still canonicalizes (`write`).

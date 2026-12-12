@@ -96,7 +96,6 @@ fn write_field(
         | FieldLayout::ElementCount
         | FieldLayout::SignedConstant
         | FieldLayout::WasmPayloadType
-        | FieldLayout::ReturnMode
         | FieldLayout::CacheSiteIndex
         | FieldLayout::StaticOffset
         | FieldLayout::WideIndexChunk

@@ -44,8 +44,9 @@ impl<'a> ScanCursor<'a> {
     /// The number a primitive `LoadConst` loads.
     #[inline]
     pub(super) fn number(self, load: &WideInstruction) -> Option<f64> {
-        match self.constants.get(load.constant_index()) {
-            Some(Constant::Number(number)) if load.op() == Op::LoadConst => Some(*number),
+        let index = load.immediate_as(ImmediateRole::ConstantIndex)?;
+        match (load.op(), self.constants.get(index as usize)) {
+            (Op::LoadConst, Some(Constant::Number(number))) => Some(*number),
             _ => None,
         }
     }
@@ -114,17 +115,17 @@ impl InitializerScan {
     pub(super) fn held_fields_skip(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [test, jump] = cursor.window::<HELD_FIELDS_SKIP_RECORDS>()?;
         let receiver = self.receiver_register()?;
-        // The jump's target is an operand only once the record is known to be the `JumpTrue`.
+        let end = jump.immediate_as(ImmediateRole::JumpTarget)?;
         if test.op() != Op::ConstantFieldsHeld
-            || test.register_b() != receiver
+            || test.register_in(InstructionField::B) != Some(receiver)
             || jump.op() != Op::JumpTrue
-            || jump.register_a() != test.result_register()
+            || jump.register_in(InstructionField::A) != test.defined_register()
         {
             return None;
         }
         cursor
             .instructions
-            .get(cursor.pc + HELD_FIELDS_SKIP_RECORDS..jump.jump_target() as usize)?
+            .get(cursor.pc + HELD_FIELDS_SKIP_RECORDS..end as usize)?
             .iter()
             .all(|record| {
                 record.op().traits().has(Traits::CONSTANT_LOAD)
@@ -197,11 +198,11 @@ impl InitializerScan {
         }
         let p = cursor.parameter(jump.register_a())?;
         let k = cursor.number(load)?;
-        let copied = copy.result_register();
+        let copied = copy.defined_register();
         let shaped = conditional_jump_shaped(cursor, jump, copy, skip, p)
-            && load.result_register() == copied
+            && load.defined_register() == copied
             && set.stores_to_this()
-            && set.register_a() == copied;
+            && Some(set.register_a()) == copied;
         if !shaped || self.fallbacks[usize::from(p)].is_some() {
             return None;
         }

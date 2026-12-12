@@ -22,9 +22,9 @@ impl WideInstruction {
     /// fused numeric store target, and local operands. Every frame-local access names its
     /// slot one of these ways.
     pub(crate) fn addressed_local_slots(self) -> impl Iterator<Item = u16> {
-        let immediate = (self.op().immediate_role() == ImmediateRole::LocalSlot)
-            .then(|| u16::try_from(self.local_slot()).ok())
-            .flatten();
+        let immediate = self
+            .immediate_as(ImmediateRole::LocalSlot)
+            .and_then(|slot| u16::try_from(slot).ok());
         let operands = InstructionField::ALL
             .iter()
             .copied()

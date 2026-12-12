@@ -59,21 +59,21 @@ impl Emitter<'_, '_> {
     }
 
     /// The block a row's failed check goes to (`closed::ClosedPlans::trap`): one per function, which restarts the run
-    /// as the engine's (`trap`). `None` where the analysis assumed nothing, so no check restarts the run.
+    /// as the engine's (`trap`, emitted once the function's other blocks are closed: `fill_trap_block`). `None` where
+    /// the analysis assumed nothing, so no check restarts the run.
     pub(super) fn trap_block(&mut self) -> Option<ir::Block> {
         if !self.module.analysis.facts.restarts {
             return None;
         }
-        if self.trap_block.is_none() {
-            let (block, current) = (self.b.create_block(), self.b.current_block());
+        Some(*self.trap_block.get_or_insert_with(|| self.b.create_block()))
+    }
+
+    /// Emits the restart of the trap block a check asked for, after every other block is filled.
+    pub(super) fn fill_trap_block(&mut self) {
+        if let Some(block) = self.trap_block {
             self.b.switch_to_block(block);
             self.trap();
-            if let Some(current) = current {
-                self.b.switch_to_block(current);
-            }
-            self.trap_block = Some(block);
         }
-        self.trap_block
     }
 
     /// The int32 a binary64 `number` holds exactly, else a restart as the engine's run: past int32, a fraction, NaN

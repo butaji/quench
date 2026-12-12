@@ -178,5 +178,6 @@ pub(super) fn returns_undefined(
 ) -> bool {
     undefined_const_load(undefined, constants)
         && completion.op() == Op::Return
+        && !completion.returns_no_values()
         && completion.register_a() == undefined.result_register()
 }

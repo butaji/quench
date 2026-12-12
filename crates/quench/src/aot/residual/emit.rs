@@ -141,6 +141,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         for copy in 0..self.copies.len() {
             self.emit_copy(copy)?;
         }
+        self.fill_trap_block();
         if self.call_unkilled {
             return Err(format!(
                 "function {} calls where its field table does not kill",

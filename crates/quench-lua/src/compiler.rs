@@ -18,7 +18,9 @@ use crate::ast::{FuncBody, Span};
 use crate::parser::parse_chunk;
 use capture_scan::FnScan;
 use quench_runtime::bytecode::{Emit as _, Operations as _};
-use quench_runtime::bytecode::{KeyRule, LocalRegister, ProgramBuilder, Register, ResidualProgram};
+use quench_runtime::bytecode::{
+    KeyRule, LocalRegister, ProgramBuilder, RETURN_ONE_VALUE, Register, ResidualProgram,
+};
 pub(crate) use scope::INTERNAL_HELPER_PREFIX;
 use scope::{FnState, LabelDef, PendingGoto, VarStorage};
 
@@ -99,7 +101,7 @@ fn custom_env_wrapper(wrapper_id: u32, chunk_id: u32) -> FnState {
     });
     let cl_reg = wrapper_fn.alloc_reg();
     wrapper_fn.code.emit_make_closure(cl_reg, chunk_id);
-    wrapper_fn.code.emit_return(cl_reg, quench_runtime::bytecode::RETURN_MODE_SINGLE);
+    wrapper_fn.code.emit_return(cl_reg, RETURN_ONE_VALUE);
     wrapper_fn
 }
 

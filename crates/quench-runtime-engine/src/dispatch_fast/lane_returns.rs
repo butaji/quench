@@ -100,6 +100,22 @@ return_handler! {
     }
 }
 
+return_handler! {
+    /// A `Return` record's miss: a record of no values, which the staged decoder refuses
+    /// (`RETURN_NO_VALUES`), settles its count and completes as the decoded record does
+    /// (`return_counted_in_lane`); any other return takes `return_general_in_lane`.
+    pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view) {
+        if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
+            // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
+            unsafe { (*(*cx).vm).settle_return_count(i.b) };
+            if let Some(resumed) = completions::return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
+                resume!(cx, resumed)
+            }
+        }
+        sibling!(cx, return_general_in_lane, r, ip, view)
+    }
+}
+
 lane_handler! {
     /// The return past the common one (`complete_past_op_in_lane`): another
     /// program's activation or leaf, which a cross-module return hits once before
@@ -108,12 +124,8 @@ lane_handler! {
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
         // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).apply_return_mode(i.b) };
-        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
-            Value::UNDEFINED
-        } else {
-            r.get(i.a)
-        };
+        unsafe { (*(*cx).vm).settle_return_count(i.b) };
+        let value = r.get(i.a);
         let (callee_base, script) = unsafe { ((*cx).base, (*cx).script_calls) };
         if !unsafe { (*cx).leaf.call }.is_null() {
             let form = unsafe { (*cx).leaf.form };
@@ -146,12 +158,8 @@ lane_handler! {
     #[inline(never)]
     pub(super) fn return_cross_in_lane<>(cx, r, ip, i, view) {
         // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).apply_return_mode(i.b) };
-        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
-            Value::UNDEFINED
-        } else {
-            r.get(i.a)
-        };
+        unsafe { (*(*cx).vm).settle_return_count(i.b) };
+        let value = r.get(i.a);
         if !unsafe { (*cx).leaf.call }.is_null() {
             let form = unsafe { (*cx).leaf.form };
             if let Some(returned) = complete_leaf_in_lane(cx, value, form) {
@@ -170,11 +178,7 @@ lane_handler! {
     #[cold]
     #[inline(never)]
     pub(super) fn return_cross_fallback_in_lane<>(cx, r, ip, i, view) {
-        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
-            Value::UNDEFINED
-        } else {
-            r.get(i.a)
-        };
+        let value = r.get(i.a);
         if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
             &mut completions::LaneChain { cx },
             value,
@@ -234,11 +238,7 @@ lane_handler! {
     /// general step's (`Vm::step` of the `Return` record, which leaves the lane to pop the frame).
     #[inline(never)]
     pub(super) fn return_other_in_lane<>(cx, r, ip, i, view) {
-        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
-            Value::UNDEFINED
-        } else {
-            r.get(i.a)
-        };
+        let value = r.get(i.a);
         if let Some(resumed) = complete_native_step_in_lane(cx, value) {
             resume!(cx, resumed)
         }

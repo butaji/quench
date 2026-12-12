@@ -273,10 +273,19 @@ pub(crate) fn return_record_in_lane<const LEAF: u8>(
     cx: *mut LaneContext,
     window: Registers,
     value: Value,
-    mode: u16,
 ) -> Option<Resumed> {
     // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-    unsafe { (*(*cx).vm).apply_return_mode(mode) };
+    unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
+    return_counted_in_lane::<LEAF>(cx, window, value)
+}
+
+/// `return_record_in_lane` of a record whose value count is settled (`Vm::settle_return_count`).
+#[inline(always)]
+pub(crate) fn return_counted_in_lane<const LEAF: u8>(
+    cx: *mut LaneContext,
+    window: Registers,
+    value: Value,
+) -> Option<Resumed> {
     let one_op = quench_runtime::staged::call_return::step_return_one_op_of(
         &mut LaneScriptReturn::<LEAF> { cx, window },
         value,

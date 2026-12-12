@@ -10,8 +10,8 @@ pub(in crate::compile) fn protected_positions(
     let mut protected = region_boundaries(code.len(), handlers, parameter_end_pc, binding_sites);
     for instruction in code {
         let instruction = widen(*instruction, wide);
-        if instruction.op().immediate_role() == ImmediateRole::JumpTarget {
-            protected.insert(instruction.jump_target() as usize);
+        if let Some(target) = instruction.immediate_as(ImmediateRole::JumpTarget) {
+            protected.insert(target as usize);
         }
     }
     protected

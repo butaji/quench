@@ -132,7 +132,7 @@ fusion_recipes! {
     // Its pairs are derived, not listed: every op whose row declares a returnable result
     // (`ResultLayout::allows_return`) followed by the `Return` of that result (`rules_for`).
     ReturnResult => |mut first: Instr, second: Instr, _: &mut SiteTable<'_, FieldSite>| {
-        if second.b() != crate::bytecode::RETURN_MODE_SINGLE
+        if second.b() != crate::bytecode::RETURN_ONE_VALUE
             || first.result_register() != second.register_a()
         {
             return None;

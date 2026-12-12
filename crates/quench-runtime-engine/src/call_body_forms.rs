@@ -221,8 +221,9 @@ pub(crate) fn leaf_body(
     let (mut this, mut captures) = (false, false);
     for (pc, instruction) in body.instructions().enumerate() {
         let reads = leaf_reads(instruction, body, code, &private)?;
-        if instruction.op().immediate_role() == ImmediateRole::JumpTarget
-            && instruction.imm() as usize <= pc
+        if instruction
+            .immediate_as(ImmediateRole::JumpTarget)
+            .is_some_and(|target| target as usize <= pc)
         {
             return None;
         }
