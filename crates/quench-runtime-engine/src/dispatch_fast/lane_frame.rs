@@ -335,7 +335,7 @@ pub(crate) use fused::{chain_row, fused_row, is_window_row};
 #[cfg(feature = "lane")]
 pub(crate) use fused::{fuse_chains, fuse_rows};
 
-// `generated_row`'s body, once per shard (`generated_row_shard`).
+// `generated_row`'s body, once per shard (`row_shard`).
 /// Whether a generated row's frame trusts the activation's `this`: an untrusted shard reads this,
 /// `trusted_this_rows` declares its own.
 const TRUSTS_THIS: bool = false;

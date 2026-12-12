@@ -40,8 +40,8 @@ row_table! {
     (ObjectPrototype, "__defineSetter__", ObjectPrototypeDefineSetter, 2),
     (ObjectPrototype, "isPrototypeOf", ObjectPrototypeIsPrototypeOf, 1),
     // `Function.prototype`, in installation order (`[Symbol.hasInstance]` is symbol-keyed, not a row).
-    (FunctionPrototype, "call", FunctionCall, 1),
-    (FunctionPrototype, "apply", FunctionApply, 2),
+    (FunctionPrototype, "call", FunctionCall, 1, FORWARDS),
+    (FunctionPrototype, "apply", FunctionApply, 2, FORWARDS_LIST),
     (FunctionPrototype, "bind", FunctionBind, 1),
     (FunctionPrototype, "toString", FunctionToString, 0),
     // `Reflect`, in installation order.

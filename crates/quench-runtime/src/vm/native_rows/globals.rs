@@ -16,11 +16,21 @@ pub const MATH_CONSTANTS: [(&str, f64); 8] = [
 ];
 
 /// What a global holder is: a namespace object, or a constructor function with the holder of its
-/// `prototype` object, if the rows name one.
+/// `prototype` object, if the rows name one, and what its construction makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Global {
     Namespace,
-    Constructor(Option<Holder>),
+    Constructor(Option<Holder>, Made),
+}
+
+/// What constructing a realm constructor makes, as far as running no guest code: a fresh record
+/// of its prototype holding its arguments as elements (`Array`), its object argument or else a
+/// fresh record (`Object`), or what code the abstract solve does not see makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Made {
+    Elements,
+    Wraps,
+    Opaque,
 }
 
 /// The holders the realm binds as globals, by global name.
@@ -31,43 +41,47 @@ pub const GLOBAL_HOLDERS: [(&str, Holder, Global); 12] = [
     (
         "Array",
         Holder::ArrayConstructor,
-        Global::Constructor(Some(Holder::ArrayPrototype)),
+        Global::Constructor(Some(Holder::ArrayPrototype), Made::Elements),
     ),
     (
         "String",
         Holder::StringConstructor,
-        Global::Constructor(Some(Holder::StringPrototype)),
+        Global::Constructor(Some(Holder::StringPrototype), Made::Opaque),
     ),
     (
         "Number",
         Holder::NumberConstructor,
-        Global::Constructor(Some(Holder::NumberPrototype)),
+        Global::Constructor(Some(Holder::NumberPrototype), Made::Opaque),
     ),
     (
         "Object",
         Holder::ObjectConstructor,
-        Global::Constructor(Some(Holder::ObjectPrototype)),
+        Global::Constructor(Some(Holder::ObjectPrototype), Made::Wraps),
     ),
     (
         "Date",
         Holder::DateConstructor,
-        Global::Constructor(Some(Holder::DatePrototype)),
+        Global::Constructor(Some(Holder::DatePrototype), Made::Opaque),
     ),
     (
         "Symbol",
         Holder::SymbolConstructor,
-        Global::Constructor(Some(Holder::SymbolPrototype)),
+        Global::Constructor(Some(Holder::SymbolPrototype), Made::Opaque),
     ),
-    ("Proxy", Holder::ProxyConstructor, Global::Constructor(None)),
+    (
+        "Proxy",
+        Holder::ProxyConstructor,
+        Global::Constructor(None, Made::Opaque),
+    ),
     (
         "Promise",
         Holder::PromiseConstructor,
-        Global::Constructor(Some(Holder::PromisePrototype)),
+        Global::Constructor(Some(Holder::PromisePrototype), Made::Opaque),
     ),
     (
         "Uint8Array",
         Holder::Uint8ArrayConstructor,
-        Global::Constructor(Some(Holder::Uint8ArrayPrototype)),
+        Global::Constructor(Some(Holder::Uint8ArrayPrototype), Made::Opaque),
     ),
 ];
 
