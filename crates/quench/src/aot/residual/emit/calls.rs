@@ -207,15 +207,20 @@ impl<'a, 'f> Emitter<'a, 'f> {
             ),
             // Standard input's next line; `createInterface`'s interface, a value the build holds whole (`stdin_lines`).
             Val::LineNext => self.next_line(),
-            // Lua's `print` writes its line; any other Lua host function's call is its one argument's value, or
-            // `undefined` the build holds (`builtins::host_call`).
+            // Lua's `print` writes its line; any other Lua host function's call is its one argument's value, or a
+            // value the build holds (`builtins::host_call`).
             Val::HostFunction(function) if function == quench_lua::stdlib::PRINT_ID.0 => {
                 self.log_call(state, call.window)
             }
             Val::HostFunction(function) if function == quench_lua::stdlib::ERROR_ID.0 => {
                 self.lua_error(call.pc, state, call.window)
             }
-            Val::HostFunction(_) if call.window.count == 0 => Ok(Held::Known),
+            // `load`'s chunk, a closure of no parent, holds no word (`builtins::host_call`).
+            Val::HostFunction(function)
+                if call.window.count == 0 || function == quench_lua::stdlib::LOAD_ID.0 =>
+            {
+                Ok(Held::Known)
+            }
             Val::HostFunction(_) => {
                 let kind = kinds::register(state, call.window.base)?;
                 Ok(self.read(usize::from(call.window.base), &kind))

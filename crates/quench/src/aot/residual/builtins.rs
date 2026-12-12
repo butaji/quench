@@ -63,8 +63,8 @@ pub(super) fn lua_value(global: &str) -> Option<Val> {
 }
 
 /// The host function of the Lua realm a global binds, where the residual answers its call (`host_call`): the return
-/// row (`HostIntrinsic::ReturnMulti`), `assert` (`ReturnMultiIfFirstHolds`), `tonumber`, `print`, `error` and
-/// `setmetatable` (`metatables::call`).
+/// row (`HostIntrinsic::ReturnMulti`), `assert` (`ReturnMultiIfFirstHolds`), `tonumber`, `print`, `error`, `load`
+/// and `setmetatable` (`metatables::call`).
 pub(super) fn lua_function(global: &str) -> Option<Val> {
     quench_lua::stdlib::global_function(global)
         .filter(|function| {
@@ -79,10 +79,11 @@ pub(super) fn lua_function(global: &str) -> Option<Val> {
 }
 
 /// The Lua host functions whose calls the residual answers besides a return (`host_call`).
-const ANSWERED: [quench_runtime::HostFunctionId; 3] = [
+const ANSWERED: [quench_runtime::HostFunctionId; 4] = [
     quench_lua::stdlib::TONUMBER_ID,
     quench_lua::stdlib::PRINT_ID,
     quench_lua::stdlib::ERROR_ID,
+    quench_lua::stdlib::LOAD_ID,
 ];
 
 /// The answer of Lua host function `function` called with `arguments`, each the value of its one argument or
@@ -95,10 +96,18 @@ const ANSWERED: [quench_runtime::HostFunctionId; 3] = [
 /// - `error` raises (`raised`).
 /// - `tonumber` of a number is that number, of `nil` is `nil` (`base::host_tonumber`). Of a run-time string it
 ///   declines (`TONUMBER_OF_TEXT`).
-pub(super) fn host_call(function: u32, arguments: &[Val]) -> Result<Val, String> {
+/// - `load` of a literal text is the chunk `program` compiled for it (`load`).
+pub(super) fn host_call(
+    program: &quench_runtime::ResidualProgram,
+    function: u32,
+    arguments: &[Val],
+) -> Result<Val, String> {
     let function = quench_runtime::HostFunctionId(function);
     if function == quench_lua::stdlib::TONUMBER_ID {
         return to_number(arguments);
+    }
+    if function == quench_lua::stdlib::LOAD_ID {
+        return load(program, arguments);
     }
     if function == quench_lua::stdlib::PRINT_ID {
         return print(arguments);
@@ -149,6 +158,20 @@ fn assert_of(value: &Val) -> Result<Val, String> {
         Val::Unset => Ok(Val::Unset),
         value if value.always_truthy() => Ok(*value),
         other => Err(format!("assert of {other:?}, whose truthiness no kind proves")),
+    }
+}
+
+/// `load(text)` of a text the build holds: the closure of the function the front-end compiled from it
+/// (`quench_lua::compiler::literal_chunk`), as runtime `load` compiles it with `_ENV` the realm's global table. A
+/// closure of no parent holds no word, and the closures each call makes differ only in identity, which no row reads.
+/// A text with no such function (one that does not compile, where `load` answers `nil` and the message) declines.
+fn load(program: &quench_runtime::ResidualProgram, arguments: &[Val]) -> Result<Val, String> {
+    match arguments {
+        [Val::Unset] => Ok(Val::Unset),
+        [Val::Text(text)] => quench_lua::compiler::literal_chunk(program, &text.get())
+            .map(Val::Closure)
+            .ok_or_else(|| format!("load of {:?}, no chunk of the program", text.get())),
+        arguments => Err(format!("load of {arguments:?}")),
     }
 }
 

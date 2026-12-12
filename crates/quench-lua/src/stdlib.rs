@@ -19,7 +19,9 @@ pub(crate) mod table_co;
 
 pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
 pub use base::error_location;
-pub use registry::{ERROR_ID, METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID, function_intrinsic, global_function};
+pub use registry::{
+    ERROR_ID, LOAD_ID, METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID, function_intrinsic, global_function,
+};
 use registry::LUA_HOST_FUNCTIONS;
 use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use std::time::Instant;

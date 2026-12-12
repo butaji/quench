@@ -34,7 +34,7 @@ pub(in crate::aot::residual) fn call(
     if let Some(value) = text_call(cx, state, at, &callee, &arguments)? {
         return Ok(value);
     }
-    if let Some(value) = builtin_call(state, at, &callee, &arguments)? {
+    if let Some(value) = builtin_call(cx, state, at, &callee, &arguments)? {
         return Ok(value);
     }
     if let Some(value) = heap_call(cx, &arguments, out, &callee)? {
@@ -328,6 +328,7 @@ fn substr(state: &[Val], instruction: WideInstruction, arguments: &[Val]) -> Res
 /// A call of a constructor, a builtin of the global object, a Number method, or a host row. `None` for any other
 /// callee.
 fn builtin_call(
+    cx: &Context<'_>,
     state: &[Val],
     (pc, instruction): At,
     callee: &Val,
@@ -355,7 +356,7 @@ fn builtin_call(
             arguments,
         )?,
         Val::HostFunction(function) => {
-            crate::aot::residual::builtins::host_call(*function, arguments)?
+            crate::aot::residual::builtins::host_call(cx.program, *function, arguments)?
         }
         _ => return Ok(None),
     }))

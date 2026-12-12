@@ -209,6 +209,14 @@ const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[PRINT_ID.0 as usize].name.as_bytes(),
     b"print"
 ));
+/// `load`, whose call of a literal text a projection answers with the chunk compiled ahead of it
+/// (`compiler::literal_chunk`).
+pub const LOAD_ID: HostFunctionId = HostFunctionId(26);
+
+const _: () = assert!(bytes_eq(
+    LUA_HOST_FUNCTIONS[LOAD_ID.0 as usize].name.as_bytes(),
+    super::base_load::LOAD_GLOBAL.as_bytes()
+));
 const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize].name.as_bytes(),
     b"co_wrap_call"
