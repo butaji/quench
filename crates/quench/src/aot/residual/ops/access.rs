@@ -100,6 +100,11 @@ pub(in crate::aot::residual) fn element(
         Keyed::Named(atom) => super::super::heap::load_field(cx, &base, atom),
         Keyed::Unsolved => Ok(Val::Unset),
         Keyed::Element => indexed_element(cx, (pc, state), rels, instruction, base),
+        Keyed::Valued => match (base, operand(cx, state, instruction.operand_c())?) {
+            (Val::Argv, key) if Realm::of(cx.program).reads_argument(&key) => Ok(Val::Argument),
+            (Val::Unset, _) => Ok(Val::Unset),
+            (base, key) => Err(format!("a table entry of {base:?} at {key:?}")),
+        },
     }
 }
 
@@ -132,7 +137,7 @@ fn indexed_element(
     };
     match (base, key) {
         (Val::Array(function, pc), _) if bounded => Ok(cx.facts.values((function, pc))),
-        (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
+        (Val::Argv, index) if Realm::of(cx.program).reads_argument(&index) => Ok(Val::Argument),
         (Val::Array(function, pc), key) => {
             array_element(cx, state, instruction, (function, pc), key)
         }

@@ -28,7 +28,6 @@ fn facts(registers: u16, params: u16) -> DirectFacts {
     DirectFacts {
         callee: 7,
         cell: 0x1000,
-        validity: 5,
         facts: cell,
         call: 0x3000,
         caller_base: 0x4000,
@@ -193,10 +192,9 @@ fn a_direct_chain_is_spills_direct_helper_reloads_with_the_direct_row_skipping_t
         (
             record.callee,
             record.cell,
-            record.expected,
             record.result_register
         ),
-        (7, 0x1000, 5, 6)
+        (7, 0x1000, 6)
     );
     assert_eq!(chain.parts[spills.len() + 2].holes[0], SLOT);
 }

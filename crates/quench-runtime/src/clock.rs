@@ -38,7 +38,7 @@ pub fn is_virtual() -> bool {
 /// The instant the virtual clock counts from, taken on first use.
 fn virtual_base() -> Instant {
     static BASE: OnceLock<Instant> = OnceLock::new();
-    *BASE.get_or_init(Instant::now)
+    *BASE.get_or_init(host_instant)
 }
 
 /// Nanoseconds of virtual time after a read, which moves the clock one step.
@@ -46,12 +46,18 @@ fn virtual_tick() -> u64 {
     VIRTUAL_NS.fetch_add(VIRTUAL_STEP_NS, Ordering::Relaxed) + VIRTUAL_STEP_NS
 }
 
+/// The host's real monotonic instant, never virtual: deadlines a thread blocks on and diagnostic
+/// timings, which must agree with the operating system's sleeps.
+pub fn host_instant() -> Instant {
+    Instant::now()
+}
+
 /// The monotonic instant now.
 pub fn instant_now() -> Instant {
     if is_virtual() {
         virtual_base() + Duration::from_nanos(virtual_tick())
     } else {
-        Instant::now()
+        host_instant()
     }
 }
 

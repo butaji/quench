@@ -55,7 +55,7 @@ impl Vm {
     ) -> Option<CompiledProgram> {
         let _ = unit;
         let code = self.programs.get(program)?;
-        let compile_started = diagnostics_enabled.then(std::time::Instant::now);
+        let compile_started = diagnostics_enabled.then(quench_runtime::clock::host_instant);
         let compile_rejections =
             diagnostics_enabled.then(|| std::cell::RefCell::new(vec![None; code.functions.len()]));
         let (mut analysis, plans) = self.settle_compile(
@@ -427,7 +427,7 @@ fn optimized_body(
     index: usize,
 ) -> Option<(usize, ir::Function, ir::Function)> {
     let full_plan = settled.full_plans[index].as_ref()?;
-    let body_build_started = diagnostics_enabled.then(std::time::Instant::now);
+    let body_build_started = diagnostics_enabled.then(quench_runtime::clock::host_instant);
     let body_memory_before = body_build_started.and_then(|_| jit_memory_snapshot());
     let admitted = admission::specialize(admission::UnitRequest {
         kind: admission::UnitKind::Wasm,

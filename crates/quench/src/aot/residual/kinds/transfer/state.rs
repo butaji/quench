@@ -72,6 +72,22 @@ pub(in crate::aot::residual) fn present(kind: &Val) -> bool {
     )
 }
 
+/// The truthiness rule of branch `instruction`, as the runtime's row decodes it (`Operation::JumpIf`).
+pub(in crate::aot::residual) fn branch_rule(instruction: WideInstruction) -> TruthRule {
+    quench_runtime::staged::meaning_facts::jump_if_parts(
+        Operation::<u64, ()>::of(instruction).as_ref(),
+    )
+    .map_or(TruthRule::Coercive, |(.., rule)| rule)
+}
+
+/// The edge truthiness branch `instruction` takes where its register's kind in `state` decides it (`Val::truth_under`).
+pub(in crate::aot::residual) fn branch_truth(
+    state: &[Val],
+    instruction: WideInstruction,
+) -> Result<Option<bool>, String> {
+    Ok(register(state, instruction.register_a())?.truth_under(branch_rule(instruction)))
+}
+
 /// The value of `register` in `state`, which must be defined.
 pub(in crate::aot::residual) fn register(state: &[Val], register: u16) -> Result<Val, String> {
     match state.get(usize::from(register)) {
