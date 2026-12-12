@@ -34,14 +34,7 @@ impl Vm {
         self.set_property_attributes(
             target,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
     }
 
@@ -83,14 +76,7 @@ impl Vm {
             global,
             name,
             constructor,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         )?;
         Ok(())
     }

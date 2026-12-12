@@ -256,7 +256,7 @@ impl Val {
     pub(in crate::aot::residual) fn range(&self) -> Option<IntRange> {
         match self {
             Self::Int(range) | Self::Wrapped(range) | Self::Below(_, range) => Some(*range),
-            Self::Length(_) => IntRange::bounds(0, IntRange::FULL.max),
+            Self::Length(_) => Some(IntRange::NON_NEGATIVE),
             _ => None,
         }
     }

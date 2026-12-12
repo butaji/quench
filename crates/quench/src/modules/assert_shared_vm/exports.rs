@@ -35,13 +35,21 @@ const OPTIONS_DESCRIPTION: &str = "options";
 const OPTIONS_KEY: &str = "\0builtin:assert/kOptions";
 const ASSERT_CLASS: &str = "Assert";
 
-/// `assert.strict`'s loose names and the strict assertions they become.
-const STRICT_ALIASES: [(&str, Assertion); 4] = [
-    ("equal", Assertion::StrictEqual),
-    ("deepEqual", Assertion::DeepStrictEqual),
-    ("notEqual", Assertion::NotStrictEqual),
-    ("notDeepEqual", Assertion::NotDeepStrictEqual),
+/// `assert.strict`'s loose assertions and the strict ones they become.
+const STRICT_ALIASES: [(Assertion, Assertion); 4] = [
+    (Assertion::Equal, Assertion::StrictEqual),
+    (Assertion::DeepEqual, Assertion::DeepStrictEqual),
+    (Assertion::NotEqual, Assertion::NotStrictEqual),
+    (Assertion::NotDeepEqual, Assertion::NotDeepStrictEqual),
 ];
+
+/// The assertion `assert.strict` holds under `assertion`'s name.
+fn strict_form(assertion: Assertion) -> Assertion {
+    STRICT_ALIASES
+        .iter()
+        .find(|(loose, _)| *loose == assertion)
+        .map_or(assertion, |&(_, strict)| strict)
+}
 
 fn assertion_function(c: &mut Context<'_>, assertion: Assertion) -> Result<RootId, RootedError> {
     let data = c.number(assertion.code());
@@ -75,29 +83,33 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     for &(assertion, function) in &functions {
         put(c, module, assertion.name(), function)?;
     }
-    let strict = assertion_function(c, Assertion::Strict)?;
-    put(c, strict, "AssertionError", error_class)?;
-    for &(assertion, function) in &functions {
-        let alias = STRICT_ALIASES
-            .iter()
-            .find(|(name, _)| *name == assertion.name())
-            .map(|&(_, target)| target);
-        let function = match alias {
-            Some(target) => functions
-                .iter()
-                .find(|(candidate, _)| *candidate == target)
-                .map(|&(_, function)| function)
-                .unwrap_or(function),
-            None => function,
-        };
-        put(c, strict, assertion.name(), function)?;
-    }
-    put(c, strict, ASSERT_CLASS, class)?;
-    put(c, strict, "strict", strict)?;
+    let strict = strict_object(c, &functions, error_class, class)?;
     put(c, module, "strict", strict)?;
     put(c, module, ASSERT_CLASS, class)?;
     cache(c, MODULE_KEY, module)?;
     Ok(module)
+}
+
+/// `assert.strict`: the module's assertions under their names, each loose one in its strict form.
+fn strict_object(
+    c: &mut Context<'_>,
+    functions: &[(Assertion, RootId)],
+    error_class: RootId,
+    class: RootId,
+) -> Result<RootId, RootedError> {
+    let strict = assertion_function(c, Assertion::Strict)?;
+    put(c, strict, "AssertionError", error_class)?;
+    for &(assertion, own) in functions {
+        let form = strict_form(assertion);
+        let function = functions
+            .iter()
+            .find(|(candidate, _)| *candidate == form)
+            .map_or(own, |&(_, function)| function);
+        put(c, strict, assertion.name(), function)?;
+    }
+    put(c, strict, ASSERT_CLASS, class)?;
+    put(c, strict, "strict", strict)?;
+    Ok(strict)
 }
 
 /// `Assert`, whose prototype carries the module's assertions (and an `ok` of its own).
@@ -205,9 +217,9 @@ pub(crate) fn assert_constructor(
     c.define_data_property_rooted(instance, symbol, options, false, false, false)?;
     let strict = get(c, options, "strict")?;
     if c.truthy_rooted(strict)? {
-        for (loose, aliased) in STRICT_ALIASES {
-            let function = get(c, instance, aliased.name())?;
-            put(c, instance, loose, function)?;
+        for (loose, strict) in STRICT_ALIASES {
+            let function = get(c, instance, strict.name())?;
+            put(c, instance, loose.name(), function)?;
         }
     }
     Ok(instance)

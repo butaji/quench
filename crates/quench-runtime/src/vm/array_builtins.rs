@@ -89,14 +89,7 @@ impl Vm {
         self.set_property_attributes(
             array,
             PropertyKey::string(length_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
     }
 
@@ -106,14 +99,7 @@ impl Vm {
         self.set_property_attributes(
             array,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
     }
 
@@ -131,14 +117,7 @@ impl Vm {
             self.set_property_attributes(
                 prototype,
                 PropertyKey::symbol(iterator_symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::BUILTIN,
             );
         }
         Ok(())
@@ -163,14 +142,7 @@ impl Vm {
         self.set_property_attributes(
             array_proto,
             PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }

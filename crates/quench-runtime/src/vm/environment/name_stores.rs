@@ -319,14 +319,7 @@ impl Vm {
         self.set_property_attributes(
             self.realm.globals,
             PropertyKey::string(atom),
-            PropertyAttributes {
-                writable: true,
-                enumerable: true,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::data(true, true, false),
         );
     }
 

@@ -44,14 +44,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }
@@ -115,14 +108,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         self.install_builtin_to_string_tag(prototype, "AsyncGenerator")?;
         Ok(())

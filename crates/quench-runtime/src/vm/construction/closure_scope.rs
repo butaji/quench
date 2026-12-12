@@ -4,15 +4,6 @@
 //! shapes after (`ClosureShapes`).
 use super::*;
 
-/// The attributes of a closure's own `length` and `name`.
-const FUNCTION_METADATA_ATTRIBUTES: PropertyAttributes = PropertyAttributes {
-    writable: false,
-    enumerable: false,
-    configurable: true,
-    accessor: false,
-    getter: None,
-    setter: None,
-};
 
 /// What a closure of function `id` in `realm` is made of apart from its environment.
 struct ClosureParts {
@@ -368,7 +359,7 @@ impl Vm {
             function,
             length,
             parts.length_value,
-            FUNCTION_METADATA_ATTRIBUTES,
+            PropertyAttributes::READ_ONLY,
         )?;
         let length_shape = self.closure_shape(function);
         let name = self.atom.runtime.name;
@@ -376,7 +367,7 @@ impl Vm {
             function,
             name,
             parts.name_value,
-            FUNCTION_METADATA_ATTRIBUTES,
+            PropertyAttributes::READ_ONLY,
         )?;
         let name_shape = self.closure_shape(function);
         let prototype_atom = self.known_prototype_atom();

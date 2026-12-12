@@ -300,14 +300,7 @@ impl Vm {
         self.set_property_attributes(
             this,
             PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         Ok(())
     }
