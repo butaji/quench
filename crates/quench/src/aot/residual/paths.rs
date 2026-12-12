@@ -4,7 +4,7 @@
 use super::kinds::Context;
 use quench_runtime::bytecode::{ControlFlowLayout, FieldLookup, WideInstruction};
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::copied_register;
+use quench_runtime::staged::meaning_facts::{copied_register, read_field_lookup};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
     is_get_field_opcode, is_get_index_opcode, is_inc_dec_opcode, is_load_const_opcode,
@@ -51,10 +51,7 @@ fn continues(instruction: WideInstruction) -> bool {
 
 /// The field a read takes by name from a base register (or `this`): its atom and base.
 fn field_read(instruction: WideInstruction) -> Option<(u32, Option<u16>)> {
-    if !is_get_field_opcode(instruction) {
-        return None;
-    }
-    match instruction.field_lookup()? {
+    match read_field_lookup(performed(instruction).as_ref())? {
         FieldLookup::Atom { atom, base, .. } => Some((atom, base.register_index())),
         _ => None,
     }
