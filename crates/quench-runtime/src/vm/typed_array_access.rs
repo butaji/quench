@@ -13,6 +13,10 @@ mod kind_and_bounds;
 mod value_conversion;
 
 const MAX_TYPED_ARRAY_ELEMENT_WIDTH: usize = std::mem::size_of::<u64>();
+/// The bytes of an Int16 or Uint16 element (ECMA-262 TypedArray element sizes).
+const HALF_WORD_ELEMENT_WIDTH: usize = std::mem::size_of::<u16>();
+/// The bytes of an Int32, Uint32 or Float32 element (ECMA-262 TypedArray element sizes).
+const WORD_ELEMENT_WIDTH: usize = std::mem::size_of::<u32>();
 
 pub(super) enum TypedArrayElement {
     /// A BigInt element's value modulo 2^64, two's complement (ToBigInt64 / ToBigUint64).
@@ -100,8 +104,8 @@ fn store_element(
     }
     match width {
         1 => store[start] = encoded[0],
-        2 => fixed::<2>(store, start, encoded),
-        4 => fixed::<4>(store, start, encoded),
+        HALF_WORD_ELEMENT_WIDTH => fixed::<HALF_WORD_ELEMENT_WIDTH>(store, start, encoded),
+        WORD_ELEMENT_WIDTH => fixed::<WORD_ELEMENT_WIDTH>(store, start, encoded),
         _ => fixed::<MAX_TYPED_ARRAY_ELEMENT_WIDTH>(store, start, encoded),
     }
 }

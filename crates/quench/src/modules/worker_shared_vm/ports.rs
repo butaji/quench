@@ -1,6 +1,7 @@
 //! Message channel endpoints. An endpoint is process-wide: a port transferred to another
 //! agent moves its endpoint (and the messages already queued for it) to that agent.
 
+use crate::modules::half_close::HalfClose;
 use crate::modules::napi::WakeSignal;
 use quench_runtime::SerializedValue;
 use std::collections::VecDeque;
@@ -21,10 +22,9 @@ pub(crate) struct Endpoint {
 struct EndpointState {
     inbox: VecDeque<Message>,
     peer: Weak<Endpoint>,
-    /// This end was closed; it accepts no further messages.
-    closed: bool,
-    /// The other end was closed or dropped; this port's 'close' is due.
-    peer_closed: bool, // AUDIT(TOD-2543 #62) open work order (do it, then delete this comment; never delete it unfixed): replace with the same half-close enum used by http2 connection; delete this bool.
+    /// Which ends closed: a closed end accepts no further messages, and a closed other end
+    /// makes this port's 'close' due.
+    close: HalfClose,
     /// Wake the owning VM's event loop when this endpoint receives work.
     wake: Option<Arc<WakeSignal>>,
 }
@@ -60,7 +60,7 @@ impl Endpoint {
     pub(crate) fn deliver(&self, message: Message) {
         let wake = {
             let mut state = self.lock();
-            if state.closed {
+            if state.close.is_local_closed() {
                 return;
             }
             state.inbox.push_back(message);
@@ -72,7 +72,7 @@ impl Endpoint {
     }
 
     pub(crate) fn is_closed(&self) -> bool {
-        self.lock().closed
+        self.lock().close.is_local_closed()
     }
 
     /// Associate this endpoint with the event loop that currently owns its port.
@@ -81,7 +81,7 @@ impl Endpoint {
         let has_pending = {
             let mut state = self.lock();
             state.wake = Some(Arc::clone(&wake));
-            !state.inbox.is_empty() || state.peer_closed
+            !state.inbox.is_empty() || state.close.is_remote_closed()
         };
         if has_pending {
             wake.notify();
@@ -94,7 +94,7 @@ impl Endpoint {
         if let Some(peer) = peer {
             let wake = {
                 let mut state = peer.lock();
-                if state.closed {
+                if state.close.is_local_closed() {
                     None
                 } else {
                     state.inbox.push_back(message);
@@ -116,21 +116,21 @@ impl Endpoint {
     }
 
     pub(crate) fn peer_closed(&self) -> bool {
-        self.lock().peer_closed
+        self.lock().close.is_remote_closed()
     }
 
     /// Close this end: undelivered messages are discarded and the other end's 'close' is due.
     pub(crate) fn close(&self) {
         let peer = {
             let mut state = self.lock();
-            state.closed = true;
+            state.close = state.close.close_local();
             state.inbox.clear();
             state.peer.upgrade()
         };
         if let Some(peer) = peer {
             let wake = {
                 let mut state = peer.lock();
-                state.peer_closed = true;
+                state.close = state.close.close_remote();
                 state.wake.clone()
             };
             if let Some(wake) = wake {
@@ -147,7 +147,7 @@ impl Drop for Endpoint {
         if let Some(peer) = peer {
             let wake = {
                 let mut state = peer.lock();
-                state.peer_closed = true;
+                state.close = state.close.close_remote();
                 state.wake.clone()
             };
             if let Some(wake) = wake {

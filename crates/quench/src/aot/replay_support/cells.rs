@@ -1,18 +1,17 @@
-//! The cells of a page (`collector`): how many a size class's page holds, and which one holds an address, found by a
+//! The cells of a class's run of pages (`collector`): where they end, and which one holds an address, found by a
 //! multiply where a division would cost tens of cycles per pointer the marking reads; and which size class holds an
 //! object of a given size.
 
-use super::{CLASS_BYTES, CLASSES, PAGE_BYTES, SMALL_MOST};
+use super::{CLASS_BYTES, CLASSES, PAGE_SHIFT, SMALL_MOST};
 
 /// What finding a cell under an address reads of its page's kind, in one word so one load serves the lookup: the
-/// cell's bytes, the cells a page holds (at most a page over the least cell, 2^12) and `ceil(2^32 / bytes)`. For every
-/// offset in a page and every cell size, both below 2^16, `offset * reciprocal >> RECIPROCAL_SHIFT` is the quotient
-/// exactly, so the cell takes a multiply, not a division; each reciprocal is below 2^29 (the least cell is 16 bytes).
+/// cell's bytes and `ceil(2^32 / bytes)`. For every offset in a run and every cell size, both at most 2^16 (`RUN_GROWTH_MOST`),
+/// `offset * reciprocal >> RECIPROCAL_SHIFT` is the quotient exactly, so the cell takes a multiply, not a division;
+/// each reciprocal is below 2^29 (the least cell is 16 bytes).
 #[derive(Clone, Copy)]
 pub(super) struct Cut {
     pub(super) reciprocal: u32,
     pub(super) bytes: u16,
-    pub(super) cells: u16,
 }
 
 /// The bits a reciprocal is scaled by (`Cut`).
@@ -30,7 +29,6 @@ const fn cuts() -> [Cut; CLASSES] {
     let mut table = [Cut {
         reciprocal: 0,
         bytes: 0,
-        cells: 0,
     }; CLASSES];
     let mut class = 0;
     while class < CLASSES {
@@ -38,7 +36,6 @@ const fn cuts() -> [Cut; CLASSES] {
         table[class] = Cut {
             reciprocal: (1u64 << RECIPROCAL_SHIFT).div_ceil(bytes as u64) as u32,
             bytes: bytes as u16,
-            cells: cells(bytes) as u16,
         };
         class += 1;
     }
@@ -50,18 +47,15 @@ pub(crate) fn class_bytes(kind: usize) -> usize {
     cut(kind).map_or(SMALL_MOST, |cut| usize::from(cut.bytes))
 }
 
-/// The cells of `size` bytes a page holds.
-pub(super) const fn cells(size: usize) -> usize {
-    match PAGE_BYTES.checked_div(size) {
-        Some(cells) => cells,
-        None => 0,
-    }
+/// The end of the last whole cell of `size` bytes in the run of `pages` pages at `start`.
+pub(super) fn cells_end(start: usize, pages: usize, size: usize) -> usize {
+    start + (pages << PAGE_SHIFT) / size * size
 }
 
 /// The tiers of object sizes the class lookup reads, each the bytes it reaches and its granule's shift: every class
 /// boundary in a tier falls on a granule's edge (asserted where `CLASS_TABLE` is built), so one entry per granule
-/// names the class of every size in it; a tier's granules below the last one's reach are never read. The classes step by a word to 128 bytes, by 32 to a KB and by 256 past it.
-const TIERS: [(usize, u32); 3] = [(128, 3), (1024, 5), (SMALL_MOST, 8)];
+/// names the class of every size in it; a tier's granules below the last one's reach are never read. The classes step by a word to 128 bytes and by at least 32 past it.
+const TIERS: [(usize, u32); 2] = [(128, 3), (SMALL_MOST, 5)];
 /// Each tier's first entry in `CLASS_TABLE`, and the table's length past the last.
 const TIER_STARTS: [usize; TIERS.len() + 1] = tier_starts();
 /// The class of each granule of each tier: the least class whose cells hold the granule's bytes.
@@ -135,15 +129,13 @@ mod tests {
         assert_eq!(class_of(SMALL_MOST + 1), None);
     }
 
-    /// The reciprocal finds the cell of every offset of a page, for every class, as the division does, and each class's
-    /// cells fit their narrowed word.
+    /// The reciprocal finds the cell of every offset of the longest run, for every class, as the division does.
     #[test]
-    fn reciprocal_cell_is_the_quotient_for_every_page_offset() {
+    fn reciprocal_cell_is_the_quotient_for_every_run_offset() {
         for (class, cut) in CUTS.iter().enumerate() {
             let bytes = usize::from(cut.bytes);
             assert_eq!(bytes, CLASS_BYTES[class], "class {class}");
-            assert_eq!(usize::from(cut.cells), PAGE_BYTES / bytes, "class {class}");
-            for offset in 0..PAGE_BYTES {
+            for offset in 0..=1 << (super::super::RUN_GROWTH_MOST as u32 + PAGE_SHIFT) {
                 let cell =
                     ((offset as u64 * u64::from(cut.reciprocal)) >> RECIPROCAL_SHIFT) as usize;
                 assert_eq!(cell, offset / bytes, "class {class} offset {offset}");

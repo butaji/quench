@@ -242,11 +242,18 @@ pub fn calendar_month_from_code(year: i32, code: &str, calendar: &str) -> Option
     }
     let kind = calendar_kind(calendar)?;
     let (number, leap) = parse_month_code(code)?;
-    if number == 0 || number > 13 || leap && !matches!(calendar, "chinese" | "dangi" | "hebrew") {
+    let month = u32::from(number);
+    if number == 0
+        || month > MAX_CALENDAR_MONTHS_PER_YEAR
+        || leap && !matches!(calendar, "chinese" | "dangi" | "hebrew")
+    {
         return None;
     }
-    if number == 13 && !leap && matches!(calendar, "coptic" | "ethiopic" | "ethioaa") {
-        return Some(13);
+    if month == MAX_CALENDAR_MONTHS_PER_YEAR
+        && !leap
+        && matches!(calendar, "coptic" | "ethiopic" | "ethioaa")
+    {
+        return Some(month);
     }
     let month_code = if leap {
         Month::leap(number)

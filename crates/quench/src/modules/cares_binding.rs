@@ -1,6 +1,8 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{Context, define, node_state};
+use crate::modules::js::{
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, node_state,
+};
 use quench_runtime::{RootId, RootedError, Value};
 use std::cell::RefCell;
 use std::sync::mpsc;
@@ -13,6 +15,22 @@ mod uv_error;
 const DNS_ORDER_VERBATIM: i32 = 0;
 const DNS_ORDER_IPV4_FIRST: i32 = 1;
 const DNS_ORDER_IPV6_FIRST: i32 = 2;
+/// The `family` a `dns.lookup` call passes for IPv4, as `net` names it.
+const FAMILY_V4: i32 = super::net_config::IPV4_FAMILY as i32;
+/// The `family` a `dns.lookup` call passes for IPv6, as `net` names it.
+const FAMILY_V6: i32 = super::net_config::IPV6_FAMILY as i32;
+/// `getaddrinfo(req, hostname, family, hints, order)` takes five arguments.
+const GETADDRINFO_ARITY: usize = FIFTH_ARGUMENT + 1;
+/// The `family` argument of `getaddrinfo`.
+const FAMILY_ARG: usize = THIRD_ARGUMENT;
+/// The `hints` argument of `getaddrinfo`.
+const HINTS_ARG: usize = FOURTH_ARGUMENT;
+/// The `order` argument of `getaddrinfo`.
+const ORDER_ARG: usize = FIFTH_ARGUMENT;
+/// `getnameinfo(req, address, port)` takes three arguments.
+const GETNAMEINFO_ARITY: usize = THIRD_ARGUMENT + 1;
+/// The `port` argument of `getnameinfo`.
+const PORT_ARG: usize = THIRD_ARGUMENT;
 enum Completion {
     Addresses(Result<Vec<std::net::IpAddr>, backend::ResolveError>),
     Name(Result<service_backend::NameInfo, backend::ResolveError>),
@@ -92,7 +110,7 @@ pub(crate) fn getaddrinfo(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if args.len() < 5 {
+    if args.len() < GETADDRINFO_ARITY {
         return Err(RootedError::host(
             "cares_wrap.getaddrinfo requires five arguments",
         ));
@@ -102,14 +120,14 @@ pub(crate) fn getaddrinfo(
         .ok_or_else(|| RootedError::host("invalid cares_wrap hostname"))?;
     // Same IDNA crate already used by URL host policy; invalid names reach native EAI_NONAME.
     let hostname = idna::domain_to_ascii(&hostname).unwrap_or(hostname);
-    let family = match integer(c, args[2])? {
+    let family = match integer(c, args[FAMILY_ARG])? {
         0 => backend::Family::Any,
-        4 => backend::Family::V4,
-        6 => backend::Family::V6,
+        FAMILY_V4 => backend::Family::V4,
+        FAMILY_V6 => backend::Family::V6,
         _ => return Err(RootedError::host("invalid cares_wrap family")),
     };
-    let hints = integer(c, args[3])?;
-    let order = match integer(c, args[4])? {
+    let hints = integer(c, args[HINTS_ARG])?;
+    let order = match integer(c, args[ORDER_ARG])? {
         DNS_ORDER_IPV4_FIRST => backend::Order::V4First,
         DNS_ORDER_IPV6_FIRST => backend::Order::V6First,
         _ => backend::Order::Verbatim,
@@ -123,7 +141,7 @@ pub(crate) fn getnameinfo(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    if args.len() < 3 {
+    if args.len() < GETNAMEINFO_ARITY {
         return Err(RootedError::host(
             "cares_wrap.getnameinfo requires three arguments",
         ));
@@ -133,7 +151,7 @@ pub(crate) fn getnameinfo(
         .and_then(|text| text.parse::<std::net::IpAddr>().ok())
         .ok_or_else(|| RootedError::host("cares_wrap.getnameinfo requires a numeric IP address"))?;
     let port = c
-        .rooted_value(args[2])
+        .rooted_value(args[PORT_ARG])
         .and_then(Value::as_number)
         .filter(|number| {
             number.is_finite()

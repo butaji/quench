@@ -12,6 +12,10 @@ use quench_runtime::{JitMode, Runtime};
 use std::io::Read;
 use std::process::ExitCode;
 
+/// The extension of a Lua chunk: the CLI runs such a file, and `quench compile` projects it,
+/// through this front-end.
+pub const SOURCE_EXTENSION: &str = "lua";
+
 const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
 
 struct CliOptions {

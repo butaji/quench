@@ -191,7 +191,11 @@ impl FunctionCompiler<'_, '_> {
         name: Option<Atom>,
     ) {
         let undefined = self.literal(Constant::Undefined);
-        let missing = self.emit_binary(2, Operand::register(value), Operand::register(undefined));
+        let missing = self.emit_binary(
+            BinaryOperator::StrictEquality as u32,
+            Operand::register(value),
+            Operand::register(undefined),
+        );
         let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
         let fallback = self.expression(init);
         if let Some(name) = name

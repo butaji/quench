@@ -8,7 +8,10 @@
 //! A context's bookkeeping is a record kept on its sandbox under a private symbol, so it
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
-use crate::modules::js::{Context, arg, functions, get, is_null, node_state};
+use crate::modules::js::{
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, get, is_null,
+    node_state,
+};
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,8 +49,16 @@ use scripts::{
     Offsets, SOURCE_MAP_URL_DIRECTIVE, SOURCE_URL_DIRECTIVE, compile, context_extensions, decorate,
     function_result, magic_comment, parameter_names, parsing_global, parsing_record,
     register_script, registered_script, report_cache, source_hash, wrapped_function,
-    wrapper_prefix,
+    wrapped_source,
 };
+
+/// The positional arguments of `ContextifyScript` and `compileFunction` past the fifth
+/// (the third to fifth are `THIRD_ARGUMENT`, `FOURTH_ARGUMENT` and `FIFTH_ARGUMENT`).
+const PRODUCE_CACHED_DATA_ARG: usize = 5;
+const PARSING_CONTEXT_ARG: usize = 6;
+/// `compileFunction`'s `contextExtensions` and `params`.
+const CONTEXT_EXTENSIONS_ARG: usize = 7;
+const PARAMS_ARG: usize = 8;
 
 /// The private symbols the binding keeps its facts under, built once per VM.
 mod slot {
@@ -219,12 +230,12 @@ pub(crate) fn script(
     let source = std::rc::Rc::new(c.to_string(source)?);
     let filename = arg(c, args, 1);
     let filename = c.to_string(filename)?;
-    let offsets = Offsets::read(c, args, 2, 3)?;
-    let parsing_context = arg(c, args, 6);
+    let offsets = Offsets::read(c, args, THIRD_ARGUMENT, FOURTH_ARGUMENT)?;
+    let parsing_context = arg(c, args, PARSING_CONTEXT_ARG);
     let global = parsing_global(c, parsing_context)?;
     let compiled = compile(c, global, &source, &filename, offsets)?;
-    let cached = arg(c, args, 4);
-    let produce = arg(c, args, 5);
+    let cached = arg(c, args, FIFTH_ARGUMENT);
+    let produce = arg(c, args, PRODUCE_CACHED_DATA_ARG);
     report_cache(c, receiver, &source, cached, produce)?;
     let source_url = magic_comment(c, &source, SOURCE_URL_DIRECTIVE);
     c.assign_named_property_rooted(receiver, "sourceURL", source_url)?;
@@ -245,7 +256,7 @@ pub(crate) fn run_in_context(
 ) -> Result<RootId, RootedError> {
     let (script, _) = registered_script(c, receiver)?;
     let sandbox = arg(c, args, 0);
-    let display_errors = arg(c, args, 2);
+    let display_errors = arg(c, args, THIRD_ARGUMENT);
     let display_errors = !defined(c, display_errors) || c.truthy_rooted(display_errors)?;
     let result = if is_null(c, sandbox) {
         let global = c.global_root()?;
@@ -277,19 +288,14 @@ pub(crate) fn compile_function(
     let source = c.to_string(source)?;
     let filename = arg(c, args, 1);
     let filename = c.to_string(filename)?;
-    let offsets = Offsets::read(c, args, 2, 3)?;
-    let parsing_context = arg(c, args, 6);
+    let offsets = Offsets::read(c, args, THIRD_ARGUMENT, FOURTH_ARGUMENT)?;
+    let parsing_context = arg(c, args, PARSING_CONTEXT_ARG);
     let record = parsing_record(c, parsing_context)?;
-    let extension_values = arg(c, args, 7);
+    let extension_values = arg(c, args, CONTEXT_EXTENSIONS_ARG);
     let extensions = context_extensions(c, extension_values)?;
-    let parameter_values = arg(c, args, 8);
+    let parameter_values = arg(c, args, PARAMS_ARG);
     let parameters = parameter_names(c, parameter_values)?;
-    let prefix = wrapper_prefix(extensions.len(), &parameters);
-    let (wrapper_lines, _) = quench_runtime::wrapper_origin(&prefix).unwrap_or_default();
-    let suffix = "\n}; })";
-    let wrapped = format!("{prefix}{}{source}{suffix}", offsets.padding());
-    let (line, column) = offsets.origin();
-    let origin = (wrapper_lines + line, column);
+    let (wrapped, origin) = wrapped_source(extensions.len(), &parameters, offsets, &source);
     let evaluate = |c: &mut Context<'_>, global: RootId| {
         wrapped_function(c, global, &wrapped, &filename, origin, &extensions)
     };
@@ -300,7 +306,10 @@ pub(crate) fn compile_function(
             evaluate(c, global)?
         }
     };
-    let cache = (arg(c, args, 4), arg(c, args, 5));
+    let cache = (
+        arg(c, args, FIFTH_ARGUMENT),
+        arg(c, args, PRODUCE_CACHED_DATA_ARG),
+    );
     function_result(c, function, &source, cache)
 }
 
@@ -315,7 +324,7 @@ pub(crate) fn make_context(
     let sandbox = arg(c, args, 0);
     let global = c.create_realm_rooted()?;
     install_console(c, global)?;
-    let allow_strings = arg(c, args, 3);
+    let allow_strings = arg(c, args, FOURTH_ARGUMENT);
     if !c.truthy_rooted(allow_strings)? {
         disallow_code_generation(c, global)?;
     }
@@ -384,7 +393,8 @@ pub(crate) fn scope_set(
         global,
         sandbox,
     } = scope(c)?;
-    let [target, key, value, receiver] = [0, 1, 2, 3].map(|index| arg(c, args, index));
+    let [target, key, value, receiver] =
+        [0, 1, THIRD_ARGUMENT, FOURTH_ARGUMENT].map(|index| arg(c, args, index));
     if !c.strict_equal_rooted(receiver, global)? {
         let stored = c.set_property_rooted(target, key, value, receiver)?;
         return Ok(c.boolean(stored));

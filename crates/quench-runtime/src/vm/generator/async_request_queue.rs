@@ -63,16 +63,20 @@ impl Vm {
         };
         continuation.frame.pc += 1;
         continuation.resume_register = None;
-        let mut roots = continuation.roots();
-        roots.extend([generator, reason]);
-        let (rejected, promise) = self.with_call_roots(roots, |vm| {
-            let rejected = vm.promise_object()?;
-            vm.with_call_roots([rejected], |vm| {
-                vm.promise_settle(p, rejected, PromiseState::Rejected, reason)?;
-                let promise = vm.promise_object()?;
-                Ok((rejected, promise))
-            })
-        })?;
+        let (rejected, promise) = self.with_gathered_call_roots(
+            |out| {
+                continuation.extend_roots(out);
+                out.extend([generator, reason]);
+            },
+            |vm| {
+                let rejected = vm.promise_object()?;
+                vm.with_call_roots([rejected], |vm| {
+                    vm.promise_settle(p, rejected, PromiseState::Rejected, reason)?;
+                    let promise = vm.promise_object()?;
+                    Ok((rejected, promise))
+                })
+            },
+        )?;
         self.async_generator_await(p, generator, promise, continuation, rejected)?;
         Ok(promise)
     }

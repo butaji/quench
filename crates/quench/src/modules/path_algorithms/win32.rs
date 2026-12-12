@@ -1,15 +1,9 @@
 //! Runtime-neutral Win32 roots and path resolution.
 
 use super::common as shared;
-
-/// Length of a drive prefix (`C:`).
-pub(crate) const WIN32_DRIVE_PREFIX_LEN: usize = 2;
-/// Length of a drive root (`C:\`).
-pub(crate) const DRIVE_ROOT_LEN: usize = 3;
-/// Length of a UNC prefix (`\\`), which the server name starts after.
-pub(crate) const UNC_PREFIX_LEN: usize = 2;
-/// Length of a device namespace prefix (`\\.\` or `\\?\`).
-pub(crate) const DEVICE_NAMESPACE_PREFIX_LEN: usize = 4;
+use super::common::{
+    DEVICE_NAMESPACE_PREFIX_LEN, DRIVE_ROOT_LEN, UNC_PREFIX_LEN, WIN32_DRIVE_PREFIX_LEN,
+};
 
 pub(crate) fn resolve_root(chars: &[char]) -> (usize, String, bool) {
     let len = chars.len();
@@ -29,10 +23,15 @@ pub(crate) fn resolve_root(chars: &[char]) -> (usize, String, bool) {
         return (1, String::new(), true);
     }
     if shared::is_device_root(code) && chars[1] == ':' {
-        let absolute = len > 2 && shared::is_path_separator(chars[2]);
+        let absolute =
+            len >= DRIVE_ROOT_LEN && shared::is_path_separator(chars[DRIVE_ROOT_LEN - 1]);
         return (
-            if absolute { 3 } else { 2 },
-            chars[..2].iter().collect(),
+            if absolute {
+                DRIVE_ROOT_LEN
+            } else {
+                WIN32_DRIVE_PREFIX_LEN
+            },
+            chars[..WIN32_DRIVE_PREFIX_LEN].iter().collect(),
             absolute,
         );
     }

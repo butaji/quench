@@ -42,9 +42,9 @@ pub(crate) fn queue_microtask(
     let state = context.host_function_data()?;
     let undefined = context.undefined();
     let callback = args.first().copied().unwrap_or(undefined);
-    crate::modules::async_hooks_public::validate_function(context, callback, "callback")?;
+    crate::modules::async_hooks_shared_vm::validate_function(context, callback, "callback")?;
     // Node's fast path (`internal/process/task_queues`): the callback itself is the microtask.
-    if !crate::modules::async_hooks_public::microtask_carries_context(context)? {
+    if !crate::modules::async_hooks_shared_vm::microtask_carries_context(context)? {
         return context
             .queue_microtask_rooted(callback, &[])
             .map(|()| undefined);

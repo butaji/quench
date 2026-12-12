@@ -178,33 +178,38 @@ impl Vm {
         p: &ResidualProgram,
         continuation: &Continuation,
     ) -> Result<(), JsError> {
-        self.with_call_roots(continuation.roots(), |vm| {
-            let mut first_error = None;
-            for cleanup in continuation.frame.active_iterators.iter().rev() {
-                let Some(&done) = continuation.frame.registers.get(usize::from(cleanup.done))
-                else {
-                    first_error
-                        .get_or_insert_with(|| JsError("invalid iterator cleanup state".into()));
-                    continue;
-                };
-                if vm.truthy(done) {
-                    continue;
+        self.with_gathered_call_roots(
+            |out| continuation.extend_roots(out),
+            |vm| {
+                let mut first_error = None;
+                for cleanup in continuation.frame.active_iterators.iter().rev() {
+                    let Some(&done) = continuation.frame.registers.get(usize::from(cleanup.done))
+                    else {
+                        first_error.get_or_insert_with(|| {
+                            JsError("invalid iterator cleanup state".into())
+                        });
+                        continue;
+                    };
+                    if vm.truthy(done) {
+                        continue;
+                    }
+                    let Some(&iterator) = continuation
+                        .frame
+                        .registers
+                        .get(usize::from(cleanup.iterator))
+                    else {
+                        first_error.get_or_insert_with(|| {
+                            JsError("invalid iterator cleanup target".into())
+                        });
+                        continue;
+                    };
+                    if let Err(error) = vm.iterator_close(p, iterator) {
+                        first_error.get_or_insert(error);
+                    }
                 }
-                let Some(&iterator) = continuation
-                    .frame
-                    .registers
-                    .get(usize::from(cleanup.iterator))
-                else {
-                    first_error
-                        .get_or_insert_with(|| JsError("invalid iterator cleanup target".into()));
-                    continue;
-                };
-                if let Err(error) = vm.iterator_close(p, iterator) {
-                    first_error.get_or_insert(error);
-                }
-            }
-            first_error.map_or(Ok(()), Err)
-        })
+                first_error.map_or(Ok(()), Err)
+            },
+        )
     }
 
     pub(super) fn throw_into_yield_star(

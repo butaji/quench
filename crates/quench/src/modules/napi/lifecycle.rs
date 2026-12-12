@@ -8,6 +8,10 @@ use quench_runtime::{HostWeakRoot, RootId, RootedError, ValueType};
 use std::cell::Cell;
 use std::ffi::c_void;
 
+/// From Node-API 10 a reference may hold any value; earlier modules hold only objects,
+/// functions and symbols.
+const REFERENCE_ANY_VALUE_VERSION: i32 = 10;
+
 /// A native finalizer and its arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct Finalizer {
@@ -194,7 +198,7 @@ fn create_reference(
 ) -> Result<*mut Reference, Status> {
     // Before Node-API 10 only objects, functions and symbols could be referenced.
     let kind = value_type(c, value)?;
-    if !env.module_version_at_least(10)
+    if !env.module_version_at_least(REFERENCE_ANY_VALUE_VERSION)
         && !matches!(
             kind,
             ValueType::Object | ValueType::Function | ValueType::Symbol

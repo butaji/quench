@@ -14,7 +14,7 @@ mod transport;
 mod wire;
 
 use crate::host::NodeHost;
-use crate::modules::js::{Context, arg, node_state};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, node_state};
 use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
 use quench_runtime::{RootId, RootedError, Value};
 use requests::{Completion, Completions, Pending, push};
@@ -303,7 +303,11 @@ pub(crate) fn channel(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let config = Config::new(int32(c, args, 0)?, int32(c, args, 1)?, int32(c, args, 2)?);
+    let config = Config::new(
+        int32(c, args, 0)?,
+        int32(c, args, 1)?,
+        int32(c, args, THIRD_ARGUMENT)?,
+    );
     let shared = state(c);
     let mut shared = shared.borrow_mut();
     let id = shared.modules.dns_channels.allocate();
@@ -377,8 +381,8 @@ pub(crate) fn query(
         .and_then(|index| QUERIES.get(index))
         .map(|(_, kind)| *kind)
         .ok_or_else(|| RootedError::host("unknown DNS query"))?;
-    let request = arg(c, args, 2);
-    let name = text(c, args, 3)?;
+    let request = arg(c, args, THIRD_ARGUMENT);
+    let name = text(c, args, FOURTH_ARGUMENT)?;
     let config = with_channel(c, args, |config| config.clone())?;
     let Some(job) = query_job(config, kind, &name) else {
         return Ok(c.number(f64::from(system::uv_code("EINVAL"))));

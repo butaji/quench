@@ -6,7 +6,6 @@ use super::*;
 use super::value::{
     TYPEOF_BOOLEAN, TYPEOF_NUMBER, TYPEOF_OBJECT, TYPEOF_UNDEFINED, typeof_classes,
 };
-use crate::value::ValueLayout;
 
 /// The `typeof` name index (int32) of `source`, into `destination`, where the value's own
 /// word decides it: a Number, a Boolean, `null`, `undefined` or the deleted marker. A heap
@@ -20,8 +19,7 @@ pub(super) fn typeof_index<S: NumericStage, F: ArithFrame<S>>(
     source: Register,
 ) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
-    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
+    let heap = super::value::is_heap(stage, bits);
     // A heap value's name is its cell's kind; every other value's word decides it.
     let name = stage.choose_leaving(
         heap,
@@ -94,8 +92,7 @@ fn name_word<S: NumericStage, F: ArithFrame<S>>(
     bits: S::Word,
 ) -> Option<S::Word> {
     let miss = frame.miss();
-    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
-    let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
+    let heap = super::value::is_heap(stage, bits);
     stage.choose_leaving(
         heap,
         #[inline(always)]

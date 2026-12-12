@@ -132,7 +132,7 @@ fn put_tag(output: &WireOutput, tag: u8) {
 fn put_zigzag(output: &WireOutput, value: i32) {
     put_varint(
         output,
-        u64::from(((value as u32) << 1) ^ ((value >> 31) as u32)),
+        u64::from(((value as u32) << 1) ^ ((value >> (i32::BITS - 1)) as u32)),
     );
 }
 

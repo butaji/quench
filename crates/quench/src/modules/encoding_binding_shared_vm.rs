@@ -1,6 +1,6 @@
 //! Native UTF-8 operations used by Node's encoding algorithms.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{Context, THIRD_ARGUMENT, define, get, node_state};
 use quench_runtime::{BuiltinData, RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:encoding";
@@ -20,6 +20,10 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// The counts an `encodeIntoResults` array holds: the code units read and the bytes written.
 const ENCODE_INTO_RESULTS_LENGTH: f64 = 2.0;
+/// The most UTF-8 bytes one UTF-16 code unit becomes: a BMP unit's three.
+const MAX_UTF8_BYTES_PER_UNIT: usize = 3;
+/// The byte order mark a UTF-8 decode strips unless `ignoreBOM` is set (WHATWG Encoding).
+const UTF8_BOM: [u8; 3] = [0xef, 0xbb, 0xbf];
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let global = c.global_root()?;
@@ -86,7 +90,8 @@ pub(crate) fn encode_into(
     let length = get(c, data, "length")?;
     let length = c.call_rooted(length, args[1], &[])?;
     let capacity = c.to_number(length)? as usize;
-    let mut bytes = Vec::with_capacity(capacity.min(units.len().saturating_mul(3)));
+    let mut bytes =
+        Vec::with_capacity(capacity.min(units.len().saturating_mul(MAX_UTF8_BYTES_PER_UNIT)));
     let mut read = 0;
     for decoded in char::decode_utf16(units.iter().copied()) {
         let valid = decoded.is_ok();
@@ -94,7 +99,7 @@ pub(crate) fn encode_into(
         if character.len_utf8() > capacity - bytes.len() {
             break;
         }
-        let mut encoded = [0; 4];
+        let mut encoded = [0; char::MAX_LEN_UTF8];
         bytes.extend_from_slice(character.encode_utf8(&mut encoded).as_bytes());
         read += if valid { character.len_utf16() } else { 1 };
     }
@@ -132,9 +137,9 @@ pub(crate) fn decode(
             .is_some_and(|v| v.as_bool() == Some(true))
     };
     let ignore_bom = is_true(c, 1);
-    let fatal = is_true(c, 2);
+    let fatal = is_true(c, THIRD_ARGUMENT);
     let bytes = if !ignore_bom {
-        bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes)
+        bytes.strip_prefix(&UTF8_BOM).unwrap_or(&bytes)
     } else {
         &bytes
     };

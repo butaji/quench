@@ -62,16 +62,6 @@ impl Pc for u32 {
     }
 }
 
-/// The registers live before each instruction of `function` and after its last, under
-/// `transfers` (each instruction's uses and definitions).
-pub fn analyze_transfers<M: LiveMask>(function: &Function, transfers: &[(M, M)]) -> Vec<M> {
-    analyze_successors(
-        function,
-        transfers,
-        &crate::bytecode::Successors::of_code(function),
-    )
-}
-
 /// `analyze_successors` of wide masks, solved at the narrowest of one word, two words or a
 /// whole set that holds the function's registers: most fit a word, and a set's eight words
 /// cost a function of 65 to 128 registers four times a pair's on every transfer.
@@ -132,7 +122,8 @@ fn analyze_narrowed<M: LiveMask>(
         .collect()
 }
 
-/// `analyze_transfers` over the function's successor table, `successors`.
+/// The registers live before each instruction of `function` and after its last, under
+/// `transfers` (each instruction's uses and definitions) and its successor table, `successors`.
 pub(crate) fn analyze_successors<M: LiveMask>(
     function: &Function,
     transfers: &[(M, M)],

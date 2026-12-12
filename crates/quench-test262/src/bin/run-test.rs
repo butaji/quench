@@ -7,7 +7,7 @@ use std::{
 
 use quench_test262::{
     AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestOutcome,
-    TestVariant, VariantOutcome, take_dynamic_source, take_execution_mode, required_timeout_ms, test262_root,
+    TestVariant, VariantOutcome, take_dynamic_source, take_execution_mode, test262_root,
 };
 
 fn main() -> ExitCode {
@@ -22,8 +22,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> ExitCode {
-    if let Err(error) = required_timeout_ms() {
-        eprintln!("FAIL: {error}");
+    if !timeout_configured() {
+        eprintln!(
+            "FAIL: TEST262_TEST_TIMEOUT_MS must be set to a positive timeout in milliseconds"
+        );
         return ExitCode::from(2);
     }
     let mut args = env::args_os().skip(1).collect::<Vec<_>>();
@@ -70,6 +72,13 @@ fn run_outcomes(
     }
 }
 
+/// Whether `TEST262_TEST_TIMEOUT_MS` is a positive timeout in milliseconds.
+fn timeout_configured() -> bool {
+    env::var("TEST262_TEST_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .is_some_and(|timeout_ms| timeout_ms > 0)
+}
 
 /// Takes the `--variant NAME` pair out of `args`, when there is one, as the variant it names.
 fn take_variant(args: &mut Vec<OsString>) -> Result<Option<TestVariant>, String> {
@@ -100,7 +109,6 @@ fn test_path(args: Vec<OsString>) -> Result<PathBuf, ExitCode> {
     };
     Ok(path)
 }
-
 
 fn fail(message: String) -> ExitCode {
     eprintln!("FAIL: {message}");

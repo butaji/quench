@@ -1,6 +1,20 @@
-use std::path::PathBuf;
+use std::{env, path::PathBuf};
 
 use crate::{HarnessCache, StageReport, TestMetadata, TestOutcome};
+
+const DEFAULT_TEST262_ROOT: &str = "tests/test262";
+
+/// The test262 checkout: `TEST262_DIR`, else `tests/test262` under the working directory.
+pub fn test262_root() -> PathBuf {
+    test262_root_or(|| PathBuf::from(DEFAULT_TEST262_ROOT))
+}
+
+/// The test262 checkout: `TEST262_DIR`, else whatever `fallback` names.
+pub fn test262_root_or(fallback: impl FnOnce() -> PathBuf) -> PathBuf {
+    env::var_os("TEST262_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(fallback)
+}
 
 pub(crate) fn count(report: &mut StageReport, outcome: TestOutcome) {
     if let TestOutcome::Fail { .. } = outcome {

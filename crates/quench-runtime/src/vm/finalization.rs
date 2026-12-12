@@ -1,10 +1,13 @@
 use super::*;
 use crate::heap::{FinalizationEntries, FinalizationEntry, WeakHandle};
 
+/// The `length` of `FinalizationRegistry.prototype.register`: the target and the held value.
+const REGISTER_LENGTH: f64 = 2.0;
+
 pub(super) const fn finalization_native_length(native: Native) -> Option<f64> {
     Some(match native {
         Native::FinalizationRegistry => 1.0,
-        Native::FinalizationRegistryRegister => 2.0,
+        Native::FinalizationRegistryRegister => REGISTER_LENGTH,
         Native::FinalizationRegistryUnregister => 1.0,
         _ => return None,
     })

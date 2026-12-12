@@ -119,6 +119,6 @@ pub(super) const ERROR_CODES: [&str; 24] = [
 
 /// The third positional argument: a callback where the entry point takes one, and the
 /// `ttls` or `service` the completion receives.
-pub(super) const THIRD_ARG: usize = 2;
+pub(super) use crate::modules::js::THIRD_ARGUMENT as THIRD_ARG;
 /// `lookupService(address, port)`: the arguments a promise call needs; a callback adds one.
 pub(super) const SERVICE_LOOKUP_ARGS: usize = 2;

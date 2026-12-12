@@ -350,8 +350,18 @@ impl Vm {
         values: impl IntoIterator<Item = Value>,
         call: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        self.with_gathered_call_roots(|roots| roots.extend(values), call)
+    }
+
+    /// `call`, with the roots `gather` appends straight into the call roots, which it truncates
+    /// after the call: no intermediate collection of the roots is built.
+    pub(super) fn with_gathered_call_roots<R>(
+        &mut self,
+        gather: impl FnOnce(&mut Vec<Value>),
+        call: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let start = self.active.call_roots.len();
-        self.active.call_roots.extend(values);
+        gather(&mut self.active.call_roots);
         let result = call(self);
         self.active.call_roots.truncate(start);
         result

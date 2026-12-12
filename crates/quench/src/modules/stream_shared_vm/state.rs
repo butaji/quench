@@ -6,7 +6,8 @@ use super::{
     Class, Key, Slot, define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, closure, get, is_nullish, is_undefined, put,
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, closure, get, is_nullish,
+    is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -126,7 +127,7 @@ pub(crate) fn has(c: &mut Context<'_>, state: RootId, mask: u32) -> Result<bool,
 
 /// `new ReadableState(options, stream, isDuplex)`.
 pub(crate) fn readable_state(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (options, duplex) = (arg(c, args, 0), arg(c, args, 2));
+    let (options, duplex) = (arg(c, args, 0), arg(c, args, THIRD_ARGUMENT));
     let duplex = c.truthy_rooted(duplex)?;
     let mut field = EMIT_CLOSE | AUTO_DESTROY | CONSTRUCTED | readable::SYNC;
     let object_mode = option(c, options, "objectMode")?;
@@ -184,7 +185,8 @@ fn init_encoding(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(
 
 /// `new WritableState(options, stream, isDuplex)`.
 pub(crate) fn writable_state(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (options, stream, duplex) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (options, stream, duplex) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     let duplex = c.truthy_rooted(duplex)?;
     let objects = writable_flags(c, this, options, duplex)?;
     writable_options(c, this, options, objects, duplex)?;
@@ -263,8 +265,8 @@ pub(crate) fn get_high_water_mark(c: &mut Context<'_>, _: RootId, args: &[RootId
     let (state, options, key, duplex) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     let object_mode_value = get(c, state, "objectMode")?;
     let object_mode = c.truthy_rooted(object_mode_value)?;

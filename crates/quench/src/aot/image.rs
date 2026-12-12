@@ -2,7 +2,7 @@
 //! driver its executable is linked from.
 
 use super::cli::BOOTSTRAP_WORKER_OPTION;
-use super::{CompiledSources, DependencyGraph, NativeSupport, SourceManifest};
+use super::{CompiledSources, DependencyGraph, ImageHost, NativeSupport, SourceManifest};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::native_link::{NativeImageInputs, NativeLinkAudit};
 use serde_json::{Value, json};
@@ -17,11 +17,11 @@ use helpers::*;
 
 /// Stage the Node bootstrap's source units for a Node image; a core image runs no bootstrap.
 pub(super) fn capture_bootstrap(
-    core: bool,
+    host: ImageHost,
     graph: &DependencyGraph,
     manifest: &mut SourceManifest,
 ) -> Result<(), String> {
-    if !core {
+    if host == ImageHost::Node {
         manifest.extend(SourceManifest::capture_for_graph(graph)?)?;
     }
     Ok(())
@@ -30,12 +30,12 @@ pub(super) fn capture_bootstrap(
 /// Compile the image's sources: the Node loader's empty entry plus its graph units, or a core
 /// image's whole source as the entry itself.
 pub(super) fn compile_sources(
-    core: bool,
+    host: ImageHost,
     graph: &DependencyGraph,
     entry: &Path,
     manifest: SourceManifest,
 ) -> Result<CompiledSources, String> {
-    if !core {
+    if host == ImageHost::Node {
         return manifest.compile();
     }
     let file = graph
@@ -49,16 +49,15 @@ pub(super) fn compile_sources(
 /// Stage the host services and bootstrap an image links: a core image links none, a Node image
 /// takes the operation table its program can reach and a snapshot of the builtins it names.
 /// Returns the image inputs and the operations the image keeps.
-// AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): take an ImageMode enum instead of the core bool.
 pub(super) fn stage_image(
-    core: bool,
+    host: ImageHost,
     graph: &DependencyGraph,
     work: &Path,
     native_entry: &Path,
     inputs: NativeImageInputs,
     report: &mut Value,
 ) -> Result<(NativeImageInputs, Option<BitSet>), String> {
-    if core {
+    if host == ImageHost::Core {
         return Ok(core_stage(inputs, report));
     }
     let (inputs, startup_held) = bootstrap_inputs(graph, work, native_entry, inputs, report)?;
@@ -169,9 +168,9 @@ fn record_unnamed_globals(
 }
 
 /// Link the staged image with the driver of its host: the Node host's loader image, or the
-/// runtime's own host for a core image.  // AUDIT(TOD-2543 #71e) open work order (do it, then delete this comment; never delete it unfixed): take the ImageMode enum instead of the core bool.
+/// runtime's own host for a core image.
 pub(super) fn link_image(
-    core: bool,
+    host: ImageHost,
     support: &NativeSupport,
     inputs: &NativeImageInputs,
     work: &Path,
@@ -181,13 +180,13 @@ pub(super) fn link_image(
     report: &mut Value,
 ) -> Result<NativeLinkAudit, String> {
     let driver = work.join("driver.rs");
-    let source = if core {
+    let source = if host == ImageHost::Core {
         include_str!("image_driver_core.rs")
     } else {
         include_str!("image_driver.rs")
     };
     fs::write(&driver, source).map_err(|error| error.to_string())?;
-    if core {
+    if host == ImageHost::Core {
         return support.link_audited_core(inputs, &driver, staged);
     }
     super::host_operations::link_with_reached_operations(

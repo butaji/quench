@@ -4,7 +4,7 @@
 use super::api::{Call, Reply};
 use super::args::{self, FsPath};
 use super::failure::{self, Coded, Syscall};
-use crate::modules::js::{get, is_undefined, node_state, Context};
+use crate::modules::js::{THIRD_ARGUMENT, get, is_undefined, node_state, Context};
 use quench_runtime::{PromiseSnapshot, RootId, RootedError};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -89,7 +89,7 @@ fn reject_dereference_with_verbatim(
 }
 
 pub(crate) fn cp(c: &mut Context<'_>, call_args: &[RootId], sync: bool) -> Call {
-    let options = options(c, call_args[2], sync)?;
+    let options = options(c, call_args[THIRD_ARGUMENT], sync)?;
     let source = args::path(c, call_args[0], "src")?;
     let destination = args::path(c, call_args[1], "dest")?;
     let copy = Copy { options };

@@ -172,7 +172,7 @@ impl Heap {
     ) -> Option<Object> {
         self.properties.assert_shape_length(header.shape(), len);
         let start = self.properties.young_run_padded(values, len)?;
-        self.young_function_runs = true;
+        self.flags.set(HeapFlags::YOUNG_FUNCTION_RUNS, true);
         Some(Object::from_run_header(header, start))
     }
 

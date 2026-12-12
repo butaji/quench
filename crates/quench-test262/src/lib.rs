@@ -15,11 +15,13 @@ pub use metadata::TestMetadata;
 pub use runner::Test262Runner;
 mod harness_cache;
 pub mod ratchet;
+pub mod bounded_run;
 pub mod reporting;
 mod runner_support;
 pub use runner_support::{
     WORK_BATCH, cached_harness as harness_sources, negative as classify_test_outcome,
-    outcome as execution_outcome, required_timeout_ms, script_source, select_files, test262_root, worker_jobs,
+    outcome as execution_outcome, required_timeout_ms, script_source, select_files, test262_root,
+    test262_root_or, worker_jobs,
 };
 pub mod runtime_host;
 mod stages;

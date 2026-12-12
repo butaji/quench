@@ -15,12 +15,16 @@ pub const INHERITED_FIELD_CACHE_MAX_DEPTH: usize = 16;
 ///
 /// The shapes are interned, not held inline: every site reading through one class
 /// hierarchy names the same chain, and an inline array of `INHERITED_FIELD_CACHE_MAX_DEPTH`
-/// shapes was 64 of the entry's 120 bytes. An entry is now 56: holder, constant and watch
-/// (24), receiver, atom, chain, proved prototype, proved layout and next (24), answer (4),
-/// depth, function links, builtin answers and proved (4).
+/// shapes was 64 of the entry's 120 bytes. An entry is now 64: holder, constant and watch
+/// (24), receiver, prototype, atom, chain, proved prototype, proved layout and next (28), answer
+/// (4), depth, function links, builtin answers and proved (4), and padding.
 #[derive(Clone)]
 pub struct InheritedFieldCache {
     pub receiver: u32,
+    /// The receiver's prototype link the entry was recorded for: a site keeps an entry per
+    /// receiver shape and prototype, so instances of two classes that share a shape (Lua
+    /// objects of one constructor under each class's metatable) keep a proof each.
+    pub prototype: ProtoLink,
     pub atom: crate::bytecode::Atom,
     /// Where the chain's prototype shapes start in the interned chains
     /// (`Dependencies::intern_inherited_chain`).

@@ -14,7 +14,9 @@
 
 use super::elements::{DenseView, prove_view, read_element, replace_present};
 use super::property::Owner;
-use super::typed_elements::{TypedView, typed_read, typed_read_value};
+use super::typed_elements::{
+    TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
+};
 use super::{Concrete, ElementFrame, NumericStage, Operation, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -24,9 +26,9 @@ use crate::typed_ir::Type;
 #[path = "element_rows/host_steps.rs"]
 mod host_steps;
 use host_steps::read_host;
-#[path = "element_rows/typed_store.rs"]
-mod typed_store;
-use typed_store::write_typed;
+#[path = "element_rows/write_steps.rs"]
+mod write_steps;
+use write_steps::write;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -194,88 +196,6 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
         },
     };
     read_view(stage, frame, view, object, key, miss)
-}
-
-/// The present dense element of `object` replaced in place with `word`, where the array owns its
-/// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
-fn store_present<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    fact: Type,
-    (base, key): (Register, Operand),
-    (object, word): (S::Word, S::Word),
-    general: S::Miss,
-) -> Option<()> {
-    if fact.is_subtype(Type::IMMEDIATE) {
-        // An immediate needs no log unless old records keep counts (`Stage::immediate_store_open`).
-        let open = stage.immediate_store_open();
-        stage.guard(open, general)?;
-    } else {
-        frame.array_store_gate(stage, object, word, general)?;
-    }
-    let view = match frame.proved_view(stage, base, true) {
-        Some(view) => view,
-        None => dense_view(stage, frame, object, true, general)?,
-    };
-    let index = frame.index_key(stage, key, general)?;
-    let index = stage.uextend32(index);
-    replace_present(stage, view, index, word, general)
-}
-
-/// `base[key] = value` adding the element (`elements::store_added`): a hole filled or the slot at
-/// the length appended, in place, under the held index-free chain proof and the array's write
-/// barrier; any other store leaves at `miss` for the VM.
-#[inline(always)]
-fn store_added<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (object, key, word): (S::Word, S::Word, S::Word),
-    miss: S::Miss,
-) -> Option<()> {
-    let records = frame.array_records(stage)?;
-    let chain = frame.index_free_chain(stage)?;
-    frame.array_store_gate(stage, object, word, miss)?;
-    super::elements::store_added(stage, records, chain, (object, key, word), miss)
-}
-
-/// `base[key] = value`: the present dense element replaced in place where the array owns its
-/// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
-/// else the VM's store; a typed array's element where the frame kept the view of one.
-#[inline(always)]
-fn write<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    (value, base, key): (Register, Register, Register),
-) -> Option<S::Word> {
-    #[cfg(not(stencil_build))]
-    if let Some(word) = frame.planned_element_store(stage, base, key, value) {
-        return Some(word);
-    }
-    let miss = frame.miss();
-    let object = frame.tagged(stage, base);
-    if let Some(ElementView::Typed(view)) = frame.kept_view(stage, object, true) {
-        return write_typed(stage, frame, view, (value, key));
-    }
-    let fact = frame.value_fact(value);
-    let word = frame.tagged(stage, value);
-    let key = Operand::register(key);
-    // Every operand's tagged word is made before the paths split, so the join sees only words
-    // both paths dominate.
-    let tagged_key = frame.key_word(stage, key)?;
-    frame.stored(
-        stage,
-        Owner::Register(base),
-        miss,
-        #[inline(always)]
-        |stage, frame, general| {
-            store_present(stage, frame, fact, (base, key), (object, word), general)
-        },
-        #[inline(always)]
-        |stage, frame, miss| store_added(stage, frame, (object, tagged_key, word), miss),
-    )?;
-    Some(word)
 }
 
 /// `ElementRead`: the present element, else the VM's indexed read where the frame takes it

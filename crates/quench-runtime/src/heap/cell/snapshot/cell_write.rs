@@ -241,7 +241,10 @@ fn write_value_cell(cell: &Cell, writer: &mut Writer) -> SnapshotResult<()> {
         return Ok(());
     }
     match cell {
-        Cell::Date { milliseconds, object } => {
+        Cell::Date {
+            milliseconds,
+            object,
+        } => {
             writer.u8(tag::DATE);
             writer.f64(*milliseconds);
             write_object(writer, object)?;

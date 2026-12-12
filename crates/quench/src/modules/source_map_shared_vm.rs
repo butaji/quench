@@ -32,6 +32,8 @@ thread_local! {
 }
 
 /// The memoized `getSourceMapsSupport()` object, replaced when the switches change.
+/// The `support` options `enableSourceMaps` reads, in the order their values are stored.
+const SUPPORT_SWITCHES: [&str; 2] = ["nodeModules", "generatedCode"];
 const SUPPORT_OBJECT: &str = "\0native:source-maps-support";
 /// The cache of loaded modules' source maps, by module URL.
 const MODULE_CACHE: &str = "\0native:source-map-cache";
@@ -116,10 +118,10 @@ pub(crate) fn set_support_operation(
     let enabled = arg(c, args, 0);
     let enabled = validate_boolean(c, enabled, "enabled")?;
     let options = arg(c, args, 1);
-    let mut switches = [false; 2];
+    let mut switches = [false; SUPPORT_SWITCHES.len()];
     if !is_undefined(c, options) {
         super::perf_hooks::validate_object(c, options, "options")?;
-        for (switch, name) in switches.iter_mut().zip(["nodeModules", "generatedCode"]) {
+        for (switch, name) in switches.iter_mut().zip(SUPPORT_SWITCHES) {
             let value = get(c, options, name)?;
             if !is_undefined(c, value) {
                 *switch = validate_boolean(c, value, &format!("options.{name}"))?;

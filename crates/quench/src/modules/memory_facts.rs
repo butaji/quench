@@ -20,6 +20,10 @@ fn number(path: impl AsRef<Path>) -> u64 {
         })
         .unwrap_or(0)
 }
+/// A `/proc/self/cgroup` line: hierarchy ID, controller list and cgroup path.
+#[cfg(target_os = "linux")]
+const CGROUP_LINE_FIELDS: usize = 3;
+
 impl Controller {
     fn discover() -> Option<Self> {
         #[cfg(target_os = "linux")]
@@ -34,7 +38,7 @@ impl Controller {
             let path = source
                 .lines()
                 .find_map(|line| {
-                    let mut fields = line.splitn(3, ':');
+                    let mut fields = line.splitn(CGROUP_LINE_FIELDS, ':');
                     fields.next()?;
                     (fields.next()? == "memory")
                         .then(|| fields.next())

@@ -13,9 +13,9 @@ pub(crate) fn parse_string(value: &str) -> Option<BigInt> {
         return Some(BigInt::from(0));
     }
     let (radix, digits) = match value.as_bytes() {
-        [b'0', b'x' | b'X', digits @ ..] => (16, digits),
-        [b'0', b'o' | b'O', digits @ ..] => (8, digits),
-        [b'0', b'b' | b'B', digits @ ..] => (2, digits),
+        [b'0', b'x' | b'X', digits @ ..] => (crate::units::HEXADECIMAL_RADIX, digits),
+        [b'0', b'o' | b'O', digits @ ..] => (crate::units::OCTAL_RADIX, digits),
+        [b'0', b'b' | b'B', digits @ ..] => (crate::units::BINARY_RADIX, digits),
         _ => return value.parse().ok(),
     };
     BigInt::parse_bytes(digits, radix)

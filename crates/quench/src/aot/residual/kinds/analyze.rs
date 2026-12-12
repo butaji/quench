@@ -203,7 +203,7 @@ pub(in crate::aot::residual) fn analyze_bodies(
     bodies: crate::aot::residual::bodies::Bodies,
     splits: &mut Vec<crate::aot::residual::bodies::Specialized>,
 ) -> Result<Analysis, String> {
-    let entry = module_body(program)?;
+    let entry = module_body(program);
     let (mut functions, mut facts) = entry_state(program, &bodies, entry)?;
     let mut reach = Reach::default();
     let mut reuse = crate::aot::residual::reuse::Reuse::default();

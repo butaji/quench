@@ -150,9 +150,7 @@ pub(crate) use crate::staged::encodings::NARROW_LEN;
 pub use crate::staged::encodings::DOUBLE_LEN;
 
 /// Either flag of a backing whose values are not 8-byte `Value`s in place.
-pub use crate::staged::encodings::{
-    ENCODED_LEN, LEN_FLAGS_MASK, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT,
-};
+pub use crate::staged::encodings::{ENCODED_LEN, LEN_FLAGS_MASK, ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT};
 
 /// The shared empty header for 1-based dense arrays: never written, never freed.
 static EMPTY_ONE_BASED: Header = Header {

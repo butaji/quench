@@ -2,6 +2,7 @@ use super::module::ModuleRecord;
 use super::module_graph::DynamicImportJob;
 use super::*;
 use crate::HostExecutionContext;
+use crate::bitset::BitSet;
 use std::collections::VecDeque;
 
 const PROMISE_CAPABILITY_RESOLVE: &str = "\0quench:promise-capability-resolve";
@@ -170,7 +171,7 @@ pub(super) struct AggregateRecord {
     pub(super) reject: Value,
     pub(super) remaining: usize,
     pub(super) values: Vec<Value>,
-    pub(super) called: crate::bitset::BitSet,
+    pub(super) called: BitSet,
     pub(super) keys: Option<Vec<Value>>,
 }
 

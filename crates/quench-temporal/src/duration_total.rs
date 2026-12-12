@@ -6,6 +6,7 @@ use crate::units::{
 const NANOSECONDS_PER_WEEK: i128 = 604_800_000_000_000;
 const DURATION_FIELD_COUNT: usize = 10;
 use crate::duration::DAYS_FIELD;
+use crate::units::DECIMAL_RADIX;
 use crate::duration::HOURS_FIELD;
 use crate::duration::MONTHS_FIELD;
 use crate::duration::WEEKS_FIELD;
@@ -83,7 +84,7 @@ fn relative_duration(
     }
     let whole_days = time / NANOSECONDS_PER_DAY;
     if whole_days != 0 {
-        target = shift_unit(target, 3, whole_days)?;
+        target = shift_unit(target, DAYS_UNIT, whole_days)?;
         time -= whole_days * NANOSECONDS_PER_DAY;
     }
     if !temporal_datetime_in_range(target, time) {
@@ -222,7 +223,7 @@ fn divide_duration(nanoseconds: i128, divisor: i128) -> f64 {
     let mut digits = format!("{}.", whole.abs());
     let mut remainder = remainder.abs();
     for _ in 0..DURATION_DECIMAL_DIGITS {
-        remainder *= 10;
+        remainder *= i128::from(DECIMAL_RADIX);
         digits.push(char::from(b'0' + (remainder / divisor) as u8));
         remainder %= divisor;
         if remainder == 0 {

@@ -56,7 +56,7 @@ impl Connection {
         let stream = self
             .streams
             .get_mut(&id)
-            .filter(|stream| !stream.local_closed)
+            .filter(|stream| !stream.close.is_local_closed())
             .ok_or(Refusal::StreamClosed)?;
         stream.reserved_local = false;
         stream.head_sent |= !is_informational(fields);
@@ -83,7 +83,7 @@ impl Connection {
         let stream = self
             .streams
             .get_mut(&id)
-            .filter(|stream| !stream.local_closed)
+            .filter(|stream| !stream.close.is_local_closed())
             .ok_or(Refusal::StreamClosed)?;
         stream.want_trailers = false;
         if fields.is_empty() {
@@ -105,13 +105,13 @@ impl Connection {
         if !self
             .streams
             .get(&parent)
-            .is_some_and(|stream| !stream.local_closed)
+            .is_some_and(|stream| !stream.close.is_local_closed())
         {
             return Err(Refusal::StreamClosed);
         }
         let id = self.allocate_stream_id()?;
         let mut stream = self.open_stream();
-        stream.remote_closed = true;
+        stream.close = stream.close.close_remote();
         stream.reserved_local = true;
         self.insert_stream(id, stream);
         self.send_block(Kind::PushPromise, parent, &id.to_be_bytes(), fields, false);
@@ -160,7 +160,7 @@ impl Connection {
         match self
             .streams
             .get_mut(&id)
-            .filter(|stream| !stream.local_closed && !stream.end_requested)
+            .filter(|stream| !stream.close.is_local_closed() && !stream.end_requested)
         {
             Some(stream) => stream.queue.push_back(bytes),
             None => self.events.push(Event::WriteDone { stream: id }),
@@ -200,7 +200,7 @@ impl Connection {
 
     pub(in crate::modules::http2_shared_vm) fn close_local(&mut self, id: u32) {
         if let Some(stream) = self.streams.get_mut(&id) {
-            stream.local_closed = true;
+            stream.close = stream.close.close_local();
         }
         self.close_if_done(id);
     }
@@ -209,7 +209,7 @@ impl Connection {
         if self
             .streams
             .get(&id)
-            .is_some_and(|stream| stream.local_closed && stream.remote_closed)
+            .is_some_and(|stream| stream.close == HalfClose::Closed)
         {
             self.remove_stream(id);
             self.events.push(Event::StreamClosed {

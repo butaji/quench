@@ -132,12 +132,14 @@ pub(crate) fn user_info() -> Result<UserInfo, i32> {
         if let Some(info) = lookup_passwd(capacity)? {
             return Ok(info);
         }
-        capacity = capacity.checked_mul(2).ok_or(libc::ENOMEM)?;
+        capacity = capacity.checked_mul(CAPACITY_GROWTH).ok_or(libc::ENOMEM)?;
     }
 }
 
 #[cfg(unix)]
 const INITIAL_PASSWD_BUFFER_BYTES: usize = 2000; // libuv's initial record capacity.
+/// Each retry after `ERANGE` (a buffer too small) doubles the passwd buffer.
+const CAPACITY_GROWTH: usize = 2;
 
 /// `getpwuid_r` for the effective user, retried across signal interruption.
 #[cfg(unix)]

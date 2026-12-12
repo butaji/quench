@@ -76,6 +76,7 @@ pub(in crate::compile) fn live_masks<M: LiveMask>(
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],
     superinstructions: &[Superinstruction],
+    successors: &crate::bytecode::Successors,
 ) -> Vec<M> {
     let narrow =
         |(read, written): (RegisterSet, RegisterSet)| (M::narrow(read), M::narrow(written));
@@ -83,7 +84,7 @@ pub(in crate::compile) fn live_masks<M: LiveMask>(
         .instructions()
         .map(|instruction| narrow(transfer(instruction, methods, fields, superinstructions)))
         .collect();
-    analyze_transfers(function, &transfers)
+    analyze_successors(function, &transfers, successors)
 }
 
 /// One past the highest register `live` holds before `function`'s first instruction, and at

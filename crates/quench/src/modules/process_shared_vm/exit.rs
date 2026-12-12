@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::modules::js::node_state;
+use crate::modules::shared_event_loop::ExitEventOrigin;
 
 pub(super) fn install_exit_code(
     context: &mut NativeContext<'_>,
@@ -194,12 +195,6 @@ fn call_process_method(
     context.call_rooted(function, process, args)
 }
 
-#[derive(Clone, Copy)]
-enum ExitEventOrigin {
-    Explicit,
-    Natural,
-}
-
 /// One event algorithm, with distinct explicit and natural emission stages.
 /// A replaced reallyExit or a caught listener throw leaves the event loop alive;
 /// Node emits again at eventual natural shutdown in those cases.
@@ -220,7 +215,7 @@ fn emit_exit_event_inner(
     let state = node_state(context);
     let _span = crate::modules::trace_state::EnvironmentSpan::enter(&state, "AtExit");
     if matches!(origin, ExitEventOrigin::Natural)
-        && !state.borrow_mut().scheduler.begin_shared_exit()
+        && !state.borrow_mut().scheduler.begin_shared_exit(origin)
     {
         return Ok(context.undefined());
     }
@@ -267,7 +262,7 @@ pub(crate) fn really_exit(
     node_state(context)
         .borrow_mut()
         .scheduler
-        .begin_shared_exit();
+        .begin_shared_exit(ExitEventOrigin::Explicit);
     context.execution_interrupt_handle().request_termination();
     context.check_execution_interrupt()?;
     Ok(context.undefined())

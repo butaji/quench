@@ -84,7 +84,7 @@ const PRIVATE_SYMBOL_PROPERTIES: &[(&str, &str)] = &[
 const KEY_CONSTANTS: &[(&str, u32)] = &[
     ("kPending", 0),
     ("kFulfilled", 1),
-    ("kRejected", 2),
+    ("kRejected", K_REJECTED),
     ("kExiting", 0),
     ("kExitCode", 1),
     ("kHasExitCode", 2),

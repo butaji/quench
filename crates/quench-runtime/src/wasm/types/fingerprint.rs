@@ -6,6 +6,24 @@ use super::WasmTypes;
 use std::hash::{Hash, Hasher};
 use wasmparser::{CompositeInnerType, FieldType, HeapType, StorageType, SubType, ValType};
 
+/// The hash tag of each composite type kind, so that kinds with equal shapes stay apart.
+#[repr(u8)]
+enum CompositeKind {
+    Func,
+    Struct,
+    Array,
+    Cont,
+}
+
+/// The hash tag of each heap type kind, so that abstract, concrete and exact references stay
+/// apart.
+#[repr(u8)]
+enum HeapKind {
+    Abstract,
+    Concrete,
+    Exact,
+}
+
 impl WasmTypes {
     /// The fingerprint of declaration `index`: its position and its group's shapes.
     pub(crate) fn fingerprint(&self, index: usize) -> Option<u64> {
@@ -35,7 +53,7 @@ fn subtype(ty: &SubType, hasher: &mut impl Hasher) {
         .hash(hasher);
     match &composite.inner {
         CompositeInnerType::Func(function) => {
-            (0u8, function.params().len()).hash(hasher);
+            (CompositeKind::Func as u8, function.params().len()).hash(hasher);
             function
                 .params()
                 .iter()
@@ -43,17 +61,17 @@ fn subtype(ty: &SubType, hasher: &mut impl Hasher) {
                 .for_each(|value| value_type(*value, hasher));
         }
         CompositeInnerType::Struct(structure) => {
-            (1u8, structure.fields.len()).hash(hasher);
+            (CompositeKind::Struct as u8, structure.fields.len()).hash(hasher);
             structure
                 .fields
                 .iter()
                 .for_each(|field| field_type(field, hasher));
         }
         CompositeInnerType::Array(array) => {
-            2u8.hash(hasher);
+            (CompositeKind::Array as u8).hash(hasher);
             field_type(&array.0, hasher);
         }
-        CompositeInnerType::Cont(_) => 3u8.hash(hasher),
+        CompositeInnerType::Cont(_) => (CompositeKind::Cont as u8).hash(hasher),
     }
 }
 
@@ -72,9 +90,11 @@ fn value_type(value: ValType, hasher: &mut impl Hasher) {
         ValType::Ref(reference) => {
             reference.is_nullable().hash(hasher);
             match reference.heap_type() {
-                HeapType::Abstract { shared, ty } => (0u8, shared, ty).hash(hasher),
-                HeapType::Concrete(_) => 1u8.hash(hasher),
-                HeapType::Exact(_) => 2u8.hash(hasher),
+                HeapType::Abstract { shared, ty } => {
+                    (HeapKind::Abstract as u8, shared, ty).hash(hasher);
+                }
+                HeapType::Concrete(_) => (HeapKind::Concrete as u8).hash(hasher),
+                HeapType::Exact(_) => (HeapKind::Exact as u8).hash(hasher),
             }
         }
         other => other.hash(hasher),

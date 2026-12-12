@@ -29,6 +29,22 @@ use std::sync::Arc;
 
 /// The generator a DiffieHellman uses when none is given.
 const DEFAULT_GENERATOR: u32 = 2;
+/// `new DiffieHellman(sizeOrKey, keyEncoding, generator, generatorEncoding)`: the arguments
+/// `crypto.createDiffieHellman` forwards.
+const DIFFIE_HELLMAN_ARGS: usize = 4;
+/// `DiffieHellman` constructor argument slots of the generator and its encoding.
+const GENERATOR_ARG: usize = 2;
+const GENERATOR_ENCODING_ARG: usize = 3;
+/// `ECDH.convertKey(key, curve, inputEncoding, outputEncoding, format)`: the encoding and
+/// format slots.
+const CONVERT_KEY_INPUT_ENCODING_ARG: usize = 2;
+const CONVERT_KEY_OUTPUT_ENCODING_ARG: usize = 3;
+const CONVERT_KEY_FORMAT_ARG: usize = 4;
+/// `computeSecret(otherPublicKey, inputEncoding, outputEncoding)`'s output encoding slot,
+/// shared by `ECDH` and `DiffieHellman`.
+const COMPUTE_SECRET_OUTPUT_ENCODING_ARG: usize = 2;
+/// The two key options `crypto.diffieHellman({ privateKey, publicKey })` reads, in Node's order.
+const STATELESS_KEY_OPTIONS: [&str; 2] = ["privateKey", "publicKey"];
 /// `EC_builtin_curve`, from openssl/ec.h.
 #[repr(C)]
 struct BuiltinCurve {
@@ -49,8 +65,11 @@ fn encode(c: &mut Context<'_>, bytes: Vec<u8>, encoding: RootId) -> Outcome {
 
 /// `ecdh.computeSecret(otherPublicKey[, inputEncoding][, outputEncoding])`.
 pub(crate) fn ecdh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (key, input_encoding, output_encoding) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (key, input_encoding, output_encoding) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, COMPUTE_SECRET_OUTPUT_ENCODING_ARG),
+    );
     let peer = super::binary_like(c, key, "key", input_encoding)?;
     let secret = ecdh::ecdh(c, this, |state| ecdh::ecdh_secret(state, &peer))?;
     match secret {
@@ -64,9 +83,9 @@ pub(crate) fn ecdh_convert_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     let (key, curve, input_encoding, output_encoding, format) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
-        arg(c, args, 4),
+        arg(c, args, CONVERT_KEY_INPUT_ENCODING_ARG),
+        arg(c, args, CONVERT_KEY_OUTPUT_ENCODING_ARG),
+        arg(c, args, CONVERT_KEY_FORMAT_ARG),
     );
     let name = super::string_argument(c, curve, "curve")?;
     let bytes = super::binary_like(c, key, "key", input_encoding)?;
@@ -91,8 +110,11 @@ pub(crate) fn ecdh_convert_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 
 /// `dh.computeSecret(otherPublicKey[, inputEncoding][, outputEncoding])`.
 pub(crate) fn dh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (key, input_encoding, output_encoding) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (key, input_encoding, output_encoding) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, COMPUTE_SECRET_OUTPUT_ENCODING_ARG),
+    );
     let peer = super::binary_like(c, key, "key", input_encoding)?;
     let secret = finite_field::dh(c, this, |state| finite_field::dh_secret(state, &peer))?;
     match secret {
@@ -132,8 +154,8 @@ pub(crate) fn diffie_hellman_constructor(
     let (size_or_key, key_encoding, generator, generator_encoding) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, GENERATOR_ARG),
+        arg(c, args, GENERATOR_ENCODING_ARG),
     );
     if !finite_field::number_or_bytes(c, size_or_key)? {
         return Err(errors::invalid_type(
@@ -291,7 +313,9 @@ pub(crate) fn create_ecdh(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
 /// `crypto.createDiffieHellman(...)`.
 pub(crate) fn create_diffie_hellman(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let constructor = super::class(c, Class::DiffieHellman)?;
-    let values: Vec<RootId> = (0..4).map(|index| arg(c, args, index)).collect();
+    let values: Vec<RootId> = (0..DIFFIE_HELLMAN_ARGS)
+        .map(|index| arg(c, args, index))
+        .collect();
     c.construct_rooted(constructor, constructor, &values)
 }
 
@@ -313,8 +337,8 @@ const DH_KEY_TYPES: [&str; 4] = ["dh", "ec", "x448", "x25519"];
 pub(crate) fn stateless(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let options = arg(c, args, 0);
     super::object_argument(c, options, "options")?;
-    let mut keys = Vec::with_capacity(2);
-    for name in ["privateKey", "publicKey"] {
+    let mut keys = Vec::with_capacity(STATELESS_KEY_OPTIONS.len());
+    for name in STATELESS_KEY_OPTIONS {
         keys.push(key_option(c, options, name)?);
     }
     let (private, public) = stateless_pair(c, &keys[0], &keys[1])?;

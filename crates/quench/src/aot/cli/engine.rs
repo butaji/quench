@@ -1,5 +1,6 @@
 //! The engine image `quench compile` builds for a program the Typed-Jones gate declined: the
 //! runtime and its sources, linked against the variant's support.
+use super::super::compiler::ImageHost;
 use super::*;
 
 /// The paths and choices an engine image is built from.
@@ -14,9 +15,13 @@ pub(super) struct EngineImage<'a> {
 }
 
 impl EngineImage<'_> {
-    /// Whether the image is the pure-ECMAScript core: no Node host, no bootstrap.
-    fn core(&self) -> bool {
-        self.variant == variant::Variant::Core
+    /// The host the image runs on: the pure-ECMAScript core (no Node host, no bootstrap) or Node.
+    fn host(&self) -> ImageHost {
+        if self.variant == variant::Variant::Core {
+            ImageHost::Core
+        } else {
+            ImageHost::Node
+        }
     }
 
     /// The support the image links against.
@@ -41,7 +46,7 @@ pub(super) fn engine_image(
         .join("images")
         .join(format!("{}.bin", super::super::compiler::NATIVE_ENTRY_UNIT));
     let (inputs, held) = super::super::image::stage_image(
-        images.core(),
+        images.host(),
         images.graph,
         &images.work.0,
         &native_entry,
@@ -51,7 +56,7 @@ pub(super) fn engine_image(
     let support = native_support(images, report)?;
     let staged = images.work.0.join("native-image");
     let audit = super::super::image::link_image(
-        images.core(),
+        images.host(),
         &support,
         &inputs,
         &images.work.0,
@@ -79,9 +84,9 @@ fn compile_engine_sources(
     mut manifest: SourceManifest,
     report: &mut Value,
 ) -> Result<super::super::compiler::CompiledSources, String> {
-    super::super::image::capture_bootstrap(images.core(), images.graph, &mut manifest)?;
+    super::super::image::capture_bootstrap(images.host(), images.graph, &mut manifest)?;
     record_sources(&manifest, report);
-    super::super::image::compile_sources(images.core(), images.graph, images.entry, manifest)
+    super::super::image::compile_sources(images.host(), images.graph, images.entry, manifest)
 }
 
 /// The compiled sources emitted as the image's inputs, with the report's record of them.
@@ -90,7 +95,7 @@ fn emit_sources(
     compiled: super::super::compiler::CompiledSources,
     report: &mut Value,
 ) -> Result<NativeImageInputs, String> {
-    if images.core() {
+    if images.host() == ImageHost::Core {
         report["builtin_families"] = json!(compiled.builtin_families().bits());
     }
     report["native_code_units"] = json!(compiled.units.len());
@@ -98,7 +103,7 @@ fn emit_sources(
     let inputs = compiled.emit(
         &images.work.0.join("images"),
         &images.options.target,
-        super::super::compiler::ImageHost::of(images.core()),
+        images.host(),
     )?;
     // A program that loads no native addon and nothing at run time needs no dynamic interface.
     let inputs = without_unneeded_interface(images.graph, inputs);

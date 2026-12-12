@@ -34,7 +34,8 @@ use super::{
 };
 use crate::modules::http_shared_vm::agent::DEFAULT_PORT;
 use crate::modules::js::{
-    arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome,
+    THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_string, is_undefined, put, Context,
+    Outcome,
 };
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, on, once, put_bool, remove_listener, truthy_member,
@@ -182,7 +183,7 @@ pub(crate) fn implicit_header(c: &mut Context<'_>, this: RootId) -> Result<(), R
 /// `http.request(url[, options][, callback])`.
 pub(crate) fn request(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let class = class(c, Class::ClientRequest)?;
-    let values: Vec<RootId> = (0..3).map(|index| arg(c, args, index)).collect();
+    let values: Vec<RootId> = (0..=THIRD_ARGUMENT).map(|index| arg(c, args, index)).collect();
     c.construct_rooted(class, class, &values)
 }
 

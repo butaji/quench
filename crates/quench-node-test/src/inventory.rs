@@ -168,7 +168,7 @@ impl NodeInventory {
     }
 }
 
-/// The lowercase hexadecimal SHA-256 digest every Node runner records for its inputs.
+/// Lowercase hex SHA-256 of `bytes`: the digest form every manifest records.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }

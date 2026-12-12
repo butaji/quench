@@ -101,6 +101,8 @@ fn substitute(text: &str, literal: std::ops::Range<usize>) -> String {
 /// terminators past ASCII (ECMA-262 12.3): a shared two-byte prefix and a last byte each.
 const SEPARATOR_PREFIX: [u8; 2] = [0xE2, 0x80];
 const SEPARATOR_LAST: [u8; 2] = [0xA8, 0xA9];
+/// The bytes of a comment's opening `/*` or `//` delimiter, and of its closing `*/`.
+const COMMENT_DELIMITER_BYTES: usize = 2;
 
 /// The index past the whitespace and comments from `at`.
 fn skip_trivia(bytes: &[u8], mut at: usize) -> usize {
@@ -110,10 +112,13 @@ fn skip_trivia(bytes: &[u8], mut at: usize) -> usize {
         }
         let rest = &bytes[at..];
         if rest.starts_with(b"/*") {
-            let Some(end) = rest.windows(2).position(|pair| pair == b"*/") else {
+            let Some(end) = rest
+                .windows(COMMENT_DELIMITER_BYTES)
+                .position(|pair| pair == b"*/")
+            else {
                 return at;
             };
-            at += end + 2;
+            at += end + COMMENT_DELIMITER_BYTES;
         } else if rest.starts_with(b"//") {
             at += rest
                 .iter()

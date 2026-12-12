@@ -211,11 +211,16 @@ fn unbound(names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The program of the script `entry`: an ES module as one, any other wrapped as a CommonJS module is
+/// The program of the script `entry`: a Lua chunk as its front-end compiles it (the projection reads the same
+/// program the Lua interpreter runs), an ES module as one, any other wrapped as a CommonJS module is
 /// (`kinds::module_body`), its goal the one the host loader gives it (`commonjs::source_kind`).
 fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
     let source =
         std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
+    if entry.extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()) {
+        let name = entry.display().to_string();
+        return quench_lua::compiler::compile_chunk(source.as_bytes(), &name);
+    }
     let module =
         crate::host::shared_vm::commonjs::source_kind(entry)? == quench_runtime::SourceKind::Module;
     specialized_source(&source, &entry.display().to_string(), module)

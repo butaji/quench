@@ -34,7 +34,7 @@ impl Connection {
         let Some(stream) = self.streams.get_mut(&id) else {
             return false;
         };
-        if stream.local_closed || !stream.head_sent {
+        if stream.close.is_local_closed() || !stream.head_sent {
             return false;
         }
         let step = if stream.queue.is_empty() {

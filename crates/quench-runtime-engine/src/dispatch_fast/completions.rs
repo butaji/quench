@@ -212,10 +212,17 @@ fn debug_check_running_window(cx: *mut LaneContext, stack: &LaneStack, window: R
     );
 }
 
+/// The activations a lane run may hold while a host permitting proper tail calls makes a strict
+/// caller's terminal call in place: under it the call runs in the lane and its caller completes
+/// with it; at it the call takes the general dispatch path, which retires the caller's frame. A
+/// tail-recursive loop's space so stays bounded by this many activations beyond its frames.
+const PROPER_TAIL_LANE_ACTIVATIONS: usize = 64;
+
 /// Whether a call record that returns its callee's completion runs in the lane: from an
 /// activation, which completes in turn, or from the frame, which the general loop then
 /// completes with the value (`frame_return`). A host permitting proper tail calls sends
-/// a strict caller's terminal calls to the general dispatch path instead.
+/// a strict caller's terminal calls to the general dispatch path once the lane holds
+/// `PROPER_TAIL_LANE_ACTIVATIONS`.
 #[inline(always)]
 pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
@@ -223,6 +230,7 @@ pub(crate) fn returning_call_admitted(cx: *mut LaneContext) -> bool {
     // The running function's strictness is read only where proper tail calls are on.
     let strict = proper && running_body_in_lane(cx).strict;
     concrete_admits_returning_call(proper, strict)
+        || vm.lane_stack.activation_count() < PROPER_TAIL_LANE_ACTIVATIONS
 }
 
 /// The frame's own call record at `call` returns `value`, its callee's completion: the

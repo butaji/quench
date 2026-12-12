@@ -453,4 +453,3 @@ fn fail(message: &str) -> ExitCode {
     eprintln!("FAIL: {message}");
     ExitCode::from(1)
 }
-

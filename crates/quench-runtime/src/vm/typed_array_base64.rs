@@ -1,7 +1,23 @@
 use super::*;
+use crate::units::HEXADECIMAL_RADIX;
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE64_URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/// Bits carried by one alphabet character: the alphabet has `2^CHARACTER_BITS` entries.
+const CHARACTER_BITS: u32 = BASE64.len().ilog2();
+/// Mask of one character's bits, once shifted down to the bottom of a word.
+const CHARACTER_MASK: u32 = (1 << CHARACTER_BITS) - 1;
+/// Bytes in a full group, which encodes to `CHARS_PER_GROUP` characters (RFC 4648).
+const BYTES_PER_GROUP: usize = 3;
+/// Bits in a packed full group.
+const PACKED_GROUP_BITS: u32 = u8::BITS * BYTES_PER_GROUP as u32;
+/// Characters in a full group.
+const CHARS_PER_GROUP: usize = (PACKED_GROUP_BITS / CHARACTER_BITS) as usize;
+use crate::units::HEX_DIGITS_PER_BYTE;
+/// The padding character that fills the unused positions of a short group.
+const PADDING: char = '=';
+/// The form feed byte, which counts as ASCII whitespace.
+const FORM_FEED: u8 = b'\x0c';
 
 #[derive(Clone, Copy, PartialEq)]
 enum LastChunk {
@@ -136,7 +152,7 @@ impl Vm {
         let bytes = self.uint8_base64_bytes(this, length);
         let mut encoded = encode_base64(&bytes, alphabet);
         if omit_padding {
-            encoded.truncate(encoded.trim_end_matches('=').len());
+            encoded.truncate(encoded.trim_end_matches(PADDING).len());
         }
         Ok(self.heap.alloc_string(encoded.into()))
     }
@@ -295,7 +311,7 @@ fn alphabet_value(alphabet: &[u8; 64], byte: u8) -> Option<u32> {
 }
 
 fn is_whitespace(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | 0x0c | b'\r')
+    matches!(byte, b' ' | b'\t' | b'\n' | FORM_FEED | b'\r')
 }
 
 fn skip_whitespace(bytes: &[u8], mut index: usize) -> usize {
@@ -315,40 +331,40 @@ fn decode_hex(input: &str, limit: usize) -> Decoded {
         read: 0,
         failed: false,
     };
-    if !bytes.len().is_multiple_of(2) {
+    if !bytes.len().is_multiple_of(HEX_DIGITS_PER_BYTE) {
         decoded.failed = true;
         return decoded;
     }
     while decoded.read < bytes.len() && decoded.bytes.len() < limit {
         let pair = (bytes[decoded.read] as char, bytes[decoded.read + 1] as char);
-        let (Some(high), Some(low)) = (pair.0.to_digit(16), pair.1.to_digit(16)) else {
+        let (Some(high), Some(low)) = (
+            pair.0.to_digit(HEXADECIMAL_RADIX),
+            pair.1.to_digit(HEXADECIMAL_RADIX),
+        ) else {
             decoded.failed = true;
             break;
         };
-        decoded.bytes.push((high * 16 + low) as u8);
-        decoded.read += 2;
+        decoded.bytes.push((high * HEXADECIMAL_RADIX + low) as u8);
+        decoded.read += HEX_DIGITS_PER_BYTE;
     }
     decoded
 }
 
 fn encode_base64(bytes: &[u8], alphabet: &[u8; 64]) -> String {
     let mut output = String::new();
-    for chunk in bytes.chunks(3) {
-        let first = u32::from(chunk[0]);
-        let second = u32::from(*chunk.get(1).unwrap_or(&0));
-        let third = u32::from(*chunk.get(2).unwrap_or(&0));
-        output.push(alphabet[(first >> 2) as usize] as char);
-        output.push(alphabet[((first << 4 | second >> 4) & 0x3f) as usize] as char);
-        match chunk.len() {
-            3 => {
-                output.push(alphabet[((second << 2 | third >> 6) & 0x3f) as usize] as char);
-                output.push(alphabet[(third & 0x3f) as usize] as char);
+    for chunk in bytes.chunks(BYTES_PER_GROUP) {
+        let word = chunk
+            .iter()
+            .fold(0u32, |word, &byte| word << u8::BITS | u32::from(byte))
+            << (PACKED_GROUP_BITS - u8::BITS * chunk.len() as u32);
+        let sextets = (chunk.len() as u32 * u8::BITS).div_ceil(CHARACTER_BITS) as usize;
+        for index in 0..CHARS_PER_GROUP {
+            if index < sextets {
+                let shift = PACKED_GROUP_BITS - CHARACTER_BITS * (index as u32 + 1);
+                output.push(alphabet[((word >> shift) & CHARACTER_MASK) as usize] as char);
+            } else {
+                output.push(PADDING);
             }
-            2 => {
-                output.push(alphabet[((second << 2) & 0x3f) as usize] as char);
-                output.push('=');
-            }
-            _ => output.push_str("=="),
         }
     }
     output

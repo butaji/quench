@@ -1,6 +1,7 @@
 //! Lowering of register locals, constants, globals and calls.
 
 use super::*;
+use crate::bitset::BitSet;
 
 impl Lowering<'_> {
     /// Give register locals their defaults with one fill per run of locals that
@@ -11,12 +12,12 @@ impl Lowering<'_> {
         base: Register,
         params: u16,
         locals: &[wasmparser::ValType],
-        assigned_first: &[bool],
+        assigned_first: &BitSet,
     ) -> Result<(), Diagnostic> {
         let mut run: Option<(Register, u16, u32)> = None;
         for (index, ty) in locals.iter().copied().enumerate() {
             let register = base + params + index as Register;
-            let constant = self.local_default(ty, assigned_first[index])?;
+            let constant = self.local_default(ty, assigned_first.contains(index))?;
             match (run, constant) {
                 (Some((start, count, value)), Some(constant))
                     if value == constant && start + count == register =>

@@ -1,4 +1,5 @@
 use crate::Value;
+use crate::bitset::BitSet;
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
 use crate::typed_ir::SlotType;
 use rustc_hash::FxHashMap;
@@ -407,7 +408,7 @@ pub(crate) struct ValueArena {
     released_values: usize,
     /// Shapes a narrow run of which widened for a value without a narrow form: their objects
     /// keep ordinary runs from then on, so a run is not narrowed and widened again each cycle.
-    widened_shapes: rustc_hash::FxHashSet<u32>,
+    widened_shapes: BitSet,
     shape_lengths: Vec<u32>,
     /// The slot owners of every shape (`ValueArena::slot_owner`): each shape's chain starts at
     /// its `shape_chains` index in `chain_owners`, which names, per slot, the shape that added
@@ -451,7 +452,7 @@ impl Default for ValueArena {
             values: PropertyBuffer::default(),
             free: [FreeRuns::EMPTY; BUCKETS],
             released_values: 0,
-            widened_shapes: rustc_hash::FxHashSet::default(),
+            widened_shapes: BitSet::default(),
             shape_lengths: vec![0],
             shape_chains: Vec::new(),
             chain_owners: Vec::new(),

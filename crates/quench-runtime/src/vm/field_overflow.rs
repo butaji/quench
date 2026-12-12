@@ -4,7 +4,7 @@
 //! besides the entries, and empty ways hold `EMPTY_CACHE`.
 
 use super::{EMPTY_CACHE, FIELD_MEGAMORPHIC_LIMIT, FieldCache};
-use crate::staged::field_cache_layout::FieldCacheWords;
+use crate::staged::field_cache_layout::pair_key;
 use crate::vm::tier_policy::POLYMORPHISM;
 use crate::vm::wtf16::FIBONACCI_MULTIPLIER;
 
@@ -64,7 +64,7 @@ impl FieldOverflow {
     #[inline]
     fn way(&self, receiver: u32, holder: u32) -> usize {
         let mask = self.ways.len() - 1;
-        let key = FieldCacheWords::pair_key(receiver, holder);
+        let key = pair_key(receiver, holder);
         let mut way = (key.wrapping_mul(FIBONACCI_MULTIPLIER) >> (u64::BITS - mask.count_ones()))
             as usize;
         loop {

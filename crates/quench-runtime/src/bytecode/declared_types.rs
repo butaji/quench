@@ -11,40 +11,32 @@ mod shift;
 
 /// What a declaration of the declared environment is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)] // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Define this tag enum with binary_tags! (bytecode.rs macro) so its values and iteration come from one list.
 pub(crate) enum DeclaredKind {
+    Interface,
+    TypeAlias,
+    /// An overload signature or a `declare function`.
+    FunctionSignature,
+    Ambient,
+    /// A namespace with no run-time content.
+    Namespace,
+    /// A type-only import or export.
+    ModuleType,
+    /// An abstract or signature-only class member, a `declare` field or an index signature.
+    ClassMember,
+    /// A run-time enum, whose folded members are `DeclaredTypes::enum_constants`.
+    Enum,
+}
+
+binary_tags!(DeclaredKind {
     Interface = 0,
     TypeAlias = 1,
-    /// An overload signature or a `declare function`.
     FunctionSignature = 2,
     Ambient = 3,
-    /// A namespace with no run-time content.
     Namespace = 4,
-    /// A type-only import or export.
     ModuleType = 5,
-    /// An abstract or signature-only class member, a `declare` field or an index signature.
     ClassMember = 6,
-    /// A run-time enum, whose folded members are `DeclaredTypes::enum_constants`.
     Enum = 7,
-}
-
-impl DeclaredKind {
-    const ALL: [Self; 8] = [
-        // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Delete this hand-written ALL array; binary_tags! supplies the variant list.
-        Self::Interface,
-        Self::TypeAlias,
-        Self::FunctionSignature,
-        Self::Ambient,
-        Self::Namespace,
-        Self::ModuleType,
-        Self::ClassMember,
-        Self::Enum,
-    ];
-
-    pub(crate) fn from_binary_tag(tag: u8) -> Option<Self> {
-        Self::ALL.get(usize::from(tag)).copied()
-    }
-}
+});
 
 /// A declared name of the typed program, by source range.
 #[derive(Clone, Debug, PartialEq)]

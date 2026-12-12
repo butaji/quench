@@ -51,6 +51,8 @@ const ENGINES: [&str; 3] = ["quench", "node", "bun"];
 /// `1 - WIN_MARGIN` of the other's.
 const WIN_MARGIN: f64 = 0.2;
 const DEFAULT_TIMEOUT_MS: u64 = 60_000;
+/// The deepest directory prefix that names an area of the Test262 tree.
+const MAX_AREA_DEPTH: usize = 2;
 #[path = "../process_status.rs"]
 mod process_status;
 use process_status::SIGNAL_STATUS_BASE;
@@ -130,11 +132,12 @@ struct Sample {
 }
 
 fn main() -> ExitCode {
+    const ERROR_EXIT_CODE: u8 = 2;
     let options = match parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(error) => {
             eprintln!("conformance-compare: {error}");
-            return ExitCode::from(2);
+            return ExitCode::from(ERROR_EXIT_CODE);
         }
     };
     match run(&options) {
@@ -381,7 +384,7 @@ fn is_module_case(source: &str) -> bool {
 /// file directly inside one (`harness`).
 fn area_of(relative: &str) -> String {
     let directories = relative.split('/').collect::<Vec<_>>();
-    let depth = (directories.len() - 1).min(2);
+    let depth = (directories.len() - 1).min(MAX_AREA_DEPTH);
     directories[..depth.max(1)].join("/")
 }
 

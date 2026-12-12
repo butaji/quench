@@ -110,6 +110,10 @@ pub fn transform_esm_imports(source: &str) -> String {
     scanner.out
 }
 
+/// Bytes reserved beyond the source for the `exports.` assignments that replace export
+/// declarations.
+const EXPORT_REWRITE_SLACK: usize = 64;
+
 /// Whether `after` (the text past an `i`) is `mport` followed by whitespace or a `{`.
 fn import_clause_starts(after: &str) -> bool {
     after.starts_with("mport")
@@ -125,7 +129,7 @@ fn import_clause_starts(after: &str) -> bool {
 /// that are otherwise mechanical consequences of export declarations.
 pub fn transform_esm_module(source: &str) -> String {
     let source = transform_esm_imports(source);
-    let mut out = String::with_capacity(source.len() + 64);
+    let mut out = String::with_capacity(source.len() + EXPORT_REWRITE_SLACK);
     for line in source.lines() {
         let trimmed = line.trim_start();
         let indent = &line[..line.len() - trimmed.len()];

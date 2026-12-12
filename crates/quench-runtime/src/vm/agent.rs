@@ -142,7 +142,7 @@ impl Vm {
         let report = self.heap.alloc_string(value.clone().into());
         let index = self.job.test262_agent.reports.len();
         self.job.test262_agent.reports.push(report);
-        self.job.test262_agent.consumed_reports.push(false);
+        self.job.test262_agent.consumed_reports.grow(index + 1);
         let associates = matches!(value.as_str(), "ok" | "timed-out" | "not-equal")
             || [" ok", " timed-out", " not-equal"]
                 .iter()
@@ -177,7 +177,7 @@ impl Vm {
                 .iter()
                 .enumerate()
                 .find_map(|(index, report)| {
-                    let consumed = self.job.test262_agent.consumed_reports[index];
+                    let consumed = self.job.test262_agent.consumed_reports.contains(index);
                     let waiting = self.job.test262_agent.waiters.iter().find(|waiter| {
                         waiter.report == Some(index) || waiter.followups.contains(&index)
                     });
@@ -190,7 +190,7 @@ impl Vm {
         let Some((index, report)) = report else {
             return Ok(Value::UNDEFINED);
         };
-        self.job.test262_agent.consumed_reports[index] = true;
+        self.job.test262_agent.consumed_reports.insert(index);
         Ok(report)
     }
 

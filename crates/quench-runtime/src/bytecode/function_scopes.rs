@@ -271,10 +271,11 @@ impl Function {
         })
     }
 
-    /// Whether any instruction of the body, packed or wide, makes a closure: derived once.
-    pub(crate) fn makes_closure(&self) -> bool {
+    /// Whether the body makes a closure, in its code or its wide table. Derived once per function.
+    #[inline]
+    pub fn makes_closure(&self) -> bool {
         self.lazy_flag(LazyFlag::MakesClosure, || {
-            self.instructions_of(Op::makes_closure).next().is_some()
+            makes_closure_in(self.scanned_instructions())
         })
     }
 }

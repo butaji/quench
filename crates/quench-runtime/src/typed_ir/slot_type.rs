@@ -165,8 +165,8 @@ impl SlotType {
             STRING => Self::String,
             BOOLEAN => Self::Boolean,
             _ if classes & (STRING | BOOLEAN | OTHER) != 0 => Self::Tagged,
-            _ => match (classes & NUMBERS, classes >> 2) {
-                (0, rest @ 0..=7) => NON_NUMBERS[usize::from(rest)],
+            _ => match (classes & NUMBERS, classes >> NUMBER_CLASS_BITS) {
+                (0, rest @ 0..NON_NUMBER_CLASS_COUNT) => NON_NUMBERS[usize::from(rest)],
                 (INT32, 0) => Self::Int32,
                 (_, 0) => Self::Number,
                 _ => Self::Tagged,
@@ -201,6 +201,8 @@ const LABELS: [&str; 13] = [
 /// with nothing: strings, booleans and any other value.
 const INT32: u8 = 1;
 const NUMBERS: u8 = 3;
+/// The low bits of a class set that hold the number classes; the rest hold the non-numbers.
+const NUMBER_CLASS_BITS: u32 = NUMBERS.count_ones();
 const NULL: u8 = 4;
 const UNDEFINED: u8 = 8;
 const DIRECT_OBJECT: u8 = 16;
@@ -233,6 +235,8 @@ const NON_NUMBERS: [SlotType; 8] = [
     SlotType::DirectObjectOrUndefined,
     SlotType::DirectObjectOrNullish,
 ];
+/// The codes `NON_NUMBERS` indexes: every union of null, undefined and direct objects.
+const NON_NUMBER_CLASS_COUNT: u8 = NON_NUMBERS.len() as u8;
 
 /// The null, undefined or direct-object class `value` holds, as its `CLASSES` bit; zero for any
 /// other value.

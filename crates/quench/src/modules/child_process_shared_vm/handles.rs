@@ -106,7 +106,7 @@ pub(crate) fn reference_handle(
         .child_processes
         .get_mut(&id)
     {
-        if process.handle_phase != crate::host::node_host::ChildHandlePhase::Closed {
+        if !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)) {
             process.referenced = reference;
         }
     }
@@ -123,7 +123,7 @@ pub(crate) fn handle_has_ref(
         .borrow()
         .child_processes
         .get(&id)
-        .filter(|process| process.handle_phase != crate::host::node_host::ChildHandlePhase::Closed)
+        .filter(|process| !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)))
         .map(|process| process.referenced);
     Ok(match reference {
         Some(reference) => context.boolean(reference),

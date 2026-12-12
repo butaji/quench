@@ -6,7 +6,6 @@
 pub(crate) mod assert_shared_vm;
 pub(crate) mod async_hook_registry_shared_vm;
 pub(crate) mod async_hooks_module_shared_vm;
-pub(crate) mod async_hooks_public;
 pub(crate) mod async_hooks_shared_vm;
 pub(crate) mod async_hooks_state;
 pub(crate) mod async_local_storage_public;
@@ -71,6 +70,7 @@ pub(crate) mod fs_shared_vm;
 pub(crate) mod fs_stat_watch_shared_vm;
 pub(crate) mod fs_state;
 pub(crate) mod fs_watch_shared_vm;
+pub(crate) mod half_close;
 pub(crate) mod host_members;
 pub(crate) mod http2_shared_vm;
 pub(crate) mod http_common_shared_vm;

@@ -289,11 +289,11 @@ impl Vm {
             .direct_object_index()
             .filter(|&id| self.heap.object_record_by_id(id).exact_shape() == shape)
         else {
-            self.apply_cached_field_add(object, shape, target_shape, slot, value);
+            self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return true;
         };
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
-        self.add_by_transition(object, record_id, transition, value);
+        self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
 
@@ -345,14 +345,16 @@ impl Vm {
     pub(super) fn apply_cached_field_add(
         &mut self,
         object: Value,
+        atom: Atom,
         shape: u32,
         target_shape: u32,
         slot: u16,
         value: Value,
     ) {
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
+        let before = self.prototype_mutations_before_add();
         self.heap
             .record_property_add_at(object, usize::from(slot), value, target_shape);
-        self.sync_prototype_nil_invalidation();
+        self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
     }
 }

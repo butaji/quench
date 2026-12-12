@@ -33,10 +33,6 @@ pub enum ImageHost {
 }
 
 impl ImageHost {
-    pub const fn of(core: bool) -> Self {
-        if core { Self::Core } else { Self::Node }
-    }
-
     pub const fn crate_path(self) -> &'static str {
         match self {
             Self::Node => "quench",

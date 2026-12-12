@@ -83,7 +83,7 @@ fn snapshot_worker_output(building: bool, home: Option<&str>, directory: &Path) 
 /// the program on each.
 fn run_snapshot_worker(directory: PathBuf) {
     let program = Engine::specialize(SOURCE, "restored-paths.js").unwrap();
-    let building = std::env::var_os("QUENCH_TEST_BUILD_SNAPSHOT").is_some(); // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): read this switch from crates/quench-runtime/src/vm/switches.rs under the one truthiness rule, not an is_some() env check
+    let building = quench_runtime::vm::switches::test_build_snapshot();
     for (name, kind) in [
         ("bootstrap", SnapshotKind::Bootstrap),
         ("preloaded", SnapshotKind::Preloaded),

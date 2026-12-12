@@ -13,6 +13,8 @@ use super::*;
 use crate::bytecode::{CALL_INVOKE, REGISTER_MOVE, Traits, the_op};
 use initializer_names::function_parameter_names;
 
+/// The arguments of `Object.setPrototypeOf` as the class lowering calls it: target and prototype.
+const SET_PROTOTYPE_ARGUMENTS: u16 = 2;
 /// The op that puts a block-scoped binding into its TDZ.
 const TDZ_INIT: Op = the_op(Traits::TDZ_INITIALIZE);
 /// The op that checks a class `extends` value.
@@ -157,7 +159,12 @@ impl FunctionCompiler<'_, '_> {
             result,
             setter,
             setter,
-            crate::bytecode::ImmediateLayout::call_immediate(base, 2, false, false),
+            crate::bytecode::ImmediateLayout::call_immediate(
+                base,
+                SET_PROTOTYPE_ARGUMENTS,
+                false,
+                false,
+            ),
         );
     }
 

@@ -44,7 +44,10 @@ const DEFAULT_NUMBERING_SYSTEMS: &[(&str, &str)] = &[
     ("ur", "arabext"),
 ];
 
-const UNICODE_EXTENSION_KEY_LENGTH: usize = 2;
+/// Length of a BCP 47 Unicode extension key, the two-character `key` of `-u-key-type`.
+pub(crate) const UNICODE_EXTENSION_KEY_LENGTH: usize = 2;
+/// Length bounds of a BCP 47 Unicode extension type subtag (UTS #35 `type`).
+const UNICODE_TYPE_LENGTHS: std::ops::RangeInclusive<usize> = 3..=8;
 const GERMAN_LANGUAGE_SUBTAG: &str = "de";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +108,7 @@ pub fn calendar_alias(value: &str) -> String {
 pub fn valid_unicode_type(value: &str) -> bool {
     !value.is_empty()
         && value.split('-').all(|part| {
-            (3..=8).contains(&part.len())
+            UNICODE_TYPE_LENGTHS.contains(&part.len())
                 && part
                     .chars()
                     .all(|character| character.is_ascii_alphanumeric())
@@ -128,14 +131,14 @@ pub fn sanitize_datetime_locale(locale: &str) -> String {
     let mut retained = Vec::new();
     let mut position = 0;
     while position < parts.len() {
-        if parts[position].len() != 2 {
+        if parts[position].len() != UNICODE_EXTENSION_KEY_LENGTH {
             position += 1;
             continue;
         }
         let key = parts[position];
         position += 1;
         let start = position;
-        while position < parts.len() && parts[position].len() != 2 {
+        while position < parts.len() && parts[position].len() != UNICODE_EXTENSION_KEY_LENGTH {
             position += 1;
         }
         let value = parts[start..position].join("-");

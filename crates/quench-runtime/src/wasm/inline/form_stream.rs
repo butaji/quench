@@ -89,7 +89,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
         let declared = self.sources.locals(index)?;
         let form = Form {
             counts: vec![declared.len()],
-            assigned_first: Vec::new(),
+            assigned_first: BitSet::default(),
             memories: BitSet::default(),
             globals: Vec::new(),
             locals: declared,
@@ -190,7 +190,7 @@ impl<'m, 'a, I: Operators<'a>> LeafPlan<'m, 'a, I> {
             })?;
         }
         for (offset, ty) in leaf.form.locals.iter().enumerate() {
-            if leaf.form.assigned_first[offset] {
+            if leaf.form.assigned_first.contains(offset) {
                 continue;
             }
             sink(default_value(*ty))?;
@@ -260,7 +260,8 @@ fn absorb_copies(form: &mut Form, copied: Copies) -> bool {
     form.length += copied.length;
     form.locals.extend(copied.locals);
     form.counts.push(form.locals.len());
-    form.assigned_first.extend(copied.assigned_first);
+    form.assigned_first
+        .extend_flags(copied.assigned_first.flags());
     form.memories.union_with(&copied.memories);
     union(&mut form.globals, &copied.globals);
     later

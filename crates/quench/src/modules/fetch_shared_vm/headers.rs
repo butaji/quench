@@ -51,6 +51,9 @@ pub(crate) enum Guard {
     Immutable,
 }
 
+/// The guard each stored `guard` discriminant names, in `Guard` declaration order.
+const GUARDS: [Guard; 4] = [Guard::None, Guard::Request, Guard::Response, Guard::Immutable];
+
 /// A header list's fields.
 mod field {
     pub(super) const GUARD: &str = "guard";
@@ -151,12 +154,8 @@ pub(crate) fn set_guard(
 }
 
 pub(crate) fn guard_of(c: &mut Context<'_>, state: RootId) -> Result<Guard, RootedError> {
-    Ok(match num(c, state, GUARD)? as u8 {
-        0 => Guard::None,
-        1 => Guard::Request,
-        2 => Guard::Response,
-        _ => Guard::Immutable,
-    })
+    let index = usize::from(num(c, state, GUARD)? as u8);
+    Ok(GUARDS.get(index).copied().unwrap_or(Guard::Immutable))
 }
 
 pub(crate) fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {

@@ -12,7 +12,9 @@ pub(super) struct Transport {
 pub(super) enum Phase {
     Open(Transport),
     Disconnecting(Transport),
-    Closed,
+    /// `reported` records that the closure has been accounted for: either reported to the
+    /// loop as a disconnect, or taken with its socket so it is never reported.
+    Closed { reported: bool },
 }
 
 impl Phase {
@@ -20,7 +22,7 @@ impl Phase {
     pub(super) fn socket(&mut self) -> Option<&mut std::os::unix::net::UnixStream> {
         match self {
             Self::Open(transport) | Self::Disconnecting(transport) => Some(&mut transport.socket),
-            Self::Closed => None,
+            Self::Closed { .. } => None,
         }
     }
 }
@@ -76,15 +78,20 @@ pub(crate) struct IpcChannel {
     pub(super) completed: VecDeque<(RootId, bool)>,
     pub(super) reference: Option<bool>,
     pub(super) counted_references: CountedReferences,
-    pub(super) disconnected: bool, // AUDIT(TOD-2543 #56b) open work order (do it, then delete this comment; never delete it unfixed): replace with Phase::Closed { reported: bool } and delete this bool.
 }
 
 impl IpcChannel {
     pub(super) fn take_socket(&mut self) -> Option<std::os::unix::net::UnixStream> {
-        self.disconnected = true;
-        match std::mem::replace(&mut self.phase, Phase::Closed) {
+        match std::mem::replace(&mut self.phase, Phase::Closed { reported: true }) {
             Phase::Open(transport) | Phase::Disconnecting(transport) => Some(transport.socket),
-            Phase::Closed => None,
+            Phase::Closed { .. } => None,
+        }
+    }
+    /// Whether this closed channel's disconnect is still unreported; claims the report.
+    pub(super) fn report_disconnect(&mut self) -> bool {
+        match &mut self.phase {
+            Phase::Closed { reported } => !std::mem::replace(reported, true),
+            Phase::Open(_) | Phase::Disconnecting(_) => false,
         }
     }
     pub(crate) fn parent_has_work(&self) -> bool {
@@ -114,11 +121,10 @@ impl IpcChannel {
                 count: 0.0,
                 referenced: true,
             },
-            disconnected: false,
         }
     }
     pub(crate) fn closed(&self) -> bool {
-        matches!(self.phase, Phase::Closed)
+        matches!(self.phase, Phase::Closed { .. })
     }
     pub(super) fn connected(&self) -> bool {
         matches!(self.phase, Phase::Open(_))
@@ -147,7 +153,7 @@ impl IpcChannel {
             Phase::Open(transport) | Phase::Disconnecting(transport) => {
                 transport.socket.as_raw_fd()
             }
-            Phase::Closed => -1,
+            Phase::Closed { .. } => -1,
         }
     }
     #[cfg(not(unix))]
@@ -155,7 +161,9 @@ impl IpcChannel {
         -1
     }
     pub(super) fn close(&mut self) {
-        self.phase = Phase::Closed;
+        if !self.closed() {
+            self.phase = Phase::Closed { reported: false };
+        }
     }
     pub(super) fn below_high_water_mark(&self) -> bool {
         self.writes

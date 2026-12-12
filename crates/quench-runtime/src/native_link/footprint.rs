@@ -65,7 +65,7 @@ fn symbols(text: &str) -> Vec<Symbol<'_>> {
         let Some((address, rest)) = line.split_once(char::is_whitespace) else {
             continue;
         };
-        let Ok(address) = u64::from_str_radix(address, 16) else {
+        let Ok(address) = u64::from_str_radix(address, crate::units::HEXADECIMAL_RADIX) else {
             continue;
         };
         let rest = rest.trim_start();

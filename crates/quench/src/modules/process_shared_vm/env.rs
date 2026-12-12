@@ -1,7 +1,7 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
 use super::*;
-use crate::modules::js::node_state;
+use crate::modules::js::{THIRD_ARGUMENT, node_state};
 use crate::modules::node_errors_shared_vm::throw_with_code;
 
 #[path = "env/dotenv.rs"]
@@ -209,7 +209,7 @@ pub(crate) fn env_set(
     let (target, key, value) = (
         env_argument(context, args, 0),
         env_argument(context, args, 1),
-        env_argument(context, args, 2),
+        env_argument(context, args, THIRD_ARGUMENT),
     );
     if context.is_symbol_rooted(key)? || context.is_symbol_rooted(value)? {
         return Err(symbol_conversion_error(context)?);
@@ -289,7 +289,7 @@ pub(crate) fn env_define_property(
     let (target, key, descriptor) = (
         env_argument(context, args, 0),
         env_argument(context, args, 1),
-        env_argument(context, args, 2),
+        env_argument(context, args, THIRD_ARGUMENT),
     );
     if context.is_symbol_rooted(key)? {
         return Err(invalid_env_descriptor(

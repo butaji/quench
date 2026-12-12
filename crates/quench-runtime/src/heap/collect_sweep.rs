@@ -14,8 +14,6 @@ const PARALLEL_STRING_SWEEP_MINIMUM_CELLS: usize = PARALLEL_MARK_MINIMUM_CELLS /
 pub(super) struct Swept {
     /// The live cells and records after the sweep.
     pub(super) live: usize,
-    /// The live slots the slot sweep kept, before any record was swept (`old_live`).
-    pub(super) legacy_live: usize,
     /// The payload of the survivors, summed by full sweeps only.
     pub(super) live_payload_bytes: usize,
     pub(super) compacts: bool,
@@ -41,14 +39,12 @@ impl Heap {
             property_owners,
             ..
         } = self.sweep_slots(cycle, compacts);
-        let legacy_live = live;
         let mut lists = self.sweep_lists(compacts);
         let records_live =
             self.sweep_record_phase(cycle, compacts, &mut lists, &mut live_payload_bytes);
         live += records_live;
         Swept {
             live,
-            legacy_live,
             live_payload_bytes,
             compacts,
             property_owners,
@@ -155,8 +151,8 @@ impl Heap {
             full,
             age,
             compacts,
-            narrow_arrays: self.narrow_runs,
-            young_function_runs: std::mem::take(&mut self.young_function_runs),
+            narrow_arrays: self.flags.get(HeapFlags::NARROW_RUNS),
+            young_function_runs: self.flags.take(HeapFlags::YOUNG_FUNCTION_RUNS),
             young_runs: self.properties.young_runs(),
         }
     }
@@ -230,10 +226,10 @@ impl Heap {
         // uncharged when the record is swept.
         let mut dead_wasm_gc_bytes = 0;
         let (wasm_gc_live, _) = self.wasm_gc_records.sweep(full, age, false, |record| {
-                if let RecordSweep::Dead(_record_id, record) = record {
-                    dead_wasm_gc_bytes += record.allocated_bytes();
-                }
-            });
+            if let RecordSweep::Dead(_record_id, record) = record {
+                dead_wasm_gc_bytes += record.allocated_bytes();
+            }
+        });
         self.external_bytes = self.external_bytes.saturating_sub(dead_wasm_gc_bytes);
         environment_live + symbol_live + wasm_gc_live
     }

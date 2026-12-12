@@ -111,10 +111,10 @@ impl Vm {
         false
     }
     /// How many runs of a lane body left at the site since its record was last reset,
-    /// saturating at 255: the site's instability (byte 3 of its slot word, `FIELD_LEAVES_SHIFT`).  // AUDIT(TOD-2541 #21) open work order (do it, then delete this comment; never delete it unfixed): Route field_site_leaves and the holder arm's absent sentinel through staged/field_cache_layout; saturation at 255 is derived there.
+    /// saturating at the leaves byte's maximum: the site's instability (the byte at `LEAVES_SHIFT`).
     #[inline]
     pub fn field_site_leaves(&self, site: usize) -> u8 {
-        (self.field.caches.stored(site).slot >> FIELD_LEAVES_SHIFT) as u8
+        (self.field.caches.stored(site).slot >> field_cache_layout::LEAVES_SHIFT) as u8
     }
     #[inline]
     pub fn record_field_leave(&mut self, site: usize) {
@@ -122,8 +122,8 @@ impl Vm {
             return;
         }
         let word = &mut self.field.caches.stored_mut(site).slot;
-        if *word >> FIELD_LEAVES_SHIFT != FIELD_BYTE {
-            *word += 1 << FIELD_LEAVES_SHIFT;
+        if *word >> field_cache_layout::LEAVES_SHIFT != field_cache_layout::LEAVES_MASK {
+            *word += 1 << field_cache_layout::LEAVES_SHIFT;
         }
     }
     pub(in crate::vm) fn record_field_cache(&mut self, site: usize, cache: FieldCache) {
@@ -172,7 +172,8 @@ impl Vm {
         let leaves = self.field_site_leaves(site);
         self.field.caches.set(site, cache);
         if leaves != 0 {
-            self.field.caches.stored_mut(site).slot |= u32::from(leaves) << FIELD_LEAVES_SHIFT;
+            self.field.caches.stored_mut(site).slot |=
+                u32::from(leaves) << field_cache_layout::LEAVES_SHIFT;
         }
     }
     #[inline(always)]

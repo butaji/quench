@@ -8,9 +8,10 @@ impl Heap {
     pub fn tracks_slot_representations(&self) -> bool {
         self.properties.tracks()
     }
-    /// `record_property_set_flat` with the write barrier for an object in a slot cell (a
-    /// RegExp, Map, Date or any other object without a record) whose exact shape is `shape`:
-    /// one owner lookup; `false` leaves any other value to the caller unchanged.
+    /// `record_property_set_flat` with the write barrier for an object outside the object
+    /// records (an array record, as a Lua table, or a RegExp, Map, Date or any other object in
+    /// a slot cell) whose exact shape is `shape`: one owner lookup; `false` leaves any other
+    /// value to the caller unchanged.
     ///
     /// # Safety
     /// `shape` is a shape outside dictionary storage holding a property at `slot`.
@@ -23,10 +24,27 @@ impl Heap {
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
-        let Some(HeapReference::LegacySlot(index)) = object.heap_reference() else {
-            return false;
-        };
-        let index = index as usize;
+        match object.heap_reference() {
+            Some(HeapReference::LegacySlot(index)) => {
+                self.legacy_property_set_exact(index as usize, shape, slot, value, layout)
+            }
+            Some(HeapReference::ArrayRecord(id)) => {
+                self.array_property_set_exact(id, shape, slot, value, layout)
+            }
+            _ => false,
+        }
+    }
+
+    /// `cell_property_set_exact` for the legacy cell at `index`.
+    #[inline]
+    fn legacy_property_set_exact(
+        &mut self,
+        index: usize,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        layout: PropertyStoreLayout,
+    ) -> bool {
         let Self {
             slots, properties, ..
         } = &mut *self;
@@ -46,6 +64,28 @@ impl Heap {
             self.remember(index);
         }
         stored
+    }
+
+    /// `cell_property_set_exact` for the array record `id`.
+    #[inline(always)]
+    fn array_property_set_exact(
+        &mut self,
+        id: u32,
+        shape: u32,
+        slot: usize,
+        value: Value,
+        layout: PropertyStoreLayout,
+    ) -> bool {
+        let Self {
+            array_records,
+            properties,
+            ..
+        } = &mut *self;
+        // SAFETY: an array reference names a live record; the borrow passes the barrier
+        // `value` needs.
+        let data = unsafe { array_records.get_live_mut_storing(id, value) };
+        // Carries the exotic bit: a match proves the store ordinary.
+        data.exact_shape() == shape && store_exact_slot(data, properties, slot, value, layout)
     }
 
     /// Appends `value` as the next property of `object`, which moves to `shape`, whose

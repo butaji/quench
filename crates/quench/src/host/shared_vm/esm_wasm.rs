@@ -16,7 +16,9 @@
 //! `CompileError`, and a reserved import or export name throws its `LinkError` once the
 //! module compiles.
 
-use crate::modules::js::node_state;
+use crate::modules::js::{
+    FIFTH_ARGUMENT, FOURTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT, node_state,
+};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use quench_wasm::ExternKind;
 use serde_json::json;
@@ -230,8 +232,9 @@ pub(crate) fn instantiate(
 ) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     let argument = |index: usize| args.get(index).copied().unwrap_or(undefined);
-    let (path, own_namespace, imports) = (argument(0), argument(1), argument(2));
-    let (global_imports, exports, link_error) = (argument(3), argument(4), argument(5));
+    let (path, own_namespace, imports) = (argument(0), argument(1), argument(THIRD_ARGUMENT));
+    let (global_imports, exports) = (argument(FOURTH_ARGUMENT), argument(FIFTH_ARGUMENT));
+    let link_error = argument(SIXTH_ARGUMENT);
     let binding = commonjs::cached_native_binding(context, BINDING, binding_array)?;
     let [instances, module, instance, link_error_class, set_instance] =
         binding_members(context, binding)?;

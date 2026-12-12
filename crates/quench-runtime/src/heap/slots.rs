@@ -146,7 +146,7 @@ mod reservation {
                     reserved > MINIMUM_RESERVED_SLOTS,
                     "heap slot reservation failed"
                 );
-                reserved = (reserved / 2).next_multiple_of(SLOTS_PER_SLAB);
+                reserved = (reserved >> 1).next_multiple_of(SLOTS_PER_SLAB);
             }
         }
 

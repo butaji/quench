@@ -6,6 +6,9 @@ use std::cmp::Ordering;
 /// input merges few runs and ordered input keeps its single run.
 const MIN_RUN_LENGTH: usize = 32;
 
+/// The fewest values a sort orders: fewer are already sorted.
+const MIN_UNSORTED_LENGTH: usize = 2;
+
 /// The runs each merge pass joins into one.
 const RUNS_PER_MERGE: usize = 2;
 
@@ -29,7 +32,7 @@ where
     if len <= MIN_RUN_LENGTH {
         // Its leading natural run first, so ordered or reversed input still costs one
         // comparison per value, then the rest inserted into it.
-        if len < 2 {
+        if len < MIN_UNSORTED_LENGTH {
             return Ok(());
         }
         let run = natural_run_end(values, 0, &mut compare)?;
@@ -112,7 +115,7 @@ fn binary_insertion<T: Copy, E>(
         let value = values[next];
         let (mut low, mut high) = (start, next);
         while low < high {
-            let middle = low + (high - low) / 2;
+            let middle = low.midpoint(high);
             if compare(&values[middle], &value)? == Ordering::Greater {
                 high = middle;
             } else {
