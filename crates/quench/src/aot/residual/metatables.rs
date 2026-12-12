@@ -6,6 +6,7 @@
 //! names its field.
 use super::heap::written_object;
 use super::kinds::{Context, Out, Val};
+use super::split_fold::dead_after;
 use super::trails::{copy, named_writes};
 use quench_runtime::bytecode::unfold::read_registers;
 use quench_runtime::bytecode::{Register, Traits, WideInstruction, for_each_instruction_successor};
@@ -46,7 +47,24 @@ pub(super) fn call(
         return Err("a metatable whose __index chain reaches its own table".into());
     }
     out.facts.store_prototype(class, &Val::Object(prototype))?;
+    if let Val::Object(metatable) = metatable {
+        if sole_reader(cx, pc, instruction.call_window().base + 1, *metatable) {
+            out.facts.unread_metatables.insert(*metatable as usize);
+        }
+    }
     Ok(*table)
+}
+
+/// Whether the metatable the call at `pc` passes in register `argument` is a literal of `class` whose object only the
+/// call reads: the code from the literal to the call neither reads nor stores into it, and no path past the call reads
+/// the register (`dead_after`). The call's answer then never needs the object, so the literal builds none.
+fn sole_reader(cx: &Context<'_>, pc: usize, argument: Register, class: u32) -> bool {
+    let Some((at, read)) = birth(cx, pc, argument) else {
+        return false;
+    };
+    !read
+        && cx.bodies.literal_class(cx.function, at) == Some(class)
+        && dead_after(cx.program, cx.bodies.code(cx.function), pc, argument)
 }
 
 /// The class of the table the call passes first, where the code built it at a literal site straight before the call
@@ -62,7 +80,7 @@ fn born_class(
         return Err(format!("setmetatable of {table:?}"));
     };
     birth(cx, pc, instruction.call_window().base)
-        .filter(|at| cx.bodies.literal_class(cx.function, *at) == Some(*class))
+        .filter(|(at, _)| cx.bodies.literal_class(cx.function, *at) == Some(*class))
         .map(|_| *class)
         .ok_or_else(|| "setmetatable of a table some code may read before it".into())
 }
@@ -95,7 +113,7 @@ fn index_table(cx: &Context<'_>, metatable: &Val) -> Result<Option<u32>, String>
 /// The pc of the literal whose table the call at `pc` passes as `argument`, where the code from it to the call runs
 /// straight (no edge lands or leaves) and does nothing with the table but store into it and copy it (`untouched`).
 /// Frame places are the registers, then the locals (`trails::copy`), as a captured table lives in a local.
-fn birth(cx: &Context<'_>, pc: usize, argument: Register) -> Option<usize> {
+fn birth(cx: &Context<'_>, pc: usize, argument: Register) -> Option<(usize, bool)> {
     let code = cx.bodies.code(cx.function);
     let mut held = usize::from(argument);
     for at in (0..pc).rev() {
@@ -108,7 +126,8 @@ fn birth(cx: &Context<'_>, pc: usize, argument: Register) -> Option<usize> {
         }
         if super::bodies::is_literal(instruction) {
             let table = usize::from(instruction.defined_register()?);
-            return untouched(cx, &code[at + 1..pc], table, usize::from(argument)).then_some(at);
+            return untouched(cx, &code[at + 1..pc], table, usize::from(argument))
+                .map(|read| (at, read));
         }
         let (target, source) = copy(cx, instruction)?;
         if usize::from(target) != held {
@@ -127,12 +146,19 @@ fn leaves(at: usize, instruction: WideInstruction) -> bool {
 }
 
 /// Whether `between` reads the table in frame place `table` only to store into it or copy it, and leaves a copy in
-/// `argument`. While a local holds it, no local is read but by a copy and no closure is made, so no other code can.
-fn untouched(cx: &Context<'_>, between: &[WideInstruction], table: usize, argument: usize) -> bool {
+/// `argument`; `Some` with whether the code reads it at all (a store into it or a copy of it does). While a local holds
+/// it, no local is read but by a copy and no closure is made, so no other code can.
+fn untouched(
+    cx: &Context<'_>,
+    between: &[WideInstruction],
+    table: usize,
+    argument: usize,
+) -> Option<bool> {
     let mut holders = vec![table];
+    let mut touched = false;
     for instruction in between {
         let Ok(read) = read_registers(*instruction) else {
-            return false;
+            return None;
         };
         let plain = copy(cx, *instruction);
         let copied = plain
@@ -143,13 +169,14 @@ fn untouched(cx: &Context<'_>, between: &[WideInstruction], table: usize, argume
         let escapes = (reads && !stores_into(*instruction, &read, &holders))
             || (in_local && plain.is_none() && reaches_locals(*instruction));
         if copied.is_none() && escapes {
-            return false;
+            return None;
         }
+        touched |= reads;
         let written = named_writes(cx, *instruction);
         holders.retain(|held| !written.contains(held));
         holders.extend(copied);
     }
-    holders.contains(&argument)
+    holders.contains(&argument).then_some(touched)
 }
 
 /// Whether `instruction` reads a local other than by a copy, or makes a closure, which may read any local it captures.

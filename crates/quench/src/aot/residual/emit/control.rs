@@ -357,6 +357,16 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(())
     }
 
+    /// Whether the literal at `pc` builds a metatable the residual answered and nothing else reads, which builds no
+    /// object (`metatables::sole_reader`, `Facts::unread_metatables`).
+    fn unread_metatable(&self, pc: usize) -> bool {
+        let analysis = self.module.analysis;
+        analysis
+            .bodies
+            .literal_class(self.index, pc)
+            .is_some_and(|class| analysis.facts.unread_metatables.contains(class as usize))
+    }
+
     /// The one successor a two-way jump at `pc` has where the analysis reaches only it: its test is decided by
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
@@ -367,6 +377,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
     ) -> Option<usize> {
         if meaning::is_require_object_coercible(instruction) {
             return self.present_guard(pc, instruction);
+        }
+        // A metatable the residual answered and nothing reads builds no object: its literal is a fold (`metatables`).
+        if self.unread_metatable(pc) {
+            return Some(pc + 1);
         }
         if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
             return None;

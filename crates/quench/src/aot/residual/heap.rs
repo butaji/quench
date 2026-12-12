@@ -111,6 +111,9 @@ pub(super) struct Facts {
     /// The growing arrays (by site) whose elements hold integers past int32 as int32s, which each store checks, as a
     /// field of `checked` does (`held_integer`).
     pub(super) held_elements: Vec<(u32, u32)>,
+    /// The literal classes whose object only a `setmetatable` the residual answered reads, as its metatable
+    /// (`metatables::sole_reader`): the literal builds no object.
+    pub(super) unread_metatables: BitSet,
     /// Whether the image checks a fact the analysis assumed and restarts on the engine where one fails: it then
     /// withholds its output until it ends (`fallback`).
     pub(super) restarts: bool,
@@ -201,6 +204,7 @@ impl Facts {
             settled: false,
             checked: Vec::new(),
             held_elements: Vec::new(),
+            unread_metatables: BitSet::new(classes),
             restarts: false,
         }
     }
