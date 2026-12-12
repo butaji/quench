@@ -4,14 +4,16 @@ use super::*;
 
 /// The first `FLAG` of a comparison jump whose operator its instance fixes (`compare_jump_row`):
 /// `FLAG_COMPARE + compare_slot(operator)`, past every other flag.
-pub(super) const FLAG_COMPARE: u8 = 200;
+pub(super) const FLAG_COMPARE: u8 = 180;
 /// The operators a comparison jump's instance fixes: the comparison operator codes (`binary_operator`):
-/// the equalities and relations (0 to 7), then `in` and `instanceof`.
-pub(super) const COMPARE_OPERATORS: u8 = 10;
+/// the equalities and relations (0 to 7), `in`, `instanceof`, and value equalities (10, 11).
+pub(super) const COMPARE_OPERATORS: u8 = 12;
 
-/// The slots of `in` and `instanceof` among `COMPARE_OPERATORS`, after the equalities and relations' slots.
+/// The slots of `in`, `instanceof`, `VALUE_EQUAL`, and `VALUE_NOT_EQUAL` among `COMPARE_OPERATORS`.
 pub(super) const IN_SLOT: u8 = 8;
 pub(super) const INSTANCEOF_SLOT: u8 = 9;
+pub(super) const VALUE_EQUAL_SLOT: u8 = 10;
+pub(super) const VALUE_NOT_EQUAL_SLOT: u8 = 11;
 
 /// The slot of comparison `operator` among `COMPARE_OPERATORS`; `None` for an arithmetic operator,
 /// which no comparison jump tests.
@@ -26,8 +28,9 @@ pub(super) const fn slot_operator(slot: u8) -> u32 {
 
 /// The comparisons whose jumps also have instances that fix their operand kinds (`FLAG_COMPARE_FORMED`):
 /// the relations and the equalities a loop, a recursion or a state test (`this.state == STATE_X`) makes.
-pub(super) const FORMED_COMPARISONS: [u32; 8] = {
+pub(super) const FORMED_COMPARISONS: [u32; 10] = {
     use oxc_ast::ast::BinaryOperator as B;
+    use quench_runtime::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL};
     [
         B::LessThan as u32,
         B::LessEqualThan as u32,
@@ -37,6 +40,8 @@ pub(super) const FORMED_COMPARISONS: [u32; 8] = {
         B::StrictInequality as u32,
         B::Equality as u32,
         B::Inequality as u32,
+        BINARY_OP_VALUE_EQUAL,
+        BINARY_OP_VALUE_NOT_EQUAL,
     ]
 };
 /// The first `FLAG` of a comparison jump that fixes its operator, a `FORMED_COMPARISONS` entry, and its
@@ -159,8 +164,8 @@ pub(super) fn boolean_jump_row<const BACKWARD: bool>(
 }
 
 /// The first `FLAG` of a comparison jump whose operands the view's int32 kinds prove int32s (`proven_compare_jump`):
-/// `FLAG_COMPARE_PROVEN + 2 * entry + form`, the operator and operand form of `FLAG_COMPARE_FORMED`. It ends the
-/// formed and operator instances: the last is 251.
+/// `FLAG_COMPARE_PROVEN + 2 * entry + form`, the operator and operand form of `FLAG_COMPARE_FORMED`. It ends at 241,
+/// followed by `FLAG_COMPARE_INSTANCEOF` at 242.
 pub(super) const FLAG_COMPARE_PROVEN: u8 = FLAG_COMPARE_BOOLEAN + BOOLEAN_TESTS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_PROVEN as usize + 2 * FORMED_COMPARISONS.len() <= 256);
 
@@ -224,7 +229,9 @@ pub(super) const fn notes_compare_operands(op: u16, flag: u8) -> bool {
         return false;
     }
     match compare_flag(flag) {
-        Some(operator) => matches!(compare_slot(operator), Some(slot) if slot < IN_SLOT),
+        Some(operator) => {
+            matches!(compare_slot(operator), Some(slot) if slot != IN_SLOT && slot != INSTANCEOF_SLOT)
+        }
         None => flag == FLAG_UNREAD,
     }
 }

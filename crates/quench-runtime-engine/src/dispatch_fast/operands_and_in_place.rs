@@ -6,6 +6,8 @@ use quench_runtime::vm::call_out::CallSite;
 
 #[path = "operands_and_in_place/window_closures.rs"]
 mod window_closures;
+#[path = "operands_and_in_place/beside_steps.rs"]
+mod beside_steps;
 pub(super) use window_closures::{window_closure_into, window_closure_value_in_lane};
 
 /// The value of a register or constant operand; other operand kinds take
@@ -291,6 +293,9 @@ pub(super) fn step_beside_activations_in_lane(cx: *mut LaneContext, ip: Ip) -> R
     let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip)) };
     let body = code.function(function as usize);
     let instruction = body.widened(body.code[pc]);
+    if let Some(resumed) = beside_steps::step_beside_in_lane(cx, code, ip, instruction) {
+        return resumed;
+    }
     let r = match beside_call_out(cx, code, ip, (function, pc), instruction) {
         Ok(r) => r,
         Err(next) => return Resumed::Exit(next),

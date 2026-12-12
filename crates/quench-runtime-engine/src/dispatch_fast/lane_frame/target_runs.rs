@@ -72,15 +72,20 @@ pub(crate) struct ComparisonCode {
 }
 
 impl ComparisonCode {
-    /// Slot of any comparison `operator` among `COMPARE_OPERATORS` (`==, !=, ===, !==, <, <=, >, >=, in, instanceof`).
+    /// Slot of any comparison `operator` among `COMPARE_OPERATORS` (`==, !=, ===, !==, <, <=, >, >=, in, instanceof`, value eq/ne).
     pub(crate) const fn operator_slot(operator: u32) -> Option<u8> {
         use oxc_ast::ast::BinaryOperator as B;
+        use quench_runtime::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL};
         if operator <= B::GreaterEqualThan as u32 {
             Some(operator as u8)
         } else if operator == B::In as u32 {
             Some(IN_SLOT)
         } else if operator == B::Instanceof as u32 {
             Some(INSTANCEOF_SLOT)
+        } else if operator == BINARY_OP_VALUE_EQUAL {
+            Some(VALUE_EQUAL_SLOT)
+        } else if operator == BINARY_OP_VALUE_NOT_EQUAL {
+            Some(VALUE_NOT_EQUAL_SLOT)
         } else {
             None
         }
@@ -89,9 +94,12 @@ impl ComparisonCode {
     /// Inverse of `operator_slot`.
     pub(crate) const fn slot_operator(slot: u8) -> u32 {
         use oxc_ast::ast::BinaryOperator as B;
+        use quench_runtime::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL};
         match slot {
             IN_SLOT => B::In as u32,
             INSTANCEOF_SLOT => B::Instanceof as u32,
+            VALUE_EQUAL_SLOT => BINARY_OP_VALUE_EQUAL,
+            VALUE_NOT_EQUAL_SLOT => BINARY_OP_VALUE_NOT_EQUAL,
             slot => slot as u32,
         }
     }
