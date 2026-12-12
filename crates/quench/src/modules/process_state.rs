@@ -470,6 +470,3 @@ fn sample_performance_origins() -> Option<(f64, f64)> {
     Some((monotonic, wall.as_secs_f64() * MICROS_PER_SECOND))
 }
 
-fn monotonic_time_ns() -> Option<f64> {
-    quench_runtime::clock::monotonic_ns()
-}

@@ -96,7 +96,7 @@ pub(crate) fn ecdh_get_public_key(c: &mut Context<'_>, this: RootId, args: &[Roo
             .ok()
     })?;
     match bytes {
-        Some(bytes) => encode(c, bytes, encoding),
+        Some(bytes) => encode_output(c, bytes, encoding),
         None => Err(errors::throw(
             c,
             CryptoError::OperationFailed("Failed to get ECDH public key"),
@@ -113,7 +113,7 @@ pub(crate) fn ecdh_get_private_key(c: &mut Context<'_>, this: RootId, args: &[Ro
         key.private_key().to_vec_padded(width).ok()
     })?;
     match bytes {
-        Some(bytes) => encode(c, bytes, encoding),
+        Some(bytes) => encode_output(c, bytes, encoding),
         None => Err(errors::throw(
             c,
             CryptoError::OperationFailed("Failed to get ECDH private key"),

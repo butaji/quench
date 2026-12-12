@@ -176,10 +176,6 @@ pub(crate) fn start(
     c.construct_rooted(constructor, constructor, args)
 }
 
-fn option(c: &mut Context<'_>, options: RootId, name: &str) -> Result<RootId, RootedError> {
-    get(c, options, name)
-}
-
 fn assign(c: &mut Context<'_>, target: RootId, source: RootId) -> Result<(), RootedError> {
     let global = c.global_root()?;
     let object = get(c, global, "Object")?;

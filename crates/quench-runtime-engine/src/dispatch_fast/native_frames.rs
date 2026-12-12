@@ -273,11 +273,6 @@ fn enter_linked_window(vm: &mut Vm, window_at: usize, this: u64, callee: &Direct
 /// the lane in an activation of its own or ended the run.
 #[inline(always)]
 pub(crate) fn in_innermost_frame(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
-    in_innermost_frame_of(cx, helper)
-}
-
-#[inline(always)]
-fn in_innermost_frame_of(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
     let vm = unsafe { vm(cx) };
     vm.link_natives(cx);
     materialize_running_leaf_in_lane(cx);

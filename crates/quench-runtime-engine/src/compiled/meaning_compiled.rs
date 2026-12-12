@@ -76,12 +76,6 @@ pub(crate) fn construct_record(a: Register, b: u16, c: u16, imm: u32) -> WideIns
     quench_runtime::staged::Operation::<u64, ()>::encode_construct(a, b, c, imm)
 }
 
-/// The site-lookup field read record (`GetField`) with result flags folded into `a`.
-#[inline(always)]
-pub(crate) fn get_field_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-    field_read_record(a, b, c, imm)
-}
-
 /// Whether the record is a `super(...)` construction (the catalog's own trait for it).
 #[inline(always)]
 pub(crate) fn is_super_construct(instruction: WideInstruction) -> bool {

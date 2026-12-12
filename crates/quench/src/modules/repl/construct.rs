@@ -27,9 +27,9 @@ pub(crate) fn construct(
     let options = c.object_rooted()?;
     let (stream, prompt) = read_arguments(c, options, args)?;
     default_streams(c, options, stream)?;
-    let output = option(c, options, "output")?;
+    let output = get(c, options, "output")?;
     let terminal = terminal_enabled(c, options, output)?;
-    let use_colors = option(c, options, "useColors")?;
+    let use_colors = get(c, options, "useColors")?;
     let use_colors = if is_nullish(c, use_colors) {
         terminal
     } else {
@@ -66,13 +66,13 @@ fn read_arguments(
     let first = argument(0);
     if c.is_object_rooted(first)? {
         assign(c, options, first)?;
-        let stream = option(c, options, "stream")?;
+        let stream = get(c, options, "stream")?;
         let stream = if c.truthy_rooted(stream)? {
             stream
         } else {
-            option(c, options, "socket")?
+            get(c, options, "socket")?
         };
-        let prompt = option(c, options, "prompt")?;
+        let prompt = get(c, options, "prompt")?;
         return Ok((stream, prompt));
     }
     for (index, name) in POSITIONAL_OPTIONS {
@@ -89,8 +89,8 @@ fn default_streams(
     options: RootId,
     stream: RootId,
 ) -> Result<(), RootedError> {
-    let input = option(c, options, "input")?;
-    let output = option(c, options, "output")?;
+    let input = get(c, options, "input")?;
+    let output = get(c, options, "output")?;
     if c.truthy_rooted(input)? || c.truthy_rooted(output)? {
         return Ok(());
     }
@@ -121,7 +121,7 @@ fn terminal_enabled(
     options: RootId,
     output: RootId,
 ) -> Result<bool, RootedError> {
-    let terminal = option(c, options, "terminal")?;
+    let terminal = get(c, options, "terminal")?;
     let terminal = if is_nullish(c, terminal) {
         get(c, output, "isTTY")?
     } else {
@@ -139,7 +139,7 @@ fn new_interface(
 ) -> Result<RootId, RootedError> {
     let interface_options = c.object_rooted()?;
     for name in ["input", "output", "completer", "historySize"] {
-        let value = option(c, options, name)?;
+        let value = get(c, options, name)?;
         set(c, interface_options, name, value)?;
     }
     let terminal_value = c.boolean(terminal);
@@ -169,7 +169,7 @@ fn copy_server_flags(
         "replMode",
         "breakEvalOnSigint",
     ] {
-        let value = option(c, options, name)?;
+        let value = get(c, options, name)?;
         let value = if name == "replMode" && is_nullish(c, value) {
             let module = module(c)?;
             get(c, module, "REPL_MODE_SLOPPY")?
@@ -194,7 +194,7 @@ fn copy_server_flags(
 
 /// The server's `eval`: the `eval` option when callable, else Node's `defaultEval`.
 fn server_evaluator(c: &mut Context<'_>, options: RootId) -> Result<RootId, RootedError> {
-    let evaluate = option(c, options, "eval")?;
+    let evaluate = get(c, options, "eval")?;
     if c.is_callable_rooted(evaluate)? {
         return Ok(evaluate);
     }
@@ -214,7 +214,7 @@ fn server_writer(
     options: RootId,
     use_colors: bool,
 ) -> Result<RootId, RootedError> {
-    let requested_writer = option(c, options, "writer")?;
+    let requested_writer = get(c, options, "writer")?;
     let module = module(c)?;
     let default_writer = get(c, module, "writer")?;
     let writer = if c.is_callable_rooted(requested_writer)? {

@@ -175,7 +175,7 @@ fn dh_field(c: &mut Context<'_>, this: RootId, args: &[RootId], field: Field) ->
     match dh(c, this, |state| {
         field.value(state).map(|value| value.to_vec())
     })? {
-        Some(bytes) => encode(c, bytes, encoding),
+        Some(bytes) => encode_output(c, bytes, encoding),
         None => Err(errors::throw(
             c,
             CryptoError::InvalidStateMessage(field.missing()),

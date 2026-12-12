@@ -11,10 +11,6 @@ use super::{internal, Internal};
 // Buffers
 // ---------------------------------------------------------------------------------------
 
-pub(super) fn buffer_class(c: &mut Context<'_>) -> Outcome {
-    crate::modules::buffer_shared_vm::fast_buffer(c)
-}
-
 /// `Buffer.allocUnsafe(size)`.
 pub(super) fn allocate(c: &mut Context<'_>, size: f64) -> Outcome {
     crate::modules::buffer_shared_vm::from_vec(c, vec![0; size as usize])
@@ -57,7 +53,7 @@ pub(super) fn concat(c: &mut Context<'_>, buffers: &[RootId], length: f64) -> Ou
         _ => {
             let list = c.array_rooted(buffers)?;
             let length = c.number(length);
-            let class = buffer_class(c)?;
+            let class = crate::modules::buffer_shared_vm::fast_buffer(c)?;
             call_method(c, class, "concat", &[list, length])
         }
     }

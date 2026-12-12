@@ -17,7 +17,7 @@ pub(crate) use finite_field::{
 
 use super::errors::{self, CryptoError};
 use super::keys::Key;
-use super::{Class, construct_if_called};
+use super::{Class, construct_if_called, encode_output};
 use crate::host::shared_vm::MarkedOperation;
 use crate::modules::crypto_asymmetric::OwnedKey;
 use crate::modules::js::{Context, Outcome, arg, get, put};
@@ -56,11 +56,6 @@ unsafe extern "C" {
     fn EC_get_builtin_curves(curves: *mut BuiltinCurve, count: usize) -> usize;
 }
 
-/// `encode(buffer, encoding)`: a string unless the encoding is absent or `'buffer'`.
-fn encode(c: &mut Context<'_>, bytes: Vec<u8>, encoding: RootId) -> Outcome {
-    super::encode_output(c, bytes, encoding)
-}
-
 // ---- ECDH ----------------------------------------------------------------------------
 
 /// `ecdh.computeSecret(otherPublicKey[, inputEncoding][, outputEncoding])`.
@@ -73,7 +68,7 @@ pub(crate) fn ecdh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[Roo
     let peer = super::binary_like(c, key, "key", input_encoding)?;
     let secret = ecdh::ecdh(c, this, |state| ecdh::ecdh_secret(state, &peer))?;
     match secret {
-        Some(secret) => encode(c, secret, output_encoding),
+        Some(secret) => encode_output(c, secret, output_encoding),
         None => Err(errors::throw(c, CryptoError::EcdhInvalidPublicKey)),
     }
 }
@@ -98,7 +93,7 @@ pub(crate) fn ecdh_convert_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
         point.to_bytes(&group, form, &mut context).ok()
     });
     match converted {
-        Some(bytes) => encode(c, bytes, output_encoding),
+        Some(bytes) => encode_output(c, bytes, output_encoding),
         None => Err(errors::throw(
             c,
             CryptoError::OperationFailed("Failed to convert Buffer to EC_POINT"),
@@ -118,7 +113,7 @@ pub(crate) fn dh_compute_secret(c: &mut Context<'_>, this: RootId, args: &[RootI
     let peer = super::binary_like(c, key, "key", input_encoding)?;
     let secret = finite_field::dh(c, this, |state| finite_field::dh_secret(state, &peer))?;
     match secret {
-        Ok(Some(secret)) => encode(c, secret, output_encoding),
+        Ok(Some(secret)) => encode_output(c, secret, output_encoding),
         Ok(None) => Err(errors::throw(
             c,
             CryptoError::InvalidStateMessage("No private key - did you forget to generate one?"),
