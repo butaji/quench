@@ -12,10 +12,12 @@ use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::{copied_register, loaded_constant_index};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode, is_get_index_opcode,
-    is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
+    is_inc_dec_opcode, is_load_this_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
@@ -179,10 +181,10 @@ fn operation_value(
     rels: &LeTable,
 ) -> Result<Val, String> {
     Ok(match instruction.op() {
-        _ if is_load_const_opcode(instruction) => {
-            constant(cx.program, instruction.constant_index())
+        _ if let Some(index) = loaded_constant_index(instruction) => constant(cx.program, index),
+        _ if let Some(source) = copied_register(performed(instruction).as_ref()) => {
+            register(state, source)?
         }
-        _ if is_move_opcode(instruction) => register(state, instruction.register_b())?,
         _ if is_unary_opcode(instruction) => unary(
             instruction.unary_operator(),
             register(state, instruction.register_b())?,

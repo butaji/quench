@@ -127,10 +127,9 @@ fn earlier_read_site(
         .rev()
         .take_while(|earlier| earlier.defined_register() != Some(receiver))
         .find_map(|earlier| {
-            match super::super::meaning_compiled::is_get_field(*earlier)
-                .then(|| earlier.field_lookup())
-                .flatten()
-            {
+            match quench_runtime::staged::meaning_facts::read_field_lookup(
+                quench_runtime::staged::meaning::performed(earlier).as_ref(),
+            ) {
                 Some(FieldLookup::Atom {
                     atom: read,
                     cache_site,

@@ -288,13 +288,10 @@ pub(crate) fn radix_is_ten(
         return false;
     };
     let load = region.instructions()[at];
-    quench_runtime::staged::meaning_residual::is_load_const_opcode(load)
-        && sites
-            .known
-            .constants
-            .get(load.constant_index())
-            .and_then(|value| value.as_number())
-            == Some(PARSE_INT_RADIX_TEN)
+    quench_runtime::staged::meaning_facts::loaded_constant_index(load)
+        .and_then(|index| sites.known.constants.get(index))
+        .and_then(|value| value.as_number())
+        == Some(PARSE_INT_RADIX_TEN)
 }
 
 /// The last instruction before `shape`'s call that writes its callee register: the read the callee was defined by.
