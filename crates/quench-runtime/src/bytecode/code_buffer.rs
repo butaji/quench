@@ -1,9 +1,10 @@
-//! A function's code as a front-end states it: one method per operation, each encoding its
-//! opcode's fields (`opcodes!` rows) and spilling to a wide record where a field does not fit
-//! the packed one. A front-end names operations and operands, never an opcode or a field slot;
-//! the choices between opcodes of one operation (`make_object`, `jump_if`) are the runtime's.
+//! A function's code as a front-end states it. The row constructors (`Emit`, one per opcode row)
+//! encode fields; `Operations` holds the choices between opcodes of one operation (`make_object`,
+//! `jump_if`) and the operand encodings (call windows, field bases), so a front-end names
+//! operations and operands, never an opcode or a field slot. `CodeBuffer` packs instructions,
+//! spilling to a wide record where a field does not fit the packed one.
 use super::{
-    Atom, FieldBase, ImmediateLayout, Instr, Op, Operand, RETURN_REGISTER, Register,
+    Atom, Emit, FieldBase, ImmediateLayout, Instr, Op, Operand, RETURN_REGISTER, Register,
     WideInstruction,
 };
 
@@ -54,14 +55,6 @@ impl CodeBuffer {
         (self.code, self.wide)
     }
 
-    fn emit(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
-        let pc = self.pc();
-        let instruction =
-            Instr::try_new(op, a, b, c, imm).unwrap_or_else(|| self.spill(op, a, b, c, imm));
-        self.code.push(instruction);
-        pc
-    }
-
     fn spill(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Instr {
         self.wide.push(WideInstruction::new(op, a, b, c, imm));
         Instr::wide(self.wide.len() - 1).expect("wide index fits")
@@ -81,121 +74,55 @@ impl CodeBuffer {
         self.code[jump] =
             Instr::try_new(op, a, b, c, target).unwrap_or_else(|| self.spill(op, a, b, c, target));
     }
+}
 
-    /// A jump to `target` (a forward one names any target and is patched, `patch_jump`).
-    pub fn jump(&mut self, target: Pc) -> Pc {
-        self.emit(Op::Jump, 0, 0, 0, target as u32)
+impl Emit for CodeBuffer {
+    fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
+        let pc = self.pc();
+        let instruction =
+            Instr::try_new(op, a, b, c, imm).unwrap_or_else(|| self.spill(op, a, b, c, imm));
+        self.code.push(instruction);
+        pc
+    }
+}
+
+/// The operations whose opcode or operand encoding is the runtime's choice, over any `Emit`.
+pub trait Operations: Emit {
+    /// A jump to `target` (a forward one names any target and is patched).
+    fn jump(&mut self, target: Pc) -> Pc {
+        self.emit_jump(target as u32)
     }
 
     /// A jump to `target` taken when `condition`'s truth under `truth` (the front-end's truth
     /// rule, a `JumpFalse`/`JumpTrue` flag) is `when`.
-    pub fn jump_if(&mut self, condition: Register, truth: u16, when: bool, target: Pc) -> Pc {
+    fn jump_if(&mut self, condition: Register, truth: u16, when: bool, target: Pc) -> Pc {
         let op = if when { Op::JumpTrue } else { Op::JumpFalse };
-        self.emit(op, condition, truth, 0, target as u32)
+        self.emit_op(op, condition, truth, 0, target as u32)
     }
 
     /// A jump to `target` taken unless the comparison `operator` (a binary operator code) holds
     /// of `left` and `right`.
-    pub fn jump_unless(&mut self, operator: u32, left: Operand, right: Operand, target: Pc) -> Pc {
+    fn jump_unless(&mut self, operator: u32, left: Operand, right: Operand, target: Pc) -> Pc {
         let operator = u16::try_from(operator).expect("comparison operator code fits a field");
-        self.emit(
-            Op::JumpBinaryFalse,
-            operator,
-            left.0,
-            right.0,
-            target as u32,
-        )
+        self.emit_jump_binary_false(operator, left, right, target as u32)
     }
 
-    pub fn load_const(&mut self, result: Register, constant: u32) -> Pc {
-        self.emit(Op::LoadConst, result, 0, 0, constant)
-    }
-
-    pub fn move_value(&mut self, result: Register, source: Register) -> Pc {
-        self.emit(Op::Move, result, source, 0, 0)
-    }
-
-    pub fn load_local(&mut self, result: Register, slot: u32) -> Pc {
-        self.emit(Op::LoadLocal, result, 0, 0, slot)
-    }
-
-    pub fn store_local(&mut self, value: Register, slot: u32) -> Pc {
-        self.emit(Op::StoreLocal, value, 0, 0, slot)
-    }
-
-    /// A read of the captured binding `place` (its depth and slot, `CaptureDepthAndSlot`).
-    pub fn load_capture(&mut self, result: Register, place: u32) -> Pc {
-        self.emit(Op::LoadCapture, result, 0, 0, place)
-    }
-
-    pub fn store_capture(&mut self, value: Register, place: u32) -> Pc {
-        self.emit(Op::StoreCapture, value, 0, 0, place)
-    }
-
-    /// A global read of `name` through the cache site `site`.
-    pub fn load_name(&mut self, result: Register, site: u16, name: Atom) -> Pc {
-        self.emit(Op::LoadName, result, 0, site, name)
-    }
-
-    pub fn make_closure(&mut self, result: Register, function: u32) -> Pc {
-        self.emit(Op::MakeClosure, result, 0, 0, function)
-    }
-
-    pub fn binary(&mut self, result: Register, operator: u32, left: Operand, right: Operand) -> Pc {
-        self.emit(Op::Binary, result, left.0, right.0, operator)
-    }
-
-    pub fn unary(&mut self, result: Register, operator: u32, source: Register) -> Pc {
-        self.emit(Op::Unary, result, source, 0, operator)
-    }
-
-    pub fn get_field(&mut self, result: Register, base: Register, site: u16, name: Atom) -> Pc {
-        self.emit(
-            Op::GetField,
-            result,
-            FieldBase::register(base).0,
-            site,
-            name,
-        )
-    }
-
-    pub fn set_field(&mut self, value: Register, base: Register, site: u16, name: Atom) -> Pc {
-        self.emit(Op::SetField, value, base, site, name)
-    }
-
-    pub fn get_index(&mut self, result: Register, base: Register, key: Register) -> Pc {
-        self.emit(Op::GetIndex, result, base, key, 0)
-    }
-
-    pub fn set_index(&mut self, value: Register, base: Register, key: Register) -> Pc {
-        self.emit(Op::SetIndex, value, base, key, 0)
-    }
-
-    /// An array of `length` elements, each defined after it (`define_array_element`); `flags` its
-    /// element facts (`MakeArray`'s `c`, a 1-based origin).
-    pub fn make_array(&mut self, result: Register, flags: u16, length: u32) -> Pc {
-        self.emit(Op::MakeArray, result, 0, flags, length)
-    }
-
-    pub fn define_array_element(&mut self, value: Register, array: Register, index: u32) -> Pc {
-        self.emit(Op::DefineArrayElement, value, array, 0, index)
+    /// A read of the field `name` of the object in `base`, through the cache site `site`.
+    fn get_field(&mut self, result: Register, base: Register, site: u16, name: Atom) -> Pc {
+        self.emit_get_field(result, FieldBase::register(base).0, site, name)
     }
 
     /// An object of the named fields of the object site `site`, their values in `count`
     /// registers from `values`.
-    pub fn make_object(&mut self, result: Register, values: Register, count: u16, site: u32) -> Pc {
+    fn make_object(&mut self, result: Register, values: Register, count: u16, site: u32) -> Pc {
         if count == OBJECT_PAIR_FIELDS {
-            return self.emit(Op::MakeObject2, result, values, values + 1, site);
+            return self.emit_make_object2(result, values, values + 1, site);
         }
-        self.emit(Op::MakeObjectLiteral, result, values, count, site)
+        self.emit_make_object_literal(result, values, count, site)
     }
 
-    /// A fresh copy of the environment clone `plan` (`EnvironmentClones`), as a loop iteration's.
-    pub fn clone_env(&mut self, plan: u32) -> Pc {
-        self.emit(Op::CloneEnv, 0, 0, 0, plan)
-    }
-
-    pub fn call(
+    /// A call of `callee` with `this` over the argument window `arguments`.
+    fn call(
         &mut self,
         result: CallResult,
         callee: Register,
@@ -203,11 +130,11 @@ impl CodeBuffer {
         arguments: Window,
     ) -> Pc {
         let window = ImmediateLayout::call_immediate(arguments.base, arguments.count, false, false);
-        self.emit(Op::Call, result.field(), callee, this, window)
+        self.emit_call(result.field(), callee, this, window)
     }
 
     /// A call whose arguments are the elements of the array in `arguments`.
-    pub fn call_spread(
+    fn call_spread(
         &mut self,
         result: CallResult,
         callee: Register,
@@ -215,14 +142,8 @@ impl CodeBuffer {
         arguments: Register,
     ) -> Pc {
         let window = ImmediateLayout::call_immediate(arguments, 1, false, false);
-        self.emit(Op::CallArray, result.field(), callee, this, window)
-    }
-
-    pub fn ret(&mut self, value: Register) -> Pc {
-        self.emit(Op::Return, value, 0, 0, 0)
-    }
-
-    pub fn throw(&mut self, value: Register) -> Pc {
-        self.emit(Op::Throw, value, 0, 0, 0)
+        self.emit_call_array(result.field(), callee, this, window)
     }
 }
+
+impl<E: Emit + ?Sized> Operations for E {}

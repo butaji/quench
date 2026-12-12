@@ -3,6 +3,7 @@
 use super::Compiler;
 use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{
     ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
@@ -83,7 +84,7 @@ impl Compiler {
             return op;
         }
         let r = self.fn_mut().alloc_reg();
-        self.fn_mut().code.load_const(r, const_idx);
+        self.fn_mut().code.emit_load_const(r, const_idx);
         Operand::register(r)
     }
 
@@ -92,7 +93,7 @@ impl Compiler {
             VarStorage::Reg(r) => r,
             VarStorage::Slot(slot) => {
                 let r = self.fn_mut().alloc_reg();
-                self.fn_mut().code.load_local(r, u32::from(slot));
+                self.fn_mut().code.emit_load_local(r, 0, 0, u32::from(slot));
                 r
             }
         }
@@ -102,10 +103,12 @@ impl Compiler {
         match storage {
             VarStorage::Reg(r) if r == dst => {}
             VarStorage::Reg(r) => {
-                self.fn_mut().code.move_value(dst, r);
+                self.fn_mut().code.emit_move(dst, r);
             }
             VarStorage::Slot(slot) => {
-                self.fn_mut().code.load_local(dst, u32::from(slot));
+                self.fn_mut()
+                    .code
+                    .emit_load_local(dst, 0, 0, u32::from(slot));
             }
         }
     }
@@ -114,10 +117,12 @@ impl Compiler {
         match storage {
             VarStorage::Reg(r) if r == src => {}
             VarStorage::Reg(r) => {
-                self.fn_mut().code.move_value(r, src);
+                self.fn_mut().code.emit_move(r, src);
             }
             VarStorage::Slot(slot) => {
-                self.fn_mut().code.store_local(src, u32::from(slot));
+                self.fn_mut()
+                    .code
+                    .emit_store_local(src, 0, 0, u32::from(slot));
             }
         }
     }
@@ -137,7 +142,7 @@ impl Compiler {
         let Some(c) = self.literal_const_idx(expr) else {
             return false;
         };
-        self.fn_mut().code.load_const(dst, c);
+        self.fn_mut().code.emit_load_const(dst, c);
         true
     }
 
@@ -165,16 +170,18 @@ impl Compiler {
     fn compile_vararg_first(&mut self, dst: Register) {
         let Some(slot) = self.fn_mut().rest_slot else {
             let c = self.prog.const_undefined();
-            self.fn_mut().code.load_const(dst, c);
+            self.fn_mut().code.emit_load_const(dst, c);
             return;
         };
         let saved = self.fn_mut().next_reg;
         let arr = self.fn_mut().alloc_reg();
         let idx = self.fn_mut().alloc_reg();
-        self.fn_mut().code.load_local(arr, u32::from(slot));
+        self.fn_mut()
+            .code
+            .emit_load_local(arr, 0, 0, u32::from(slot));
         let c0 = self.prog.const_exact_int(0);
-        self.fn_mut().code.load_const(idx, c0);
-        self.fn_mut().code.get_index(dst, arr, idx);
+        self.fn_mut().code.emit_load_const(idx, c0);
+        self.fn_mut().code.emit_get_index(dst, arr, idx);
         self.fn_mut().next_reg = saved;
     }
 
@@ -183,15 +190,17 @@ impl Compiler {
         match loc {
             VarLookup::Reg { reg, .. } => {
                 if reg != dst {
-                    self.fn_mut().code.move_value(dst, reg);
+                    self.fn_mut().code.emit_move(dst, reg);
                 }
             }
             VarLookup::Local { slot, .. } => {
-                self.fn_mut().code.load_local(dst, u32::from(slot));
+                self.fn_mut()
+                    .code
+                    .emit_load_local(dst, 0, 0, u32::from(slot));
             }
             VarLookup::Capture { depth, slot, .. } => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);
-                self.fn_mut().code.load_capture(dst, imm);
+                self.fn_mut().code.emit_load_capture(dst, imm);
             }
             VarLookup::EnvLocal { slot, atom } => {
                 self.load_env_field(dst, None, slot, atom);
@@ -207,10 +216,13 @@ impl Compiler {
         let env_reg = self.fn_mut().alloc_reg();
         let site = self.prog.next_cache_site();
         match depth {
-            None => self.fn_mut().code.load_local(env_reg, u32::from(slot)),
+            None => self
+                .fn_mut()
+                .code
+                .emit_load_local(env_reg, 0, 0, u32::from(slot)),
             Some(d) => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(d), slot);
-                self.fn_mut().code.load_capture(env_reg, imm)
+                self.fn_mut().code.emit_load_capture(env_reg, imm)
             }
         };
         self.fn_mut().code.get_field(dst, env_reg, site, atom);
@@ -228,13 +240,19 @@ impl Compiler {
         match op {
             UnOp::Not => self.emit_lua_not(src, dst),
             UnOp::Neg => {
-                self.fn_mut().code.unary(dst, UNARY_OP_EXACT_NEG, src);
+                self.fn_mut()
+                    .code
+                    .emit_unary(dst, src, 0, UNARY_OP_EXACT_NEG);
             }
             UnOp::Len => {
-                self.fn_mut().code.unary(dst, UNARY_OP_SEQUENCE_LENGTH, src);
+                self.fn_mut()
+                    .code
+                    .emit_unary(dst, src, 0, UNARY_OP_SEQUENCE_LENGTH);
             }
             UnOp::BitNot => {
-                self.fn_mut().code.unary(dst, UNARY_OP_INT64_NOT, src);
+                self.fn_mut()
+                    .code
+                    .emit_unary(dst, src, 0, UNARY_OP_INT64_NOT);
             }
         }
         self.fn_mut().next_reg = saved;
@@ -246,19 +264,19 @@ impl Compiler {
             Expr::Float(f, _) => self.prog.const_float(-*f),
             _ => return false,
         };
-        self.fn_mut().code.load_const(dst, c);
+        self.fn_mut().code.emit_load_const(dst, c);
         true
     }
 
     fn emit_lua_not(&mut self, src: Register, dst: Register) {
         let j_falsy = self.fn_mut().code.jump_if(src, LUA_TRUTH_FLAG, false, 0);
         let c_false = self.prog.const_bool(false);
-        self.fn_mut().code.load_const(dst, c_false);
+        self.fn_mut().code.emit_load_const(dst, c_false);
         let j_end = self.fn_mut().code.jump(0);
         let falsy_pc = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(j_falsy, falsy_pc);
         let c_true = self.prog.const_bool(true);
-        self.fn_mut().code.load_const(dst, c_true);
+        self.fn_mut().code.emit_load_const(dst, c_true);
         let end_pc = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(j_end, end_pc);
     }
@@ -276,7 +294,7 @@ impl Compiler {
         let l_op = self.compile_operand(left);
         let r_op = self.compile_operand(right);
         let code = binary_op_code(op);
-        self.fn_mut().code.binary(dst, code, l_op, r_op);
+        self.fn_mut().code.emit_binary(dst, l_op, r_op, code);
         self.fn_mut().next_reg = saved;
     }
 
@@ -293,7 +311,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let tbl = self.compile_expr_to_reg(table);
         let key_reg = self.compile_expr_to_reg(key);
-        self.fn_mut().code.get_index(dst, tbl, key_reg);
+        self.fn_mut().code.emit_get_index(dst, tbl, key_reg);
         self.fn_mut().next_reg = saved;
     }
 

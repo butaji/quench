@@ -16,6 +16,7 @@ mod tables;
 use crate::ast::{FuncBody, Span};
 use crate::parser::parse_chunk;
 use capture_scan::FnScan;
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{KeyRule, LocalRegister, ProgramBuilder, Register, ResidualProgram};
 pub(crate) use scope::INTERNAL_HELPER_PREFIX;
 use scope::{FnState, LabelDef, PendingGoto, VarStorage};
@@ -43,8 +44,10 @@ pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram,
     let tmp = main_fn.alloc_reg();
     let g_atom = compiler.prog.intern(GLOBAL_ENV_NAME);
     let g_site = compiler.prog.next_cache_site();
-    main_fn.code.load_name(tmp, g_site, g_atom);
-    main_fn.code.store_local(tmp, u32::from(env_slot));
+    main_fn.code.emit_load_name(tmp, g_site, g_atom);
+    main_fn
+        .code
+        .emit_store_local(tmp, 0, 0, u32::from(env_slot));
     main_fn.next_reg = tmp;
     compiler.fn_stack.push(main_fn);
     compiler.cur_fn = 0;
@@ -78,8 +81,8 @@ pub fn compile_chunk_with_custom_env(
         captured: true,
     });
     let cl_reg = wrapper_fn.alloc_reg();
-    wrapper_fn.code.make_closure(cl_reg, chunk_id);
-    wrapper_fn.code.ret(cl_reg);
+    wrapper_fn.code.emit_make_closure(cl_reg, chunk_id);
+    wrapper_fn.code.emit_return(cl_reg);
 
     let chunk_fn = FnState::new(chunk_id, Some(0), 1, true, scan);
     compiler.fn_stack.push(wrapper_fn);
@@ -124,7 +127,7 @@ impl Compiler {
 
     pub(super) fn compile_closure(&mut self, func: &FuncBody, dst: Register) {
         let fid = self.compile_func_body(func, "anonymous");
-        self.fn_mut().code.make_closure(dst, fid);
+        self.fn_mut().code.emit_make_closure(dst, fid);
     }
 
     pub(super) fn compile_func_body(&mut self, func: &FuncBody, name_hint: &str) -> u32 {

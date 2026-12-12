@@ -4,6 +4,7 @@ use super::Compiler;
 use super::scope::HELPER_APPEND_TAIL;
 use crate::ast::{Expr, TableField};
 use quench_runtime::bytecode::{Atom, ProgramBuilder, Register};
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 use rustc_hash::FxHashSet;
 
 const ONE_BASED_FLAG: u16 = 1;
@@ -12,7 +13,9 @@ const APPEND_HELPER_ARG_COUNT: u16 = 3;
 impl Compiler {
     pub(super) fn compile_table(&mut self, fields: &[TableField], dst: Register) {
         if fields.is_empty() {
-            self.fn_mut().code.make_array(dst, ONE_BASED_FLAG, 0);
+            self.fn_mut()
+                .code
+                .emit_make_array(dst, 0, ONE_BASED_FLAG, 0);
             return;
         }
         if let Some(names) = unique_record_fields(fields, &mut self.prog) {
@@ -69,18 +72,20 @@ impl Compiler {
         }
         self.fn_mut()
             .code
-            .make_array(dst, ONE_BASED_FLAG, len as u32);
+            .emit_make_array(dst, 0, ONE_BASED_FLAG, len as u32);
         for i in 0..len {
             self.fn_mut()
                 .code
-                .define_array_element(vals + i as u16, dst, i as u32);
+                .emit_define_array_element(vals + i as u16, dst, i as u32);
         }
         self.fn_mut().next_reg = base;
     }
 
     fn compile_mixed_table(&mut self, fields: &[TableField], dst: Register) {
         let base = self.fn_mut().next_reg;
-        self.fn_mut().code.make_array(dst, ONE_BASED_FLAG, 0);
+        self.fn_mut()
+            .code
+            .emit_make_array(dst, 0, ONE_BASED_FLAG, 0);
         let mut next_array_idx: i64 = 1;
         let last_idx = fields.len().saturating_sub(1);
         for (idx, field) in fields.iter().enumerate() {
@@ -97,7 +102,7 @@ impl Compiler {
                     let site = self.prog.next_cache_site();
                     let tmp = self.fn_mut().alloc_reg();
                     self.compile_expr_single(expr, tmp);
-                    self.fn_mut().code.set_field(tmp, dst, site, atom);
+                    self.fn_mut().code.emit_set_field(tmp, dst, site, atom);
                     self.fn_mut().next_reg = tmp;
                 }
                 TableField::Indexed(key_expr, val_expr) => {
@@ -113,9 +118,9 @@ impl Compiler {
         let key_reg = self.fn_mut().alloc_reg();
         let val_reg = self.fn_mut().alloc_reg();
         let kc = self.prog.const_exact_int(idx);
-        self.fn_mut().code.load_const(key_reg, kc);
+        self.fn_mut().code.emit_load_const(key_reg, kc);
         self.compile_expr_single(expr, val_reg);
-        self.fn_mut().code.set_index(val_reg, tbl, key_reg);
+        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg, 0);
         self.fn_mut().next_reg = saved;
     }
 
@@ -125,7 +130,7 @@ impl Compiler {
         let val_reg = self.fn_mut().alloc_reg();
         self.compile_expr_single(key_expr, key_reg);
         self.compile_expr_single(val_expr, val_reg);
-        self.fn_mut().code.set_index(val_reg, tbl, key_reg);
+        self.fn_mut().code.emit_set_index(val_reg, tbl, key_reg, 0);
         self.fn_mut().next_reg = saved;
     }
 
@@ -144,10 +149,10 @@ impl Compiler {
         };
         self.emit_load_helper(helper_name, helper_reg);
         let cu = self.prog.const_undefined();
-        self.fn_mut().code.load_const(undef_reg, cu);
-        self.fn_mut().code.move_value(tbl_arg, tbl);
+        self.fn_mut().code.emit_load_const(undef_reg, cu);
+        self.fn_mut().code.emit_move(tbl_arg, tbl);
         let c_start = self.prog.const_exact_int(start_idx);
-        self.fn_mut().code.load_const(start_arg, c_start);
+        self.fn_mut().code.emit_load_const(start_arg, c_start);
         match expr {
             Expr::Call(call) => self.compile_call_expr(call, first_arg, false),
             Expr::Vararg(_) => self.emit_load_vararg_slot(first_arg),

@@ -5,6 +5,7 @@ use quench_runtime::bytecode::{
     Atom, CallResult, CodeBuffer, FunctionDraft, Handler, KeyRule, ProgramBuilder, ThrownValueSlot,
     Window,
 };
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// Instantiates yieldable bytecode `pcall`, `xpcall`, and `ipairs` iterator helper into globals.
@@ -40,8 +41,8 @@ end
 
 fn add_wrapper_fn(b: &mut ProgramBuilder) {
     let mut code = CodeBuffer::default();
-    code.make_closure(0, 1);
-    code.ret(0);
+    code.emit_make_closure(0, 1);
+    code.emit_return(0);
     let (code, wide) = code.into_parts();
     b.add_function(FunctionDraft {
         registers: 1,
@@ -76,9 +77,9 @@ const XPCALL_FAIL_TRY_END: u32 = 11;
 const XPCALL_FAIL_CATCH_PC: u32 = 15;
 
 fn emit_ret_call(c: &mut CodeBuffer, site: u16, atom: Atom, cu: u32, flag_const: u32) {
-    c.load_name(REG_CALLEE, site, atom);
-    c.load_const(REG_THIS, cu);
-    c.load_const(REG_ARG0, flag_const);
+    c.emit_load_name(REG_CALLEE, site, atom);
+    c.emit_load_const(REG_THIS, cu);
+    c.emit_load_const(REG_ARG0, flag_const);
     c.call(
         CallResult::Returned(REG_CALLEE),
         REG_CALLEE,
@@ -145,9 +146,9 @@ fn emit_pcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
         b.intern("\0host:qlua_ret_tail"),
     );
     let (s1, s2) = (b.next_cache_site(), b.next_cache_site());
-    c.load_local(REG_CALLEE, 0);
-    c.load_const(REG_THIS, cu);
-    c.load_local(REG_ARG0, 1);
+    c.emit_load_local(REG_CALLEE, 0, 0, 0);
+    c.emit_load_const(REG_THIS, cu);
+    c.emit_load_local(REG_ARG0, 0, 0, 1);
     c.call_spread(
         CallResult::To(REG_RES_OR_ERR),
         REG_CALLEE,
@@ -204,9 +205,9 @@ fn emit_xpcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
         b.next_cache_site(),
         b.next_cache_site(),
     );
-    c.load_local(REG_CALLEE, 0);
-    c.load_const(REG_THIS, cu);
-    c.load_local(REG_ARG0, XPCALL_VARARG_LOCAL);
+    c.emit_load_local(REG_CALLEE, 0, 0, 0);
+    c.emit_load_const(REG_THIS, cu);
+    c.emit_load_local(REG_ARG0, 0, 0, XPCALL_VARARG_LOCAL);
     c.call_spread(
         CallResult::To(REG_RES_OR_ERR),
         REG_CALLEE,
@@ -226,8 +227,8 @@ fn emit_xpcall_msgh_fallback(
     cf: u32,
     cerr: u32,
 ) {
-    c.load_local(REG_CALLEE, XPCALL_MSGH_LOCAL);
-    c.load_const(REG_THIS, cu);
+    c.emit_load_local(REG_CALLEE, 0, 0, XPCALL_MSGH_LOCAL);
+    c.emit_load_const(REG_THIS, cu);
     c.call(
         CallResult::To(REG_RES_OR_ERR),
         REG_CALLEE,
@@ -238,10 +239,10 @@ fn emit_xpcall_msgh_fallback(
         },
     );
     emit_ret_call(c, s2, a_ret, cu, cf);
-    c.load_name(REG_CALLEE, s3, a_ret);
-    c.load_const(REG_THIS, cu);
-    c.load_const(REG_ARG0, cf);
-    c.load_const(REG_RES_OR_ERR, cerr);
+    c.emit_load_name(REG_CALLEE, s3, a_ret);
+    c.emit_load_const(REG_THIS, cu);
+    c.emit_load_const(REG_ARG0, cf);
+    c.emit_load_const(REG_RES_OR_ERR, cerr);
     c.call(
         CallResult::Returned(REG_CALLEE),
         REG_CALLEE,

@@ -4,6 +4,7 @@ use super::Compiler;
 use super::expr::peel_parens;
 use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, VarLookup, resolve_var};
 use crate::ast::{BinOp, Expr, LValue};
+use quench_runtime::bytecode::Emit as _;
 use quench_runtime::bytecode::{ImmediateLayout, Register};
 
 enum EvalLValue {
@@ -69,7 +70,7 @@ impl Compiler {
                 let v = self.compile_expr_to_reg(value);
                 let atom = self.prog.intern(key);
                 let site = self.prog.next_cache_site();
-                self.fn_mut().code.set_field(v, t, site, atom);
+                self.fn_mut().code.emit_set_field(v, t, site, atom);
                 self.fn_mut().next_reg = saved;
                 Ok(true)
             }
@@ -78,7 +79,7 @@ impl Compiler {
                 let t = self.compile_expr_to_reg(table);
                 let k = self.compile_expr_to_reg(key);
                 let v = self.compile_expr_to_reg(value);
-                self.fn_mut().code.set_index(v, t, k);
+                self.fn_mut().code.emit_set_index(v, t, k, 0);
                 self.fn_mut().next_reg = saved;
                 Ok(true)
             }
@@ -112,10 +113,12 @@ impl Compiler {
             EvalLValue::Field { table, key } => {
                 let atom = self.prog.intern(key);
                 let site = self.prog.next_cache_site();
-                self.fn_mut().code.set_field(val_reg, *table, site, atom);
+                self.fn_mut()
+                    .code
+                    .emit_set_field(val_reg, *table, site, atom);
             }
             EvalLValue::Index { table, key } => {
-                self.fn_mut().code.set_index(val_reg, *table, *key);
+                self.fn_mut().code.emit_set_index(val_reg, *table, *key, 0);
             }
         }
         Ok(())
@@ -131,15 +134,17 @@ impl Compiler {
             }
             VarLookup::Reg { reg, .. } => {
                 if reg != val_reg {
-                    self.fn_mut().code.move_value(reg, val_reg);
+                    self.fn_mut().code.emit_move(reg, val_reg);
                 }
             }
             VarLookup::Local { slot, .. } => {
-                self.fn_mut().code.store_local(val_reg, u32::from(slot));
+                self.fn_mut()
+                    .code
+                    .emit_store_local(val_reg, 0, 0, u32::from(slot));
             }
             VarLookup::Capture { depth, slot, .. } => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(depth), slot);
-                self.fn_mut().code.store_capture(val_reg, imm);
+                self.fn_mut().code.emit_store_capture(val_reg, imm);
             }
             VarLookup::EnvLocal { slot, atom } => self.store_env_field(val_reg, None, slot, atom),
             VarLookup::EnvCapture { depth, slot, atom } => {
@@ -154,13 +159,18 @@ impl Compiler {
         let env_r = self.fn_mut().alloc_reg();
         let site = self.prog.next_cache_site();
         match depth {
-            None => self.fn_mut().code.load_local(env_r, u32::from(slot)),
+            None => self
+                .fn_mut()
+                .code
+                .emit_load_local(env_r, 0, 0, u32::from(slot)),
             Some(d) => {
                 let imm = ImmediateLayout::capture_immediate(usize::from(d), slot);
-                self.fn_mut().code.load_capture(env_r, imm)
+                self.fn_mut().code.emit_load_capture(env_r, imm)
             }
         };
-        self.fn_mut().code.set_field(val_reg, env_r, site, atom);
+        self.fn_mut()
+            .code
+            .emit_set_field(val_reg, env_r, site, atom);
         self.fn_mut().next_reg = saved;
     }
 
@@ -176,7 +186,7 @@ impl Compiler {
         if values.is_empty() {
             let cu = self.prog.const_undefined();
             for &r in regs {
-                self.fn_mut().code.load_const(r, cu);
+                self.fn_mut().code.emit_load_const(r, cu);
             }
             return;
         }
@@ -196,7 +206,7 @@ impl Compiler {
         } else {
             let cu = self.prog.const_undefined();
             for &r in &regs[assigned..] {
-                self.fn_mut().code.load_const(r, cu);
+                self.fn_mut().code.emit_load_const(r, cu);
             }
         }
         let discard = self.fn_mut().alloc_reg();
@@ -212,7 +222,7 @@ impl Compiler {
                 let helper = self.fn_mut().alloc_reg();
                 let undef = self.fn_mut().alloc_reg();
                 let cu = self.prog.const_undefined();
-                self.fn_mut().code.load_const(undef, cu);
+                self.fn_mut().code.emit_load_const(undef, cu);
                 const SINGLE_EXTRA_TARGET_COUNT: usize = 2;
                 if regs.len() == SINGLE_EXTRA_TARGET_COUNT {
                     self.emit_load_helper(HELPER_TAKE_EXTRA1, helper);
@@ -226,8 +236,8 @@ impl Compiler {
                     let idx_r = self.fn_mut().alloc_reg();
                     for (offset, &r) in regs[1..].iter().enumerate() {
                         let ci = self.prog.const_exact_int(offset as i64);
-                        self.fn_mut().code.load_const(idx_r, ci);
-                        self.fn_mut().code.get_index(r, extra, idx_r);
+                        self.fn_mut().code.emit_load_const(idx_r, ci);
+                        self.fn_mut().code.emit_get_index(r, extra, idx_r);
                     }
                 }
                 self.fn_mut().next_reg = saved;
@@ -244,8 +254,8 @@ impl Compiler {
         self.emit_load_vararg_slot(arr);
         for (offset, &r) in regs.iter().enumerate() {
             let ci = self.prog.const_exact_int(offset as i64);
-            self.fn_mut().code.load_const(idx_r, ci);
-            self.fn_mut().code.get_index(r, arr, idx_r);
+            self.fn_mut().code.emit_load_const(idx_r, ci);
+            self.fn_mut().code.emit_get_index(r, arr, idx_r);
         }
         self.fn_mut().next_reg = saved;
     }

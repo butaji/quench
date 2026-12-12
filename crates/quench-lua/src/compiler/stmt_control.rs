@@ -3,6 +3,7 @@
 use super::Compiler;
 use super::scope::{HELPER_CLOSE_VAR, LabelDef, PendingGoto};
 use crate::ast::Span;
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Pc, Register};
 
 const CLOSE_VAR_ARG_COUNT: u16 = 2;
@@ -68,7 +69,7 @@ impl Compiler {
             let target = self.fn_mut().code.pc();
             let err_reg = self.fn_mut().alloc_reg();
             self.emit_close_var_call(slot, err_reg);
-            self.fn_mut().code.throw(err_reg);
+            self.fn_mut().code.emit_throw(err_reg);
             self.fn_mut().push_catch_handler(
                 start,
                 cur_end.max(start as Pc) as u32,
@@ -87,7 +88,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let undef = self.fn_mut().alloc_reg();
         let cu = self.prog.const_undefined();
-        self.fn_mut().code.load_const(undef, cu);
+        self.fn_mut().code.emit_load_const(undef, cu);
         for &slot in slots {
             self.emit_close_var_call(slot, undef);
         }
@@ -102,9 +103,11 @@ impl Compiler {
         let out = self.fn_mut().alloc_reg();
         self.emit_load_helper(HELPER_CLOSE_VAR, helper);
         let cu = self.prog.const_undefined();
-        self.fn_mut().code.load_const(undef, cu);
-        self.fn_mut().code.load_local(args, u32::from(slot));
-        self.fn_mut().code.move_value(args + 1, err_reg);
+        self.fn_mut().code.emit_load_const(undef, cu);
+        self.fn_mut()
+            .code
+            .emit_load_local(args, 0, 0, u32::from(slot));
+        self.fn_mut().code.emit_move(args + 1, err_reg);
         self.emit_direct_call(helper, undef, args, CLOSE_VAR_ARG_COUNT, out, false);
         self.fn_mut().next_reg = saved;
     }

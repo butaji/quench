@@ -3,6 +3,7 @@
 use super::Compiler;
 use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, LoopFrame, VarStorage};
 use crate::ast::{Block, Expr};
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Operand, Pc, Register};
 use quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL;
 
@@ -36,7 +37,7 @@ impl Compiler {
         let terminated = self.compile_block_stmts(&body.stmts);
         if !terminated {
             if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
-                self.fn_mut().code.clone_env(plan);
+                self.fn_mut().code.emit_clone_env(plan);
             }
             self.pop_scope();
             self.fn_mut().code.jump(head);
@@ -79,7 +80,7 @@ impl Compiler {
             VarStorage::Slot(_) => self.fn_mut().alloc_reg(),
         };
         let cu = self.prog.const_undefined();
-        self.fn_mut().code.load_const(undef, cu);
+        self.fn_mut().code.emit_load_const(undef, cu);
         self.move_storage_into(args, state.1);
         self.move_storage_into(args + 1, state.2);
         self.emit_direct_call(callee, undef, args, FOR_IN_ARG_COUNT, first, false);
@@ -123,12 +124,12 @@ impl Compiler {
         let val_r = self.fn_mut().alloc_reg();
         for (offset, &st) in tail.iter().enumerate() {
             let ci = self.prog.const_exact_int(offset as i64);
-            self.fn_mut().code.load_const(idx_r, ci);
+            self.fn_mut().code.emit_load_const(idx_r, ci);
             let dst = match st {
                 VarStorage::Reg(r) => r,
                 VarStorage::Slot(_) => val_r,
             };
-            self.fn_mut().code.get_index(dst, extra, idx_r);
+            self.fn_mut().code.emit_get_index(dst, extra, idx_r);
             self.store_reg_to_storage(st, dst);
         }
     }

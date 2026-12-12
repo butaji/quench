@@ -2,6 +2,7 @@
 
 use super::Compiler;
 use crate::ast::{Block, Expr};
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 
 impl Compiler {
     pub(super) fn compile_while(&mut self, cond: &Expr, body: &Block) {
@@ -14,7 +15,7 @@ impl Compiler {
         let terminated = self.compile_block_stmts(&body.stmts);
         if !terminated {
             if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
-                self.fn_mut().code.clone_env(plan);
+                self.fn_mut().code.emit_clone_env(plan);
             }
             self.pop_scope();
             self.fn_mut().code.jump(head);
@@ -41,7 +42,7 @@ impl Compiler {
             self.fn_mut().next_reg = cond_reg;
             let cont_pc = self.fn_mut().code.pc();
             if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
-                self.fn_mut().code.clone_env(plan);
+                self.fn_mut().code.emit_clone_env(plan);
             }
             self.fn_mut().code.jump(head);
             let exit_pc = self.fn_mut().code.pc();

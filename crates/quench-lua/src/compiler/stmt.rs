@@ -4,6 +4,7 @@ use super::Compiler;
 use super::scope::VarStorage;
 use crate::ast::{Block, Expr, FuncBody, LocalAttr, Stmt};
 use quench_runtime::bytecode::Register;
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 
 impl Compiler {
     pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> bool {
@@ -41,7 +42,7 @@ impl Compiler {
             let undef = self.fn_mut().alloc_reg();
             self.emit_load_helper(super::scope::HELPER_RET_SPREAD, helper);
             let cu = self.prog.const_undefined();
-            self.fn_mut().code.load_const(undef, cu);
+            self.fn_mut().code.emit_load_const(undef, cu);
             self.emit_direct_call(helper, undef, arr_reg, 1, 0, true);
             self.fn_mut().next_reg = saved;
             return;
@@ -65,17 +66,17 @@ impl Compiler {
 
     fn emit_ret_from_evaluated(&mut self, regs: &[Register]) {
         if regs.len() == 1 {
-            self.fn_mut().code.ret(regs[0]);
+            self.fn_mut().code.emit_return(regs[0]);
             return;
         }
         let helper = self.fn_mut().alloc_reg();
         let undef = self.fn_mut().alloc_reg();
         self.emit_load_helper(super::scope::HELPER_RET, helper);
         let cu = self.prog.const_undefined();
-        self.fn_mut().code.load_const(undef, cu);
+        self.fn_mut().code.emit_load_const(undef, cu);
         let base = self.fn_mut().alloc_regs(regs.len() as u16);
         for (i, &r) in regs.iter().enumerate() {
-            self.fn_mut().code.move_value(base + i as u16, r);
+            self.fn_mut().code.emit_move(base + i as u16, r);
         }
         self.emit_direct_call(helper, undef, base, regs.len() as u16, 0, true);
     }
@@ -213,7 +214,9 @@ impl Compiler {
             let is_const = *attr == LocalAttr::Const || is_close;
             self.fn_mut().push_var(name.clone(), storage, is_const);
             if let VarStorage::Slot(slot) = storage {
-                self.fn_mut().code.store_local(regs[idx], u32::from(slot));
+                self.fn_mut()
+                    .code
+                    .emit_store_local(regs[idx], 0, 0, u32::from(slot));
                 if is_close {
                     self.fn_mut().mark_close_slot(slot);
                 }
@@ -242,7 +245,9 @@ impl Compiler {
         self.eval_rhs_adjusted_into(&regs, values);
         for (&storage, &reg) in storages.iter().zip(&regs) {
             if let VarStorage::Slot(slot) = storage {
-                self.fn_mut().code.store_local(reg, u32::from(slot));
+                self.fn_mut()
+                    .code
+                    .emit_store_local(reg, 0, 0, u32::from(slot));
             }
         }
         self.fn_mut().next_reg = saved;
@@ -255,12 +260,14 @@ impl Compiler {
         self.compile_reserved_func_body(fid, func, name);
         match storage {
             VarStorage::Reg(r) => {
-                self.fn_mut().code.make_closure(r, fid);
+                self.fn_mut().code.emit_make_closure(r, fid);
             }
             VarStorage::Slot(slot) => {
                 let tmp = self.fn_mut().alloc_reg();
-                self.fn_mut().code.make_closure(tmp, fid);
-                self.fn_mut().code.store_local(tmp, u32::from(slot));
+                self.fn_mut().code.emit_make_closure(tmp, fid);
+                self.fn_mut()
+                    .code
+                    .emit_store_local(tmp, 0, 0, u32::from(slot));
                 self.fn_mut().next_reg = tmp;
             }
         }
@@ -278,25 +285,25 @@ impl Compiler {
             body.params.insert(0, "self".to_owned());
             let cl_reg = self.fn_mut().alloc_reg();
             let fid = self.compile_func_body(&body, m);
-            self.fn_mut().code.make_closure(cl_reg, fid);
+            self.fn_mut().code.emit_make_closure(cl_reg, fid);
             let tbl = self.resolve_func_path(path);
             let atom = self.prog.intern(m);
             let site = self.prog.next_cache_site();
-            self.fn_mut().code.set_field(cl_reg, tbl, site, atom);
+            self.fn_mut().code.emit_set_field(cl_reg, tbl, site, atom);
             self.fn_mut().next_reg = saved;
             return Ok(());
         }
         let fn_name = path.last().map_or("fn", String::as_str);
         let fid = self.compile_func_body(func, fn_name);
         let cl_reg = self.fn_mut().alloc_reg();
-        self.fn_mut().code.make_closure(cl_reg, fid);
+        self.fn_mut().code.emit_make_closure(cl_reg, fid);
         if path.len() == 1 {
             self.store_named_var(&path[0], cl_reg)?;
         } else {
             let tbl = self.resolve_func_path(&path[..path.len() - 1]);
             let atom = self.prog.intern(path.last().expect("non-empty path"));
             let site = self.prog.next_cache_site();
-            self.fn_mut().code.set_field(cl_reg, tbl, site, atom);
+            self.fn_mut().code.emit_set_field(cl_reg, tbl, site, atom);
         }
         self.fn_mut().next_reg = saved;
         Ok(())

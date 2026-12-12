@@ -6,6 +6,7 @@ use super::loops_num_scan::{
 };
 use super::scope::{HELPER_FOR_PREP_CHECK, HELPER_TAKE_EXTRA, VarStorage};
 use crate::ast::{Block, Expr};
+use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{Operand, Pc, Register, UNARY_TYPEOF_INDEX, typeof_name_index};
 use quench_runtime::vm::operations::{BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_SUB, binary_operator};
 
@@ -115,11 +116,11 @@ impl Compiler {
             |this| {
                 let c_step = this.prog.const_exact_int(step_val);
                 let step_op = this.const_operand_or_load(c_step);
-                this.fn_mut().code.binary(
+                this.fn_mut().code.emit_binary(
                     r_ctrl,
-                    BINARY_OP_EXACT_ADD,
                     Operand::register(r_ctrl),
                     step_op,
+                    BINARY_OP_EXACT_ADD,
                 );
             },
             head,
@@ -154,7 +155,7 @@ impl Compiler {
         if !terminated {
             emit_step(self);
             if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
-                self.fn_mut().code.clone_env(plan);
+                self.fn_mut().code.emit_clone_env(plan);
             }
             self.pop_scope();
             self.fn_mut().code.jump(head);
@@ -180,12 +181,12 @@ impl Compiler {
         let state = self.alloc_for_state_regs();
         let cs = self.prog.const_exact_int(step_val);
         let r_step_in = self.fn_mut().alloc_reg();
-        self.fn_mut().code.load_const(r_step_in, cs);
+        self.fn_mut().code.emit_load_const(r_step_in, cs);
         self.call_for_prep_helper((r_ctrl, r_lim, r_step_in), state);
         let j_skip = self.emit_eq_int_jump(state.mode, MODE_SKIP);
         let j_rem = self.emit_eq_int_jump(state.mode, MODE_REM);
-        self.fn_mut().code.move_value(r_ctrl, state.ctrl);
-        self.fn_mut().code.move_value(r_lim, state.lim);
+        self.fn_mut().code.emit_move(r_ctrl, state.ctrl);
+        self.fn_mut().code.emit_move(r_lim, state.lim);
         self.fn_mut().code.jump(head);
         let rem_pc = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(j_rem, rem_pc);
@@ -210,19 +211,19 @@ impl Compiler {
             None,
             body,
             |this| {
-                this.fn_mut().code.binary(
+                this.fn_mut().code.emit_binary(
                     state.ctrl,
-                    BINARY_OP_EXACT_ADD,
                     Operand::register(state.ctrl),
                     Operand::register(state.step),
+                    BINARY_OP_EXACT_ADD,
                 );
                 let c1 = this.prog.const_exact_int(1);
                 let one_op = this.const_operand_or_load(c1);
-                this.fn_mut().code.binary(
+                this.fn_mut().code.emit_binary(
                     state.rem,
-                    BINARY_OP_EXACT_SUB,
                     Operand::register(state.rem),
                     one_op,
+                    BINARY_OP_EXACT_SUB,
                 );
             },
             rem_head,
@@ -286,13 +287,13 @@ impl Compiler {
         self.compile_expr_single(start, state.ctrl);
         self.compile_expr_single(stop, state.lim);
         let cs = self.prog.const_exact_int(step_val);
-        self.fn_mut().code.load_const(state.step, cs);
+        self.fn_mut().code.emit_load_const(state.step, cs);
         let mut misses = Vec::new();
         self.emit_num_range_guard(state.ctrl, &mut misses);
         self.emit_num_range_guard(state.lim, &mut misses);
         let mode = if step_val > 0 { MODE_ASC } else { MODE_DESC };
         let cm = self.prog.const_exact_int(mode);
-        self.fn_mut().code.load_const(state.mode, cm);
+        self.fn_mut().code.emit_load_const(state.mode, cm);
         let j_done = self.fn_mut().code.jump(0);
         let slow_pc = self.fn_mut().code.pc();
         for m in misses {
@@ -316,7 +317,7 @@ impl Compiler {
             self.compile_expr_single(s, state.step);
         } else {
             let c1 = self.prog.const_exact_int(1);
-            self.fn_mut().code.load_const(state.step, c1);
+            self.fn_mut().code.emit_load_const(state.step, c1);
         }
         self.call_for_prep_helper((state.ctrl, state.lim, state.step), state);
     }
@@ -325,7 +326,9 @@ impl Compiler {
         let num_idx = typeof_name_index("number").expect("number in TYPEOF_NAMES") as i64;
         let saved = self.fn_mut().next_reg;
         let t_reg = self.fn_mut().alloc_reg();
-        self.fn_mut().code.unary(t_reg, UNARY_TYPEOF_INDEX, val_reg);
+        self.fn_mut()
+            .code
+            .emit_unary(t_reg, val_reg, 0, UNARY_TYPEOF_INDEX);
         let ci = self.prog.const_exact_int(num_idx);
         let c_num = self.const_operand_or_load(ci);
         misses.push(self.emit_cmp_jump_false(binary_operator::StrictEquality, t_reg, c_num));
@@ -351,12 +354,12 @@ impl Compiler {
         let extra = self.fn_mut().alloc_reg();
         self.emit_load_helper(HELPER_FOR_PREP_CHECK, helper);
         let cu = self.prog.const_undefined();
-        self.fn_mut().code.load_const(undef, cu);
-        self.fn_mut().code.move_value(args, r_init);
-        self.fn_mut().code.move_value(args + 1, r_lim);
+        self.fn_mut().code.emit_load_const(undef, cu);
+        self.fn_mut().code.emit_move(args, r_init);
+        self.fn_mut().code.emit_move(args + 1, r_lim);
         self.fn_mut()
             .code
-            .move_value(args + FOR_PREP_STEP_ARG_OFFSET, r_step);
+            .emit_move(args + FOR_PREP_STEP_ARG_OFFSET, r_step);
         self.emit_load_helper(HELPER_TAKE_EXTRA, take_h);
         self.emit_direct_call(helper, undef, args, FOR_PREP_ARG_COUNT, state.mode, false);
         self.emit_direct_call(take_h, undef, 0, 0, extra, false);
@@ -368,8 +371,8 @@ impl Compiler {
             (FOR_EXTRA_REM_IDX, state.rem),
         ] {
             let ci = self.prog.const_exact_int(i);
-            self.fn_mut().code.load_const(idx, ci);
-            self.fn_mut().code.get_index(dst, extra, idx);
+            self.fn_mut().code.emit_load_const(idx, ci);
+            self.fn_mut().code.emit_get_index(dst, extra, idx);
         }
         self.fn_mut().next_reg = saved;
     }
@@ -422,11 +425,11 @@ impl Compiler {
     }
 
     fn emit_general_for_step(&mut self, state: ForStateRegs) {
-        self.fn_mut().code.binary(
+        self.fn_mut().code.emit_binary(
             state.ctrl,
-            BINARY_OP_EXACT_ADD,
             Operand::register(state.ctrl),
             Operand::register(state.step),
+            BINARY_OP_EXACT_ADD,
         );
         let saved = self.fn_mut().next_reg;
         let cm = self.prog.const_exact_int(MODE_REM);
@@ -435,11 +438,11 @@ impl Compiler {
             self.emit_cmp_jump_false(binary_operator::StrictEquality, state.mode, mode_op);
         let c1 = self.prog.const_exact_int(1);
         let one_op = self.const_operand_or_load(c1);
-        self.fn_mut().code.binary(
+        self.fn_mut().code.emit_binary(
             state.rem,
-            BINARY_OP_EXACT_SUB,
             Operand::register(state.rem),
             one_op,
+            BINARY_OP_EXACT_SUB,
         );
         let end = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(j_not_rem, end);
