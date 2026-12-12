@@ -373,6 +373,13 @@ impl Vm {
             .active_native_env()
             .and_then(|environment| self.host_operation_index(environment))
             .ok_or_else(|| JsError("invalid host function environment".into()))?;
+        if let Some(value) = self
+            .host
+            .host_function_intrinsic(index as usize)
+            .and_then(|intrinsic| self.host_intrinsic_value(intrinsic, args))
+        {
+            return Ok(value);
+        }
         if let Some(plain) =
             crate::staged::host_rows::concrete_plain(self.host.function_row(index as usize), args)
         {
