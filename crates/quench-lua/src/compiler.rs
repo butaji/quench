@@ -22,7 +22,8 @@ use quench_runtime::bytecode::{KeyRule, LocalRegister, ProgramBuilder, Register,
 pub(crate) use scope::INTERNAL_HELPER_PREFIX;
 use scope::{FnState, LabelDef, PendingGoto, VarStorage};
 
-const GLOBAL_ENV_NAME: &str = "_G";
+/// The global a chunk loads its `_ENV` from: the realm's global table.
+pub const GLOBAL_ENV_NAME: &str = "_G";
 const ENV_NAME: &str = "_ENV";
 const PARAM_ATOM_NAME: &str = "__qlua_p";
 

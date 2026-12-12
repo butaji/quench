@@ -272,6 +272,7 @@ impl Vm {
             return;
         }
         if key == PropertyKey::string(atoms[MetaHook::Index.index()]) {
+            self.note_primitive_meta_index_write(object);
             self.record_meta_index_mutation();
         } else if key == PropertyKey::string(atoms[MetaHook::NewIndex.index()]) {
             self.record_meta_newindex_installed();

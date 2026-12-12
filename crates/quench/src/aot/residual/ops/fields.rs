@@ -188,6 +188,7 @@ fn value_field(base: &Val, name: Option<&str>) -> Result<Val, String> {
             IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
         )),
         (Val::Console, Some("log")) => Ok(Val::Log),
+        (Val::LuaGlobals, Some(name)) => lua_global(name),
         // A Date's fields are `Date.prototype`'s (no program writes a Date): the methods that read its time value.
         (Val::Date, Some(name)) => match builtins::date_method(name) {
             Some(kind) => Ok(kind),

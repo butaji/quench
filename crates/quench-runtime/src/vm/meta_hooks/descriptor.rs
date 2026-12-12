@@ -130,28 +130,64 @@ impl Vm {
 
     #[inline]
     pub(super) fn primitive_meta_descriptor(&self, value: Value) -> Option<Value> {
-        if self.heap.is_string(value) && !self.proto.string.is_null() {
-            return Some(self.proto.string);
+        if self.heap.is_string(value) && !self.proto.string_meta.is_null() {
+            return Some(self.proto.string_meta);
         }
         let is_num = value.as_number().is_some()
             || matches!(self.heap.get(value), Some(Cell::ExactInt64(_)));
-        (is_num && !self.proto.number.is_null()).then_some(self.proto.number)
+        (is_num && !self.proto.number_meta.is_null()).then_some(self.proto.number_meta)
     }
 
-    pub(crate) fn set_string_prototype(&mut self, value: Value) {
-        if !value.is_null() {
-            self.mark_descriptor_object(value);
-        }
-        self.proto.string = value;
+    /// Makes `descriptor` the string primitives' metatable, and its `__index` table their
+    /// prototype (`primitive_meta_prototype`).
+    pub(crate) fn set_string_prototype(&mut self, descriptor: Value) {
+        self.proto.string_meta = descriptor;
+        self.proto.string = self.primitive_meta_prototype(descriptor);
         self.invalidate_field_caches();
     }
 
-    pub(crate) fn set_number_prototype(&mut self, value: Value) {
-        if !value.is_null() {
-            self.mark_descriptor_object(value);
-        }
-        self.proto.number = value;
+    /// `set_string_prototype` for number primitives.
+    pub(crate) fn set_number_prototype(&mut self, descriptor: Value) {
+        self.proto.number_meta = descriptor;
+        self.proto.number = self.primitive_meta_prototype(descriptor);
         self.invalidate_field_caches();
+    }
+
+    /// The prototype a primitive metatable `descriptor` gives its primitives: its `__index`
+    /// table, which reads then take as any prototype; null where `__index` is absent or a
+    /// function, whose reads take the hook (`try_typed_non_object_get`).
+    fn primitive_meta_prototype(&mut self, descriptor: Value) -> Value {
+        if descriptor.is_null() {
+            return Value::NULL;
+        }
+        self.mark_descriptor_object(descriptor);
+        let prototype = self
+            .descriptor_index_table(descriptor)
+            .unwrap_or(Value::NULL);
+        if !prototype.is_null() {
+            self.adopt_prototype(prototype);
+        }
+        prototype
+    }
+
+    /// The `__index` hook of `descriptor` where it is a table, not a function.
+    fn descriptor_index_table(&self, descriptor: Value) -> Option<Value> {
+        let atom = self.meta_hook_atom(MetaHook::Index)?;
+        let data = self.object_data(descriptor)?;
+        let slot = self.shape_slot(data.shape(), atom)?;
+        self.slot_data_value(data, slot)
+            .filter(|value| self.call_target(*value).is_err() && self.object_data(*value).is_some())
+    }
+
+    /// A write of a primitive metatable's `__index` drops the prototype derived from it:
+    /// the primitives' reads take the hook from then on.
+    pub(in crate::vm) fn note_primitive_meta_index_write(&mut self, descriptor: Value) {
+        if descriptor == self.proto.string_meta {
+            self.proto.string = Value::NULL;
+        }
+        if descriptor == self.proto.number_meta {
+            self.proto.number = Value::NULL;
+        }
     }
 
     /// Marks `descriptor` a metatable. No cache depends on the mark: a store of a hook the mark
@@ -164,11 +200,7 @@ impl Vm {
     }
 
     fn unify_descriptor_prototype(&mut self, target: Value, descriptor: Value) {
-        let index_hook = self.meta_hook_atom(MetaHook::Index).and_then(|atom| {
-            let data = self.object_data(descriptor)?;
-            let slot = self.shape_slot(data.shape(), atom)?;
-            self.slot_data_value(data, slot)
-        });
+        let index_hook = self.descriptor_index_table(descriptor);
         self.unify_descriptor_prototype_value(target, index_hook);
     }
 
@@ -178,8 +210,8 @@ impl Vm {
                 !self.atom.meta_hooks.index_mutated
                     && !self.is_callable(*value)
                     && self.object_data(*value).is_some()
+                    && !self.prototype_chain_reaches(*value, target)
             })
-            .filter(|value| !self.prototype_chain_reaches(*value, target))
             .unwrap_or(Value::NULL);
         self.sync_meta_prototype(target, index_hook);
     }
@@ -210,6 +242,14 @@ impl Vm {
             .expect("target object")
             .set_proto(proto);
         self.invalidate_after_meta_prototype_change(target, keeps_shape, shadows_nil);
+    }
+
+    /// Readies `proto` to answer reads as a prototype: no retained nil of its own shadows
+    /// the chain, and its names and record are marked as a prototype's.
+    fn adopt_prototype(&mut self, proto: Value) {
+        self.purge_undefined_named_properties(proto);
+        self.mark_prototype_shape_atoms(proto);
+        self.heap.mark_prototype(proto);
     }
 
     fn plain_slots_if_safe<'a>(
@@ -246,7 +286,8 @@ impl Vm {
         };
         let shape = data.shape();
         let entry = &self.shapes[shape as usize];
-        let mut inline_buf = [Value::UNDEFINED; crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
+        let mut inline_buf =
+            [Value::UNDEFINED; crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
         if let Some(slice) = self.plain_slots_if_safe(data, entry, &mut inline_buf) {
             return slice.iter().any(|v| v.is_undefined());
         }
@@ -270,7 +311,8 @@ impl Vm {
         };
         let shape = data.shape();
         let entry = &self.shapes[shape as usize];
-        let mut inline_buf = [Value::UNDEFINED; crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
+        let mut inline_buf =
+            [Value::UNDEFINED; crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
         let plain = self.plain_slots_if_safe(data, entry, &mut inline_buf);
         if !entry.is_dictionary() {
             if let Some(index) = entry.lookup_index.get() {

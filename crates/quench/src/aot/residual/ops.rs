@@ -48,6 +48,9 @@ pub(super) use access::*;
 #[path = "ops/fields.rs"]
 mod fields;
 pub(super) use fields::*;
+#[path = "ops/keys.rs"]
+mod keys;
+pub(super) use keys::{Keyed, keyed};
 #[path = "ops/narrow.rs"]
 mod narrow;
 pub(super) use narrow::*;
@@ -120,7 +123,7 @@ fn switch_value(
     }))
 }
 
-/// An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`);
+/// An array literal is its site's words; an empty object literal or table an object of its site's class (`Bodies::literals`);
 /// a regular expression literal and a concatenation of a window of parts are their own kinds.
 fn allocation_value(
     cx: &Context<'_>,
@@ -130,16 +133,19 @@ fn allocation_value(
 ) -> Option<Result<Val, String>> {
     let (_, allocation) = Allocation::decode(instruction, &[])?;
     Some(match allocation {
+        allocation if super::bodies::empty_object(allocation) => cx
+            .bodies
+            .literal_class(cx.function, pc)
+            .map(Val::Object)
+            .ok_or_else(|| "an object literal at no site".into()),
+        Allocation::Array {
+            one_based: true, ..
+        } => Err("a Lua table of positional fields, whose slots count from 1".into()),
         Allocation::Array { .. } | Allocation::ConstArray { .. } => {
             Ok(Val::Array(cx.function, pc as u32))
         }
         Allocation::RegExp { site, .. } => super::regexp::literal(cx.program, site),
         Allocation::Concat { window } => concatenation_value(state, pc, window),
-        Allocation::Empty => cx
-            .bodies
-            .literal_class(cx.function, pc)
-            .map(Val::Object)
-            .ok_or_else(|| "an object literal at no site".into()),
         _ => return None,
     })
 }

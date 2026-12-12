@@ -165,6 +165,9 @@ pub(in crate::aot::residual) enum Val {
     /// number reads it (`ops::numeric`).
     Date,
     Console,
+    /// A Lua chunk's global table, the one name its front-end loads (`quench_lua::compiler::GLOBAL_ENV_NAME`): its
+    /// globals are this table's fields (`ops::lua_global`).
+    LuaGlobals,
     Log,
     /// `console.log`'s own `bind`: what it returns given at most a `this` calls as `console.log` does, since Node's
     /// console methods are bound to their console already (`ops::call`).

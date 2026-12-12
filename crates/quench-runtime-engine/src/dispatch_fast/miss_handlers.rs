@@ -184,7 +184,11 @@ script_handler! {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
         let vm = unsafe { vm(cx) };
+        // A receiver outside the object records (a Lua table made empty, an array record) is the
+        // miss's to place: the own-field rows address object records only, so a formed row would
+        // miss it on every read.
         let Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
+            .filter(|object| object.direct_object_index().is_some())
             .and_then(|object| own_entry_hit(vm, code, object, i.c).map(|value| (object, value)))
         else {
             sibling!(cx, row_get_field_miss, r, ip, Carried::script_in(cx, view))
