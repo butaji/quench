@@ -27,46 +27,6 @@ impl ProgramStore {
         }
     }
 
-    #[cfg(feature = "native-execution")]
-    pub fn record_js_jit_field_cache_probe(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        cache_site: u16,
-        hit: bool,
-    ) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.field_cache_probes = counters.field_cache_probes.saturating_add(1);
-            counters.field_cache_hits = counters.field_cache_hits.saturating_add(u64::from(hit));
-            let site = grown_slot(&mut counters.field_cache_sites, usize::from(cache_site));
-            site.0 = site.0.saturating_add(1);
-            site.1 = site.1.saturating_add(u64::from(hit));
-        }
-    }
-
-    #[cfg(feature = "native-execution")]
-    pub fn record_js_jit_field_store_cache_probe(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        hit: bool,
-    ) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.field_store_cache_probes = counters.field_store_cache_probes.saturating_add(1);
-            counters.field_store_cache_hits = counters
-                .field_store_cache_hits
-                .saturating_add(u64::from(hit));
-        }
-    }
-
     /// Count call instructions handled by a compiled function's VM islands.
     /// Rows are bounded by that function's static Call/CallArray PCs and only
     /// exist when the opt-in diagnostics map has been allocated.

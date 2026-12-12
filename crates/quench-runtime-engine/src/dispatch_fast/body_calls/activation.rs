@@ -4,8 +4,6 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use crate::dispatch_fast::body_forms::Gathered;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::call_body::CallActivation;
 
 /// How the lane activates a call of `target` passed `argc` values, the activation row's three

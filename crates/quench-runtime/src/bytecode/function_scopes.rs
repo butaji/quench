@@ -1,6 +1,5 @@
 //! Kept `arguments` values, dynamic scope access, and the plain local slots of a function.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Function {

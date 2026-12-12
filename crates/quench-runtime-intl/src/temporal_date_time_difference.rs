@@ -1,8 +1,8 @@
 use crate::intl_prelude::*;
 use crate::temporal_date::{self, IsoDate};
 use crate::temporal_difference_options::{
-    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DifferenceOptions, ROUNDING_MODES,
-    read_option, strip_unit_plural,
+    DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions,
+    ROUNDING_MODES, read_option, strip_unit_plural,
 };
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
@@ -23,18 +23,6 @@ use crate::temporal_date_difference::MONTHS_PER_YEAR;
 mod calendar;
 
 use self::calendar::TemporalDateTimeCalendarVm;
-const UNITS: [&str; 10] = [
-    "year",
-    "month",
-    "week",
-    "day",
-    "hour",
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-];
 
 #[derive(Clone, Copy)]
 pub(super) enum DifferenceDomain {
@@ -249,7 +237,7 @@ impl Vm {
         if allow_auto && value == "auto" {
             return Ok(Some("auto"));
         }
-        UNITS
+        DIFFERENCE_UNITS
             .iter()
             .copied()
             .find(|unit| *unit == value)
@@ -336,7 +324,7 @@ impl Default for DifferenceOptions {
 }
 
 fn unit_rank(unit: &str) -> usize {
-    UNITS
+    DIFFERENCE_UNITS
         .iter()
         .position(|candidate| *candidate == unit)
         .unwrap_or(usize::MAX)

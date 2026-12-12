@@ -173,7 +173,7 @@ pub(super) fn compare_jump_row<const BACKWARD: bool>(
 /// decides any operands: what a formed instance leaves past its steady case.
 pub(super) fn plain_compare_jump<const BACKWARD: bool>(operator: u32) -> LaneRow {
     macro_rules! rows { ($($n:literal)+) => { [$(compare_instance::<BACKWARD, { FLAG_COMPARE + $n }>()),+] } }
-    let table: [LaneRow; COMPARE_OPERATORS as usize] = rows!(0 1 2 3 4 5 6 7 8 9);
+    let table: [LaneRow; COMPARE_OPERATORS as usize] = rows!(0 1 2 3 4 5 6 7 8 9 10 11);
     table[usize::from(compare_slot(operator).unwrap_or(INSTANCEOF_SLOT))]
 }
 
@@ -223,7 +223,7 @@ fn compare_jump_instances<const BACKWARD: bool>() -> [LaneRow;
         };
     }
     macro_rules! rows { ($($n:literal)+) => { [$(row!(FLAG_COMPARE + $n)),+] } }
-    rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52)
+    rows!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54)
 }
 const _: () = assert!(
     COMPARE_OPERATORS as usize
@@ -231,6 +231,6 @@ const _: () = assert!(
         + NULLISH_TESTS.len()
         + BOOLEAN_TESTS.len()
         + 1
-        == 53
-        && FLAG_COMPARE as usize + 53 == FLAG_COMPARE_INSTANCEOF as usize + 1
+        == 55
+        && FLAG_COMPARE as usize + 55 == FLAG_COMPARE_INSTANCEOF as usize + 1
 );

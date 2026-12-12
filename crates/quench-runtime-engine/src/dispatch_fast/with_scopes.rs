@@ -4,8 +4,6 @@
 //! (`LaneStack::with_objects`); a suspended frame's record keeps it while no activation runs
 //! the frame (`FrameRecord::with_objects`), and a materialized activation's frame takes it.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::WithChain;
 

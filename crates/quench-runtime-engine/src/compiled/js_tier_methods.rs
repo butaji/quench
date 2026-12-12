@@ -41,12 +41,6 @@ impl Vm {
         self.execution.mode
     }
 
-    /// A compiled tier's poll page is usable only when the shared entry can
-    /// resume the protected-page fault back into the interpreter.
-    pub(crate) fn compiled_poll_page(&self) -> Option<(usize, usize)> {
-        native_poll_page(&self.execution.interrupt)
-    }
-
     /// Whether the entry paths claim `function`: a numeric candidate that pays for a native
     /// entry, or a body a lane body may take.
     pub(crate) fn js_tier_may_claim(

@@ -13,7 +13,7 @@ use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{Context, define, get, node_state, remove_dead};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::Receiver;
 const CACHE: &str = "\0binding:zlib/native";
@@ -278,17 +278,10 @@ pub(crate) fn crc32(
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = shared
-        .borrow()
-        .native
-        .zlib
-        .entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| (!runtime.host_weak_root_is_live(e.identity)).then_some(i))
-        .collect::<Vec<_>>();
-    for i in dead.into_iter().rev() {
-        let entry = shared.borrow_mut().native.zlib.entries.remove(i);
+    let dead = remove_dead(&mut shared.borrow_mut().native.zlib.entries, |e| {
+        runtime.host_weak_root_is_live(e.identity)
+    });
+    for entry in dead {
         runtime.release_host_weak_root(entry.identity);
     }
 }

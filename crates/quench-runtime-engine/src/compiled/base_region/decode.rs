@@ -1,6 +1,4 @@
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::property::StoreArm;
 use quench_runtime::staged::{BinaryClass, Constant, DecodeContext, Operation};
 use quench_runtime::vm::global_facts::LexicalSlot;

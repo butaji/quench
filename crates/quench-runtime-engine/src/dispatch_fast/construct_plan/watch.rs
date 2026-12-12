@@ -1,8 +1,6 @@
 //! Construct plans' dependency watches: a forwarded resolution's record, and the watch that holds a plan
 //! while the objects its proof read keep their values and layouts.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Records `resolution`, where `callee`'s forwarding read `function`, in plan `index`, which
 /// then also holds only while `function` and the holder of its `apply` keep their layouts.

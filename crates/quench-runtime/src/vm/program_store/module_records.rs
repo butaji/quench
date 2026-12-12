@@ -1,7 +1,6 @@
 //! ProgramStore: module records.
 
 use super::*;
-use crate::bitset::BitSet;
 
 impl ProgramStore {
     /// The footprints of the reclaimable programs the last reclamation pass found still
@@ -144,19 +143,6 @@ impl ProgramStore {
             .iter()
             .flatten()
             .map(|entry| &**entry.residual)
-    }
-
-    /// The opcodes of every live program's lowered functions, which the lane's views run.
-    pub(crate) fn lowered_ops(&self) -> Vec<u16> {
-        let mut seen = BitSet::new(crate::bytecode::Op::COUNT);
-        for program in self.residuals() {
-            for index in 0..program.function_count() {
-                for instruction in program.function(index).instructions() {
-                    seen.insert(instruction.op() as usize);
-                }
-            }
-        }
-        seen.iter().map(|op| op as u16).collect()
     }
 
     pub(crate) fn module_environment(&self, id: ProgramId) -> Option<Value> {

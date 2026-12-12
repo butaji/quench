@@ -120,16 +120,6 @@ impl<'a> NativeContext<'a> {
         Ok(value.map(|value| self.scoped_value(value)))
     }
 
-    /// The immutable display name of an ordinary function, without public getters.
-    pub fn original_function_name_rooted(
-        &mut self,
-        root: RootId,
-    ) -> Result<Option<RootId>, RootedError> {
-        let result = self.vm.embedding_original_function_name(root);
-        let name = result.map_err(|error| self.error(error))?;
-        Ok(name.map(|name| self.string_units_rooted(&name.units().to_vec())))
-    }
-
     /// Original base-constructor name, independent of mutable public properties.
     pub fn constructed_name_rooted(&mut self, root: RootId) -> Result<Option<RootId>, RootedError> {
         let result = self.vm.embedding_constructed_name(root);

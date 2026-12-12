@@ -3,8 +3,6 @@
 //! effects. A miss leaves the whole call to its activation before changing the binding.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 // Positions in the recognized body. The load record retains its capture immediate when
 // quickened, so the target needs no separate copy of its capture slot.

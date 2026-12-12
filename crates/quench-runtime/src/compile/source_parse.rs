@@ -1,4 +1,4 @@
-//! Compiling one source text (`Engine::specialize_source`): its parse and the checks of its tree.
+//! Compiling one source text (`Engine::compile_source`): its parse and the checks of its tree.
 //! The semantic analysis (`source_analysis`) and the code generator's program (`source_emit`)
 //! take the parse up.
 
@@ -9,7 +9,7 @@ use super::*;
 /// What a source compilation compiles: the text, its name and goal, and the environment it
 /// compiles in.
 #[cfg_attr(not(feature = "source"), allow(dead_code))]
-pub(super) struct SourceRequest<'r> {
+pub(crate) struct SourceRequest<'r> {
     pub(super) source: &'r str,
     pub(super) name: &'r str,
     pub(super) mode: SpecializationMode,
@@ -39,42 +39,11 @@ pub(super) struct Parsing<'a> {
 }
 
 impl Engine {
-    pub(crate) fn specialize_source(
-        source: &str,
-        name: &str,
-        mode: SpecializationMode,
-        atom_prefix: &dyn AtomPrefix,
-        source_type: SourceType,
-        module_goal: bool,
-        capture_script_completion: bool,
-        inherited_strict: bool,
-        private_name_overrides: &[(String, String)],
-        annex_b_forbidden_names: &[String],
-        expected_shape: ParsedProgramShape<'_>,
-        released: ReleasedRecords,
-        provided_text: Option<crate::bytecode::SourceText>,
-    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        let request = SourceRequest {
-            source,
-            name,
-            mode,
-            atom_prefix,
-            source_type,
-            module_goal,
-            capture_script_completion,
-            inherited_strict,
-            private_name_overrides,
-            annex_b_forbidden_names,
-            expected_shape,
-            released,
-            provided_text,
-        };
-        Self::compile_source(&request)
-    }
-
     /// The compilation of `request`: its function bodies parsed lazily when the text admits it.
     #[cfg(feature = "source")]
-    fn compile_source(request: &SourceRequest<'_>) -> Result<ResidualProgram, Vec<Diagnostic>> {
+    pub(super) fn compile_source(
+        request: &SourceRequest<'_>,
+    ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         // Lazy function bodies apply to source a replay can parse again; a program that does
         // not compile with them compiles eagerly, which reports its own diagnostics.
         // A TypeScript body is checked alone as it is released, and admitted again where it
@@ -98,16 +67,6 @@ impl Engine {
             return Ok(program);
         }
         Self::specialize_parsing(request, false, DataLiterals::Admitted)
-    }
-
-    /// Without the front end (a static image's support) no source compiles: nothing links the
-    /// parser.
-    #[cfg(not(feature = "source"))]
-    fn compile_source(request: &SourceRequest<'_>) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        Err(vec![Diagnostic::unsupported(
-            request.name,
-            "native guest code required: source compilation is unavailable",
-        )])
     }
 
     /// `compile_source`'s parse and compilation of `request`, with the function bodies parsed
@@ -175,8 +134,8 @@ fn located_literal(
     data_literals: DataLiterals,
 ) -> Option<data_literal::DataLiteral> {
     (data_literals == DataLiterals::Admitted && !request.source_type.is_typescript())
-    .then(|| data_literal::locate(normalized))
-    .flatten()
+        .then(|| data_literal::locate(normalized))
+        .flatten()
 }
 
 /// Whether the parse admits the literal `located` names: a text without one always does.

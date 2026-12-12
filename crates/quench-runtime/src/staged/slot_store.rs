@@ -76,7 +76,6 @@ fn recorded_word<S: Stage>(
 
 /// Whether a store admits in place: the dispatch word `specialized` says the run stores specialized
 /// (a run that does not leaves). It takes the atom at the next site hole, so the hole stays numbered.
-#[allow(dead_code)] // the stencil rows' admission; the interpreter's stores hold no per-store test
 #[inline(always)]
 pub(crate) fn store_admitted<S: Stage>(
     stage: &mut S,

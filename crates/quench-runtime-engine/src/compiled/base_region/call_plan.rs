@@ -35,7 +35,6 @@
 //! room, params and entry kind must describe the callee this site recorded). A republish or
 //! withdrawal rewrites the cell's `entry`, which the row calls through, so no validity word is kept.
 
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::pinned::Pinned;
 pub(crate) mod builtin;

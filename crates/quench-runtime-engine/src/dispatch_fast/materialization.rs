@@ -4,6 +4,33 @@ use super::*;
 
 #[quench_macros::ext(DispatchFastMaterialization)]
 impl Vm {
+    /// Defers the lane's call at `call_pc` beside its activations: the first observer makes them frames
+    /// (`DeferredLaneCall`).
+    #[inline(always)]
+    pub(crate) fn defer_lane_call(&mut self, cx: *mut LaneContext, call_pc: usize) {
+        self.lane.deferred = Some(DeferredLaneCall {
+            cx: cx.cast(),
+            call_pc,
+            frames: self.frames.len(),
+        });
+    }
+
+    /// Raises `error` of a deferred call at `call_pc` for the general path. Where no frame observed the call
+    /// (`unobserved`), the frames its activations become raise it, so the call is re-deferred for them first.
+    pub(crate) fn raise_deferred_error(
+        &mut self,
+        cx: *mut LaneContext,
+        call_pc: usize,
+        unobserved: bool,
+        error: JsError,
+    ) {
+        if unobserved {
+            self.defer_lane_call(cx, call_pc);
+            self.materialize_deferred_lane();
+        }
+        self.lane.completion.raise(error);
+    }
+
     #[cold]
     #[inline(never)]
     fn materialize_deferred_lane_now(&mut self) {

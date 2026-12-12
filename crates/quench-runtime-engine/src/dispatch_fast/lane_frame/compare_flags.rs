@@ -6,12 +6,16 @@ use super::*;
 /// `FLAG_COMPARE + compare_slot(operator)`, past every other flag.
 pub(super) const FLAG_COMPARE: u8 = 200;
 /// The operators a comparison jump's instance fixes: the comparison operator codes (`binary_operator`):
-/// the equalities and relations (0 to 7), then `in` and `instanceof`.
-pub(super) const COMPARE_OPERATORS: u8 = 10;
+/// the equalities and relations (0 to 7), then `in` and `instanceof`, then the value equalities (Lua's
+/// `==` and `~=`).
+pub(super) const COMPARE_OPERATORS: u8 = 12;
 
 /// The slots of `in` and `instanceof` among `COMPARE_OPERATORS`, after the equalities and relations' slots.
 pub(super) const IN_SLOT: u8 = 8;
 pub(super) const INSTANCEOF_SLOT: u8 = 9;
+/// The slots of the value equality and inequality, after `instanceof`.
+pub(super) const VALUE_EQUAL_SLOT: u8 = 10;
+pub(super) const VALUE_NOT_EQUAL_SLOT: u8 = 11;
 
 /// The slot of comparison `operator` among `COMPARE_OPERATORS`; `None` for an arithmetic operator,
 /// which no comparison jump tests.

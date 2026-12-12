@@ -2,8 +2,6 @@
 
 use super::*;
 use crate::compiled::CodeMemory;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::CallContext;
 use quench_runtime::vm::Vm;
 use quench_runtime::{Engine, WasmCallableType, WasmFunctionBody, WasmTypes, WasmValue};

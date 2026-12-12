@@ -1,6 +1,5 @@
 //! Direct calls of numeric compiled bodies from the lane.
 use super::{CompiledJsFunction, native_poll_page};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::Value;
 

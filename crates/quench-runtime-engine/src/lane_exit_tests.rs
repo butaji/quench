@@ -1,8 +1,6 @@
 //! Operations the lane answers in place that once left it: each runs often enough for the
 //! in-place path, and its output is what Node prints for the same source.
 use super::dispatch_fast::super_chain::tests::printed;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// A number, boolean, bigint or symbol read of a name its prototype chain lacks is `undefined`;
 /// a prototype that gains the name, a getter that sees a primitive `this`, or a changed chain

@@ -1,7 +1,5 @@
 //! Stores that meet an accessor: the setter runs as an activation of the lane.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 use quench_runtime::vm::engine_types::SETTER_SITE_BITS;
 

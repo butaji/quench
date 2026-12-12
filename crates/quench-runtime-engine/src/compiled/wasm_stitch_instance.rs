@@ -37,8 +37,6 @@
 use super::{Planned, World, codes, row, slot};
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
 use crate::compiled::{CONTEXT_MEMORY_GROW, CONTEXT_MEMORY_LENGTH};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_memory::Memory;
 

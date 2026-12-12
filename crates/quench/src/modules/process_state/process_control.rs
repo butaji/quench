@@ -63,14 +63,14 @@ impl ProcessControl {
     /// `process.hrtime()` and performance milestones. Unlike `uptime()`, this
     /// remains aligned for workers that inherit the parent process origin.
     pub(crate) fn monotonic_now_ns(&self) -> Option<f64> {
-        monotonic_time_ns()
+        quench_runtime::clock::monotonic_ns()
     }
 
     pub(crate) fn performance_elapsed_ms(&self) -> f64 {
         self.0
             .performance_origins
             .and_then(|(origin_ns, _)| {
-                monotonic_time_ns().map(|now_ns| {
+                quench_runtime::clock::monotonic_ns().map(|now_ns| {
                     (now_ns - origin_ns) / quench_runtime::units::NANOSECONDS_PER_MILLISECOND as f64
                 })
             })
@@ -82,7 +82,7 @@ impl ProcessControl {
             // Workers inherit the process time origin, but their uptime starts
             // when the worker host is created. Combining those values shifts
             // a worker's loop start back to before that worker existed.
-            let start = self.0.performance_origins.and_then(|_| monotonic_time_ns());
+            let start = self.0.performance_origins.and_then(|_| quench_runtime::clock::monotonic_ns());
             self.0.loop_start_ns.set(start);
         }
     }

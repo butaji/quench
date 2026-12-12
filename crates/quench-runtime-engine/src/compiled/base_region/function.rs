@@ -18,8 +18,6 @@ use super::call_plan::inline::Context;
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::callees::{Callees, chains};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::bitset::BitSet;

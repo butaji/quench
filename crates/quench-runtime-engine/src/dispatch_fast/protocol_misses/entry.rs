@@ -1,8 +1,6 @@
 //! Protocol misses of forwarded and kept calls, tier prologues and body entries (`protocol_family::ENTRY`).
 
 use super::super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Parameter codes of the call records (the plain and the forwarding call family).
 /// A call of a target that keeps its activation (`script_call_keeping_miss`).

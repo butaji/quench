@@ -2,8 +2,6 @@
 //! known callee compiles". Each function is planned once; a function that drops sends
 //! only its known callers back to be planned again, not the whole module.
 use super::{Analysis, Plan};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{FieldLayout, InstructionField};
 

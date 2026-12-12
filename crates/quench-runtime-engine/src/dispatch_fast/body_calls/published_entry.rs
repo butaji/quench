@@ -1,8 +1,6 @@
 //! The entry of a published body (`enter_published_body`) on the lane's activation, and the start of a
 //! root frame at its first instruction where an AOT image holds its body (`enter_frame_body`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The one entry of `function`'s published body, from a prologue record `ip` or a frame's first instruction
 /// (`enter_frame_body`); an AOT image's body installs at the first entry. The lane continues where the run ends.

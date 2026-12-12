@@ -148,42 +148,6 @@ impl Vm {
         }
     }
 
-    /// `direct_store_environment` of a slot `env` owns: one lookup, which also makes the
-    /// write barrier's note, for the running frameless activation's own environment. A
-    /// slot another environment holds, or one holding any marker (an uninitialized binding),
-    /// returns `false` for the general store.
-    #[inline(always)]
-    pub fn direct_store_own_environment(
-        &mut self,
-        p: &ResidualProgram,
-        program: super::super::ProgramId,
-        env: Value,
-        slot: u16,
-        value: Value,
-    ) -> bool {
-        let Some(crate::heap::EnvironmentRecord {
-            function,
-            scope,
-            slots,
-            ..
-        }) = self.heap.environment_mut(env)
-        else {
-            return false;
-        };
-        if !environment_admits_direct_store(p, program, *function, scope, slot)
-            && !root_binding_store(&self.programs, program, *function, scope, slot)
-        {
-            return false;
-        }
-        match slots.owned_mut(usize::from(slot)) {
-            Some(binding) if !binding.is_internal_marker() => {
-                *binding = value;
-                true
-            }
-            _ => false,
-        }
-    }
-
     /// Whether a store to every slot of `env` in the executing program is the whole write
     /// (`environment_admits_every_direct_store`).
     pub fn admits_every_direct_store(

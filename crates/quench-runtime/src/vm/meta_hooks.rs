@@ -204,14 +204,19 @@ impl Vm {
     /// Synchronizes lazy prototype-shape mutation invalidation after an add of `key`, which found
     /// the prototype-shape count at `before`. Where that add is the only prototype change since
     /// the baseline, the hazard is that one atom: a prototype gaining an atom no retained `nil`
-    /// names moves the baseline (and names the atom a prototype's, for the store gate); any other
-    /// change latches.
+    /// names moves the baseline; any other change latches. Every atom a prototype gains is named a
+    /// prototype's, for the store gate.
     #[inline(always)]
     pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self, key: PropertyKey, before: u64) {
+        let now = self.heap.prototype_shape_mutations();
+        if now != before
+            && let PropertyKey::String(atom) = key
+        {
+            self.mark_prototype_atom(atom);
+        }
         let Some(epoch) = self.atom.meta_hooks.nil_retained_proto_epoch else {
             return;
         };
-        let now = self.heap.prototype_shape_mutations();
         if self.atom.meta_hooks.proto_mutated_after_nil || now == epoch {
             return;
         }
@@ -228,9 +233,6 @@ impl Vm {
         if !only_this_add || shadowed {
             self.note_prototype_mutation_after_nil();
             return;
-        }
-        if let PropertyKey::String(atom) = key {
-            self.mark_prototype_atom(atom);
         }
         self.atom.meta_hooks.nil_retained_proto_epoch = Some(self.heap.prototype_shape_mutations());
     }

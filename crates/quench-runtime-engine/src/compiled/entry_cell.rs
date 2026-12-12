@@ -1,8 +1,6 @@
 //! The one entry word of a function's lane body, which native callers read.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::EntryCell;
 

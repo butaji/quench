@@ -6,8 +6,6 @@
 //! outside the family is an exact no, and a record with no staged operation is no member of any
 //! family. Nothing here asks the opcode's identity.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Register, WideInstruction};
 
 pub(crate) use quench_runtime::staged::CallForm;
@@ -76,12 +74,6 @@ pub(crate) fn call_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruct
 #[inline(always)]
 pub(crate) fn construct_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
     quench_runtime::staged::Operation::<u64, ()>::encode_construct(a, b, c, imm)
-}
-
-/// The site-lookup field read record (`GetField`) with result flags folded into `a`.
-#[inline(always)]
-pub(crate) fn get_field_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-    field_read_record(a, b, c, imm)
 }
 
 /// Whether the record is a `super(...)` construction (the catalog's own trait for it).

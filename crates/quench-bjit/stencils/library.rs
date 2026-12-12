@@ -342,16 +342,6 @@ pub fn heap_name((heap, entry, dst, a, b): HeapCode) -> String {
     format!("h_{heap}_{}_{dst}_{a}_{b}", u8::from(entry))
 }
 
-/// The code of every heap row the catalog lists (`row_catalog.rs`), including the typed kinds the library builds no row for.
-#[allow(dead_code)] // Read by the runtime catalog test (`base_rows.rs`), not the build.
-pub fn heap_row_codes() -> Vec<u8> {
-    HEAP_TABLES
-        .iter()
-        .flat_map(|table| table.iter())
-        .flat_map(|&(first, count, _)| first..first + count)
-        .collect()
-}
-
 /// Every heap row the library holds, canonical, once: each group's rows over both entry flags and every
 /// combination of the places its operands range over (`heap_canonical` folds the ones a row ignores).
 pub fn heap_library() -> Vec<HeapCode> {

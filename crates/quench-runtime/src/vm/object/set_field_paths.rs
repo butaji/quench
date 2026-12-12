@@ -108,13 +108,17 @@ impl Vm {
         {
             return self.set_property_with_program(p, object, atom, value);
         }
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined() {
+            self.note_nil_retained_on_object(object, atom);
+        }
         self.set_field_store_cached(object, atom, value, site)
     }
 
     /// Whether a typed `nil` store to `atom` of `object` is the plain write of `undefined` over an
-    /// own slot the typed store keeps (`Vm::typed_undefined_store_needs_general`): a table with no
-    /// metatable, whose slot hides no prototype's and runs no hook, so the field caches take it as
-    /// they take any other value.
+    /// own slot the typed store keeps, as `handle_typed_named_write` keeps it: no hook runs (no
+    /// metatable, or a live own value `__newindex` never sees), the slot hides no prototype's, and
+    /// the receiver is no metatable itself. The field caches then take it as any other value, and
+    /// the store notes the retained nil (`note_nil_retained_on_object`).
     fn plain_nil_retention(
         &self,
         p: &ResidualProgram,
@@ -122,13 +126,19 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> bool {
+        let Some(data) = self.object_data(object) else {
+            return false;
+        };
+        let metatabled = data.has_meta_descriptor();
         p.key_rule == crate::bytecode::KeyRule::TypedValue
             && value.is_undefined()
+            && !data.is_meta_descriptor()
+            && (metatabled || data.proto().is_null())
             && self
-                .object_data(object)
-                .is_some_and(|data| !data.has_meta_descriptor() && data.proto().is_null())
-            && self.own_property(object, atom).is_some()
+                .own_property(object, atom)
+                .is_some_and(|own| !metatabled || !own.is_undefined())
             && !self.typed_undefined_store_needs_general(object, atom)
+            && !(metatabled && self.prototype_chain_defines_atom(object, atom))
     }
 
     /// The checks `set_field_uncached` makes first: a wasm GC object and a nullish base refuse the

@@ -58,7 +58,7 @@ fn kept_field_read(
         );
     }
     let flags = instruction.result_flags();
-    super::super::super::meaning_compiled::get_field_record(
+    super::super::super::meaning_compiled::field_read_record(
         flags | register(instruction.result_register()),
         instruction.b(),
         instruction.c(),

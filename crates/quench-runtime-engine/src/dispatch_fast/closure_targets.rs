@@ -1,8 +1,6 @@
 //! F4: a function's call target serves each of its closures, whose own facts alone are
 //! rebuilt when a call site meets a fresh one.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[quench_macros::ext(DispatchFastClosureTargetsVm)]
 impl Vm {

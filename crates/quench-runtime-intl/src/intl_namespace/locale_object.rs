@@ -223,7 +223,7 @@ impl Vm {
         self.new_intl_locale_object(prototype, locale)
     }
 
-    pub(super) fn intl_locale_native(
+    pub(crate) fn intl_locale_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,

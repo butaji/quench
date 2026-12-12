@@ -3,8 +3,6 @@
 //! guard rows. A Mem slot guard, or a MemInt check, writes nothing, so the entry skips it.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The proven entry's rows: each pinned guard's unboxing row and holes, and the first row past the guards (`past`).
 pub(crate) struct Proven {

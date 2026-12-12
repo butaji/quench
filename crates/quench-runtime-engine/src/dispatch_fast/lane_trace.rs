@@ -2,8 +2,6 @@
 //! objects its activations name and what they own. One walk serves the stack of the running lane
 //! and every stack a nested run parked (`Vm::lane_roots`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[quench_macros::ext(LaneStackOps12)]
 impl LaneStack {

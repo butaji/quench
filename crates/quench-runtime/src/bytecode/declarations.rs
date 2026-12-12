@@ -1,6 +1,5 @@
 //! Hot decoding caches, declared atom sets, slot declarations, and global declarations of a function.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Entries after which a function's packed code is expanded into fixed-width instructions.

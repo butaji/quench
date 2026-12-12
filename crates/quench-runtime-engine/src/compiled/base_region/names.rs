@@ -6,8 +6,6 @@
 //! string a kept program atom, so the row tests the function's shape, empty name, storage and gate.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::staged::add_plan::Transition;
 use quench_runtime::staged::naming::name_form;
@@ -71,28 +69,15 @@ pub(crate) fn plan(
 ) -> Result<Planned, String> {
     let name = decoded.name.ok_or("name: no site")?;
     let (function, function_hole) = operand(&layout.homes, decoded.a);
-    if function != Place::Mem {
-        return slow.map_or_else(|| steps::leave(pc), Ok);
-    }
-    let row = HeapRow {
-        heap: name.heap(),
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: false,
-    };
-    let mut run = Planned::single(
-        base_rows::stencil(row)?,
-        name.holes(function_hole),
-        Some(pc + 1),
-        slow.is_none().then_some(pc),
-    );
-    Ok(match slow {
-        Some(slow) => {
-            run.exits = vec![Exit::Ahead(1)];
-            steps::behind(run, slow)
-        }
-        None => run,
+    super::adds::memory_row_run(pc, slow, function == Place::Mem, || {
+        let row = HeapRow {
+            heap: name.heap(),
+            dst: Place::Mem,
+            a: Place::Mem,
+            b: Place::Mem,
+            entry: false,
+        };
+        Ok((base_rows::stencil(row)?, name.holes(function_hole)))
     })
 }
 

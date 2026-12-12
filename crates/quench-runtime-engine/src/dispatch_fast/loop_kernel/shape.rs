@@ -1,8 +1,6 @@
 //! A loop kernel's shape: the loop's body as a dataflow graph over columns, found by two
 //! symbolic passes over the body (`Shape::of`).
 use super::super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use graph::Graph;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberRelation};

@@ -45,10 +45,10 @@ impl Vm {
         raw: &FxHashMap<&'static str, String>,
         style: &str,
     ) -> Result<(Vec<String>, Vec<String>), JsError> {
-        let mut units = Vec::with_capacity(DURATION_UNITS.len());
-        let mut displays = Vec::with_capacity(DURATION_UNITS.len());
+        let mut units = Vec::with_capacity(DURATION_FIELDS.len());
+        let mut displays = Vec::with_capacity(DURATION_FIELDS.len());
         let mut previous_numeric = false;
-        for (index, unit) in DURATION_UNITS.iter().enumerate() {
+        for (index, unit) in DURATION_FIELDS.iter().enumerate() {
             let explicit = raw.get(unit).cloned();
             let value = explicit.clone().unwrap_or_else(|| {
                 default_duration_unit_style(unit, index, previous_numeric, style)

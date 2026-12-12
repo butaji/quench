@@ -30,7 +30,6 @@ members = [
     "crates/quench-symbols",
     "crates/quench-analysis-test",
     "crates/quench-fuzz",
-    "crates/quench-lua",
 ]
 
 # Function arity and type size are not review caps here; every other clippy lint stays at

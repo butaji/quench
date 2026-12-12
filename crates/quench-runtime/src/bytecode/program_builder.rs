@@ -48,7 +48,6 @@ pub struct ProgramBuilder {
     str_constants: FxHashMap<String, u32>,
     bool_constants: [Option<u32>; 2],
     undef_constant: Option<u32>,
-    null_constant: Option<u32>,
     functions: Vec<Option<Function>>,
     cache_sites: u16,
     method_sites: Vec<MethodSite>,
@@ -71,7 +70,6 @@ impl ProgramBuilder {
             str_constants: FxHashMap::default(),
             bool_constants: [None, None],
             undef_constant: None,
-            null_constant: None,
             functions: Vec::new(),
             cache_sites: 0,
             method_sites: Vec::new(),
@@ -120,16 +118,6 @@ impl ProgramBuilder {
         let index = u32::try_from(self.object_sites.len()).expect("object site count exceeded");
         let list: SmallVec<_> = atoms.iter().copied().collect();
         self.object_sites.push(ObjectSite { atoms: list });
-        index
-    }
-
-    /// Registers a method call site record and returns its index.
-    pub fn add_method_site(&mut self, atom: Atom, cache: u16, arguments: &[Register]) -> u32 {
-        let index = self.method_sites.len() as u32;
-        let arg_start = self.method_arguments.len() as u32;
-        self.method_arguments.extend_from_slice(arguments);
-        let site = MethodSite::plain(atom, cache, arg_start, arguments.len() as u16);
-        self.method_sites.push(site);
         index
     }
 
@@ -187,16 +175,6 @@ impl ProgramBuilder {
         }
         let idx = self.push_constant(Constant::Undefined);
         self.undef_constant = Some(idx);
-        idx
-    }
-
-    /// Deduplicates and interns the null constant.
-    pub fn const_null(&mut self) -> u32 {
-        if let Some(idx) = self.null_constant {
-            return idx;
-        }
-        let idx = self.push_constant(Constant::Null);
-        self.null_constant = Some(idx);
         idx
     }
 

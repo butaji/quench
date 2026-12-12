@@ -4,8 +4,6 @@
 use super::*;
 use crate::aot_image::Symbol;
 use crate::compiled::stitcher::{self, Exit};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::EXIT_STUB_LEN;
 
 /// An AArch64 branch instruction: four bytes, its 26-bit immediate the last field ld64 relocates.

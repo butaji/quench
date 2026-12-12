@@ -82,6 +82,29 @@ pub(super) fn sound_replacement(first: Instr, second: Instr, replacement: Instr)
         .then_some(replacement)
 }
 
+/// Installs `code`, the rebuilt `old` code of `function` in which each old pc sits at `map[pc]`:
+/// relocates the function's jumps, handlers and positions onto it. Returns `old` for the caller
+/// to recycle.
+pub(in crate::compile) fn install_rebuilt_code(
+    function: &mut BcFunction,
+    mut code: Vec<Instr>,
+    map: &[usize],
+    old: Vec<Instr>,
+) -> Vec<Instr> {
+    relocate(
+        &mut code,
+        &mut function.wide,
+        map,
+        &mut function.handlers,
+        &mut function.parameter_end_pc,
+        &mut function.binding_sites,
+        &mut function.source_positions,
+        &old,
+    );
+    function.code = code;
+    old
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::compile) fn relocate(
     code: &mut [Instr],
@@ -111,20 +134,8 @@ pub(super) fn relocate_source_positions(
     wide: &[WideInstruction],
     map: &[usize],
 ) {
-    let relocated = relocated_source_positions(code_len, source_positions, old_code, wide, map);
+    let relocated = push_relocated_positions(code_len, source_positions, old_code, wide, map);
     *source_positions = relocated.freeze();
-}
-
-/// The table `source_positions` becomes once the code is relocated through `map`. Surviving
-/// entries stream in pc order, one ahead of the cursor, so no list of them is built.
-pub(super) fn relocated_source_positions(
-    code_len: usize,
-    source_positions: &crate::bytecode::SourcePositions,
-    old_code: &[Instr],
-    wide: &[WideInstruction],
-    map: &[usize],
-) -> crate::bytecode::SourcePositionsBuilder {
-    push_relocated_positions(code_len, source_positions, old_code, wide, map)
 }
 
 /// Streams the surviving entries of `source_positions` into the relocated table, in pc order.

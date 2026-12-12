@@ -6,8 +6,6 @@
 //! function running in the interpreter (or as a callee without an entry).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::specializer::Specializer;
 

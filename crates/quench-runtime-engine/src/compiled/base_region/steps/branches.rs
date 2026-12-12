@@ -2,8 +2,6 @@
 //! the registers its destination expects.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The jump to `pc`, a part of a run whose NEXT is not where the run goes on.
 pub(crate) fn jump_to(pc: u32) -> Result<Planned, String> {
