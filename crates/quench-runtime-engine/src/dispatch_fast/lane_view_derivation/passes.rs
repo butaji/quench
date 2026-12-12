@@ -107,7 +107,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         }
     }
 
-    /// The window, frame and capture specializations, then the loop sites of a JavaScript body.
+    /// The loop sites of a JavaScript body, after its body records are specialized.
     pub(super) fn specialize_sites(
         &mut self,
         function_id: u32,
@@ -115,29 +115,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         diagnostics: (bool, &'static Tiers),
     ) {
         let _entry_jumps = branch_table_entry_records(&self.facts.decoded);
-        specialize_returning_binaries(
-            &self.facts.decoded,
-            self.facts.constants,
-            &mut self.scanned.records,
-        );
-        if !self.facts.wasm {
-            specialize_frame_locals(
-                &self.facts.decoded,
-                self.facts.function,
-                &mut self.scanned.records,
-            );
-        }
-        specialize_captures(&mut self.scanned.records);
-        // A Wasm view's records take no JavaScript context (`script_handler!`): it has no environment windows.
-        self.spec.environment_window = if self.facts.wasm {
-            None
-        } else {
-            specialize_environment_window(
-                self.facts.function,
-                &self.facts.decoded,
-                &mut self.scanned.records,
-            )
-        };
+        self.specialize_body_records();
         (self.spec.loops, self.spec.osr_rejections) = if self.facts.loop_tier && !self.facts.wasm {
             install_loop_sites(
                 function_id,
@@ -151,6 +129,33 @@ impl<'a, 'live> Lane<'a, 'live> {
             )
         } else {
             Default::default()
+        };
+    }
+
+    /// The returning, local, capture and environment-window records of the body. A Wasm view's records take no
+    /// JavaScript context (`script_handler!`), so it has no environment window.
+    fn specialize_body_records(&mut self) {
+        specialize_returning_binaries(
+            &self.facts.decoded,
+            self.facts.constants,
+            &mut self.scanned.records,
+        );
+        if !self.facts.wasm {
+            specialize_frame_locals(
+                &self.facts.decoded,
+                self.facts.function,
+                &mut self.scanned.records,
+            );
+        }
+        specialize_captures(&mut self.scanned.records);
+        self.spec.environment_window = if self.facts.wasm {
+            None
+        } else {
+            specialize_environment_window(
+                self.facts.function,
+                &self.facts.decoded,
+                &mut self.scanned.records,
+            )
         };
     }
 

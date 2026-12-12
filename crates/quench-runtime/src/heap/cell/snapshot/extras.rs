@@ -65,14 +65,18 @@ fn write_rare_extras(
     writer.bool(*structured_transfer_forbidden);
     writer.u8(element_facts.0);
     writer.option_value(*boxed_primitive);
-    // Written only for a function of another realm than the main one.
-    writer.bool(function_realm.is_some());
-    if let Some(realm) = function_realm {
-        writer.value(*realm);
-    }
+    write_function_realm(writer, *function_realm);
     structured_serialization::write(writer, *serialization);
     write_sparse(writer, sparse);
     write_module_and_stack(writer, module_bindings, deferred_module, stack_data)
+}
+
+/// A function's realm, written only for a function of another realm than the main one.
+fn write_function_realm(writer: &mut Writer, function_realm: Option<Value>) {
+    writer.bool(function_realm.is_some());
+    if let Some(realm) = function_realm {
+        writer.value(realm);
+    }
 }
 
 /// The sparse elements of an object's extras: a flag, then the length and the indexed values.

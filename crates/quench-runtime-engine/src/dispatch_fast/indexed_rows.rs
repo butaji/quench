@@ -51,16 +51,40 @@ fn index_read(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
         base.to_bits(),
     ) {
-        return vm
-            .dense_array_element(base, key)
-            .or_else(|| key.as_int().is_none().then(|| named_key_element(vm, base, key)).flatten())
-            .or_else(|| vm.absent_array_element(base, key))
-            .or_else(|| site_keyed_get_in_lane(vm, ip, base, key))
-            .or_else(|| vm.keyed_array_length(base, key));
+        direct_array_element(vm, ip, base, key)
+    } else {
+        ordinary_element(cx, vm, ip, base, key, typed)
     }
-    // A typed array answers every index read itself, never its prototype chain (a BigInt kind's
-    // element too, which allocates), and a string every index inside its length, so their reads
-    // come before the ordinary array probes, which would only decline them.
+}
+
+/// The element of a direct array past its dense arm: a named key's property, else an absent or site-recorded
+/// element, or the array's length under its length key.
+#[inline(always)]
+fn direct_array_element(vm: &mut Vm, ip: Ip, base: Value, key: Value) -> Option<Value> {
+    vm.dense_array_element(base, key)
+        .or_else(|| {
+            key.as_int()
+                .is_none()
+                .then(|| named_key_element(vm, base, key))
+                .flatten()
+        })
+        .or_else(|| vm.absent_array_element(base, key))
+        .or_else(|| site_keyed_get_in_lane(vm, ip, base, key))
+        .or_else(|| vm.keyed_array_length(base, key))
+}
+
+/// The element of any other value than a direct array. A typed array answers every index read itself, never
+/// its prototype chain (a BigInt kind's element too, which allocates), and a string every index inside its
+/// length, so their reads come before the ordinary array probes, which would only decline them.
+#[inline(always)]
+fn ordinary_element(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    ip: Ip,
+    base: Value,
+    key: Value,
+    typed: TypedRead,
+) -> Option<Value> {
     vm.dense_array_element(base, key)
         .or_else(|| named_key_element(vm, base, key))
         .or_else(|| allocated_element_in_lane(vm, base, key, Vm::bigint_typed_element))
@@ -76,7 +100,13 @@ type TypedRead = fn(*mut LaneContext, Ip, &mut Vm, Value, Value) -> Option<Value
 
 /// A typed array's element at a site whose record has an operand that is no register: its typed row
 /// reads registers only, so the site keeps its record.
-fn operand_typed_element(_: *mut LaneContext, _: Ip, vm: &mut Vm, base: Value, key: Value) -> Option<Value> {
+fn operand_typed_element(
+    _: *mut LaneContext,
+    _: Ip,
+    vm: &mut Vm,
+    base: Value,
+    key: Value,
+) -> Option<Value> {
     vm.plain_typed_element(base, key)
 }
 
@@ -89,8 +119,9 @@ pub(super) fn read_indexed_element(
     base: Value,
     key: Value,
 ) -> Option<Value> {
-    let registers =
-        [i.b, i.c].iter().all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
+    let registers = [i.b, i.c]
+        .iter()
+        .all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
     let typed: TypedRead = if registers {
         row_typed_element
     } else {
@@ -135,7 +166,12 @@ pub(super) fn row_typed_element(
 /// Switches the element record at `ip` to its typed row, read or store, for the element kind
 /// `kind` names: the record's immediate holds the native kind's index, which the row's view
 /// proof reads (`LaneFrame::kept_view`). A kind with no native element keeps the record.
-pub(super) fn requicken_typed(cx: *mut LaneContext, ip: Ip, read: bool, kind: Option<TypedArrayKind>) {
+pub(super) fn requicken_typed(
+    cx: *mut LaneContext,
+    ip: Ip,
+    read: bool,
+    kind: Option<TypedArrayKind>,
+) {
     let Some(index) = kind.and_then(quench_runtime::staged::typed_elements::native_kind_index)
     else {
         return;
@@ -150,7 +186,14 @@ pub(super) fn requicken_typed(cx: *mut LaneContext, ip: Ip, read: bool, kind: Op
 /// The element row's host store (`set_index_miss`) of `value` at `object[key]` for
 /// the record at `ip`: a hole, a symbol, a dense replacement or append, a typed array's number,
 /// a plain string key or an index property; `false` stores nothing, which the general step takes.
-fn index_write(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, key: Value, value: Value) -> bool {
+fn index_write(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    ip: Ip,
+    object: Value,
+    key: Value,
+    value: Value,
+) -> bool {
     if !symbol_or_element_store(cx, vm, ip, object, key, value)
         && !index_or_key_store(vm, object, key, value)
     {
