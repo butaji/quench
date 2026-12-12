@@ -3,6 +3,7 @@
 use super::super::property_key::PropertyKey;
 use super::super::*;
 use super::MetaHook;
+use crate::heap::DescriptorHooks;
 use smallvec::SmallVec;
 
 impl Vm {
@@ -21,18 +22,11 @@ impl Vm {
             .set_meta_descriptor(next_meta);
         if let Some(descriptor) = next_meta {
             self.mark_descriptor_object(descriptor);
-            if self
-                .meta_hook_atom(MetaHook::NewIndex)
-                .and_then(|atom| {
-                    let d = self.object_data(descriptor)?;
-                    let slot = self.shape_slot(d.shape(), atom)?;
-                    self.slot_data_value(d, slot)
-                })
-                .is_some_and(|v| !v.is_undefined())
-            {
+            let hooks = self.descriptor_hooks(descriptor);
+            if hooks.has_newindex {
                 self.record_meta_newindex_installed();
             }
-            self.unify_descriptor_prototype(target, descriptor);
+            self.unify_descriptor_prototype(target, hooks.index_table);
             if self
                 .object_data(target)
                 .is_some_and(|data| data.was_used_as_prototype() && data.proto().is_null())
@@ -112,9 +106,37 @@ impl Vm {
         }
     }
 
-    fn unify_descriptor_prototype(&mut self, target: Value, descriptor: Value) {
-        let index_hook = self
-            .descriptor_index_table(descriptor)
+    /// `descriptor`'s hooks, derived at its first attachment after its marking, from which on
+    /// every write of a hook drops them (`note_meta_descriptor_write`); derived each time before
+    /// the hook names exist, when no such write is observed.
+    fn descriptor_hooks(&mut self, descriptor: Value) -> DescriptorHooks {
+        if let Some(hooks) = self
+            .object_data(descriptor)
+            .and_then(Object::descriptor_hooks)
+        {
+            return hooks;
+        }
+        let hooks = DescriptorHooks {
+            index_table: self.descriptor_index_table(descriptor),
+            has_newindex: self
+                .meta_hook_atom(MetaHook::NewIndex)
+                .and_then(|atom| {
+                    let d = self.object_data(descriptor)?;
+                    let slot = self.shape_slot(d.shape(), atom)?;
+                    self.slot_data_value(d, slot)
+                })
+                .is_some_and(|v| !v.is_undefined()),
+        };
+        if self.atom.meta_hooks.atoms.is_some() {
+            self.object_data_mut(descriptor)
+                .expect("descriptor checked as object")
+                .set_descriptor_hooks(hooks);
+        }
+        hooks
+    }
+
+    fn unify_descriptor_prototype(&mut self, target: Value, index_table: Option<Value>) {
+        let index_hook = index_table
             .filter(|value| {
                 !self.atom.meta_hooks.index_mutated && !self.prototype_chain_reaches(*value, target)
             })
@@ -167,10 +189,9 @@ impl Vm {
                 _ => None,
             })
             .filter(|&(atom, slot)| {
-                !self.is_internal_property_name(atom)
-                    && self
-                        .slot_data_value(data, slot as usize)
-                        .is_some_and(Value::is_undefined)
+                self.slot_data_value(data, slot as usize)
+                    .is_some_and(Value::is_undefined)
+                    && !self.is_internal_property_name(atom)
             })
             .map(|(atom, _)| atom)
             .collect()
