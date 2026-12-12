@@ -42,7 +42,7 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
         callee_registers.0.addr() & HEAP_WINDOW == 0,
         "a lane stack window"
     );
-    plain_header_below_window(cx, vm, ip, r, target, callee_registers, depth, argc);
+    plain_header_below_window(cx, vm, ip, r, target, callee_registers, depth, argc, 0);
     enter_plain_context(cx, vm, callee_registers, target, this, checked);
     // A proved call skips the tier entry count (`enter_window_of_in_lane`'s `COUNTED`) unless the
     // tier's diagnostics count entries: then this cold branch does, so they observe the same path.
@@ -52,8 +52,47 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
     (callee_registers, unsafe { (*target.view).start() })
 }
 
+/// `enter_window_of_in_lane` for a proved cross-program plain call (`script_call_cross_plain_miss`):
+/// writes the plain header with `CROSSES_FLAG` and its `Completion::Cross` side record directly,
+/// with no `Activation` struct on the stack.
+#[inline(always)]
+pub(in crate::dispatch_fast) fn enter_cross_plain_window(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    (r, ip): (Registers, Ip),
+    target: &ScriptCallTarget,
+    callee_registers: Registers,
+    argc: u16,
+    this: Value,
+) -> (Registers, Ip) {
+    // SAFETY: the running lane's context.
+    let caller_program = unsafe { (*cx).program };
+    let depth = vm.lane_stack.plain.depth.get();
+    if depth == 0 {
+        vm.lane_stack.refresh_plain_bound(callee_registers.0.addr());
+    }
+    plain_header_below_window(
+        cx,
+        vm,
+        ip,
+        r,
+        target,
+        callee_registers,
+        depth,
+        argc,
+        quench_runtime::staged::frame::CROSSES_FLAG,
+    );
+    vm.lane_stack
+        .sides
+        .get_mut()
+        .push(lane_frames::Side::plain(Completion::Cross, caller_program));
+    enter_plain_context(cx, vm, callee_registers, target, this, false);
+    enter_program_in_lane(cx, target.program());
+    (callee_registers, unsafe { (*target.view).start() })
+}
+
 /// Pushes the header of the proved plain activation of `target` below its window, `callee_registers`
-/// (`enter_plain_window`), which the lane stack's plain frames hold at `depth`.
+/// (`enter_plain_window` / `enter_cross_plain_window`), which the lane stack's plain frames hold at `depth`.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn plain_header_below_window(
@@ -65,20 +104,19 @@ fn plain_header_below_window(
     callee_registers: Registers,
     depth: usize,
     argc: u16,
+    flags: u64,
 ) {
     use quench_runtime::staged::protocol::{PlainHeader, push_plain_at};
     let stack: &mut LaneStack = &mut vm.lane_stack;
     // SAFETY: the running lane's context.
     let (caller_base, program) = unsafe { ((*cx).base, (*cx).program) };
-    // The record `enter_window_of_in_lane` builds here keeps `argc` (`KeepingRecord::of_kept`
-    // without kept values) and completes `Completion::of(false, false, false)`, `Plain`.
     let header = PlainHeader::new(
         ip.expose_provenance() as u64,
         r.0.expose_provenance() as u64,
         caller_base.expose_provenance() as u64,
         target.function,
         argc,
-        0,
+        flags,
         target.callee.to_bits(),
     );
     push_plain_at(

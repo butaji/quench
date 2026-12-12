@@ -133,9 +133,9 @@ pub const NATIVE_FLAG: u64 = 1 << PackedFlag::Native as u32;
 pub(crate) const KEEPS_FLAG: u64 = 1 << PackedFlag::Keeps as u32;
 pub(crate) const ENV_FLAG: u64 = 1 << PackedFlag::Env as u32;
 pub const COMPLETION_FLAG: u64 = 1 << PackedFlag::Completion as u32;
-pub(crate) const CROSSES_FLAG: u64 = 1 << PackedFlag::Crosses as u32;
+pub const CROSSES_FLAG: u64 = 1 << PackedFlag::Crosses as u32;
 pub(crate) const OWNS_FLAG: u64 = 1 << PackedFlag::Owns as u32;
-pub(crate) const SIDE_FLAGS: u64 =
+pub const SIDE_FLAGS: u64 =
     KEEPS_FLAG | ENV_FLAG | COMPLETION_FLAG | CROSSES_FLAG | OWNS_FLAG;
 pub const ARGC_SHIFT: u32 = FLAG_BASE + FLAG_BITS;
 const _: () = assert!(PLAIN_FLAG == 1 << 32);

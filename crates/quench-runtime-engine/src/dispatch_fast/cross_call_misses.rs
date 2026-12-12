@@ -120,7 +120,7 @@ script_handler! {
         }
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
+        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LaneCrossPlainEntry { cx, r, ip, target, passed, this }, (ARGC, ()));
         next!(cx, registers, base, Carried::script(cx))
     }
 }

@@ -60,7 +60,12 @@ impl Vm {
         if mode == crate::bytecode::RETURN_MODE_SINGLE {
             self.reset_extra_returns_if_set();
         } else if mode == crate::bytecode::RETURN_MODE_EMPTY {
-            self.set_empty_return_cold();
+            if self.call.last_return_count > SINGLE_RETURN_COUNT {
+                self.set_empty_return_cold();
+            } else {
+                self.call.last_return_count = 0;
+                self.call.return_gen = self.call.return_gen.wrapping_add(1);
+            }
         }
     }
 

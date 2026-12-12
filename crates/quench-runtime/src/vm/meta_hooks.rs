@@ -272,6 +272,7 @@ impl Vm {
         }
         let index = PropertyKey::string(atoms[MetaHook::Index.index()]);
         let new_index = PropertyKey::string(atoms[MetaHook::NewIndex.index()]);
+        let eq = PropertyKey::string(atoms[MetaHook::Eq.index()]);
         if key == index || key == new_index {
             self.object_data_mut(object)
                 .expect("descriptor checked as object")
@@ -282,7 +283,7 @@ impl Vm {
             self.record_meta_index_mutation();
         } else if key == new_index {
             self.record_meta_newindex_installed();
-        } else if key == PropertyKey::string(atoms[MetaHook::Eq.index()]) {
+        } else if key == eq {
             self.atom.meta_hooks.eq_installed = true;
         }
     }

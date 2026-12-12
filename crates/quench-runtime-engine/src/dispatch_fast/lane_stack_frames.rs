@@ -193,7 +193,7 @@ impl LaneStack {
     /// iterators, their `with` objects and eval records (a trap's check pops with its side
     /// record).
     #[inline(always)]
-    fn drop_owned_from(&mut self, depth: usize) {
+    pub(crate) fn drop_owned_from(&mut self, depth: usize) {
         if !self.iterators.is_empty() || !self.with_objects.is_empty() || !self.records.is_empty() {
             self.drop_owned_held_from(depth);
         }

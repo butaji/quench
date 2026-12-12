@@ -199,6 +199,23 @@ lane_handler! {
                 resume!(cx, completions::resumed_script(cx, returned))
             }
         }
+        if let Some((caller_registers, next)) = return_cross_header(cx, value) {
+            next!(cx, caller_registers, next, Carried::script(cx))
+        }
+        sibling!(cx, return_cross_fallback_in_lane, r, ip, view)
+    }
+}
+
+lane_handler! {
+    /// Cold fallback for `return_cross_in_lane` when the return is not a leaf or simple cross plain pop.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn return_cross_fallback_in_lane<>(cx, r, ip, i, view) {
+        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
+            Value::UNDEFINED
+        } else {
+            r.get(i.a)
+        };
         if let Some(resumed) = quench_runtime::staged::call_return::step_cross_return_of(
             &mut completions::LaneChain { cx },
             value,
@@ -211,6 +228,46 @@ lane_handler! {
         }
         sibling!(cx, return_other_in_lane, r, ip, view)
     }
+}
+
+/// Direct pop of a plain cross-program activation (`CROSSES_FLAG` only, caller keeps result),
+/// skipping `ActivationView` construction and `pop_returning_frame`.
+#[inline(always)]
+fn return_cross_header(cx: *mut LaneContext, value: Value) -> Option<(Registers, Ip)> {
+    use quench_runtime::staged::frame::{BODY_FLAG, CROSSES_FLAG, NATIVE_FLAG, SIDE_FLAGS};
+    let vm = unsafe { vm(cx) };
+    let stack: &mut LaneStack = &mut vm.lane_stack;
+    if stack.plain.depth.get() == 0 {
+        return None;
+    }
+    let window = Registers(stack.plain.registers.get());
+    let packed = quench_runtime::staged::call_complete::frame_packed(
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        window.0.expose_provenance() as u64,
+    );
+    if packed & (SIDE_FLAGS | BODY_FLAG | NATIVE_FLAG) != CROSSES_FLAG {
+        return None;
+    }
+    let (call, caller_registers, caller_base) = window.plain_caller();
+    // SAFETY: `call` belongs to the caller's live view.
+    let destination = unsafe { (*call).a };
+    if destination & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+        return None;
+    }
+    let caller_program = stack.sides.get_mut().pop()?.caller_program;
+    quench_runtime::staged::protocol::pop_plain(
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        stack.plain_frames_word() as u64,
+        window.0.expose_provenance() as u64,
+    );
+    stack.frames_changed();
+    // SAFETY: a plain window belongs to `stack.values`.
+    unsafe { stack.values.set_top(window.0) };
+    stack.drop_owned_from(stack.activation_count());
+    enter_program_in_lane(cx, caller_program);
+    unsafe { ((*cx).registers, (*cx).base) = (caller_registers, caller_base) };
+    caller_registers.set(destination & quench_runtime::bytecode::REGISTER_MASK, value);
+    Some((caller_registers, following(call)))
 }
 
 lane_handler! {

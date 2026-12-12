@@ -149,10 +149,16 @@ pub(super) unsafe fn read_answer_in_lane(
     arguments: ReadArguments,
     this: Value,
 ) -> Option<Value> {
-    if target.entry == CallEntry::AppendsCapture {
-        return unsafe { capture_append::run(cx, target, arguments) };
+    let result = if target.entry == CallEntry::AppendsCapture {
+        unsafe { capture_append::run(cx, target, arguments) }
+    } else {
+        unsafe { call_read_in_lane(cx, target, arguments, this) }
+    };
+    if result.is_some() {
+        // Inline-answered reads bypass `apply_return_mode`, so clear stale multi-return state.
+        unsafe { vm(cx) }.reset_extra_returns_if_set();
     }
-    unsafe { call_read_in_lane(cx, target, arguments, this) }
+    result
 }
 
 /// Every bound own-field read (`own_formed_handler`), of `this` and of a register.  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): classify each bound handler once at link time into the class stored in ScriptCallTarget; delete this per-call scan.

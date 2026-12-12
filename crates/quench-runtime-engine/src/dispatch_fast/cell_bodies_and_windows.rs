@@ -404,7 +404,8 @@ fn enter_script_context<const COUNTED: bool>(
 mod plain_windows;
 pub(super) use plain_windows::{
     TAIL_CALL_MAX_ARGS, TailCaller, commit_tail_header, count_proved_entry_in_lane,
-    enter_plain_window, replaceable_tail_caller, tail_call_plain_in_lane, tail_window_top,
+    enter_cross_plain_window, enter_plain_window, replaceable_tail_caller, tail_call_plain_in_lane,
+    tail_window_top,
 };
 
 /// The frameless target of another program's function `callee` a native calls from the

@@ -116,6 +116,68 @@ impl<const GENERAL: bool, const SETTLES: bool, const COUNTED: bool> EntersCall<C
     }
 }
 
+/// Staged entry for a proved cross-program plain call (`script_call_cross_plain_miss`):
+/// writes the `CROSSES_FLAG` plain header directly via `enter_cross_plain_window`.
+pub(super) struct LaneCrossPlainEntry<'a> {
+    pub(super) cx: *mut LaneContext,
+    pub(super) r: Registers,
+    pub(super) ip: Ip,
+    pub(super) target: &'a ScriptCallTarget,
+    pub(super) passed: *const Value,
+    pub(super) this: Value,
+}
+
+impl EntersCall<Concrete> for LaneCrossPlainEntry<'_> {
+    type Out = (Registers, Ip);
+    type Bound = ();
+    type Window = PlainWindow<u64>;
+
+    #[inline(always)]
+    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, PlainWindow<u64>) {
+        let arguments = self.passed.expose_provenance() as u64;
+        let registers = unsafe { vm(self.cx) }
+            .lane_stack
+            .values
+            .top()
+            .expose_provenance() as u64;
+        (
+            registers,
+            PlainWindow {
+                arguments,
+                count: argc,
+                live: u16::from(self.target.fill).max(argc),
+            },
+        )
+    }
+
+    #[inline(always)]
+    fn entered(
+        &mut self,
+        _stage: &mut Concrete,
+        registers: u64,
+        (argc, ()): (u16, ()),
+    ) -> (Registers, Ip) {
+        let vm = unsafe { vm(self.cx) };
+        let target = self.target;
+        let registers = std::ptr::with_exposed_provenance_mut::<Value>(registers as usize);
+        // SAFETY: capacity holds the window's admitted room (`ScriptCallTarget::room`).
+        unsafe {
+            vm.lane_stack
+                .values
+                .set_top(registers.add(usize::from(target.registers) + lane_values::CONTEXT))
+        };
+        enter_cross_plain_window(
+            self.cx,
+            vm,
+            (self.r, self.ip),
+            target,
+            Registers(registers),
+            argc,
+            self.this,
+        )
+    }
+}
+
 /// A plain activation of the lane (`staged::call_activation::step_activation_of`): `entry`'s call,
 /// its values from register `arguments` on. A call passing more values than the target keeps as
 /// parameters takes the keeping form.

@@ -340,7 +340,7 @@ impl Vm {
         if !self.has_undefined_named_slot(target) {
             return;
         }
-        for atom in self.undefined_named_atoms(target).into_iter().rev() {
+        for atom in self.undefined_named_atoms_unordered(target) {
             self.delete_typed_named_property(target, atom);
         }
     }
@@ -367,7 +367,7 @@ impl Vm {
             }
             return;
         }
-        for atom in self.undefined_named_atoms(target).into_iter().rev() {
+        for atom in undefined {
             if !retain_nil
                 || (self.is_prototype_atom(atom) && self.prototype_chain_defines_atom(target, atom))
             {

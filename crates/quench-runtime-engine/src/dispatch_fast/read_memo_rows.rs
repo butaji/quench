@@ -33,6 +33,7 @@ script_handler! {
             requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>());
             sibling!(cx, script_call_full_miss, r, ip, Carried::script_in(cx, view))
         };
+        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
         if !returns {
             next!(cx, r, following(ip), Carried::script_in(cx, view))
         }
