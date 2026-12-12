@@ -22,10 +22,6 @@ struct MethodHolder {
 
 impl Vm {
     pub(super) fn invalidate_method_caches(&mut self) {
-        self.clear_method_caches(1);
-    }
-
-    pub(super) fn clear_method_caches(&mut self, _reason: usize) {
         self.method.caches.clear_all();
         self.method.megamorphic.clear();
     }
