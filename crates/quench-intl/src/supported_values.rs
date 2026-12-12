@@ -98,13 +98,20 @@ pub const UNITS: &[&str] = &[
     "year",
 ];
 
+/// Minor-unit digits of an ISO 4217 currency with three decimal places, such as KWD.
+const ISO_4217_THREE_MINOR_DIGITS: usize = 3;
+/// Minor-unit digits of CLF, the one ISO 4217 currency with four decimal places.
+const ISO_4217_FOUR_MINOR_DIGITS: usize = 4;
+/// Minor-unit digits of an ISO 4217 currency with no exception, such as EUR (ECMA-402).
+const ISO_4217_DEFAULT_MINOR_DIGITS: usize = 2;
+
 pub fn currency_fraction_digits(currency: &str) -> usize {
     match currency {
         "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
         | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
-        "CLF" => 4,
-        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
-        _ => 2,
+        "CLF" => ISO_4217_FOUR_MINOR_DIGITS,
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => ISO_4217_THREE_MINOR_DIGITS,
+        _ => ISO_4217_DEFAULT_MINOR_DIGITS,
     }
 }
 

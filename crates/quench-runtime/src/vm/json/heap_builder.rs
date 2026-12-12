@@ -98,7 +98,7 @@ pub(super) fn short_run_ends(bytes: &[u8]) -> (u64, u64) {
         (half(0), half(length - HALF_WORD))
     } else if length > 0 {
         let byte = |at: usize| u64::from(bytes[at]);
-        (byte(0) | byte(length / 2) << u8::BITS, byte(length - 1))
+        (byte(0) | byte(length >> 1) << u8::BITS, byte(length - 1))
     } else {
         (0, 0)
     }

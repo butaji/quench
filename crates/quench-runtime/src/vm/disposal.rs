@@ -46,11 +46,15 @@ enum DisposalReceiver {
     Open,
 }
 
+/// The `length` of `DisposableStack.prototype.adopt` and its async form: the value and its
+/// disposal callback.
+const ADOPT_LENGTH: f64 = 2.0;
+
 pub(super) const fn disposal_native_length(native: Native) -> Option<f64> {
     Some(match native {
         Native::DisposableStack | Native::AsyncDisposableStack => 0.0,
         Native::DisposableStackUse | Native::DisposableStackDefer => 1.0,
-        Native::DisposableStackAdopt => 2.0,
+        Native::DisposableStackAdopt => ADOPT_LENGTH,
         Native::DisposableStackMove
         | Native::DisposableStackDispose
         | Native::DisposableStackDisposed
@@ -60,7 +64,7 @@ pub(super) const fn disposal_native_length(native: Native) -> Option<f64> {
         Native::AsyncDisposableStackUse
         | Native::AsyncDisposableStackDefer
         | Native::DisposableStackUseAsync => 1.0,
-        Native::AsyncDisposableStackAdopt => 2.0,
+        Native::AsyncDisposableStackAdopt => ADOPT_LENGTH,
         Native::DisposableStackDisposeAsync => 0.0,
         _ => return None,
     })

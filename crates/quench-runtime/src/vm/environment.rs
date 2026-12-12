@@ -182,11 +182,12 @@ fn direct_store_owner<'p>(
     p.function_get(function as usize)
 }
 
+/// The odd multiplier that spreads walk depths across the `Vm::capture_walks` entries: about
+/// half the table, so consecutive depths land far apart.
+const DEPTH_SPREAD: usize = CAPTURE_WALKS / 2 + 1;
+
 /// The `Vm::capture_walks` entry a walk from `env` to `depth` uses.
 #[inline(always)]
 fn capture_walk_index(env: Value, depth: u16) -> Option<usize> {
-    Some(
-        (env.heap_index()? as usize ^ (usize::from(depth) * (CAPTURE_WALKS / 2 + 1)))
-            & (CAPTURE_WALKS - 1),
-    )
+    Some((env.heap_index()? as usize ^ (usize::from(depth) * DEPTH_SPREAD)) & (CAPTURE_WALKS - 1))
 }

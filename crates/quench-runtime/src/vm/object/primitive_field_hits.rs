@@ -55,12 +55,20 @@ impl Vm {
         // prototype chain, which the string's own index and `length` keys never shadow. A
         // present one the site has not recorded is left to the general read, which records
         // it (`get_string_field_miss`), so the site's later reads hit.
-        self.string_prototype_field_hit(site).or_else(|| {
-            match self.plain_property_lookup(self.proto.string, PropertyKey::string(atom)) {
-                Some(None) => Some(Value::UNDEFINED),
-                _ => None,
-            }
-        })
+        self.string_prototype_field_hit(site).or_else(|| self.absent_primitive_field(self.proto.string, atom))
+    }
+
+    /// `undefined` for a name `prototype`'s chain lacks, by a data walk. A metadata descriptor (a
+    /// Lua string metatable) answers reads through its `__index` hook, not its own names, so its
+    /// reads are left to the general path.
+    fn absent_primitive_field(&self, prototype: Value, atom: Atom) -> Option<Value> {
+        if self.object_data(prototype)?.is_meta_descriptor() {
+            return None;
+        }
+        match self.plain_property_lookup(prototype, PropertyKey::string(atom))? {
+            None => Some(Value::UNDEFINED),
+            Some(_) => None,
+        }
     }
 
     fn cached_typed_string_field_hit(&self, object: Value, atom: Atom) -> Option<Value> {
@@ -97,6 +105,9 @@ impl Vm {
         let prototype = self
             .primitive_prototype(object)
             .filter(|_| !self.heap.is_string(object))?;
+        if self.object_data(prototype)?.is_meta_descriptor() {
+            return None;
+        }
         match self.plain_property_lookup(prototype, PropertyKey::string(atom))? {
             Some(value) => Some(value),
             None if matches!(

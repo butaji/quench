@@ -37,6 +37,8 @@ pub(crate) type SnapshotResult<T> = Result<T, SnapshotError>;
 const MAGIC: &[u8; 8] = b"QUENCHSS";
 /// The most items a decoded length reserves up front, so a corrupt length reserves little.
 const MAX_PREALLOCATED_ITEMS: usize = 1 << 20;
+/// The bytes a snapshot writer reserves before its first write: one mebibyte.
+const WRITER_RESERVED_BYTES: usize = 1 << 20;
 
 /// A snapshot's bytes as they are written.
 #[derive(Default)]
@@ -47,7 +49,7 @@ pub(crate) struct Writer {
 impl Writer {
     pub(crate) fn new() -> Self {
         let mut writer = Self {
-            bytes: Vec::with_capacity(1 << 20),
+            bytes: Vec::with_capacity(WRITER_RESERVED_BYTES),
         };
         writer.bytes.extend_from_slice(MAGIC);
         writer.u64(crate::ResidualProgram::RUNTIME_ABI_FINGERPRINT);

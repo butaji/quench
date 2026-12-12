@@ -39,7 +39,7 @@ impl Heap {
             let array = unsafe { self.array_records.get_live_mut_unbarriered(record_id) };
             // Native tiers read backings in place as wide values: only an interpreted run
             // keeps narrow ones (`narrow_runs`).
-            if self.narrow_runs {
+            if self.flags.get(HeapFlags::NARROW_RUNS) {
                 array.survive_nursery();
             } else {
                 array.leave_nursery();
@@ -94,7 +94,7 @@ impl Heap {
     /// a cost of its own for a small arena of many objects.
     fn narrow_property_runs(&mut self, full: bool) {
         if full
-            && self.narrow_runs
+            && self.flags.get(HeapFlags::NARROW_RUNS)
             && self.properties.resident_words() >= Self::NARROW_PASS_MIN_ARENA_WORDS
         {
             let resident = self.properties.resident_words();

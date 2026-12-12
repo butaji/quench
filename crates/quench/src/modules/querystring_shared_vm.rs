@@ -19,9 +19,7 @@ const ESCAPE_UNITS: usize = 3;
 const LOW_DIGIT_OFFSET: usize = 2;
 /// `parse`'s default `maxKeys`.
 const DEFAULT_MAX_KEYS: f64 = 1000.0;
-/// `encodeStringified`: numbers at least this large are written in exponent notation, whose
-/// `+` must be escaped.
-const EXPONENT_NOTATION_THRESHOLD: f64 = 1e21;
+use quench_runtime::units::FIXED_EXPONENTIAL_FROM;
 /// UTF-8 lead bytes and continuation masks `encodeStr` writes.
 const CONTINUATION: u32 = 0x80;
 const CONTINUATION_BITS: u32 = 0x3f;
@@ -340,7 +338,8 @@ fn stringify_escaped(
         ValueType::String => c.string_code_units(value)?.unwrap_or_default(),
         ValueType::Number if finite_number => {
             let text = c.to_string_code_units(value)?;
-            if c.to_number(value)?.abs() < EXPONENT_NOTATION_THRESHOLD {
+            // From this magnitude the text is in exponent notation, whose `+` must be escaped.
+            if c.to_number(value)?.abs() < FIXED_EXPONENTIAL_FROM {
                 return Ok(text);
             }
             text

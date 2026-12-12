@@ -36,10 +36,13 @@ const ERROR_CONSTRUCTORS: &[(&str, Native)] = &[
     ("URIError", Native::URIError),
 ];
 
+/// The `length` of `Error.captureStackTrace`: the target object and its constructor filter.
+const CAPTURE_STACK_TRACE_LENGTH: f64 = 2.0;
+
 pub(super) const fn error_native_length(native: Native) -> Option<f64> {
     Some(match native {
         Native::ErrorIsError => 1.0,
-        Native::ErrorCaptureStackTrace => 2.0,
+        Native::ErrorCaptureStackTrace => CAPTURE_STACK_TRACE_LENGTH,
         Native::ErrorStackSetter => 1.0,
         Native::ErrorToString
         | Native::CallSiteConstructor

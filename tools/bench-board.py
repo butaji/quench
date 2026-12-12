@@ -30,21 +30,42 @@ REASON_CHARS = 120  # longest refusal reason printed in a note row
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
 
-# Peak RSS is read by a small C launcher that forks the engine from its own tiny image: Linux carries a
-# process's resident high-water mark across execve, so a child forked from this Python process would
-# report Python's footprint (about 13 MB) as the floor of every engine's peak.
+# Peak RSS is read by a small C launcher that traces the engine to its exit and reads its VmHWM there, while its memory
+# is still mapped. Not ru_maxrss: Linux carries the forking process's resident high-water mark across execve (a child
+# of this Python process would report Python's ~13 MB, a child of a C launcher its ~260 KB), and on kernels whose RSS
+# counters are per CPU it reads a small process's peak as up to hundreds of KB low (a 96 KB image read 0 KB).
+# VmHWM belongs to the image execve built, sums the per-CPU counters, and is the same reading for every engine.
 LAUNCHER_C = r"""
+#include <signal.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
+#include <sys/ptrace.h>
 #include <sys/wait.h>
-#include <sys/resource.h>
+static long peak_kb(pid_t pid) {
+    char path[64], line[256]; long kb = -1;
+    snprintf(path, sizeof path, "/proc/%d/status", pid);
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "VmHWM:", 6)) sscanf(line + 6, "%ld", &kb);
+    if (f) fclose(f);
+    return kb;
+}
 int main(int argc, char **argv) {
     pid_t pid = fork();
-    if (pid == 0) { execvp(argv[2], argv + 2); _exit(127); }
-    int status; struct rusage usage;
-    wait4(pid, &status, 0, &usage);
-    FILE *f = fopen(argv[1], "w"); fprintf(f, "%ld\n", usage.ru_maxrss); fclose(f);
+    if (pid == 0) { ptrace(PTRACE_TRACEME, 0, 0, 0); execvp(argv[2], argv + 2); _exit(127); }
+    int status; long kb = -1;
+    waitpid(pid, &status, 0);  /* the stop at execve */
+    if (WIFSTOPPED(status)) {
+        ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACEEXIT | PTRACE_O_EXITKILL);
+        ptrace(PTRACE_CONT, pid, 0, 0);
+        while (waitpid(pid, &status, 0) == pid && WIFSTOPPED(status)) {
+            int sig = WSTOPSIG(status);
+            if (status >> 8 == (SIGTRAP | (PTRACE_EVENT_EXIT << 8))) { kb = peak_kb(pid); sig = 0; }
+            else if (sig == SIGTRAP) sig = 0;
+            ptrace(PTRACE_CONT, pid, 0, sig);
+        }
+    }
+    FILE *f = fopen(argv[1], "w"); fprintf(f, "%ld\n", kb); fclose(f);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 """
@@ -236,16 +257,17 @@ def main():
     start_c = measure([hello], None, None, max(a.runs, 5))[2]
     scores = {}
     for bench in benches:
-        program = os.path.join(work, bench + ".js")
-        with open(program, "w") as f:
-            # Engines without `console` (Hermes, QuickJS's bare qjs) print through `print`.
-            f.write('if (typeof console === "undefined") var console = { log: print };\n')
-            f.write(open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n")
+        program, print_program = os.path.join(work, bench + ".js"), os.path.join(work, bench + ".print.js")
+        source = open(os.path.join(SUITE, "base.js")).read() + open(os.path.join(SUITE, bench + ".js")).read() + RUNNER + "\n"
+        open(program, "w").write(source)
+        # Engines without `console` (Hermes, QuickJS's bare qjs) print through `print`. Only their copy binds it: in a
+        # CommonJS module the shim's `var console` hoists and shadows Node's console.
+        open(print_program, "w").write('if (typeof console === "undefined") var console = { log: print };\n' + source)
         section = [f"### {bench}", ""]
         modes = [] if a.aot_only else [
             ("no-jit", ["--no-jit"],
              [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]
-             + [(name, [path, program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)]),
+             + [(name, [path, print_program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)]),
             ("JIT", [],
              [("Node", [a.node, program], None), ("Bun", [a.bun, program], None)]),
         ]

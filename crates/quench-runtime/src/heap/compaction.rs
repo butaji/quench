@@ -189,16 +189,13 @@ impl Heap {
             collection_records: &mut self.collection_records,
             slots: &mut self.slots,
         };
-        let Self {
-            properties,
-            narrow_runs,
-            ..
-        } = self;
+        let narrow_runs = self.flags.get(HeapFlags::NARROW_RUNS);
+        let properties = &mut self.properties;
         for (_, owner) in owners {
             let object = spaces.owner_object(owner);
             let mut vector = object.properties();
             // A plain object's values may take a narrow run (`value_vec::NARROW_FORM`).
-            let narrows = Self::compacts_narrow(*narrow_runs, owner, object);
+            let narrows = Self::compacts_narrow(narrow_runs, owner, object);
             target += properties.compact_vector(&mut vector, target, narrows);
             object.set_properties(vector, properties);
         }

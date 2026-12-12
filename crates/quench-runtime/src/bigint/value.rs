@@ -408,7 +408,7 @@ pub(crate) enum Bitwise {
 
 impl std::fmt::Display for JsBigInt {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.to_str_radix(10))
+        formatter.write_str(&self.to_str_radix(crate::units::DECIMAL_RADIX))
     }
 }
 

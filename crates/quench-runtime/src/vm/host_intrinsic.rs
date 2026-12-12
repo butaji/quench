@@ -25,10 +25,17 @@ impl Vm {
     /// without allocating a rooted `NativeContext`. Returns `None` for non-intrinsic or slow paths.
     pub fn try_host_intrinsic(&mut self, callee: Value, args: &[Value]) -> Option<Value> {
         let intrinsic = self.resolve_host_intrinsic(callee)?;
-        if let Some(value) = self.try_numeric_or_return_intrinsic(intrinsic, args) {
-            return Some(value);
-        }
-        self.try_container_or_slice_intrinsic(intrinsic, args)
+        self.host_intrinsic_value(intrinsic, args)
+    }
+
+    /// The value of `intrinsic` over `args` where it answers without a `NativeContext`.
+    pub(in crate::vm) fn host_intrinsic_value(
+        &mut self,
+        intrinsic: HostIntrinsic,
+        args: &[Value],
+    ) -> Option<Value> {
+        self.try_numeric_or_return_intrinsic(intrinsic, args)
+            .or_else(|| self.try_container_or_slice_intrinsic(intrinsic, args))
     }
 
     fn resolve_host_intrinsic(&self, callee: Value) -> Option<HostIntrinsic> {

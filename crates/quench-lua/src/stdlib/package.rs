@@ -1,54 +1,57 @@
-//! Lua 5.4 `package` library and `require` loader (`package.loaded`, `package.preload`, `package.path`).
+//! Lua 5.4 `package` library: `require` over `package.loaded`, `package.preload` and the
+//! `package.path` file searcher (lua 5.4 manual §6.3).
 
-use super::helpers::{alloc_lua_bytes, check_arg, coerce_bytes_arg, extract_lua_bytes, raise_msg};
-use crate::compiler::compile_chunk;
+use super::base_load::host_loadfile;
+use super::helpers::{alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, raise_msg};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 use std::path::Path;
 
+/// The file searcher's template list when `LUA_PATH` is unset: the reference interpreter's
+/// current-directory entries (luaconf.h `LUA_PATH_DEFAULT`).
 const DEFAULT_PATH: &str = "./?.lua;./?/init.lua";
-const PRELOADED_MODULES: &[&str] = &[
+/// The libraries `package.loaded` holds from the start, as the reference interpreter opens them.
+const OPEN_LIBRARIES: &[&str] = &[
     "_G",
-    "math",
-    "string",
-    "table",
     "coroutine",
+    "table",
     "io",
     "os",
+    "string",
+    "math",
     "utf8",
 ];
+/// `package.config`: directory separator, path separator, name mark, executable-dir mark, ignore mark.
+const CONFIG: &str = "/\n;\n?\n!\n-\n";
 
 pub(crate) fn install_package(
     cx: &mut NativeContext<'_>,
     globals: RootId,
 ) -> Result<(), RootedError> {
-    let pkg = cx.create_bare_object();
+    let package = cx.create_bare_object();
     let loaded = cx.create_bare_object();
-    let preload = cx.create_bare_object();
-
-    for &name in PRELOADED_MODULES {
+    for &name in OPEN_LIBRARIES {
         let key = cx.string_rooted(name);
-        let val = cx.raw_get(globals, key);
-        cx.raw_set(loaded, key, val)?;
+        let library = cx.raw_get(globals, key);
+        cx.raw_set(loaded, key, library)?;
     }
-    let pkg_key = cx.string_rooted("package");
-    cx.raw_set(loaded, pkg_key, pkg)?;
-
-    set_field(cx, pkg, "loaded", loaded)?;
-    set_field(cx, pkg, "preload", preload)?;
-    let path_str = initial_package_path(cx);
-    let path_val = cx.string_rooted(&path_str);
-    set_field(cx, pkg, "path", path_val)?;
-    cx.raw_set(globals, pkg_key, pkg)
-}
-
-fn set_field(
-    cx: &mut NativeContext<'_>,
-    table: RootId,
-    name: &str,
-    val: RootId,
-) -> Result<(), RootedError> {
-    let key = cx.string_rooted(name);
-    cx.raw_set(table, key, val)
+    let default_path = initial_package_path(cx);
+    let path = std::env::var("LUA_PATH").map_or_else(
+        |_| default_path.clone(),
+        |p| p.replace(";;", &format!(";{default_path};")),
+    );
+    let fields = [
+        ("loaded", loaded),
+        ("preload", cx.create_bare_object()),
+        ("path", cx.string_rooted(&path)),
+        ("config", cx.string_rooted(CONFIG)),
+    ];
+    for (name, value) in fields {
+        let key = cx.string_rooted(name);
+        cx.raw_set(package, key, value)?;
+    }
+    let loaded_key = cx.string_rooted("package");
+    cx.raw_set(loaded, loaded_key, package)?;
+    cx.raw_set(globals, loaded_key, package)
 }
 
 fn initial_package_path(cx: &mut NativeContext<'_>) -> String {
@@ -61,11 +64,82 @@ fn initial_package_path(cx: &mut NativeContext<'_>) -> String {
     }
 }
 
-fn is_lua_nil(cx: &NativeContext<'_>, val: RootId) -> bool {
+fn is_nil(cx: &NativeContext<'_>, value: RootId) -> bool {
     matches!(
-        cx.value_type_rooted(val),
+        cx.value_type_rooted(value),
         None | Some(ValueType::Undefined | ValueType::Null)
     )
+}
+
+fn field(cx: &mut NativeContext<'_>, table: RootId, name: &str) -> RootId {
+    let key = cx.string_rooted(name);
+    cx.raw_get(table, key)
+}
+
+/// The first `package.path` template, with `?` replaced by `name` (dots as directory separators),
+/// naming a readable file; else the "no file" lines of the not-found message.
+fn search_path(name: &str, path: &str) -> Result<String, String> {
+    let stem = name.replace('.', "/");
+    let mut tried = String::new();
+    for template in path.split(';').filter(|t| !t.is_empty()) {
+        let candidate = template.replace('?', &stem);
+        if std::fs::File::open(&candidate).is_ok() {
+            return Ok(candidate);
+        }
+        tried.push_str(&format!("\n\tno file '{candidate}'"));
+    }
+    Err(tried)
+}
+
+fn load_file_chunk(
+    cx: &mut NativeContext<'_>,
+    name: &str,
+    file: &str,
+) -> Result<(RootId, RootId), RootedError> {
+    let file_root = alloc_lua_bytes(cx, file.as_bytes());
+    let undef = cx.undefined();
+    let chunk = host_loadfile(cx, undef, &[file_root])?;
+    let failure = cx.take_extra_returns();
+    if is_nil(cx, chunk) {
+        let reason = failure
+            .first()
+            .and_then(|&m| extract_lua_bytes(cx, m).ok().flatten())
+            .unwrap_or_default();
+        return Err(raise_msg(
+            cx,
+            &format!(
+                "error loading module '{name}' from file '{file}':\n\t{}",
+                String::from_utf8_lossy(&reason)
+            ),
+        ));
+    }
+    Ok((chunk, file_root))
+}
+
+/// The loader for `name` and its extra argument: a `package.preload` entry, else a chunk loaded
+/// from the file `package.path` finds.
+fn find_loader(
+    cx: &mut NativeContext<'_>,
+    package: RootId,
+    name: &str,
+) -> Result<(RootId, RootId), RootedError> {
+    let preload = field(cx, package, "preload");
+    let key = cx.string_rooted(name);
+    let preloaded = cx.raw_get(preload, key);
+    if !is_nil(cx, preloaded) {
+        return Ok((preloaded, cx.string_rooted(":preload:")));
+    }
+    let path_value = field(cx, package, "path");
+    let path = extract_lua_bytes(cx, path_value)?
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let file = search_path(name, &path).map_err(|tried| {
+        raise_msg(
+            cx,
+            &format!("module '{name}' not found:\n\tno field package.preload['{name}']{tried}"),
+        )
+    })?;
+    load_file_chunk(cx, name, &file)
 }
 
 pub(crate) fn host_require(
@@ -73,101 +147,31 @@ pub(crate) fn host_require(
     _this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let name_val = check_arg(args, cx, "require", 1)?;
-    let name_bytes = coerce_bytes_arg(cx, name_val, "require", 1)?;
-    let modname = String::from_utf8_lossy(&name_bytes).into_owned();
-    let mod_key = alloc_lua_bytes(cx, &name_bytes);
-
-    let pkg = get_package_table(cx)?;
-    let loaded_k = cx.string_rooted("loaded");
-    let loaded = cx.raw_get(pkg, loaded_k);
-    let cached = cx.raw_get(loaded, mod_key);
-    if !is_lua_nil(cx, cached) && cx.truthy_rooted(cached)? {
+    let name_root = check_arg(args, cx, "require", 1)?;
+    let Some(name_bytes) = extract_lua_bytes(cx, name_root)? else {
+        return Err(bad_arg(cx, "require", 1, "string expected"));
+    };
+    let name = String::from_utf8_lossy(&name_bytes).into_owned();
+    let globals = cx.global_object();
+    let package = field(cx, globals, "package");
+    let loaded = field(cx, package, "loaded");
+    let cached = cx.raw_get(loaded, name_root);
+    if !is_nil(cx, cached) && cx.truthy_rooted(cached)? {
         return Ok(cached);
     }
-
-    let result = load_module(cx, pkg, mod_key, &modname)?;
-    record_loaded(cx, loaded, mod_key, result)
-}
-
-fn get_package_table(cx: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let globals = cx.global_object();
-    let pkg_k = cx.string_rooted("package");
-    let pkg = cx.raw_get(globals, pkg_k);
-    if is_lua_nil(cx, pkg) {
-        return Err(raise_msg(cx, "'package' table missing"));
-    }
-    Ok(pkg)
-}
-
-fn load_module(
-    cx: &mut NativeContext<'_>,
-    pkg: RootId,
-    mod_key: RootId,
-    modname: &str,
-) -> Result<RootId, RootedError> {
-    let preload_k = cx.string_rooted("preload");
-    let preload = cx.raw_get(pkg, preload_k);
-    let loader = cx.raw_get(preload, mod_key);
-    if cx.is_callable_rooted(loader)? {
-        let undef = cx.undefined();
-        let res = cx.call_rooted(loader, undef, &[mod_key])?;
-        let _ = cx.take_extra_returns();
-        return Ok(res);
-    }
-
-    let found = find_lua_file(cx, pkg, modname)?;
-    let bytes =
-        std::fs::read(&found).map_err(|e| raise_msg(cx, &format!("cannot open {found}: {e}")))?;
-    let program = compile_chunk(&bytes, &format!("@{found}")).map_err(|e| raise_msg(cx, &e))?;
-    let closure = cx.instantiate_program(program)?;
+    let (loader, extra) = find_loader(cx, package, &name)?;
     let undef = cx.undefined();
-    let path_root = cx.string_rooted(&found);
-    let res = cx.call_rooted(closure, undef, &[mod_key, path_root])?;
-    let _ = cx.take_extra_returns();
-    Ok(res)
-}
-
-fn find_lua_file(
-    cx: &mut NativeContext<'_>,
-    pkg: RootId,
-    modname: &str,
-) -> Result<String, RootedError> {
-    let path_k = cx.string_rooted("path");
-    let path_val = cx.raw_get(pkg, path_k);
-    let templates = match extract_lua_bytes(cx, path_val)? {
-        Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        None => DEFAULT_PATH.to_owned(),
-    };
-    let rel = modname.replace('.', "/");
-    for template in templates.split(';') {
-        if template.is_empty() {
-            continue;
-        }
-        let candidate = template.replace('?', &rel);
-        if Path::new(&candidate).is_file() {
-            return Ok(candidate);
-        }
+    let result = cx.call_rooted(loader, undef, &[name_root, extra])?;
+    cx.take_extra_returns();
+    if !is_nil(cx, result) {
+        cx.raw_set(loaded, name_root, result)?;
     }
-    Err(raise_msg(cx, &format!("module '{modname}' not found")))
-}
-
-fn record_loaded(
-    cx: &mut NativeContext<'_>,
-    loaded: RootId,
-    mod_key: RootId,
-    result: RootId,
-) -> Result<RootId, RootedError> {
-    if !is_lua_nil(cx, result) {
-        cx.raw_set(loaded, mod_key, result)?;
-    } else {
-        let existing = cx.raw_get(loaded, mod_key);
-        if is_lua_nil(cx, existing) {
-            let truth = cx.boolean(true);
-            cx.raw_set(loaded, mod_key, truth)?;
-        }
+    let mut module = cx.raw_get(loaded, name_root);
+    if is_nil(cx, module) {
+        module = cx.boolean(true);
+        cx.raw_set(loaded, name_root, module)?;
     }
-    Ok(cx.raw_get(loaded, mod_key))
+    cx.return_multiple(&[module, extra])
 }
 
 #[cfg(test)]
