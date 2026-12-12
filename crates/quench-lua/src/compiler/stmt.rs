@@ -3,8 +3,8 @@
 use super::Compiler;
 use super::scope::VarStorage;
 use crate::ast::{Block, Expr, FuncBody, LocalAttr, Stmt};
-use quench_runtime::bytecode::Register;
 use quench_runtime::bytecode::{Emit as _, Operations as _};
+use quench_runtime::bytecode::{RETURN_ONE_VALUE, Register};
 
 impl Compiler {
     pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> bool {
@@ -66,7 +66,7 @@ impl Compiler {
 
     fn emit_ret_from_evaluated(&mut self, regs: &[Register]) {
         if regs.len() == 1 {
-            self.fn_mut().code.emit_return(regs[0]);
+            self.fn_mut().code.emit_return(regs[0], RETURN_ONE_VALUE);
             return;
         }
         let helper = self.fn_mut().alloc_reg();

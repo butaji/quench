@@ -147,6 +147,7 @@ fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
     if let Some(result) = route_lua(&arguments) {
         return result;
     }
+    quench::host::process_start::map_start(javascript_start(&arguments));
     if arguments
         .first()
         .is_some_and(|argument| argument == "compile" || argument == "--build-aot")
@@ -156,6 +157,26 @@ fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
     quench::shared_run::run_shared_cli(arguments)
 }
 
+/// The JavaScript start's span the options ahead of the entry choose: the interpreter's alone
+/// under `--no-jit`. A flag past the entry is the program's, and at worst maps other start code.
+fn javascript_start(arguments: &[String]) -> quench::host::process_start::StartSpan {
+    use quench::host::process_start::StartSpan;
+    let interpreter = arguments
+        .iter()
+        .take_while(|argument| argument.starts_with('-'))
+        .any(|argument| {
+            matches!(
+                quench_runtime::JitMode::from_flag(argument),
+                Some(quench_runtime::JitMode::Interp)
+            )
+        });
+    if interpreter {
+        StartSpan::JavaScriptInterpreter
+    } else {
+        StartSpan::JavaScript
+    }
+}
+
 /// Routes `.lua` invocations (with optional leading JIT mode flags) to `quench-lua`.
 fn route_lua(arguments: &[String]) -> Option<Result<std::process::ExitCode, String>> {
     let first = arguments
@@ -163,7 +184,10 @@ fn route_lua(arguments: &[String]) -> Option<Result<std::process::ExitCode, Stri
         .find(|arg| !quench_runtime::JitMode::is_flag(arg))?;
     let extension = std::path::Path::new(first).extension();
     let lua = extension == Some(quench_lua::SOURCE_EXTENSION.as_ref());
-    lua.then(|| quench_lua::run_cli(arguments))
+    lua.then(|| {
+        quench::host::process_start::map_start(quench::host::process_start::StartSpan::Lua);
+        quench_lua::run_cli(arguments)
+    })
 }
 /// Records a run's outcome in the private result file a harness names, when it names one.
 fn record_test_case_result(status: std::process::ExitCode) -> std::process::ExitCode {

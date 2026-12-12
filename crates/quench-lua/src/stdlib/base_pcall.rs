@@ -2,8 +2,8 @@
 
 use crate::compiler::compile_chunk;
 use quench_runtime::bytecode::{
-    Atom, CallResult, CodeBuffer, FunctionDraft, Handler, KeyRule, ProgramBuilder, ThrownValueSlot,
-    Window,
+    Atom, CallResult, CodeBuffer, FunctionDraft, Handler, KeyRule, ProgramBuilder,
+    RETURN_ONE_VALUE, ThrownValueSlot, Window,
 };
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -42,7 +42,7 @@ end
 fn add_wrapper_fn(b: &mut ProgramBuilder) {
     let mut code = CodeBuffer::default();
     code.emit_make_closure(0, 1);
-    code.emit_return(0);
+    code.emit_return(0, RETURN_ONE_VALUE);
     let (code, wide) = code.into_parts();
     b.add_function(FunctionDraft {
         registers: 1,

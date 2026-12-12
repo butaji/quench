@@ -21,9 +21,9 @@ pub(super) fn rewrite_promoted(
     wide: &mut Vec<WideInstruction>,
 ) -> Rewritten {
     let op = instruction.op();
-    let promoted = (instruction.op().immediate_role() == ImmediateRole::LocalSlot)
-        .then(|| register(instruction.local_slot()))
-        .flatten();
+    let promoted = instruction
+        .immediate_as(ImmediateRole::LocalSlot)
+        .and_then(|slot| register(slot as usize));
     match promoted {
         Some(_) if op.traits().has(Traits::TDZ_INITIALIZE) => Rewritten::Dropped,
         Some(source) if op.traits().has(Traits::PLAIN_LOCAL_LOAD) => Rewritten::Changed(

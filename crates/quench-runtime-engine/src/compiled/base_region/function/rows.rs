@@ -43,11 +43,12 @@ pub(crate) fn lowered(
         return Decoded::step(Step::Call(shape), Some(shape.result));
     }
     match () {
-        _ if crate::compiled::meaning_compiled::is_return(instruction)
-            && plain
-            && instruction.register_a() < sites.registers =>
+        _ if let Some(source) = quench_runtime::staged::meaning_facts::returned_register(
+            quench_runtime::staged::meaning::performed(instruction).as_ref(),
+        ) && plain
+            && source < sites.registers =>
         {
-            returned(instruction.register_a())
+            returned(source)
         }
         _ => Decoded {
             own_step: own_step(instruction),

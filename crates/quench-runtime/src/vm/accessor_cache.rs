@@ -184,14 +184,14 @@ impl Vm {
             AccessorForward::Field(answer) => self.record_field_entry_hit(answer, object),
             AccessorForward::Constant(value) => Some(value),
             AccessorForward::Receiver => Some(object),
-            AccessorForward::None | AccessorForward::Store { .. } => None,
+            AccessorForward::None => None,
         }
     }
 
     /// Records at the site's accessor entry that proves `object` (any of its ways, not only
     /// the newest: a getter on a prototype is read from receivers of many shapes, as Air's
-    /// `Arg` kinds are) that its accessor `getter` (a store site's setter) does what `answer`
-    /// says for a receiver of that layout (`getter_entry_read`, `setter_entry_forward`).
+    /// `Arg` kinds are) that its accessor `getter` does what `answer` says for a receiver of
+    /// that layout (`getter_entry_read`).
     pub fn memoize_getter_answer(
         &mut self,
         object: Value,
@@ -218,33 +218,6 @@ impl Vm {
             index = entry.next;
         }
     }
-
-    /// What the store site at cache index `site` knows of `setter`'s body for `object`
-    /// (`memoize_getter_answer` of a setter): its forward store where the entry of `object`'s
-    /// layout recorded one from this setter, `Declined` where it recorded that the setter
-    /// forwards nothing, `Unknown` where it recorded neither.
-    #[inline(always)]
-    pub fn setter_entry_forward(&self, object: Value, site: usize, setter: Value) -> SetterForward {
-        let mut index = self.field.accessor_indices.get(site);
-        let Some(receiver) = self.heap.object_record(object) else {
-            return SetterForward::Unknown;
-        };
-        let layout = receiver.layout_id();
-        while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.field.accessors.get(index as usize) else {
-                break;
-            };
-            if entry.layout == layout && entry.cell.holds() {
-                return match entry.answer {
-                    _ if entry.getter != setter => SetterForward::Unknown,
-                    AccessorForward::Store { cache, atom } => SetterForward::Store(cache, atom),
-                    _ => SetterForward::Declined,
-                };
-            }
-            index = entry.next;
-        }
-        SetterForward::Unknown
-    }
 }
 
 /// What one walk of a read site's accessor entries gives (`Vm::getter_entry_read`).
@@ -257,15 +230,4 @@ pub enum GetterEntryRead {
     Call(Value),
     /// No entry proves the receiver.
     Miss,
-}
-
-/// What a store site's accessor entry knows of a setter (`Vm::setter_entry_forward`).
-#[derive(Clone, Copy)]
-pub enum SetterForward {
-    /// The setter's body stores its argument to this own field entry of the receiver, of this name.
-    Store(FieldCache, Atom),
-    /// The setter's body is no forward store: the call runs.
-    Declined,
-    /// Nothing recorded yet for this setter.
-    Unknown,
 }
