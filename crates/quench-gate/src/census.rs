@@ -5,7 +5,7 @@
 use crate::{config::Config, lint::LINT, process, runtime_tests, step::Verdict};
 
 const LINT_CENSUS: &str = "--census";
-/// The runtime test that holds the tiers to the interpreter's opcode meanings.
+/// The staged guard that holds the tiers to the interpreter's opcode meanings.
 const HAND_SEMANTICS: &str = "tiers_derive_opcode_meaning_from_the_interpreter";
 
 pub fn run(config: &Config) -> Verdict {
@@ -14,6 +14,6 @@ pub fn run(config: &Config) -> Verdict {
     if !census.success {
         return Err(census.excerpt());
     }
-    let tests = runtime_tests::run(config, &[HAND_SEMANTICS.to_owned()])?;
+    let tests = runtime_tests::run(config, &runtime_tests::STAGED_GUARDS, &[HAND_SEMANTICS])?;
     Ok(format!("census holds, {tests} hand-semantics test passed"))
 }
