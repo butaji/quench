@@ -100,11 +100,6 @@ pub(crate) fn binary64_parts(value: f64) -> (u64, i32) {
     BINARY64.parts(value.abs().to_bits())
 }
 
-/// The high 32 bits of a binary64 word, the word fdlibm's constants name.
-pub(crate) const fn high_word(bits: u64) -> u32 {
-    (bits >> u32::BITS) as u32
-}
-
 /// 2^exponent, exact down to the least subnormal, zero below it and infinity past the
 /// largest exponent. (`powi` of a negative exponent takes the reciprocal of a positive power,
 /// which overflows to infinity, and so to zero, below 2^-1023.)

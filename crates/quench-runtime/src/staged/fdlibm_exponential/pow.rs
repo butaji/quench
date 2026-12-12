@@ -63,15 +63,15 @@ const ONE_QUARTER: f64 = 0.25;
 /// `3.0`, the constant of the `t_h` split of the log2 estimate.
 const POW_THREE: f64 = 3.0;
 /// The high word of `2^53`: a `|y|` at or above it is an even integer.
-const TWO53_HIGH: i32 = crate::float_layout::high_word(power_of_two(53).to_bits()) as i32;
+const TWO53_HIGH: i32 = 0x4340_0000;
 /// The high word of `2^31`: a `|y|` above it is huge.
-const Y_HUGE_HIGH: i32 = crate::float_layout::high_word(power_of_two(31).to_bits()) as i32;
+const Y_HUGE_HIGH: i32 = 0x41e0_0000;
 /// The high word of `2^64`: a `|y|` above it overflows or underflows for any base away from one.
-const Y_OVER_2_64_HIGH: i32 = crate::float_layout::high_word(power_of_two(64).to_bits()) as i32;
+const Y_OVER_2_64_HIGH: i32 = 0x43f0_0000;
 /// The largest high word below `1.0`.
-const BELOW_ONE_HIGH: i32 = crate::float_layout::high_word(power_of_two(0).to_bits()) as i32 - 1;
+const BELOW_ONE_HIGH: i32 = 0x3fef_ffff;
 /// The high word of `2.0`.
-const TWO_HIGH: i32 = crate::float_layout::high_word(power_of_two(1).to_bits()) as i32;
+const TWO_HIGH: i32 = 0x4000_0000;
 /// The significand bound at or below which the base uses the interval centered on `1.0`.
 const SIGNIFICAND_SPLIT_LOW: i32 = 0x3988E;
 /// The significand bound below which the base uses the interval centered on `1.5`.
