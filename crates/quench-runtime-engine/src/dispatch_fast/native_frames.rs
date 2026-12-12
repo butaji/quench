@@ -6,8 +6,6 @@
 //! A leave inside the frames then continues the lane in the innermost (`advance_into_frames`).
 use super::*;
 use crate::compiled::{DirectCallee, LANE_CALL_LEFT, LANE_CALL_TERMINATED};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::frame::{CONTEXT_CALL, CONTEXT_CALLER_BASE, CONTEXT_PACKED};
 
 /// What a call's caller runs with, which its activation saves for the return: the registers

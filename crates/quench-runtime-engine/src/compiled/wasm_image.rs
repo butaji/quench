@@ -8,8 +8,6 @@
 
 use super::*;
 use crate::aot_image::Symbol;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
 /// The bytes an absolute relocation writes: one 64-bit word.
 const RELOC_WORD_BYTES: usize = 8;

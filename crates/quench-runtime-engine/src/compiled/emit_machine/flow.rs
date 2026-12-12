@@ -1,8 +1,6 @@
 //! The flow family of the machine: `MachineFlow` as Cranelift control transfers.
 
 use super::{Builds, machine_type};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, InstBuilder};
 use quench_runtime::staged::machine::MachineTail;
 use quench_runtime::staged::machine::{Lane, MachineFlow, MachineVariables};

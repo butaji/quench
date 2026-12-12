@@ -1,7 +1,6 @@
 //! When and how a lane stack grows.
 
 use super::LaneStack;
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 
 /// How much a full lane stack grows by: it doubles, so its size follows the deepest window

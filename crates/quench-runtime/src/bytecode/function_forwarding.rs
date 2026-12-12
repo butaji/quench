@@ -1,6 +1,5 @@
 //! Initializer stores, super forwarding, and the forwarded `this.method` call of a function.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Function {

@@ -7,8 +7,6 @@
 //! region's, which reads it again when this one returns) is put back after it.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Binds `payload`'s lane stack words to the room the lane has now (`Vm::stack_words_in_lane`): the tops
 /// the callees' windows and frames are pushed through, and, where the lane may make their

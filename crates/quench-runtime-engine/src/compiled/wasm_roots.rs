@@ -17,7 +17,6 @@
 use super::instance_context::NativeRoots;
 use super::wasm_stage::infallible;
 use super::{CONTEXT_NATIVE_ROOTS, Emitter, Kind, invariant};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::staged::machine::{MachineAccess, MachineStage};

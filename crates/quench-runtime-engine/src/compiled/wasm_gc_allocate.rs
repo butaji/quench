@@ -19,8 +19,6 @@ use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, ProgramId, Slot, Value, Vm,
     finish_callout, refresh_wasm_gc_records,
 };
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;

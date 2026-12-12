@@ -1,6 +1,5 @@
 //! Binding sites, eval and lexical binding kinds, and dispatch classes.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Scoped binding projections at an instruction resume PC.

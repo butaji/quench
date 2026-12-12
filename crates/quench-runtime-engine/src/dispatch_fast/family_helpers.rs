@@ -9,8 +9,6 @@
 use super::operand_feedback::{OperandClass, OperandKinds};
 use super::*;
 use crate::compiled::LANE_CALL_COMPLETED;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Atom, FieldBase, Operand};
 use quench_runtime::staged::meaning_fast::{self as direct_run, DirectArms, DirectFeedback};
 use quench_runtime::staged::{DecodeContext, Operation};

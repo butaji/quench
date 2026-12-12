@@ -3,8 +3,6 @@
 //! closure the site resolved of that function, which the program makes as it runs, fixes its identity,
 //! captures and descriptor, as a JIT caller's direct callee holds them (`direct_callee_in_lane`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[quench_macros::ext(DispatchFastProvenCalleesVm)]
 impl Vm {

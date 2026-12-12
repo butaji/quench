@@ -1,6 +1,5 @@
 //! The source layout of a program: line starts and UTF-16 excess.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The callee a failed call at a source byte offset names in its error.

@@ -1,7 +1,5 @@
 //! Where a specialized lane body's leaves went: its specialization's feedback.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneLeaves;
 

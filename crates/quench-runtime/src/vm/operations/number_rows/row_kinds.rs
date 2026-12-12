@@ -17,5 +17,4 @@ macro_rules! number_row_kinds {
         }
     };
 }
-#[allow(unused_imports)]
 pub(crate) use number_row_kinds;

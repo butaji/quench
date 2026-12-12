@@ -1,8 +1,6 @@
 //! The window plans of a generator's resume that are derived anew on a miss: the plan a windowed
 //! resume lays out, and the environment its window runs under.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The plan a windowed resume of `frame`, laid out with an environment window when
 /// `environment`, runs under: its record's own while it still holds, else derived anew (the

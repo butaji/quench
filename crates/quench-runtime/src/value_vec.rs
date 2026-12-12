@@ -6,7 +6,6 @@ use rustc_hash::FxHashMap;
 mod buffer;
 mod plan_values;
 mod subscribe;
-#[allow(unused_imports)]
 pub use buffer::NATIVE_PROPERTY_BUFFER_LAYOUT;
 use buffer::PropertyBuffer;
 #[path = "value_vec/slot_words.rs"]

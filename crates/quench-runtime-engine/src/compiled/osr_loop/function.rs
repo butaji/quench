@@ -1,6 +1,4 @@
 use super::{LoopRegion, MAX_REGION_INSTRUCTIONS, Register, Value, WideInstruction, empty_table};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[quench_macros::ext(LoopRegionOps4)]

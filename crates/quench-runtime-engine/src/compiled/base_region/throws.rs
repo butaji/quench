@@ -4,8 +4,6 @@
 //! the `throw` to find the handler. A `throw` no handler takes this way is `steps::lowering`'s
 //! raising step.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Function, ThrownValueSlot};
 
 /// Whether the exceptions of `function` reach its handlers by the interpreter's unwinding rule

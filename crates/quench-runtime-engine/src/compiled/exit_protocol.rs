@@ -12,8 +12,6 @@
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
 use super::{LaneExit, LoopRegion};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::call_record::BodyStatus;
 use quench_runtime::value::Value;
 use std::collections::HashMap;

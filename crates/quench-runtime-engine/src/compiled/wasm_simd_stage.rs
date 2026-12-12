@@ -9,8 +9,6 @@ use super::{
     Analysis, AnalysisState, Emitter, Kind, SIMD_KERNEL_LEFT, SIMD_KERNEL_RESULT,
     SIMD_KERNEL_RIGHT, SIMD_KERNEL_WORDS, Slot, VECTOR_IR,
 };
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use cranelift_frontend::Variable;
 use quench_runtime::WasmType;

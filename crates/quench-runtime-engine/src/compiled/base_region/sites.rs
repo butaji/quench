@@ -5,8 +5,6 @@
 //! register, a name another scope binds) costs the row's fast arm and nothing else.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::in_presence::InPresence;
 

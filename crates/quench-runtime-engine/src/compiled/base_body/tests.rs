@@ -1,4 +1,3 @@
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Run, Tier, assert_tier_agrees_after};
 use quench_runtime::test_host::TestHost;

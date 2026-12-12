@@ -1,8 +1,6 @@
 //! Protocol misses of frame calls and memoized script calls (`protocol_family::FRAME_CALL`).
 
 use super::super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The miss body of a record of this family with static parameters `parameters`
 /// (`protocol_row!(OP, ACC, { protocol_family::FRAME_CALL | parameters })`). A memoized script

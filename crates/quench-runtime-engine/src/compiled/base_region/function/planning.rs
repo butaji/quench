@@ -3,8 +3,6 @@
 //! and which rows control reaches (`reachable`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Which rows control reaches from row 0; an error where one falls off the program's end.
 pub(crate) fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, String> {

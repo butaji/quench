@@ -23,8 +23,6 @@ use super::wasm_instance_stage::value_kind;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
 };
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineAccess as _, MachineStage as _};

@@ -1,6 +1,5 @@
 //! The source of a program: retained text, snapshots, and positions.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Compiler source snapshot and wrapper origin, retained for diagnostics.

@@ -9,8 +9,6 @@
 
 use super::*;
 use crate::compiled::object_slots::Emit;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use crate::compiled::emit_machine::raw;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::machine::{Lane, MachineFlow, MachineScalar, Relation, Unary};

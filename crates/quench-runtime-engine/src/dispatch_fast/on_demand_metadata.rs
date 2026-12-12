@@ -1,8 +1,6 @@
 //! Lane metadata made only once a reader needs it: interpreted execution keeps what the
 //! interpreter reads, not what a tier it never runs would.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[quench_macros::ext(DispatchFastOnDemandMetadataVm)]
 impl Vm {

@@ -2,8 +2,6 @@
 //! no guest code. The answers and activations are `AccessorCall`'s (`accessor_protocol.rs`).
 use super::lane_frame::LaneControl;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::call_getter::{
     GetterAnswer, GetterCall, GetterKind, step_getter_answer_of, step_getter_call_of,
     step_getter_invoke_of,

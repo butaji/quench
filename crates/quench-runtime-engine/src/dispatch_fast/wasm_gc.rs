@@ -1,8 +1,6 @@
 //! Wasm GC operations the lane makes in place with the interpreter's own step for them
 //! (`Vm::wasm_gc_value_step`), rather than leaving for the general loop at each.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::wasm_call::Call;
 use quench_runtime::vm::dispatch_wasm::{wasm_gc_allocates, wasm_gc_reads_instance};
 

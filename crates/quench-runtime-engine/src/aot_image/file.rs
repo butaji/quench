@@ -11,8 +11,6 @@ use super::{
     symbols::{HeapValueRecipe, ShapeRecipe},
 };
 use crate::compiled::AHEAD_BUILD_ID;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::binemit::Reloc;
 use quench_runtime::vm::engine_types::{
     ExitFact, ExitKind, ExitSig, ExitSite, ExitTable, LiveValue, Source, WasmRows,

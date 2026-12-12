@@ -7,8 +7,6 @@
 //! driver (`wasm_image::rows`) build their World here.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The callouts a function's rows call, by address.
 pub(crate) struct Callouts {

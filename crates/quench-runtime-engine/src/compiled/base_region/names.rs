@@ -6,8 +6,6 @@
 //! string a kept program atom, so the row tests the function's shape, empty name, storage and gate.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::staged::add_plan::Transition;
 use quench_runtime::staged::naming::name_form;

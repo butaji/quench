@@ -24,8 +24,6 @@ mod records;
 mod transfer;
 pub(crate) use transfer::{field_kind, field_registers, structure_access};
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir;
 use cranelift_codegen::ir::MemFlagsData;
 use quench_runtime::WasmTypes;

@@ -8,7 +8,6 @@
 //! idles (`flush`). Until then the written pages are counted twice, at most the batch.
 
 use super::views::{Views, page_bytes};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use std::sync::{Mutex, PoisonError};
 

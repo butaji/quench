@@ -10,8 +10,6 @@
 use super::super::facts::{self, Text};
 use super::super::region_facts::{leaders, writes};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, Function};
 use quench_runtime::bitset::BitSet;
 

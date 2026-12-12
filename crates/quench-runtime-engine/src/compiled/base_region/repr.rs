@@ -1,7 +1,5 @@
 use super::*;
 use crate::dispatch_fast::operand_feedback::{OperandClass, OperandKinds};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::typed_ir::{Representation, Type};
 
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else

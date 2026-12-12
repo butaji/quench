@@ -3,8 +3,6 @@
 //! from the planned calls and the rest (`parts`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The method call `instruction` at `pc` as a `Method` chain, its callee read into the scratch register past the
 /// function's own (`Sites::scratch`), where the call is a method call of a window of consecutive registers (`call_plan::method_shape`).

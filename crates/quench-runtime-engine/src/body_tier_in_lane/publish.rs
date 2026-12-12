@@ -3,8 +3,6 @@
 
 use super::*;
 use quench_runtime::vm::engine_types::LaneRow;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::tier_machine::TierState;
 
 #[quench_macros::ext(LaneViewPublishOps)]

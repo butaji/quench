@@ -11,7 +11,6 @@ mod rows;
 
 use crate::compiled::stitcher::{self, Behind};
 use crate::compiled::wasm_stitch::{FRAME_ALIGN, RETURN_ADDRESS_BYTES};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_bjit::regexp::{self as codes, RegexpProgram};
 use quench_bjit::{HOLES, Row, Stencil, padded_holes};

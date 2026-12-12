@@ -1,6 +1,5 @@
 //! Constant fields, local registers, source offsets, and the register roots of a function.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// One of a base class constructor's leading constant fields (`Function::constant_fields`,

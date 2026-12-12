@@ -4,7 +4,6 @@
 use super::super::admission::{CalleeUse, Refusal, admit_callee, refuse};
 use super::super::{JsStepDispatch, ResidualProgram, Vm};
 use super::{CACHE_ENTRIES, CallEntry, META_PARAMS, META_REGISTERS, THIS_NONE, THIS_RECEIVER};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::Value;
 

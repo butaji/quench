@@ -1,8 +1,6 @@
 //! JavaScript calls of exported Wasm functions in the lane: the lane's primitives of
 //! `wasm_activation::WasmExportCall`, whose rules order them.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The export a lane call resolved, as its program's code; the rest of the call stays in
 /// `LaneExportCall::call`, moved no further.

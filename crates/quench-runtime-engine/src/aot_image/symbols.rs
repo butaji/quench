@@ -12,8 +12,6 @@
 
 use super::AotImage;
 use crate::compiled::RelocKind;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::Value;
 use quench_runtime::bytecode::ResidualProgram;
 use quench_runtime::vm::{DataAttributes, PropertyKey, Vm};

@@ -1,8 +1,6 @@
 //! Planned constructions: a receiver allocated from its construct plan, its fields the arguments
 //! the plan's parameters name, defaulted and computed as the plan's stores make them.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// `initialize_fields_in_lane` while `callee`'s plan holds: the finished receiver, its fields
 /// the arguments the plan's parameters name. A plan holds while its callee's layout and

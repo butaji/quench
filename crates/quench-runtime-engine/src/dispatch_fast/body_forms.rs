@@ -5,8 +5,6 @@
 //! body, which a native callee's frame makes the innermost (`native_frames::in_innermost_frame`).
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::Register;
 use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::staged::protocol::fill_call;

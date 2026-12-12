@@ -3,7 +3,6 @@
 //! native no staged row runs. Each is cold, called only where the switch is on.
 
 use crate::dispatch_fast::LoopContinuation;
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::vm::engine_types::LaneContext;

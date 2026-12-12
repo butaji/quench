@@ -2,8 +2,6 @@
 //! links, a pair's raw-out), as the liveness of its register and the jump targets of the function allow.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Whether the double result of the producer at `producer` keeps its raw bits (a chain's raw link):
 /// the next record reads that register as an operand, and the register is dead after the next record

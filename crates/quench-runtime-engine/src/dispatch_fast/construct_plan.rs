@@ -1,7 +1,5 @@
 //! Construct plans: a constructor's receiver allocated finished, its initializer stores made at once.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::plan_fields::{FieldClass, field_value};
 pub(crate) mod adds;
 pub(crate) mod nested;

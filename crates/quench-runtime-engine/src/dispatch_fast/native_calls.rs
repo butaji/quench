@@ -2,8 +2,6 @@
 //! for-in's step (`listed_for_in_next`, the loop exit's row).
 use super::getters::{GetterMemo, LaneGetter};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_complete::concrete_returns_callee_completion;
 use quench_runtime::staged::call_getter::step_getter_call_of;

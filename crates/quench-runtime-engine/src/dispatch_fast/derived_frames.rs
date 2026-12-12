@@ -6,8 +6,6 @@
 //! its `new` to its return, its parents' frames included. Beside frameless activations, whose
 //! `new.target` and `this` binding no frame holds, each takes the general path, as before.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 script_handler! {
     /// `super(...)` in the frame the lane runs (a derived constructor's, or an arrow's inside

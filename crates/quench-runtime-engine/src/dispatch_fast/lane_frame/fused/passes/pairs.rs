@@ -2,8 +2,6 @@
 //! (`fuse_rows`), and a fixed equality its own record (`equality_fusion`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 use super::raw::{jump_targets, raw_out_link};
 

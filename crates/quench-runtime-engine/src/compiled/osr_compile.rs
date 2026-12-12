@@ -9,7 +9,6 @@ use super::{
     CompiledOsrRegion, DumpSite, LaneHelpers, LoopRegion, NativeCompileRejection, NativeFieldLoad,
     Observation, dump_native_code, lane_unit, native_dump_directory, publish_body,
 };
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::code_dependencies::Invalidation;
 mod base_pending;

@@ -3,8 +3,6 @@
 use super::shape::{Arg, NodeOp, Stride};
 use super::typed;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::tier_surface::TypedArrayKind;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 

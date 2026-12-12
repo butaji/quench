@@ -4,8 +4,6 @@
 //! kinds of run-time address an image names (`RelocKind`). What a tier emits comes from the staged
 //! rows; these are the questions a region's planning asks of the bytecode.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
 
 #[path = "region_facts/builtin_calls.rs"]

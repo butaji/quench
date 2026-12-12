@@ -1,7 +1,6 @@
 //! What a loop site's entries pay back, and how long the interpreter runs it before the model
 //! weighs its compile (`compiled::loop_model`).
 
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 
 /// How much a refused re-ask's wait doubles per refusal under one epoch (`refuse_warming`).

@@ -2,8 +2,6 @@
 //! facts about its callees.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use crate::compiled::tier_policy::PRIOR_BYTECODES;
 
 /// Whether `code` jumps backward: it has a loop, whose iterations repay any entry.

@@ -17,7 +17,6 @@ mod representation;
 pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
 pub use representation::Representation;
 mod slot_type;
-#[allow(unused_imports)]
 pub use int_range::{IntRange, WIDENING_ROUNDS};
 pub use slot_type::SlotType;
 

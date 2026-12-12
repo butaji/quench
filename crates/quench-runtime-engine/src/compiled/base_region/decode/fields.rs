@@ -1,8 +1,6 @@
 //! The rows of named field reads and stores through their cache sites.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The byte offset of the field cache entry of `site` in the program's table.
 fn entry_offset(site: u16) -> u64 {

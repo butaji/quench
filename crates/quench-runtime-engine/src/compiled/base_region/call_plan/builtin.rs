@@ -1,8 +1,6 @@
 //! The builtins a call site's callee may be: the natives the interpreter runs in place by identity
 //! (`staged::native_row`). A b-jit region declines a call of one (`call_plan::decline_builtin`).
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::native_row::NativeRow;
 use quench_runtime::tier_surface::Native;
 

@@ -9,7 +9,6 @@
 use super::machine::Machine;
 use super::run::{CHUNK, apply, arith};
 use super::shape::{Arg, NodeOp, Shape};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::operations::{
     NumberArithmetic, NumberBitwise, NumberRelation, PartialOrderStage, int32_bitwise_bits,

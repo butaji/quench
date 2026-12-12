@@ -2,8 +2,6 @@
 //! retires the code that folded it.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Stable facts change while compiled bodies hold them: a prototype's value, written by a
 /// callee in the middle of a hot loop that read it as a constant, and a method name a cache

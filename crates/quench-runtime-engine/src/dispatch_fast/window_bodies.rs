@@ -2,8 +2,6 @@
 //! of the lane activation (`activate_environment_in_lane`), whose locals follow its environment entries and whose
 //! environment-owned ones live in the storage its slots word names.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// What a body entered on a lane context reads of its function's locals.
 #[derive(Clone, Copy)]

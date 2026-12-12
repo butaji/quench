@@ -2,8 +2,6 @@
 //! the plain local through its staged `Property` decode, and a site whose own-field hint is unbound
 //! or misses takes `local_field_miss`, the cached read of the site's tier.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The handler a `GetField` of a local slot takes once its site's entries name a tier a single
 /// entry answers (`field_site_tier_in_lane`): its generated row of the local-field site. `None` for any

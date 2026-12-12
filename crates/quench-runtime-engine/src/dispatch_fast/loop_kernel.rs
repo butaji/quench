@@ -26,8 +26,6 @@
 //! element an earlier iteration of the same chunk stores shortens the chunk below that
 //! distance. Chunks also end at the run's safepoint (`script_below_floor`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::staged::meaning_facts as facts;
 

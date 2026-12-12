@@ -2,8 +2,6 @@
 //! layouts are checked beside the numbers (`staged/layout_offset_checks.rs`).
 
 use super::super::JsStepDispatch;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::layout_offsets as L;
 use std::mem::offset_of;
 

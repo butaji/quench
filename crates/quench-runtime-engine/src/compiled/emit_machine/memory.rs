@@ -3,8 +3,6 @@
 
 use super::super::{Kind, scalar_ir};
 use super::{Builds, machine_type, of_in_lane};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::machine::{CallTarget, Extend, Lane, MachineAccess};

@@ -2,8 +2,6 @@
 //! receiver its target allocates, or the constructor's activation (`construct_activated`).
 use super::activation::{activation_form, body_activate_in_lane};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// A lane body's `new`, as the lane's own construction does (`script_construct_miss`): the
 /// callee's plan, else the receiver its target allocates and, where its body does more

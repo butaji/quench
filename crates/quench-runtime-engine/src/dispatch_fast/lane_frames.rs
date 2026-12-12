@@ -9,8 +9,6 @@
 //! (`LaneStack::recomplete_top`, `name_top_record`, `frame_walk`'s `recomplete_at` and
 //! `attach_payload`) or a record (`records_mut`). An `ActivationView` is a copy.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::ActivationView;
 

@@ -36,7 +36,6 @@
 //! validity word becomes the row's expected word, so a republish or withdrawal that bumps the
 //! validity sends the call to the helper row, which resolves the target anew.
 
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::pinned::Pinned;
 pub(crate) mod builtin;

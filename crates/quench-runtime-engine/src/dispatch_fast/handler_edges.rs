@@ -5,8 +5,6 @@
 //! lane, unwinding plain activations where it is (`catch_raised`), so a raise makes no frame of
 //! them unless the general loop must finish one.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::ThrownValueSlot;
 use quench_runtime::vm::handler_entry::{HandlerHome, WindowHome};
 

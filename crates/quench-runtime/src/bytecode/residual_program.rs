@@ -1,6 +1,5 @@
 //! The residual program: its fields, encoded records, and validation proof.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The sizes of a program's inline-cache site tables (`ResidualProgram::cache_site_counts`):

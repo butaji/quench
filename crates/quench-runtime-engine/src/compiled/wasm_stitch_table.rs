@@ -14,8 +14,6 @@
 use super::{Planned, World, leak, slot};
 use crate::compiled::CONTEXT_MEMORY_LENGTH;
 use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;

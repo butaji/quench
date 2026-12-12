@@ -36,8 +36,6 @@ use super::super::decode::{
     Decoded, Numbers, Source, numeric_row, register_of, site_read_row, site_store_row,
 };
 use super::{CallShape, Choice, DirectFacts, choose};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::numeric::Kind;
 use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{

@@ -10,8 +10,6 @@
 
 use super::lane_body_abi::enter_body;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Which driver built an entry descriptor, which says what its result means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

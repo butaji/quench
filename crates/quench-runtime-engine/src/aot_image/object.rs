@@ -16,8 +16,6 @@ use super::{
     file,
     symbols::{Symbol, SymbolTable},
 };
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData, NativeDataAddress,
     NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,

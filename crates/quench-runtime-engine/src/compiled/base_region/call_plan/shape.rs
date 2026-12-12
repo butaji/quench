@@ -2,8 +2,6 @@
 //! shape of a method call's site.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// How a body makes a call, by the instruction's operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

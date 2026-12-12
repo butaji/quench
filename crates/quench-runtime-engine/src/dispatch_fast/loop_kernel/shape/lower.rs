@@ -1,7 +1,5 @@
 //! Lowering a symbolic pass to a `Shape`.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 impl Lowering<'_> {
     /// The shape of `graph`, whose pass ended with the register file `file`.

@@ -2,8 +2,6 @@
 //! function or of a loop region spans its rows, numbered from 0, and holds the liveness it derived
 //! for them, so webs, homes and exits are keyed by the row index.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Bits in a word of a live set.
 pub(crate) const WORD: usize = u64::BITS as usize;

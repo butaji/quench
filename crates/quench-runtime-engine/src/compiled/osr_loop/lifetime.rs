@@ -1,8 +1,6 @@
 //! Admission on value identities (JL10, `admit_lifetime_roles`): the fallback that splits each
 //! register into its webs where the register analysis rejects a loop for a reused register.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::meaning_facts as facts;
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "lifetime/parts.rs"]

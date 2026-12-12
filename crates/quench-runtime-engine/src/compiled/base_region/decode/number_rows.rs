@@ -2,8 +2,6 @@
 //! and the staged operators the decode of a numeric instruction names.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The row of a numeric instruction: `None` when the instruction is not one, `Some(None)` when it
 /// is one a row cannot take.

@@ -5,7 +5,6 @@
 //! cache keeps a second copy of it.
 
 use super::{CompiledProgram, MAX_JIT_PROFILED_INDIRECT_TARGETS, ProgramId, Vm};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::Value;
 use quench_runtime::bitset::BitSet;

@@ -5,8 +5,6 @@ use super::body_calls::left_at;
 use super::vm_steps::raised_step_status;
 use super::*;
 use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::ValueStep;
 use quench_runtime::staged::meaning_fast::{ElementAccess, element_access};
 use quench_runtime::staged::{DecodeContext, Operation};

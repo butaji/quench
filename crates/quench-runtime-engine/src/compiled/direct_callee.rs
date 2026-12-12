@@ -1,8 +1,6 @@
 //! The callees a lane body calls by their entries, and the native frames of those calls.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::tier_surface::EnvironmentSlots;
 
 use crate::dispatch_fast::{

@@ -1,8 +1,6 @@
 //! What a lane run binds in the thread's lane frame: a VM's constants once, the rest per run.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[quench_macros::ext(JsStepDispatchOps2)]
 impl JsStepDispatch {

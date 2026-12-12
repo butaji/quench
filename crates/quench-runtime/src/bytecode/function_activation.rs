@@ -1,6 +1,5 @@
 //! Instructions, loops, suspension, and the window a function’s activation rides.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Function {

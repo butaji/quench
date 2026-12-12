@@ -1,6 +1,5 @@
 //! Recognizers for forwarding bodies: super construction and forwarded `this.method.apply` calls.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Removes the window copy a forwarding call's parent makes: the `Move` right before the

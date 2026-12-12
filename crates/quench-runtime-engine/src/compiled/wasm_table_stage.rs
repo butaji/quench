@@ -14,8 +14,6 @@ use super::{
     Analysis, CONTEXT_CALL_REFERENCE, CONTEXT_CALL_REFERENCE_DIAGNOSTIC, CONTEXT_TABLE_WORDS,
     CallContext, Emitter, Kind, Slot, Vm, invariant,
 };
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::{MachineAccess, MachineFlow, MachineStage, MachineTail};

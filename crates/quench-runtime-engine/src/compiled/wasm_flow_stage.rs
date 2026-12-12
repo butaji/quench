@@ -4,8 +4,6 @@
 
 use super::wasm_instance_stage::value_kind;
 use super::{Analysis, AnalysisState, Emitter, Kind, Slot, eager_unreachable_admitted};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};

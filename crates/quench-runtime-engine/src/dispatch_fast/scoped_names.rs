@@ -9,8 +9,6 @@
 use super::window_owner::WindowScope;
 use super::with_scopes::WithChain;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::Atom;
 
 /// The `with` objects of the activation at `depth`'s chain (`LaneStack::with_chain`), which only a `with` statement

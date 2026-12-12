@@ -13,8 +13,6 @@
 
 use super::function::skipped;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::HOLES;
 use quench_bjit::numeric::supernodes::{self, Key, Node, Operand, Shape, Supernode};
 use quench_runtime::bitset::BitSet;

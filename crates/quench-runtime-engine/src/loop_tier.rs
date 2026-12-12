@@ -4,8 +4,6 @@
 
 use super::*;
 use crate::compiled::{ElementViews, LoopEntry, LoopRegion};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[path = "loop_tier/arrays.rs"]
 mod arrays;

@@ -4,8 +4,6 @@
 //! semantic SSA specializer that frameless JIT bodies and linked AOT regions share
 //! (`compile_js_typed_numeric_region`): an interpreter change reaches it.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Function, LazyFlag, ResidualProgram, Traits};
 
 use crate::compiled::tier_policy::{JS_COMPILED_MAX_INSTRUCTIONS, JS_COMPILED_MAX_REGISTERS};

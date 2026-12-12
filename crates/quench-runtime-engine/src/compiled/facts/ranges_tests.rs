@@ -1,6 +1,4 @@
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 fn holds(relation: NumberRelation, x: i64, y: i64) -> bool {
     use NumberRelation::*;

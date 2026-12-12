@@ -11,8 +11,6 @@
 //! (`scoped_names`).
 use super::scoped_names::window_scope;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::activation::FrameRecord;
 use quench_runtime::vm::engine_types::WindowScope;
 

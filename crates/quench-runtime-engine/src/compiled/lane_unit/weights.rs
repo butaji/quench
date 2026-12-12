@@ -10,8 +10,6 @@
 //! admitting only them: a knapsack over the sites, each callee after the call that reaches it.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The calls from the caller down to a site: each call's PC in its function and its callee.
 pub(crate) type SitePath = Vec<(u32, u32)>;

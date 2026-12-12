@@ -1,8 +1,6 @@
 //! How a generator's step ends: its suspension and its return complete the step of the caller
 //! that resumed it (`resume_generated_in_lane`), and a `yield*`'s delegate steps in place.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::engine_types::ForOfTest;
 
 /// `yield` (or the pass-on of a `yield*`) of the running generator activation: its frame, resuming

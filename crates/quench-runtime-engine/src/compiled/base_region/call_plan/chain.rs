@@ -2,8 +2,6 @@
 //! row, then the direct row of the callee it answers. Split from `call_plan.rs` for its size.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The parts of a read and its direct row: a read's miss exits this many parts on, to the next read.
 const PARTS_PER_READ: usize = 2;

@@ -3,8 +3,6 @@
 //! interpreter: the leave's frame slots are canonical, so the region's resume stub loads the
 //! pinned registers live there, and its guards decline to the interpreter at the same PC.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The innermost loop site of `own` holding `pc` whose published code can re-enter at it, with
 /// its region.

@@ -2,8 +2,6 @@
 //! entry table, and the already-compiled code (`NativeCode`) an image relocates by declaration.
 
 use super::{NativeData, NativeFunction};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::{binemit::Reloc, ir};
 use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
 use cranelift_object::ObjectModule;

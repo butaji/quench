@@ -1,8 +1,6 @@
 //! The staged operations the lane runs over a `LaneFrame`: each builds the frame of the running
 //! record, steps the operation on the concrete stage, and answers the edge or the written value.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 #[path = "staged_ops/call_plan.rs"]
 mod call_plan;
 use call_plan::{admits_call, cached_target, direct_plan, frame_plan, getter_entry, proved_form};

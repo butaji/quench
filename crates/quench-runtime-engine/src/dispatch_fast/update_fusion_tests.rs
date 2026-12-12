@@ -2,8 +2,6 @@
 //! it (`update_fusion`), so a declined loop runs as many dispatches as `--no-jit`'s.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::index as opc;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::{Engine, ExecutionMode, JitMode};

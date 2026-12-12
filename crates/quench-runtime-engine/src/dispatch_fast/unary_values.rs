@@ -1,7 +1,5 @@
 //! `Unary` records answered in the lane where the conversion runs no guest code.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// A `Unary` record's value where it runs no guest code and throws nothing: logical not and
 /// `typeof` of any value, and every other operator of a Number, String, Boolean, null or

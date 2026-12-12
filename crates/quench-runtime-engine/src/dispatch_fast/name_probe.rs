@@ -1,8 +1,6 @@
 //! By-name reads whose scope the compiler left open: the probe that asks the general path
 //! where the name lands, and the record it quickens to.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 script_handler! {
     /// A `LoadName` whose scope the compiler left open (an eval's code, which runs in its

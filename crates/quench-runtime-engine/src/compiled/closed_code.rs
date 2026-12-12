@@ -3,8 +3,6 @@
 //! the build holds (constants, data addresses), a representation's widening to another its fact names, and
 //! the dispatch over a sealed class set. The driver names entities (`ir`, `frontend`) but no instruction
 //! builder: every instruction it wants is one of these or a row, so a hand-written handler does not compile.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 mod float_live;
 pub mod frontend;

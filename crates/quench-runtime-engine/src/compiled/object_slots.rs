@@ -5,8 +5,6 @@
 //! displacements. Layout proofs never freeze writable property contents.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use quench_runtime::tier_surface::PlainPropertyStorage;
 

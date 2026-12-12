@@ -1,6 +1,4 @@
 //! Calls whose arguments come from a list: applied calls and spread calls.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
 
 /// The argument list of a `Reflect.apply`-style call, its third argument (`apply_binding_in_lane`).

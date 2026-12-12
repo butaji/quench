@@ -1,6 +1,4 @@
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
 

@@ -7,8 +7,6 @@ use super::body_forms::BodyCall;
 use super::lane_body_stats::{Miss, miss};
 use super::*;
 use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::Arguments;
 use quench_runtime::staged::call_body::concrete_admits_target_program;
 

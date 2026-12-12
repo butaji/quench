@@ -2,7 +2,6 @@
 //! header that dispatches the body a tier-up published.
 
 use crate::dispatch_fast::{LaneView, LoopSite, vm};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::engine_types::{LaneContext, LoopBody, RowKind};

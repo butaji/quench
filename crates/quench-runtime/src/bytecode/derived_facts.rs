@@ -1,6 +1,5 @@
 //! The derived-fact bits a function packs and the fact tables a program answers from.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The records of the implicit `constructor(...args) { super(...args); }` that

@@ -8,8 +8,6 @@ use super::super::callees::chains;
 use super::super::decode::{staged_binary, staged_unary};
 use super::super::*;
 use super::Step;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The most registers a step the helper makes writes: its result, and the `this` a name call
 /// defines beside its callee.

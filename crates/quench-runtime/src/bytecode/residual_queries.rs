@@ -1,6 +1,5 @@
 //! The residual program’s queries: root masks, source positions, binary encodings, and snapshots.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl ResidualProgram {

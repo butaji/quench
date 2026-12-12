@@ -1,7 +1,5 @@
 //! Nested construction in a forwarded initializer's plan: `this.f = new C(<constants>)`.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{
     ImmediateLayout, InitializerValue, NESTED_ARGUMENTS, NESTED_CHAIN, NestedConstruct,
 };

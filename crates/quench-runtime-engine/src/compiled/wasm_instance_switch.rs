@@ -7,7 +7,6 @@
 
 use super::instance_context::{InstanceContext, NativeRoots, SWITCHED};
 use super::{CONTEXT_NATIVE_ROOTS, CallContext, Emitter, Vm, invariant, refresh_memory_length};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::staged::machine::{MachineAccess, MachineFlow, MachineStage};

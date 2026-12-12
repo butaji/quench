@@ -1,8 +1,6 @@
 //! Returning instructions and call forms: a body completes the activation as the interpreter does.
 
 use super::{assert_bodies_never_leave, ran_whole_in_a_region, run_both};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees_after};
 use quench_runtime::vm::tier_events::Event;
 

@@ -2,8 +2,6 @@
 //! recurrence of a rarely entered function.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::tier_policy::{RECURRENT_ENTRIES, RECURRENT_TICKS};
 
 #[quench_macros::ext(LaneViewEntryOps)]

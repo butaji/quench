@@ -2,8 +2,6 @@
 //! error. The lane and the interpreter both read it (`Vm::in_place_native_value`); a case
 //! may allocate, and each caller notes that its own way.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 mod collections;
 use collections::*;

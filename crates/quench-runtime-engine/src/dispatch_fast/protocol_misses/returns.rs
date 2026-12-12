@@ -1,8 +1,6 @@
 //! Protocol misses of returns and returning records (`protocol_family::RETURN`).
 
 use super::super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Kinds of the RETURN family's parameter codes: a returning record's kind (`RETURNING_*`, 0..=12),
 /// then a `Return` (`RETURN_KIND`) and a `LoadConst` fused into its `Return` (`CONSTANT_KIND`).

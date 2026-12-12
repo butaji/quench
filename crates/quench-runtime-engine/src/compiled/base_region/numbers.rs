@@ -15,8 +15,6 @@
 
 use super::repr::{Variant, variant_of};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::dataflow::Dataflow;
 

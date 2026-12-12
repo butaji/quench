@@ -2,8 +2,6 @@
 //! instance primitives as Cranelift code, and the lowering and analysis of each `Instance` step.
 
 use super::{Analysis, AnalysisState, Emitter, Kind, Region, Slot};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineVector};

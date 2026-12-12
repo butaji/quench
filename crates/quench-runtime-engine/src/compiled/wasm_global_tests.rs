@@ -3,8 +3,6 @@
 //! reads and writes the global's native slot with no callout.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use wasmparser::Operator;
 
 const ITERATIONS: i32 = 200;

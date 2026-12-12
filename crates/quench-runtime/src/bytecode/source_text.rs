@@ -1,6 +1,5 @@
 //! Source text of a program: retained bodies, rope and kept text, and record hooks.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The source text a program retains for diagnostics and `Function.prototype.toString`: its

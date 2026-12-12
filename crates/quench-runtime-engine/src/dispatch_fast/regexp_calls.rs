@@ -1,8 +1,6 @@
 //! `String.prototype.replace` whose result only `.length` reads.
 use super::native_calls::{in_place_site, kept_outcome, window_at};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_native::{InPlaceBody, InPlaceCall, step_in_place_call_of};
 

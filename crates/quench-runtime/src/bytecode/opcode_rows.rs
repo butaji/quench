@@ -1,6 +1,5 @@
 //! The opcode catalog: the `Op` enum with its row tables, representative opcodes, and the table invariants.
 
-#[allow(unused_imports)]
 use super::*;
 
 representative! {

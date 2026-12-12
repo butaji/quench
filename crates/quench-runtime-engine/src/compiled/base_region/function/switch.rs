@@ -3,8 +3,6 @@
 //! branches where its relation fails), a `Ne` leaf takes its table entry where the slot equals it, and the last leaf
 //! jumps to its entry. The tree is one run of parts at the switch's PC: the root first, the rest in layout order.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Subtrees of at most this many slots are a chain of leaves rather than a split.
 const LINEAR: usize = 4;

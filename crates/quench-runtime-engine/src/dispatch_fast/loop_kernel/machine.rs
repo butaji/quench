@@ -8,7 +8,6 @@
 use super::recur::{Code, read_later};
 use super::run::CHUNK;
 use super::shape::{Arg, Shape};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 
 /// Registers of a machine's file.

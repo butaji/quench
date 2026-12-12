@@ -1,6 +1,5 @@
 //! Arrow chains that read implicit bindings and `this` fields.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// How many arrows deep `arrow_chain_reads_implicit_bindings` follows a `MakeClosure` chain

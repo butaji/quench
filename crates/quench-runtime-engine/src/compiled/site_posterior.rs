@@ -3,8 +3,6 @@
 //! no exit) instead of guarding its shapes and leaving.
 
 use super::tier_policy::{SPECULATION, Tiers};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// What a site's record holds, with no per-execution counter: its executions are bounded below
 /// by the entries its function made before planning (`LaneBody::warmup_entries`), its leaves are

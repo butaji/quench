@@ -29,8 +29,6 @@
 //! set when its window opened). A body that runs in a frame holds storage with no slots, which every such row
 //! misses at; a loop region has no such storage and makes no such row.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::Function;
 
 /// Whether `slot` of `function` (the function with index `id`) is a local only its frame owns.

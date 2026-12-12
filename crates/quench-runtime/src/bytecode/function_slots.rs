@@ -1,6 +1,5 @@
 //! The packed function header and the function slot a program stores per record.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl PackedHeader {

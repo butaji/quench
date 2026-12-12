@@ -29,8 +29,6 @@
 //! through `super`.
 
 use super::{Planned, World, known_call, slot};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::padded_holes;
 use quench_runtime::bytecode::{ImmediateLayout, RETURN_REGISTER, WideInstruction};
 use quench_runtime::staged::wasm_call::Call;

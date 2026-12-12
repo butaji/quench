@@ -1,8 +1,6 @@
 //! Constructions of a class whose constructors, up its chain of parents, only construct the
 //! parent and initialize `this`.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{
     InitializerConstant, InitializerStore, InitializerValue, SuperForwarded,
 };

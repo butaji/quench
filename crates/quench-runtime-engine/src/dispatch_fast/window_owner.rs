@@ -5,8 +5,6 @@
 //! locals, its registers the operands, its record (`FrameRecord`) the dynamic bindings a direct
 //! eval made, and the lane stack its `with` objects (`LaneStack::with_chain`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::var_owner::VarOwner;
 
 pub(crate) use quench_runtime::vm::engine_types::WindowScope;

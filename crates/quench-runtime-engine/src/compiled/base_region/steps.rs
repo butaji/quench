@@ -56,8 +56,6 @@ use super::super::{LaneHelper, LaneHelpers};
 use super::call_plan::{self, CallChain, CallForm, CallPart, CallPlan, CallShape, Choice};
 use super::callees::name_records;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::HOLES;
 use quench_bjit::call::{self, CallRow};
 use quench_runtime::bytecode::Traits;

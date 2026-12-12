@@ -3,8 +3,6 @@
 //! prototypes do not hold (`Vm::absent_array_element`) and a plain store
 //! (`Vm::store_plain_element`). Anything else takes the step at the same PC.
 use super::Vm;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::Value;
 
 /// `Vm::absent_array_element` of `base` and `key`, else `Value::DELETED`.

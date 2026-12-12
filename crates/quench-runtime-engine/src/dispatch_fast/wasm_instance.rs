@@ -2,8 +2,6 @@
 //! the heap callbacks of its vector rows. A non-memory instance binding and the SIMD operators run
 //! as their staged rows (`Decoder::WasmState`, `Decoder::WasmVector`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::wasm_instance::binding_get;
 use quench_runtime::vm::wasm_global::InstanceBindings;
 

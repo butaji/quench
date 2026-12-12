@@ -6,8 +6,6 @@
 //! outside the family is an exact no, and a record with no staged operation is no member of any
 //! family. Nothing here asks the opcode's identity.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Register, WideInstruction};
 
 pub(crate) use quench_runtime::staged::CallForm;
