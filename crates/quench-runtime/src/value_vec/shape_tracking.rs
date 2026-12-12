@@ -4,8 +4,15 @@ use super::*;
 
 impl ValueArena {
     #[inline(always)]
-    pub(crate) fn note_prototype_shape_mutation(&mut self) {
+    pub(crate) fn note_prototype_shape_mutation(&mut self, shape: u32) {
         self.prototype_shape_mutations = self.prototype_shape_mutations.wrapping_add(1);
+        self.last_prototype_shape = shape;
+    }
+
+    /// The shape the latest prototype mutation gave its prototype.
+    #[inline(always)]
+    pub(crate) fn last_prototype_shape(&self) -> u32 {
+        self.last_prototype_shape
     }
 
     #[inline(always)]

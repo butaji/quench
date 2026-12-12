@@ -269,7 +269,7 @@ impl Object {
         self.note_constant_write();
         arena.note_shape_transition(self.shape(), shape);
         if self.was_used_as_prototype() {
-            arena.note_prototype_shape_mutation();
+            arena.note_prototype_shape_mutation(shape);
         }
         self.note_prototype_layout_change();
         self.note_global_layout_change();
