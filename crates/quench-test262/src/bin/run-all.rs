@@ -21,8 +21,8 @@ use quench_runtime::ExecutionMode;
 use quench_test262::ratchet::relative_test_path as report_path;
 use quench_test262::waivers::Waivers;
 use quench_test262::{
-    discover_js_files, execution_mode_name, required_timeout_ms, resolve_stages,
-    take_dynamic_source, take_execution_mode, ResolvedStage, StageReport, AOT_FLAG, NO_JIT_FLAG,
+    AOT_FLAG, NO_JIT_FLAG, ResolvedStage, StageReport, discover_js_files, execution_mode_name,
+    required_timeout_ms, resolve_stages, take_dynamic_source, take_execution_mode, test262_root,
 };
 use ratchet::{freeze_expected_pass_set, update_ratchet};
 use report::{collect_report, write_report};
@@ -256,12 +256,6 @@ fn prepare_case_report_directory() -> Result<(), String> {
         return Err("AOT case report directory must be empty to prevent stale outcomes".into());
     }
     fs::create_dir_all(&directory).map_err(|error| format!("case report directory: {error}"))
-}
-
-fn test262_root() -> PathBuf {
-    env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tests/test262"))
 }
 
 fn select_batch(files: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {

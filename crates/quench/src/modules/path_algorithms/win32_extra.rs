@@ -147,7 +147,7 @@ pub(crate) fn common_prefix_hit(
             let a = to_start + i + 1;
             return Some(to_orig.chars().skip(a).take(to_end - a).collect());
         }
-        if i == 2 {
+        if i == shared::WIN32_DRIVE_PREFIX_LEN {
             // `from` is the device root.
             let a = to_start + i;
             return Some(to_orig.chars().skip(a).take(to_end - a).collect());
@@ -156,8 +156,8 @@ pub(crate) fn common_prefix_hit(
     if from_len > length {
         if f[from_start + i] == '\\' {
             *last_common_sep = i as isize;
-        } else if i == 2 {
-            *last_common_sep = 3;
+        } else if i == shared::WIN32_DRIVE_PREFIX_LEN {
+            *last_common_sep = shared::DRIVE_ROOT_LEN as isize;
         }
     }
     if *last_common_sep == -1 {
@@ -259,12 +259,14 @@ pub(crate) fn dirname_root(chars: &[char]) -> (isize, usize, bool) {
         return (1, 1, false);
     }
     if shared::is_device_root(chars[0]) && chars[1] == ':' {
-        let end = if chars.len() > 2 && shared::is_path_separator(chars[2]) {
-            3
+        let end = if chars.len() >= shared::DRIVE_ROOT_LEN
+            && shared::is_path_separator(chars[shared::DRIVE_ROOT_LEN - 1])
+        {
+            shared::DRIVE_ROOT_LEN
         } else {
-            2
+            shared::WIN32_DRIVE_PREFIX_LEN
         };
-        return (end, end as usize, false);
+        return (end as isize, end, false);
     }
     (-1, 0, false)
 }
@@ -278,8 +280,8 @@ fn leading_separator_run(first: &[char]) -> (usize, bool) {
         slash_count += 1;
         if first.len() > 1 && shared::is_path_separator(first[1]) {
             slash_count += 1;
-            if first.len() > win32::UNC_PREFIX_LEN {
-                if shared::is_path_separator(first[win32::UNC_PREFIX_LEN]) {
+            if first.len() > shared::UNC_PREFIX_LEN {
+                if shared::is_path_separator(first[shared::UNC_PREFIX_LEN]) {
                     slash_count += 1;
                 } else {
                     needs_replace = false;
@@ -297,7 +299,7 @@ fn collapse_leading_separators(joined: &str, mut slash_count: usize) -> String {
     while slash_count < jchars.len() && shared::is_path_separator(jchars[slash_count]) {
         slash_count += 1;
     }
-    if slash_count >= win32::UNC_PREFIX_LEN {
+    if slash_count >= shared::UNC_PREFIX_LEN {
         format!("\\{}", jchars[slash_count..].iter().collect::<String>())
     } else {
         joined.to_owned()

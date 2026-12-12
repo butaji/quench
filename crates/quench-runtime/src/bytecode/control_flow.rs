@@ -10,6 +10,18 @@ pub(super) fn instruction_at(function: &Function, packed: Instr) -> Option<WideI
         .then(|| function.widened(packed))
 }
 
+impl Function {
+    /// Every instruction of the body, its code then its wide table, decoded without trusting the
+    /// code: an instruction whose wide index is past the table is skipped. Validation scans
+    /// unvalidated code this way; `Function` readers over validated code scan the same sequence.
+    pub(crate) fn scanned_instructions(&self) -> impl Iterator<Item = WideInstruction> + '_ {
+        self.code
+            .iter()
+            .filter_map(|packed| instruction_at(self, *packed))
+            .chain(self.wide.iter().copied())
+    }
+}
+
 /// Whether every edge into `pc` is the fall-through of the instruction at `pc - 1`: no jump,
 /// branch table entry or exception handler targets it, so a record pair fused from `pc - 1`
 /// and `pc` leaves nothing else arriving at the second expecting the first's result.

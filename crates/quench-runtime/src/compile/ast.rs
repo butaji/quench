@@ -155,7 +155,7 @@ pub(super) struct RegisterState {
     /// Promoted locals written inside an expression (`x[++i]`): a read of one that an
     /// enclosing operation holds while evaluating later operands takes a copy, since those
     /// operands may write the register first.
-    pub(super) clobbered_locals: Vec<bool>,
+    pub(super) clobbered_locals: BitSet,
     /// The lowest register `release_temporaries` frees down to: registers below it hold
     /// values an enclosing construct reads across its body's statements.
     pub(super) temporary_floor: Register,
@@ -169,11 +169,9 @@ impl RegisterState {
         reject_past_slot_limit(owner, locals);
         let local_slots = Rc::new(local_slot_entries(locals).collect());
         let local_registers = promoted_local_registers(owner, locals.len(), promoted_local_slots);
-        let mut clobbered_locals = vec![false; locals.len()];
+        let mut clobbered_locals = BitSet::new(locals.len());
         for &slot in frame.clobbered_local_slots {
-            if let Some(clobbered) = clobbered_locals.get_mut(usize::from(slot)) {
-                *clobbered = true;
-            }
+            clobbered_locals.checked_insert(usize::from(slot));
         }
         // The register after the promoted locals holds `undefined` for plain-call receivers.
         let shared_undefined = promoted_local_slots.len() as Register;

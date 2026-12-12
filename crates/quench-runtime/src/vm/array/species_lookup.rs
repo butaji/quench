@@ -147,18 +147,7 @@ impl Vm {
         if !proved && !self.array_shape_lacks_constructor(shape, prototype) {
             return false;
         }
-        if !self.fuse_intact_at(IntactFuse::ArrayConstructor, prototype) {
-            return false;
-        }
-        let slot = self
-            .heap
-            .dependencies()
-            .fuses()
-            .slot(IntactFuse::ArrayConstructor);
-        let Some(constructor) = self
-            .object_data(prototype)
-            .and_then(|data| self.heap.property_get(data, slot))
-        else {
+        let Some(constructor) = self.intact_array_constructor(prototype) else {
             return false;
         };
         if !self.fuse_intact_at(IntactFuse::ArraySpecies, constructor) {
@@ -173,6 +162,22 @@ impl Vm {
             proof.constructor = Some(constructor);
         }
         true
+    }
+
+    /// `prototype.constructor` while the `ArrayConstructor` fuse proves it intact there, read
+    /// at the slot the proof holds.
+    fn intact_array_constructor(&mut self, prototype: Value) -> Option<Value> {
+        use crate::code_dependencies::IntactFuse;
+        if !self.fuse_intact_at(IntactFuse::ArrayConstructor, prototype) {
+            return None;
+        }
+        let slot = self
+            .heap
+            .dependencies()
+            .fuses()
+            .slot(IntactFuse::ArrayConstructor)?;
+        self.object_data(prototype)
+            .and_then(|data| self.heap.property_get(data, slot))
     }
 
     /// Whether array shape `shape` has no own `constructor`, remembered for a shape that keeps

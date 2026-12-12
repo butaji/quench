@@ -2,7 +2,8 @@
 //! the `perf_hooks` group's host state (its shared data and timeline).
 use super::perf_hooks::UNREACHED_MILESTONE;
 use crate::host::NodeHost;
-use crate::modules::js::{define, functions, node_state, Context};
+use crate::modules::js::{Context, define, functions, node_state};
+use quench_runtime::units::NANOSECONDS_PER_SECOND_F64;
 use quench_runtime::{RootId, RootedError, Runtime, Value};
 include!("performance_constants.rs");
 #[derive(Default)]
@@ -42,8 +43,10 @@ fn typed_array(c: &mut Context<'_>, name: &str, length: usize) -> Result<RootId,
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:performance", build)
 }
+/// The libuv metrics field of the events still waiting.
+const UV_EVENTS_WAITING_FIELD: usize = 2;
 /// The length of the libuv metrics buffers: the loop count, the events and the events waiting.
-const UV_METRICS_FIELDS: usize = 3;
+const UV_METRICS_FIELDS: usize = UV_EVENTS_WAITING_FIELD + 1;
 
 fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
@@ -159,6 +162,10 @@ fn define_functions(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
 /// it measures no V8, environment or bootstrap phase of its own, so each follows the time
 /// origin by one more millisecond, in Node's order.
 const STARTUP_MILESTONE_GAP_NS: f64 = 1_000_000.0;
+/// `environment`'s offset from the time origin: the second gap.
+const ENVIRONMENT_MILESTONE_NS: f64 = 2.0 * STARTUP_MILESTONE_GAP_NS;
+/// `bootstrapComplete`'s offset from the time origin: the third gap.
+const BOOTSTRAP_COMPLETE_MILESTONE_NS: f64 = 3.0 * STARTUP_MILESTONE_GAP_NS;
 
 /// The process's time origins in `milestones`: its own clocks' readings at its start.
 fn set_time_origins(c: &mut Context<'_>, milestones: RootId) -> Result<(), RootedError> {
@@ -174,10 +181,10 @@ fn set_time_origins(c: &mut Context<'_>, milestones: RootId) -> Result<(), Roote
         ("timeOriginTimestamp", unix_micros),
         ("nodeStart", monotonic_ns),
         ("v8Start", monotonic_ns + STARTUP_MILESTONE_GAP_NS),
-        ("environment", monotonic_ns + 2.0 * STARTUP_MILESTONE_GAP_NS),
+        ("environment", monotonic_ns + ENVIRONMENT_MILESTONE_NS),
         (
             "bootstrapComplete",
-            monotonic_ns + 3.0 * STARTUP_MILESTONE_GAP_NS,
+            monotonic_ns + BOOTSTRAP_COMPLETE_MILESTONE_NS,
         ),
     ] {
         let key = c.string_rooted(&milestone(label).to_string());
@@ -220,7 +227,7 @@ pub(crate) fn uv_metrics_info(
     let bigint_buffer = bigint_buffer
         .ok_or_else(|| RootedError::host("libuv bigint metrics buffer is not initialized"))?;
     let count = process_control.event_loop_iterations();
-    for (index, value) in [(0, count), (1, count), (2, 0)] {
+    for (index, value) in [(0, count), (1, count), (UV_EVENTS_WAITING_FIELD, 0)] {
         let key = c.string_rooted(&index.to_string());
         let number = c.number(value as f64);
         c.set_property_rooted(number_buffer, key, number, number_buffer)?;
@@ -374,8 +381,8 @@ pub(crate) fn bootstrap_mark(
         .performance_origins()
         .ok_or_else(|| RootedError::host("Monotonic time origin unavailable"))?;
     // Never earlier than the start-up milestone `set_time_origins` reported for it.
-    let value = (monotonic + state.process_control.uptime() * 1_000_000_000.0)
-        .max(monotonic + 3.0 * STARTUP_MILESTONE_GAP_NS);
+    let value = (monotonic + state.process_control.uptime() * NANOSECONDS_PER_SECOND_F64)
+        .max(monotonic + BOOTSTRAP_COMPLETE_MILESTONE_NS);
     drop(state);
     let key = c.string_rooted(&milestone("bootstrapComplete").to_string());
     let value = c.number(value);
@@ -443,7 +450,7 @@ pub(crate) fn mark_loop_exit(runtime: &mut Runtime<NodeHost>) -> Result<(), Stri
     };
     let value = control
         .monotonic_now_ns()
-        .unwrap_or_else(|| origin + control.uptime() * 1_000_000_000.0);
+        .unwrap_or_else(|| origin + control.uptime() * NANOSECONDS_PER_SECOND_F64);
     let key = runtime.string_rooted(&milestone("loopExit").to_string());
     let value = runtime.root(Value::number(value));
     runtime

@@ -19,48 +19,39 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Stage, StagedRecordSpace, op_kind, step_names_of};
 use crate::words::{hole, hole64};
-use crate::words::{hop, word_at};
+use crate::words::word_at;
 
-/// The depth-0 capture slot (the stage's operands are holes 1 and 2) into the destination; a hit
-/// continues at TAKEN, as every row that may have a helper step behind it does (`hop`).
+/// The depth-0 capture slot (holes 1 and 2): read into the destination (`LoadCapture`), or, where `WRITE`, the value operand
+/// (hole 0, the frame's destination place `P`) stored into it, where the run's slots admit every direct store
+/// (`StoreCapture`). A hit continues at TAKEN.
 #[inline(always)]
-fn capture_row<const D: u8>(s: S) -> Out {
+fn capture_row<const WRITE: bool, const P: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
-    let mut frame = Places::new::<D, 0, 0>(s);
-    let step = step_capture_read_of::<{ op_kind::LOAD_CAPTURE }, _, _>(&mut stage, &mut frame, DEST);
-    hop(settle(frame, step, Out::Next))
-}
-
-/// A store of the value operand (hole 0) into the same capture slot (holes 1 and 2), where the
-/// run's slots admit every direct store; a hit continues at TAKEN. The value operand is the frame's
-/// destination place, which this row instantiates as `A`'s place.
-#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
-fn capture_set_row<const A: u8>(s: S) -> Out {
-    let mut stage = StencilStage::from_hole(HOLE_A);
-    let mut frame = Places::new::<A, A, 0>(s);
-    let step = step_capture_store_of::<{ op_kind::STORE_CAPTURE }, _, _>(&mut stage, &mut frame, DEST);
+    let mut frame = if WRITE { Places::new::<P, P, 0>(s) } else { Places::new::<P, 0, 0>(s) };
+    let step = if WRITE {
+        step_capture_store_of::<{ op_kind::STORE_CAPTURE }, _, _>(&mut stage, &mut frame, DEST)
+    } else {
+        step_capture_read_of::<{ op_kind::LOAD_CAPTURE }, _, _>(&mut stage, &mut frame, DEST)
+    };
     settle(frame, step, Out::Taken)
 }
 
-/// The slot (holes 1 and 2) of the environment window's storage into the destination: the
-/// storage's own dense run, whether the window holds its locals in place or an environment's slots.
-/// A hit continues at TAKEN, as a capture row does.
+/// The slot (holes 1 and 2) of the environment window's storage: read into the destination (`LoadEnvLocal`), or, where
+/// `WRITE`, the value operand (hole 0, the frame's destination place `P`) stored into it. The storage's own dense run,
+/// whether the window holds its locals in place or an environment's slots. A hit continues at TAKEN.
+///
+/// A store is the plain store of an initialized binding, which its caller proved no heap reference
+/// (`base_region::steps::plan_fast`), so the environment's write barrier has nothing to record; or, where `DEFINE`, the
+/// define that `environment_write` answers for every binding state.
 #[inline(always)]
-fn env_row<const D: u8>(s: S) -> Out {
+fn env_row<const WRITE: bool, const P: u8, const DEFINE: bool>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
-    let mut frame = Places::new::<D, 0, 0>(s);
-    let step = step_env_read_of::<{ op_kind::LOAD_ENV_LOCAL }, _, _>(&mut stage, &mut frame, DEST);
-    hop(settle(frame, step, Out::Next))
-}
-
-/// A store of the value operand (hole 0) into the same slot: the plain store of an initialized binding, which its caller
-/// proved no heap reference (`base_region::steps::plan_fast`), so the environment's write barrier has nothing to record;
-/// or, where `DEFINE`, the define that `environment_write` answers for every binding state.
-#[inline(always)] // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with its env read counterpart into one row generic over `<const WRITE: bool>`; delete the duplicate body.
-fn env_store_row<const A: u8, const DEFINE: bool>(s: S) -> Out {
-    let mut stage = StencilStage::from_hole(HOLE_A);
-    let mut frame = Places::new::<A, A, 0>(s);
-    let step = step_env_store_of::<{ op_kind::STORE_ENV_LOCAL }, _, _>(&mut stage, &mut frame, DEST, DEFINE);
+    let mut frame = if WRITE { Places::new::<P, P, 0>(s) } else { Places::new::<P, 0, 0>(s) };
+    let step = if WRITE {
+        step_env_store_of::<{ op_kind::STORE_ENV_LOCAL }, _, _>(&mut stage, &mut frame, DEST, DEFINE)
+    } else {
+        step_env_read_of::<{ op_kind::LOAD_ENV_LOCAL }, _, _>(&mut stage, &mut frame, DEST)
+    };
     settle(frame, step, Out::Taken)
 }
 
@@ -100,19 +91,20 @@ fn global_store_row<const A: u8, const GATED: bool>(s: S, payload: usize) -> Out
     settle(frame, step, Out::Next)
 }
 
-/// The global lexical binding at the address in hole 1 into the destination, as the staged `LoadName` whose binding is
-/// `GlobalBinding::Lexical` (`PlannedPlaces::lexical`, the frame's `global_lexical`, `staged::lexical_read`); a hit
-/// continues at NEXT, a binding in its dead zone leaves.
+/// The global lexical binding at the address in hole 1 (a read) or hole 2 (a write): read into the destination, as the staged
+/// `LoadName` whose binding is `GlobalBinding::Lexical` (`PlannedPlaces::lexical`, the frame's `global_lexical`,
+/// `staged::lexical_read`); or, where `WRITE`, the first operand (hole 1) stored to the initialized binding as the staged
+/// `GlobalWrite` (`PlannedPlaces::global_write`): the binding is read live, then its cell is one write. A hit continues
+/// at NEXT; a binding in its dead zone leaves.
 #[inline(always)]
-fn lexical_read_row<const D: u8>(s: S) -> Out {
+fn lexical_row<const WRITE: bool, const P: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(0);
-    let mut frame = Places::new::<D, 0, 0>(s);
-    let step = run_lexical::<{ op_kind::LOAD_NAME }>(
-        &mut stage,
-        &mut frame,
-        hole64::<HOLE_A>(),
-        crate::staged::stencil_rows::name_read_row(DEST),
-    );
+    let mut frame = if WRITE { Places::new::<0, P, 0>(s) } else { Places::new::<P, 0, 0>(s) };
+    let step = if WRITE {
+        run_lexical::<{ op_kind::GLOBAL_WRITE }>(&mut stage, &mut frame, hole64::<HOLE_B>(), global_write_row(LEFT))
+    } else {
+        run_lexical::<{ op_kind::LOAD_NAME }>(&mut stage, &mut frame, hole64::<HOLE_A>(), name_read_row(DEST))
+    };
     settle(frame, step, Out::Next)
 }
 
@@ -130,21 +122,6 @@ fn callee_capture_row<const D: u8>(s: S) -> Out {
     )
 }
 
-/// The first operand (hole 1) stored to the initialized global lexical binding at the address in hole 2, as the staged
-/// `GlobalWrite` of that binding (`PlannedPlaces::global_write`): the binding is read live, then its cell is one write.
-#[inline(always)]  // AUDIT(TOD-2539 #43) open work order (do it, then delete this comment; never delete it unfixed): Merge this with the lexical read row into one row generic over `<const WRITE: bool>`; delete the duplicate body.
-fn lexical_write_row<const A: u8>(s: S) -> Out {
-    let mut stage = StencilStage::from_hole(0);
-    let mut frame = Places::new::<0, A, 0>(s);
-    let step = run_lexical::<{ op_kind::GLOBAL_WRITE }>(
-        &mut stage,
-        &mut frame,
-        hole64::<HOLE_B>(),
-        crate::staged::stencil_rows::global_write_row(LEFT),
-    );
-    settle(frame, step, Out::Next)
-}
-
 /// The environment row of kind `KIND`.
 #[inline(always)]
 pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8>(
@@ -152,15 +129,15 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8>(
     payload: usize,
 ) -> Out {
     match KIND {
-        CAPTURE_ROW => capture_row::<D>(s),
-        CAPTURE_SET_ROW => capture_set_row::<A>(s),
-        ENV_ROW => env_row::<D>(s),
-        ENV_SET_ROW => env_store_row::<A, false>(s),
+        CAPTURE_ROW => capture_row::<false, D>(s),
+        CAPTURE_SET_ROW => capture_row::<true, A>(s),
+        ENV_ROW => env_row::<false, D, false>(s),
+        ENV_SET_ROW => env_row::<true, A, false>(s),
         GLOBAL_READ_ROW => global_read_row::<D>(s, payload),
         GLOBAL_STORE_ROW => global_store_row::<A, ENTRY>(s, payload),
-        LEXICAL_READ_ROW => lexical_read_row::<D>(s),
-        LEXICAL_WRITE_ROW => lexical_write_row::<A>(s),
+        LEXICAL_READ_ROW => lexical_row::<false, D>(s),
+        LEXICAL_WRITE_ROW => lexical_row::<true, A>(s),
         CALLEE_CAPTURE_ROW => callee_capture_row::<D>(s),
-        _ => env_store_row::<A, true>(s),
+        _ => env_row::<true, A, true>(s),
     }
 }

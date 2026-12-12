@@ -2,7 +2,7 @@ use super::native_rows::Holder;
 use super::property_key::PropertyKey;
 use super::*;
 use crate::staged::call_native::{MathCall, concrete_math_call};
-use crate::staged::math::{FloatUnary, float_extreme};
+use crate::staged::math::{FloatUnary, ROUND_HALF, float_extreme};
 use num_bigint::{BigInt, Sign};
 use smallvec::SmallVec;
 
@@ -17,7 +17,7 @@ use super::number_parse::{
 };
 use super::wtf16::Units;
 use crate::float_layout::{BINARY64, power_of_two};
-use crate::units::{BINARY_RADIX, HEXADECIMAL_RADIX, OCTAL_RADIX};
+use crate::units::{BINARY_RADIX, DECIMAL_RADIX, HEXADECIMAL_RADIX, OCTAL_RADIX};
 
 mod installation;
 mod math_sum;
@@ -171,17 +171,18 @@ pub(super) fn number_to_decimal(number: f64) -> String {
 }
 
 fn format_scientific_exponential(number: f64, digits: usize) -> String {
+    let radix = f64::from(DECIMAL_RADIX);
     let value = format!("{number:.digits$e}");
     let (coefficient, exponent) = scientific_parts(&value);
-    let scaled = number.abs() / 10_f64.powi(exponent - digits as i32);
-    if scaled.fract() == 0.5 {
+    let scaled = number.abs() / radix.powi(exponent - digits as i32);
+    if scaled.fract() == ROUND_HALF {
         let mut rounded = scaled.floor() + 1.0;
         let mut exponent = exponent;
-        if rounded == 10_f64.powi(digits as i32 + 1) {
-            rounded /= 10.0;
+        if rounded == radix.powi(digits as i32 + 1) {
+            rounded /= radix;
             exponent += 1;
         }
-        let coefficient = rounded / 10_f64.powi(digits as i32);
+        let coefficient = rounded / radix.powi(digits as i32);
         let sign = if number.is_sign_negative() { "-" } else { "" };
         return format!("{sign}{coefficient:.digits$}e{exponent:+}");
     }

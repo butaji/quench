@@ -1,5 +1,7 @@
 //! VM-independent byte codecs used by Node Buffer and string-decoder APIs.
 
+use quench_runtime::units::HEXADECIMAL_RADIX;
+
 /// Canonical encoding names accepted by `Buffer.isEncoding`.
 pub(crate) fn canonical_encoding(name: &str) -> Option<&'static str> {
     match name.to_lowercase().as_str() {
@@ -67,6 +69,12 @@ pub(crate) fn decode_units(bytes: &[u8], encoding: &str) -> Vec<u16> {
 
 /// A hex string spells each byte as two digits.
 pub(crate) const HEX_CHARACTERS_PER_BYTE: usize = 2;
+/// Bits in one hexadecimal digit: the radix is a power of two.
+const HEX_DIGIT_BITS: u32 = HEXADECIMAL_RADIX.trailing_zeros();
+/// Bits in one base64 digit: the alphabet holds 64 symbols.
+const BASE64_DIGIT_BITS: u32 = B64.len().trailing_zeros();
+/// The seven low bits of a byte: the part of each byte Node's `ascii` decoding keeps.
+const ASCII_MASK: u8 = u8::MAX >> 1;
 
 /// Check the resulting string's UTF-16 length before allocating its unit storage.
 /// The caller supplies the original runtime limit; public mutable exports are not read.
@@ -80,7 +88,12 @@ pub(crate) fn decode_units_limited(
     }
     match encoding {
         "latin1" => Some(bytes.iter().map(|byte| u16::from(*byte)).collect()),
-        "ascii" => Some(bytes.iter().map(|byte| u16::from(byte & 0x7f)).collect()),
+        "ascii" => Some(
+            bytes
+                .iter()
+                .map(|byte| u16::from(byte & ASCII_MASK))
+                .collect(),
+        ),
         "utf16le" => Some(
             bytes
                 .as_chunks::<{ std::mem::size_of::<u16>() }>()
@@ -151,7 +164,7 @@ pub(crate) fn is_standard_base64_digit(byte: u8) -> bool {
 
 /// Base64 encode with Node's standard and URL-safe output variants.
 pub(crate) fn base64_encode(bytes: &[u8], padding: bool, url: bool) -> String {
-    use base64::Engine;
+use base64::Engine;
     let engine = if url {
         if padding {
             base64::engine::general_purpose::URL_SAFE
@@ -180,10 +193,10 @@ pub(crate) fn base64_decode(input: &[u8]) -> Vec<u8> {
         if digit == NOT_BASE64 {
             continue;
         }
-        acc = (acc << 6) | digit as u32;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
+        acc = (acc << BASE64_DIGIT_BITS) | digit as u32;
+        bits += BASE64_DIGIT_BITS;
+        if bits >= u8::BITS {
+            bits -= u8::BITS;
             out.push((acc >> bits) as u8);
         }
     }
@@ -193,17 +206,17 @@ pub(crate) fn base64_decode(input: &[u8]) -> Vec<u8> {
 /// Hex decode: drops a trailing half byte and stops at the first invalid pair.
 pub(crate) fn hex_decode(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    for pair in input.chunks(2) {
-        if pair.len() < 2 {
+    for pair in input.chunks(HEX_CHARACTERS_PER_BYTE) {
+        if pair.len() < HEX_CHARACTERS_PER_BYTE {
             break;
         }
         let (Some(hi), Some(lo)) = (
-            char::from(pair[0]).to_digit(16),
-            char::from(pair[1]).to_digit(16),
+            char::from(pair[0]).to_digit(HEXADECIMAL_RADIX),
+            char::from(pair[1]).to_digit(HEXADECIMAL_RADIX),
         ) else {
             break;
         };
-        out.push(((hi << 4) | lo) as u8);
+        out.push(((hi << HEX_DIGIT_BITS) | lo) as u8);
     }
     out
 }

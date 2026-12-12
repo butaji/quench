@@ -3,6 +3,22 @@
 /// Host platform used by Node's `path` namespace.
 pub(crate) const WINDOWS: bool = cfg!(target_os = "windows");
 
+/// Length of a drive prefix (`C:`).
+pub(crate) const WIN32_DRIVE_PREFIX_LEN: usize = 2;
+/// Length of a drive root (`C:\`).
+pub(crate) const DRIVE_ROOT_LEN: usize = 3;
+/// Length of a UNC prefix (`\\`), which the server name starts after.
+pub(crate) const UNC_PREFIX_LEN: usize = 2;
+/// Length of a device namespace prefix (`\\.\` or `\\?\`).
+pub(crate) const DEVICE_NAMESPACE_PREFIX_LEN: usize = 4;
+
+/// Length of a `..` segment.
+const DOT_DOT_LEN: usize = 2;
+/// Dot count of a `..` segment; `dots` counts the dots a segment has so far.
+const DOT_DOT_DOTS: i32 = 2;
+/// Node's `normalizeString` pops a segment only from a result longer than this.
+const POP_MIN_RESULT_LEN: usize = 2;
+
 const WINDOWS_RESERVED_NAMES: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "COM¹", "COM²",
@@ -23,7 +39,7 @@ pub(crate) fn is_absolute(path: &str, windows: bool) -> bool {
         bytes
             .first()
             .is_some_and(|byte| matches!(byte, b'/' | b'\\'))
-            || (bytes.len() >= 3
+            || (bytes.len() >= DRIVE_ROOT_LEN
                 && bytes[0].is_ascii_alphabetic()
                 && bytes[1] == b':'
                 && matches!(bytes[2], b'/' | b'\\'))
@@ -105,7 +121,7 @@ pub(crate) fn on_separator(
     let (last_segment_length, last_slash, dots) = state;
     if *last_slash == i as isize - 1 || *dots == 1 {
         // NOOP
-    } else if *dots == 2 {
+    } else if *dots == DOT_DOT_DOTS {
         return dot_dot(
             res,
             last_segment_length,
@@ -147,10 +163,10 @@ pub(crate) fn dot_dot(
     allow_above_root: bool,
     sep: char,
 ) -> bool {
-    let is_dd = res.len() >= 2
-        && *last_segment_length == 2
+    let is_dd = res.len() >= DOT_DOT_LEN
+        && *last_segment_length == DOT_DOT_LEN
         && res[res.len() - 1] == '.'
-        && res[res.len() - 2] == '.';
+        && res[res.len() - DOT_DOT_LEN] == '.';
     if !is_dd && !res.is_empty() {
         pop_segment(res, last_segment_length, sep);
         *last_slash = i as isize;
@@ -163,7 +179,7 @@ pub(crate) fn dot_dot(
         }
         res.push('.');
         res.push('.');
-        *last_segment_length = 2;
+        *last_segment_length = DOT_DOT_LEN;
     }
     *last_slash = i as isize;
     *dots = 0;
@@ -171,7 +187,7 @@ pub(crate) fn dot_dot(
 }
 
 pub(crate) fn pop_segment(res: &mut Vec<char>, last_segment_length: &mut usize, sep: char) {
-    if res.len() > 2 && res.len() != *last_segment_length {
+    if res.len() > POP_MIN_RESULT_LEN && res.len() != *last_segment_length {
         res.truncate(res.len() - *last_segment_length - 1);
         *last_segment_length = res
             .iter()

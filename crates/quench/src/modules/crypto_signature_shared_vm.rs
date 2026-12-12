@@ -4,12 +4,16 @@
 use super::{
     crypto_asymmetric::KeyKind,
     crypto_asymmetric_operations::SignatureOptions,
+    crypto_asymmetric_shared_vm::native_key_type,
     crypto_signature_state::{Error, State as Signature},
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, define, functions, node_state};
+use crate::modules::js::{
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
+    define, functions, node_state,
+};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
@@ -149,6 +153,9 @@ pub(crate) fn update(
     result.map_err(|failure| error(c, failure))?;
     Ok(c.undefined())
 }
+const SALT_LENGTH_OPTION: usize = 1;
+const ENCODING_OPTION: usize = 2;
+
 fn options(
     c: &mut Context<'_>,
     args: &[RootId],
@@ -166,9 +173,9 @@ fn options(
         Ok(Some(c.to_number(root)? as i32))
     };
     let padding = number(offset)?.map(openssl::rsa::Padding::from_raw);
-    let salt_length = number(offset + 1)?;
-    let ieee_p1363 =
-        number(offset + 2)? == Some(super::crypto_signature_request::Encoding::P1363 as i32);
+    let salt_length = number(offset + SALT_LENGTH_OPTION)?;
+    let ieee_p1363 = number(offset + ENCODING_OPTION)?
+        == Some(super::crypto_signature_request::Encoding::P1363 as i32);
     Ok(SignatureOptions {
         padding,
         salt_length,
@@ -181,10 +188,17 @@ pub(crate) fn sign(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let index = index(c, receiver)?;
-    let target = c.number(2.0);
-    let input = [target, args[0], args[1], args[2], args[3], args[4]];
+    let target = c.number(f64::from(native_key_type(KeyKind::Private)));
+    let input = [
+        target,
+        args[0],
+        args[1],
+        args[THIRD_ARGUMENT],
+        args[FOURTH_ARGUMENT],
+        args[FIFTH_ARGUMENT],
+    ];
     let key = super::crypto_asymmetric_shared_vm::import_input(c, KeyKind::Private, &input)?;
-    let options = options(c, args, 5)?;
+    let options = options(c, args, SIXTH_ARGUMENT)?;
     let shared = node_state(c);
     let result = shared.borrow_mut().modules.crypto_signatures.handles[index]
         .value
@@ -198,13 +212,20 @@ pub(crate) fn verify(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let index = index(c, receiver)?;
-    let target = c.number(1.0);
-    let input = [target, args[0], args[1], args[2], args[3], args[4]];
+    let target = c.number(f64::from(native_key_type(KeyKind::Public)));
+    let input = [
+        target,
+        args[0],
+        args[1],
+        args[THIRD_ARGUMENT],
+        args[FOURTH_ARGUMENT],
+        args[FIFTH_ARGUMENT],
+    ];
     let key = super::crypto_asymmetric_shared_vm::import_input(c, KeyKind::Public, &input)?;
     let signature = c
-        .bytes_prefix_rooted(args[5], usize::MAX)
+        .bytes_prefix_rooted(args[SIXTH_ARGUMENT], usize::MAX)
         .ok_or_else(|| RootedError::host("Native signature is not a BufferSource"))?;
-    let options = options(c, args, 6)?;
+    let options = options(c, args, SEVENTH_ARGUMENT)?;
     let shared = node_state(c);
     let result = shared.borrow_mut().modules.crypto_signatures.handles[index]
         .value

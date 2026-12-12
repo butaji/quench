@@ -2,7 +2,7 @@
 
 use super::errors::{self, CryptoError};
 use super::{Class, Native, attach, construct_if_called, with_variant};
-use crate::modules::js::{Context, Outcome, arg, put};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, put};
 use crate::modules::string_decoder_codec::{self as decoder, DecoderState, Layout};
 use foreign_types::ForeignTypeRef;
 use openssl::cipher::{Cipher, CipherRef};
@@ -99,8 +99,8 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], decrypt: bool) 
     let (name, key, iv, options) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     let name = super::string_argument(c, name, "cipher")?;
     let encoding = super::hash::string_option(c, options, "encoding")?;
@@ -193,8 +193,11 @@ fn update_bytes(c: &mut Context<'_>, this: RootId, bytes: &[u8]) -> Result<Vec<u
 
 /// `cipher.update(data[, inputEncoding][, outputEncoding])`.
 pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (data, input_encoding, output_encoding) =
-        (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (data, input_encoding, output_encoding) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let bytes = super::update_data(c, data, input_encoding)?;
     let result = update_bytes(c, this, &bytes)?;
     output(c, this, result, output_encoding, false)
@@ -347,7 +350,11 @@ fn declare_ccm_length(state: &mut CipherState, length: usize) -> bool {
 
 /// `_transform(chunk, encoding, callback)`: push the chunk's output.
 pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, encoding, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (chunk, encoding, callback) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     let bytes = super::update_data(c, chunk, encoding)?;
     let output = update_bytes(c, this, &bytes)?;
     let output = super::buffer(c, output)?;

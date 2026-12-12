@@ -84,18 +84,18 @@ fn read_eval_binding(input: &mut BinaryReader<'_>) -> Result<EvalBinding, String
 fn read_constant_fields(
     input: &mut BinaryReader<'_>,
 ) -> Result<Vec<crate::bytecode::ConstantField>, String> {
+    use crate::bytecode::FieldConstant;
     input.list(|input| {
         let atom = input.atom()?;
-        let value = match input.u8()? {
-            CONSTANT_FIELD_UNDEFINED => crate::bytecode::FieldConstant::Undefined,
-            CONSTANT_FIELD_NULL => crate::bytecode::FieldConstant::Null,
-            CONSTANT_FIELD_FALSE => crate::bytecode::FieldConstant::Boolean(false),
-            CONSTANT_FIELD_TRUE => crate::bytecode::FieldConstant::Boolean(true),
-            CONSTANT_FIELD_NUMBER => {
-                crate::bytecode::FieldConstant::Number(f64::from_bits(input.u64()?))
-            }
-            CONSTANT_FIELD_STRING => crate::bytecode::FieldConstant::String(input.atom()?),
-            _ => return Err("invalid constant field tag".to_string()),
+        let tag = ConstantFieldTag::from_binary_tag(input.u8()?)
+            .ok_or_else(|| "invalid constant field tag".to_string())?;
+        let value = match tag {
+            ConstantFieldTag::Undefined => FieldConstant::Undefined,
+            ConstantFieldTag::Null => FieldConstant::Null,
+            ConstantFieldTag::False => FieldConstant::Boolean(false),
+            ConstantFieldTag::True => FieldConstant::Boolean(true),
+            ConstantFieldTag::Number => FieldConstant::Number(f64::from_bits(input.u64()?)),
+            ConstantFieldTag::String => FieldConstant::String(input.atom()?),
         };
         Ok(crate::bytecode::ConstantField { atom, value })
     })

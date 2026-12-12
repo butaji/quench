@@ -33,6 +33,8 @@ pub mod units {
     pub const OCTAL_RADIX: u32 = 8;
     pub const DECIMAL_RADIX: u32 = 10;
     pub const HEXADECIMAL_RADIX: u32 = 16;
+    /// The hexadecimal digits that spell one byte.
+    pub const HEX_DIGITS_PER_BYTE: usize = (u8::BITS / HEXADECIMAL_RADIX.ilog2()) as usize;
     /// A fraction's scale as a percentage.
     pub const PERCENT: f64 = 100.0;
     pub use crate::line_terminators::{CARRIAGE_RETURN, LINE_FEED};

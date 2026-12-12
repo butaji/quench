@@ -201,6 +201,22 @@ impl BitSet {
             .flat_map(|(index, &word)| word_members(index, word))
     }
 
+    /// One flag per index below `len`: whether the index is a member.
+    pub(crate) fn flags(&self) -> impl Iterator<Item = bool> + '_ {
+        (0..self.len).map(|index| self.contains(index))
+    }
+
+    /// Appends one index per flag, a member where the flag is true; `len` grows by the count.
+    pub(crate) fn extend_flags(&mut self, flags: impl IntoIterator<Item = bool>) {
+        for flag in flags {
+            let index = self.len;
+            self.grow(index + 1);
+            if flag {
+                self.insert(index);
+            }
+        }
+    }
+
     /// The membership words, lowest index first.
     #[inline]
     pub(crate) fn words(&self) -> &[u64] {

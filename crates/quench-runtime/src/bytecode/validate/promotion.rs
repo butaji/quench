@@ -11,7 +11,7 @@ pub(super) fn promoted_local_layout_is_valid(
         return true;
     }
     let has_dynamic_local_resolution = resolves_promoted_by_name(function, promoted);
-    let makes_closures = any_makes_closure(function);
+    let makes_closures = super::super::makes_closure_in(function.scanned_instructions());
     promotion_eligible(
         function,
         atoms,
@@ -37,18 +37,6 @@ pub(super) fn resolves_promoted_by_name(
                     function.local_atoms.get(usize::from(entry.local)) == Some(&instruction.imm())
                 })
         })
-}
-
-/// Whether a body makes closures, in its code or its wide instructions. // AUDIT(TOD-2540 #16) open work order (do it, then delete this comment; never delete it unfixed): Delete this and makes_any_closure; read the one lazy Function::makes_closure() flag that locals_use_environment also reads.
-pub(super) fn any_makes_closure(function: &super::super::Function) -> bool {
-    function
-        .code
-        .iter()
-        .any(|instruction| instruction.op().makes_closure())
-        || function
-            .wide
-            .iter()
-            .any(|instruction| instruction.op().makes_closure())
 }
 
 /// Whether `function`'s locals may be promoted to registers at all: its shape, its by-name and

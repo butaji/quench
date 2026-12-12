@@ -1,4 +1,7 @@
 //! Pattern dispatch over duplicated decision trees: a case analysis is written once.
+//! Boundary: repeated `match` arms and `matches!` classes inside any function body, wherever the
+//! enclosing functions differ; a repeated whole body is `duplicates`', and a concept re-defined
+//! across the engine is `concepts`'.
 //!
 //! - `decision-twin`: two `match` expressions with at least [`MIN_ARMS`] arms whose arms
 //!   (patterns, guards and results) are token-identical decide the same thing twice; keep one
@@ -14,8 +17,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use quote::ToTokens;
 use syn::visit::Visit;
+
+use crate::token_text::spelling;
 
 /// Smaller matches are ordinary two-way branches whose repetition carries no knowledge.
 const MIN_ARMS: usize = 3;
@@ -115,10 +119,6 @@ struct Matches<'a> {
     trees: &'a mut DecisionTrees,
 }
 
-fn tokens(node: &impl ToTokens) -> String {
-    node.to_token_stream().to_string()
-}
-
 /// Whether an arm's result only names a value, making the match a lookup table.
 fn names_a_value(body: &syn::Expr) -> bool {
     match body {
@@ -152,7 +152,7 @@ impl<'ast> Visit<'ast> for Matches<'_> {
             let arms = decision
                 .arms
                 .iter()
-                .map(tokens)
+                .map(spelling)
                 .collect::<Vec<_>>()
                 .join(" ; ");
             self.record(Rule::Twin, arms.clone(), &arms, line);
@@ -162,7 +162,7 @@ impl<'ast> Visit<'ast> for Matches<'_> {
                 .all(|arm| arm.guard.is_none() && names_a_value(&arm.body));
             if table && decision.arms.iter().any(|arm| names_a_case(&arm.pat)) {
                 let mut patterns: Vec<String> =
-                    decision.arms.iter().map(|arm| tokens(&arm.pat)).collect();
+                    decision.arms.iter().map(|arm| spelling(&arm.pat)).collect();
                 patterns.sort();
                 self.record(Rule::Column, patterns.join(" | "), &arms, line);
             }
@@ -176,7 +176,7 @@ impl<'ast> Visit<'ast> for Matches<'_> {
             && class.0.len() >= MIN_CLASS_CASES
             && class.0.iter().all(names_a_case)
         {
-            let mut cases: Vec<String> = class.0.iter().map(tokens).collect();
+            let mut cases: Vec<String> = class.0.iter().map(spelling).collect();
             cases.sort();
             let cases = cases.join(" | ");
             let line = mac.path.segments[0].ident.span().start().line;

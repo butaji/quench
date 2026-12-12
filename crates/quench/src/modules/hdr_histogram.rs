@@ -5,6 +5,8 @@
 //! stands for a range of equivalent values, which every statistic reports by its lowest,
 //! median or highest member exactly as HdrHistogram_c does.
 
+use quench_runtime::units::{BINARY_RADIX, DECIMAL_RADIX};
+
 /// A 64-bit word of the buffer.
 const WORD: usize = std::mem::size_of::<i64>();
 
@@ -33,9 +35,20 @@ const HEADER_WORDS: usize = Header::Previous as usize + 1;
 const MAX_MAGNITUDE: u32 = 61;
 /// The significant figures Node accepts.
 pub(crate) const FIGURES: std::ops::RangeInclusive<i64> = 1..=5;
-const DECIMAL: i64 = 10;
+const DECIMAL: i64 = DECIMAL_RADIX as i64;
 /// The percentile each percentile iteration ends with.
 const FULL_PERCENTILE: f64 = 100.0;
+/// HdrHistogram_c rejects bounds whose highest value is less than twice the lowest.
+const MIN_BOUND_RATIO: i64 = 2;
+/// HdrHistogram_c's single-unit resolution is twice the decimal range of the figures.
+const SINGLE_UNIT_RESOLUTION_FACTOR: i64 = 2;
+/// Doubling a value above this overflows `i64`, so the bucket walk stops before it.
+const MAX_DOUBLABLE: i64 = i64::MAX / 2;
+
+/// The base-2 logarithm, the form in which HdrHistogram_c derives its magnitudes.
+fn log2(value: f64) -> f64 {
+    value.ln() / f64::from(BINARY_RADIX).ln()
+}
 
 /// The bucket layout `hdr_calculate_bucket_config` derives from the bounds and precision.
 #[derive(Clone, Copy)]
@@ -50,24 +63,26 @@ struct Layout {
 
 impl Layout {
     fn new(lowest: i64, highest: i64, figures: i64) -> Option<Self> {
-        if lowest < 1 || !FIGURES.contains(&figures) || lowest.checked_mul(2)? > highest {
+        if lowest < 1
+            || !FIGURES.contains(&figures)
+            || lowest.checked_mul(MIN_BOUND_RATIO)? > highest
+        {
             return None;
         }
-        let single_unit_resolution = 2 * DECIMAL.pow(figures as u32);
-        let sub_bucket_count_magnitude =
-            ((single_unit_resolution as f64).ln() / 2f64.ln()).ceil() as u32;
+        let single_unit_resolution = SINGLE_UNIT_RESOLUTION_FACTOR * DECIMAL.pow(figures as u32);
+        let sub_bucket_count_magnitude = log2(single_unit_resolution as f64).ceil() as u32;
         let sub_bucket_half_count_magnitude = sub_bucket_count_magnitude.max(1) - 1;
-        let unit_magnitude = ((lowest as f64).ln() / 2f64.ln()) as u32;
+        let unit_magnitude = log2(lowest as f64) as u32;
         if unit_magnitude + sub_bucket_half_count_magnitude > MAX_MAGNITUDE {
             return None;
         }
         let sub_bucket_count = 1i64 << (sub_bucket_half_count_magnitude + 1);
-        let sub_bucket_half_count = sub_bucket_count / 2;
+        let sub_bucket_half_count = sub_bucket_count >> 1;
         let sub_bucket_mask = (sub_bucket_count - 1) << unit_magnitude;
         let mut smallest_untrackable = sub_bucket_count << unit_magnitude;
         let mut bucket_count = 1usize;
         while smallest_untrackable <= highest {
-            if smallest_untrackable > i64::MAX / 2 {
+            if smallest_untrackable > MAX_DOUBLABLE {
                 bucket_count += 1;
                 break;
             }
@@ -339,9 +354,8 @@ impl<'a> Histogram<'a> {
             // The bucket completing the count reports once; the final 100 follows it.
             while count != 0 && target <= FULL_PERCENTILE * cumulative as f64 / total as f64 {
                 reported.push((target, value));
-                let half_distance = 2f64.powi(
-                    ((FULL_PERCENTILE / (FULL_PERCENTILE - target)).ln() / 2f64.ln()) as i32 + 1,
-                );
+                let half_distance = f64::from(BINARY_RADIX)
+                    .powi(log2(FULL_PERCENTILE / (FULL_PERCENTILE - target)) as i32 + 1);
                 target += FULL_PERCENTILE / half_distance;
                 if cumulative >= total {
                     break;
@@ -365,7 +379,7 @@ fn write_word(words: &mut [u8], index: usize, value: i64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{buffer_len, Histogram};
+    use super::{Histogram, buffer_len};
 
     #[test]
     fn statistics_follow_hdr_histogram() {

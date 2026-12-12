@@ -68,30 +68,29 @@ intact_fuses! {
     RegExpSpecies => (FuseKey::SpeciesSymbol, RegExpSpecies),
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum FuseState {
+/// One fuse's proof; the state is the variant. A proof names `holder`, the object whose method
+/// the fuse is, and `subject`, the watched prototype whose writes and layout changes it hears.
+/// `Intact` also names `slot`, where `holder` keeps the intrinsic. `Unproved` names nothing: a
+/// layout change of the subject sends the next use back to one proof.
+#[derive(Clone, Copy, Default)]
+enum Proof {
     #[default]
     Unproved,
-    Intact,
-    Popped,
+    Intact {
+        holder: crate::Value,
+        subject: u32,
+        slot: u32,
+    },
+    /// The intrinsic was written over (or was not held when proved): the fuse holds no more.
+    Popped { holder: crate::Value, subject: u32 },
 }
 
-/// One fuse's proof: of `holder`, a watched prototype, whose `slot` held the intrinsic.
-#[derive(Clone, Copy)] // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): replace holder/subject/slot sentinels with enum Proof {Unproved, Intact{holder,slot}, Popped{holder}}; the state is the variant.
-struct FuseRecord {
-    holder: crate::Value,
-    subject: u32,
-    slot: u32,
-    state: FuseState,
-}
-
-impl Default for FuseRecord {
-    fn default() -> Self {
-        Self {
-            holder: crate::Value::UNDEFINED, // AUDIT(TOD-2542 #37) open work order (do it, then delete this comment; never delete it unfixed): drop this UNDEFINED/u32::MAX default; Proof::Unproved carries no holder or subject.
-            subject: u32::MAX,
-            slot: 0,
-            state: FuseState::Unproved,
+impl Proof {
+    /// The watched prototype this proof names; `Unproved` names none.
+    fn subject(self) -> Option<u32> {
+        match self {
+            Proof::Intact { subject, .. } | Proof::Popped { subject, .. } => Some(subject),
+            Proof::Unproved => None,
         }
     }
 }
@@ -100,7 +99,7 @@ impl Default for FuseRecord {
 /// changes of the watched prototypes they name (`heap::dependencies::Watch`).
 #[derive(Default)]
 pub(crate) struct Fuses {
-    records: [FuseRecord; IntactFuse::COUNT],
+    records: [Proof; IntactFuse::COUNT],
     /// Per fuse, whether its holder changed after a proof (a value it guarded may have reached
     /// guest code, `Vm::regexp_literal_receiver`), and whether a cached value relies on it.
     changed: u16,
@@ -111,20 +110,20 @@ impl Fuses {
     /// Whether `fuse` holds for `holder`; `None` where no proof for `holder` is held.
     #[inline(always)]
     pub(crate) fn intact(&self, fuse: IntactFuse, holder: crate::Value) -> Option<bool> {
-        let record = &self.records[fuse as usize];
-        match record.state {
-            _ if record.holder != holder => None,
-            FuseState::Intact => Some(true),
-            FuseState::Popped => Some(false),
-            FuseState::Unproved => None,
+        match self.records[fuse as usize] {
+            Proof::Intact { holder: proved, .. } if proved == holder => Some(true),
+            Proof::Popped { holder: proved, .. } if proved == holder => Some(false),
+            Proof::Intact { .. } | Proof::Popped { .. } | Proof::Unproved => None,
         }
     }
 
-    /// The slot a proof of `fuse` names: where its holder keeps the intrinsic while it is
-    /// intact.
+    /// The slot where a proof of `fuse` finds its holder's intrinsic: `Some` only while intact.
     #[inline(always)]
-    pub(crate) fn slot(&self, fuse: IntactFuse) -> usize {
-        self.records[fuse as usize].slot as usize
+    pub(crate) fn slot(&self, fuse: IntactFuse) -> Option<usize> {
+        match self.records[fuse as usize] {
+            Proof::Intact { slot, .. } => Some(slot as usize),
+            Proof::Unproved | Proof::Popped { .. } => None,
+        }
     }
 
     /// Whether `fuse`'s holder ever changed the slot or layout a proof of it named.
@@ -149,16 +148,13 @@ impl Fuses {
         subject: u32,
         slot: Option<u32>,
     ) {
-        let state = if slot.is_some() {
-            FuseState::Intact
-        } else {
-            FuseState::Popped
-        };
-        self.records[fuse as usize] = FuseRecord {
-            holder,
-            subject,
-            slot: slot.unwrap_or(0),
-            state,
+        self.records[fuse as usize] = match slot {
+            Some(slot) => Proof::Intact {
+                holder,
+                subject,
+                slot,
+            },
+            None => Proof::Popped { holder, subject },
         };
     }
 
@@ -166,11 +162,18 @@ impl Fuses {
     #[inline(always)]
     pub(crate) fn note_slot_write(&mut self, subject: u32, slot: usize) {
         for (fuse, record) in self.records.iter_mut().enumerate() {
-            if record.subject == subject
-                && record.slot as usize == slot
-                && record.state == FuseState::Intact
+            if let Proof::Intact {
+                holder,
+                subject: proved,
+                slot: proved_slot,
+            } = *record
+                && proved == subject
+                && proved_slot as usize == slot
             {
-                record.state = FuseState::Popped;
+                *record = Proof::Popped {
+                    holder,
+                    subject: proved,
+                };
                 self.changed |= 1 << fuse;
             }
         }
@@ -181,8 +184,8 @@ impl Fuses {
     #[inline]
     pub(crate) fn note_layout_change(&mut self, subject: u32) {
         for (fuse, record) in self.records.iter_mut().enumerate() {
-            if record.subject == subject && record.state == FuseState::Intact {
-                record.state = FuseState::Unproved;
+            if matches!(*record, Proof::Intact { subject: proved, .. } if proved == subject) {
+                *record = Proof::Unproved;
                 self.changed |= 1 << fuse;
             }
         }
@@ -191,11 +194,11 @@ impl Fuses {
     /// Watched prototype `subject` died: no proof names it.
     pub(crate) fn forget(&mut self, subject: u32) {
         for (fuse, record) in self.records.iter_mut().enumerate() {
-            if record.subject == subject {
-                if record.state == FuseState::Intact {
+            if record.subject() == Some(subject) {
+                if matches!(record, Proof::Intact { .. }) {
                     self.changed |= 1 << fuse;
                 }
-                *record = FuseRecord::default();
+                *record = Proof::Unproved;
             }
         }
     }
