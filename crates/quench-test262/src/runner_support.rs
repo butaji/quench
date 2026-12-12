@@ -139,6 +139,13 @@ pub fn worker_jobs() -> usize {
         .unwrap_or(1)
 }
 
+/// The Test262 checkout: `TEST262_DIR`, else `tests/test262` below the working directory.
+pub fn test262_root() -> std::path::PathBuf {
+    std::env::var_os("TEST262_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("tests/test262"))
+}
+
 /// The per-test timeout every runner requires in `TEST262_TEST_TIMEOUT_MS`.
 pub fn required_timeout_ms() -> Result<u64, String> {
     std::env::var("TEST262_TEST_TIMEOUT_MS")

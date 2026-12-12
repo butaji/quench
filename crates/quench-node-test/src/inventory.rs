@@ -168,11 +168,16 @@ impl NodeInventory {
     }
 }
 
+/// The lowercase hexadecimal SHA-256 digest every Node runner records for its inputs.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 /// Reject an input whose bytes no longer match the digest recorded in the inventory.
 fn check_input_hash(repository: &Path, input: &Input) -> Result<(), String> {
     let path = repository_path(repository, &input.path)?;
     let bytes = fs::read(&path).map_err(|error| format!("read {}: {error}", path.display()))?;
-    if format!("{:x}", Sha256::digest(bytes)) != input.sha256 {
+    if sha256_hex(&bytes) != input.sha256 {
         return Err(format!("changed Node input: {}", input.path.display()));
     }
     Ok(())

@@ -19,7 +19,7 @@ pub mod reporting;
 mod runner_support;
 pub use runner_support::{
     WORK_BATCH, cached_harness as harness_sources, negative as classify_test_outcome,
-    outcome as execution_outcome, required_timeout_ms, script_source, select_files, worker_jobs,
+    outcome as execution_outcome, required_timeout_ms, script_source, select_files, test262_root, worker_jobs,
 };
 pub mod runtime_host;
 mod stages;

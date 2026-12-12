@@ -21,7 +21,7 @@ use std::{
 
 use quench_test262::{
     HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
-    select_files,
+    required_timeout_ms, select_files, test262_root,
 };
 
 use quench_test262::WORK_BATCH;
@@ -79,7 +79,7 @@ fn main() -> ExitCode {
     {
         return compare_saved_reports(&arguments[1..]);
     }
-    if let Err(error) = required_timeout() {
+    if let Err(error) = required_timeout_ms() {
         return fail(error);
     }
     let args = match parse_args() {
@@ -142,16 +142,6 @@ fn select_target_files(root: &Path, args: &Args) -> Result<Vec<PathBuf>, String>
     Ok(files)
 }
 
-fn required_timeout() -> Result<std::time::Duration, String> {
-    let timeout_ms = env::var("TEST262_TEST_TIMEOUT_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|timeout_ms| *timeout_ms > 0)
-        .ok_or_else(|| {
-            "TEST262_TEST_TIMEOUT_MS must be set to a positive timeout in milliseconds".to_string()
-        })?; // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): delete and call the shared runner_support::required_timeout_ms (runner_support.rs:143) converted to Duration.
-    Ok(std::time::Duration::from_millis(timeout_ms))
-}
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
@@ -199,18 +189,6 @@ fn option_value(values: &mut impl Iterator<Item = String>, option: &str) -> Resu
         .ok_or_else(|| format!("{option} requires a value"))
 }
 
-fn test262_root() -> PathBuf {
-    env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let manifest = Path::new(env!("CARGO_MANIFEST_DIR")); // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): replace with the shared runner_support::test262_root; keep the CARGO_MANIFEST_DIR fallback only if it is the one shared behavior.
-            manifest
-                .parent()
-                .and_then(|p| p.parent())
-                .map(|root| root.join("tests/test262"))
-        })
-        .unwrap_or_else(|| PathBuf::from("tests/test262"))
-}
 
 #[derive(Clone)]
 struct TestSource {
@@ -370,7 +348,7 @@ fn dispatch_with_timeout(harness_root: &Path, fixture: TestSource) -> Result<Tes
             let _ = sender.send(result);
         })
         .expect("spawn timeout worker");
-    let timeout = required_timeout()?;
+    let timeout = std::time::Duration::from_millis(required_timeout_ms()?);
     let outcome = match receiver.recv_timeout(timeout) {
         Ok(result) => result,
         Err(_) => Err("test execution timed out".to_string()),

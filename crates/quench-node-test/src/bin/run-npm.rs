@@ -103,10 +103,7 @@ struct Report {
     records: Vec<Record>,
 }
 
-fn digest(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
-}
+use quench_node_test::inventory::sha256_hex as digest;
 
 fn complete_success(observation: &CaseObservation, marker: &[u8]) -> bool {
     observation.exit_code == Some(0)

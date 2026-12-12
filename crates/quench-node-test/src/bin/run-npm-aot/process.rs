@@ -1,18 +1,15 @@
 //! Process observations and filesystem effects of the npm AOT scenario runs.
 use quench_node_test::case_process::{observe_command, CaseObservation};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command, time::Duration};
 
 use super::{OBSERVATION_ENVIRONMENT, REMOVED_OBSERVATION_ENVIRONMENT};
 
-pub(super) fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
+pub(super) use quench_node_test::inventory::sha256_hex as digest;
 pub(super) fn read_json(path: &Path) -> Result<Value, String> {
     serde_json::from_slice(&fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)
         .map_err(|e| format!("{}: {e}", path.display()))
-} // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one shared sha256 digest helper also used by run-npm.rs:101 and delete this copy.
+}
 pub(super) fn success(observation: &CaseObservation) -> bool {
     observation.exit_code == Some(0) && observation.signal.is_none() && !observation.timed_out
 }
