@@ -15,7 +15,7 @@ script_handler! {
     /// (`Vm::try_inline_super_construct`): the parent's [[Construct]] with the frame's
     /// `new.target` (`Vm::inline_super_construct_target`), the lane going on in the parent's
     /// frame (`push_construction_frame`). The construction's value lands in the record's
-    /// register when the parent returns (`lane_return_script_frame`), and the `SuperCallCheck`
+    /// register when the parent returns (`return_script_frame_in_lane`), and the `SuperCallCheck`
     /// and `InitializeThis` after it run in the lane. Applied arguments (an implicit
     /// constructor's rest list) pass where a dense array holds them
     /// (`Vm::dense_super_arguments`). Beside frameless activations, and for arguments or a parent
@@ -215,7 +215,7 @@ fn enter_pushed_constructor(cx: *mut LaneContext, call: PendingGeneralCall) -> I
 }
 
 /// Make `program` the lane's and the general loop's executing one for a constructor of it the
-/// lane pushes, as `lane_push_frame_call` does for a call: the caller's, set aside, for its return.
+/// lane pushes, as `push_frame_call_in_lane` does for a call: the caller's, set aside, for its return.
 fn enter_callee_program(
     cx: *mut LaneContext,
     program: ProgramId,

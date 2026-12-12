@@ -125,7 +125,7 @@ pub(crate) use quench_runtime::vm::engine_types::ParkedLane;
 impl Vm {
     /// The receiver and environment of the innermost activation of the live lane, which its
     /// context holds: the context of the native call it runs beside (`lane_deferred`) or of the
-    /// native whose callbacks it runs (`lane_native`). Both `undefined` where no native
+    /// native whose callbacks it runs. Both `undefined` where no native
     /// does, a direct eval's record then holding them (`lane_eval`).
     pub(crate) fn innermost_lane_state(&self) -> [Value; INNERMOST_STATE_LEN] {
         let cx = self

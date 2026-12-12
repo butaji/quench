@@ -118,7 +118,7 @@ pub struct Priors {
     pub body_entry_ns: u64,
     /// A b-jit body's per-bytecode time as a share of the interpreter's: stencil code runs about
     /// half of it (values stay in the frame). Its entry is `body_entry_ns`, as a u-jit body's: both
-    /// publish a `LaneMethod` the one entry driver runs (`lane_body_entry`, `Vm::run_lane_body`),
+    /// publish a `LaneMethod` the one entry driver runs (`Vm::run_lane_body`),
     /// whose binding of the lane frame is the crossing's cost, not the code the body enters.
     pub base_body_share: u64,
     /// A u-jit body compiled without the mid-end (`CompileLevel::Quick`: no e-graph, no loop

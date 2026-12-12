@@ -183,9 +183,9 @@ macro_rules! returning_operator_row_of {
     };
 }
 
-/// The arithmetic operators the lane decides per operator (`lane_operator`,
-/// `returning_operator_miss`): `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with
-/// `all`, the array of every operator's `$pick!`.
+/// The arithmetic operators the lane decides per operator (`returning_operator_miss`):
+/// `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with `all`, the array of every operator's
+/// `$pick!`.
 macro_rules! arithmetic_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::{

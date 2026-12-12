@@ -144,8 +144,8 @@ pub struct ExitTable {
 
 /// Why a loop site's compiled region was not entered at its header on one attempt. Each decline is
 /// counted on its site (`LoopSite::declines`) and reported under `QUENCH_TRACE=js-jit`, the first of
-/// each reason as a trace line. An entry-contract decline also feeds back as a leave at the header
-/// (`lane_loop_run`), so the next compile widens the contract that failed.
+/// each reason as a trace line. An entry-contract decline also feeds back as a leave at the header, so
+/// the next compile widens the contract that failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegionDecline {
     /// The region's code is still awaited: its compile is under way and its poll waits (`LoopTier::awaits_code`).
@@ -165,9 +165,9 @@ pub enum RegionDecline {
     /// The arrays do not match the region: a non-dense or prototype-indexed written array, a
     /// typed array through a field, mixed views, or no record (`loop_tier::lane_loop_arrays`).
     Array,
-    /// A field store's slot address is not admitted (`lane_loop_field_stores`).
+    /// A field store's slot address is not admitted.
     FieldStore,
-    /// An inlined call's callee is not activated in place now (`lane_inlined_target`).
+    /// An inlined call's callee is not activated in place now.
     Inlined,
     /// The entry's element views differ from the compiled code's, and no compilation remains (`LoopTier::select`).
     Views,

@@ -375,7 +375,7 @@ impl WasmActivation for LaneCall<'_> {
     }
 
     /// A Wasm reference call of a JavaScript-backed import whose callee the lane activates as a
-    /// JavaScript call of another program would (`lane_script_call_cross`): the scalar arguments
+    /// JavaScript call of another program would: the scalar arguments
     /// in their JavaScript form (ToJSValue, which allocates nothing for i32, f32 and f64), an
     /// `undefined` receiver, and a return that gives the Wasm caller the result's Wasm form
     /// (`Completion::ToWasm`). The import's wrapper is of the running realm and its native

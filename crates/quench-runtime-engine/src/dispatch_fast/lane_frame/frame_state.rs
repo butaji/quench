@@ -194,7 +194,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
                 return Ok(Some(length));
             }
             // An array's own `length` (`Vm::own_array_length`), which no field cache records
-            // either, as `lane_get_length` reads it: a returning or local-based `GetField`
+            // either: a returning or local-based `GetField`
             // (`return rest.length`) otherwise reaches it only past the getter and miss paths.
             if let Some(length) = vm.own_array_length(object) {
                 return Ok(Some(Value::length(length)));

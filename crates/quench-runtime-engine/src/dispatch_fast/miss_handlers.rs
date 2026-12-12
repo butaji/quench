@@ -157,7 +157,7 @@ pub(super) enum InPlaceMade {
 }
 
 script_handler! {
-    /// `lane_load_capture` before the running function's slots are known: the walk from
+    /// A capture load before the running function's slots are known: the walk from
     /// the frame's cache, or from the activation's environment, which keeps them, completes the read
     /// with the binding it finds. A binding in its dead zone takes the general step, which throws.
     #[inline(never)]

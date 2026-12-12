@@ -118,7 +118,7 @@ fn an_update_fuses_with_the_jump_after_it() {
     );
 }
 
-/// A postfix update fused with its `ToNumeric` (`lane_postfix_update`) skips the `IncDec` row, an
+/// A postfix update fused with its `ToNumeric` skips the `IncDec` row, an
 /// accumulator producer, so the copy after it (`k = k + 1`'s `Move`) may read the update as its
 /// accumulator: the fused record carries it. Before, the copy read an unset accumulator once the loop
 /// ran in the lane, and `k` held a stale machine word (a `let` counter in a for-of inside a for hung).

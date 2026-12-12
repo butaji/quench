@@ -55,7 +55,7 @@ pub(super) const CAPTURE_READ: u16 = quench_runtime::staged::LOAD_CAPTURE_ROW;
 pub(super) const CAPTURE_WRITE: u16 = quench_runtime::staged::STORE_CAPTURE_ROW;
 
 // merge: theirs' fused capture update (`specialize_capture_updates`, `lane_update_capture_int32`)
-// is not ported: it fuses `lane_operator_int32` and `lane_store_capture_load`, which ours does not
+// is not ported: it fuses `lane_store_capture_load`, which ours does not
 // have. Its records run unfused, with the same semantics.
 
 /// Two inline words cover 128 instruction PCs without a heap allocation;

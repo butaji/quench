@@ -133,7 +133,6 @@ script_handler! {
     }
 }
 
-/// The strict operators `lane_jump_strict_constant_false` decides.
 pub(super) const STRICT_INEQUALITY_OPERATOR: u32 =
     oxc_ast::ast::BinaryOperator::StrictInequality as u32;
 

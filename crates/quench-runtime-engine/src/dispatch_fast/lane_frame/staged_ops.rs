@@ -222,9 +222,8 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
         None
     }
 
-    /// A construction's receiver: no call row runs a construction (`Construct` takes
-    /// `lane_script_construct`, which requickens to the planned constructions; `CONSTRUCT` has no
-    /// protocol row), and `call_entry` answers `Helper` for `Receiver::Allocated`.
+    /// A construction's receiver: no call row runs a construction (`CONSTRUCT` has no protocol row), and
+    /// `call_entry` answers `Helper` for `Receiver::Allocated`.
     #[inline(always)]
     fn call_receiver(&mut self, _stage: &mut Concrete, _constructor: u64) -> Option<u64> {
         None

@@ -261,7 +261,7 @@ pub(crate) enum GetterStep {
     Miss,
 }
 
-/// `lane_get_field_getter`'s step for a `GetField` record `i` (at `ip`) of a register or
+/// The getter step for a `GetField` record `i` (at `ip`) of a register or
 /// `this`: the entry of the base's layout gives the forward, which only a read that writes its
 /// register takes in place (a returning read completes its activation, which only the call
 /// does), or the getter, which a lane allowed script calls reads or calls as

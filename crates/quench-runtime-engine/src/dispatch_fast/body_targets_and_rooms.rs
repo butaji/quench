@@ -319,7 +319,7 @@ fn enter_inlined_frame(
     // edge retires the body first (`ProgramStore::retire_dead_native_calls`). Resolve
     // only when recovery needs the activation, rather than scanning at entry.
     // A frame bound by its function (closed world) names no closure: its callee register holds it,
-    // live through the frame (`lane_region`'s liveness).
+    // live through the frame.
     let parent = call.parent_base(frames);
     let callee = call
         .target
@@ -330,7 +330,7 @@ fn enter_inlined_frame(
     let record = unsafe { records.add(call.call as usize) };
     let callee = push_inlined_callee(cx, vm, registers, record, &target, call, parent);
     // The frame's registers live where it stands, the leave's PC or its inner frame's
-    // call; the exit wrote only those (`lane_region`), the rest keep the activation's.
+    // call; the exit wrote only those, the rest keep the activation's.
     let at = match depth.checked_sub(1) {
         Some(inner) => frames[chain[inner]].call,
         None => pc,
@@ -400,7 +400,7 @@ fn resolve_inlined_target(
 }
 
 /// Writes the values of frame `call`'s own window into `callee`'s registers, keeping the ones the
-/// frame's live registers at `at` do not hold (`lane_region`).
+/// frame's live registers at `at` do not hold.
 fn restore_frame_registers(
     code: &ResidualProgram,
     call: crate::compiled::InlinedCall,

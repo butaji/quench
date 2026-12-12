@@ -124,7 +124,7 @@ pub struct LaneStack {
     /// `generation` and the running program (`Vm::active_program`), which a cached target's
     /// own admission must equal.
     pub admission: Admission,
-    /// `Admission::REFUSED` once no cached call may run (`refuse_cached_calls`), else 0.
+    /// `Admission::REFUSED` once no cached call may run (`set_refused`), else 0.
     pub refused: u64,
     /// The epoch and realm `generation` names.
     pub generation_key: (u64, Value),

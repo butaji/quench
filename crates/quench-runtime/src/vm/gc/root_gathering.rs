@@ -242,7 +242,7 @@ impl Vm {
     }
 
     fn append_lane_roots(&self, roots: &mut Vec<Value>) {
-        // A lane window is filled only up to its entry fill (`lane_fill_window`), and the windows
+        // A lane window is filled only up to its entry fill, and the windows
         // of the top activation and of a native's callee are scanned whole, so a register past
         // the fill may hold a stale word an earlier activation left: a Value whose record may
         // since have been freed. Window roots are therefore admitted only when they name a

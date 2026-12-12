@@ -41,7 +41,7 @@ pub(super) enum FieldOrigin {
 }
 
 /// The hit a field record of a read body answers with: its quickened primary entry, own or
-/// held by a record prototype (`own_bound_handlers`, `lane_get_field_holder`). Each hit is
+/// held by a record prototype (`own_bound_handlers`). Each hit is
 /// its cache's own validated read, whatever the record's state when it runs.
 #[derive(Clone, Copy)]
 pub(super) enum FieldHit {

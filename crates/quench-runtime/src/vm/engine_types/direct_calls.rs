@@ -35,7 +35,7 @@ pub enum CalleeBinding {
     Forwarded { through: Value, callee: Value },
 }
 
-/// A callee a lane body calls by its compiled entry (`lane_region`'s direct call): the
+/// A callee a lane body calls by its compiled entry: the
 /// target the lane would activate, fixed by the callee's identity, which the call guards,
 /// and its specialized body. The caller's body owns it.
 #[derive(Clone)]

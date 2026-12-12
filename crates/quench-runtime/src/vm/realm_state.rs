@@ -10,7 +10,7 @@ pub struct ActiveIterator {
 
 /// A realm's global lexical bindings in insertion order. A binding is never removed while its
 /// realm is active, so its index names it until the realm switches, and a read that holds the
-/// index and name (`lane_load_root_lexical`) needs no hash.
+/// index and name needs no hash.
 pub(in crate::vm) type GlobalLexicalBindings =
     indexmap::IndexMap<Atom, Value, rustc_hash::FxBuildHasher>;
 

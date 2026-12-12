@@ -206,7 +206,7 @@ impl Vm {
             && !self.lane_stack.activations().is_empty()
             && self.lane_stack.native_boundary.is_none()
             && !self.scope.with_entered
-            // SAFETY: as `lane_native_callback`'s.
+            // SAFETY: as `native_callback_in_lane`'s.
             && self.lane_stack.admits_program(unsafe { (*cx).program })
             && !self.collection_due()
     }

@@ -21,7 +21,7 @@ pub(super) fn getter_activation_in_lane(
     i: &LaneInstruction,
 ) -> Result<(Registers, Ip), Ip> {
     // No admission test here: the getter's target is found through the admission word
-    // (`lane_script_target_in`, `cross_call_entry`), which refuses a run that calls no script
+    // (`cross_call_entry`), which refuses a run that calls no script
     // functions or has a construction pending, and a native getter asks it in `read_getter`.
     let read = getter_read_in_lane(cx, r, i);
     let vm = unsafe { vm(cx) };
