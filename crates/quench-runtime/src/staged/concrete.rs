@@ -94,10 +94,6 @@ impl Stage for Concrete {
     }
 
     #[inline(always)]
-    fn constant(&mut self, bits: u64) -> u64 {
-        bits
-    }
-    #[inline(always)]
     fn load_u32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
         // SAFETY: a staged operation loads only from a live record or table at a layout offset.
         u64::from(unsafe { ((base as *const u8).offset(offset as isize) as *const u32).read() })
@@ -107,10 +103,6 @@ impl Stage for Concrete {
         // SAFETY: as `load_u32`. Unaligned: an `ObjectHead` is `packed(4)`, so the payload word of every other record
         // in its space sits 4 bytes off an 8-byte boundary (the same `mov` on x86-64 and AArch64).
         unsafe { ((base as *const u8).offset(offset as isize) as *const u64).read_unaligned() }
-    }
-    #[inline(always)]
-    fn load_table(&mut self, at: Access, address: u64) -> u64 {
-        self.load_u64(at, address, 0)
     }
     super::word_ops::word_stage_ops!();
     /// A plain Rust loop: the body runs on the state until it says the loop ends.
@@ -141,32 +133,8 @@ impl Stage for Concrete {
         u64::from(self.read::<u8>(base, offset))
     }
     #[inline(always)]
-    fn load_i8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        u64::from(self.read::<i8>(base, offset) as i32 as u32)
-    }
-    #[inline(always)]
     fn load_u16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
         u64::from(self.read::<u16>(base, offset))
-    }
-    #[inline(always)]
-    fn load_i16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        u64::from(self.read::<i16>(base, offset) as i32 as u32)
-    }
-    #[inline(always)]
-    fn load_i32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        u64::from(self.read::<u32>(base, offset))
-    }
-    #[inline(always)]
-    fn load_f32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        u64::from(self.read::<u32>(base, offset))
-    }
-    #[inline(always)]
-    fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        self.read::<u64>(base, offset)
-    }
-    #[inline(always)]
-    fn f64_from_bits(&mut self, bits: u64) -> u64 {
-        bits
     }
     #[inline(always)]
     // `Value::number` without its call (`Value::number_inline`): an element or slot read boxes its Number in
@@ -177,30 +145,6 @@ impl Stage for Concrete {
     #[inline(always)]
     fn box_float(&mut self, number: super::Float64<u64>) -> u64 {
         crate::Value::from_float_bits64(number.word()).to_bits()
-    }
-    #[inline(always)]
-    fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        self.write(base, offset, value as u8)
-    }
-    #[inline(always)]
-    fn store_u16(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        self.write(base, offset, value as u16)
-    }
-    #[inline(always)]
-    fn store_f32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        self.write(base, offset, value as u32)
-    }
-    #[inline(always)]
-    fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        self.write(base, offset, value)
-    }
-    #[inline(always)]
-    fn f32_to_f64(&mut self, a: u64) -> u64 {
-        f64::from(f32::from_bits(a as u32)).to_bits()
-    }
-    #[inline(always)]
-    fn f64_to_f32(&mut self, a: u64) -> u64 {
-        u64::from((f64::from_bits(a) as f32).to_bits())
     }
     #[inline(always)]
     fn clamp_u8(&mut self, a: u64) -> u64 {
@@ -236,26 +180,6 @@ impl Stage for Concrete {
     #[inline(always)]
     fn shape_in(&mut self, shape: u64, shapes: &[u32]) -> bool {
         u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&shape).is_ok())
-    }
-    #[inline(always)]
-    fn choose(
-        &mut self,
-        cond: bool,
-        then: impl FnOnce(&mut Self) -> u64,
-        otherwise: impl FnOnce(&mut Self) -> u64,
-    ) -> u64 {
-        if cond { then(self) } else { otherwise(self) }
-    }
-    /// The branch `cond` takes, with its leaving kept as its `None`: the default's
-    /// `Cell` flag and closure frame cost each staged `pop()` a call.
-    #[inline(always)]
-    fn choose_leaving(
-        &mut self,
-        cond: bool,
-        then: impl FnOnce(&mut Self) -> Option<u64>,
-        otherwise: impl FnOnce(&mut Self) -> Option<u64>,
-    ) -> Option<u64> {
-        if cond { then(self) } else { otherwise(self) }
     }
     #[inline(always)]
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {

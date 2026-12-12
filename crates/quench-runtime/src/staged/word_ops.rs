@@ -5,7 +5,8 @@
 
 /// The `Stage` methods whose bodies are identical in every stage whose `Word` is `u64` and whose
 /// `Cond` is `bool`. Expanding them in both impls keeps one definition of each rule. It is sound
-/// because each body reads only its arguments, and `number_truthy` reads only the stateless unit
+/// because each body reads only its arguments and the stage's own `read`, `write` and `load_u64`
+/// (which address the same bytes in every stage), and `number_truthy` reads only the stateless unit
 /// `NumberF64Stage`, so the same tokens mean the same operation in each stage. The other `*_imm`
 /// operations derive from `imm_word` in `Stage` itself; `uextend32` stays in each impl.
 macro_rules! word_stage_ops {
@@ -72,6 +73,82 @@ macro_rules! word_stage_ops {
                 &mut crate::vm::operations::NumberF64Stage,
                 f64::from_bits(bits),
             )
+        }
+        #[inline(always)]
+        fn constant(&mut self, bits: u64) -> u64 {
+            bits
+        }
+        #[inline(always)]
+        fn load_table(&mut self, at: Access, address: u64) -> u64 {
+            self.load_u64(at, address, 0)
+        }
+        #[inline(always)]
+        fn load_i8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+            u64::from(self.read::<i8>(base, offset) as i32 as u32)
+        }
+        #[inline(always)]
+        fn load_i16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+            u64::from(self.read::<i16>(base, offset) as i32 as u32)
+        }
+        #[inline(always)]
+        fn load_i32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+            u64::from(self.read::<u32>(base, offset))
+        }
+        #[inline(always)]
+        fn load_f32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+            u64::from(self.read::<u32>(base, offset))
+        }
+        #[inline(always)]
+        fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+            self.read::<u64>(base, offset)
+        }
+        #[inline(always)]
+        fn f64_from_bits(&mut self, bits: u64) -> u64 {
+            bits
+        }
+        #[inline(always)]
+        fn store_u8(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+            self.write(base, offset, value as u8)
+        }
+        #[inline(always)]
+        fn store_u16(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+            self.write(base, offset, value as u16)
+        }
+        #[inline(always)]
+        fn store_f32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+            self.write(base, offset, value as u32)
+        }
+        #[inline(always)]
+        fn store_f64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+            self.write(base, offset, value)
+        }
+        #[inline(always)]
+        fn f32_to_f64(&mut self, a: u64) -> u64 {
+            f64::from(f32::from_bits(a as u32)).to_bits()
+        }
+        #[inline(always)]
+        fn f64_to_f32(&mut self, a: u64) -> u64 {
+            u64::from((f64::from_bits(a) as f32).to_bits())
+        }
+        #[inline(always)]
+        fn choose(
+            &mut self,
+            cond: bool,
+            then: impl FnOnce(&mut Self) -> u64,
+            otherwise: impl FnOnce(&mut Self) -> u64,
+        ) -> u64 {
+            if cond { then(self) } else { otherwise(self) }
+        }
+        /// The branch `cond` takes, its leaving kept as its `None`: a default `Cell` flag and closure
+        /// frame would cost each staged `pop()` a call, which a stencil may not make.
+        #[inline(always)]
+        fn choose_leaving(
+            &mut self,
+            cond: bool,
+            then: impl FnOnce(&mut Self) -> Option<u64>,
+            otherwise: impl FnOnce(&mut Self) -> Option<u64>,
+        ) -> Option<u64> {
+            if cond { then(self) } else { otherwise(self) }
         }
     };
 }
