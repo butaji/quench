@@ -287,11 +287,12 @@ pub(crate) const JS_STEP_STORES_SPECIALIZED: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, stores_specialized);
 /// The object layout table's fixed address (`heap::layouts::table_base`): a row reads an entry
 /// with the address as its displacement. On x86-64 Linux a low address is in a sign-extended
-/// 32-bit displacement's reach; Apple AArch64 reserves the low 4 GiB (the image sits at 4 GiB),
-/// so the table is mapped at 8 GiB there (`MAP_FIXED` of a 32 MiB range).
+/// 32-bit displacement's reach; on Apple AArch64 the dyld shared cache slides through ~6–12 GiB,
+/// so the 32 MiB table is mapped at 4 TiB (`0x400_0000_0000`), clear of the shared region and
+/// below `MALLOC_NANO`, and still loads in one `movz` instruction.
 #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
 pub(crate) const LAYOUT_TABLE_BASE: u64 = 0x7000_0000;
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-pub(crate) const LAYOUT_TABLE_BASE: u64 = 0x2_0000_0000;
+pub(crate) const LAYOUT_TABLE_BASE: u64 = 0x400_0000_0000;
 /// Distinct headers the layout table holds: 32 MiB of address space, resident only where written.
 pub const LAYOUT_CAPACITY: usize = 1 << 22;

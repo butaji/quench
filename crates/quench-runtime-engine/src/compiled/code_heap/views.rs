@@ -247,17 +247,7 @@ impl Views {
     /// Runs `fill` with this thread's view of JIT memory writable; other threads keep
     /// executing.
     pub(crate) fn writing<T>(fill: impl FnOnce() -> T) -> T {
-        struct WriteProtectGuard;
-        impl Drop for WriteProtectGuard {
-            fn drop(&mut self) {
-                // SAFETY: restores this thread's JIT write protection on return or unwind.
-                unsafe { libc::pthread_jit_write_protect_np(1) };
-            }
-        }
-        // SAFETY: toggles only this thread's JIT write protection, restored below.
-        unsafe { libc::pthread_jit_write_protect_np(0) };
-        let _guard = WriteProtectGuard;
-        fill()
+        quench_runtime::vm::jit_backend::code_memory::with_jit_write_access(fill)
     }
 
     pub(crate) fn retire_writer(&self, _: usize, _: usize) {}
@@ -274,71 +264,4 @@ fn page_span(offset: usize, bytes: usize) -> (usize, usize) {
     (start, (offset + bytes).next_multiple_of(page) - start)
 }
 
-/// The system page size, which every region and chunk is a multiple of.
-pub(crate) fn page_bytes() -> usize {
-    static PAGE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    // SAFETY: `sysconf` has no preconditions.
-    *PAGE.get_or_init(|| {
-        usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).expect("page size")
-    })
-}
-
-/// Makes `bytes` just written at `code` visible to instruction fetch on this core. Data and
-/// instruction caches are coherent on x86-64; on AArch64 a reused block may hold stale
-/// instructions until its lines are cleaned to the point of unification and invalidated.
-///
-/// Why x86-64 needs no flush for an immediate patched in place through the write view. The two
-/// views alias the same physical pages, and x86 instruction fetch is coherent with stores by
-/// physical address, so a store through the write mapping invalidates any stale copy of that
-/// line in the fetching core's pipeline and instruction cache (Intel SDM vol. 3, 8.1.3 on
-/// self-modifying and cross-modifying code; AMD APM vol. 2, 7.6.1). The serializing instruction
-/// that section asks for protects a *different* core executing the bytes while they change.
-/// A patch here is made by the one thread that runs the body, while the body is not running (the
-/// miss helper runs between the leave and the next entry, which is an indirect call), so no
-/// core can be mid-fetch of the patched bytes, and the entry's call and return serialize
-/// speculation past them. Only immediates are patched, never an opcode or a length. AArch64 has
-/// split caches: it cleans the data line and invalidates the instruction line (below).
-pub(crate) fn flush_icache(code: *mut u8, bytes: usize) {
-    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-    {
-        unsafe extern "C" {
-            fn sys_icache_invalidate(start: *mut std::ffi::c_void, len: usize);
-        }
-        // SAFETY: the executable range just filled.
-        unsafe { sys_icache_invalidate(code.cast(), bytes) };
-    }
-    #[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
-    aarch64::flush(code as usize, bytes);
-    #[cfg(not(target_arch = "aarch64"))]
-    let _ = (code, bytes);
-}
-
-#[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
-mod aarch64 {
-    /// `CTR_EL0` encodes each cache's line size as log2 of its words.
-    const DMIN_LINE_SHIFT: u64 = 16;
-    const LINE_FIELD_MASK: u64 = 0xf;
-    /// Bytes in the words `CTR_EL0` counts a line in.
-    const CTR_WORD_BYTES: usize = 4;
-
-    pub(crate) fn flush(start: usize, bytes: usize) {
-        let ctr: u64;
-        // SAFETY: `CTR_EL0` is readable at EL0 on Linux.
-        unsafe { core::arch::asm!("mrs {}, ctr_el0", out(reg) ctr) };
-        let data_line = CTR_WORD_BYTES << ((ctr >> DMIN_LINE_SHIFT) & LINE_FIELD_MASK);
-        let instruction_line = CTR_WORD_BYTES << (ctr & LINE_FIELD_MASK);
-        let end = start + bytes;
-        for line in (start & !(data_line - 1)..end).step_by(data_line) {
-            // SAFETY: cleans a readable line of the executable view.
-            unsafe { core::arch::asm!("dc cvau, {}", in(reg) line) };
-        }
-        // SAFETY: barriers have no operands.
-        unsafe { core::arch::asm!("dsb ish") };
-        for line in (start & !(instruction_line - 1)..end).step_by(instruction_line) {
-            // SAFETY: invalidates instruction lines of the executable view.
-            unsafe { core::arch::asm!("ic ivau, {}", in(reg) line) };
-        }
-        // SAFETY: as above.
-        unsafe { core::arch::asm!("dsb ish", "isb") };
-    }
-}
+pub(crate) use quench_runtime::vm::jit_backend::code_memory::{flush_icache, page_bytes};

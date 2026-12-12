@@ -85,7 +85,8 @@ fn lock() -> std::sync::MutexGuard<'static, Option<Withheld>> {
 /// Whether this process is the engine's run after a failed check (`fallback::quench_restart`), which runs the program
 /// itself; the variable that says so is removed before the program can read it.
 pub(super) fn restarted() -> bool {
-    let restarted = !cfg!(target_arch = "x86_64") || std::env::var_os(RESTARTED).is_some();
+    let restarted = !cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
+        || std::env::var_os(RESTARTED).is_some();
     std::env::remove_var(RESTARTED);
     restarted
 }

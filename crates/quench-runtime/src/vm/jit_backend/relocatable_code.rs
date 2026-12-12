@@ -3,6 +3,9 @@
 //! (`compiled::lane_region::relocs`) both link through `apply_relocation`.
 use cranelift_codegen::{CompiledCode, MachReloc, RelocTarget, binemit::Reloc, ir};
 
+mod veneers;
+pub use veneers::{VENEER_BYTES, Veneers, veneers_at};
+
 /// AArch64 `b imm26`: the 26-bit word offset of a branch, which `arm64_call_reaches` checks
 /// (the patch itself is `quench_bjit::patch::patch_branch`).
 pub(in crate::vm) const ARM64_BRANCH_IMMEDIATE_BITS: u32 = 26;
@@ -54,6 +57,14 @@ pub struct Relocation {
     pub namespace: u32,
     pub key: u32,
     pub addend: i64,
+}
+
+impl Relocation {
+    /// Whether this relocation is an AArch64 direct branch (`bl`) that takes a local veneer when
+    /// its target lies out of branch range.
+    pub fn is_arm64_call(&self) -> bool {
+        self.kind == Reloc::Arm64Call
+    }
 }
 
 /// Position-independent machine code and the relocations that link it.

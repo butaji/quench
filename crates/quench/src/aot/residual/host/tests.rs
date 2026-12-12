@@ -1,6 +1,9 @@
+#[cfg(target_os = "linux")]
 use super::unwind::context;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+use super::unwind::darwin_context;
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn verify_ucontext_offsets() {
     let uc = std::mem::MaybeUninit::<libc::ucontext_t>::zeroed();
@@ -20,7 +23,7 @@ fn verify_ucontext_offsets() {
     assert_eq!(context::LINK, None);
 }
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 #[test]
 fn verify_ucontext_offsets() {
     let uc = std::mem::MaybeUninit::<libc::ucontext_t>::zeroed();
@@ -35,4 +38,25 @@ fn verify_ucontext_offsets() {
     assert_eq!(reg(32), context::PC);
     assert_eq!(reg(0), context::PAYLOAD);
     assert_eq!(context::LINK, Some(reg(30)));
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn verify_ucontext_offsets() {
+    assert_eq!(
+        std::mem::offset_of!(libc::ucontext_t, uc_mcontext),
+        darwin_context::UC_MCONTEXT
+    );
+    let mc = std::mem::MaybeUninit::<libc::__darwin_mcontext64>::zeroed();
+    let base = mc.as_ptr() as usize;
+    // SAFETY: computing field offsets within a zeroed `__darwin_mcontext64` without reading values.
+    let rel = |ptr: *const u64| (ptr as usize) - base;
+    unsafe {
+        let ss = &raw const (*mc.as_ptr()).__ss;
+        assert_eq!(rel(&raw const (*ss).__x[0]), darwin_context::PAYLOAD);
+        assert_eq!(rel(&raw const (*ss).__fp), darwin_context::FP);
+        assert_eq!(rel(&raw const (*ss).__lr), darwin_context::LINK);
+        assert_eq!(rel(&raw const (*ss).__sp), darwin_context::SP);
+        assert_eq!(rel(&raw const (*ss).__pc), darwin_context::PC);
+    }
 }

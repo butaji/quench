@@ -455,8 +455,10 @@ mod system;
 
 #[cfg(all(
     test,
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(
+        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+        all(target_os = "macos", target_arch = "aarch64")
+    )
 ))]
 #[path = "host/tests.rs"]
 mod tests;

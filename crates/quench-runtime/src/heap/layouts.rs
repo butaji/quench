@@ -40,8 +40,8 @@ pub use crate::staged::layout_offsets::LAYOUT_CAPACITY;
 const FIXED_TABLE: usize = crate::staged::layout_offsets::LAYOUT_TABLE_BASE as usize;
 
 /// The table's fixed address is what compiled code reads (`staged::Table::Layouts`), so it is
-/// mapped before `main` on every target: on Apple AArch64 the constant is a 32-bit unsigned
-/// displacement a row adds, and the 32 MiB mapping lies below the image's 4 GiB base.
+/// mapped before `main` on every target: on Apple AArch64 the 32 MiB table sits at 4 TiB
+/// (`LAYOUT_TABLE_BASE`) to stay clear of the dyld shared cache slide across reboots.
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
 extern "C" fn map_fixed_table() {
     // SAFETY: an anonymous private mapping at the address compiled code reads; the kernel

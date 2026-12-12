@@ -10,19 +10,18 @@ use quench_layers::engine::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
 };
 use quench_runtime::vm::jit_backend::code_sites::{CodeSites, site_table};
-use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
+use quench_runtime::vm::jit_backend::relocatable_code::{
+    RelocatableCode, VENEER_BYTES, Veneers, veneers_at,
+};
 use std::path::Path;
+
+#[path = "memory/mapping.rs"]
+mod mapping;
+use mapping::{Mapping, MappingPlan};
 
 /// The least alignment of each function in the mapping; a function whose code requires more (an aligned loop header,
 /// `body_compile::Compiled::alignment`) is placed at that.
 const FUNCTION_ALIGNMENT: usize = 16;
-/// Where every image is linked and mapped. The edge rows are direct (rel32) calls into this
-/// non-PIE executable, which sits near `0x20_0000`, so the image must lie within 2 GiB of it.
-/// This address is clear of the executable and of its `brk` heap, which grows up from the
-/// executable's end. A mapping that cannot take this address falls back elsewhere and declines.
-const IMAGE_BASE: usize = 0x6000_0000;
-/// The page an image's protection changes at: its writable records start on one.
-use quench_alloc::PAGE_BYTES;
 /// Runs the script `entry` with `arguments` (`process.argv.slice(2)`) as its residual program:
 /// its exit status, or `None` where the analysis does not keep it (the engine runs it then).
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
@@ -86,17 +85,27 @@ struct Placed {
     offset: usize,
 }
 
+/// Where one data record lands in the mapping: its region (`writable`) and byte offset.
+#[derive(Clone, Copy, Default)]
+struct DataSlot {
+    writable: bool,
+    offset: usize,
+}
+
 /// The program laid out: each import's address, each definition's code and offset, each data
-/// record's offset, the mapping's size and the entry's index.
+/// record's slot, the veneers' span, the mapping's code/RO size and the entry's index.
 struct Layout {
     addresses: Vec<u64>,
     placed: Vec<Placed>,
-    data: Vec<usize>,
+    data: Vec<DataSlot>,
     size: usize,
+    veneers_offset: usize,
+    veneers_bytes: usize,
+    code_end: usize,
     main: Option<usize>,
 }
 
-/// Links the laid-out program and `records` into one executable mapping: the entry's address.
+/// Links the laid-out program and `records` into executable memory: the entry's address.
 fn link(
     mut layout: Layout,
     mut records: Vec<NativeData>,
@@ -104,32 +113,91 @@ fn link(
 ) -> Result<usize, String> {
     let site_addresses = write_site_bytes(&layout, &mut records, sites);
     let records = &records[..];
-    // The read-only records after the code, then the writable ones on pages of their own up to the trailer's page.
-    layout.data = vec![0; records.len()];
-    place_records(&mut layout, records, false);
-    // An image with no writable record keeps every page sealed: its writable range is empty, at the end.
+    let plan = layout_records(&mut layout, records);
+    let mapping = Mapping::new(&plan)?;
+    let main_index = layout.main.ok_or("no main")?;
+    let mut main = 0usize;
+    let code_end = layout.code_end;
+    mapping.populate(code_end, |mapped| {
+        populate_mapping(&mut layout, records, sites, &site_addresses, mapped)?;
+        main = layout.addresses[main_index] as usize;
+        Ok(())
+    })?;
+    Ok(main)
+}
+
+/// Places read-only records in the executable region and plans writable record placement.
+fn layout_records(layout: &mut Layout, records: &[NativeData]) -> MappingPlan {
+    layout.data = vec![DataSlot::default(); records.len()];
+    place_records(&mut layout.data, records, false, &mut layout.size);
+    writable_plan(&mut layout.data, records, &mut layout.size)
+}
+
+#[cfg(target_vendor = "apple")]
+fn writable_plan(slots: &mut [DataSlot], records: &[NativeData], exec_end: &mut usize) -> MappingPlan {
+    let mut writable_size = 0;
+    place_records(slots, records, true, &mut writable_size);
+    MappingPlan {
+        exec_size: *exec_end,
+        writable_size,
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn writable_plan(slots: &mut [DataSlot], records: &[NativeData], size: &mut usize) -> MappingPlan {
     let unit = if records.iter().any(|record| record.writable) {
-        PAGE_BYTES
+        quench_runtime::vm::jit_backend::code_memory::page_bytes()
     } else {
         std::mem::size_of::<u64>()
     };
-    layout.size = layout.size.next_multiple_of(unit);
-    let writable = layout.size;
-    place_records(&mut layout, records, true);
-    let end = layout.size.next_multiple_of(unit);
-    let mapping = Mapping::new(end)?;
+    *size = size.next_multiple_of(unit);
+    let writable_start = *size;
+    place_records(slots, records, true, size);
+    let end = size.next_multiple_of(unit);
+    MappingPlan {
+        exec_size: end,
+        writable_range: writable_start..end,
+    }
+}
+
+/// Places the records of one writability after `*size`, each at its alignment.
+fn place_records(
+    slots: &mut [DataSlot],
+    records: &[NativeData],
+    writable: bool,
+    size: &mut usize,
+) {
+    for (index, record) in records
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| record.writable == writable)
+    {
+        let at = size.next_multiple_of(record.alignment.max(1) as usize);
+        *size = at + record.bytes.len();
+        slots[index] = DataSlot {
+            writable,
+            offset: at,
+        };
+    }
+}
+
+/// Writes records, addresses, site table, code, and far-call veneers into `mapping`.
+fn populate_mapping(
+    layout: &mut Layout,
+    records: &[NativeData],
+    sites: Option<usize>,
+    site_addresses: &[(u32, u32)],
+    mapping: &mut Mapping,
+) -> Result<(), String> {
     for place in &layout.placed {
-        layout.addresses[place.index] = mapping.address(place.offset);
+        layout.addresses[place.index] = mapping.address(false, place.offset);
     }
-    for (record, at) in records.iter().zip(&layout.data) {
-        mapping.write(*at, &record.bytes);
+    for (record, slot) in records.iter().zip(&layout.data) {
+        mapping.write(slot.writable, slot.offset, &record.bytes);
     }
-    write_addresses(records, &layout, &mapping)?;
-    write_site_table(&layout, sites, &site_addresses, &mapping);
-    link_code(&layout, &mapping)?;
-    let main = layout.addresses[layout.main.ok_or("no main")?] as usize;
-    mapping.seal(writable..end)?;
-    Ok(main)
+    write_addresses(records, layout, mapping)?;
+    write_site_table(layout, sites, site_addresses, mapping);
+    link_code(layout, mapping)
 }
 
 /// Writes the site table's bytes into its record (`jit_backend::code_sites`), returning each entry's offset and function,
@@ -154,21 +222,6 @@ fn write_site_bytes(
     }
 }
 
-/// Places the records of one writability after the layout's end, each at its alignment.
-fn place_records(layout: &mut Layout, records: &[NativeData], writable: bool) {
-    for (index, record) in records
-        .iter()
-        .enumerate()
-        .filter(|(_, record)| record.writable == writable)
-    {
-        let at = layout
-            .size
-            .next_multiple_of(record.alignment.max(1) as usize);
-        layout.size = at + record.bytes.len();
-        layout.data[index] = at;
-    }
-}
-
 /// Writes each function's address into the site table's record, where the layout placed one.
 fn write_site_table(
     layout: &Layout,
@@ -176,31 +229,67 @@ fn write_site_table(
     site_addresses: &[(u32, u32)],
     mapping: &Mapping,
 ) {
-    if let Some(table) = sites.and_then(|at| layout.data.get(at)) {
+    if let Some(slot) = sites.and_then(|at| layout.data.get(at)) {
         for (offset, function) in site_addresses {
             let address = layout.addresses[*function as usize];
-            mapping.write(table + *offset as usize, &address.to_ne_bytes());
+            mapping.write(
+                slot.writable,
+                slot.offset + *offset as usize,
+                &address.to_ne_bytes(),
+            );
         }
     }
 }
 
-/// Links each placed function's code against the addresses of the functions and of the records.
-fn link_code(layout: &Layout, mapping: &Mapping) -> Result<(), String> {
-    for place in &layout.placed {
-        let linked =
-            place.code.link(
-                mapping.address(place.offset),
-                |namespace, key| match namespace {
-                    NATIVE_FUNCTION_NAMESPACE => layout.addresses.get(key as usize).copied(),
-                    NATIVE_DATA_NAMESPACE => {
-                        layout.data.get(key as usize).map(|at| mapping.address(*at))
-                    }
-                    _ => None,
-                },
-            )?;
-        mapping.write(place.offset, &linked);
+/// Links each placed function's code against the addresses of the functions and of the records,
+/// emitting local veneers for out-of-range AArch64 direct calls.
+fn link_code(layout: &Layout, mapping: &mut Mapping) -> Result<(), String> {
+    let data_addresses: Vec<u64> = layout
+        .data
+        .iter()
+        .map(|slot| mapping.address(slot.writable, slot.offset))
+        .collect();
+    let place_addresses: Vec<u64> = layout
+        .placed
+        .iter()
+        .map(|place| mapping.address(false, place.offset))
+        .collect();
+    let veneers_base = mapping.address(false, layout.veneers_offset);
+    let exec = mapping.code_slice_mut(layout.code_end);
+    let (code_out, veneer_out) = exec.split_at_mut(layout.veneers_offset);
+    let mut veneers = veneers_at(veneers_base, veneer_out);
+    let mut seen = Vec::new();
+    for (place, &address) in layout.placed.iter().zip(&place_addresses) {
+        let linked = place.code.link_through(
+            address,
+            |namespace, key| resolve_symbol(namespace, key, &layout.addresses, &data_addresses),
+            |target| cached_veneer(&mut seen, &mut veneers, target),
+        )?;
+        code_out[place.offset..place.offset + linked.len()].copy_from_slice(&linked);
     }
     Ok(())
+}
+
+fn resolve_symbol(
+    namespace: u32,
+    key: u32,
+    addresses: &[u64],
+    data_addresses: &[u64],
+) -> Option<u64> {
+    match namespace {
+        NATIVE_FUNCTION_NAMESPACE => addresses.get(key as usize).copied(),
+        NATIVE_DATA_NAMESPACE => data_addresses.get(key as usize).copied(),
+        _ => None,
+    }
+}
+
+fn cached_veneer(seen: &mut Vec<(u64, u64)>, veneers: &mut Veneers<'_>, target: u64) -> u64 {
+    if let Some(&(_, stub)) = seen.iter().find(|&&(dst, _)| dst == target) {
+        return stub;
+    }
+    let stub = veneers.emit(target);
+    seen.push((target, stub));
+    stub
 }
 
 /// Writes each record's function addresses (a dispatch table's entries) and record addresses (the root table's
@@ -210,28 +299,39 @@ fn write_addresses(
     layout: &Layout,
     mapping: &Mapping,
 ) -> Result<(), String> {
-    for (record, at) in records.iter().zip(&layout.data) {
+    for (record, slot) in records.iter().zip(&layout.data) {
         for entry in &record.function_addresses {
             let address = layout
                 .addresses
                 .get(entry.function as usize)
                 .copied()
                 .ok_or("a record's address of no function")?;
-            mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
+            mapping.write(
+                slot.writable,
+                slot.offset + entry.offset as usize,
+                &address.to_ne_bytes(),
+            );
         }
         for entry in &record.data_addresses {
             let target = layout
                 .data
                 .get(entry.data as usize)
                 .ok_or("a record's address of no record")?;
-            let address = mapping.address(*target).wrapping_add_signed(entry.addend);
-            mapping.write(at + entry.offset as usize, &address.to_ne_bytes());
+            let address = mapping
+                .address(target.writable, target.offset)
+                .wrapping_add_signed(entry.addend);
+            mapping.write(
+                slot.writable,
+                slot.offset + entry.offset as usize,
+                &address.to_ne_bytes(),
+            );
         }
     }
     Ok(())
 }
 
-/// The program placed: each import resolved to its edge row, each compiled definition after the last.
+/// The program placed: each import resolved to its edge row, each compiled definition after the last,
+/// followed by AArch64 far-call veneers where needed.
 fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layout, String> {
     let addresses = edge_addresses(imports, compiled.len())?;
     let mut layout = Layout {
@@ -239,6 +339,9 @@ fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layo
         placed: Vec::new(),
         data: Vec::new(),
         size: 0,
+        veneers_offset: 0,
+        veneers_bytes: 0,
+        code_end: 0,
         main: None,
     };
     for Compiled {
@@ -263,7 +366,34 @@ fn lay_out(imports: Vec<NativeFunction>, compiled: Vec<Compiled>) -> Result<Layo
             offset,
         });
     }
+    finish_code_layout(&mut layout);
     Ok(layout)
+}
+
+fn finish_code_layout(layout: &mut Layout) {
+    let bytes = veneer_bytes(&layout.placed);
+    if bytes > 0 {
+        layout.size = layout.size.next_multiple_of(VENEER_BYTES);
+    }
+    layout.veneers_offset = layout.size;
+    layout.veneers_bytes = bytes;
+    layout.size += bytes;
+    layout.code_end = layout.size;
+}
+
+fn veneer_bytes(placed: &[Placed]) -> usize {
+    if !cfg!(target_arch = "aarch64") {
+        return 0;
+    }
+    let mut targets: Vec<(u32, u32, i64)> = placed
+        .iter()
+        .flat_map(|place| place.code.relocations.iter())
+        .filter(|reloc| reloc.is_arm64_call())
+        .map(|reloc| (reloc.namespace, reloc.key, reloc.addend))
+        .collect();
+    targets.sort_unstable();
+    targets.dedup();
+    targets.len() * VENEER_BYTES
 }
 
 /// The address of each declaration: the imports' edge rows, then a zero for each of the `definitions` placed after.
@@ -280,80 +410,4 @@ fn edge_addresses(imports: Vec<NativeFunction>, definitions: usize) -> Result<Ve
     }
     addresses.resize(addresses.len() + definitions, 0);
     Ok(addresses)
-}
-
-/// A private mapping written, then sealed executable; it lives as long as the process.
-struct Mapping {
-    base: *mut u8,
-    size: usize,
-}
-
-#[cfg(target_os = "linux")]
-const MAP_FIXED_NOREPLACE: i32 = libc::MAP_FIXED_NOREPLACE;
-#[cfg(not(target_os = "linux"))]
-const MAP_FIXED_NOREPLACE: i32 = 0;
-
-impl Mapping {
-    fn new(size: usize) -> Result<Self, String> {
-        // SAFETY: fresh private anonymous mappings at addresses nothing else holds.
-        let map = |at: usize, fixed: i32| unsafe {
-            libc::mmap(
-                at as *mut libc::c_void,
-                size,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | fixed,
-                -1,
-                0,
-            )
-        };
-        // `IMAGE_BASE` where it is free; anywhere otherwise (valgrind places mappings itself).
-        let base = match map(IMAGE_BASE, MAP_FIXED_NOREPLACE) {
-            libc::MAP_FAILED => map(0, 0),
-            base => base,
-        };
-        if base == libc::MAP_FAILED {
-            return Err("no memory for the program's code".into());
-        }
-        Ok(Self {
-            base: base.cast(),
-            size,
-        })
-    }
-
-    fn address(&self, offset: usize) -> u64 {
-        self.base as u64 + offset as u64
-    }
-
-    fn write(&self, offset: usize, bytes: &[u8]) {
-        // SAFETY: the layout keeps every write inside the mapping, which is still writable.
-        unsafe {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.base.add(offset), bytes.len())
-        };
-    }
-
-    /// Makes the mapping executable and read-only, but for the pages of its writable records (`writable`), which
-    /// stay readable and writable.
-    fn seal(&self, writable: std::ops::Range<usize>) -> Result<(), String> {
-        // SAFETY: the whole mapping, which this owns, then pages inside it.
-        let sealed = unsafe {
-            libc::mprotect(
-                self.base.cast(),
-                self.size,
-                libc::PROT_READ | libc::PROT_EXEC,
-            )
-        } == 0
-            && (writable.is_empty()
-                || unsafe {
-                    libc::mprotect(
-                        self.base.add(writable.start).cast(),
-                        writable.len(),
-                        libc::PROT_READ | libc::PROT_WRITE,
-                    )
-                } == 0);
-        if sealed {
-            Ok(())
-        } else {
-            Err("the program's code cannot be made executable".into())
-        }
-    }
 }

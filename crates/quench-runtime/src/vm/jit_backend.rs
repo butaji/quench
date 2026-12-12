@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 
+pub mod builder;
+pub mod code_memory;
 pub mod code_sites;
 mod isa;
 pub mod relocatable_code;
@@ -18,7 +20,6 @@ mod select;
 pub mod site_layout;
 mod worker;
 pub use isa::{IsaBaseline, NativeTarget};
-pub mod builder;
 #[allow(unused_imports)]
 pub use worker::{OffThread, run_in_background};
 

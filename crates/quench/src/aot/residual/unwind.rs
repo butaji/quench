@@ -314,10 +314,58 @@ pub(crate) unsafe fn resume_fault(context: *mut u8, error: usize) -> bool {
     }
 }
 
+/// Where Darwin's `ucontext_t` holds `uc_mcontext` and the ARM64 thread-state registers inside it.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(super) mod darwin_context {
+    /// Byte offset of `uc_mcontext` inside `struct __darwin_ucontext`.
+    pub(crate) const UC_MCONTEXT: usize = 48;
+    /// Byte offset of `__ss` (`__darwin_arm_thread_state64`) inside `struct __darwin_mcontext64`.
+    pub(crate) const MCONTEXT_SS: usize = 16;
+    const REGISTER_BYTES: usize = size_of::<u64>();
+    pub(crate) const PAYLOAD: usize = MCONTEXT_SS;
+    pub(crate) const FP: usize = MCONTEXT_SS + 29 * REGISTER_BYTES;
+    pub(crate) const LINK: usize = MCONTEXT_SS + 30 * REGISTER_BYTES;
+    pub(crate) const SP: usize = MCONTEXT_SS + 31 * REGISTER_BYTES;
+    pub(crate) const PC: usize = MCONTEXT_SS + 32 * REGISTER_BYTES;
+}
+
+/// Resumes a fault in the image's code on macOS AArch64 (`ucontext_t` -> `uc_mcontext` -> `__ss`),
+/// where an implicit null dereference traps at `pc` with leaf return in `lr`.
+///
+/// # Safety
+/// `context` must be the `ucontext_t` the kernel passed for a fault in the image's code.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) unsafe fn resume_fault(context: *mut u8, error: usize) -> bool {
+    if context.is_null() {
+        return false;
+    }
+    // SAFETY: the caller's contract: `context` points to a valid Darwin `ucontext_t`.
+    unsafe {
+        let mcontext = *context.add(darwin_context::UC_MCONTEXT).cast::<*mut u8>();
+        if mcontext.is_null() {
+            return false;
+        }
+        let word = |offset: usize| mcontext.add(offset).cast::<usize>();
+        let (pc, fp, leaf_return) = (
+            *word(darwin_context::PC),
+            *word(darwin_context::FP),
+            *word(darwin_context::LINK),
+        );
+        let Some(resume) = table().resume_fault(pc, leaf_return, fp) else {
+            return false;
+        };
+        *word(darwin_context::PC) = resume.pc;
+        *word(darwin_context::SP) = resume.sp;
+        *word(darwin_context::FP) = resume.fp;
+        *word(darwin_context::PAYLOAD) = error;
+        true
+    }
+}
+
 /// No handler resumes a fault where the signal context's layout is not known here: the fault ends the run.
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(not(any(
+    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+    all(target_os = "macos", target_arch = "aarch64")
 )))]
 pub(crate) unsafe fn resume_fault(_context: *mut u8, _error: usize) -> bool {
     false

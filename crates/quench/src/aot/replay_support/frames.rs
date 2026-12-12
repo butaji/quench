@@ -41,35 +41,46 @@ pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
     )
 }
 
-/// `quench_arena_allocate_preserving` on aarch64: saves x1-x18, the link register and every vector register whole.
+/// `quench_arena_allocate_preserving` on aarch64: saves x1-x17 (and x18 on non-Apple targets,
+/// where x18 is not platform-reserved), the link register, and every vector register whole.
 #[cfg(target_arch = "aarch64")]
-#[unsafe(naked)]
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
-    core::arch::naked_asm!(
-        "stp x16, x17, [sp, #-16]!",
-        "stp x1, x2, [sp, #-16]!", "stp x3, x4, [sp, #-16]!", "stp x5, x6, [sp, #-16]!",
-        "stp x7, x8, [sp, #-16]!", "stp x9, x10, [sp, #-16]!", "stp x11, x12, [sp, #-16]!",
-        "stp x13, x14, [sp, #-16]!", "stp x15, x18, [sp, #-16]!", "stp x30, xzr, [sp, #-16]!",
-        "stp q0, q1, [sp, #-32]!", "stp q2, q3, [sp, #-32]!", "stp q4, q5, [sp, #-32]!", "stp q6, q7, [sp, #-32]!",
-        "stp q8, q9, [sp, #-32]!", "stp q10, q11, [sp, #-32]!", "stp q12, q13, [sp, #-32]!",
-        "stp q14, q15, [sp, #-32]!", "stp q16, q17, [sp, #-32]!", "stp q18, q19, [sp, #-32]!",
-        "stp q20, q21, [sp, #-32]!", "stp q22, q23, [sp, #-32]!", "stp q24, q25, [sp, #-32]!",
-        "stp q26, q27, [sp, #-32]!", "stp q28, q29, [sp, #-32]!", "stp q30, q31, [sp, #-32]!",
-        "bl {row}",
-        "ldp q30, q31, [sp], #32", "ldp q28, q29, [sp], #32", "ldp q26, q27, [sp], #32", "ldp q24, q25, [sp], #32",
-        "ldp q22, q23, [sp], #32", "ldp q20, q21, [sp], #32", "ldp q18, q19, [sp], #32", "ldp q16, q17, [sp], #32",
-        "ldp q14, q15, [sp], #32", "ldp q12, q13, [sp], #32", "ldp q10, q11, [sp], #32", "ldp q8, q9, [sp], #32",
-        "ldp q6, q7, [sp], #32", "ldp q4, q5, [sp], #32", "ldp q2, q3, [sp], #32", "ldp q0, q1, [sp], #32",
-        "ldp x30, xzr, [sp], #16",
-        "ldp x15, x18, [sp], #16", "ldp x13, x14, [sp], #16", "ldp x11, x12, [sp], #16",
-        "ldp x9, x10, [sp], #16", "ldp x7, x8, [sp], #16", "ldp x5, x6, [sp], #16",
-        "ldp x3, x4, [sp], #16", "ldp x1, x2, [sp], #16",
-        "ldp x16, x17, [sp], #16",
-        "ret",
-        row = sym super::arena::arena_allocate,
-    )
+macro_rules! define_aarch64_preserving {
+    ($stp_x18:literal, $ldp_x18:literal) => {
+        #[unsafe(naked)]
+        #[unsafe(no_mangle)]
+        pub(super) unsafe extern "C" fn quench_arena_allocate_preserving() {
+            core::arch::naked_asm!(
+                "stp x16, x17, [sp, #-16]!",
+                "stp x1, x2, [sp, #-16]!", "stp x3, x4, [sp, #-16]!", "stp x5, x6, [sp, #-16]!",
+                "stp x7, x8, [sp, #-16]!", "stp x9, x10, [sp, #-16]!", "stp x11, x12, [sp, #-16]!",
+                "stp x13, x14, [sp, #-16]!", $stp_x18, "stp x30, xzr, [sp, #-16]!",
+                "stp q0, q1, [sp, #-32]!", "stp q2, q3, [sp, #-32]!", "stp q4, q5, [sp, #-32]!", "stp q6, q7, [sp, #-32]!",
+                "stp q8, q9, [sp, #-32]!", "stp q10, q11, [sp, #-32]!", "stp q12, q13, [sp, #-32]!",
+                "stp q14, q15, [sp, #-32]!", "stp q16, q17, [sp, #-32]!", "stp q18, q19, [sp, #-32]!",
+                "stp q20, q21, [sp, #-32]!", "stp q22, q23, [sp, #-32]!", "stp q24, q25, [sp, #-32]!",
+                "stp q26, q27, [sp, #-32]!", "stp q28, q29, [sp, #-32]!", "stp q30, q31, [sp, #-32]!",
+                "bl {row}",
+                "ldp q30, q31, [sp], #32", "ldp q28, q29, [sp], #32", "ldp q26, q27, [sp], #32", "ldp q24, q25, [sp], #32",
+                "ldp q22, q23, [sp], #32", "ldp q20, q21, [sp], #32", "ldp q18, q19, [sp], #32", "ldp q16, q17, [sp], #32",
+                "ldp q14, q15, [sp], #32", "ldp q12, q13, [sp], #32", "ldp q10, q11, [sp], #32", "ldp q8, q9, [sp], #32",
+                "ldp q6, q7, [sp], #32", "ldp q4, q5, [sp], #32", "ldp q2, q3, [sp], #32", "ldp q0, q1, [sp], #32",
+                "ldp x30, xzr, [sp], #16",
+                $ldp_x18, "ldp x13, x14, [sp], #16", "ldp x11, x12, [sp], #16",
+                "ldp x9, x10, [sp], #16", "ldp x7, x8, [sp], #16", "ldp x5, x6, [sp], #16",
+                "ldp x3, x4, [sp], #16", "ldp x1, x2, [sp], #16",
+                "ldp x16, x17, [sp], #16",
+                "ret",
+                row = sym super::arena::arena_allocate,
+            )
+        }
+    };
 }
+
+#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+define_aarch64_preserving!("stp x15, xzr, [sp, #-16]!", "ldp x15, xzr, [sp], #16");
+
+#[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
+define_aarch64_preserving!("stp x15, x18, [sp, #-16]!", "ldp x15, x18, [sp], #16");
 
 /// The site edge row (`lower::Edge::Sites`): registers the site table and the collector's roots, the entry's frame
 /// pointer going as the third argument.
