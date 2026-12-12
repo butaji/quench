@@ -216,7 +216,8 @@ pub fn sign<S: NumericStage>(stage: &mut S, number: S::Word) -> S::Word {
 
 /// `2^52`, the binary64 whose unit in the last place is one: adding it to a binary64 in `[0, 2^52)` leaves no
 /// fraction bits, so the addition itself rounds the value to an integer, ties to even.
-const ROUNDING_BIAS: f64 = power_of_two(BINARY64.fraction_bits as i32);
+const ROUNDING_BIAS: f64 =
+    crate::float_layout::power_of_two(crate::float_layout::BINARY64.fraction_bits as i32);
 
 /// ToUint8Clamp of the binary64 `number`, the one body the interpreter (`Concrete::clamp_u8`), the b-jit stencil
 /// (`units::clamp_u8`) and `number_to_uint8_clamp` share: NaN and anything at or below zero give 0, `u8::MAX` and

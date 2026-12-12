@@ -3,13 +3,14 @@
 // runtime's own are of the value (`crate::units::to_int32`, `Concrete::clamp_u8`), and the runtime's
 // `stencil_units_match` test holds the two to one another.
 
-/// The fraction's bits, and the exponent's, of a binary64.
-const FRACTION_BITS: u32 = f64::MANTISSA_DIGITS - 1;
-const EXPONENT_BITS: u32 = u64::BITS - 1 - FRACTION_BITS;
-const EXPONENT_MASK: u64 = (1 << EXPONENT_BITS) - 1;
+use crate::float_layout::BINARY64;
+
+/// The fraction's bits of a binary64, and its exponent field, unshifted.
+const FRACTION_BITS: u32 = BINARY64.fraction_bits;
+const EXPONENT_MASK: u64 = BINARY64.exponent_mask();
 /// The exponent of 1.0, and the fraction's implicit leading bit.
-const EXPONENT_BIAS: i32 = f64::MAX_EXP - 1;
-const IMPLICIT_BIT: u64 = 1 << FRACTION_BITS;
+const EXPONENT_BIAS: i32 = BINARY64.bias();
+const IMPLICIT_BIT: u64 = BINARY64.implicit_bit();
 
 /// A finite or infinite binary64 as its sign, its unbiased exponent and its 53-bit significand: the
 /// value is `significand * 2^(exponent - FRACTION_BITS)`. NaN has the largest exponent, as an infinity does.
@@ -23,7 +24,7 @@ pub(crate) struct Unpacked {
 pub(crate) fn unpack(bits: u64) -> Unpacked {
     let biased = (bits >> FRACTION_BITS) & EXPONENT_MASK;
     Unpacked {
-        negative: bits >> (u64::BITS - 1) != 0,
+        negative: bits & BINARY64.sign_bit() != 0,
         exponent: biased as i32 - EXPONENT_BIAS,
         significand: (bits & (IMPLICIT_BIT - 1)) | IMPLICIT_BIT,
     }
