@@ -16,10 +16,12 @@ struct Rounds {
     unboxed: Option<String>,
 }
 
-/// Sets the solve's run-wide state from `program` and `host` (the stdin, heap and unbound state, the thresholds, the
-/// work budget), and returns the program's instruction count.
-fn begin_solve(program: &mut ResidualProgram, host: Host) -> usize {
-    crate::aot::residual::heap::begin(matches!(host, Host::Engine));
+/// Sets the solve's run-wide state from `program` (the unbound state, the thresholds, the work budget), and returns the
+/// program's instruction count and the run of an image `host` runs, which every solve of it shares.
+fn begin_solve(
+    program: &mut ResidualProgram,
+    host: Host,
+) -> (usize, std::rc::Rc<crate::aot::residual::heap::Run>) {
     set_thresholds(program);
     crate::aot::residual::kinds::HOLDERS.with(|holders| holders.borrow_mut().clear());
     let instructions: usize = (0..program.function_count())
@@ -33,7 +35,7 @@ fn begin_solve(program: &mut ResidualProgram, host: Host) -> usize {
         )
     });
     UNBOUND.with(|cell| *cell.borrow_mut() = crate::aot::residual::unbound_atoms(program));
-    instructions
+    (instructions, crate::aot::residual::heap::Run::of(host))
 }
 
 /// The bodies of the next round over `rounds`' copies and enumerations, with the enumerations a retry keeps and the
@@ -69,14 +71,19 @@ pub(super) fn analyze_copies(
     program: &mut ResidualProgram,
     host: Host,
 ) -> Result<Analysis, String> {
-    let instructions = begin_solve(program, host);
+    let (instructions, run) = begin_solve(program, host);
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut rounds = Rounds::default();
     let first = loop {
         let mut splits = Vec::new();
         let (bodies, kept, count) = bodies_of_round(program, &mut rounds);
-        match analyze_bodies(program, bodies.overwriting(&rounds.overwrites), &mut splits, host) {
+        match analyze_bodies(
+            program,
+            bodies.overwriting(&rounds.overwrites),
+            &mut splits,
+            &run,
+        ) {
             Ok(analysis)
                 if crate::aot::residual::enumerate::unrolled_as_proved(
                     &analysis,
@@ -174,6 +181,6 @@ fn finish(
     crate::aot::residual::unread::fold_unread(program, &mut solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
     WIDENING.with(|cell| cell.set(Widening::Every));
-    solved.facts.restarts = crate::aot::residual::heap::assumed();
+    solved.facts.restarts = solved.facts.run.assumed();
     Ok(solved)
 }
