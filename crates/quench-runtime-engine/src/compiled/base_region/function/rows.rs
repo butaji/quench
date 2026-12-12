@@ -28,33 +28,29 @@ pub(crate) fn lowered(
     (instruction, returning): (WideInstruction, bool),
     (facts, helpers): (Facts, LaneHelpers),
 ) -> Decoded {
-    let plain = instruction.result_flags() == 0;
     if instruction.op().raises()
         && let Some(caught) = throws::caught(sites.function, (pc, sites.registers), instruction)
     {
         return caught;
     }
     if let Some(form) = CallForm::of(instruction) {
-        let shape = CallShape {
+        let shape = method_call(sites, pc, instruction, returning).unwrap_or_else(|| CallShape {
             returning,
             ..CallShape::of(pc, instruction, form)
-        };
-        let shape = method_call(sites, pc, instruction, returning).unwrap_or(shape);
+        });
         return Decoded::step(Step::Call(shape), Some(shape.result));
     }
-    match () {
-        _ if let Some(source) = quench_runtime::staged::meaning_facts::returned_register(
-            quench_runtime::staged::meaning::performed(instruction).as_ref(),
-        ) && plain
-            && source < sites.registers =>
-        {
-            returned(source)
-        }
-        _ => Decoded {
-            own_step: own_step(instruction),
-            ..locals::fast_row(sites.function, sites.id, instruction, sites.ending)
-                .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
-        },
+    if let Some(source) = quench_runtime::staged::meaning_facts::returned_register(
+        quench_runtime::staged::meaning::performed(instruction).as_ref(),
+    ) && instruction.result_flags() == 0
+        && source < sites.registers
+    {
+        return returned(source);
+    }
+    Decoded {
+        own_step: own_step(instruction),
+        ..locals::fast_row(sites.function, sites.id, instruction, sites.ending)
+            .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
     }
 }
 
