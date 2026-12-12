@@ -250,7 +250,9 @@ impl Vm {
         outcome
     }
 
-    fn coroutine_user_entry(
+    /// The same-realm, non-async, non-generator, non-class-constructor user function `callee`
+    /// resolves to, with the program that owns its code when that is not the active program.
+    pub(super) fn coroutine_user_entry(
         &self,
         p: &ResidualProgram,
         callee: Value,

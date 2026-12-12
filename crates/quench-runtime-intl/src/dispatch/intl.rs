@@ -134,8 +134,8 @@ impl Vm {
         match native {
             Native::IntlGetCanonicalLocales
             | Native::IntlSupportedValuesOf
-            | Native::IntlLocale
-            | Native::IntlLocaleToString
+            | Native::IntlLocale => self.intl_namespace_native(p, native, args),
+            Native::IntlLocaleToString
             | Native::IntlLocaleMaximize
             | Native::IntlLocaleMinimize
             | Native::IntlLocaleGetCalendars
@@ -156,7 +156,7 @@ impl Vm {
             | Native::IntlLocaleCaseFirstGetter
             | Native::IntlLocaleFirstDayOfWeekGetter
             | Native::IntlLocaleNumberingSystemGetter
-            | Native::IntlLocaleNumericGetter => self.intl_namespace_native(p, native, this, args),
+            | Native::IntlLocaleNumericGetter => self.intl_locale_native(p, native, this),
             Native::IntlDateTimeFormat => self.intl_date_time_format_call(p, this, args),
             _ => self.intl_locale_date_more2_route(p, native, this, args),
         }

@@ -8,8 +8,6 @@
 //! closure makes the environment, and its slot there after (`ParameterHome`), as a captured
 //! `arguments` object does.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::ParameterHome;
 

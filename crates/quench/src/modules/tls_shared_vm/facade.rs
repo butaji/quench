@@ -271,19 +271,10 @@ fn validate_options(context: &mut NativeContext<'_>, value: RootId) -> Result<()
         } else {
             format!(">= -{MAX_SAFE_INTEGER} && <= {MAX_SAFE_INTEGER}")
         };
-        let error = context.range_error_rooted(&format!(
+        let message = format!(
             "The value of \"secureOptions\" is out of range. It must be {rule}. Received {received}"
-        ))?;
-        super::super::node_errors_shared_vm::decorate_range_error(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        )?;
-        super::super::node_errors_shared_vm::hide_range_error(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        )?;
+        );
+        let error = super::super::node_errors_shared_vm::out_of_range_error(context, &message)?;
         return Err(context.throw(error));
     }
     Ok(())

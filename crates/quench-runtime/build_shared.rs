@@ -64,10 +64,16 @@ pub fn sibling_calls() -> bool {
         && SIBLING_CALL_ARCHES.contains(&arch.as_str())
 }
 
+/// The optimization level that keeps every call a call (`cfg(quench_unoptimized)`): there each
+/// inlined copy keeps its own stack slots, so the staged rows' inline-always helpers stay out of
+/// line, or `run_row`'s frame outgrows a compile thread's stack (`test_support::COMPILE_STACK_BYTES`).
+const UNOPTIMIZED_OPT_LEVEL: &str = "0";
+
 /// Declares the cfgs both crates read and sets the lane ones this build selects.
 pub fn lane_cfgs() {
     println!("cargo::rustc-check-cfg=cfg(quench_lane_tail_calls)");
     println!("cargo::rustc-check-cfg=cfg(quench_profiled)");
+    println!("cargo::rustc-check-cfg=cfg(quench_unoptimized)");
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
     println!("cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))");
     println!("cargo::rerun-if-changed=build.rs");
@@ -76,6 +82,9 @@ pub fn lane_cfgs() {
         .any(|feature| env::var_os(format!("CARGO_FEATURE_{feature}")).is_some())
     {
         println!("cargo::rustc-cfg=quench_profiled");
+    }
+    if env::var("OPT_LEVEL").is_ok_and(|level| level == UNOPTIMIZED_OPT_LEVEL) {
+        println!("cargo::rustc-cfg=quench_unoptimized");
     }
     if sibling_calls() {
         println!("cargo::rustc-cfg=quench_lane_tail_calls");

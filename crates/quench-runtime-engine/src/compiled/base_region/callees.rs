@@ -14,8 +14,6 @@ use super::call_plan::builtin::{self, BuiltinCall};
 use super::call_plan::inline::{Callee, Context, InlineSite};
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::Function;
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;

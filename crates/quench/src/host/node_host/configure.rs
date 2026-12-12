@@ -75,18 +75,4 @@ impl NodeHost {
         Ok(self)
     }
 
-    pub fn with_output_sink(self, sink: NodeOutputSink) -> Self {
-        self.shared_state.borrow_mut().output = Some(sink);
-        self
-    }
-
-    pub fn with_stdout_sink(self, sink: NodeOutputSink) -> Self {
-        self.shared_state.borrow_mut().stdout_output = Some(sink);
-        self
-    }
-
-    pub fn with_initial_node_options(self, options: Option<String>) -> Self {
-        self.shared_state.borrow_mut().config.node_options = options;
-        self
-    }
 }

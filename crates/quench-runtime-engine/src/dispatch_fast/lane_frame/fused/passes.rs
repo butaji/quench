@@ -3,8 +3,6 @@
 //! so the per-bytecode handlers they install (`fused.rs`) stay in their own codegen units.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[path = "passes/chains.rs"]
 mod chains;

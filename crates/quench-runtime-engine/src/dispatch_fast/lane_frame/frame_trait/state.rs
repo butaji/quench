@@ -132,32 +132,10 @@ impl<const ACC: u8> LaneFrame<ACC> {
         _proof: (),
     ) -> Option<u64> {
         let host = self.host?;
-        // SAFETY: the maker was made for the lane context this frame runs in; a window's closure is
-        // made over the window's scope, at the record's ip (`ScopeReads::closure`).
-        let value = match (self.scope, &allocation) {
-            (Some(scope), Allocation::Closure { .. }) => unsafe {
-                if scope.window_closure {
-                    crate::dispatch_fast::window_closure_into(
-                        scope.context,
-                        self.registers,
-                        scope.ip,
-                        scope.function,
-                        scope.window,
-                    )
-                } else {
-                    crate::dispatch_fast::scoped_names::scoped_closure_into(
-                        scope.context,
-                        self.registers,
-                        scope.ip,
-                        scope.function,
-                        scope.window,
-                    )
-                }
-            }?,
-            _ => unsafe {
-                super::super::lane_values::allocation_in_lane(host.cx, self.registers, allocation)
-            }?,
-        };
+        // SAFETY: the maker was made for the lane context this frame runs in, and the scope was read for
+        // the record's ip (`ScopeReads::closure`).
+        let value =
+            unsafe { allocation_value(self.scope, host.cx, self.registers, allocation) }?;
         self.registers.set(destination, value);
         Some(value.to_bits())
     }

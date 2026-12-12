@@ -1,7 +1,5 @@
 use super::super::declared::EntryGuard;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// An entry row: its stencil and hole values, and where its miss goes. A Number guard's miss is its
 /// taken successor; a declared test's (`Heap::Declared`) is its exit 0. Either leaves to the failed entry.

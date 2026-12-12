@@ -27,6 +27,17 @@ pub(in crate::vm) enum RowRun {
     Stop(Result<StepResult, JsError>),
 }
 
+impl RowRun {
+    /// The step a staged row reports when it completed or stopped the frame; `None` when it declined.
+    pub(in crate::vm) fn completed(self) -> Option<Result<StepResult, JsError>> {
+        match self {
+            RowRun::Done(_) => Some(Ok(StepResult::Continue)),
+            RowRun::Stop(stop) => Some(stop),
+            RowRun::Declined => None,
+        }
+    }
+}
+
 /// The running frame's register file and local slots, and the VM the row's calls answer through,
 /// borrowed for one staged row.
 pub(in crate::vm) struct InterpreterFrame<'a> {

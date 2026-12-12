@@ -3,7 +3,7 @@
 
 use super::errors;
 use super::state::{self, bits, change, raw_bits};
-use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};
+use super::{attempt, define_methods, emit, intrinsic, tick, utils, Key, Slot, Tick};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, set_capture, Context, Outcome, THIRD_ARGUMENT,
 };
@@ -16,6 +16,29 @@ pub(crate) use construct::{
     construct_done, construct_export, construct_if_defined, construct_tick, on_construct,
     on_constructed,
 };
+
+/// The `_undestroy` and `_destroy` defaults each stream half defines beside its `destroy`.
+pub(super) fn define_default_destroy_methods(
+    c: &mut Context<'_>,
+    prototype: RootId,
+) -> Result<(), RootedError> {
+    define_methods(
+        c,
+        prototype,
+        &[
+            (
+                Key::Name("_undestroy"),
+                crate::host::shared_vm::marked_operation!("streamUndestroy"),
+                "undestroy",
+            ),
+            (
+                Key::Name("_destroy"),
+                crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
+                "",
+            ),
+        ],
+    )
+}
 
 /// The `called` slot of `onDestroy`'s captures: `[stream, callback, called]`.
 const CALLED_CAPTURE: usize = 2;

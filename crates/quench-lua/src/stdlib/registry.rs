@@ -118,6 +118,7 @@ const INTRINSIC_NAMES: &[(&[u8], HostIntrinsic)] = &[
     (b"tbl_insert", HostIntrinsic::SequenceAppendOneBased),
     (b"tbl_concat", HostIntrinsic::SequenceConcatOneBased),
     (b"str_sub", HostIntrinsic::StringSliceOneBased),
+    (b"setmetatable", HostIntrinsic::SetMetaDescriptor),
 ];
 
 const fn intrinsic_for_name(name: &[u8]) -> Option<HostIntrinsic> {

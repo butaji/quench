@@ -27,16 +27,11 @@ impl Vm {
             epoch_nanoseconds,
         )?;
         let epoch_nanoseconds = date_epoch + time_delta_nanoseconds(&duration);
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds,
-                time_zone,
-                calendar,
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone,
+            calendar,
+        })
     }
 
     /// The duration argument and overflow option of ZonedDateTime add and subtract, with the
@@ -156,16 +151,11 @@ impl Vm {
         else {
             return Ok(Value::NULL);
         };
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds: transition,
-                time_zone,
-                calendar,
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds: transition,
+            time_zone,
+            calendar,
+        })
     }
 
     /// The direction of a transition search: a string, or the `direction` of an options object.
@@ -212,16 +202,11 @@ impl Vm {
         }
         let midnight = round_zoned_date_time_day(epoch_nanoseconds, &time_zone, "trunc")
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds: midnight,
-                time_zone,
-                calendar,
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds: midnight,
+            time_zone,
+            calendar,
+        })
     }
 }
 

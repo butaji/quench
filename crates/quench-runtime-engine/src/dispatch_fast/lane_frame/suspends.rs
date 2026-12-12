@@ -8,8 +8,6 @@
 //! exact PC for the general path to make the whole step. The handler chooses how the activation
 //! suspends (`Suspender`) before the row runs, so the frame never declines the effect itself.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::{DelegationStep, Suspending, Suspension, YieldConversion};
 use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 

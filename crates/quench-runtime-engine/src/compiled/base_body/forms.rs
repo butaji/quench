@@ -2,8 +2,6 @@
 //! that holds it runs as the interpreter does, with the interpreter's step behind a fast arm.
 use super::tests::{run_after, run_both, run_in};
 use crate::compiled::base_region::fast_rows;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use quench_runtime::JitMode;
 use quench_runtime::bytecode::Op as Opcode;

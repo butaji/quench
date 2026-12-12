@@ -40,17 +40,7 @@ fn store_parser_options(
     server: RootId,
     options: RootId,
 ) -> Result<(), RootedError> {
-    let max_header_size = get(c, options, "maxHeaderSize")?;
-    if !is_undefined(c, max_header_size) {
-        let maximum = c.number(MAX_SAFE_INTEGER);
-        crate::modules::util_shared_vm::validate_integer(
-            c,
-            max_header_size,
-            "maxHeaderSize",
-            0.0,
-            maximum,
-        )?;
-    }
+    let max_header_size = crate::modules::http_shared_vm::validated_max_header_size(c, options)?;
     put(c, server, "maxHeaderSize", max_header_size)?;
     let insecure = get(c, options, "insecureHTTPParser")?;
     validate_boolean(c, insecure, "options.insecureHTTPParser")?;

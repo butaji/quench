@@ -41,7 +41,7 @@ impl Vm {
         }
     }
 
-    /// The Set natives, and the weak collection natives after them.
+    /// The Set natives, the weak collection natives, then the iterator natives.
     fn call_set_or_weak_native(
         &mut self,
         p: &ResidualProgram,
@@ -72,74 +72,7 @@ impl Vm {
             | Native::WeakSetAdd
             | Native::WeakSetDelete
             | Native::WeakRefDeref => self.collection_weak_native(p, native, this, args),
-            _ => self.call_iterator_native(p, native, this, args),
-        }
-    }
-
-    /// The iterator protocol, helper and prototype natives, and the iterator completion and
-    /// generator natives after them.
-    fn call_iterator_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::IteratorNext
-            | Native::StringIteratorNext
-            | Native::RegExpStringIteratorNext
-            | Native::IteratorProtocolNext
-            | Native::IteratorProtocolReturn
-            | Native::IteratorFrom
-            | Native::IteratorDispose
-            | Native::IteratorHelperNext
-            | Native::IteratorHelperReturn
-            | Native::IteratorMap
-            | Native::IteratorFilter
-            | Native::IteratorTake
-            | Native::IteratorDrop
-            | Native::IteratorFlatMap
-            | Native::IteratorReduce
-            | Native::IteratorToArray
-            | Native::IteratorForEach
-            | Native::IteratorEvery
-            | Native::IteratorFind
-            | Native::IteratorSome
-            | Native::IteratorConcat
-            | Native::IteratorZip
-            | Native::IteratorZipKeyed => self.collection_iterator_native(p, native, this, args),
-            _ => self.call_iterator_completion_native(p, native, this, args),
-        }
-    }
-
-    /// The `Iterator.prototype` accessors, the iterator completion natives (`next` of array
-    /// iterators, `close`, `return`, `throw`) and the generator natives.
-    fn call_iterator_completion_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::IteratorPrototypeConstructorGetter
-            | Native::IteratorPrototypeToStringTagGetter
-            | Native::IteratorPrototypeConstructorSetter
-            | Native::IteratorPrototypeToStringTagSetter
-            | Native::ArrayIteratorNext
-            | Native::IteratorClose
-            | Native::IteratorSelf
-            | Native::AsyncIteratorSelf
-            | Native::IteratorReturn
-            | Native::IteratorThrow
-            | Native::GeneratorNext
-            | Native::GeneratorReturn
-            | Native::GeneratorThrow
-            | Native::AsyncGeneratorNext
-            | Native::AsyncGeneratorReturn
-            | Native::AsyncGeneratorThrow => self.collection_iterator_native(p, native, this, args),
-            _ => Err(JsError("invalid collection native".into())),
+            _ => self.collection_iterator_native(p, native, this, args),
         }
     }
 

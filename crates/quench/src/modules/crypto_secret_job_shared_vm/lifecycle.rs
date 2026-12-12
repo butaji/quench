@@ -1,6 +1,7 @@
 //! Teardown, pruning and the startup snapshot of crypto job state.
 use super::*;
 use crate::host::NodeHost;
+use crate::modules::js::remove_dead;
 use quench_runtime::Runtime;
 
 type SharedRef = std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>;
@@ -41,78 +42,32 @@ impl crate::host::Teardown for State {
     }
 }
 
-/// The indices, ascending, of the entries whose host identity no longer lives.
-fn dead_indices(
-    runtime: &Runtime<NodeHost>,
-    identities: impl Iterator<Item = HostWeakRoot>,
-) -> Vec<usize> {
-    identities
-        .enumerate()
-        .filter_map(|(i, identity)| (!runtime.host_weak_root_is_live(identity)).then_some(i))
-        .collect()
-}
 #[cfg(quench_openssl_provider)]
 fn prune_configured(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    let dead = dead_indices(
-        runtime,
-        shared
-            .borrow()
-            .modules
-            .crypto_secret_jobs
-            .configured
-            .iter()
-            .map(|job| job.identity),
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.crypto_secret_jobs.configured,
+        |job| runtime.host_weak_root_is_live(job.identity),
     );
-    for index in dead.into_iter().rev() {
-        let job = shared
-            .borrow_mut()
-            .modules
-            .crypto_secret_jobs
-            .configured
-            .remove(index);
+    for job in dead {
         runtime.release_host_weak_root(job.identity);
     }
 }
 fn prune_resources(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    let dead = dead_indices(
-        runtime,
-        shared
-            .borrow()
-            .modules
-            .crypto_secret_jobs
-            .resources
-            .iter()
-            .map(|resource| resource.identity),
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.crypto_secret_jobs.resources,
+        |resource| runtime.host_weak_root_is_live(resource.identity),
     );
-    for index in dead.into_iter().rev() {
-        let resource = shared
-            .borrow_mut()
-            .modules
-            .crypto_secret_jobs
-            .resources
-            .remove(index);
+    for resource in dead {
         runtime.release_host_weak_root(resource.identity);
         super::super::async_hooks_shared_vm::complete_runtime_context(runtime, resource.id);
     }
 }
 fn prune_running(runtime: &mut Runtime<NodeHost>, shared: &SharedRef) {
-    let dead = dead_indices(
-        runtime,
-        shared
-            .borrow()
-            .modules
-            .crypto_secret_jobs
-            .running
-            .iter()
-            .map(|entry| entry.identity),
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.crypto_secret_jobs.running,
+        |entry| runtime.host_weak_root_is_live(entry.identity),
     );
-    for index in dead.into_iter().rev() {
-        let entry = shared
-            .borrow_mut()
-            .modules
-            .crypto_secret_jobs
-            .running
-            .remove(index);
+    for entry in dead {
         runtime.release_host_weak_root(entry.identity);
     }
 }

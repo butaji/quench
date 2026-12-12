@@ -41,30 +41,26 @@ pub(crate) fn step_flow_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Jump => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::JUMP]) } {
-                Step::Control(frame.jump(stage))
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::Jump => admitted_arm!(
+            KIND,
+            &[super::op_kind::JUMP],
+            Step::Control(frame.jump(stage))
+        ),
         Operation::JumpIf {
             register,
             taken,
             truth,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::JUMP_IF]) } {
-                jump_if(stage, frame, register, taken, truth)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::JUMP_IF],
+            jump_if(stage, frame, register, taken, truth)
+        ),
         flow @ (Operation::Move { .. } | Operation::LoadConst { .. } | Operation::Nop) => {
-            if const { super::op_kind::admits(KIND, FLOW_REGISTER_KINDS) } {
+            admitted_arm!(
+                KIND,
+                FLOW_REGISTER_KINDS,
                 register_step_of::<KIND, _, _>(stage, frame, flow)
-            } else {
-                unreachable!()
-            }
+            )
         }
         rest => step_flow_exit_of::<KIND, _, _>(stage, frame, rest),
     }
@@ -78,27 +74,17 @@ fn step_flow_exit_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Throw { source } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::THROW]) } {
-                raise_step(stage, frame, source)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::Return { source } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::RETURN]) } {
-                return_step(stage, frame, source)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { super::op_kind::outside(KIND, FLOW_OUTSIDE_KINDS) } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::Throw { source } => admitted_arm!(
+            KIND,
+            &[super::op_kind::THROW],
+            raise_step(stage, frame, source)
+        ),
+        Operation::Return { source } => admitted_arm!(
+            KIND,
+            &[super::op_kind::RETURN],
+            return_step(stage, frame, source)
+        ),
+        _ => excluded_arm!(KIND, FLOW_OUTSIDE_KINDS, Step::Unresolved),
     }
 }
 
@@ -110,20 +96,16 @@ pub(crate) fn step_value_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::RequireObjectCoercible { register } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::REQUIRE_OBJECT_COERCIBLE]) } {
-                require_object_coercible(stage, frame, register)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::LoadThis { destination } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_THIS]) } {
-                load_this(stage, frame, destination, frame.miss())
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::RequireObjectCoercible { register } => admitted_arm!(
+            KIND,
+            &[super::op_kind::REQUIRE_OBJECT_COERCIBLE],
+            require_object_coercible(stage, frame, register)
+        ),
+        Operation::LoadThis { destination } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOAD_THIS],
+            load_this(stage, frame, destination, frame.miss())
+        ),
         rest => step_value_rest_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -136,27 +118,17 @@ fn step_value_rest_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::LoadCallee { destination } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_CALLEE]) } {
-                load_callee(stage, frame, destination)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::RequireIteratorResult { register } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::REQUIRE_ITERATOR_RESULT]) } {
-                super::iteration::require_iterator_result(stage, frame, register, frame.miss())
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { super::op_kind::outside(KIND, VALUE_ROW_KINDS) } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::LoadCallee { destination } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOAD_CALLEE],
+            load_callee(stage, frame, destination)
+        ),
+        Operation::RequireIteratorResult { register } => admitted_arm!(
+            KIND,
+            &[super::op_kind::REQUIRE_ITERATOR_RESULT],
+            super::iteration::require_iterator_result(stage, frame, register, frame.miss())
+        ),
+        _ => excluded_arm!(KIND, VALUE_ROW_KINDS, Step::Unresolved),
     }
 }
 
@@ -198,20 +170,12 @@ pub(crate) fn step_number_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Number(operation) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::NUMBER]) } {
-                numeric::step(stage, frame, operation)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { super::op_kind::outside(KIND, &[super::op_kind::NUMBER]) } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::Number(operation) => admitted_arm!(
+            KIND,
+            &[super::op_kind::NUMBER],
+            numeric::step(stage, frame, operation)
+        ),
+        _ => excluded_arm!(KIND, &[super::op_kind::NUMBER], Step::Unresolved),
     }
 }
 
@@ -335,32 +299,21 @@ pub(crate) fn step_wasm_jump_of<const KIND: u16, S: NumericStage, F: NumericFram
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::WasmJump(jump) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::WASM_JUMP]) } {
-                super::wasm_jump::step(stage, frame, jump)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::BranchTable(table) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::BRANCH_TABLE]) } {
-                super::wasm_jump::branch_table(stage, frame, table)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[super::op_kind::WASM_JUMP, super::op_kind::BRANCH_TABLE],
-                )
-            } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::WasmJump(jump) => admitted_arm!(
+            KIND,
+            &[super::op_kind::WASM_JUMP],
+            super::wasm_jump::step(stage, frame, jump)
+        ),
+        Operation::BranchTable(table) => admitted_arm!(
+            KIND,
+            &[super::op_kind::BRANCH_TABLE],
+            super::wasm_jump::branch_table(stage, frame, table)
+        ),
+        _ => excluded_arm!(
+            KIND,
+            &[super::op_kind::WASM_JUMP, super::op_kind::BRANCH_TABLE],
+            Step::Unresolved
+        ),
     }
 }
 

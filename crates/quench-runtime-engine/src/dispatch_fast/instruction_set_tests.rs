@@ -1,6 +1,4 @@
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[test]
 fn instruction_membership_crosses_word_and_inline_boundaries() {

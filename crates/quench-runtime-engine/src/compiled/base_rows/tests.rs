@@ -1,5 +1,3 @@
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 mod stencil_units {
     include!("../../../../quench-bjit/stencils/units.rs");
 }

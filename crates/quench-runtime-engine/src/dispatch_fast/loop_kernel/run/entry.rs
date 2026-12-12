@@ -6,8 +6,6 @@ use super::trips::{fits, hazard, trip_count};
 use super::*;
 use crate::compiled::tier_policy::KERNEL_MIN_TRIP;
 use crate::dispatch_fast::capture_read_value;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 impl LoopKernel {
     /// The run's entry facts, or `None` where the kernel runs nothing.

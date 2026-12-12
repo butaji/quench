@@ -17,8 +17,6 @@ use crate::compiled::{
     CONTEXT_CALL_REFERENCE, CONTEXT_INSTANCE, CONTEXT_MEMORY_LENGTH, CONTEXT_TABLE_WORDS,
 };
 use crate::compiled::{Plan, Slot};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;

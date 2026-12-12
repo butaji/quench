@@ -14,7 +14,6 @@
 
 use super::{AotImage, unbound_callee};
 use crate::compiled::{DirectCallee, tier_policy::POLYMORPHISM};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_runtime::folded_roots::RootedCode;

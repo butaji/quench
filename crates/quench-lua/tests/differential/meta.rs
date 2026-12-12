@@ -25,3 +25,53 @@ fn diff_45_string_metatable_index_table() {
     "#,
     );
 }
+
+#[test]
+fn diff_46_metatabled_nil_store_then_prototype_gains_atom() {
+    assert_matches_lua(
+        "metatabled_nil_store",
+        r#"
+        local P = {} P.__index = P
+        function P.new(v) return setmetatable({link = v, v = v}, P) end
+        function P:drop() self.link = nil; return self.link end
+        local objs, out = {}, {}
+        for i = 1, 6 do objs[i] = P.new(i) end
+        for k = 1, 40 do for i = 1, 6 do objs[i]:drop(); objs[i].link = k end end
+        P.link = "proto"
+        for i = 1, 6 do out[#out + 1] = tostring(objs[i]:drop()) end
+        local late = P.new(9)
+        out[#out + 1] = tostring(late:drop())
+        function P:extra() return self.v * 2 end
+        out[#out + 1] = tostring(P.new(4):extra())
+        local n = 0
+        for _ in pairs(objs[1]) do n = n + 1 end
+        print(table.concat(out, ","), n, rawget(objs[2], "link"))
+    "#,
+    );
+}
+
+#[test]
+fn diff_47_setmetatable_edges() {
+    assert_matches_lua(
+        "setmetatable_edges",
+        r#"
+        local A = {} A.__index = A
+        function A.get(s) return "A" .. s.v end
+        local B = {__index = function(t, k) return k .. "!" end}
+        local out = {}
+        for i = 1, 30 do
+          local t = setmetatable({v = i}, A)
+          out[#out + 1] = (i % 10 == 0) and t:get() or nil
+        end
+        local t = setmetatable({v = 1}, A)
+        out[#out + 1] = tostring(setmetatable(t, B) == t) .. t.zz
+        out[#out + 1] = tostring(setmetatable(t, nil) == t) .. tostring(getmetatable(t))
+        local p = setmetatable({}, {__metatable = "locked"})
+        out[#out + 1] = select(2, pcall(setmetatable, p, A))
+        out[#out + 1] = tostring((pcall(setmetatable, 5, A)))
+        out[#out + 1] = tostring((pcall(setmetatable, {}, 7)))
+        out[#out + 1] = tostring(getmetatable(setmetatable({}, A)) == A)
+        print(table.concat(out, " | "))
+    "#,
+    );
+}

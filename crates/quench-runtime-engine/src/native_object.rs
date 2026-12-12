@@ -1,8 +1,6 @@
 //! Object publication: native functions (Cranelift IR, or code an AOT image already relocated)
 //! and data, with the entry table `NativeJsProgram::from_linked_image` reads.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 mod fold;
 mod leaves;
 pub use leaves::LeafSplicer;

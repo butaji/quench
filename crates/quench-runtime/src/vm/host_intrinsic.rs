@@ -89,8 +89,32 @@ impl Vm {
             HostIntrinsic::SequenceConcatOneBased => self.intrinsic_sequence_concat_one_based(args),
             HostIntrinsic::SequenceAppendOneBased => self.intrinsic_sequence_append_one_based(args),
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
+            HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
             _ => None,
         }
+    }
+
+    /// `setmetatable(table, metatable)` of a table with no metatable yet, which no `__metatable`
+    /// field can protect, to a table or nil: the table back. Anything else is the host's.
+    fn intrinsic_set_meta_descriptor(&mut self, args: &[Value]) -> Option<Value> {
+        let [target, meta] = *args else {
+            return None;
+        };
+        let table = |value| {
+            self.value_type(value) == crate::ValueType::Object
+                && !matches!(self.heap.get(value), Some(Cell::Coroutine(_)))
+        };
+        let admitted = table(target)
+            && (meta.is_undefined() || meta.is_null() || table(meta))
+            && self
+                .object_data(target)
+                .is_some_and(|data| !data.has_meta_descriptor());
+        if !admitted {
+            return None;
+        }
+        self.set_meta_descriptor(target, meta).ok()?;
+        self.reset_extra_returns_if_set();
+        Some(target)
     }
 
     fn intrinsic_float_sqrt(&mut self, args: &[Value]) -> Option<Value> {

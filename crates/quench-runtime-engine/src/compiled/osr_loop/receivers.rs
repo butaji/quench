@@ -2,8 +2,6 @@
 //! callee's read (`inline_region`).
 
 use super::{FieldPath, FieldReceiver, Register, RegisterSet, WideInstruction};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::meaning_facts as facts;
 use std::collections::BTreeMap;
 

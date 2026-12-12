@@ -4,8 +4,6 @@
 //! among them, takes the general step.
 
 use super::super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::call_iteration::{
     InPlace, IterationFrame, StepAtoms, StepReads, StepSite, step_iteration_of,
 };

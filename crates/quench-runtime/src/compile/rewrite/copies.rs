@@ -33,8 +33,9 @@ pub(super) fn forward_move_sources(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let Some(analysis) = move_analysis(
+    let Some(analysis) = candidate_analysis(
         function,
+        |instruction| instruction.op() == MOVE,
         methods,
         field_sites,
         superinstructions,
@@ -144,32 +145,6 @@ fn forward_scanned_moves(
     scratch.readers = readers;
     scratch.rewritten_readers = rewritten_readers;
     changed
-}
-
-/// The liveness of `function`'s code when it has a move to forward, else `None`.
-fn move_analysis(
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
-) -> Option<CodeLiveness> {
-    if !function
-        .code
-        .iter()
-        .any(|instruction| instruction.op() == MOVE)
-    {
-        return None;
-    }
-    CodeLiveness::of(
-        current,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    )
 }
 
 /// Forwards the reads of each move of `function` in code order, `scan_move` finding each one's

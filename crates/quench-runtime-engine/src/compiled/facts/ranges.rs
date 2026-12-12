@@ -4,8 +4,6 @@
 //! read what it proves; this file is the one meaning of a range.
 
 use super::{operand_type, set};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
 use quench_runtime::typed_ir::{IntRange, Type};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};

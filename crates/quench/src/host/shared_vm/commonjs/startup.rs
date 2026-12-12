@@ -80,11 +80,10 @@ fn initialize_crypto_global(context: &mut Context<'_>) -> Result<(), RootedError
 /// The startup snapshot build preloads its builtins and stops; otherwise startup finishes with
 /// the process's options, preloads and entry.
 fn finish_or_build_snapshot(context: &mut Context<'_>) -> Result<(), RootedError> {
-    if let Some(kind) = node_host(context).building_snapshot {
-        crate::host::startup_snapshot::preload(context, kind)?;
+    if node_host(context).building_snapshot {
         let builtins = std::mem::take(&mut node_host(context).snapshot_builtins);
         let names: Vec<&str> = builtins.iter().map(String::as_str).collect();
-        let loaded = crate::host::startup_snapshot::preload_named(context, &names);
+        let loaded = crate::host::startup_snapshot::preload(context, &names);
         node_host(context).snapshot_builtins = builtins;
         return loaded;
     }

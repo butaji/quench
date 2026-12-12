@@ -4,8 +4,6 @@
 use super::dispatch_fast::{LaneStackEntry, LaneStackStorage, LaneStackWords};
 use super::entry_protocol::{self, EntryDescriptor, EntryKind};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::tier_events::Event;
 
 /// The activations a run's window has no pending push for: its caller pushed the body's own.

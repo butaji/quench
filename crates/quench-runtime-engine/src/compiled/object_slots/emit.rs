@@ -2,8 +2,6 @@
 
 use super::*;
 use crate::compiled::regions;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::flow::FlowStage;
 use quench_runtime::staged::machine::{
     Binary, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Unary,

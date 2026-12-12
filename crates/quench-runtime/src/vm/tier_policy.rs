@@ -186,12 +186,6 @@ pub struct LaneBody {
     /// threshold backs off, and `max_recompiles` bounds it.
     pub reoptimize_exits: u16,
     pub max_recompiles: u8,
-    /// The most compiles of one function's body from its entry: a request of another plan past
-    /// them is declined, so what each came to is the last that holds.
-    pub(crate) max_compiles: u8,
-    /// The same for each loop entry (OSR) of a function: its own budget, which the entry
-    /// compiles of the function do not draw on and which they do not exhaust.
-    pub(crate) max_osr_compiles: u8,
     /// The most bodies of one function lifecycle edges may discard before it runs in the lane
     /// for good: past them a compile costs more than its runs regain.
     pub max_lifetimes: u8,
@@ -287,14 +281,6 @@ impl TierRows {
 }
 
 impl LaneBody {
-    /// The compiles allowed a function's whole body, or of one of its loop entries (OSR).
-    pub fn compile_bound(&self, osr: bool) -> u8 {
-        if osr {
-            self.max_osr_compiles
-        } else {
-            self.max_compiles
-        }
-    }
 
     /// The entries before a function's body specializes in this process's mode.
     pub fn warmup(&self) -> u16 {

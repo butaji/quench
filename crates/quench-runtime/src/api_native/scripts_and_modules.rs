@@ -180,25 +180,6 @@ impl<'a> NativeContext<'a> {
         self.completion(result)
     }
 
-    /// Compile a host-owned TypeScript Script with an explicit source origin.
-    /// This is distinct from eval, whose grammar remains JavaScript.
-    pub fn evaluate_typescript_script_with_origin_rooted(
-        &mut self,
-        source: &str,
-        name: &str,
-        line_offset: u32,
-        column_offset: u32,
-        keep_records: bool,
-    ) -> Result<RootId, RootedError> {
-        let result = self.vm.evaluate_embedding_typescript_script_with_origin(
-            source,
-            name,
-            Some((line_offset, column_offset)),
-            keep_records,
-        );
-        self.completion(result)
-    }
-
     /// `evaluate_specialized_script_with_origin_rooted` for host source the caller owns, as the
     /// classic form (`keep_records` false), the entry (`keep_records`) or TypeScript (`typescript`),
     /// which keeps the string as the program's text instead of a copy of it.
@@ -217,23 +198,6 @@ impl<'a> NativeContext<'a> {
             (line_offset, column_offset),
             keep_records,
             typescript,
-        );
-        self.completion(result)
-    }
-
-    /// `evaluate_specialized_script_with_origin_rooted` for an application's entry, whose
-    /// functions keep their compiled records instead of compiling again on first call.
-    pub fn evaluate_entry_script_with_origin_rooted(
-        &mut self,
-        source: &str,
-        name: &str,
-        line_offset: u32,
-        column_offset: u32,
-    ) -> Result<RootId, RootedError> {
-        let result = self.vm.evaluate_embedding_entry_script_with_origin(
-            source,
-            name,
-            Some((line_offset, column_offset)),
         );
         self.completion(result)
     }

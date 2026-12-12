@@ -100,15 +100,6 @@ macro_rules! number_arithmetic_operators {
 }
 number_arithmetic_rows!(number_arithmetic_operators);
 
-impl NumberArithmetic {
-    /// For signed-int32 inputs, addition and subtraction are exact binary64
-    /// integers; a following ToInt32 therefore keeps their wrapping low bits.
-    /// Multiplication can round before ToInt32 and does not have this law.
-    pub const fn int32_projection_is_wrapping(self) -> bool {
-        matches!(self, Self::Add | Self::Subtract)
-    }
-}
-
 #[cfg(any(test, feature = "test-support"))]
 /// Whether swapping two already-evaluated operands preserves the canonical Number
 /// result. This is not a law for evaluating/coercing guest operands or string addition.

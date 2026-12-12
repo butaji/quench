@@ -110,22 +110,6 @@ impl<'a> NativeContext<'a> {
         self.vm.release_wire_deserializer(deserializer);
     }
 
-    /// Capture a Send + Sync graph; source transfer detachment occurs once here.
-    pub fn capture_owned_clone_rooted(
-        &mut self,
-        value: RootId,
-        transfers: &[RootId],
-    ) -> Result<crate::owned_clone::Graph, RootedError> {
-        crate::owned_clone::capture(self, value, transfers)
-    }
-
-    pub fn import_owned_clone_rooted(
-        &mut self,
-        graph: &crate::owned_clone::Graph,
-    ) -> Result<RootId, RootedError> {
-        crate::owned_clone::import(self, graph)
-    }
-
     pub fn clone_metadata_rooted(
         &mut self,
         value: RootId,

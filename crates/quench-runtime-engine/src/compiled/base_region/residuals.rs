@@ -3,8 +3,6 @@
 
 use super::super::residuals::{Residual, report};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Whether a frame slot holds the register's home.
 fn in_frame(place: Place) -> bool {

@@ -139,18 +139,8 @@ mod concrete;
 
 #[cfg(stencil_build)]
 #[inline(always)]
-fn constant_int(_value: crate::Value) -> Option<i32> {
-    None
-}
-#[cfg(stencil_build)]
-#[inline(always)]
 fn constant_number(_value: crate::Value) -> Option<f64> {
     None
-}
-#[cfg(stencil_build)]
-#[inline(always)]
-fn constant_int32(_number: f64) -> i32 {
-    0
 }
 
 /// The `++`/`--` step: one, negated for a decrement.

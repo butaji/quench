@@ -1,6 +1,4 @@
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 #[path = "tests/native_calls.rs"]
 mod native_calls;
 #[path = "tests/overflow_proofs.rs"]

@@ -23,8 +23,6 @@ use crate::compiled::wasm_gc_allocate::{allocating_reads, allocating_result, pac
 use crate::compiled::wasm_gc_callout::GcCall;
 use crate::compiled::wasm_gc_stage::{field_registers, structure_access};
 use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;

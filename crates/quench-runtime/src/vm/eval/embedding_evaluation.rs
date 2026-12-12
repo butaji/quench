@@ -22,40 +22,6 @@ impl Vm {
         self.evaluate_embedding_prepared_script(&prepared)
     }
 
-    pub(crate) fn evaluate_embedding_typescript_script_with_origin(
-        &mut self,
-        source: &str,
-        name: &str,
-        origin: Option<(u32, u32)>,
-        keep_records: bool,
-    ) -> Result<Value, JsError> {
-        let prepared = self.prepare_embedding_specialized_script_retaining(
-            source,
-            name,
-            origin,
-            None,
-            keep_records,
-            true,
-            None,
-        )?;
-        self.evaluate_embedding_prepared_script(&prepared)
-    }
-
-    /// `evaluate_embedding_specialized_script_with_origin` for a program whose functions keep
-    /// their compiled records instead of compiling again on first call: an application's
-    /// entry, whose own functions mostly run.
-    pub(crate) fn evaluate_embedding_entry_script_with_origin(
-        &mut self,
-        source: &str,
-        name: &str,
-        origin: Option<(u32, u32)>,
-    ) -> Result<Value, JsError> {
-        let prepared = self.prepare_embedding_specialized_script_retaining(
-            source, name, origin, None, true, false, None,
-        )?;
-        self.evaluate_embedding_prepared_script(&prepared)
-    }
-
     #[quench_macros::test_visible]
     pub(crate) fn evaluate_embedding_compiled_script(
         &mut self,

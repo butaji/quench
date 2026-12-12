@@ -7,8 +7,6 @@ pub(crate) use refusals::*;
 
 use super::lane_unit::CalleeBinding;
 use crate::dispatch_fast::lane_body_stats::{Miss, miss};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::vm::Vm;
 

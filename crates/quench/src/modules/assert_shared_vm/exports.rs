@@ -6,28 +6,6 @@ use crate::modules::js::{Context, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 
 const MODULE_KEY: &str = "\0builtin:assert/module";
-/// The module's members after `AssertionError`, in Node's order.
-const MEMBERS: [Assertion; 18] = [
-    Assertion::Ok,
-    Assertion::Fail,
-    Assertion::Equal,
-    Assertion::NotEqual,
-    Assertion::DeepEqual,
-    Assertion::NotDeepEqual,
-    Assertion::DeepStrictEqual,
-    Assertion::NotDeepStrictEqual,
-    Assertion::StrictEqual,
-    Assertion::NotStrictEqual,
-    Assertion::PartialDeepStrictEqual,
-    Assertion::Match,
-    Assertion::DoesNotMatch,
-    Assertion::Throws,
-    Assertion::Rejects,
-    Assertion::DoesNotThrow,
-    Assertion::DoesNotReject,
-    Assertion::IfError,
-];
-
 /// `Assert.prototype`'s methods, in Node's order; its `ok` is its own function.
 const PROTOTYPE_MEMBERS: [Assertion; 18] = [
     Assertion::Fail,
@@ -83,8 +61,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         return Ok(module);
     }
     let error_class = error_class(c)?;
-    let mut functions = Vec::with_capacity(MEMBERS.len());
-    for assertion in MEMBERS {
+    // The module's members are every assertion but `strict`, in Node's order.
+    let members = Assertion::ALL
+        .into_iter()
+        .filter(|assertion| *assertion != Assertion::Strict);
+    let mut functions = Vec::with_capacity(Assertion::ALL.len() - 1);
+    for assertion in members {
         functions.push((assertion, assertion_function(c, assertion)?));
     }
     let module = functions[0].1;

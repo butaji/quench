@@ -1,6 +1,5 @@
 //! Local slots, declared atoms, and the activation bindings a function reads.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The set of `atoms`, one bit per atom.

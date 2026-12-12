@@ -5,8 +5,6 @@
 
 use super::super::{Emitter, scalar_ir};
 use super::{Builds, machine_type, of_in_lane};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{
     self, InstBuilder, MemFlagsData,
     condcodes::{FloatCC, IntCC},

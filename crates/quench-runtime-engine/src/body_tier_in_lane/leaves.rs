@@ -3,8 +3,6 @@
 
 use super::super::Tiers;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::tier_policy::{NATIVE_CREDIT_RUNS, PERCENT};
 
 /// What a body whose leaves reached the reoptimization threshold does next: it specializes

@@ -63,22 +63,17 @@ fn define_stream_core(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
     define_methods(
         c,
         prototype,
+        &[(
+            Key::Name("destroy"),
+            crate::host::shared_vm::marked_operation!("streamDestroy"),
+            "destroy",
+        )],
+    )?;
+    crate::modules::stream_shared_vm::destroy::define_default_destroy_methods(c, prototype)?;
+    define_methods(
+        c,
+        prototype,
         &[
-            (
-                Key::Name("destroy"),
-                crate::host::shared_vm::marked_operation!("streamDestroy"),
-                "destroy",
-            ),
-            (
-                Key::Name("_undestroy"),
-                crate::host::shared_vm::marked_operation!("streamUndestroy"),
-                "undestroy",
-            ),
-            (
-                Key::Name("_destroy"),
-                crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
-                "",
-            ),
             (
                 Key::Name("push"),
                 crate::host::shared_vm::marked_operation!("streamReadablePush"),

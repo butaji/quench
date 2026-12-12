@@ -1,5 +1,5 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
-use crate::modules::js::weak_position;
+use crate::modules::js::{remove_dead, weak_position};
 use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
@@ -91,26 +91,11 @@ pub(crate) fn set_purpose(
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = shared
-        .borrow()
-        .modules
-        .tls_contexts
-        .sessions
-        .entries
-        .iter()
-        .enumerate()
-        .filter_map(|(index, entry)| {
-            (!runtime.host_weak_root_is_live(entry.identity)).then_some(index)
-        })
-        .collect::<Vec<_>>();
-    for index in dead.into_iter().rev() {
-        let entry = shared
-            .borrow_mut()
-            .modules
-            .tls_contexts
-            .sessions
-            .entries
-            .remove(index);
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.tls_contexts.sessions.entries,
+        |entry| runtime.host_weak_root_is_live(entry.identity),
+    );
+    for entry in dead {
         runtime.release_host_weak_root(entry.identity);
     }
 }

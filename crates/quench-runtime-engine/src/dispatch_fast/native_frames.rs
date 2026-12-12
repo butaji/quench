@@ -6,8 +6,6 @@
 //! A leave inside the frames then continues the lane in the innermost (`advance_into_frames`).
 use super::*;
 use crate::compiled::{DirectCallee, LANE_CALL_LEFT, LANE_CALL_TERMINATED};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::frame::{CONTEXT_CALL, CONTEXT_CALLER_BASE, CONTEXT_PACKED};
 
 /// What a call's caller runs with, which its activation saves for the return: the registers
@@ -275,11 +273,6 @@ fn enter_linked_window(vm: &mut Vm, window_at: usize, this: u64, callee: &Direct
 /// the lane in an activation of its own or ended the run.
 #[inline(always)]
 pub(crate) fn in_innermost_frame(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
-    in_innermost_frame_of(cx, helper)
-}
-
-#[inline(always)]
-fn in_innermost_frame_of(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
     let vm = unsafe { vm(cx) };
     vm.link_natives(cx);
     materialize_running_leaf_in_lane(cx);

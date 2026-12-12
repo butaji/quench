@@ -3,8 +3,6 @@
 use super::lane_compile::LaneDependencies;
 use super::lane_facts::amortizes_entry;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// What a lane body's plan and lowering established: everything `finish_lane_method` holds but
 /// its code. An image body linked at its run address has the same facts without a lowering.
