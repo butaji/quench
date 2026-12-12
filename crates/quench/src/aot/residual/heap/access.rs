@@ -209,9 +209,7 @@ fn arrays_union_field(cx: &Context<'_>, sites: &[(u32, u32)], atom: u32) -> Resu
     match cx.program.atoms.get(atom as usize) {
         Some("length") => {
             super::super::union::union_site(cx.facts, sites)?;
-            Ok(Val::Int(
-                IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
-            ))
+            Ok(Val::Int(IntRange::NON_NEGATIVE))
         }
         name => Err(format!("the field {name:?} of a union of arrays")),
     }
