@@ -241,6 +241,12 @@ pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Re
     }
 }
 
+/// The constant-pool index a `LoadConst` record loads, where `instruction` is one: decoding it
+/// needs the tier's pool (`Operation::LoadConst`), so an analysis without one reads the index.
+pub fn loaded_constant_index(instruction: WideInstruction) -> Option<usize> {
+    means(instruction, Meaning::LoadConst).then(|| instruction.constant_index())
+}
+
 /// The register a decoded `Move` copies, where `operation` is one.
 pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {

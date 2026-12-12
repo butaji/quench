@@ -1,8 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 187
-../../quench-runtime-engine/src/compiled/base_body.rs query:is_load_const_opcode 1
+# total 182
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs query:is_get_field 2
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs query:is_load_this 2
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline/emit.rs query:is_binary_instruction 1
@@ -20,7 +19,6 @@
 ../../quench-runtime-engine/src/compiled/base_region/decode/number_rows.rs query:is_binary_instruction 1
 ../../quench-runtime-engine/src/compiled/base_region/fold.rs query:is_get_field 1
 ../../quench-runtime-engine/src/compiled/base_region/fold.rs query:is_load_const_opcode 1
-../../quench-runtime-engine/src/compiled/base_region/function/calls.rs query:is_load_const_opcode 1
 ../../quench-runtime-engine/src/compiled/base_region/function/rows.rs query:is_load_const_opcode 1
 ../../quench-runtime-engine/src/compiled/base_region/globals.rs query:is_load_name 2
 ../../quench-runtime-engine/src/compiled/base_region/sites.rs query:is_binary 1
@@ -56,7 +54,6 @@
 ../../quench-runtime-engine/src/dispatch_fast/int_steps.rs query:is_inc_dec_opcode 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_body/offer.rs query:is_call 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs query:is_compare_jump 1
-../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs query:is_load_const_opcode 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel/shape/graph.rs query:is_compare_jump 1
 ../../quench-runtime-engine/src/dispatch_fast/operator_specialization.rs query:is_binary_instruction 1
 ../../quench-runtime-engine/src/dispatch_fast/value_steps.rs query:is_get_field 1
@@ -112,7 +109,6 @@
 ../../quench/src/aot/residual/ops.rs query:is_get_field_opcode 3
 ../../quench/src/aot/residual/ops.rs query:is_get_index_opcode 2
 ../../quench/src/aot/residual/ops.rs query:is_inc_dec_opcode 1
-../../quench/src/aot/residual/ops.rs query:is_load_const_opcode 1
 ../../quench/src/aot/residual/ops.rs query:is_load_this_opcode 1
 ../../quench/src/aot/residual/ops.rs query:is_numeric_add 1
 ../../quench/src/aot/residual/ops.rs query:is_numeric_multiply 1
@@ -157,7 +153,6 @@
 ../../quench/src/aot/residual/unroll.rs query:is_inc_dec_opcode 1
 ../../quench/src/aot/residual/unroll.rs query:is_jump_binary_false_opcode 1
 ../../quench/src/aot/residual/unroll.rs query:is_jump_opcode 1
-../../quench/src/aot/residual/unroll.rs query:is_load_const_opcode 1
 ../../quench/src/aot/residual/unroll.rs query:is_make_closure_opcode 1
 bytecode/validate/domains.rs query:is_relocatable_local_access 1
 vm/dispatch_frame/lane_exit_frames.rs query:is_await 1
