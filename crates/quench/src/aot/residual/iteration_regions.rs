@@ -14,7 +14,9 @@ use super::loop_access::innermost_loops;
 use super::regions::holds_object;
 use quench_runtime::ResidualProgram;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{ControlFlowLayout, Register, Traits, WideInstruction};
+use quench_runtime::bytecode::{
+    ControlFlowLayout, InstructionField, Register, Traits, WideInstruction,
+};
 use quench_runtime::compile::liveness::{RegisterSet, register_in, transfer};
 
 /// Where a function stores objects into the heap: into objects other than its `this`, and into its `this`.
@@ -41,9 +43,40 @@ enum Callee {
 }
 
 /// Whether `instruction` is a store into the heap: a row whose effect class writes a record (a field, an element, a
-/// capture or an environment local), other than one that makes the record it writes.
+/// capture or an environment local), other than one that makes the record it writes (an allocation, or a closure over
+/// the current environment, which names no object it writes).
 fn heap_store(instruction: WideInstruction) -> bool {
-    instruction.op().writes_heap() && !instruction.op().traits().has(Traits::ALLOCATES)
+    let traits = instruction.op().traits();
+    instruction.op().writes_heap()
+        && !traits.has(Traits::ALLOCATES)
+        && !traits.has(Traits::MAKES_CLOSURE)
+}
+
+/// The object a heap store writes: the frame's `this`, the object in a frame slot (field B's register), or one no
+/// slot holds (an environment local's environment).
+#[derive(Clone, Copy)]
+enum Written {
+    This,
+    Slot(Register),
+    Unheld,
+}
+
+impl Written {
+    fn of(instruction: WideInstruction) -> Self {
+        let op = instruction.op();
+        if op.field_store().is_none() && !op.field_layout(InstructionField::B).is_register_field() {
+            return Self::Unheld;
+        }
+        written_object(instruction).map_or(Self::This, Self::Slot)
+    }
+
+    /// The slot `reads_object` skips: the written object is not a value the store puts in the heap.
+    fn slot(self) -> Option<Register> {
+        match self {
+            Self::Slot(register) => Some(register),
+            Self::This | Self::Unheld => None,
+        }
+    }
 }
 
 /// Whether `instruction` makes a record its caller's region keeps: an allocation or a construction (`Traits::ALLOCATES`).
@@ -142,11 +175,14 @@ fn own_stores(
             }
             continue;
         }
-        let target = written_object(instruction);
-        if heap_store(instruction) && reads_object(frame, instruction, &state, target) {
+        if !heap_store(instruction) {
+            continue;
+        }
+        let target = Written::of(instruction);
+        if reads_object(frame, instruction, &state, target.slot()) {
             match target {
-                None => own.to_this = true,
-                Some(_) => own.beyond_this = true,
+                Written::This => own.to_this = true,
+                Written::Slot(_) | Written::Unheld => own.beyond_this = true,
             }
         }
     }
@@ -259,7 +295,7 @@ fn body_stores_nothing(
             return callee(bodies, (index, pc), instruction, &state).keeps(stores, passes_object);
         }
         !(heap_store(instruction)
-            && reads_object(frame, instruction, &state, written_object(instruction)))
+            && reads_object(frame, instruction, &state, Written::of(instruction).slot()))
     })
 }
 

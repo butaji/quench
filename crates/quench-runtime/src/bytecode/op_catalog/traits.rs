@@ -11,7 +11,7 @@ impl Traits {
     pub const NAME_LEAF: Self = Self(1 << 4, 0);
     pub const FIELD_LEAF: Self = Self(1 << 5, 0);
     pub(crate) const NAME_OPERATION: Self = Self(1 << 6, 0);
-    pub(crate) const MAKES_CLOSURE: Self = Self(1 << 7, 0);
+    pub const MAKES_CLOSURE: Self = Self(1 << 7, 0);
     pub const RETURNING_FIELD: Self = Self(1 << 8, 0);
     pub const RETURNING_UNARY: Self = Self(1 << 9, 0);
     pub const RETURNING_BINARY: Self = Self(1 << 10, 0);

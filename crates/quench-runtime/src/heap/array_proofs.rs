@@ -326,7 +326,9 @@ impl Heap {
             return false;
         };
         let inline = array && object.is_inline_array_elements();
-        widen_for_proof(object, array, inline);
+        if !inline {
+            widen_for_proof(object, array);
+        }
         let armed: *mut ArrayStorageProofs = proofs;
         if ARMED_PROOFS.get() != armed {
             retire_array_storage_proofs();
@@ -337,12 +339,8 @@ impl Heap {
     }
 }
 
-/// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one.
-fn widen_for_proof(object: &mut Object, array: bool, inline: bool) {
-    // An inline array has no backing: its payload holds the elements themselves.
-    if inline {
-        return;
-    }
+/// Widens the narrow backing of a non-inline array a proof reads as values, but not a double one (`KEEP_WIDE`).
+fn widen_for_proof(object: &mut Object, array: bool) {
     let elements = object.elements_where(array);
     if elements.is_encoded() && !elements.is_double() {
         object.elements_raw_mut_where(array).widen();

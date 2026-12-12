@@ -25,7 +25,6 @@ dod-bool-array crates/quench-runtime/src/snapshot.rs 1
 dod-bool-array crates/quench-runtime/src/vm/atomics.rs 1
 dod-bool-array crates/quench-runtime/src/vm/embedding/property_inspection.rs 1
 dod-bool-array crates/quench-runtime/src/vm/program_store/module_records.rs 1
-dod-bool-array crates/quench-runtime/src/vm/promise.rs 1
 dod-bool-array crates/quench-runtime/src/wasm/inline.rs 7
 dod-cache crates/quench-lint/src/data_layout.rs 1
 dod-cache crates/quench/src/aot/assets.rs 1
