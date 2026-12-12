@@ -21,7 +21,10 @@ pub(super) fn analysis(program: &ResidualProgram, first: Analysis, bodies: Bodie
             functions,
             ..first
         },
-        None => super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first),
+        None => {
+            let host = first.facts.host;
+            super::kinds::analyze_bodies(program, bodies, &mut Vec::new(), host).unwrap_or(first)
+        }
     }
 }
 
