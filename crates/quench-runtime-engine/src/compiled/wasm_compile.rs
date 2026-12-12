@@ -157,14 +157,14 @@ type CompiledBody = (Vec<u8>, Vec<Call>, Vec<u8>);
 /// the in-flight bound when the result arrives.
 type CompiledBuilt = (usize, usize, Option<CompiledBody>);
 
-/// A built function's body and entry, compiled (`compile_built`, `compile_entry`).
+/// A built function's body and entry, compiled (`compile_built`, `code_heap::closed_code`).
 fn compile_body_and_entry(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     func: ir::Function,
     entry: ir::Function,
 ) -> Option<CompiledBody> {
     let (code, calls) = compile_built(isa, func)?;
-    Some((code, calls, compile_entry(isa, entry)?))
+    Some((code, calls, super::code_heap::closed_code(entry, isa, None)?))
 }
 
 /// The workers `count` functions compile on: one per available CPU, and never more than there are functions.
@@ -293,23 +293,6 @@ fn feed_workers(
 }
 
 /// The compiled code of an entry `build_entry` built, which calls only through the table.
-fn compile_entry(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    func: ir::Function,
-) -> Option<Vec<u8>> {
-    let mut context = cranelift_codegen::Context::for_function(func);
-    let compiled = context
-        .compile(
-            isa,
-            &mut cranelift_codegen::control::ControlPlane::default(),
-        )
-        .ok()?;
-    if !compiled.buffer.relocs().is_empty() {
-        return None;
-    }
-    Some(compiled.code_buffer().to_vec())
-}
-
 /// A memory base an x86-64 addressing mode can carry as its signed 32-bit
 /// displacement.
 pub(super) fn displacement_base(base: *mut u8) -> Option<i32> {

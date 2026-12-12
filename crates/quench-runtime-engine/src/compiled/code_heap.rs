@@ -300,6 +300,23 @@ thread_local! {
     static PUBLICATION: Cell<(&'static str, usize)> = const { Cell::new(("", usize::MAX)) };
 }
 
+/// The machine code of `function` through the one compile step (`jit_backend::compile_function`), where
+/// it calls nothing outside itself: code that is placed anywhere as it is, with no relocation to patch.
+pub(crate) fn closed_code(
+    function: cranelift_codegen::ir::Function,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    ceiling: Option<usize>,
+) -> Option<Vec<u8>> {
+    use quench_runtime::vm::jit_backend::{NativeCompileRejection, compile_function};
+    compile_function(function, isa, ceiling, |compiled, _| {
+        if !compiled.buffer.relocs().is_empty() {
+            return Err(NativeCompileRejection::Relocations);
+        }
+        Ok(compiled.code_buffer().to_vec())
+    })
+    .ok()
+}
+
 /// Names the body this thread publishes inside `publish` (tier, function index) in the perf map.
 pub(crate) fn publishing<R>(tier: &'static str, function: usize, publish: impl FnOnce() -> R) -> R {
     let before = PUBLICATION.with(|label| label.replace((tier, function)));

@@ -13,7 +13,7 @@ use quench_regexp::backtrack::native::{
 };
 use quench_runtime::staged::regexp::{PARAMETERS, emit_search};
 use quench_runtime::vm::jit_backend::{
-    NativeCompileRejection, OffThread, builder::build, compile_function, target_isa,
+    OffThread, builder::build, target_isa,
 };
 use std::task::Poll;
 
@@ -133,13 +133,7 @@ fn compile(plan: &NativePlan, unit: CompiledUnit) -> Option<Vec<u8>> {
             parameters,
         );
     });
-    compile_function(function, &*isa, Some(unit.code_ceiling()), |compiled, _| {
-        if !compiled.buffer.relocs().is_empty() {
-            return Err(NativeCompileRejection::Relocations);
-        }
-        Ok(compiled.code_buffer().to_vec())
-    })
-    .ok()
+    crate::compiled::code_heap::closed_code(function, &*isa, Some(unit.code_ceiling()))
 }
 
 /// `code` in executable memory, as a native search.
