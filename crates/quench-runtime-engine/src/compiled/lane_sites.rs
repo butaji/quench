@@ -14,8 +14,6 @@ use helpers::*;
 pub(crate) use native_members::LaneSitesNativeMembers;
 
 use super::base_region::callees::Held;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::global_facts::{
     GlobalRead, GlobalReads, GlobalSlot, GlobalTable, ReceiverLink, StableCell, scalar_native,
 };

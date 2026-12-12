@@ -189,14 +189,14 @@ impl Vm {
     }
 
     /// The host as its own type (the VM holds it erased).
+    #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
-    #[allow(dead_code)]
     pub(crate) fn host_as<T: Host>(&mut self) -> &mut T {
         crate::host::host_as::<T>(&mut *self.host)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
-    #[allow(dead_code)]
     pub(crate) fn host_ref<T: Host>(&self) -> &T {
         crate::host::host_ref_as::<T>(&*self.host)
     }

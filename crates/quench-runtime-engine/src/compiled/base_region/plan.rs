@@ -1,8 +1,6 @@
 use super::super::LaneHelper;
 use super::call_plan::ChainRead;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::numeric::supernodes::Node;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::vm::pinned::Pinned;

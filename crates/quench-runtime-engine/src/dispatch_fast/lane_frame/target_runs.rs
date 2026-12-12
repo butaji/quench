@@ -72,7 +72,8 @@ pub(crate) struct ComparisonCode {
 }
 
 impl ComparisonCode {
-    /// Slot of any comparison `operator` among `COMPARE_OPERATORS` (`==, !=, ===, !==, <, <=, >, >=, in, instanceof`, value eq/ne).
+    /// Slot of any comparison `operator` among `COMPARE_OPERATORS` (`==, !=, ===, !==, <, <=, >, >=, in,
+    /// instanceof`, then the value equalities).
     pub(crate) const fn operator_slot(operator: u32) -> Option<u8> {
         use oxc_ast::ast::BinaryOperator as B;
         use quench_runtime::vm::operations::{BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL};

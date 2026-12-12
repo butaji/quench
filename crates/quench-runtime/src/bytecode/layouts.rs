@@ -1,6 +1,5 @@
 //! Constants, effects, and the layouts that name operand and result shapes.
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(crate) const NO_OPTIONAL_REGISTER: Register = 0;

@@ -23,7 +23,9 @@ pub(crate) use exports::{build_module, internal_module};
 pub(crate) use slots::{class, set_class, slot, Class, Intrinsics, Slot};
 pub(crate) use state::State;
 
-use crate::modules::js::{arg, call_method, get, is_nullish, node_state, Context, Outcome};
+use crate::modules::js::{
+    arg, call_method, get, is_nullish, is_undefined, node_state, Context, Outcome,
+};
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
@@ -305,6 +307,25 @@ pub(crate) fn common_members(c: &mut Context<'_>, target: RootId) -> Result<(), 
     }
     let incoming = slot(c, Slot::IncomingMessageClass)?;
     c.assign_named_property_rooted(target, "kIncomingMessage", incoming)
+}
+
+/// The `maxHeaderSize` option as given, undefined included; a defined value must be an integer
+/// in `[0, MAX_SAFE_INTEGER]`.
+pub(in crate::modules) fn validated_max_header_size(
+    c: &mut Context<'_>,
+    options: RootId,
+) -> Result<RootId, RootedError> {
+    let value = get(c, options, "maxHeaderSize")?;
+    if !is_undefined(c, value) {
+        crate::modules::util_shared_vm::validate_integer_in(
+            c,
+            value,
+            "maxHeaderSize",
+            0.0,
+            MAX_SAFE_INTEGER,
+        )?;
+    }
+    Ok(value)
 }
 
 /// The default `maxHeaderSize`: `--max-http-header-size`, else 16 KiB.

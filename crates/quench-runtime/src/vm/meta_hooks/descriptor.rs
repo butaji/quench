@@ -141,15 +141,19 @@ impl Vm {
     /// Makes `descriptor` the string primitives' metatable, and its `__index` table their
     /// prototype (`primitive_meta_prototype`).
     pub(crate) fn set_string_prototype(&mut self, descriptor: Value) {
+        let old = self.proto.string;
         self.proto.string_meta = descriptor;
         self.proto.string = self.primitive_meta_prototype(descriptor);
+        self.retire_primitive_prototype(old);
         self.invalidate_field_caches();
     }
 
     /// `set_string_prototype` for number primitives.
     pub(crate) fn set_number_prototype(&mut self, descriptor: Value) {
+        let old = self.proto.number;
         self.proto.number_meta = descriptor;
         self.proto.number = self.primitive_meta_prototype(descriptor);
+        self.retire_primitive_prototype(old);
         self.invalidate_field_caches();
     }
 
@@ -183,10 +187,19 @@ impl Vm {
     /// the primitives' reads take the hook from then on.
     pub(in crate::vm) fn note_primitive_meta_index_write(&mut self, descriptor: Value) {
         if descriptor == self.proto.string_meta {
-            self.proto.string = Value::NULL;
+            let old = std::mem::replace(&mut self.proto.string, Value::NULL);
+            self.retire_primitive_prototype(old);
         }
         if descriptor == self.proto.number_meta {
-            self.proto.number = Value::NULL;
+            let old = std::mem::replace(&mut self.proto.number, Value::NULL);
+            self.retire_primitive_prototype(old);
+        }
+    }
+
+    fn retire_primitive_prototype(&mut self, old: Value) {
+        if !old.is_null() {
+            self.field.holder_hints.retire_holder(old);
+            self.invalidate_field_caches();
         }
     }
 
@@ -245,10 +258,17 @@ impl Vm {
     }
 
     /// Readies `proto` to answer reads as a prototype: no retained nil of its own shadows
-    /// the chain, and its names and record are marked as a prototype's.
+    /// the chain, and its names and record are marked as a prototype's. A prototype keeps no
+    /// retained nil (`typed_undefined_store_needs_general`) and marks each atom it gains
+    /// (`sync_prototype_nil_invalidation`), so one adopted before needs no scan again.
     fn adopt_prototype(&mut self, proto: Value) {
-        self.purge_undefined_named_properties(proto);
-        self.mark_prototype_shape_atoms(proto);
+        if !self
+            .object_data(proto)
+            .is_some_and(Object::was_used_as_prototype)
+        {
+            self.purge_undefined_named_properties(proto);
+            self.mark_prototype_shape_atoms(proto);
+        }
         self.heap.mark_prototype(proto);
     }
 

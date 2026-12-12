@@ -6,14 +6,7 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
 use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(context);
-    let parent = shared
-        .borrow()
-        .modules
-        .fs_watch
-        .api
-        .ok_or_else(|| RootedError::host("watch API missing"))?;
-    get(context, parent, "promise")
+    super::sub_api(context, "promise")
 }
 fn call(
     context: &mut NativeContext<'_>,
@@ -21,9 +14,7 @@ fn call(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let api = api(context)?;
-    let function = get(context, api, name)?;
-    context.call_rooted(function, receiver, args)
+    super::call_sub_api(context, "promise", name, receiver, args)
 }
 pub(super) fn abort_error(
     context: &mut NativeContext<'_>,
@@ -42,26 +33,6 @@ pub(super) fn abort_error(
     define(context, error, "code", code)?;
     define(context, error, "name", name)?;
     Ok(error)
-}
-fn option_boolean(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if context
-        .rooted_value(value)
-        .and_then(|value| value.as_bool())
-        .is_none()
-    {
-        let error =
-            crate::modules::util_shared_vm::argument_type_error(context, value, name, "boolean")?;
-        return Err(crate::modules::net_options_shared_vm::validator_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?);
-    }
-    Ok(())
 }
 /// The range rule a `maxQueue` value violates, when it does.
 fn max_queue_rule(number: f64) -> Option<String> {
@@ -92,17 +63,8 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
     };
     if let Some(rule) = max_queue_rule(number) {
         let received = crate::modules::util_shared_vm::range_error_received(context, value)?;
-        let error = context.range_error_rooted(&format!("The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}"))?;
-        crate::modules::node_errors_shared_vm::decorate_range_error(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        )?;
-        crate::modules::node_errors_shared_vm::hide_range_error(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        )?;
+        let message = format!("The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}");
+        let error = crate::modules::node_errors_shared_vm::out_of_range_error(context, &message)?;
         return Err(context.throw(error));
     }
     Ok(())
@@ -175,7 +137,7 @@ fn validate_saved_options(
 ) -> Result<(), RootedError> {
     for name in ["persistent", "recursive"] {
         let value = get(context, saved, name)?;
-        option_boolean(context, value, &format!("options.{name}"))?;
+        super::boolean_option(context, value, &format!("options.{name}"), false)?;
     }
     let capacity = get(context, saved, "maxQueue")?;
     max_queue(context, capacity)?;

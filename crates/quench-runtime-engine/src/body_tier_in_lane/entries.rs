@@ -2,8 +2,6 @@
 //! recurrence of a rarely entered function.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::tier_policy::{RECURRENT_ENTRIES, RECURRENT_TICKS};
 
 #[quench_macros::ext(LaneViewEntryOps)]
@@ -11,16 +9,6 @@ impl LaneView {
     /// The entries a compile at its warm-up count `entries` is priced at: those and its retired bodies' runs.
     fn priced_entries(&self, entries: u32) -> u32 {
         entries.saturating_add(self.tier().history.get().runs)
-    }
-
-    /// The native runs of the function's loops that run in a region entered from the lane: each
-    /// crossed into native code, which the function's own body would run without a crossing.
-    pub(crate) fn region_runs(&self) -> u64 {
-        self.loops
-            .iter()
-            .filter(|site| site.runs_region())
-            .map(|site| site.tier.borrow().runs())
-            .sum()
     }
 
     /// Whether a closed loop of the function runs in a region that has run natively and still

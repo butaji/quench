@@ -10,8 +10,6 @@
 
 use super::tier_model::{compile_wall_permille, interpreted_ns};
 use super::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// What one iteration of a loop `span` bytecodes long saves, in ns, over the interpreter.
 fn saved_per_iteration(priors: &Priors, span: u64) -> u64 {

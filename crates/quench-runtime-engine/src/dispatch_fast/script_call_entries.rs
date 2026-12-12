@@ -211,27 +211,6 @@ impl Vm {
             .map(|index| &self.lane_stack.resolved.cross_targets[index] as *const ScriptCallTarget)
     }
 
-    /// Whether `callee` activates as `function` in place, in the active program, with an
-    /// ordinary `this`: the facts an inlined frame's recovery relies on
-    /// (`body_inlined_activation_in_lane`), admitted once when its body is published; a
-    /// lifecycle edge retires the body before they can expire.
-    pub(crate) fn inlined_target_admitted_in_lane(
-        &mut self,
-        code: &ResidualProgram,
-        callee: Value,
-        function: u32,
-    ) -> bool {
-        self.resolve_script_call_target(code, callee)
-            .is_some_and(|target| {
-                target.program() == self.active.program
-            && target.function == function
-            && target.entry.activates_registers_only()
-            // An arrow that reads none of its maker's bindings has no receiver to bind.
-            && (target.this_binding().binds_receiver() || (target.this_binding() == ThisBinding::Lexical
-                && !quench_runtime::bytecode::arrow_chain_reads_implicit_bindings(code, function)))
-            })
-    }
-
     /// Resolve and cache `callee` as a lane call target: frameless when its activation is its
     /// registers (`CallPlan::registers_only`), else a `CallEntry::Frame` entry, so its calls
     /// take a frame without resolving it again.

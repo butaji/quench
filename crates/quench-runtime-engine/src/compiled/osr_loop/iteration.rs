@@ -1,6 +1,4 @@
 use super::{MethodCalls, WideInstruction, exits_before_effects};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Whether native code can run a whole iteration: the back-edge is reachable from the header
 /// past no exit but a call's, which the lane resumes after (`LoopRegion::call_boundary_pcs`),

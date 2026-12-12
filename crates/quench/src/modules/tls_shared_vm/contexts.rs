@@ -1,7 +1,7 @@
 //! SSL_CTX ownership is weakly tied to its VM object; SSL streams retain OpenSSL refs.
 use crate::{
     host::NodeHost,
-    modules::js::{THIRD_ARGUMENT, node_state},
+    modules::js::{THIRD_ARGUMENT, node_state, remove_dead},
 };
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{NameType, Ssl, SslContextBuilder, SslOptions, SslSessionCacheMode};
@@ -358,24 +358,11 @@ impl crate::host::Teardown for State {
     fn prune(runtime: &mut Runtime<NodeHost>) {
         super::sessions::prune(runtime);
         let shared = runtime.host_mut().shared_state();
-        let dead = shared
-            .borrow()
-            .modules
-            .tls_contexts
-            .entries
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                (!runtime.host_weak_root_is_live(entry.identity)).then_some(index)
-            })
-            .collect::<Vec<_>>();
-        for index in dead.into_iter().rev() {
-            let entry = shared
-                .borrow_mut()
-                .modules
-                .tls_contexts
-                .entries
-                .remove(index);
+        let dead = remove_dead(
+            &mut shared.borrow_mut().modules.tls_contexts.entries,
+            |entry| runtime.host_weak_root_is_live(entry.identity),
+        );
+        for entry in dead {
             runtime.release_host_weak_root(entry.identity);
         }
     }

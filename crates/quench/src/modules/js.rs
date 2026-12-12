@@ -192,6 +192,17 @@ pub(crate) fn weak_position(
     Ok(None)
 }
 
+/// Removes the entries whose weak identity `is_live` reports dead and returns them, last first,
+/// so each one's weak root is released in the order the table held them.
+pub(crate) fn remove_dead<T>(entries: &mut Vec<T>, is_live: impl Fn(&T) -> bool) -> Vec<T> {
+    let dead = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| (!is_live(entry)).then_some(index))
+        .collect::<Vec<_>>();
+    dead.into_iter().rev().map(|index| entries.remove(index)).collect()
+}
+
 /// A module's hidden per-object slot: the key its own symbol table resolves it to.
 pub(crate) trait SlotKey: Copy {
     fn key(self, c: &mut Context<'_>) -> Outcome;

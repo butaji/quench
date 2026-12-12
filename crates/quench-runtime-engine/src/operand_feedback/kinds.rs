@@ -1,7 +1,5 @@
 //! operand_feedback: the operand-kind lattice a site's byte holds, and the kind of one operand.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The kinds of a site's operands ordered by how much a specialization must allow: a site never
 /// declined (`Unseen`), only int32s, Numbers whose int32 step failed, anything else.

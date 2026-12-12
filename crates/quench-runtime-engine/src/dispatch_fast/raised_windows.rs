@@ -5,8 +5,6 @@
 //! error (`JobEnd::Threw`), which its promise or request settles as a rejection.
 use super::lane_roots::LaneRoot;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Ends the innermost activation, a window whose function has no handler for the exception in
 /// `Vm::lane_raised` at `record`, and goes on from where it settled: the record its caller unwinds

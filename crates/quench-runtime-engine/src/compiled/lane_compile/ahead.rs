@@ -1,7 +1,5 @@
 //! An ahead lane body (`ahead_images`) published in a VM and run as the interpreter would.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[cfg(test)]
 mod tests {

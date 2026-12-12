@@ -190,10 +190,14 @@ impl Vm {
     }
 
     /// Equality without implicit cross-type coercion (`ExactInt64` compares mathematically with `f64`).
+    /// Inline numbers and strings, the common pairs, decide before any `ExactInt64` cell is decoded.
     #[inline]
     pub(crate) fn value_equal(&self, left: Value, right: Value) -> bool {
+        if let (Some(l), Some(r)) = (left.as_number(), right.as_number()) {
+            return l == r;
+        }
         if left == right {
-            return !left.as_number().is_some_and(f64::is_nan);
+            return true;
         }
         if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) {
             return l == r;
@@ -201,26 +205,11 @@ impl Vm {
         if left.is_direct_object_family() && right.is_direct_object_family() {
             return false;
         }
-        self.value_equal_numeric(left, right)
-    }
-
-    fn value_equal_numeric(&self, left: Value, right: Value) -> bool {
-        if let Some(l) = self.as_exact_int64(left) {
-            if let Some(r) = self.as_exact_int64(right) {
-                return l == r;
-            }
-            return right
-                .as_number()
-                .is_some_and(|r| exact_int64_float_cmp(l, r) == Some(Ordering::Equal));
-        }
-        if let Some(r) = self.as_exact_int64(right) {
-            return left
-                .as_number()
-                .is_some_and(|l| exact_int64_float_cmp(r, l) == Some(Ordering::Equal));
-        }
-        match (left.as_number(), right.as_number()) {
+        match (self.as_exact_int64(left), self.as_exact_int64(right)) {
             (Some(l), Some(r)) => l == r,
-            _ => false,
+            (Some(exact), None) => exact_equals_number(exact, right),
+            (None, Some(exact)) => exact_equals_number(exact, left),
+            (None, None) => false,
         }
     }
 
@@ -498,3 +487,10 @@ use fast::{exact_int64_binary, fast_extended_f64};
 #[cfg(test)]
 #[path = "exact_int/tests.rs"]
 mod tests;
+
+/// Whether inline number `other` equals `exact` mathematically; a non-number never does.
+fn exact_equals_number(exact: i64, other: Value) -> bool {
+    other
+        .as_number()
+        .is_some_and(|number| exact_int64_float_cmp(exact, number) == Some(Ordering::Equal))
+}

@@ -63,7 +63,6 @@ pub(in crate::vm) struct MetaHookState {
     /// would be shadowed by it.
     pub(in crate::vm) nil_retained_atoms: Vec<u64>,
     pub(in crate::vm) last_deleted_named: Option<(Value, Atom)>,
-    pub(in crate::vm) string_index_slot: Option<(u32, u16)>,
     /// Meta-descriptors when they differ from `target.proto()` (self-proto descriptors need no entry).
     pub(in crate::vm) side_descriptors: FxHashMap<Value, Value>,
     /// Default meta-descriptor keyed by non-null `target.proto()`.
@@ -324,8 +323,8 @@ impl Vm {
     /// Synchronizes lazy prototype-shape mutation invalidation after an add of `key`, which found
     /// the prototype-shape count at `before`. Where that add is the only prototype change since
     /// the baseline, the hazard is that one atom: a prototype gaining an atom no retained `nil`
-    /// names moves the baseline (and names the atom a prototype's, for the store gate); any other
-    /// change latches.
+    /// names moves the baseline; any other change latches. Every atom a prototype gains is named a
+    /// prototype's, for the store gate.
     #[inline(always)]
     pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self, key: PropertyKey, before: u64) {
         let now = self.heap.prototype_shape_mutations();

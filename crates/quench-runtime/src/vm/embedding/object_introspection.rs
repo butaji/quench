@@ -415,30 +415,6 @@ impl Vm {
         }
     }
 
-    pub(crate) fn embedding_floating_view_values(
-        &mut self,
-        root: RootId,
-    ) -> Result<Option<Vec<f64>>, JsError> {
-        let value = self.embedding_value(root)?;
-        if !matches!(
-            self.heap.get(value),
-            Some(Cell::TypedArray { object, .. })
-                if matches!(object.native.kind(), TypedArrayKind::Float16 | TypedArrayKind::Float32 | TypedArrayKind::Float64)
-        ) {
-            return Ok(None);
-        }
-        let length = self.typed_array_length(value).unwrap_or(0);
-        Ok(Some(
-            (0..length)
-                .map(|index| {
-                    self.typed_array_get(value, index)
-                        .and_then(Value::as_number)
-                        .unwrap_or(f64::NAN)
-                })
-                .collect(),
-        ))
-    }
-
     pub(crate) fn embedding_prevent_extensions(&mut self, object: RootId) -> Result<bool, JsError> {
         let object = self.embedding_value(object)?;
         let program = self.embedding_program()?;

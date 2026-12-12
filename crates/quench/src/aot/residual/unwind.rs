@@ -179,11 +179,6 @@ pub(crate) fn register(table: usize) {
 }
 
 /// The site table registered.
-pub(crate) fn registered() -> Table {
-    table()
-}
-
-/// The site table registered.
 fn table() -> Table {
     // SAFETY: `SITES` is 0 or the table the image registered, live for the run.
     unsafe { Table::at(SITES.load(core::sync::atomic::Ordering::Acquire)) }

@@ -174,11 +174,6 @@ impl<'a> NativeContext<'a> {
         self.vm.last_return_count()
     }
 
-    /// Clears any pending trailing return values back to single-return state.
-    pub fn clear_extra_returns(&mut self) {
-        self.vm.reset_extra_returns_if_set();
-    }
-
     /// Validates, stores, and instantiates function `0` of `program` as a scoped callable root.
     pub fn instantiate_program(
         &mut self,

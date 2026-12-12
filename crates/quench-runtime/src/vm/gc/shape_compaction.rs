@@ -37,7 +37,6 @@ impl Vm {
         let layouts = super::super::shape_layouts(&shapes);
         self.heap.remap_live_object_shapes(&mapping, &layouts);
         self.startup_intrinsics.remap_shapes(&mapping);
-        self.remap_object_template_shapes(&mapping);
         self.shapes = shapes;
         self.shape.constructors.clear();
         self.shape.transitions = transitions;

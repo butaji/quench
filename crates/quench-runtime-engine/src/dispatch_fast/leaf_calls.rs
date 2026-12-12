@@ -1,7 +1,5 @@
 //! A plain call of a leaf target: its records run on a window of the lane stack without an
 //! activation (`CallEntry::leaf`), and its return completes the call.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The bytes one register of a frame's window spans (`lane_return_leaf`).
 const REG_SLOT_BYTES: u64 = 8;

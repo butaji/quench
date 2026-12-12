@@ -1,8 +1,6 @@
 //! Which instructions of a callee the unit inlines, and which callees may restart at a miss.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::Traits;
 use quench_runtime::staged::meaning_facts as facts;
 

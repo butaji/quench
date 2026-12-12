@@ -2,8 +2,6 @@
 //! the activation's own registers and locals, and the entry of the region's body
 //! (`CompiledOsrRegion::run_lane`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The loop's own words: the entry's counter and the scratch a leave inside an inlined callee
 /// writes the callee's live registers to.

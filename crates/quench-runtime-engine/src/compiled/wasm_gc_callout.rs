@@ -27,8 +27,6 @@
 
 use super::{CallContext, JsError, ProgramId, Vm, finish_callout};
 use crate::compiled::wasm_stitch::REQUEST_IMM_SHIFT;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::wasm_gc::{
     Aggregate, WasmGc, array_length, field_read, field_write, non_null,
 };

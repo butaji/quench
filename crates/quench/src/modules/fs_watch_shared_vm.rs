@@ -121,6 +121,55 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     Ok(api)
 }
 
+/// The `name` namespace of the watch API (`promise` or `recursive`).
+fn sub_api(context: &mut NativeContext<'_>, name: &str) -> Result<RootId, RootedError> {
+    let api = node_state(context)
+        .borrow()
+        .modules
+        .fs_watch
+        .api
+        .ok_or_else(|| RootedError::host("watch API missing"))?;
+    get(context, api, name)
+}
+
+/// Calls the `function` member of the `name` namespace with `receiver` and `args`.
+fn call_sub_api(
+    context: &mut NativeContext<'_>,
+    name: &str,
+    function: &str,
+    receiver: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let namespace = sub_api(context, name)?;
+    let function = get(context, namespace, function)?;
+    context.call_rooted(function, receiver, args)
+}
+
+/// Node's `validateBoolean` for the option `name`; `allow_nullish` takes `undefined` and `null`
+/// as unset.
+fn boolean_option(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+    allow_nullish: bool,
+) -> Result<(), RootedError> {
+    if (!allow_nullish || !is_nullish(context, value))
+        && context
+            .rooted_value(value)
+            .and_then(|value| value.as_bool())
+            .is_none()
+    {
+        let error =
+            crate::modules::util_shared_vm::argument_type_error(context, value, name, "boolean")?;
+        return Err(crate::modules::net_options_shared_vm::validator_error(
+            context,
+            error,
+            crate::modules::codes::INVALID_ARG_TYPE,
+        )?);
+    }
+    Ok(())
+}
+
 /// `fs.watch`.
 pub(crate) fn watch_function(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let api = api(context)?;

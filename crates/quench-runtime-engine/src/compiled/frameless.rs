@@ -2,8 +2,6 @@
 //! is cached by callee value for the collection epoch it was admitted in (`general_frameless_admit`,
 //! `admission.rs`): a lane reads an inlined callee's dense capture slots from it
 //! (`emit_admitted_captures`), and each closure of an admitted function shares the function's entry.
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 #[path = "frameless/admission.rs"]
 pub(crate) mod admission;

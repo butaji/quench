@@ -8,8 +8,6 @@
 //! makes that changes it is read through the invalidation word.
 use super::call_plan::{CallForm, CallShape, MAX_NATIVE_ARGUMENTS};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// A field read folded into the call that invokes it: the read's PC, the call's, the call's row (which leaves at the read) and a
 /// returning call's completion.

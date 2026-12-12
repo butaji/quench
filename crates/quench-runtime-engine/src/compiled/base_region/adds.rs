@@ -10,8 +10,6 @@
 //! (`Add::chain`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::staged::Form;
 use quench_runtime::staged::add_plan::AddSite;

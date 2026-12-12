@@ -120,13 +120,9 @@ fn validate_port(c: &mut Context<'_>, value: RootId, name: &str) -> Result<u16, 
     }
 }
 
-fn option(c: &mut Context<'_>, options: RootId, name: &str) -> Outcome {
-    get(c, options, name)
-}
-
 /// The `family` option (`'ipv4'` or `'ipv6'`, case-insensitive), IPv4 when undefined.
 fn family_option(c: &mut Context<'_>, options: RootId) -> Result<Family, RootedError> {
-    let family_value = option(c, options, "family")?;
+    let family_value = get(c, options, "family")?;
     let family_value = if is_undefined(c, family_value) {
         c.string_rooted(Family::V4.option())
     } else {
@@ -153,7 +149,7 @@ fn address_option(
     options: RootId,
     family: Family,
 ) -> Result<String, RootedError> {
-    let address = option(c, options, "address")?;
+    let address = get(c, options, "address")?;
     let address = if is_undefined(c, address) {
         c.string_rooted(family.default_address())
     } else {
@@ -164,7 +160,7 @@ fn address_option(
 
 /// The `flowlabel` option, an integer in `0..=u32::MAX`, zero when undefined.
 fn flowlabel_option(c: &mut Context<'_>, options: RootId) -> Result<u32, RootedError> {
-    let flowlabel = option(c, options, "flowlabel")?;
+    let flowlabel = get(c, options, "flowlabel")?;
     if is_undefined(c, flowlabel) {
         return Ok(0);
     }
@@ -195,7 +191,7 @@ pub(super) fn socket_address_from_options(
     }
     let family = family_option(c, options)?;
     let address = address_option(c, options, family)?;
-    let port = option(c, options, "port")?;
+    let port = get(c, options, "port")?;
     let port = if is_undefined(c, port) {
         c.number(0.0)
     } else {

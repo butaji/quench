@@ -21,8 +21,6 @@
 //! A name call's receiver, `undefined`, is a second definition of the row (`Decoded::also`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::code_dependencies::SlotDependency;
 use quench_runtime::tier_surface::{GlobalFact, GlobalLayoutFact};

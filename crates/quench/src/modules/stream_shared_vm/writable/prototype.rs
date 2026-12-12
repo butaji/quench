@@ -64,22 +64,17 @@ fn define_destroy_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), 
     define_methods(
         c,
         prototype,
+        &[(
+            Key::Name("destroy"),
+            crate::host::shared_vm::marked_operation!("streamWritableDestroy"),
+            "",
+        )],
+    )?;
+    crate::modules::stream_shared_vm::destroy::define_default_destroy_methods(c, prototype)?;
+    define_methods(
+        c,
+        prototype,
         &[
-            (
-                Key::Name("destroy"),
-                crate::host::shared_vm::marked_operation!("streamWritableDestroy"),
-                "",
-            ),
-            (
-                Key::Name("_undestroy"),
-                crate::host::shared_vm::marked_operation!("streamUndestroy"),
-                "undestroy",
-            ),
-            (
-                Key::Name("_destroy"),
-                crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
-                "",
-            ),
             (
                 Key::Symbol(Slot::Rejection),
                 crate::host::shared_vm::marked_operation!("streamCaptureRejection"),

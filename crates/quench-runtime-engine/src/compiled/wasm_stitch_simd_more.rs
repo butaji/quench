@@ -10,8 +10,6 @@
 
 use super::wasm_stitch_simd::{vector_row, vector_slot};
 use super::{Planned, World, codes, slot};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_simd::Simd;
 use quench_runtime::staged::wasm_step::{Family, Step};

@@ -2,8 +2,6 @@
 //! capture slots a jump record or a capture row names; the frame answers each from the running lane.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Operand, OperandKind};
 
 /// The reads a staged frame makes outside its registers, erased of the lane's host so the frame

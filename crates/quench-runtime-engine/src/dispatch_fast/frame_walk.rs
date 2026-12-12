@@ -5,8 +5,6 @@
 //! innermost first, so no reader and no writer but emitted code's entry spills.
 use super::lane_frames::{ActivationView, Side, header_sided};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The frames a spill makes records, innermost first (`LaneStack::frames_to_spill`).
 pub(crate) type SpilledFrames = smallvec::SmallVec<[ActivationView; 8]>;

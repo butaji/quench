@@ -118,40 +118,6 @@ impl Vm {
         })
     }
 
-    /// The lane's store of `value` at an index a record array does not hold, as [[Set]] adds
-    /// it: a hole inside its dense elements, or the index just past them, where the array may
-    /// gain the index (extensible, nothing indexed on its own or held by its chain,
-    /// `inherited_index_unclaimed`, a writable length) and owns its elements, so the store
-    /// runs no guest code; anything else changes nothing. Growing the elements charges the
-    /// heap, whose collection waits for a safepoint.
-    pub fn try_add_record_element(&mut self, object: Value, key: Value, value: Value) -> bool {
-        let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
-            return false;
-        };
-        self.record_element_addable(object, index)
-            && self.store_validated_array_element(object, index, value)
-    }
-
-    fn record_element_addable(&self, object: Value, index: usize) -> bool {
-        self.heap.record_array(object).is_some_and(|array| {
-            let Some(elements) = array.elements_if_backed() else {
-                return false;
-            };
-            !elements.is_one_based()
-                && !array.has_indexed_descriptors()
-                && array.arguments_map().is_none()
-                && elements.owner_count() == 1
-                && (index == elements.len()
-                    || elements.get(index).is_some_and(|element| element.is_deleted()))
-        }) && self
-            .object_data(object)
-            .is_some_and(|data| data.is_extensible() && !data.is_frozen())
-            && self
-                .property_attributes(object, PropertyKey::string(self.atom.length))
-                .is_none_or(|attributes| attributes.writable)
-            && self.inherited_index_unclaimed(object, index)
-    }
-
     /// Overwrites a present dense array element after every guard has passed.
     #[inline(always)]
     pub(in crate::vm) fn replace_dense_element(

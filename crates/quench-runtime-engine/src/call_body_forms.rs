@@ -2,8 +2,6 @@
 //! target resolves (`Vm::resolve_script_call_target`): reads a call answers without an
 //! activation, and leaves whose records run without frame state.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, Operand, OperandKind};
 
 /// Whether `base` reads `this` or a parameter: no nested chain and no local.

@@ -65,8 +65,6 @@ pub struct ShapeLayouts {
     /// The field slots of the descriptor shape `ToPropertyDescriptor` last read
     /// (`object_descriptors::DescriptorLayout`); derived from shapes.
     pub(super) descriptor_layout: Option<object_descriptors::DescriptorLayout>,
-    /// The host's object templates (`object_template`), indexed by their ids.
-    pub(super) object_templates: Vec<object_template::ObjectTemplate>,
     /// Each object literal site's run header (`Vm::object_site_header`), which holds its shape.
     pub(super) object: site_table::CacheSiteTable<crate::heap::InlineObjectHeader>,
 }
@@ -102,7 +100,6 @@ impl ShapeLayouts {
             iterator_result_header: None,
             descriptor: [None; DESCRIPTOR_SHAPE_SLOTS],
             descriptor_layout: None,
-            object_templates: Vec::new(),
             object: Default::default(),
         }
     }

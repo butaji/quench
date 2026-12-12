@@ -75,12 +75,6 @@ impl<H: Host> Runtime<H> {
         self.run_jobs_value(program).map(drop)
     }
 
-    /// Drain queued jobs and retain the completion under a host root.
-    pub fn run_jobs_rooted(&mut self, program: &ResidualProgram) -> Result<RootId, JsError> {
-        let value = self.run_jobs_value(program)?;
-        Ok(self.root(value))
-    }
-
     pub fn format_error(&mut self, program: &ResidualProgram, error: &JsError) -> String {
         self.vm.format_error(program, error)
     }
@@ -114,13 +108,4 @@ impl<H: Host> Runtime<H> {
         self.execute(&program).map_err(RuntimeError::Execution)
     }
 
-    /// Compile, execute, and retain the result under a host-owned root.
-    pub fn compile_and_execute_rooted(
-        &mut self,
-        request: ExecutionRequest<'_>,
-    ) -> Result<RootId, RuntimeError> {
-        let program = Engine::compile(request).map_err(RuntimeError::Diagnostics)?;
-        self.execute_rooted(&program)
-            .map_err(RuntimeError::Execution)
-    }
 }

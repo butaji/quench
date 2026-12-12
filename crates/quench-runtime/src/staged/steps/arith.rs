@@ -33,24 +33,20 @@ pub(crate) fn step_arith_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Number(operation) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::NUMBER]) } {
-                numeric::step(stage, frame, operation)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::Number(operation) => admitted_arm!(
+            KIND,
+            &[super::op_kind::NUMBER],
+            numeric::step(stage, frame, operation)
+        ),
         generic @ (Operation::Void { .. }
         | Operation::Unary { .. }
         | Operation::Equality { .. }
         | Operation::Binary { .. }
-        | Operation::CompareJump { .. }) => {
-            if const { super::op_kind::admits(KIND, OPERATOR_KINDS) } {
-                super::generic::operator_step_of::<KIND, _, _>(stage, frame, generic)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::CompareJump { .. }) => admitted_arm!(
+            KIND,
+            OPERATOR_KINDS,
+            super::generic::operator_step_of::<KIND, _, _>(stage, frame, generic)
+        ),
         rest => step_arith_not_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -67,23 +63,19 @@ fn step_arith_not_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
             destination,
             source,
             truth,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOGICAL_NOT]) } {
-                logical_not(stage, frame, destination, source, truth)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOGICAL_NOT],
+            logical_not(stage, frame, destination, source, truth)
+        ),
         Operation::TypeofIndex {
             destination,
             source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_INDEX]) } {
-                super::control::typeof_index(stage, frame, destination, source)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::TYPEOF_INDEX],
+            super::control::typeof_index(stage, frame, destination, source)
+        ),
         rest => step_arith_typeof_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -101,30 +93,20 @@ fn step_arith_typeof_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
             source,
             index,
             negated,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_TEST]) } {
-                super::control::typeof_test(stage, frame, destination, source, index, negated)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::TYPEOF_TEST],
+            super::control::typeof_test(stage, frame, destination, source, index, negated)
+        ),
         Operation::TypeofString {
             destination,
             source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::TYPEOF_STRING]) } {
-                super::control::typeof_string(stage, frame, destination, source)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { super::op_kind::outside(KIND, ARITH_OUTSIDE_KINDS) } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::TYPEOF_STRING],
+            super::control::typeof_string(stage, frame, destination, source)
+        ),
+        _ => excluded_arm!(KIND, ARITH_OUTSIDE_KINDS, Step::Unresolved),
     }
 }
 

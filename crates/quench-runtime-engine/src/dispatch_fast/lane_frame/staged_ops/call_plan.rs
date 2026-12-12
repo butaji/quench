@@ -2,8 +2,6 @@
 //! the admission of a call site's cached target (`cached_target`, `proved_form`, `admits_call`, `relink_callee`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The plan of `call`'s call to `target`, its `this` bound as `direct_call_this_in_lane` binds it: lexical
 /// (and plain) as the bound `this`, sloppy through `bind_this` with the global object, else as it is.

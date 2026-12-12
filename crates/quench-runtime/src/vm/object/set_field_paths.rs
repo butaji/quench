@@ -97,7 +97,9 @@ impl Vm {
             return false;
         }
         if value.is_undefined() {
-            return !own || !self.can_retain_typed_nil_own(object, atom);
+            return !own
+                || (!own_live && self.raw_meta_hook(object, super::MetaHook::NewIndex).is_some())
+                || !self.can_retain_typed_nil_own(object, atom);
         }
         !own_live && self.raw_meta_hook(object, super::MetaHook::NewIndex).is_some()
     }

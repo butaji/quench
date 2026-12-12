@@ -296,7 +296,6 @@ pub struct LaneTops<W> {
 }
 
 /// The lane's state addresses, from the dispatch payload.
-#[allow(dead_code)] // the b-jit stencils' call rows
 #[inline(always)]
 pub fn lane_tops<S: Stage>(stage: &mut S, payload: S::Word) -> LaneTops<S::Word> {
     let values_at = stage.load_u64(
@@ -318,7 +317,6 @@ pub fn lane_tops<S: Stage>(stage: &mut S, payload: S::Word) -> LaneTops<S::Word>
 }
 
 /// Moves the plain frames to `depth`, with the innermost window at `registers` (`PlainFrames`).
-#[allow(dead_code)] // the b-jit stencils' call rows
 #[inline(always)]
 pub fn set_plain<S: Stage>(stage: &mut S, plain_at: S::Word, depth: S::Word, registers: S::Word) {
     stage.store_u64(
@@ -347,7 +345,6 @@ pub struct BodyHeader<W> {
 
 /// Writes a body frame's header at `window`: each word at its `frame::CONTEXT_*` index counted down from
 /// register 0. The receiver and captures words are the caller's to write (`CONTEXT_THIS`, `CONTEXT_BODY`).
-#[allow(dead_code)] // the b-jit stencils' call rows
 #[inline(always)]
 pub fn push_body_header<S: Stage>(stage: &mut S, window: S::Word, header: BodyHeader<S::Word>) {
     use super::frame::{
@@ -418,31 +415,3 @@ pub(crate) fn step_leave_of<S: Stage>(
 #[cfg(test)]
 mod tests;
 
-#[cfg(not(stencil_build))]
-/// Where a call site goes on a status its call helper returns (`LaneHelper::Call`,
-/// `LaneHelper::ConstructCall`): completed with its result written, missed before any effect,
-/// or raised with the exception stashed. Any other status leaves the region with it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HelperOutcome {
-    Completed,
-    Missed,
-    Raised,
-}
-
-#[cfg(not(stencil_build))]
-/// The helper statuses a call site tests, in the order it tests them (the common one first),
-/// paired with where each goes: the one table both the helper and its call sites share.
-pub const HELPER_OUTCOMES: [(u64, HelperOutcome); 3] = [
-    (
-        quench_bjit::call_record::LANE_CALL_COMPLETED,
-        HelperOutcome::Completed,
-    ),
-    (
-        quench_bjit::call_record::LANE_CALL_MISSED,
-        HelperOutcome::Missed,
-    ),
-    (
-        quench_bjit::call_record::LANE_CALL_RAISED,
-        HelperOutcome::Raised,
-    ),
-];

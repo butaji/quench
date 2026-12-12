@@ -12,8 +12,6 @@
 
 use cranelift_codegen::ir::InstBuilder;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::AbiParam;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::{

@@ -1,6 +1,5 @@
 //! Method, object, literal, and field sites; handlers; and the program kind.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[derive(Clone, Copy, Debug)]

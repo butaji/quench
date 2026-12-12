@@ -209,11 +209,6 @@ impl AbstractWord {
         self.high
     }
 
-    /// The bits known: (`value`, `mask`), a bit of `mask` unknown.
-    pub const fn known_bits(self) -> (u64, u64) {
-        (self.value, self.mask)
-    }
-
     /// Whether `bits` is a member.
     pub const fn contains(self, bits: u64) -> bool {
         bits & !self.mask == self.value && self.low <= bits && bits <= self.high

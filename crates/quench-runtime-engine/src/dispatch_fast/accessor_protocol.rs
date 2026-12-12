@@ -4,8 +4,6 @@
 use super::getters::{GetterMemo, LaneGetterAnswer, lane_read_getter, set_getter_hint};
 use super::proxy_traps::{get_trap_call, owe_invariants};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_getter::step_getter_answer_of;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;

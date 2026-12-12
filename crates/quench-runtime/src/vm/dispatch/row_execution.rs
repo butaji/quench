@@ -353,33 +353,28 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        match self.step_row_of(
-            p,
-            f,
-            i,
-            pc,
-            allow_inline_calls,
-            crate::staged::DecodeContext::EMPTY,
-        ) {
-            RowRun::Done(_) => Ok(StepResult::Continue),
-            RowRun::Stop(stop) => stop,
-            RowRun::Declined => {
-                let operation = crate::staged::Operation::<u64, ()>::Binary {
-                    destination: i.result_register(),
-                    left: i.operand_b(),
-                    right: i.operand_c(),
-                    operator: i.binary_operator(),
-                };
-                let completes = i.result_flags() & crate::bytecode::RETURN_REGISTER;
-                match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes)
-                {
-                    RowRun::Done(_) => Ok(StepResult::Continue),
-                    RowRun::Stop(stop) => stop,
-                    RowRun::Declined => {
-                        unreachable!("the interpreter frame answers the general binary row")
-                    }
-                }
-            }
+        if let Some(step) = self
+            .step_row_of(
+                p,
+                f,
+                i,
+                pc,
+                allow_inline_calls,
+                crate::staged::DecodeContext::EMPTY,
+            )
+            .completed()
+        {
+            return step;
         }
+        let operation = crate::staged::Operation::<u64, ()>::Binary {
+            destination: i.result_register(),
+            left: i.operand_b(),
+            right: i.operand_c(),
+            operator: i.binary_operator(),
+        };
+        let completes = i.result_flags() & crate::bytecode::RETURN_REGISTER;
+        self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes)
+            .completed()
+            .unwrap_or_else(|| unreachable!("the interpreter frame answers the general binary row"))
     }
 }

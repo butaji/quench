@@ -86,22 +86,6 @@ pub fn flat_string<S: Stage>(
     })
 }
 
-/// The units of the flat string whose record is `record`, in the form `short` names: the record's
-/// own, else its shared buffer's. Every form keeps the words of both layouts inside the record, so
-/// each is read and the form selects. A record's suballocations may change when the VM runs, so a
-/// row reads them where it uses them, not held across a safepoint.
-#[inline(always)]
-pub fn record_units<S: Stage>(stage: &mut S, record: S::Word, short: S::Cond) -> S::Word {
-    let pointer = stage.load_u64(
-        Region::HeapMeta.mutable(),
-        record,
-        form::SHARED_POINTER_OFFSET,
-    );
-    let shared_units = stage.add_imm(pointer, form::shared_units_offset());
-    let short_units = stage.add_imm(record, form::SHORT_UNITS_OFFSET);
-    stage.select(short, short_units, shared_units)
-}
-
 /// The length of the flat string whose record is `record`, in the form `short` names. A string's
 /// length never changes, so a loop may hold it (`loop_strings`).
 #[inline(always)]

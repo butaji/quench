@@ -100,11 +100,9 @@ pub(super) fn run_op<S: Stage>(
 }
 
 /// The read moves to the record's prototype (`Prototype`), an object record, else it leaves at `miss`.
-/// Inlined wherever code is optimized; an unoptimized interpreter build keeps it out of line, since
-/// without optimization each inlined copy keeps its own stack slots and `run_row`'s frame outgrows a
-/// compile thread's stack (`test_support::COMPILE_STACK_BYTES`).
-#[cfg_attr(any(stencil_build, not(debug_assertions)), inline(always))]
-#[cfg_attr(all(not(stencil_build), debug_assertions), inline(never))]
+/// Out of line only in an unoptimized build (`cfg(quench_unoptimized)`).
+#[cfg_attr(not(quench_unoptimized), inline(always))]
+#[cfg_attr(quench_unoptimized, inline(never))]
 fn step_prototype<S: Stage>(
     stage: &mut S,
     at: &mut Reached<S::Word, S::Cond>,
