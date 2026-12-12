@@ -30,7 +30,12 @@ pub(super) const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
 
 macro_rules! hf {
     ($n:expr, $l:expr, $g:expr, $f:path) => {
-        HostFunction { name: $n, length: $l, global: $g, call: $f }
+        HostFunction {
+            name: $n,
+            length: $l,
+            global: $g,
+            call: $f,
+        }
     };
 }
 
@@ -53,7 +58,12 @@ const TOTAL_HOST_FUNCTIONS: usize =
 
 const fn build_lua_host_functions() -> [HostFunction; TOTAL_HOST_FUNCTIONS] {
     let mut out = [const {
-        HostFunction { name: "", length: 0, global: None, call: h::host_ret }
+        HostFunction {
+            name: "",
+            length: 0,
+            global: None,
+            call: h::host_ret,
+        }
     }; TOTAL_HOST_FUNCTIONS];
     let mut i = 0;
     while i < entries_core::CORE_HOST_FUNCTIONS.len() {
@@ -69,8 +79,7 @@ const fn build_lua_host_functions() -> [HostFunction; TOTAL_HOST_FUNCTIONS] {
     out
 }
 
-const LUA_HOST_FUNCTIONS_STORAGE: [HostFunction; TOTAL_HOST_FUNCTIONS] =
-    build_lua_host_functions();
+const LUA_HOST_FUNCTIONS_STORAGE: [HostFunction; TOTAL_HOST_FUNCTIONS] = build_lua_host_functions();
 
 pub(super) const LUA_HOST_FUNCTIONS: &[HostFunction] = &LUA_HOST_FUNCTIONS_STORAGE;
 
@@ -176,11 +185,14 @@ pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = HostFunctionId(56);
 pub(crate) const GMATCH_NEXT_ID: HostFunctionId = HostFunctionId(57);
 
 const _: () = assert!(bytes_eq(
-    LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize].name.as_bytes(),
+    LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize]
+        .name
+        .as_bytes(),
     b"co_wrap_call"
 ));
 const _: () = assert!(bytes_eq(
-    LUA_HOST_FUNCTIONS[GMATCH_NEXT_ID.0 as usize].name.as_bytes(),
+    LUA_HOST_FUNCTIONS[GMATCH_NEXT_ID.0 as usize]
+        .name
+        .as_bytes(),
     b"str_gmatch_next"
 ));
-

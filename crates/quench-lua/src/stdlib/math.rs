@@ -62,12 +62,21 @@ fn install_math_constants(cx: &mut NativeContext<'_>, tbl: RootId) -> Result<(),
     cx.raw_set(tbl, min_k, min_v)
 }
 
-fn req_float(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, idx: usize) -> Result<f64, RootedError> {
+fn req_float(
+    cx: &mut NativeContext<'_>,
+    args: &[RootId],
+    name: &str,
+    idx: usize,
+) -> Result<f64, RootedError> {
     let val = check_arg(args, cx, name, idx)?;
     opt_float_arg(cx, val)?.ok_or_else(|| bad_arg(cx, name, idx, "number expected"))
 }
 
-pub(crate) fn host_math_abs(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_abs(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "abs", 1)?;
     match opt_lua_num(cx, val)? {
         Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i.wrapping_abs())),
@@ -76,7 +85,11 @@ pub(crate) fn host_math_abs(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     }
 }
 
-pub(crate) fn host_math_floor(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_floor(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "floor", 1)?;
     match opt_lua_num(cx, val)? {
         Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i)),
@@ -91,7 +104,11 @@ pub(crate) fn host_math_floor(cx: &mut NativeContext<'_>, _this: RootId, args: &
     }
 }
 
-pub(crate) fn host_math_ceil(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_ceil(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "ceil", 1)?;
     match opt_lua_num(cx, val)? {
         Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i)),
@@ -106,70 +123,128 @@ pub(crate) fn host_math_ceil(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     }
 }
 
-pub(crate) fn host_math_sqrt(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_sqrt(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "sqrt", 1)?.sqrt();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_sin(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_sin(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "sin", 1)?.sin();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_cos(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_cos(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "cos", 1)?.cos();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_tan(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_tan(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "tan", 1)?.tan();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_asin(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_asin(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "asin", 1)?.asin();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_acos(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_acos(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "acos", 1)?.acos();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_atan(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_atan(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let y = req_float(cx, args, "atan", 1)?;
-    if args.len() >= ARG_2 && !matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null)) {
+    if args.len() >= ARG_2
+        && !matches!(
+            cx.value_type_rooted(args[1]),
+            None | Some(ValueType::Undefined | ValueType::Null)
+        )
+    {
         let x = req_float(cx, args, "atan", ARG_2)?;
         return Ok(cx.float64(y.atan2(x)));
     }
     Ok(cx.float64(y.atan()))
 }
 
-pub(crate) fn host_math_exp(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_exp(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "exp", 1)?.exp();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_log(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_log(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let x = req_float(cx, args, "log", 1)?;
-    if args.len() >= ARG_2 && !matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null)) {
+    if args.len() >= ARG_2
+        && !matches!(
+            cx.value_type_rooted(args[1]),
+            None | Some(ValueType::Undefined | ValueType::Null)
+        )
+    {
         let base = req_float(cx, args, "log", ARG_2)?;
         return Ok(cx.float64(x.ln() / base.ln()));
     }
     Ok(cx.float64(x.ln()))
 }
 
-pub(crate) fn host_math_deg(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_deg(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "deg", 1)?.to_degrees();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_rad(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_rad(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let v = req_float(cx, args, "rad", 1)?.to_radians();
     Ok(cx.float64(v))
 }
 
-pub(crate) fn host_math_fmod(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_fmod(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let a_arg = check_arg(args, cx, "fmod", 1)?;
     let a = opt_lua_num(cx, a_arg)?.ok_or_else(|| bad_arg(cx, "fmod", 1, "number expected"))?;
     let b_arg = check_arg(args, cx, "fmod", ARG_2)?;
@@ -182,14 +257,24 @@ pub(crate) fn host_math_fmod(cx: &mut NativeContext<'_>, _this: RootId, args: &[
             Ok(cx.exact_int64(x.wrapping_rem(y)))
         }
         _ => {
-            let fx = match a { LuaNum::Int(x) => x as f64, LuaNum::Float(f) => f };
-            let fy = match b { LuaNum::Int(y) => y as f64, LuaNum::Float(f) => f };
+            let fx = match a {
+                LuaNum::Int(x) => x as f64,
+                LuaNum::Float(f) => f,
+            };
+            let fy = match b {
+                LuaNum::Int(y) => y as f64,
+                LuaNum::Float(f) => f,
+            };
             Ok(cx.float64(fx % fy))
         }
     }
 }
 
-pub(crate) fn host_math_modf(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_modf(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "modf", 1)?;
     match opt_lua_num(cx, val)? {
         Some(LuaNum::Int(i)) => {
@@ -211,15 +296,28 @@ pub(crate) fn host_math_modf(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     }
 }
 
-pub(crate) fn host_math_min(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_min(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     extremum(cx, args, "min", true)
 }
 
-pub(crate) fn host_math_max(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_max(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     extremum(cx, args, "max", false)
 }
 
-fn extremum(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, pick_min: bool) -> Result<RootId, RootedError> {
+fn extremum(
+    cx: &mut NativeContext<'_>,
+    args: &[RootId],
+    name: &str,
+    pick_min: bool,
+) -> Result<RootId, RootedError> {
     let mut best = check_arg(args, cx, name, 1)?;
     for &cand in &args[1..] {
         let take = if pick_min {
@@ -234,7 +332,11 @@ fn extremum(cx: &mut NativeContext<'_>, args: &[RootId], name: &str, pick_min: b
     Ok(best)
 }
 
-pub(crate) fn host_math_tointeger(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_tointeger(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "tointeger", 1)?;
     Ok(match super::helpers::to_lua_integer(cx, val) {
         Some(i) => cx.exact_int64(i),
@@ -242,7 +344,11 @@ pub(crate) fn host_math_tointeger(cx: &mut NativeContext<'_>, _this: RootId, arg
     })
 }
 
-pub(crate) fn host_math_type(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_type(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let val = check_arg(args, cx, "type", 1)?;
     if cx.is_exact_integer(val) {
         return Ok(alloc_lua_bytes(cx, b"integer"));
@@ -253,21 +359,32 @@ pub(crate) fn host_math_type(cx: &mut NativeContext<'_>, _this: RootId, args: &[
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_math_ult(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_ult(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let m = check_arg(args, cx, "ult", 1)?;
     let n = check_arg(args, cx, "ult", ARG_2)?;
-    let mi = super::helpers::to_lua_integer(cx, m).ok_or_else(|| bad_arg(cx, "ult", 1, "integer expected"))?;
-    let ni = super::helpers::to_lua_integer(cx, n).ok_or_else(|| bad_arg(cx, "ult", ARG_2, "integer expected"))?;
+    let mi = super::helpers::to_lua_integer(cx, m)
+        .ok_or_else(|| bad_arg(cx, "ult", 1, "integer expected"))?;
+    let ni = super::helpers::to_lua_integer(cx, n)
+        .ok_or_else(|| bad_arg(cx, "ult", ARG_2, "integer expected"))?;
     Ok(cx.boolean((mi as u64) < (ni as u64)))
 }
 
-pub(crate) fn host_math_random(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_math_random(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let bits = super::next_prng(cx);
     if args.is_empty() {
         let u = ((bits >> PRNG_DISCARD_BITS) as f64) * (1.0 / PRNG_FLOAT_DIVISOR);
         return Ok(cx.float64(u));
     }
-    let arg1 = super::helpers::to_lua_integer(cx, args[0]).ok_or_else(|| bad_arg(cx, "random", 1, "integer expected"))?;
+    let arg1 = super::helpers::to_lua_integer(cx, args[0])
+        .ok_or_else(|| bad_arg(cx, "random", 1, "integer expected"))?;
     if args.len() == 1 {
         if arg1 == 0 {
             return Ok(cx.exact_int64(bits as i64));
@@ -278,7 +395,8 @@ pub(crate) fn host_math_random(cx: &mut NativeContext<'_>, _this: RootId, args: 
         let r = 1 + (bits % (arg1 as u64)) as i64;
         return Ok(cx.exact_int64(r));
     }
-    let arg2 = super::helpers::to_lua_integer(cx, args[1]).ok_or_else(|| bad_arg(cx, "random", ARG_2, "integer expected"))?;
+    let arg2 = super::helpers::to_lua_integer(cx, args[1])
+        .ok_or_else(|| bad_arg(cx, "random", ARG_2, "integer expected"))?;
     if arg2 < arg1 {
         return Err(bad_arg(cx, "random", ARG_2, "interval is empty"));
     }
@@ -287,9 +405,21 @@ pub(crate) fn host_math_random(cx: &mut NativeContext<'_>, _this: RootId, args: 
     Ok(cx.exact_int64(r))
 }
 
-pub(crate) fn host_math_randomseed(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let s1 = args.first().copied().and_then(|v| super::helpers::to_lua_integer(cx, v)).unwrap_or(1) as u64;
-    let s2 = args.get(1).copied().and_then(|v| super::helpers::to_lua_integer(cx, v)).unwrap_or(0) as u64;
+pub(crate) fn host_math_randomseed(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
+    let s1 = args
+        .first()
+        .copied()
+        .and_then(|v| super::helpers::to_lua_integer(cx, v))
+        .unwrap_or(1) as u64;
+    let s2 = args
+        .get(1)
+        .copied()
+        .and_then(|v| super::helpers::to_lua_integer(cx, v))
+        .unwrap_or(0) as u64;
     super::seed_prng(cx, s1, s2);
     let r1 = cx.exact_int64(s1 as i64);
     let r2 = cx.exact_int64(s2 as i64);

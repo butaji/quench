@@ -111,8 +111,6 @@ quench::install_process_start!();
 
 /// The status of a run whose result file could not be written.
 const RESULT_WRITE_FAILURE_STATUS: u8 = 2;
-/// File extension routed directly to the Lua front-end (`route_lua`).
-const LUA_EXTENSION: &str = ".lua";
 
 /// The C runtime's entry, in place of the Rust runtime's start, which reads `/proc/self/maps`
 /// for the main thread's stack guard (115K instructions and ten system calls of a P0 start's
@@ -163,8 +161,7 @@ fn route_lua(arguments: &[String]) -> Option<Result<std::process::ExitCode, Stri
     let first = arguments
         .iter()
         .find(|arg| !quench_runtime::JitMode::is_flag(arg))?;
-    first
-        .ends_with(LUA_EXTENSION)
+    (std::path::Path::new(first).extension() == Some(quench_lua::SOURCE_EXTENSION.as_ref()))
         .then(|| quench_lua::run_cli(arguments))
 }
 /// Records a run's outcome in the private result file a harness names, when it names one.

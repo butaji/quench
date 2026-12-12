@@ -56,7 +56,9 @@ impl Heap {
         let pages = self.page_index(self.top);
         let mut page = first + 1;
         // SAFETY: the tables cover the heap.
-        while page < pages && unsafe { *self.kinds.add(page) == class && *self.spans.add(page) as usize == first } {
+        while page < pages
+            && unsafe { *self.kinds.add(page) == class && *self.spans.add(page) as usize == first }
+        {
             page += 1;
         }
         page - first

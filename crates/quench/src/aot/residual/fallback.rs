@@ -14,7 +14,6 @@ static WITHHELD: Mutex<Option<Withheld>> = Mutex::new(None);
 /// run's output is never held whole.
 const MOST_WITHHELD_BYTES: usize = 1 << 22;
 
-
 /// The variable the engine's run starts with, which `memory::run` removes before the program can read it: the
 /// residual image does not run the program a second time.
 pub(super) const RESTARTED: &str = "QUENCH_RESIDUAL_RESTARTED";

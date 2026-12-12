@@ -1,10 +1,9 @@
 //! Lua 5.4 `string.format` engine supporting `%d/%i/%u/%o/%x/%X/%f/%e/%E/%g/%G/%a/%A/%s/%q/%c/%p/%%`.
 
-use super::helpers::{
-    LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, format_lua_float,
-    opt_lua_num,
-};
 use super::base::tostring_bytes;
+use super::helpers::{
+    LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, format_lua_float, opt_lua_num,
+};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 struct FmtSpec {
@@ -26,9 +25,14 @@ const G_SCI_MIN_EXP: i32 = -4;
 const ASCII_CTRL_MAX: u8 = 0x1F;
 const ASCII_DEL: u8 = 0x7F;
 
-pub(crate) fn host_str_format(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_format(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let fmt_val = check_arg(args, cx, "format", 1)?;
-    let fmt = extract_lua_bytes(cx, fmt_val)?.ok_or_else(|| bad_arg(cx, "format", 1, "string expected"))?;
+    let fmt = extract_lua_bytes(cx, fmt_val)?
+        .ok_or_else(|| bad_arg(cx, "format", 1, "string expected"))?;
     let mut out = Vec::with_capacity(fmt.len() + FMT_BUF_SLACK);
     let mut i = 0;
     let mut arg_idx = 1_usize;
@@ -44,9 +48,13 @@ pub(crate) fn host_str_format(cx: &mut NativeContext<'_>, _this: RootId, args: &
             i += 1;
             continue;
         }
-        let (spec, next_i) = parse_spec(&fmt, i).ok_or_else(|| bad_arg(cx, "format", 1, "invalid conversion"))?;
+        let (spec, next_i) =
+            parse_spec(&fmt, i).ok_or_else(|| bad_arg(cx, "format", 1, "invalid conversion"))?;
         i = next_i;
-        let arg = args.get(arg_idx).copied().ok_or_else(|| bad_arg(cx, "format", arg_idx + 1, "no value"))?;
+        let arg = args
+            .get(arg_idx)
+            .copied()
+            .ok_or_else(|| bad_arg(cx, "format", arg_idx + 1, "no value"))?;
         arg_idx += 1;
         apply_spec(cx, &spec, arg, arg_idx, &mut out)?;
     }
@@ -88,7 +96,9 @@ fn parse_dec_opt(fmt: &[u8], i: &mut usize) -> Option<usize> {
     let start = *i;
     let mut acc = 0_usize;
     while let Some(&d) = fmt.get(*i).filter(|c| c.is_ascii_digit()) {
-        acc = acc.saturating_mul(DEC_BASE).saturating_add(usize::from(d - b'0'));
+        acc = acc
+            .saturating_mul(DEC_BASE)
+            .saturating_add(usize::from(d - b'0'));
         *i += 1;
     }
     (*i > start).then_some(acc)
@@ -112,7 +122,12 @@ fn apply_spec(
             fmt_ptr_spec(cx, spec, arg, out);
             Ok(())
         }
-        _ => Err(bad_arg(cx, "format", arg_pos, "invalid conversion specifier")),
+        _ => Err(bad_arg(
+            cx,
+            "format",
+            arg_pos,
+            "invalid conversion specifier",
+        )),
     }
 }
 
@@ -155,7 +170,11 @@ fn fmt_ptr_spec(cx: &NativeContext<'_>, spec: &FmtSpec, arg: RootId, out: &mut V
     pad_bytes(s.as_bytes(), spec, out);
 }
 
-fn req_int_for_fmt(cx: &mut NativeContext<'_>, arg: RootId, pos: usize) -> Result<i64, RootedError> {
+fn req_int_for_fmt(
+    cx: &mut NativeContext<'_>,
+    arg: RootId,
+    pos: usize,
+) -> Result<i64, RootedError> {
     match opt_lua_num(cx, arg)? {
         Some(LuaNum::Int(i)) => Ok(i),
         Some(LuaNum::Float(f)) => super::helpers::float_as_exact_i64(f)
@@ -164,7 +183,13 @@ fn req_int_for_fmt(cx: &mut NativeContext<'_>, arg: RootId, pos: usize) -> Resul
     }
 }
 
-fn fmt_signed_int(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+fn fmt_signed_int(
+    cx: &mut NativeContext<'_>,
+    spec: &FmtSpec,
+    arg: RootId,
+    pos: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), RootedError> {
     let v = req_int_for_fmt(cx, arg, pos)?;
     let neg = v < 0;
     let abs_u = v.unsigned_abs();
@@ -191,7 +216,13 @@ fn fmt_signed_int(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: 
     Ok(())
 }
 
-fn fmt_unsigned_int(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+fn fmt_unsigned_int(
+    cx: &mut NativeContext<'_>,
+    spec: &FmtSpec,
+    arg: RootId,
+    pos: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), RootedError> {
     let v = req_int_for_fmt(cx, arg, pos)? as u64;
     let mut digits = if spec.prec == Some(0) && v == 0 {
         Vec::new()
@@ -203,7 +234,11 @@ fn fmt_unsigned_int(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos
             digits.insert(0, b'0');
         }
     }
-    let prefix = if spec.alt && v != 0 { unsigned_alt_prefix(spec.conv) } else { b"" };
+    let prefix = if spec.alt && v != 0 {
+        unsigned_alt_prefix(spec.conv)
+    } else {
+        b""
+    };
     emit_numeric_padded(None, prefix, &digits, spec, out);
     Ok(())
 }
@@ -227,7 +262,13 @@ fn unsigned_alt_prefix(conv: u8) -> &'static [u8] {
     }
 }
 
-fn fmt_float(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+fn fmt_float(
+    cx: &mut NativeContext<'_>,
+    spec: &FmtSpec,
+    arg: RootId,
+    pos: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), RootedError> {
     let num = opt_lua_num(cx, arg)?.ok_or_else(|| bad_arg(cx, "format", pos, "number expected"))?;
     let val = match num {
         LuaNum::Int(i) => i as f64,
@@ -236,7 +277,15 @@ fn fmt_float(cx: &mut NativeContext<'_>, spec: &FmtSpec, arg: RootId, pos: usize
     let prec = spec.prec.unwrap_or(DEFAULT_FLOAT_PREC);
     let neg = val.is_sign_negative() && !val.is_nan();
     let abs = val.abs();
-    let sign = if neg { Some(b'-') } else if spec.plus { Some(b'+') } else if spec.space { Some(b' ') } else { None };
+    let sign = if neg {
+        Some(b'-')
+    } else if spec.plus {
+        Some(b'+')
+    } else if spec.space {
+        Some(b' ')
+    } else {
+        None
+    };
     let body = format_float_body(abs, prec, spec.conv);
     emit_numeric_padded(sign, b"", body.as_bytes(), spec, out);
     Ok(())
@@ -257,7 +306,11 @@ fn format_float_body(abs: f64, prec: usize, conv: u8) -> String {
 }
 
 fn format_sci(abs: f64, prec: usize, exp_ch: u8) -> String {
-    let raw = if exp_ch == b'E' { format!("{abs:.prec$E}") } else { format!("{abs:.prec$e}") };
+    let raw = if exp_ch == b'E' {
+        format!("{abs:.prec$E}")
+    } else {
+        format!("{abs:.prec$e}")
+    };
     if let Some((mant, exp_s)) = raw.split_once(exp_ch as char) {
         let e: i32 = exp_s.parse().unwrap_or(0);
         return format!("{mant}{}{:+03}", exp_ch as char, e);
@@ -288,7 +341,12 @@ fn format_g(abs: f64, sig: usize, upper: bool) -> String {
     }
 }
 
-fn fmt_quoted(cx: &mut NativeContext<'_>, arg: RootId, pos: usize, out: &mut Vec<u8>) -> Result<(), RootedError> {
+fn fmt_quoted(
+    cx: &mut NativeContext<'_>,
+    arg: RootId,
+    pos: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), RootedError> {
     if let Some(bytes) = extract_lua_bytes(cx, arg)? {
         push_quoted_bytes(&bytes, out);
         return Ok(());
@@ -299,8 +357,14 @@ fn fmt_quoted(cx: &mut NativeContext<'_>, arg: RootId, pos: usize, out: &mut Vec
     }
     match cx.value_type_rooted(arg) {
         None | Some(ValueType::Undefined | ValueType::Null) => out.extend_from_slice(b"nil"),
-        Some(ValueType::Boolean) => out.extend_from_slice(if cx.truthy_rooted(arg)? { b"true" } else { b"false" }),
-        Some(ValueType::Number) => out.extend_from_slice(format_lua_float(cx.to_number(arg)?).as_bytes()),
+        Some(ValueType::Boolean) => out.extend_from_slice(if cx.truthy_rooted(arg)? {
+            b"true"
+        } else {
+            b"false"
+        }),
+        Some(ValueType::Number) => {
+            out.extend_from_slice(format_lua_float(cx.to_number(arg)?).as_bytes())
+        }
         _ => return Err(bad_arg(cx, "format", pos, "value has no literal form")),
     }
     Ok(())
@@ -328,7 +392,13 @@ fn push_quoted_bytes(bytes: &[u8], out: &mut Vec<u8>) {
     out.push(b'"');
 }
 
-fn emit_numeric_padded(sign: Option<u8>, prefix: &[u8], digits: &[u8], spec: &FmtSpec, out: &mut Vec<u8>) {
+fn emit_numeric_padded(
+    sign: Option<u8>,
+    prefix: &[u8],
+    digits: &[u8],
+    spec: &FmtSpec,
+    out: &mut Vec<u8>,
+) {
     let total = usize::from(sign.is_some()) + prefix.len() + digits.len();
     let width = spec.width.unwrap_or(0);
     let pad = width.saturating_sub(total);

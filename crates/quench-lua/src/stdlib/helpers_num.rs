@@ -27,7 +27,8 @@ pub(crate) fn parse_lua_number_str(s: &str) -> Option<LuaNum> {
     if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
         return parse_hex_string_num(neg, hex);
     }
-    if !body.contains(['.', 'e', 'E']) && !body.bytes().any(|b| b.is_ascii_whitespace())
+    if !body.contains(['.', 'e', 'E'])
+        && !body.bytes().any(|b| b.is_ascii_whitespace())
         && let Ok(raw) = s.parse::<i64>()
     {
         return Some(LuaNum::Int(raw));
@@ -42,7 +43,11 @@ fn parse_hex_string_num(neg: bool, hex: &str) -> Option<LuaNum> {
     if !hex.contains(['.', 'p', 'P'])
         && let Ok(u) = u64::from_str_radix(hex, LUA_HEX_RADIX)
     {
-        let v = if neg { (u as i64).wrapping_neg() } else { u as i64 };
+        let v = if neg {
+            (u as i64).wrapping_neg()
+        } else {
+            u as i64
+        };
         return Some(LuaNum::Int(v));
     }
     let (sig_part, exp) = split_hex_exp(hex)?;
@@ -91,8 +96,8 @@ pub(crate) fn host_for_prep(
 ) -> Result<RootId, RootedError> {
     let init = opt_lua_num(cx, args[0])?
         .ok_or_else(|| raise_msg(cx, "bad 'for' initial value (number expected)"))?;
-    let limit =
-        opt_lua_num(cx, args[1])?.ok_or_else(|| raise_msg(cx, "bad 'for' limit (number expected)"))?;
+    let limit = opt_lua_num(cx, args[1])?
+        .ok_or_else(|| raise_msg(cx, "bad 'for' limit (number expected)"))?;
     let step = opt_lua_num(cx, args[FOR_PREP_STEP_ARG_IDX])?
         .ok_or_else(|| raise_msg(cx, "bad 'for' step (number expected)"))?;
     match (init, step) {
@@ -144,7 +149,11 @@ fn for_limit_int(limit: LuaNum, step: i64) -> Option<i64> {
             if f >= I64_BOUND_F64 {
                 return (step > 0).then_some(i64::MAX);
             }
-            Some(if step > 0 { f.floor() as i64 } else { f.ceil() as i64 })
+            Some(if step > 0 {
+                f.floor() as i64
+            } else {
+                f.ceil() as i64
+            })
         }
     }
 }

@@ -1,6 +1,8 @@
 //! Lua 5.4 pattern matcher (`find`, `match`, `gmatch`, `gsub`).
 
-use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, raise_msg, to_lua_integer};
+use super::helpers::{
+    ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, raise_msg, to_lua_integer,
+};
 use super::string_pattern_engine::{CAP_POSITION, CAP_UNFINISHED, MatchState};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
@@ -10,23 +12,45 @@ const FIND_SPAN_SLOTS: usize = 2;
 const GMATCH_STATE_SLOTS: usize = 3;
 const GMATCH_POS_SLOT: i64 = 2;
 
-pub(crate) fn host_str_find(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_find(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_find_aux(cx, args, true)
 }
 
-pub(crate) fn host_str_match(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_match(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_find_aux(cx, args, false)
 }
 
-fn str_find_aux(cx: &mut NativeContext<'_>, args: &[RootId], is_find: bool) -> Result<RootId, RootedError> {
+fn str_find_aux(
+    cx: &mut NativeContext<'_>,
+    args: &[RootId],
+    is_find: bool,
+) -> Result<RootId, RootedError> {
     let fname = if is_find { "find" } else { "match" };
     let a1 = check_arg(args, cx, fname, 1)?;
     let s = extract_lua_bytes(cx, a1)?.ok_or_else(|| bad_arg(cx, fname, 1, "string"))?;
     let a2 = check_arg(args, cx, fname, ARG_2)?;
     let p = extract_lua_bytes(cx, a2)?.ok_or_else(|| bad_arg(cx, fname, ARG_2, "string"))?;
-    let init_arg = args.get(ARG_IDX_INIT).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1);
+    let init_arg = args
+        .get(ARG_IDX_INIT)
+        .copied()
+        .and_then(|v| to_lua_integer(cx, v))
+        .unwrap_or(1);
     let init = pos_relative(init_arg, s.len()).min(s.len());
-    let plain = is_find && args.get(ARG_IDX_PLAIN_OR_MAX).copied().map(|v| cx.truthy_rooted(v)).transpose()?.unwrap_or(false);
+    let plain = is_find
+        && args
+            .get(ARG_IDX_PLAIN_OR_MAX)
+            .copied()
+            .map(|v| cx.truthy_rooted(v))
+            .transpose()?
+            .unwrap_or(false);
     if plain || (!is_find && p.is_empty()) {
         return finish_plain_find(cx, &s, &p, init, is_find);
     }
@@ -62,7 +86,12 @@ fn search_pattern(
     let pat_body = if anchor { &p[1..] } else { p };
     let mut s_pos = init;
     loop {
-        let mut ms = MatchState { src: s, pat: pat_body, caps: Vec::new(), depth: 0 };
+        let mut ms = MatchState {
+            src: s,
+            pat: pat_body,
+            caps: Vec::new(),
+            depth: 0,
+        };
         if let Some(end_pos) = ms.match_pat(s_pos, 0)? {
             return finish_find_match(cx, &ms, s_pos, end_pos, is_find);
         }
@@ -93,12 +122,21 @@ fn finish_find_match(
     cx.return_multiple(&cap_vals)
 }
 
-pub(crate) fn host_str_gmatch(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_gmatch(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let s = check_arg(args, cx, "gmatch", 1)?;
     let p = check_arg(args, cx, "gmatch", ARG_2)?;
     let _ = extract_lua_bytes(cx, s)?.ok_or_else(|| bad_arg(cx, "gmatch", 1, "string expected"))?;
-    let _ = extract_lua_bytes(cx, p)?.ok_or_else(|| bad_arg(cx, "gmatch", ARG_2, "string expected"))?;
-    let init = args.get(ARG_IDX_INIT).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1);
+    let _ =
+        extract_lua_bytes(cx, p)?.ok_or_else(|| bad_arg(cx, "gmatch", ARG_2, "string expected"))?;
+    let init = args
+        .get(ARG_IDX_INIT)
+        .copied()
+        .and_then(|v| to_lua_integer(cx, v))
+        .unwrap_or(1);
     let state = cx.create_indexed_table(GMATCH_STATE_SLOTS, false);
     let k0 = cx.exact_int64(0);
     let k1 = cx.exact_int64(1);
@@ -110,7 +148,11 @@ pub(crate) fn host_str_gmatch(cx: &mut NativeContext<'_>, _this: RootId, args: &
     cx.host_function_with_data(super::GMATCH_NEXT_ID, state)
 }
 
-pub(crate) fn host_str_gmatch_next(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_gmatch_next(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    _args: &[RootId],
+) -> Result<RootId, RootedError> {
     let state = cx.host_function_data()?;
     let k0 = cx.exact_int64(0);
     let k1 = cx.exact_int64(1);
@@ -136,7 +178,12 @@ fn step_gmatch(
     let pat_body = if anchor { &p[1..] } else { p };
     let mut pos = start_pos;
     while pos <= s.len() {
-        let mut ms = MatchState { src: s, pat: pat_body, caps: Vec::new(), depth: 0 };
+        let mut ms = MatchState {
+            src: s,
+            pat: pat_body,
+            caps: Vec::new(),
+            depth: 0,
+        };
         if let Some(end_pos) = ms.match_pat(pos, 0)? {
             let next_pos = if end_pos == pos { end_pos + 1 } else { end_pos };
             let next_v = cx.exact_int64(next_pos as i64);
@@ -152,13 +199,21 @@ fn step_gmatch(
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_str_gsub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_gsub(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let a1 = check_arg(args, cx, "gsub", 1)?;
     let s = extract_lua_bytes(cx, a1)?.ok_or_else(|| bad_arg(cx, "gsub", 1, "string"))?;
     let a2 = check_arg(args, cx, "gsub", ARG_2)?;
     let p = extract_lua_bytes(cx, a2)?.ok_or_else(|| bad_arg(cx, "gsub", ARG_2, "string"))?;
     let repl = check_arg(args, cx, "gsub", ARG_3)?;
-    let max_n = args.get(ARG_IDX_PLAIN_OR_MAX).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(i64::MAX);
+    let max_n = args
+        .get(ARG_IDX_PLAIN_OR_MAX)
+        .copied()
+        .and_then(|v| to_lua_integer(cx, v))
+        .unwrap_or(i64::MAX);
     let mut out = Vec::with_capacity(s.len());
     let n = run_gsub_loop(cx, &s, &p, repl, max_n, &mut out)?;
     let res_s = alloc_lua_bytes(cx, &out);
@@ -206,7 +261,12 @@ fn try_gsub_match(
     repl: RootId,
     out: &mut Vec<u8>,
 ) -> Result<Option<usize>, RootedError> {
-    let mut ms = MatchState { src: s, pat: pat_body, caps: Vec::new(), depth: 0 };
+    let mut ms = MatchState {
+        src: s,
+        pat: pat_body,
+        caps: Vec::new(),
+        depth: 0,
+    };
     let Some(end_pos) = ms.match_pat(pos, 0)? else {
         return Ok(None);
     };
@@ -242,9 +302,16 @@ fn apply_gsub_repl(
     }
 }
 
-fn append_repl_value(cx: &mut NativeContext<'_>, val: RootId, fallback: &[u8], out: &mut Vec<u8>) -> Result<(), RootedError> {
-    if matches!(cx.value_type_rooted(val), None | Some(ValueType::Undefined | ValueType::Null | ValueType::Boolean))
-        && !cx.truthy_rooted(val)?
+fn append_repl_value(
+    cx: &mut NativeContext<'_>,
+    val: RootId,
+    fallback: &[u8],
+    out: &mut Vec<u8>,
+) -> Result<(), RootedError> {
+    if matches!(
+        cx.value_type_rooted(val),
+        None | Some(ValueType::Undefined | ValueType::Null | ValueType::Boolean)
+    ) && !cx.truthy_rooted(val)?
     {
         out.extend_from_slice(fallback);
         return Ok(());
@@ -299,7 +366,10 @@ fn push_repl_escape(
         out.extend_from_slice(&ms.src[start..end]);
     } else if next.is_ascii_digit() {
         let idx = (next - b'1') as usize;
-        let cap = ms.caps.get(idx).ok_or_else(|| raise_msg(cx, "invalid capture index"))?;
+        let cap = ms
+            .caps
+            .get(idx)
+            .ok_or_else(|| raise_msg(cx, "invalid capture index"))?;
         if cap.len == CAP_POSITION {
             out.extend_from_slice((cap.init + 1).to_string().as_bytes());
         } else if cap.len >= 0 {

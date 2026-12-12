@@ -39,40 +39,75 @@ pub(super) fn install_string_arith_mt(
     Ok(())
 }
 
-pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_add(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Add, "__add")
 }
 
-pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_sub(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Sub, "__sub")
 }
 
-pub(crate) fn host_str_mul(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_mul(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Mul, "__mul")
 }
 
-pub(crate) fn host_str_div(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_div(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Div, "__div")
 }
 
-pub(crate) fn host_str_idiv(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_idiv(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Idiv, "__idiv")
 }
 
-pub(crate) fn host_str_mod(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_mod(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Mod, "__mod")
 }
 
-pub(crate) fn host_str_pow(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_pow(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Pow, "__pow")
 }
 
-pub(crate) fn host_str_unm(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_str_unm(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let a = check_arg(args, cx, "__unm", 1)?;
     match opt_lua_num(cx, a)? {
         Some(LuaNum::Int(i)) => Ok(cx.exact_int64(i.wrapping_neg())),
         Some(LuaNum::Float(f)) => Ok(cx.float64(-f)),
-        None => Err(raise_msg(cx, "attempt to perform arithmetic on a string value")),
+        None => Err(raise_msg(
+            cx,
+            "attempt to perform arithmetic on a string value",
+        )),
     }
 }
 
@@ -180,5 +215,8 @@ fn try_other_meta(
     {
         return cx.call_rooted(hook, undef, &[a, b]);
     }
-    Err(raise_msg(cx, "attempt to perform arithmetic on a string value"))
+    Err(raise_msg(
+        cx,
+        "attempt to perform arithmetic on a string value",
+    ))
 }

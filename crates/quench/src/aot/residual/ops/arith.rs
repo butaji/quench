@@ -20,16 +20,12 @@ pub(in crate::aot::residual) fn number(
         instruction.operand_c(),
     )?;
     match decoded {
-        NumberOperation::Arithmetic(op)
-            if op.mode == numeric::ArithmeticMode::Canonical =>
-        {
+        NumberOperation::Arithmetic(op) if op.mode == numeric::ArithmeticMode::Canonical => {
             arithmetic_kind(decoded, kinds, constants, truncated)
         }
         // `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested),
         // else the binary64 row, which never leaves.
-        NumberOperation::Remainder(op)
-            if op.mode == numeric::ArithmeticMode::Canonical =>
-        {
+        NumberOperation::Remainder(op) if op.mode == numeric::ArithmeticMode::Canonical => {
             Some(remainder_kind(op, kinds, constants))
         }
         NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
@@ -214,11 +210,7 @@ pub(in crate::aot::residual) fn numeric_pair(operator: u32, left: &Val, right: &
     if null_relation(operator, left, right) {
         let zero = Val::Int(IntRange::singleton(0));
         let convert = |kind: &Val| {
-            if *kind == Val::Null {
-                zero
-            } else {
-                *kind
-            }
+            if *kind == Val::Null { zero } else { *kind }
         };
         return (convert(left), convert(right));
     }

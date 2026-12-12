@@ -17,9 +17,9 @@ pub(crate) mod string_pattern;
 pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
+use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
 use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
-use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use std::time::Instant;
 
 const PRNG_INIT_SEED_0: u64 = 0x853C_49E6_748F_EA9B;

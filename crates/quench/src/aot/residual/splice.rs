@@ -6,8 +6,8 @@ use super::inline::{self, CalleeFacts, SiteFact};
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site, Unfolded};
 use quench_runtime::bytecode::{
-    ConstructArguments, ControlFlowLayout, ImmediateLayout, RETURN_REGISTER, Register, ResidualProgram, Traits,
-    WideInstruction,
+    ConstructArguments, ControlFlowLayout, ImmediateLayout, RETURN_REGISTER, Register,
+    ResidualProgram, Traits, WideInstruction,
 };
 use quench_runtime::staged::meaning;
 
@@ -103,7 +103,11 @@ fn spliced_body(
             code,
             sites,
             registers: base + window,
-            allocating: relocated_allocating(analysis.bodies.allocating(function), &allocating, &starts),
+            allocating: relocated_allocating(
+                analysis.bodies.allocating(function),
+                &allocating,
+                &starts,
+            ),
             starts,
         }
     })
@@ -112,9 +116,17 @@ fn spliced_body(
 /// The pcs, in a spliced code, of its constructions that only allocate: the code's own (`own`, by their pcs before the
 /// splicing) where they stay, and each unfolding's (`unfolded`, local to it) where it starts (`starts`).
 fn relocated_allocating(own: &[u32], unfolded: &[Vec<u32>], starts: &[u32]) -> Vec<u32> {
-    let kept = own.iter().filter(|pc| unfolded[**pc as usize].is_empty()).map(|pc| starts[*pc as usize]);
+    let kept = own
+        .iter()
+        .filter(|pc| unfolded[**pc as usize].is_empty())
+        .map(|pc| starts[*pc as usize]);
     let mut all: Vec<u32> = kept
-        .chain(unfolded.iter().enumerate().flat_map(|(pc, local)| local.iter().map(move |at| starts[pc] + at)))
+        .chain(
+            unfolded
+                .iter()
+                .enumerate()
+                .flat_map(|(pc, local)| local.iter().map(move |at| starts[pc] + at)),
+        )
         .collect();
     all.sort_unstable();
     all
@@ -143,13 +155,23 @@ fn unfolded_call(
         return None;
     }
     let instruction = analysis.bodies.code(function)[pc];
-    let planned = planned_at((program, analysis, facts), (function, pc), instruction, base)?;
+    let planned = planned_at(
+        (program, analysis, facts),
+        (function, pc),
+        instruction,
+        base,
+    )?;
     splice(cx, planned.callee, spliced);
     let callee = callee_body(analysis, planned.callee, spliced);
     let mut done = unfold_planned(program, analysis, (function, &callee), &planned)?;
     let allocating = allocating_after(&mut done, (&callee, instruction), planned.allocates);
     let sites = unfolded_sites(callee.sites, &done, analysis.bodies.site(function, pc));
-    Some(Unfolding { code: done.code, sites, registers: done.registers, allocating })
+    Some(Unfolding {
+        code: done.code,
+        sites,
+        registers: done.registers,
+        allocating,
+    })
 }
 
 /// The unfolding planned at `at`: a call's callee, else a construction's constructor.
@@ -159,14 +181,30 @@ fn planned_at(
     instruction: WideInstruction,
     base: Register,
 ) -> Option<Planned> {
-    let state = analysis.functions.get(function as usize)?.as_ref()?.states.get(pc)?;
-    call_site(facts, &state, (function, pc), instruction, base)
-        .or_else(|| construct_site((program, analysis, facts), &state, (function, pc), instruction, base))
+    let state = analysis
+        .functions
+        .get(function as usize)?
+        .as_ref()?
+        .states
+        .get(pc)?;
+    call_site(facts, &state, (function, pc), instruction, base).or_else(|| {
+        construct_site(
+            (program, analysis, facts),
+            &state,
+            (function, pc),
+            instruction,
+            base,
+        )
+    })
 }
 
 /// The pcs of `done`'s constructions that only allocate: the callee's own, where they land, and for a construction
 /// (`allocates`) the construction itself, put first with every jump of the unfolding past it.
-fn allocating_after(done: &mut Unfolded, (callee, instruction): (&CalleeCode<'_>, WideInstruction), allocates: bool) -> Vec<u32> {
+fn allocating_after(
+    done: &mut Unfolded,
+    (callee, instruction): (&CalleeCode<'_>, WideInstruction),
+    allocates: bool,
+) -> Vec<u32> {
     let landed = done.origin.iter().enumerate();
     let mut allocating: Vec<u32> = landed
         .filter(|(_, origin)| origin.is_some_and(|at| callee.allocating.binary_search(&at).is_ok()))
@@ -174,10 +212,16 @@ fn allocating_after(done: &mut Unfolded, (callee, instruction): (&CalleeCode<'_>
         .collect();
     if allocates {
         done.code = std::iter::once(instruction)
-            .chain(done.code.iter().map(|inner| retargeted(*inner, &|local| local + 1)))
+            .chain(
+                done.code
+                    .iter()
+                    .map(|inner| retargeted(*inner, &|local| local + 1)),
+            )
             .collect();
         done.origin.insert(0, None);
-        allocating = std::iter::once(0).chain(allocating.iter().map(|at| at + 1)).collect();
+        allocating = std::iter::once(0)
+            .chain(allocating.iter().map(|at| at + 1))
+            .collect();
     }
     allocating
 }
@@ -323,7 +367,11 @@ fn construct_site(
     };
     let body = analysis.bodies.callee(at.0, at.1, *class);
     let callee = super::call_emit::forwarded_constructor(program, analysis, body).unwrap_or(body);
-    let fact = SiteFact { callee, receiver_is_pointer: true, at };
+    let fact = SiteFact {
+        callee,
+        receiver_is_pointer: true,
+        at,
+    };
     inline::inlines(facts, &fact).then(|| Planned {
         callee,
         returning: false,

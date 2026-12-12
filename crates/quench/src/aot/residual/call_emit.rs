@@ -3,10 +3,10 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, Analysis, Val};
 use super::lower::Edge;
-use quench_layers::engine::closed_code::{self as code, ir};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bytecode::RegisterWindow;
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::ResidualProgram;
+use quench_runtime::bytecode::RegisterWindow;
 
 /// The values a call passes: the registers of its window, or the arguments its function was called with (a forwarding
 /// call's, `f.apply(t, arguments)`), its saved parameters at its count.

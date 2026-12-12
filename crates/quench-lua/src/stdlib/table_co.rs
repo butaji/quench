@@ -6,7 +6,10 @@ use super::helpers::{
 use quench_runtime::staged::TruthRule;
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
-pub(crate) fn install_table_and_coroutine(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
+pub(crate) fn install_table_and_coroutine(
+    cx: &mut NativeContext<'_>,
+    globals: RootId,
+) -> Result<(), RootedError> {
     let tbl = cx.create_bare_object();
     for &(pub_name, host_name) in &[
         ("insert", "\0host:qlua_tbl_insert"),
@@ -63,7 +66,10 @@ fn lua_len(cx: &mut NativeContext<'_>, t: RootId) -> Result<i64, RootedError> {
 fn tbl_get(cx: &mut NativeContext<'_>, t: RootId, i: i64) -> Result<RootId, RootedError> {
     let key = cx.exact_int64(i);
     let raw = cx.raw_get(t, key);
-    if !matches!(cx.value_type_rooted(raw), None | Some(ValueType::Undefined | ValueType::Null)) {
+    if !matches!(
+        cx.value_type_rooted(raw),
+        None | Some(ValueType::Undefined | ValueType::Null)
+    ) {
         return Ok(raw);
     }
     if let Some(hook) = lookup_meta_field(cx, t, "__index") {
@@ -80,7 +86,10 @@ fn tbl_set(cx: &mut NativeContext<'_>, t: RootId, i: i64, v: RootId) -> Result<(
     let key = cx.exact_int64(i);
     if let Some(hook) = lookup_meta_field(cx, t, "__newindex") {
         let raw = cx.raw_get(t, key);
-        if matches!(cx.value_type_rooted(raw), None | Some(ValueType::Undefined | ValueType::Null)) {
+        if matches!(
+            cx.value_type_rooted(raw),
+            None | Some(ValueType::Undefined | ValueType::Null)
+        ) {
             if cx.is_callable_rooted(hook)? {
                 let undef = cx.undefined();
                 cx.call_rooted(hook, undef, &[t, key, v])?;
@@ -100,14 +109,19 @@ const CONCAT_END_IDX: usize = 3;
 const UNPACK_END_IDX: usize = 2;
 const MOVE_DST_TBL_IDX: usize = 4;
 
-pub(crate) fn host_tbl_insert(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_tbl_insert(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "insert", 1)?;
     let len = lua_len(cx, tbl)?;
     let e = len + 1;
     let (pos, val) = if args.len() == INSERT_APPEND_ARGS {
         (e, args[1])
     } else if args.len() >= INSERT_POS_ARGS {
-        let p = to_lua_integer(cx, args[1]).ok_or_else(|| bad_arg(cx, "insert", ARG_2, "integer expected"))?;
+        let p = to_lua_integer(cx, args[1])
+            .ok_or_else(|| bad_arg(cx, "insert", ARG_2, "integer expected"))?;
         if p < 1 || p > e {
             return Err(bad_arg(cx, "insert", ARG_2, "position out of bounds"));
         }
@@ -123,11 +137,22 @@ pub(crate) fn host_tbl_insert(cx: &mut NativeContext<'_>, _this: RootId, args: &
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_tbl_remove(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_tbl_remove(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "remove", 1)?;
     let len = lua_len(cx, tbl)?;
-    let pos = match args.get(1).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) {
-        Some(v) => to_lua_integer(cx, v).ok_or_else(|| bad_arg(cx, "remove", ARG_2, "integer expected"))?,
+    let pos = match args.get(1).copied().filter(|&v| {
+        !matches!(
+            cx.value_type_rooted(v),
+            None | Some(ValueType::Undefined | ValueType::Null)
+        )
+    }) {
+        Some(v) => {
+            to_lua_integer(cx, v).ok_or_else(|| bad_arg(cx, "remove", ARG_2, "integer expected"))?
+        }
         None => len,
     };
     if pos != len && (pos < 1 || pos > len + 1) {
@@ -143,15 +168,32 @@ pub(crate) fn host_tbl_remove(cx: &mut NativeContext<'_>, _this: RootId, args: &
     Ok(result)
 }
 
-pub(crate) fn host_tbl_concat(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_tbl_concat(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "concat", 1)?;
     let len = lua_len(cx, tbl)?;
-    let sep = match args.get(1).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) {
+    let sep = match args.get(1).copied().filter(|&v| {
+        !matches!(
+            cx.value_type_rooted(v),
+            None | Some(ValueType::Undefined | ValueType::Null)
+        )
+    }) {
         Some(v) => super::helpers::coerce_bytes_arg(cx, v, "concat", ARG_2)?,
         None => Vec::new(),
     };
-    let i_start = args.get(CONCAT_START_IDX).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1);
-    let i_end = args.get(CONCAT_END_IDX).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(len);
+    let i_start = args
+        .get(CONCAT_START_IDX)
+        .copied()
+        .and_then(|v| to_lua_integer(cx, v))
+        .unwrap_or(1);
+    let i_end = args
+        .get(CONCAT_END_IDX)
+        .copied()
+        .and_then(|v| to_lua_integer(cx, v))
+        .unwrap_or(len);
     let mut out = Vec::new();
     for i in i_start..=i_end {
         if i > i_start {
@@ -164,13 +206,22 @@ pub(crate) fn host_tbl_concat(cx: &mut NativeContext<'_>, _this: RootId, args: &
     Ok(alloc_lua_bytes(cx, &out))
 }
 
-pub(crate) fn host_tbl_sort(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_tbl_sort(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "sort", 1)?;
     let len = lua_len(cx, tbl)?;
     if len <= 1 {
         return Ok(cx.undefined());
     }
-    let comp = args.get(1).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null)));
+    let comp = args.get(1).copied().filter(|&v| {
+        !matches!(
+            cx.value_type_rooted(v),
+            None | Some(ValueType::Undefined | ValueType::Null)
+        )
+    });
     let mut items = Vec::with_capacity(len as usize);
     for i in 1..=len {
         items.push(tbl_get(cx, tbl, i)?);
@@ -182,7 +233,11 @@ pub(crate) fn host_tbl_sort(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_tbl_pack(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_tbl_pack(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tbl = cx.create_indexed_table(args.len(), true);
     for (i, &val) in args.iter().enumerate() {
         let k = cx.exact_int64(i as i64 + 1);
@@ -194,11 +249,26 @@ pub(crate) fn host_tbl_pack(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     Ok(tbl)
 }
 
-pub(crate) fn host_tbl_unpack(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_tbl_unpack(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let tbl = check_arg(args, cx, "unpack", 1)?;
-    let i_start = args.get(1).copied().and_then(|v| to_lua_integer(cx, v)).unwrap_or(1);
-    let i_end = match args.get(UNPACK_END_IDX).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))) {
-        Some(v) => to_lua_integer(cx, v).ok_or_else(|| bad_arg(cx, "unpack", ARG_3, "integer expected"))?,
+    let i_start = args
+        .get(1)
+        .copied()
+        .and_then(|v| to_lua_integer(cx, v))
+        .unwrap_or(1);
+    let i_end = match args.get(UNPACK_END_IDX).copied().filter(|&v| {
+        !matches!(
+            cx.value_type_rooted(v),
+            None | Some(ValueType::Undefined | ValueType::Null)
+        )
+    }) {
+        Some(v) => {
+            to_lua_integer(cx, v).ok_or_else(|| bad_arg(cx, "unpack", ARG_3, "integer expected"))?
+        }
         None => lua_len(cx, tbl)?,
     };
     if i_end < i_start {
@@ -212,7 +282,11 @@ pub(crate) fn host_tbl_unpack(cx: &mut NativeContext<'_>, _this: RootId, args: &
     cx.return_multiple(&vals)
 }
 
-pub(crate) fn host_tbl_move(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+pub(crate) fn host_tbl_move(
+    cx: &mut NativeContext<'_>,
+    _this: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let a1 = check_arg(args, cx, "move", 1)?;
     let af = check_arg(args, cx, "move", ARG_2)?;
     let f = to_lua_integer(cx, af).ok_or_else(|| bad_arg(cx, "move", ARG_2, "integer"))?;
@@ -220,7 +294,16 @@ pub(crate) fn host_tbl_move(cx: &mut NativeContext<'_>, _this: RootId, args: &[R
     let e = to_lua_integer(cx, ae).ok_or_else(|| bad_arg(cx, "move", ARG_3, "integer"))?;
     let at = check_arg(args, cx, "move", ARG_4)?;
     let t = to_lua_integer(cx, at).ok_or_else(|| bad_arg(cx, "move", ARG_4, "integer"))?;
-    let a2 = args.get(MOVE_DST_TBL_IDX).copied().filter(|&v| !matches!(cx.value_type_rooted(v), None | Some(ValueType::Undefined | ValueType::Null))).unwrap_or(a1);
+    let a2 = args
+        .get(MOVE_DST_TBL_IDX)
+        .copied()
+        .filter(|&v| {
+            !matches!(
+                cx.value_type_rooted(v),
+                None | Some(ValueType::Undefined | ValueType::Null)
+            )
+        })
+        .unwrap_or(a1);
     if e >= f {
         let count = e - f;
         if t <= f || t > e || !cx.raw_equal(a1, a2) {
