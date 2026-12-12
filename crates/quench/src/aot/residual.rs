@@ -159,9 +159,13 @@ fn object_for(
     )
 }
 
-/// The atoms of the names the program reads that the residual does not hold (`ops::host_name`) and no binding holds:
-/// the engine's realm, asked once at this edge, proves which.
+/// The atoms of the names the program reads that the residual does not hold (`ops::Realm::name`) and no binding holds:
+/// the engine's realm, asked once at this edge, proves which. Only the Node realm is asked (`ops::Realm`).
 fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
+    let realm = ops::Realm::of(program);
+    if realm == ops::Realm::Lua {
+        return Vec::new();
+    }
     let mut read: Vec<u32> = (0..program.function_count())
         .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
         .filter(|instruction| instruction.op().loads_name())
@@ -170,7 +174,7 @@ fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
             program
                 .atoms
                 .get(*atom as usize)
-                .is_some_and(|name| ops::host_name(name).is_none())
+                .is_some_and(|name| realm.name(name).is_none())
         })
         .collect();
     read.sort_unstable();

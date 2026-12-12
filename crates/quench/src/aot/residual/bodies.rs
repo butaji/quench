@@ -397,11 +397,29 @@ pub(super) fn is_literal(instruction: WideInstruction) -> bool {
     let Some((_, allocation)) = Allocation::decode(instruction, &[]) else {
         return false;
     };
-    allocation.inline_empty() == Some(InlineEmpty::Object)
+    empty_object(allocation)
         || matches!(
             allocation,
             Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
         )
+}
+
+/// Whether `allocation` makes an empty object of its site's class: an empty object literal, or a table (`is_table`).
+pub(super) fn empty_object(allocation: Allocation) -> bool {
+    allocation.inline_empty() == Some(InlineEmpty::Object) || is_table(allocation)
+}
+
+/// Whether `allocation` is an empty table constructor (a Lua chunk's `{}`, a one-based array of no slots): an object
+/// of its site's class whose string keys are its named fields (`ops::keyed`), each `nil` until its first store.
+pub(super) fn is_table(allocation: Allocation) -> bool {
+    matches!(
+        allocation,
+        Allocation::Array {
+            length: 0,
+            one_based: true,
+            ..
+        }
+    )
 }
 
 /// The site (function, pc) of each object literal of `code`, in program order (`is_literal`).

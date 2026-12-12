@@ -75,6 +75,15 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
+    /// The atom of the property an access at `key` names, where the frame proves the key a Static string that the
+    /// program's key rule classifies named (`KeyRule::classify`): the access is then the named access of that atom
+    /// (`element_rows::named_lookup`), with no key test. `None` where the frame proves no such key.
+    #[cfg(not(stencil_build))]
+    #[inline]
+    fn named_key(&self, _key: Operand) -> Option<u32> {
+        None
+    }
+
     /// The store of register `value` to `base[key]` where the frame's facts place the element whole (a closed
     /// array literal's sealed word at an index its key's fact bounds into the literal): one store, no view and
     /// no guard; the stored word. `None` where the frame holds no such plan, and the store takes its view.

@@ -79,6 +79,32 @@ fn store_added<S: NumericStage, F: ElementFrame<S>>(
     super::super::elements::store_added(stage, records, chain, (object, key, word), miss)
 }
 
+/// The store the frame's facts decide, where they decide one: the named store of the atom a key the frame proves
+/// named names (`ElementFrame::named_key`), or the element its plan places (`planned_element_store`). `None` where
+/// they decide none, and the store takes its view.
+#[cfg(not(stencil_build))]
+#[inline]
+fn planned_write<S: NumericStage, F: ElementFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (value, base, key): (Register, Register, Register),
+) -> Option<Option<S::Word>> {
+    let Some(atom) = frame.named_key(Operand::register(key)) else {
+        return frame
+            .planned_element_store(stage, base, key, value)
+            .map(Some);
+    };
+    let (miss, site) = (frame.miss(), crate::bytecode::SHARED_UNCACHED_SITE);
+    let stored = super::super::property_write::set_field(
+        stage,
+        frame,
+        (value, Some(base)),
+        (atom, site),
+        miss,
+    );
+    Some(stored)
+}
+
 /// `base[key] = value`: the present dense element replaced in place where the array owns its
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
 /// else the VM's store; a typed array's element where the frame kept the view of one.
@@ -89,8 +115,8 @@ pub(super) fn write<S: NumericStage, F: ElementFrame<S>>(
     (value, base, key): (Register, Register, Register),
 ) -> Option<S::Word> {
     #[cfg(not(stencil_build))]
-    if let Some(word) = frame.planned_element_store(stage, base, key, value) {
-        return Some(word);
+    if let Some(word) = planned_write(stage, frame, (value, base, key)) {
+        return word;
     }
     let miss = frame.miss();
     let object = frame.tagged(stage, base);

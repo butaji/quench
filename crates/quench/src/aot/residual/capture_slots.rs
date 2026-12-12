@@ -49,15 +49,19 @@ impl Emitter<'_, '_> {
     }
 
     /// The converted word of a row's register (`Registers::converted`): a capture store's closure-set word
-    /// (`converted_capture`), an element store's string value or dynamic word (`converted_element`), else a field store's form
-    /// (`converted_store`).
+    /// (`converted_capture`), an element store's string value or dynamic word (`converted_element`), else a field
+    /// store's form (`converted_store`), an indexed store's whose key names a field (`named_key`) alike.
     pub(super) fn converted_row(
         &mut self,
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
         if instruction.op().stores_element() {
-            return self.converted_element(state, instruction);
+            let Some(atom) = self.named_key(state, instruction)? else {
+                return self.converted_element(state, instruction);
+            };
+            let target = kinds::register(state, instruction.register_b())?;
+            return self.converted_write(state, (&target, atom), instruction.register_a());
         }
         let traits = instruction.op().traits();
         match traits.has(Traits::CAPTURE_STORE) || traits.has(Traits::ENV_LOCAL_STORE) {
