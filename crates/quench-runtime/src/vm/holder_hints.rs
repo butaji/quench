@@ -186,7 +186,6 @@ impl Vm {
     /// any of its values or a change of its layout retires the watch and clears the mark; a
     /// site whose hint retired should not make one again (the object is written after all).
     #[quench_macros::test_visible]
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn hold_own_constant_hint(
         &mut self,
         owned: Option<u16>,
