@@ -112,7 +112,7 @@ impl Vm {
     pub(in crate::vm) fn prototype_chain_reaches(&self, start: Value, target: Value) -> bool {
         let mut cursor = start;
         while !cursor.is_null() {
-            if self.same_value(cursor, target) {
+            if cursor == target {
                 return true;
             }
             if matches!(self.heap.get(cursor), Some(Cell::Proxy { .. })) {

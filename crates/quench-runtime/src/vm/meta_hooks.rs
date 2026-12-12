@@ -64,6 +64,7 @@ pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) string_index_slot: Option<(u32, u16)>,
     /// Meta-descriptors when they differ from `target.proto()` (self-proto descriptors need no entry).
     pub(in crate::vm) side_descriptors: FxHashMap<Value, Value>,
+    pub(in crate::vm) metatable_atom: Option<Atom>,
 }
 
 #[inline(always)]
@@ -88,7 +89,24 @@ impl Vm {
     pub fn register_meta_hooks(&mut self, names: [&str; META_HOOK_COUNT]) {
         let atoms = std::array::from_fn(|i| self.intern_atom(names[i]));
         self.atom.meta_hooks.atoms = Some(Box::new(atoms));
+        self.atom.meta_hooks.metatable_atom = Some(self.intern_atom("__metatable"));
         self.invalidate_field_caches();
+    }
+
+    #[inline]
+    pub(in crate::vm) fn has_protected_metatable(&self, tbl: Value) -> bool {
+        let Some(atom) = self.atom.meta_hooks.metatable_atom else {
+            return false;
+        };
+        let Some(mt) = self.get_meta_descriptor(tbl) else {
+            return false;
+        };
+        self.object_data(mt)
+            .and_then(|d| {
+                let slot = self.shape_slot(d.shape(), atom)?;
+                self.slot_data_value(d, slot)
+            })
+            .is_some_and(|v| !v.is_undefined() && !v.is_null())
     }
 
     /// Returns the registered atom for `hook`, if metadata hooks are enabled.

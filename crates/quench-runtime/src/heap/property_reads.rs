@@ -84,9 +84,22 @@ impl Heap {
     /// # Safety
     /// The slot exists and the object is not in dictionary storage.
     #[inline(always)]
-    pub(crate) unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
+    pub unsafe fn property_get_flat(&self, object: &Object, slot: usize) -> Value {
         // SAFETY: the caller proves the exact slot exists.
         unsafe { read_exact_slot(object, &self.properties, slot) }
+    }
+
+    /// Flat slice of `object`'s first `len` plain arena property slots, when stored directly in the arena.
+    #[inline(always)]
+    pub(crate) fn plain_arena_slice(&self, object: &Object, len: usize) -> Option<&[Value]> {
+        if len == 0 {
+            return Some(&[]);
+        }
+        let start = object.plain_shaped_start()?;
+        let base = self.properties.values_base();
+        // SAFETY: `plain_shaped_start` proves `object`'s non-dictionary arena run starts at `start`,
+        // and `len > 0` slots of its shape live contiguously from `start`.
+        Some(unsafe { std::slice::from_raw_parts(base.add(start), len) })
     }
     /// The own field a hint (`shape`, `slot`) proves of `object`, `None` on another exact shape.
     /// # Safety

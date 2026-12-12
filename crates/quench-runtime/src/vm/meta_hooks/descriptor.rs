@@ -63,7 +63,7 @@ impl Vm {
             .expect("target checked as object")
             .set_has_meta_descriptor(descriptor.is_some());
         match descriptor {
-            Some(desc) if !self.same_value(proto, desc) => {
+            Some(desc) if proto != desc => {
                 self.atom.meta_hooks.side_descriptors.insert(target, desc);
             }
             _ if !self.atom.meta_hooks.side_descriptors.is_empty() => {
@@ -120,7 +120,7 @@ impl Vm {
         let current = self
             .object_data(target)
             .map_or(Value::NULL, Object::proto);
-        if self.same_value(current, proto) {
+        if current == proto {
             return;
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
@@ -144,14 +144,48 @@ impl Vm {
         self.invalidate_after_meta_prototype_change(target, keeps_shape, shadows_nil);
     }
 
+    fn plain_slots_if_safe<'a>(
+        &'a self,
+        data: &Object,
+        entry: &Shape,
+        inline_buf: &'a mut [Value; crate::staged::object_encoding::INLINE_PROPERTY_COUNT],
+    ) -> Option<&'a [Value]> {
+        if entry.is_dictionary() || entry.facts.slot_getters() || entry.facts.accessor_pairs() {
+            return None;
+        }
+        let len = entry.storage_len();
+        if let Some(slice) = self.heap.plain_arena_slice(data, len) {
+            return Some(slice);
+        }
+        if let Some(inline) = data.inline_properties() {
+            *inline_buf = inline;
+            return Some(&inline_buf[..len.min(inline_buf.len())]);
+        }
+        None
+    }
+
+    #[inline(always)]
+    fn slot_is_undefined(&self, data: &Object, plain_slice: Option<&[Value]>, slot: usize) -> bool {
+        match plain_slice {
+            Some(slice) => slice.get(slot).is_some_and(|v| v.is_undefined()),
+            None => self.slot_data_value(data, slot).is_some_and(Value::is_undefined),
+        }
+    }
+
     fn has_undefined_named_slot(&self, target: Value) -> bool {
         let Some(data) = self.object_data(target) else {
             return false;
         };
-        if self.shape_is_dictionary(data.shape()) {
+        let shape = data.shape();
+        let entry = &self.shapes[shape as usize];
+        let mut inline_buf = [Value::UNDEFINED; crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
+        if let Some(slice) = self.plain_slots_if_safe(data, entry, &mut inline_buf) {
+            return slice.iter().any(|v| v.is_undefined());
+        }
+        if self.shape_is_dictionary(shape) {
             return true;
         }
-        let len = self.shapes[data.shape() as usize].storage_len();
+        let len = entry.storage_len();
         (0..len).any(|slot| {
             self.slot_data_value(data, slot)
                 .is_some_and(Value::is_undefined)
@@ -168,18 +202,20 @@ impl Vm {
         };
         let shape = data.shape();
         let entry = &self.shapes[shape as usize];
+        let mut inline_buf = [Value::UNDEFINED; crate::staged::object_encoding::INLINE_PROPERTY_COUNT];
+        let plain = self.plain_slots_if_safe(data, entry, &mut inline_buf);
         if !entry.is_dictionary() {
             if let Some(index) = entry.lookup_index.get() {
-                self.push_undefined_from_index(data, index, &mut out);
+                self.push_undefined_from_index(data, plain, index, &mut out);
                 return out;
             }
             if !entry.facts.deletions() {
-                self.push_undefined_from_adds(data, shape, &mut out);
+                self.push_undefined_from_adds(data, plain, shape, &mut out);
                 return out;
             }
         }
         for (atom, slot) in self.own_named_slots(target).into_iter().rev() {
-            if self.slot_data_value(data, slot).is_some_and(Value::is_undefined) {
+            if self.slot_is_undefined(data, plain, slot) {
                 out.push(atom);
             }
         }
@@ -189,6 +225,7 @@ impl Vm {
     fn push_undefined_from_index(
         &self,
         data: &Object,
+        plain: Option<&[Value]>,
         index: &ShapeLookupIndex,
         out: &mut smallvec::SmallVec<[Atom; INLINE_UNDEFINED_ATOMS]>,
     ) {
@@ -196,9 +233,7 @@ impl Vm {
             if let PropertyKey::String(atom) = key
                 && slot != super::super::shape_lookup::VACANT_SLOT
                 && !self.is_internal_property_name(atom)
-                && self
-                    .slot_data_value(data, slot as usize)
-                    .is_some_and(Value::is_undefined)
+                && self.slot_is_undefined(data, plain, slot as usize)
             {
                 out.push(atom);
             }
@@ -208,6 +243,7 @@ impl Vm {
     fn push_undefined_from_adds(
         &self,
         data: &Object,
+        plain: Option<&[Value]>,
         shape: u32,
         out: &mut smallvec::SmallVec<[Atom; INLINE_UNDEFINED_ATOMS]>,
     ) {
@@ -220,9 +256,7 @@ impl Vm {
                 ..
             } = link.transition
                 && !self.is_internal_property_name(atom)
-                && self
-                    .slot_data_value(data, slot as usize)
-                    .is_some_and(Value::is_undefined)
+                && self.slot_is_undefined(data, plain, slot as usize)
             {
                 out.push(atom);
             }
@@ -251,14 +285,26 @@ impl Vm {
             && self
                 .object_data(target)
                 .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
+        let mut retained_any = false;
         for atom in undefined_atoms {
             if !retain_nil
                 || (self.is_prototype_atom(atom) && self.prototype_chain_defines_atom(target, atom))
             {
                 self.delete_typed_named_property(target, atom);
             } else {
-                self.note_nil_retained_on_object(target, atom);
+                self.mark_nil_retained_atom(atom);
+                retained_any = true;
             }
+        }
+        if retained_any {
+            self.record_nil_retained_proto_epoch();
+        }
+    }
+
+    fn record_nil_retained_proto_epoch(&mut self) {
+        if self.atom.meta_hooks.nil_retained_proto_epoch.is_none() {
+            self.atom.meta_hooks.nil_retained_proto_epoch =
+                Some(self.heap.prototype_shape_mutations());
         }
     }
 

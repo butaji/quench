@@ -34,6 +34,52 @@ impl Vm {
         normalize_value_key(key, self.as_exact_int64_direct(key))
     }
 
+    /// Reads a typed-value non-string key (`ValueKeyMap` or dense element) in-lane without invoking guest hooks.
+    pub fn try_typed_index_get_in_lane(&self, object: Value, key: Value) -> Option<Value> {
+        if key.is_undefined() || key.is_deleted() || self.heap.is_string(key) {
+            return None;
+        }
+        let data = self.object_data(object)?;
+        if let Some(val) = self.raw_get_dense_element(object, key) {
+            return Some(val);
+        }
+        let norm = self.normalize_table_key(key)?;
+        if let Some(val) = data.value_key_get(norm) {
+            return Some(val);
+        }
+        (!data.has_meta_descriptor() && data.proto().is_null()).then_some(Value::UNDEFINED)
+    }
+
+    /// Writes a typed-value non-string key (`ValueKeyMap` or dense element) in-lane when `__newindex` cannot intercept.
+    pub fn try_typed_index_set_in_lane(
+        &mut self,
+        object: Value,
+        key: Value,
+        value: Value,
+    ) -> bool {
+        if key.is_undefined()
+            || key.is_deleted()
+            || self.heap.is_string(key)
+            || key.as_number().is_some_and(f64::is_nan)
+        {
+            return false;
+        }
+        let Some(data) = self.object_data(object) else {
+            return false;
+        };
+        if data.has_meta_descriptor() && self.atom.meta_hooks.newindex_installed {
+            return false;
+        }
+        let Some(norm) = self.normalize_table_key(key) else {
+            return false;
+        };
+        if self.try_raw_set_dense(object, norm, key, value) {
+            return true;
+        }
+        self.raw_set_value_key_map(object, norm, key, value);
+        true
+    }
+
     /// Reads an own key directly from `target` without invoking metadata hooks or prototype lookup.
     pub(crate) fn raw_get_value(&self, target: Value, key: Value) -> Value {
         if key.is_undefined() || key.is_deleted() {
@@ -199,8 +245,13 @@ impl Vm {
             || self
                 .object_data(target)
                 .is_some_and(Object::has_value_keys);
-        if needs_map && let Some(data) = self.object_data_mut(target) {
-            data.value_key_set(norm, key, value);
+        if needs_map {
+            if !value.is_undefined() && !value.is_deleted() && (key.is_heap() || value.is_heap()) {
+                self.heap.write_barrier(target);
+            }
+            if let Some(data) = self.object_data_mut(target) {
+                data.value_key_set(norm, key, value);
+            }
         }
     }
 

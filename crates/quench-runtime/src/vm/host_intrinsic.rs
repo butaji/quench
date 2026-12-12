@@ -166,7 +166,7 @@ impl Vm {
         }
         let extra = self.take_extra_returns();
         let Some((&tail_first, prefix)) = args.split_last() else {
-            return self.hole_array_with_origin(0, false);
+            return self.alloc_dense_slice(&[]);
         };
         let mut out: smallvec::SmallVec<[Value; PACK_TAIL_INLINE_CAP]> =
             smallvec::SmallVec::with_capacity(
@@ -342,7 +342,7 @@ impl Vm {
             return None;
         }
         let (tbl, mt) = (args[0], args[1]);
-        if self.object_data(tbl)?.has_meta_descriptor() {
+        if self.object_data(tbl)?.has_meta_descriptor() && self.has_protected_metatable(tbl) {
             return None;
         }
         if !mt.is_undefined() && !mt.is_null() && self.object_data(mt).is_none() {
