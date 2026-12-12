@@ -437,6 +437,11 @@ impl Lowering<'_> {
         let result = if usize::from(control.results) > SCALAR_RETURN_ARITY {
             let bundle = self.push()?;
             self.emit_emission(wasm_emit::make_array(bundle, control.results))?;
+            // The bundle carries words, not Numbers: `MakeArray`'s double backing would read an
+            // integral f64 back as an int32. A first store of the bundle itself, no Number,
+            // makes the backing generic for good (`ArrayElements::make_mut`'s `KEEP_WIDE`), so
+            // each result then keeps its representation (TOD-2765).
+            self.emit_emission(wasm_emit::define_array_element(bundle, bundle, 0))?;
             for offset in 0..control.results {
                 self.emit_emission(wasm_emit::define_array_element(
                     control.base + offset,
