@@ -161,7 +161,18 @@ impl Vm {
 
     fn intrinsic_take_extra_returns(&mut self) -> Value {
         let extra = self.take_extra_returns();
-        self.fresh_value_array(&extra)
+        if extra.is_empty() {
+            return self.hole_array_with_origin(0, false);
+        }
+        if extra.len() <= INLINE_PROPERTY_COUNT {
+            let mut inline = [Value::DELETED; INLINE_PROPERTY_COUNT];
+            inline[..extra.len()].copy_from_slice(&extra);
+            if let Some(arr) = self.heap.alloc_fresh_inline_array(Value::NULL, inline, false) {
+                return arr;
+            }
+        }
+        self.heap
+            .alloc_fresh_array(Value::NULL, ArrayElements::from_slice(&extra))
     }
 
     /// `PackTrailingReturns` of `args`, whose last is the first value of the call before it.
@@ -173,26 +184,13 @@ impl Vm {
             values.extend_from_slice(&self.call.extra_returns);
         }
         self.reset_extra_returns_if_set();
-        Some(self.fresh_value_array(&values))
-    }
-
-    /// A fresh prototype-free array of `values`, inline where they fit.
-    fn fresh_value_array(&mut self, values: &[Value]) -> Value {
-        if values.is_empty() {
-            return self.hole_array_with_origin(0, false);
-        }
-        if values.len() <= INLINE_PROPERTY_COUNT {
-            let mut inline = [Value::DELETED; INLINE_PROPERTY_COUNT];
-            inline[..values.len()].copy_from_slice(values);
-            if let Some(arr) = self
-                .heap
-                .alloc_fresh_inline_array(Value::NULL, inline, false)
-            {
-                return arr;
-            }
-        }
-        self.heap
-            .alloc_fresh_array(Value::NULL, ArrayElements::from_slice(values))
+        // The array the host function makes (`NativeContext::create_indexed_table`): a zero-based
+        // Array, which the spread call (`CallArray`) reads as its argument list.
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        Some(
+            self.heap
+                .alloc_fresh_array(prototype, ArrayElements::from_slice(&values)),
+        )
     }
 
     fn intrinsic_raw_next(&mut self, args: &[Value]) -> Option<Value> {
