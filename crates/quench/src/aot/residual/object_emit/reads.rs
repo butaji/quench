@@ -136,7 +136,9 @@ impl Emitter<'_, '_> {
     ) -> bool {
         self.guarded(at)
             || instruction.operand_c().register_index().is_some_and(|key| {
-                let holder = ops::holder(&self.context(), at, instruction.register_b());
+                let Some(holder) = ops::element_holder(&self.context(), at, instruction) else {
+                    return false;
+                };
                 trails::in_bounds(
                     state,
                     &self.kinds.relations[at],
