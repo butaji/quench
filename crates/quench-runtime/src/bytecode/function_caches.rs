@@ -49,6 +49,7 @@ pub enum LazyFlag {
     JsTierCandidate,
     RestView,
     LocalsUseEnvironment,
+    MakesClosure,
 }
 
 /// The bits a lazy flag's pair spans: its known bit, then its value bit.
