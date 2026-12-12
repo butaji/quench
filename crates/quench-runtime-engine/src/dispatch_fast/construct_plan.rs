@@ -337,7 +337,7 @@ pub(crate) fn initialize_stores_in_lane(
     // The receiver as the constructor's [[Construct]] makes it: in its constant layout, whose
     // fields the stores then write in place (`Vm::held_field_write`).
     let this = vm.allocate_construct_receiver(template, constructor, callee);
-    let mut planned = Some(initial_construct_plan(callee, prototype, source_shape));
+    let mut draft = PlanDraft::of(initial_construct_plan(callee, prototype, source_shape));
     let nested = std::cell::Cell::new(None);
     let added = adds(
         vm,
@@ -348,28 +348,47 @@ pub(crate) fn initialize_stores_in_lane(
             Some(value)
         },
         &mut |store, value| {
-            planned = planned.and_then(|plan| plan_with_store(plan, store, value, &nested));
+            draft.extend(store, value, &nested);
         },
     );
     if added {
-        publish_added_plan(vm, callee, planned, this, source_shape);
+        publish_added_plan(vm, callee, draft.plan, this, source_shape);
     }
     Some((this, added))
 }
 
-/// `plan` extended by the store `store`, which gives `value`, or for a nested construction
-/// (`InitializerValue::Construct`) by the field `nested` holds (`ConstructPlan::with_nested`).
-fn plan_with_store(
-    plan: ConstructPlan,
-    store: &quench_runtime::bytecode::InitializerStore,
-    value: Value,
-    nested: &std::cell::Cell<Option<quench_runtime::vm::engine_types::NestedField>>,
-) -> Option<ConstructPlan> {
-    match store.value {
-        quench_runtime::bytecode::InitializerValue::Construct(_) => {
-            plan.with_nested(nested.take()?)
+/// A construction's plan while its stores run, with the fields they stored. A plan gives each
+/// store its own field (`ConstructPlan::with_field`), so a store to a field an earlier one made,
+/// as a derived class's `this.k` over its parent's, leaves no plan.
+struct PlanDraft {
+    plan: Option<ConstructPlan>,
+    stored: smallvec::SmallVec<[u32; CONSTRUCT_PLAN_FIELDS]>,
+}
+
+impl PlanDraft {
+    fn of(plan: ConstructPlan) -> Self {
+        Self {
+            plan: Some(plan),
+            stored: smallvec::SmallVec::new(),
         }
-        _ => plan.with_field(store, value),
+    }
+
+    /// The plan extended by the store `store`, which gives `value`, or for a nested construction
+    /// (`InitializerValue::Construct`) by the field `nested` holds (`ConstructPlan::with_nested`).
+    fn extend(
+        &mut self,
+        store: &quench_runtime::bytecode::InitializerStore,
+        value: Value,
+        nested: &std::cell::Cell<Option<quench_runtime::vm::engine_types::NestedField>>,
+    ) {
+        let repeated = self.stored.contains(&store.atom);
+        self.stored.push(store.atom);
+        self.plan = self.plan.take().filter(|_| !repeated).and_then(|plan| match store.value {
+            quench_runtime::bytecode::InitializerValue::Construct(_) => {
+                plan.with_nested(nested.take()?)
+            }
+            _ => plan.with_field(store, value),
+        });
     }
 }
 
