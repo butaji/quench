@@ -15,7 +15,7 @@ mod pump;
 #[path = "pipeline/stage.rs"]
 mod stage;
 
-pub(crate) use complete::{abort, finish, finish_only_handle_error, on_error};
+pub(crate) use complete::{abort, add_finishes, finish, finish_only_handle_error, on_error};
 pub(crate) use iterate::{pump_body_failed, pump_result, pump_sync_value};
 pub(crate) use link::{destination_closed, end_destination, source_done};
 pub(crate) use promises::{promises_pipeline, promises_pipeline_settle};
@@ -24,14 +24,15 @@ pub(crate) use stage::{
     remove_error_listener, stage_closed, stage_destroy, stage_settled, value, value_failed,
 };
 
-use link::pipe;
+use link::{pipe, PIPE_FINISHES};
 use pump::pump;
 use stage::destroyer;
 
 use super::errors::{self, StreamError};
 use super::utils::{self, is_iterable, is_node_stream, is_readable_node_stream};
-use super::{intrinsic, next_tick, number, on, put_bool, put_number, Class, Slot};
+use super::{intrinsic, next_tick, on, put_bool, put_number, Class, Slot};
 use crate::modules::js::{arg, call_method, closure, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::THIRD_ARGUMENT;
 use quench_runtime::{RootId, RootedError};
 
 /// `pipeline(...streams, callback)`.
@@ -52,16 +53,20 @@ pub(crate) fn pipeline(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
 
 /// `pipelineImpl(streams, callback, opts)`, as the pipeline module exports it.
 pub(crate) fn pipeline_impl(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (streams, callback, options) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (streams, callback, options) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     run(c, streams, callback, options)
 }
+
+/// `pipeline()` joins at least a source and a destination.
+const MIN_PIPELINE_STAGES: usize = 2;
 
 fn run(c: &mut Context<'_>, streams: RootId, callback: RootId, options: RootId) -> Outcome {
     let mut stages = c.array_like_values_rooted(streams)?;
     if stages.len() == 1 && c.is_array_rooted(stages[0])? {
         stages = c.array_like_values_rooted(stages[0])?;
     }
-    if stages.len() < 2 {
+    if stages.len() < MIN_PIPELINE_STAGES {
         return Err(errors::throw(c, StreamError::MissingArgs("streams")));
     }
     let outer_signal = super::state::option(c, options, "signal")?;
@@ -239,11 +244,6 @@ fn unsupported_body(c: &mut Context<'_>, body: RootId) -> Result<RootedError, Ro
 fn push_cleanup(c: &mut Context<'_>, record: RootId, cleanup: RootId) -> Result<(), RootedError> {
     let list = get(c, record, "lastStreamCleanup")?;
     call_method(c, list, "push", &[cleanup]).map(drop)
-}
-
-fn add_finishes(c: &mut Context<'_>, record: RootId, count: f64) -> Result<(), RootedError> {
-    let current = number(c, record, "finishCount")?;
-    put_number(c, record, "finishCount", current + count)
 }
 
 /// The `{ signal }` a function stage receives, from the pipeline's own controller.
@@ -475,7 +475,7 @@ fn node_stage(
         previous
     };
     if is_readable_node_stream(c, previous, false)? {
-        add_finishes(c, record, 2.0)?;
+        add_finishes(c, record, PIPE_FINISHES)?;
         let cleanup = pipe(c, record, previous, stream, end)?;
         if last && utils::is_readable(c, stream)? == Some(true) {
             push_cleanup(c, record, cleanup)?;

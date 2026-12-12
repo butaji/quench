@@ -110,6 +110,8 @@ use field::*;
 
 /// The `code`s of zlib failures (`ZLIB_FAILURES`): the negative zlib and brotli results and
 /// `Z_NEED_DICT`.
+/// Declared parameter count of `toWeb(stream, options)` and `fromWeb(stream, options)`.
+const OPTIONS_ADAPTER_LENGTH: u32 = 2;
 const ZLIB_FAILURES: [&str; 6] = [
     "Z_NEED_DICT",
     "Z_ERRNO",
@@ -253,7 +255,10 @@ pub(crate) fn install(
         (writable, Member::WritableToWeb, Member::WritableFromWeb),
         (duplex, Member::DuplexToWeb, Member::DuplexFromWeb),
     ] {
-        for (name, member, length) in [("toWeb", to_web, 2), ("fromWeb", from_web, 2)] {
+        for (name, member, length) in [
+            ("toWeb", to_web, OPTIONS_ADAPTER_LENGTH),
+            ("fromWeb", from_web, OPTIONS_ADAPTER_LENGTH),
+        ] {
             let length = if member == Member::WritableToWeb || member == Member::DuplexToWeb {
                 1
             } else {

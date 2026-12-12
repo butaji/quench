@@ -1,6 +1,6 @@
 //! Recursive watch policy composes the canonical public per-path watcher.
 //! Private class data owns the tree in the VM heap, so callback cycles are GC-visible.
-use crate::modules::js::{define, get, is_nullish, node_state};
+use crate::modules::js::{THIRD_ARGUMENT, define, get, is_nullish, node_state};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 pub(crate) mod iterator;
 mod notify;
@@ -289,7 +289,7 @@ pub(crate) fn start(
 ) -> Result<RootId, RootedError> {
     let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
     let data = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let filename = args.get(2).copied().unwrap_or_else(|| context.undefined());
+    let filename = args.get(THIRD_ARGUMENT).copied().unwrap_or_else(|| context.undefined());
     let (_, filename) = super::path(context, filename)?;
     let undefined = context.undefined();
     let filename = operation(context, "resolve", undefined, &[filename])?;

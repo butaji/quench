@@ -8,7 +8,9 @@
 use super::event_target_shared_vm::missing_args;
 use super::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::js::node_state;
-use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
+use crate::modules::js::{
+    THIRD_ARGUMENT, Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put,
+};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "perf_hooks/helpers.rs"]
@@ -212,7 +214,7 @@ pub(crate) fn measure(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) ->
     brand(c, receiver)?;
     let name = required(c, args, "name")?;
     let start_or_options = arg(c, args, 1);
-    let end_mark = arg(c, args, 2);
+    let end_mark = arg(c, args, THIRD_ARGUMENT);
     crate::modules::perf_timeline::measure(c, name, start_or_options, end_mark)
 }
 

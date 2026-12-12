@@ -84,7 +84,7 @@ impl Connection {
         };
         if end_stream {
             if let Some(stream) = self.streams.get_mut(&id) {
-                stream.remote_closed = true;
+                stream.close = stream.close.close_remote();
             }
         }
         self.events.push(Event::Headers {
@@ -109,7 +109,7 @@ impl Connection {
         }
         self.last_peer_stream = promised;
         let mut pushed = self.open_stream();
-        pushed.local_closed = true;
+        pushed.close = pushed.close.close_local();
         pushed.promised = true;
         self.insert_stream(promised, pushed);
         self.events.push(Event::Headers {
@@ -123,7 +123,7 @@ impl Connection {
     /// The category of a head on stream `id`, or `None` when the head ends with no event.
     fn block_category(&mut self, id: u32, end_stream: bool, fields: &[Field]) -> Option<Category> {
         match self.streams.get_mut(&id) {
-            Some(stream) if stream.remote_closed => {
+            Some(stream) if stream.close.is_remote_closed() => {
                 self.reset(id, ErrorCode::StreamClosed as u32);
                 None
             }

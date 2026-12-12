@@ -5,8 +5,8 @@
 
 use crate::modules::js::node_state;
 use crate::modules::js::{
-    Context, Done, Outcome, arg, call_method, define_method, get, is_nullish, is_undefined,
-    methods, put,
+    Context, Done, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, define_method, get,
+    is_nullish, is_undefined, methods, put,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -245,7 +245,7 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
 
 /// `__quenchDispatch(type, value, value2)`: one host event for this child.
 pub(crate) fn dispatch(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (kind, value, value2) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (kind, value, value2) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     let kind = c.to_string(kind)?;
     match kind.as_str() {
         "exit" => exited(c, this, value, value2)?,
@@ -261,7 +261,8 @@ pub(crate) fn dispatch(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Ou
 /// `initialize(file, args, started, options)` with the child as receiver: its streams,
 /// its host registration, and its abort and timeout subscriptions.
 pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (spawn_args, started, options) = (arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (spawn_args, started, options) =
+        (arg(c, args, 1), arg(c, args, THIRD_ARGUMENT), arg(c, args, FOURTH_ARGUMENT));
     attach_pid(c, this, started)?;
     let id = get(c, started, "id")?;
     define_method(c, this, CHILD_ID, id)?;

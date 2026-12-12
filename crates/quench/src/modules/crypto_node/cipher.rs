@@ -384,13 +384,13 @@ pub(crate) fn flush(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
 /// `crypto.createCipheriv(algorithm, key, iv[, options])`.
 pub(crate) fn create_cipheriv(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let constructor = super::class(c, Class::Cipheriv)?;
-    let values: Vec<RootId> = (0..4).map(|index| arg(c, args, index)).collect();
+    let values: Vec<RootId> = (0..=FOURTH_ARGUMENT).map(|index| arg(c, args, index)).collect();
     c.construct_rooted(constructor, constructor, &values)
 }
 
 /// `crypto.createDecipheriv(algorithm, key, iv[, options])`.
 pub(crate) fn create_decipheriv(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let constructor = super::class(c, Class::Decipheriv)?;
-    let values: Vec<RootId> = (0..4).map(|index| arg(c, args, index)).collect();
+    let values: Vec<RootId> = (0..=FOURTH_ARGUMENT).map(|index| arg(c, args, index)).collect();
     c.construct_rooted(constructor, constructor, &values)
 }

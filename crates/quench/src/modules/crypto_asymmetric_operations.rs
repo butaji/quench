@@ -1,5 +1,6 @@
 //! Native consumers borrow canonical PKey owners directly, never serialize or
 //! reinterpret KeyObjects as byte input. SDK modules retain argument policy.
+use crate::modules::crypto_secret_job_shared_vm::BITS_PER_BYTE;
 use super::{
     crypto_asymmetric::{KeyError, OwnedKey},
     crypto_digest::Digest,
@@ -198,12 +199,19 @@ fn configure_rsa<T>(
     Ok(())
 }
 
+/// The `r` and `s` integers of an IEEE P1363 signature.
+const P1363_PARTS: usize = 2;
+
 fn signature_width<T: openssl::pkey::HasPublic>(
     key: &openssl::pkey::PKeyRef<T>,
 ) -> Result<Option<usize>, KeyError> {
     Ok(match key.id() {
-        openssl::pkey::Id::EC => Some(key.ec_key()?.group().degree().div_ceil(8) as usize),
-        openssl::pkey::Id::DSA => Some((key.dsa()?.q().num_bits() as usize).div_ceil(8)),
+        openssl::pkey::Id::EC => {
+            Some(key.ec_key()?.group().degree().div_ceil(BITS_PER_BYTE) as usize)
+        }
+        openssl::pkey::Id::DSA => {
+            Some((key.dsa()?.q().num_bits() as usize).div_ceil(BITS_PER_BYTE as usize))
+        }
         _ => None,
     })
 }
@@ -238,7 +246,7 @@ pub(crate) fn from_p1363<T: openssl::pkey::HasPublic>(
     let Some(width) = signature_width(key)? else {
         return Ok(Some(signature.to_vec()));
     };
-    if signature.len() != width * 2 {
+    if signature.len() != width * P1363_PARTS {
         return Ok(None);
     }
     let r = BigNum::from_slice(&signature[..width])?;

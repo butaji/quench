@@ -375,7 +375,7 @@ pub(crate) fn disconnect(
     let (owner, target) = owner(context)?;
     let state = node_state(context);
     let connected = channel(&mut state.borrow_mut(), owner).is_some_and(|channel| {
-        match std::mem::replace(&mut channel.phase, Phase::Closed) {
+        match std::mem::replace(&mut channel.phase, Phase::Closed { reported: false }) {
             Phase::Open(transport) => {
                 channel.phase = Phase::Disconnecting(transport);
                 true
