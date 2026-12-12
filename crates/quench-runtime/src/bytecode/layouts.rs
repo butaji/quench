@@ -151,6 +151,8 @@ pub enum FieldLayout {
     /// A struct read's field's static payload offset, a 16-bit byte offset carried in the operand
     /// (`wasm::gc::static_offset`); not a register.
     StaticOffset,
+    /// Return-count mode carried in `Op::Return`'s `b` field (`RETURN_MODE_*`).
+    ReturnMode,
 }
 
 /// How dynamic property/index keys behave on lookup and assignment.

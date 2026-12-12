@@ -98,15 +98,18 @@ impl Vm {
             return;
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
-        if !proto.is_null() {
+        let shadows_nil = if !proto.is_null() {
             self.purge_undefined_named_properties(proto);
-            self.mark_prototype_shape_atoms(proto);
+            let shadows = self.mark_prototype_shape_atoms(proto);
             self.heap.mark_prototype(proto);
-        }
+            shadows
+        } else {
+            false
+        };
         self.object_data_mut(target)
             .expect("target object")
             .set_proto(proto);
-        self.invalidate_after_prototype_change(target, keeps_shape);
+        self.invalidate_after_meta_prototype_change(target, keeps_shape, shadows_nil);
     }
 
     fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {
@@ -136,16 +139,12 @@ impl Vm {
             && self
                 .object_data(target)
                 .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
-        let mut kept_nil = false;
         for atom in undefined_atoms.into_iter().rev() {
             if !retain_nil || self.prototype_chain_defines_atom(target, atom) {
                 self.delete_typed_named_property(target, atom);
             } else {
-                kept_nil = true;
+                self.note_nil_retained_on_object(target, atom);
             }
-        }
-        if kept_nil {
-            self.note_nil_retained_on_object(target);
         }
     }
 
@@ -162,7 +161,7 @@ impl Vm {
         self.delete_shape_slot(object, slot, key);
     }
 
-    pub(super) fn prototype_chain_defines_atom(&self, receiver: Value, atom: Atom) -> bool {
+    pub(in crate::vm) fn prototype_chain_defines_atom(&self, receiver: Value, atom: Atom) -> bool {
         let key = PropertyKey::string(atom);
         let mut current = self
             .object_data(receiver)
@@ -209,7 +208,7 @@ impl Vm {
                     && !self.prototype_chain_defines_atom(receiver, atom)
                 {
                     self.write_shape_slot(receiver, key, slot, None, Value::UNDEFINED);
-                    self.note_nil_retained_on_object(receiver);
+                    self.note_nil_retained_on_object(receiver, atom);
                 } else {
                     self.atom.meta_hooks.last_deleted_named = Some((receiver, atom));
                     self.delete_shape_slot(receiver, slot, key);

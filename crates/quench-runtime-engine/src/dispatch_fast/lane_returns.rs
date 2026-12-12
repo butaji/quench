@@ -149,8 +149,12 @@ lane_handler! {
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
         // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).reset_extra_returns_if_set() };
-        let value = r.get(i.a);
+        unsafe { (*(*cx).vm).apply_return_mode(i.b) };
+        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
+            Value::UNDEFINED
+        } else {
+            r.get(i.a)
+        };
         if let Some(resumed) = complete_native_step_in_lane(cx, value) {
             resume!(cx, resumed)
         }
@@ -178,7 +182,12 @@ lane_handler! {
     /// general step's (`Vm::step` of the `Return` record, which leaves the lane to pop the frame).
     #[inline(never)]
     pub(super) fn return_other_in_lane<>(cx, r, ip, i, view) {
-        if let Some(resumed) = complete_returning_in_lane(cx, ip, r.get(i.a)) {
+        let value = if i.b == quench_runtime::bytecode::RETURN_MODE_EMPTY {
+            Value::UNDEFINED
+        } else {
+            r.get(i.a)
+        };
+        if let Some(resumed) = complete_returning_in_lane(cx, ip, value) {
             resume!(cx, resumed)
         }
         resume!(cx, general_step(cx, r, ip, view))

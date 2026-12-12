@@ -176,7 +176,7 @@ sharded_handler! { view_handler, protocol_row_shards, protocol_row_handler, [OP]
         } else {
             let mut frame = row_frame::<OP, ACC, FLAG_UNREAD>(cx, r, ip, i, view);
             if let Some(leaf) = const { return_form(MISS) } {
-                frame.returns = Some((cx, leaf));
+                frame.returns = Some((cx, leaf, i.b));
             }
             row_step!(LaneFields::<OP>::OPCODE, &mut Concrete::new(std::ptr::null()), &mut frame, operation)
         };

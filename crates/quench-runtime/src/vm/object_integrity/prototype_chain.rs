@@ -169,6 +169,15 @@ impl Vm {
     /// the receiver's shape, as the caches of shape-keyed tiers may not, leaves it dictionary-shaped
     /// and flushes the field and method caches.
     pub(in crate::vm) fn invalidate_after_prototype_change(&mut self, target: Value, keeps_shape: bool) {
+        self.invalidate_after_meta_prototype_change(target, keeps_shape, true);
+    }
+
+    pub(in crate::vm) fn invalidate_after_meta_prototype_change(
+        &mut self,
+        target: Value,
+        keeps_shape: bool,
+        shadows_nil: bool,
+    ) {
         // Every cache tier keyed by a receiver shape re-reads the receiver's actual
         // prototype chain and checks each holder's shape (own, holder, inherited, add and
         // method caches), so a prototype change on an ordinary object that no other object
@@ -184,14 +193,27 @@ impl Vm {
         if !keeps_shape || self.heap.array(target).is_some() {
             crate::heap::retire_array_storage_proofs();
         }
-        if (!keeps_shape
-            || self
-                .object_data(target)
-                .is_some_and(|data| data.was_used_as_prototype()))
-            && self.atom.meta_hooks.nil_retained_proto_epoch.is_some()
-            && !self.atom.meta_hooks.proto_mutated_after_nil
+        self.sync_nil_epoch_after_prototype_change(target, keeps_shape, shadows_nil);
+    }
+
+    fn sync_nil_epoch_after_prototype_change(
+        &mut self,
+        target: Value,
+        keeps_shape: bool,
+        shadows_nil: bool,
+    ) {
+        if self.atom.meta_hooks.nil_retained_proto_epoch.is_none()
+            || self.atom.meta_hooks.proto_mutated_after_nil
         {
+            return;
+        }
+        let target_is_proto =
+            !keeps_shape && self.object_data(target).is_some_and(Object::was_used_as_prototype);
+        if target_is_proto && shadows_nil {
             self.note_prototype_mutation_after_nil();
+        } else {
+            self.atom.meta_hooks.nil_retained_proto_epoch =
+                Some(self.heap.prototype_shape_mutations());
         }
     }
 }

@@ -18,6 +18,11 @@ const PACKED_PAIR_SOURCE_MASK: u32 = u16::MAX as u32;
 const PACKED_PAIR_LOW_MASK: u32 = (1 << PACKED_PAIR_LOW_BITS) - 1;
 const PACKED_PAIR_HIGH_MASK: u32 = (1 << PACKED_PAIR_HIGH_BITS) - 1;
 
+/// Return-count modes carried in `Op::Return`'s `b` operand.
+pub const RETURN_MODE_SINGLE: u16 = 0;
+pub const RETURN_MODE_EMPTY: u16 = 1;
+pub const RETURN_MODE_PRESERVE_MULTI: u16 = 2;
+
 /// The width of an operand field in the two-word form of a `WideInstruction` (`words`): the opcode and
 /// the three operands each take one field of the first word.
 const WORD_FIELD_BITS: u32 = u16::BITS;

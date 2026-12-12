@@ -3,7 +3,7 @@
 use super::*;
 
 /// The completion of a `Return` record in each leaf form, by the form's index.
-const RETURN_IN_LANE: [fn(*mut LaneContext, Registers, Value) -> Option<Resumed>;
+const RETURN_IN_LANE: [fn(*mut LaneContext, Registers, Value, u16) -> Option<Resumed>;
     crate::dispatch_fast::protocol_misses::returns::LEAF_FORMS as usize] = [
     return_record_in_lane::<0>,
     return_record_in_lane::<1>,
@@ -192,11 +192,15 @@ impl<const ACC: u8> LaneFrame<ACC> {
         _stage: &mut Concrete,
         register: Register,
     ) -> Option<LaneControl> {
-        let (cx, leaf) = self.returns?;
-        let value = self.read_value(register);
+        let (cx, leaf, mode) = self.returns?;
+        let value = if mode == quench_runtime::bytecode::RETURN_MODE_EMPTY {
+            Value::UNDEFINED
+        } else {
+            self.read_value(register)
+        };
         // A leaf past the table's last form completes as the last form.
         let form = usize::from(leaf).min(RETURN_IN_LANE.len() - 1);
-        let resumed = RETURN_IN_LANE[form](cx, self.registers, value)?;
+        let resumed = RETURN_IN_LANE[form](cx, self.registers, value, mode)?;
         Some(LaneControl::Resumed(resumed))
     }
 

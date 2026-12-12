@@ -15,6 +15,7 @@ mod inner {
         (&lane_rows::g0::R11, Op::LoadName),
         (&lane_rows::g1::R8, Op::MakeClosure),
         (&lane_rows::g1::R9, Op::MakeArray),
+        (&lane_rows::g1::R14, Op::MakeObject),
         (&lane_rows::g1::R15, Op::MakeObject2),
         (&lane_rows::g2::R0, Op::MakeObjectLiteral),
         (&lane_rows::g3::R5, Op::GetField),

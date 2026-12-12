@@ -428,6 +428,7 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
         if records[pc].kind() == load
             && records[pc + 1].kind() == ret
             && records[pc + 1].a == records[pc].a
+            && records[pc + 1].b == quench_runtime::bytecode::RETURN_MODE_SINGLE
         {
             records[pc].set_row(constant_return);
         }

@@ -149,7 +149,7 @@ impl Vm {
             }
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
                 self.heap.property_add(object, value, target);
-                self.sync_prototype_nil_invalidation();
+                self.note_prototype_property_added(object, PropertyKey::symbol(key));
             }
             _ => return false,
         }

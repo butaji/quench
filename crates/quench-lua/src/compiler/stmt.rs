@@ -8,11 +8,16 @@ use quench_runtime::bytecode::{Op, Register};
 impl Compiler {
     pub(super) fn compile_block_stmts(&mut self, stmts: &[Stmt]) -> bool {
         let mut terminated = false;
-        for stmt in stmts {
+        for (idx, stmt) in stmts.iter().enumerate() {
             terminated = match stmt {
                 Stmt::Return { values, .. } => {
                     self.compile_return_flow(values);
                     return true;
+                }
+                Stmt::Local { names, values, .. }
+                    if self.try_compile_record_local(names, values, &stmts[idx + 1..]) =>
+                {
+                    false
                 }
                 _ => match self.compile_stmt(stmt) {
                     Ok(term) => term,
@@ -24,6 +29,41 @@ impl Compiler {
             };
         }
         terminated
+    }
+
+    fn try_compile_record_local(
+        &mut self,
+        names: &[(String, LocalAttr)],
+        values: &[Expr],
+        rest: &[Stmt],
+    ) -> bool {
+        if names.len() != 1
+            || values.len() != 1
+            || !super::tables::is_empty_table_expr(&values[0])
+            || !super::tables::is_record_empty_table(&names[0].0, rest)
+        {
+            return false;
+        }
+        let (name, attr) = &names[0];
+        let is_close = *attr == LocalAttr::Close;
+        let is_const = *attr == LocalAttr::Const || is_close;
+        let storage = self.fn_mut().alloc_var_storage(name, is_close);
+        match storage {
+            VarStorage::Reg(r) => {
+                self.fn_mut().emit(Op::MakeObject, r, 0, 0, 0);
+            }
+            VarStorage::Slot(slot) => {
+                let tmp = self.fn_mut().alloc_reg();
+                self.fn_mut().emit(Op::MakeObject, tmp, 0, 0, 0);
+                self.fn_mut().emit(Op::StoreLocal, tmp, 0, 0, u32::from(slot));
+                self.fn_mut().next_reg = tmp;
+                if is_close {
+                    self.fn_mut().mark_close_slot(slot);
+                }
+            }
+        }
+        self.fn_mut().push_var(name.clone(), storage, is_const);
+        true
     }
 
     fn compile_return_flow(&mut self, values: &[Expr]) {

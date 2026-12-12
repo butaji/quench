@@ -54,6 +54,24 @@ impl Vm {
         }
     }
 
+    /// Updates multi-return state according to an `Op::Return` instruction's `b` mode operand.
+    #[inline(always)]
+    pub fn apply_return_mode(&mut self, mode: u16) {
+        if mode == crate::bytecode::RETURN_MODE_SINGLE {
+            self.reset_extra_returns_if_set();
+        } else if mode == crate::bytecode::RETURN_MODE_EMPTY {
+            self.set_empty_return_cold();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn set_empty_return_cold(&mut self) {
+        self.call.extra_returns.clear();
+        self.call.last_return_count = 0;
+        self.call.return_gen = self.call.return_gen.wrapping_add(1);
+    }
+
     /// Cold path clearing stale multi-return state and advancing `return_gen`.
     #[cold]
     #[inline(never)]

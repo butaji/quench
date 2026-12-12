@@ -1,14 +1,166 @@
 //! Lua 5.4 table constructor bytecode emission (record literals, 1-based sequences, and mixed tables).
 
 use super::Compiler;
+use super::expr::peel_parens;
 use super::scope::HELPER_APPEND_TAIL;
-use crate::ast::{Expr, TableField};
+use crate::ast::{CallExpr, Expr, LValue, Stmt, TableField, UnOp};
 use quench_runtime::bytecode::{Atom, Op, ProgramBuilder, Register};
 use rustc_hash::FxHashSet;
 
 const ONE_BASED_FLAG: u16 = 1;
 const RECORD_PAIR_COUNT: usize = 2;
 const APPEND_HELPER_ARG_COUNT: u16 = 3;
+const MIN_RECORD_FIELD_WRITES: usize = 2;
+
+#[derive(Default)]
+struct RecordUsage {
+    has_func_decl: bool,
+    has_setmetatable: bool,
+    named_writes: usize,
+    has_index_or_len: bool,
+}
+
+pub(super) fn is_empty_table_expr(expr: &Expr) -> bool {
+    matches!(peel_parens(expr), Expr::Table { fields, .. } if fields.is_empty())
+}
+
+pub(super) fn is_setmetatable_name(callee: &Expr) -> bool {
+    matches!(peel_parens(callee), Expr::Name(n, _) if n == "setmetatable")
+}
+
+pub(super) fn is_record_empty_table(name: &str, stmts: &[Stmt]) -> bool {
+    let mut usage = RecordUsage::default();
+    scan_record_stmts(name, stmts, &mut usage);
+    !usage.has_index_or_len
+        && (usage.has_func_decl
+            || usage.has_setmetatable
+            || usage.named_writes >= MIN_RECORD_FIELD_WRITES)
+}
+
+fn is_named(expr: &Expr, name: &str) -> bool {
+    matches!(peel_parens(expr), Expr::Name(n, _) if n == name)
+}
+
+fn scan_record_stmts(name: &str, stmts: &[Stmt], usage: &mut RecordUsage) {
+    for stmt in stmts {
+        if scan_record_stmt(name, stmt, usage) {
+            break;
+        }
+    }
+}
+
+fn scan_record_stmt(name: &str, stmt: &Stmt, usage: &mut RecordUsage) -> bool {
+    match stmt {
+        Stmt::Local { names, values, .. } => {
+            for expr in values {
+                scan_record_expr(name, expr, usage);
+            }
+            names.iter().any(|(n, _)| n == name)
+        }
+        Stmt::LocalFunc { name: fname, .. } => fname == name,
+        Stmt::FuncDecl { path, .. } => {
+            if path.first().is_some_and(|p| p == name) {
+                usage.has_func_decl = true;
+            }
+            false
+        }
+        Stmt::Assign { targets, values, .. } => {
+            scan_record_assign(name, targets, values, usage);
+            false
+        }
+        Stmt::Call(call) => {
+            scan_record_call(name, call, usage);
+            false
+        }
+        Stmt::Return { values, .. } => {
+            values.iter().for_each(|e| scan_record_expr(name, e, usage));
+            false
+        }
+        _ => {
+            scan_record_control(name, stmt, usage);
+            false
+        }
+    }
+}
+
+fn scan_record_assign(name: &str, targets: &[LValue], values: &[Expr], usage: &mut RecordUsage) {
+    for target in targets {
+        match target {
+            LValue::Field { table, .. } if is_named(table, name) => usage.named_writes += 1,
+            LValue::Field { table, .. } => scan_record_expr(name, table, usage),
+            LValue::Index { table, key, .. } => {
+                if is_named(table, name) {
+                    usage.has_index_or_len = true;
+                }
+                scan_record_expr(name, table, usage);
+                scan_record_expr(name, key, usage);
+            }
+            LValue::Name { .. } => {}
+        }
+    }
+    values.iter().for_each(|e| scan_record_expr(name, e, usage));
+}
+
+fn scan_record_control(name: &str, stmt: &Stmt, usage: &mut RecordUsage) {
+    match stmt {
+        Stmt::Do { body } | Stmt::While { body, .. } | Stmt::Repeat { body, .. } => {
+            scan_record_stmts(name, &body.stmts, usage);
+        }
+        Stmt::If { branches, else_block } => {
+            for (cond, body) in branches {
+                scan_record_expr(name, cond, usage);
+                scan_record_stmts(name, &body.stmts, usage);
+            }
+            if let Some(blk) = else_block {
+                scan_record_stmts(name, &blk.stmts, usage);
+            }
+        }
+        Stmt::ForNum { body, .. } | Stmt::ForIn { body, .. } => {
+            scan_record_stmts(name, &body.stmts, usage);
+        }
+        _ => {}
+    }
+}
+
+fn scan_record_call(name: &str, call: &CallExpr, usage: &mut RecordUsage) {
+    if call.method.is_none()
+        && is_setmetatable_name(&call.callee)
+        && call.args.first().is_some_and(|arg| is_named(arg, name))
+    {
+        usage.has_setmetatable = true;
+    }
+    scan_record_expr(name, &call.callee, usage);
+    for arg in &call.args {
+        scan_record_expr(name, arg, usage);
+    }
+}
+
+fn scan_record_expr(name: &str, expr: &Expr, usage: &mut RecordUsage) {
+    match expr {
+        Expr::Paren(inner, _) | Expr::Field { table: inner, .. } => {
+            scan_record_expr(name, inner, usage);
+        }
+        Expr::Unary { op, expr, .. } => {
+            if *op == UnOp::Len && is_named(expr, name) {
+                usage.has_index_or_len = true;
+            }
+            scan_record_expr(name, expr, usage);
+        }
+        Expr::Index { table, key, .. } => {
+            if is_named(table, name) {
+                usage.has_index_or_len = true;
+            }
+            scan_record_expr(name, table, usage);
+            scan_record_expr(name, key, usage);
+        }
+        Expr::Binary { left, right, .. } => {
+            scan_record_expr(name, left, usage);
+            scan_record_expr(name, right, usage);
+        }
+        Expr::Call(call) => scan_record_call(name, call, usage),
+        _ => {}
+    }
+}
 
 impl Compiler {
     pub(super) fn compile_table(&mut self, fields: &[TableField], dst: Register) {

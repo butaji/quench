@@ -75,14 +75,54 @@ impl Vm {
         let own_val = self.own_property(object, atom);
         let own = own_val.is_some();
         let own_live = own_val.is_some_and(|v| !v.is_undefined());
-        let typed_meta = p.key_rule == crate::bytecode::KeyRule::TypedValue
-            && (value.is_undefined()
-                || (!own_live && self.raw_meta_hook(object, super::MetaHook::NewIndex).is_some()));
+        let typed_meta =
+            self.typed_field_write_intercepted(p, object, atom, value, (own, own_live));
         // Private initialization owns the receiver's hidden storage. A Proxy
         // in its public prototype chain cannot observe or mediate that write.
-        let chain_proxy = !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object);
+        let chain_proxy =
+            !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object);
         (typed_meta || chain_proxy)
             .then(|| self.set_property_with_program_mode(p, object, atom, value, strict))
+    }
+
+    #[inline]
+    fn typed_field_write_intercepted(
+        &self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        (own, own_live): (bool, bool),
+    ) -> bool {
+        if p.key_rule != crate::bytecode::KeyRule::TypedValue {
+            return false;
+        }
+        if value.is_undefined() {
+            return !own || !self.can_retain_typed_nil_own(object, atom);
+        }
+        !own_live && self.raw_meta_hook(object, super::MetaHook::NewIndex).is_some()
+    }
+
+    #[inline]
+    fn can_retain_typed_nil_own(&self, object: Value, atom: Atom) -> bool {
+        !self.typed_undefined_store_needs_general(object, atom)
+            && !self.prototype_chain_defines_atom(object, atom)
+    }
+
+    #[inline]
+    fn uses_uncached_field_store(
+        &self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
+        if !self.specialized || !p.specialized || self.is_meta_hook_write_atom(atom) {
+            return true;
+        }
+        p.key_rule == crate::bytecode::KeyRule::TypedValue
+            && value.is_undefined()
+            && !self.can_retain_typed_nil_own(object, atom)
     }
 
     /// The store `set_field_uncached` makes once the accessor and refusal checks pass: a private name
@@ -100,14 +140,14 @@ impl Vm {
             self.set_property(object, atom, value)?;
             return Ok(());
         }
-        if !self.specialized
-            || !p.specialized
-            || self.is_meta_hook_write_atom(atom)
-            || (p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined())
-        {
+        if self.uses_uncached_field_store(p, object, atom, value) {
             return self.set_property_with_program(p, object, atom, value);
         }
-        self.set_field_store_cached(object, atom, value, site)
+        self.set_field_store_cached(object, atom, value, site)?;
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue && value.is_undefined() {
+            self.note_nil_retained_on_object(object, atom);
+        }
+        Ok(())
     }
 
     /// The checks `set_field_uncached` makes first: a wasm GC object and a nullish base refuse the
@@ -294,7 +334,7 @@ impl Vm {
             return true;
         };
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
-        self.add_by_transition(object, record_id, transition, value);
+        self.add_by_transition(object, record_id, atom, transition, value);
         if self.method_caches_may_name(atom) {
             self.invalidate_method_caches_for_prototype_add(object, atom);
         }
@@ -358,7 +398,7 @@ impl Vm {
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
         self.heap
             .record_property_add_at(object, usize::from(slot), value, target_shape);
-        self.sync_prototype_nil_invalidation();
+        self.note_prototype_property_added(object, PropertyKey::string(atom));
         if self.method_caches_may_name(atom) {
             self.invalidate_method_caches_for_prototype_add(object, atom);
         }

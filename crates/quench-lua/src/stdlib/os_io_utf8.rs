@@ -6,7 +6,16 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
+pub(crate) fn install_io_os_utf8(
+    cx: &mut NativeContext<'_>,
+    globals: RootId,
+) -> Result<(), RootedError> {
+    install_io(cx, globals)?;
+    install_os(cx, globals)?;
+    install_utf8(cx, globals)
+}
+
+fn install_io(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let io_tbl = cx.create_bare_object();
     for &(k, h) in &[
         ("write", "\0host:qlua_io_write"),
@@ -15,8 +24,15 @@ pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) ->
     ] {
         bind(cx, globals, io_tbl, k, h)?;
     }
-    set_global(cx, globals, "io", io_tbl)?;
+    let stdout_tbl = cx.create_bare_object();
+    bind(cx, globals, stdout_tbl, "write", "\0host:qlua_io_file_write")?;
+    bind(cx, globals, stdout_tbl, "flush", "\0host:qlua_io_file_flush")?;
+    let sk = cx.string_rooted("stdout");
+    cx.raw_set(io_tbl, sk, stdout_tbl)?;
+    set_global(cx, globals, "io", io_tbl)
+}
 
+fn install_os(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let os_tbl = cx.create_bare_object();
     for &(k, h) in &[
         ("clock", "\0host:qlua_os_clock"),
@@ -26,8 +42,10 @@ pub(crate) fn install_io_os_utf8(cx: &mut NativeContext<'_>, globals: RootId) ->
     ] {
         bind(cx, globals, os_tbl, k, h)?;
     }
-    set_global(cx, globals, "os", os_tbl)?;
+    set_global(cx, globals, "os", os_tbl)
+}
 
+fn install_utf8(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let u8_tbl = cx.create_bare_object();
     for &(k, h) in &[
         ("char", "\0host:qlua_utf8_char"),
@@ -52,18 +70,31 @@ fn set_global(cx: &mut NativeContext<'_>, g: RootId, name: &str, val: RootId) ->
     cx.raw_set(g, k, val)
 }
 
-pub(crate) fn host_io_write(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+fn write_args_to_stdout(cx: &mut NativeContext<'_>, args: &[RootId], arg_offset: usize) -> Result<(), RootedError> {
     let mut buf = Vec::new();
     for (idx, &arg) in args.iter().enumerate() {
-        let bytes = coerce_bytes_arg(cx, arg, "write", idx + 1)?;
+        let bytes = coerce_bytes_arg(cx, arg, "write", idx + arg_offset + 1)?;
         buf.extend_from_slice(&bytes);
     }
     let stdout = std::io::stdout();
     let mut handle = stdout.lock();
     let _ = handle.write_all(&buf);
+    Ok(())
+}
+
+pub(crate) fn host_io_write(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+    write_args_to_stdout(cx, args, 0)?;
     let g = cx.global_object();
     let ik = cx.string_rooted("io");
     Ok(cx.raw_get(g, ik))
+}
+
+pub(crate) fn host_io_file_write(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+    if let Some((&file, rest)) = args.split_first() {
+        write_args_to_stdout(cx, rest, 1)?;
+        return Ok(file);
+    }
+    Ok(cx.undefined())
 }
 
 pub(crate) fn host_io_flush(cx: &mut NativeContext<'_>, _this: RootId, _args: &[RootId]) -> Result<RootId, RootedError> {

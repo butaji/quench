@@ -53,6 +53,7 @@ fn register_field_in_bounds(
         FieldLayout::WasmPayloadType => {
             Some(crate::staged::wasm_exception::PayloadType::of_code(value).is_some())
         }
+        FieldLayout::ReturnMode => Some(value <= crate::bytecode::RETURN_MODE_PRESERVE_MULTI),
         FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => {
             Some(optional_register_in_bounds(instruction, bounds))
         }
@@ -101,6 +102,7 @@ fn operand_field_in_bounds(
         | FieldLayout::ReadWriteRegister
         | FieldLayout::RegisterWindowBase
         | FieldLayout::WasmPayloadType
+        | FieldLayout::ReturnMode
         | FieldLayout::OptionalRegister
         | FieldLayout::OptionalReadRegister
         | FieldLayout::CacheSiteIndex => true,

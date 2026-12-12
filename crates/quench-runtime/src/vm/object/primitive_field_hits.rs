@@ -41,6 +41,9 @@ impl Vm {
         atom: Atom,
         site: u16,
     ) -> Option<Value> {
+        if p.key_rule == crate::bytecode::KeyRule::TypedValue {
+            return self.cached_typed_string_field_hit(object, atom);
+        }
         if atom == self.atom.length {
             return self.string_length_value(object);
         }
@@ -58,6 +61,31 @@ impl Vm {
                 _ => None,
             }
         })
+    }
+
+    fn cached_typed_string_field_hit(&self, object: Value, atom: Atom) -> Option<Value> {
+        self.heap.string(object)?;
+        if self.atom.meta_hooks.index_mutated {
+            return None;
+        }
+        let idx_atom = self.meta_hook_atom(crate::vm::meta_hooks::MetaHook::Index)?;
+        let Some(Some(tbl)) =
+            self.plain_property_lookup(self.proto.string, PropertyKey::string(idx_atom))
+        else {
+            return None;
+        };
+        if !self
+            .object_data(tbl)
+            .is_some_and(|d| !d.has_meta_descriptor())
+            || self.call_target(tbl).is_ok()
+        {
+            return None;
+        }
+        match self.plain_property_lookup(tbl, PropertyKey::string(atom)) {
+            Some(Some(v)) => Some(v),
+            Some(None) => Some(Value::UNDEFINED),
+            None => None,
+        }
     }
 
     /// A number, boolean, symbol or bigint primitive's `GetField` where no lookup can run guest
@@ -88,7 +116,8 @@ impl Vm {
     /// no shape answers. It depends on the site alone, so a handler checks it once.
     #[inline]
     pub fn string_field_site_cacheable(&self, p: &ResidualProgram, atom: Atom) -> bool {
-        atom != self.atom.length
+        p.key_rule != crate::bytecode::KeyRule::TypedValue
+            && atom != self.atom.length
             && self.specialized
             && p.specialized
             && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)

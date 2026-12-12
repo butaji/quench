@@ -131,8 +131,9 @@ pub use control_flow::{
     ControlEdge, Successors, branch_table_entries, entered_only_by_fallthrough, falls_into_next,
     for_each_instruction_successor, instruction_successors, jump_edge, may_repeat, reachable_from,
 };
-pub use instruction::Instr;
-pub use instruction::WideInstruction;
+pub use instruction::{
+    Instr, RETURN_MODE_EMPTY, RETURN_MODE_PRESERVE_MULTI, RETURN_MODE_SINGLE, WideInstruction,
+};
 pub(crate) use numeric_ops::specialized_numeric_op;
 pub use register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
 pub const RETURN_REGISTER: Register = 1 << 15;

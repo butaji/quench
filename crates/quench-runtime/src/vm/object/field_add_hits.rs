@@ -55,7 +55,7 @@ impl Vm {
                 None => return false,
             },
         };
-        self.add_by_transition(object, record_id, transition, value);
+        self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
 
@@ -131,11 +131,12 @@ impl Vm {
         &mut self,
         object: Value,
         record_id: u32,
+        atom: Atom,
         transition: Transition,
         value: Value,
     ) {
         self.add_by_transition_step(object, record_id, transition, value);
-        self.sync_prototype_nil_invalidation();
+        self.note_prototype_property_added(object, super::super::property_key::PropertyKey::string(atom));
     }
 
     #[inline(always)]
@@ -348,7 +349,7 @@ impl Vm {
                 layout,
             );
         }
-        self.add_by_transition(object, record_id, transition, value);
+        self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
 

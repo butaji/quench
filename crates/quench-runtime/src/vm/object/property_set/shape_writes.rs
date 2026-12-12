@@ -69,7 +69,7 @@ impl Vm {
         self.heap.property_add(object, value, next_shape);
         self.invalidate_method_caches_for_add(object, key);
         self.note_meta_descriptor_write(object, key);
-        self.sync_prototype_nil_invalidation();
+        self.note_prototype_property_added(object, key);
         Ok(())
     }
 
@@ -104,7 +104,7 @@ impl Vm {
         }
         self.invalidate_method_caches_for_add(object, key);
         self.invalidate_method_caches_for_key(key);
-        self.sync_prototype_nil_invalidation();
+        self.note_prototype_property_added(object, key);
         Ok(())
     }
 

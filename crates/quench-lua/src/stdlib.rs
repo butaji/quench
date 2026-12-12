@@ -8,6 +8,7 @@ pub(crate) mod helpers;
 pub(crate) mod helpers_num;
 pub(crate) mod math;
 pub(crate) mod os_io_utf8;
+pub(crate) mod package;
 mod registry;
 pub(crate) mod string;
 pub(crate) mod string_arith;
@@ -69,6 +70,12 @@ pub(crate) fn elapsed_secs(cx: &mut NativeContext<'_>) -> f64 {
     host.start_instant.elapsed().as_secs_f64()
 }
 
+pub(crate) fn script_dir(cx: &mut NativeContext<'_>) -> Option<std::path::PathBuf> {
+    let name = &cx.host_as::<LuaHost>().script_name;
+    let raw = name.strip_prefix('@')?;
+    std::path::Path::new(raw).parent().map(std::path::Path::to_path_buf)
+}
+
 impl Host for LuaHost {
     fn write_line(&mut self, text: &str) {
         println!("{text}");
@@ -108,6 +115,7 @@ impl Host for LuaHost {
         string::install_string(cx, globals)?;
         table_co::install_table_and_coroutine(cx, globals)?;
         os_io_utf8::install_io_os_utf8(cx, globals)?;
+        package::install_package(cx, globals)?;
         Ok(())
     }
 }

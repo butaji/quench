@@ -45,6 +45,7 @@ fn renamed_field(
     Some(match op.field_layout(field) {
         FieldLayout::Unused
         | FieldLayout::BooleanFlag
+        | FieldLayout::ReturnMode
         | FieldLayout::BinaryOperator
         | FieldLayout::CacheSiteIndex
         | FieldLayout::FieldLookupCacheSiteIndex

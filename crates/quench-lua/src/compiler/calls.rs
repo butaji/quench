@@ -19,7 +19,7 @@ impl Compiler {
         self.compile_expr_single(&call.callee, callee_reg);
         let cu = self.prog.const_undefined();
         self.fn_mut().emit(Op::LoadConst, this_reg, 0, 0, cu);
-        self.finish_dynamic_call(callee_reg, this_reg, None, &call.args, call.span.offset, dst, tail);
+        self.finish_dynamic_call(callee_reg, this_reg, None, call, dst, tail);
         self.fn_mut().next_reg = saved;
     }
 
@@ -40,7 +40,7 @@ impl Compiler {
         self.fn_mut().emit(Op::GetField, callee_reg, recv_reg, site, atom);
         let cu = self.prog.const_undefined();
         self.fn_mut().emit(Op::LoadConst, this_reg, 0, 0, cu);
-        self.finish_dynamic_call(callee_reg, this_reg, Some(recv_reg), &call.args, call.span.offset, dst, tail);
+        self.finish_dynamic_call(callee_reg, this_reg, Some(recv_reg), call, dst, tail);
         self.fn_mut().next_reg = saved;
     }
 
@@ -49,11 +49,12 @@ impl Compiler {
         callee_reg: Register,
         this_reg: Register,
         first_arg: Option<Register>,
-        args: &[Expr],
-        span_offset: u32,
+        call: &CallExpr,
         dst: Register,
         tail: bool,
     ) {
+        let args = &call.args;
+        let span_offset = call.span.offset;
         let prefix_count = args.len() + usize::from(first_arg.is_some());
         if has_trailing_multival(args) {
             let arr_reg = self.fn_mut().alloc_reg();
@@ -67,17 +68,34 @@ impl Compiler {
             return;
         }
         let base = self.fn_mut().alloc_regs(prefix_count as u16);
+        let empty_first_object = first_arg.is_none()
+            && super::tables::is_setmetatable_name(&call.callee)
+            && args.first().is_some_and(super::tables::is_empty_table_expr);
+        self.compile_direct_call_args(first_arg, args, base, empty_first_object);
+        let call_pc = self.emit_direct_call(callee_reg, this_reg, base, prefix_count as u16, dst, tail);
+        self.fn_mut().record_pc_offset(call_pc, span_offset);
+    }
+
+    fn compile_direct_call_args(
+        &mut self,
+        first_arg: Option<Register>,
+        args: &[Expr],
+        base: Register,
+        empty_first_object: bool,
+    ) {
         let mut idx = 0_u16;
         if let Some(recv) = first_arg {
             self.fn_mut().emit(Op::Move, base, recv, 0, 0);
             idx += 1;
         }
-        for arg in args {
-            self.compile_expr_single(arg, base + idx);
+        for (arg_idx, arg) in args.iter().enumerate() {
+            if arg_idx == 0 && empty_first_object {
+                self.fn_mut().emit(Op::MakeObject, base + idx, 0, 0, 0);
+            } else {
+                self.compile_expr_single(arg, base + idx);
+            }
             idx += 1;
         }
-        let call_pc = self.emit_direct_call(callee_reg, this_reg, base, prefix_count as u16, dst, tail);
-        self.fn_mut().record_pc_offset(call_pc, span_offset);
     }
 
     pub(super) fn build_packed_call_args(
@@ -154,26 +172,38 @@ impl Compiler {
     }
 
     fn compile_multi_return(&mut self, values: &[Expr]) {
+        if values.is_empty() {
+            self.fn_mut().emit(
+                Op::Return,
+                0,
+                quench_runtime::bytecode::RETURN_MODE_EMPTY,
+                0,
+                0,
+            );
+            return;
+        }
         let saved = self.fn_mut().next_reg;
         let helper_reg = self.fn_mut().alloc_reg();
         let undef_reg = self.fn_mut().alloc_reg();
         let cu = self.prog.const_undefined();
         self.fn_mut().emit(Op::LoadConst, undef_reg, 0, 0, cu);
-        if values.is_empty() {
-            self.emit_load_helper(HELPER_RET, helper_reg);
-            self.emit_direct_call(helper_reg, undef_reg, 0, 0, 0, true);
-            self.fn_mut().next_reg = saved;
-            return;
-        }
         let arg_base = self.fn_mut().alloc_regs(values.len() as u16);
         self.emit_multi_return_args(values, helper_reg, arg_base);
+        let ret_reg = self.fn_mut().alloc_reg();
         self.emit_direct_call(
             helper_reg,
             undef_reg,
             arg_base,
             values.len() as u16,
+            ret_reg,
+            false,
+        );
+        self.fn_mut().emit(
+            Op::Return,
+            ret_reg,
+            quench_runtime::bytecode::RETURN_MODE_PRESERVE_MULTI,
             0,
-            true,
+            0,
         );
         self.fn_mut().next_reg = saved;
     }

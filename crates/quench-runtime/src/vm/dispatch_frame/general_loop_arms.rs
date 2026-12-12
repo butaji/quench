@@ -70,8 +70,13 @@ impl Vm {
         let p = s.residual();
         match arm {
             FrameArm::Return => {
-                self.reset_extra_returns_if_set();
-                Ok(StepResult::Return(self.read(s.frame, ins.register_a())))
+                self.apply_return_mode(ins.b());
+                let value = if ins.b() == crate::bytecode::RETURN_MODE_EMPTY {
+                    Value::UNDEFINED
+                } else {
+                    self.read(s.frame, ins.register_a())
+                };
+                Ok(StepResult::Return(value))
             }
             _ => self.step(p, s.frame, ins, &mut s.pc, s.allow_inline_calls),
         }

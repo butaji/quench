@@ -1,8 +1,8 @@
 //! Remaining coroutine, table, string, I/O, OS, UTF-8, and metamethod host entries (indices 58..).
 
 use super::super::{
-    coroutine as co, helpers as h, os_io_utf8 as o, string as s, string_arith as sa,
-    string_format as sf, string_pattern as sp, table_co as tc,
+    coroutine as co, helpers as h, os_io_utf8 as o, package as pkg, string as s,
+    string_arith as sa, string_format as sf, string_pattern as sp, table_co as tc,
 };
 use quench_runtime::HostFunction;
 
@@ -51,4 +51,7 @@ pub(super) const LIB_HOST_FUNCTIONS: &[HostFunction] = &[
     hf!("str_pow", 2, Some("\0host:qlua_str_mm_pow"), sa::host_str_pow),
     hf!("str_unm", 1, Some("\0host:qlua_str_mm_unm"), sa::host_str_unm),
     hf!("__qlua_take_extra1", 0, Some("\0host:qlua_take_extra1"), h::host_take_extra1),
+    hf!("require", 1, Some("require"), pkg::host_require),
+    hf!("io_file_write", 1, Some("\0host:qlua_io_file_write"), o::host_io_file_write),
+    hf!("io_file_flush", 1, Some("\0host:qlua_io_file_flush"), o::host_io_flush),
 ];
