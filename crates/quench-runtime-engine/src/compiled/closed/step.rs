@@ -117,7 +117,9 @@ fn admitted(plans: ClosedPlans, decoder: Option<Decoder>) -> bool {
         Some(Decoder::Value) => value_admitted(plans),
         Some(Decoder::Names | Decoder::Local) => environment_admitted(plans),
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
-        Some(Decoder::Element) => plans.element_read.is_some() || plans.element_store.is_some(),
+        Some(Decoder::Element) => {
+            plans.element_read.is_some() || plans.element_store.is_some() || plans.named.is_some()
+        }
         Some(other) => access_admitted(plans, other),
         None => false,
     }

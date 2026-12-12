@@ -378,6 +378,10 @@ impl<S: Stage, F: ElementFrame<S>> ElementFrame<Guided<S>> for GuidedFrame<'_, F
             .map(top::<S>)
     }
     #[cfg(not(stencil_build))]
+    fn named_key(&self, key: Operand) -> Option<u32> {
+        self.inner.named_key(key)
+    }
+    #[cfg(not(stencil_build))]
     fn planned_element_store(
         &mut self,
         stage: &mut Guided<S>,

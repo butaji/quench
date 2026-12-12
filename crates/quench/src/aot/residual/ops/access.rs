@@ -86,7 +86,8 @@ pub(in crate::aot::residual) fn text_char(text: &str, index: Option<&Val>) -> Re
     }
 }
 
-/// The element of `process.argv` a numeric index reads.
+/// The value an indexed read reads: the field a key the key rule names a property of names (`keyed`), `nil` until its
+/// first store, else the element the key names (`indexed_element`).
 pub(in crate::aot::residual) fn element(
     cx: &Context<'_>,
     pc: usize,
@@ -95,6 +96,21 @@ pub(in crate::aot::residual) fn element(
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     let base = operand(cx, state, instruction.operand_b())?;
+    match keyed(cx.program, &operand(cx, state, instruction.operand_c())?)? {
+        Keyed::Named(atom) => super::super::heap::load_field(cx, &base, atom),
+        Keyed::Unsolved => Ok(Val::Unset),
+        Keyed::Element => indexed_element(cx, (pc, state), rels, instruction, base),
+    }
+}
+
+/// The element of an array literal, a union of arrays or `process.argv` that the key of the read names.
+fn indexed_element(
+    cx: &Context<'_>,
+    (pc, state): (usize, &[Val]),
+    rels: &LeTable,
+    instruction: WideInstruction,
+    base: Val,
+) -> Result<Val, String> {
     // A `Below` index proves the read in bounds only of its own array (`bounded`); of any other it is the int32 it is.
     let key = super::super::kinds::index_kind(operand(cx, state, instruction.operand_c())?);
     if let Val::Arrays(sites) = &base {

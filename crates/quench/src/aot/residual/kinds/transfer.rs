@@ -305,7 +305,8 @@ fn apply_control(
     Ok(Some(flow))
 }
 
-/// The stores of `site`: a literal's element definition, and an indexed store (the catalog's element-store column).
+/// The stores of `site`: a literal's element definition, and an indexed store (the catalog's element-store column),
+/// named or of an element.
 fn apply_store(
     cx: &Context<'_>,
     site: Site<'_>,
@@ -319,13 +320,16 @@ fn apply_store(
     if is_define_array_element_opcode(instruction) {
         crate::aot::residual::heap::define_element(state, instruction, &mut out.facts)?;
     } else if instruction.op().stores_element() {
-        crate::aot::residual::heap::store_element(
-            cx,
-            (pc, state),
-            rels,
-            instruction,
-            &mut out.facts,
-        )?;
+        // A key the key rule names a property of is a named store (`heap::store_named_key`), any other an element's.
+        if !crate::aot::residual::heap::store_named_key(cx, state, instruction, &mut out.facts)? {
+            crate::aot::residual::heap::store_element(
+                cx,
+                (pc, state),
+                rels,
+                instruction,
+                &mut out.facts,
+            )?;
+        }
     } else {
         return Ok(None);
     }
