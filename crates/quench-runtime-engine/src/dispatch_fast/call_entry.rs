@@ -75,6 +75,12 @@ impl CallEntry {
                 | Self::CaptureLeaf
                 | Self::ContextLeaf
                 | Self::ThisLeaf
+                | Self::Reads
+                | Self::ReadsElement
+                | Self::ForwardsRead
+                | Self::ReadsCapture
+                | Self::ReadsThis
+                | Self::AppendsCapture
         )
     }
 

@@ -38,14 +38,23 @@ script_handler! {
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
             return exit(ip);
         };
+        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        if returns && !returning_call_admitted(cx) {
+            let Some((registers, base)) =
+                script_call_misses::try_target_tail_call(cx, r, ip, i, target, this)
+            else {
+                return exit(ip);
+            };
+            next!(cx, registers, base, Carried::script(cx))
+        }
         let arguments = ImmediateLayout::call_window_base(i.imm());
         // A plain activation of a window the fixed copies take, not completing its caller,
         // pushes as `script_call_prove_miss`'s does, entering the callee's program
         // (`enter_window_in_lane`'s cross completion); the site calls its fixed form from now on
         // (`script_call_cross_plain_miss`).
         let argc = ImmediateLayout::argument_count(i.imm());
-        if target.entry == CallEntry::Activates
-            && i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
+        if (target.entry.activates_registers_only() || target.entry == CallEntry::AppendsCapture)
+            && !returns
             && argc <= FIXED_ARGUMENT_COPIES
             && admits_window_in_lane(vm, target, argc)
         {
@@ -93,7 +102,7 @@ script_handler! {
         // SAFETY: `cross_call_holds` found the entry within the cache; nothing below resolves a
         // target or collects.
         let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
-        debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
+        debug_assert!((target.entry.activates_registers_only() || target.entry == CallEntry::AppendsCapture) && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
         if !activation_room_in_lane(vm, target) {
             sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))

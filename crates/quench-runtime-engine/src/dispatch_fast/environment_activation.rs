@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::{ActivationCall, EntersCall};
+use quench_runtime::staged::call_activation::{ActivationCall, EntersCall, EntersWindow};
 use quench_runtime::staged::call_environment as environment_row;
 
 /// The activation of an environment target (`CallEntry::Environment`): its window holds
@@ -365,4 +365,96 @@ fn push_environment_activation(
     vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
     base
+}
+
+#[inline(always)]
+fn write_tail_environment_window(
+    r: Registers,
+    target: &ScriptCallTarget,
+    layout: EnvironmentWindow,
+    shape: environment_row::EnvironmentShape,
+    saved: &[Value],
+    this: Value,
+) {
+    let argc = saved.len() as u16;
+    let entry = environment_row::EnvironmentEntry {
+        shape,
+        passed: window_arguments(target, layout, saved, argc, None),
+        context: environment_row::WindowContext {
+            this: this.to_bits(),
+            env: target.env.to_bits(),
+            capture: target.capture.expose_provenance() as u64,
+        },
+    };
+    <environment_row::EnvironmentEntry<u64> as EntersWindow<Concrete>>::enter(
+        entry,
+        &mut Concrete::new(std::ptr::null()),
+        r.0.expose_provenance() as u64,
+    );
+    let held_end = shape.held() + usize::from(argc);
+    // SAFETY: `r.0` holds the admitted tail window up to `held_end + lane_values::CONTEXT`.
+    unsafe {
+        for slot in usize::from(shape.live)..usize::from(shape.registers) {
+            r.0.add(slot).write(Value::UNDEFINED);
+        }
+        for slot in held_end..held_end + lane_values::CONTEXT {
+            r.0.add(slot).write(Value::UNDEFINED);
+        }
+    }
+}
+
+#[inline(always)]
+fn finish_tail_environment_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    caller: TailCaller,
+    target: &ScriptCallTarget,
+    kept_argc: u16,
+    new_top: *mut Value,
+    this: Value,
+) -> (Registers, Ip) {
+    // SAFETY: `new_top` fits within `lane_stack.values` and holds the laid-out window.
+    unsafe { vm.lane_stack.values.set_top(new_top) };
+    commit_tail_header(cx, vm, r, caller, target, kept_argc, true);
+    // SAFETY: `target.view` is a live lane view and `r` is the updated current window.
+    let base = unsafe { (*target.view).records() };
+    unsafe {
+        (*cx).registers = r;
+        (*cx).base = base;
+    }
+    note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
+    (r, unsafe { (*target.view).start() })
+}
+
+/// Replaces the running plain header in place for an in-lane proper tail call to an environment target.
+#[inline]
+pub(in crate::dispatch_fast) fn tail_call_environment_in_lane(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    passed: &[Value],
+    this: Value,
+) -> Option<(Registers, Ip)> {
+    let caller = replaceable_tail_caller(cx, vm, r)?;
+    // SAFETY: `target.view` is kept alive by the program store for this lane run.
+    let layout = unsafe { (*target.view).environment_window }?;
+    if layout.rest || layout.arguments.is_some() {
+        return None;
+    }
+    let argc = u16::try_from(passed.len()).ok()?;
+    let drop_extra = extra_arguments_kept(vm, ip, target, argc, false).ok()?;
+    let kept_argc = if drop_extra { target.params } else { argc };
+    if kept_argc > TAIL_CALL_MAX_ARGS {
+        return None;
+    }
+    let shape = environment_shape(target, layout);
+    let new_top = tail_window_top(vm, r, shape.held() + usize::from(kept_argc) + lane_values::CONTEXT)?;
+    let mut saved = [Value::UNDEFINED; TAIL_CALL_MAX_ARGS as usize];
+    let kept = &mut saved[..usize::from(kept_argc)];
+    kept.copy_from_slice(&passed[..usize::from(kept_argc)]);
+    write_tail_environment_window(r, target, layout, shape, kept, this);
+    Some(finish_tail_environment_in_lane(cx, vm, r, caller, target, kept_argc, new_top, this))
 }

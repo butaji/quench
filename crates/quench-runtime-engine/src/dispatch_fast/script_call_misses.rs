@@ -114,6 +114,28 @@ fn try_plain_tail_call(
     tail_call_plain_in_lane(cx, vm, r, target, passed, argc, this)
 }
 
+#[inline]
+pub(super) fn try_target_tail_call(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    target: &ScriptCallTarget,
+    this: Value,
+) -> Option<(Registers, Ip)> {
+    let vm = unsafe { vm(cx) };
+    if target.entry == CallEntry::Environment {
+        // SAFETY: the call's window holds the registers of the running frame.
+        let passed = unsafe { call_window_in_lane(r, i) };
+        return tail_call_environment_in_lane(cx, vm, r, ip, target, passed, this);
+    }
+    let arguments = ImmediateLayout::call_window_base(i.imm());
+    let argc = ImmediateLayout::argument_count(i.imm());
+    // SAFETY: the call's window of `r` holds `argc` arguments.
+    let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
+    tail_call_plain_in_lane(cx, vm, r, target, passed, argc, this)
+}
+
 script_handler! {
     /// The out-of-line form of a call row, so the plain call keeps its registers: a receiver
     /// whose binding reads the heap (`call_this_in_lane`), a forwarding target, which takes
@@ -163,14 +185,17 @@ script_handler! {
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         // Past the forwards, settling, frame and environment tests above, `activation_form` holds
         // exactly when the entry activates (its plain or keeping form), so this is the same test.
-        let value = if body_calls::activation_form(target, argc).is_some()
-            || returns && !returning_call_admitted(cx)
-        {
+        let value = if body_calls::activation_form(target, argc).is_some() {
             None
         } else {
             let passed = ReadArguments { registers: r, base: arguments, passed: argc };
-            // SAFETY: as `call_read_in_lane`.
-            unsafe { answered_call_in_lane(cx, ip, target, passed, this) }
+            if returns && !returning_call_admitted(cx) {
+                // SAFETY: `script_call_full_miss` only handles same-program targets; no memo requicken for tail calls.
+                unsafe { read_answer_in_lane(cx, target, passed, this) }
+            } else {
+                // SAFETY: as `call_read_in_lane`.
+                unsafe { answered_call_in_lane(cx, ip, target, passed, this) }
+            }
         };
         let Some(value) = value else {
             // An activation keeping values past the parameters, a full lane stack or another
@@ -226,6 +251,12 @@ script_handler! {
         let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
             return exit(ip);
         };
+        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
+            let Some((registers, base)) = try_target_tail_call(cx, r, ip, i, target, this) else {
+                return exit(ip);
+            };
+            next!(cx, registers, base, Carried::script(cx))
+        }
         let arguments = ImmediateLayout::call_window_base(i.imm());
         match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ()) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
@@ -265,6 +296,14 @@ script_handler! {
         };
         // SAFETY: the call's window is registers of the running function.
         let passed = unsafe { call_window_in_lane(r, i) };
+        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
+            let Some((registers, base)) =
+                tail_call_environment_in_lane(cx, vm, r, ip, target, passed, this)
+            else {
+                return exit(ip);
+            };
+            next!(cx, registers, base, Carried::script(cx))
+        }
         let mut call = LaneEnvironmentCall { cx, r, ip, target, passed, this, constructs: false };
         match step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ()) {
             Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),

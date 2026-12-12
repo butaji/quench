@@ -299,6 +299,11 @@ script_handler! {
         let Some(length) = (unsafe { vm(cx) }).dense_list_length(list) else {
             return exit(ip);
         };
+        if let Some(resumed) =
+            list_calls::spread_native_call_in_lane(cx, ip, i, r.get(i.b), r.get(i.c), list)
+        {
+            resume!(cx, resumed)
+        }
         let Some(bound) = list_binding_in_lane(cx, (r, ip), i, (r.get(i.b), r.get(i.c)), list, Some(length)) else {
             return exit(ip);
         };

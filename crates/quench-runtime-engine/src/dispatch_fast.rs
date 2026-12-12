@@ -448,22 +448,7 @@ pub(crate) fn activate_passed_in_lane(
     passed: &[Value],
     this: Value,
 ) -> Result<(Registers, Ip), Ip> {
-    if target.entry == CallEntry::Environment {
-        return quench_runtime::staged::call_activation::step_activation_of(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-            &mut LaneEnvironmentCall {
-                cx,
-                r,
-                ip,
-                target,
-                passed,
-                this,
-                constructs: false,
-            },
-            (),
-        );
-    }
-    activate_kept_in_lane::<true>(cx, r, ip, target, passed, this)
+    forwarded_calls::activate_passed_target_in_lane(cx, r, ip, target, passed, this)
 }
 
 /// The lane `Call` record `i` completed with `value` (`call_complete::step_call_completed_of` over

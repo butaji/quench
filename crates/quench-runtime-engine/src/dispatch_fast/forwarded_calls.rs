@@ -397,6 +397,47 @@ pub(super) fn passed_frame_call_in_lane(
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
 
+/// Activates `target` with `passed` values and `this` in place, tail-replacing a returning call when required.
+#[inline(always)]
+pub(super) fn activate_passed_target_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    passed: &[Value],
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    // SAFETY: `ip` is a call record of the active lane view.
+    let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    if returns && !returning_call_admitted(cx) {
+        let vm = unsafe { vm(cx) };
+        let replaced = if target.entry == CallEntry::Environment {
+            tail_call_environment_in_lane(cx, vm, r, ip, target, passed, this)
+        } else {
+            u16::try_from(passed.len()).ok().and_then(|argc| {
+                tail_call_plain_in_lane(cx, vm, r, target, passed.as_ptr(), argc, this)
+            })
+        };
+        return replaced.ok_or_else(|| exit(ip));
+    }
+    if target.entry == CallEntry::Environment {
+        return quench_runtime::staged::call_activation::step_activation_of(
+            &mut Concrete::new(std::ptr::null()),
+            &mut LaneEnvironmentCall {
+                cx,
+                r,
+                ip,
+                target,
+                passed,
+                this,
+                constructs: false,
+            },
+            (),
+        );
+    }
+    activate_kept_in_lane::<true>(cx, r, ip, target, passed, this)
+}
+
 /// The value of the native call `native_call_miss` makes in place (`native_value_in_lane`), which
 /// its caller completes (`native_complete_in_lane`); `Err` where the call went on otherwise.
 #[inline(always)]

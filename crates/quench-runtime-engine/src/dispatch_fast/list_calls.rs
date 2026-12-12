@@ -225,15 +225,18 @@ pub(crate) fn spread_native_call_in_lane(
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let native = spread_native_in_lane(vm, callee)?;
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
-        return Some(Resumed::Exit(exit(ip)));
-    }
     let args = vm
         .heap_reads()
         .array_elements(list)?
         .iter()
         .collect::<smallvec::SmallVec<[Value; INLINE_ARGUMENTS]>>();
-    let value = native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
+    if let Some(value) = in_place_lane_native(cx, native, callee, receiver, &args) {
+        return Some(native_complete_in_lane(cx, ip, i, Some(value)));
+    }
+    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
+        return Some(Resumed::Exit(exit(ip)));
+    }
+    let value = non_in_place_native_value_in_lane(cx, ip, i, native, callee, receiver, &args);
     Some(native_complete_in_lane(cx, ip, i, value))
 }
 

@@ -370,7 +370,10 @@ fn enter_script_context<const COUNTED: bool>(
 
 #[path = "cell_bodies_and_windows/plain_windows.rs"]
 mod plain_windows;
-pub(super) use plain_windows::{enter_plain_window, tail_call_plain_in_lane};
+pub(super) use plain_windows::{
+    TAIL_CALL_MAX_ARGS, TailCaller, commit_tail_header, enter_plain_window,
+    replaceable_tail_caller, tail_call_plain_in_lane, tail_window_top,
+};
 
 /// The frameless target of another program's function `callee` a native calls from the
 /// lane (`Vm::native_callback_in_lane`), as a trap's (`AccessorCall::trap_target`).
