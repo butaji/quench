@@ -3,8 +3,8 @@
 use super::string_decoder_codec::ENCODINGS;
 use crate::modules::buffer_codec as codec;
 use crate::modules::buffer_shared_vm::view_bytes;
-use crate::modules::js::{arg, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
+use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 #[path = "buffer_binding_shared_vm/base64.rs"]
@@ -25,7 +25,7 @@ pub(crate) use byte_ops::{
 };
 use byte_ops::{check_compare_starts, compare_bytes, copy_bytes, fill_pattern};
 pub(crate) use natives::binding;
-use search::{index_of, index_of_offset, search_width, Needle};
+use search::{Needle, index_of, index_of_offset, search_width};
 pub(crate) use text::writable_prefix;
 pub(crate) use text::{
     ascii_slice, ascii_write, base64_slice, base64_write, base64url_slice, base64url_write,
@@ -46,6 +46,43 @@ const FILL_OUT_OF_BOUNDS: f64 = -2.0;
 const MASK_BYTE_BITS: u32 = u8::BITS;
 /// Bytes in a WebSocket mask (RFC 6455, section 5.3).
 const MASK_BYTES: usize = std::mem::size_of::<u32>();
+
+// Argument slots of `internalBinding('buffer')` calls (src/node_buffer.cc), by the parameter
+// each one carries. Slot zero is the buffer or source; slots are shared where the parameter is.
+/// `targetStart` of `compareOffset` and `copy`.
+const TARGET_START_ARG: usize = 2;
+/// `sourceStart` of `compareOffset`, `copy` and `copyArrayBuffer`.
+const SOURCE_START_ARG: usize = 3;
+/// `targetEnd` of `compareOffset`.
+const COMPARE_TARGET_END_ARG: usize = 4;
+/// `sourceEnd` of `compareOffset`.
+const COMPARE_SOURCE_END_ARG: usize = 5;
+/// `count` of `copy` and `copyArrayBuffer`.
+const COUNT_ARG: usize = 4;
+/// The source buffer of `copyArrayBuffer`.
+const ARRAY_BUFFER_SOURCE_ARG: usize = 2;
+/// A byte offset: `fill`'s start, `mask`, `write` and the `indexOf` family.
+const OFFSET_ARG: usize = 2;
+/// `end` of `fill`.
+const FILL_END_ARG: usize = 3;
+/// `encoding` of `fill`.
+const FILL_ENCODING_ARG: usize = 4;
+/// A byte length: `mask`'s length and `write`'s length.
+const LENGTH_ARG: usize = 3;
+/// The little-endian mask word of `mask`.
+const MASK_WORD_ARG: usize = 4;
+/// `end` of `slice`.
+const SLICE_END_ARG: usize = THIRD_ARGUMENT;
+/// `encoding` of `indexOfString` and `indexOfBuffer`.
+const INDEX_OF_ENCODING_ARG: usize = 3;
+/// `forward` of `indexOfString` and `indexOfBuffer`.
+const INDEX_OF_FORWARD_ARG: usize = 4;
+/// `end` of `indexOfString` and `indexOfBuffer`.
+const INDEX_OF_END_ARG: usize = 5;
+/// `forward` of `indexOfNumber`.
+const INDEX_OF_NUMBER_FORWARD_ARG: usize = 3;
+/// `end` of `indexOfNumber`.
+const INDEX_OF_NUMBER_END_ARG: usize = 4;
 
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
@@ -165,10 +202,10 @@ pub(crate) fn compare_offset(
     let target = arg(c, args, 1);
     let source_length = view_length(c, source)?;
     let target_length = view_length(c, target)?;
-    let target_start = index_arg(c, args, 2, 0)?;
-    let source_start = index_arg(c, args, 3, 0)?;
-    let target_end = index_arg(c, args, 4, target_length)?;
-    let source_end = index_arg(c, args, 5, source_length)?;
+    let target_start = index_arg(c, args, TARGET_START_ARG, 0)?;
+    let source_start = index_arg(c, args, SOURCE_START_ARG, 0)?;
+    let target_end = index_arg(c, args, COMPARE_TARGET_END_ARG, target_length)?;
+    let source_end = index_arg(c, args, COMPARE_SOURCE_END_ARG, source_length)?;
     check_compare_starts(c, source_start, source_length, target_start, target_length)?;
     let source_span = source_end.saturating_sub(source_start);
     let target_span = target_end.saturating_sub(target_start);
@@ -194,9 +231,9 @@ pub(crate) fn compare_offset(
 pub(crate) fn copy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let source = arg(c, args, 0);
     let target = arg(c, args, 1);
-    let target_start = size(c, args, 2)?;
-    let source_start = size(c, args, 3)?;
-    let count = size(c, args, 4)?;
+    let target_start = size(c, args, TARGET_START_ARG)?;
+    let source_start = size(c, args, SOURCE_START_ARG)?;
+    let count = size(c, args, COUNT_ARG)?;
     let copied = copy_bytes(c, source, source_start, target, target_start, count);
     Ok(c.number(copied as f64))
 }
@@ -205,14 +242,14 @@ pub(crate) fn copy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
 pub(crate) fn fill(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let length = view_length(c, view)?;
-    let start = index_arg(c, args, 2, 0)?;
-    let end = index_arg(c, args, 3, 0)?;
+    let start = index_arg(c, args, OFFSET_ARG, 0)?;
+    let end = index_arg(c, args, FILL_END_ARG, 0)?;
     if start > end || end > length {
         return Ok(c.number(FILL_OUT_OF_BOUNDS));
     }
     let count = end - start;
     let value = arg(c, args, 1);
-    let encoding = arg(c, args, 4);
+    let encoding = arg(c, args, FILL_ENCODING_ARG);
     let pattern = fill_pattern(c, value, encoding, count)?;
     if pattern.is_empty() && count > 0 {
         return Ok(c.number(FILL_INVALID_VALUE));
@@ -233,9 +270,9 @@ pub(crate) fn copy_array_buffer(
 ) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
     let target_start = size(c, args, 1)?;
-    let source = arg(c, args, 2);
-    let source_start = size(c, args, 3)?;
-    let count = size(c, args, 4)?;
+    let source = arg(c, args, ARRAY_BUFFER_SOURCE_ARG);
+    let source_start = size(c, args, SOURCE_START_ARG)?;
+    let count = size(c, args, COUNT_ARG)?;
     if copy_bytes(c, source, source_start, target, target_start, count) != count {
         return Err(RootedError::host(
             "copyArrayBuffer range exceeds its buffers",
@@ -250,9 +287,9 @@ pub(crate) fn copy_array_buffer(
 pub(crate) fn mask(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let source = arg(c, args, 0);
     let destination = arg(c, args, 1);
-    let offset = size(c, args, 2)?;
-    let length = size(c, args, 3)?;
-    let word = arg(c, args, 4);
+    let offset = size(c, args, OFFSET_ARG)?;
+    let length = size(c, args, LENGTH_ARG)?;
+    let word = arg(c, args, MASK_WORD_ARG);
     let word = c.to_number(word)? as u32;
     let pattern: [u8; MASK_BYTES] =
         std::array::from_fn(|index| (word >> (MASK_BYTE_BITS * index as u32)) as u8);
@@ -275,7 +312,7 @@ fn slice(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
         return Ok(c.string_rooted(""));
     }
     let start = index_arg(c, args, 1, 0)?;
-    let end = index_arg(c, args, 2, length)?;
+    let end = index_arg(c, args, SLICE_END_ARG, length)?;
     if end <= start {
         return Ok(c.string_rooted(""));
     }
@@ -291,7 +328,7 @@ fn write(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
     let length = view_length(c, view)?;
     let string = arg(c, args, 1);
     let encoded = encoded_string(c, string, encoding)?;
-    let offset = index_arg(c, args, 2, 0)?;
+    let offset = index_arg(c, args, OFFSET_ARG, 0)?;
     if offset > length {
         return Err(throw_plain_coded(
             c,
@@ -301,7 +338,7 @@ fn write(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
         ));
     }
     let remaining = length - offset;
-    let capacity = index_arg(c, args, 3, remaining)?.min(remaining);
+    let capacity = index_arg(c, args, LENGTH_ARG, remaining)?.min(remaining);
     if capacity == 0 {
         return Ok(c.number(0.0));
     }
@@ -322,11 +359,11 @@ pub(crate) fn index_of_string(
     let view = arg(c, args, 0);
     let needle = arg(c, args, 1);
     let needle = string_units(c, needle)?;
-    let offset = signed(c, args, 2)?;
-    let encoding = encoding_id(c, args, 3)?;
-    let forward = arg(c, args, 4);
+    let offset = signed(c, args, OFFSET_ARG)?;
+    let encoding = encoding_id(c, args, INDEX_OF_ENCODING_ARG)?;
+    let forward = arg(c, args, INDEX_OF_FORWARD_ARG);
     let forward = c.truthy_rooted(forward)?;
-    let end = signed(c, args, 5)?;
+    let end = signed(c, args, INDEX_OF_END_ARG)?;
     view_length(c, view)?;
     let needle = codec::encode_units(&needle, encoding);
     let width = search_width(encoding);
@@ -352,11 +389,11 @@ pub(crate) fn index_of_buffer(
 ) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let needle = arg(c, args, 1);
-    let offset = signed(c, args, 2)?;
-    let encoding = encoding_id(c, args, 3)?;
-    let forward = arg(c, args, 4);
+    let offset = signed(c, args, OFFSET_ARG)?;
+    let encoding = encoding_id(c, args, INDEX_OF_ENCODING_ARG)?;
+    let forward = arg(c, args, INDEX_OF_FORWARD_ARG);
     let forward = c.truthy_rooted(forward)?;
-    let end = signed(c, args, 5)?;
+    let end = signed(c, args, INDEX_OF_END_ARG)?;
     view_length(c, view)?;
     view_length(c, needle)?;
     let needle = view_bytes(c, needle);
@@ -383,10 +420,10 @@ pub(crate) fn index_of_number(
 ) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let needle = size(c, args, 1)? as u8;
-    let offset = signed(c, args, 2)?;
-    let forward = arg(c, args, 3);
+    let offset = signed(c, args, OFFSET_ARG)?;
+    let forward = arg(c, args, INDEX_OF_NUMBER_FORWARD_ARG);
     let forward = c.truthy_rooted(forward)?;
-    let end = signed(c, args, 4)?;
+    let end = signed(c, args, INDEX_OF_NUMBER_END_ARG)?;
     view_length(c, view)?;
     let found = c.with_buffer_bytes_rooted(view, |bytes| {
         let start =

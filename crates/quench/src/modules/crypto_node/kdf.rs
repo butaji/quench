@@ -3,8 +3,8 @@
 use super::callback_argument;
 use super::errors::{self, CryptoError};
 use crate::modules::crypto_error_shared_vm;
-use crate::modules::crypto_secret_job_shared_vm::{derive_async, Derivation, Derived};
-use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
+use crate::modules::crypto_secret_job_shared_vm::{Derivation, Derived, derive_async};
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined};
 use quench_runtime::{RootId, RootedError};
 
 /// The job failure message a derivation reports.
@@ -21,6 +21,20 @@ const SCRYPT_PARALLELIZATION: f64 = 1.0;
 const SCRYPT_MAX_MEMORY: f64 = (32 << 20) as f64;
 /// The width of one OpenSSL error string.
 const ERROR_TEXT_BYTES: usize = 256;
+/// `pbkdf2(password, salt, iterations, keylen, digest, callback)`: its argument slots.
+const PBKDF2_ITERATIONS_ARG: usize = 2;
+const PBKDF2_KEYLEN_ARG: usize = 3;
+const PBKDF2_DIGEST_ARG: usize = 4;
+const PBKDF2_CALLBACK_ARG: usize = 5;
+/// `scrypt(password, salt, keylen[, options], callback)`: its argument slots.
+const SCRYPT_KEYLEN_ARG: usize = 2;
+const SCRYPT_OPTIONS_ARG: usize = 3;
+const SCRYPT_CALLBACK_ARG: usize = 4;
+/// `hkdf(digest, ikm, salt, info, keylen, callback)`: its argument slots.
+const HKDF_SALT_ARG: usize = 2;
+const HKDF_INFO_ARG: usize = 3;
+const HKDF_LENGTH_ARG: usize = 4;
+const HKDF_CALLBACK_ARG: usize = 5;
 
 fn derive_failed(c: &mut Context<'_>, stack: &openssl::error::ErrorStack) -> RootedError {
     crypto_error_shared_vm::job_failure(c, stack, DERIVE_FAILED)
@@ -51,9 +65,9 @@ fn pbkdf2_parameters(
     let (password, salt, iterations, length, digest_name) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
-        arg(c, args, 4),
+        arg(c, args, PBKDF2_ITERATIONS_ARG),
+        arg(c, args, PBKDF2_KEYLEN_ARG),
+        arg(c, args, PBKDF2_DIGEST_ARG),
     );
     let name = super::string_argument(c, digest_name, "digest")?;
     let undefined = c.undefined();
@@ -104,11 +118,13 @@ pub(crate) fn pbkdf2_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
 
 /// `crypto.pbkdf2(password, salt, iterations, keylen, digest, callback)`.
 pub(crate) fn pbkdf2(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let mut inputs: Vec<RootId> = (0..5).map(|index| arg(c, args, index)).collect();
-    let mut callback = arg(c, args, 5);
-    if c.is_callable_rooted(inputs[4])? {
-        callback = inputs[4];
-        inputs[4] = c.undefined();
+    let mut inputs: Vec<RootId> = (0..PBKDF2_CALLBACK_ARG)
+        .map(|index| arg(c, args, index))
+        .collect();
+    let mut callback = arg(c, args, PBKDF2_CALLBACK_ARG);
+    if c.is_callable_rooted(inputs[PBKDF2_DIGEST_ARG])? {
+        callback = inputs[PBKDF2_DIGEST_ARG];
+        inputs[PBKDF2_DIGEST_ARG] = c.undefined();
     }
     let Pbkdf2Parameters {
         digest,
@@ -167,8 +183,8 @@ fn scrypt_parameters(
     let (password, salt, length, options) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, SCRYPT_KEYLEN_ARG),
+        arg(c, args, SCRYPT_OPTIONS_ARG),
     );
     let undefined = c.undefined();
     let password = super::binary_like(c, password, "password", undefined)?;
@@ -286,11 +302,13 @@ pub(crate) fn scrypt_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
 
 /// `crypto.scrypt(password, salt, keylen[, options], callback)`.
 pub(crate) fn scrypt(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let mut inputs: Vec<RootId> = (0..4).map(|index| arg(c, args, index)).collect();
-    let mut callback = arg(c, args, 4);
-    if c.is_callable_rooted(inputs[3])? {
-        callback = inputs[3];
-        inputs[3] = c.undefined();
+    let mut inputs: Vec<RootId> = (0..SCRYPT_CALLBACK_ARG)
+        .map(|index| arg(c, args, index))
+        .collect();
+    let mut callback = arg(c, args, SCRYPT_CALLBACK_ARG);
+    if c.is_callable_rooted(inputs[SCRYPT_OPTIONS_ARG])? {
+        callback = inputs[SCRYPT_OPTIONS_ARG];
+        inputs[SCRYPT_OPTIONS_ARG] = c.undefined();
     }
     let parameters = scrypt_parameters(c, &inputs)?;
     let callback = callback_argument(c, callback, "callback")?;
@@ -345,9 +363,9 @@ fn hkdf_parameters(c: &mut Context<'_>, args: &[RootId]) -> Result<HkdfParameter
     let (digest_name, key, salt, info, length) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
-        arg(c, args, 4),
+        arg(c, args, HKDF_SALT_ARG),
+        arg(c, args, HKDF_INFO_ARG),
+        arg(c, args, HKDF_LENGTH_ARG),
     );
     let digest = super::string_argument(c, digest_name, "digest")?;
     let key = input_key(c, key)?;
@@ -440,7 +458,7 @@ pub(crate) fn hkdf(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
         info,
         length,
     } = hkdf_parameters(c, args)?;
-    let callback = arg(c, args, 5);
+    let callback = arg(c, args, HKDF_CALLBACK_ARG);
     let callback = callback_argument(c, callback, "callback")?;
     // The digest and length are checked before the job runs: an invalid one throws (`HKDFJob`).
     let digest = hkdf_digest(c, &digest, length)?;
