@@ -212,6 +212,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::HostFunction(function) if function == quench_lua::stdlib::PRINT_ID.0 => {
                 self.log_call(state, call.window)
             }
+            Val::HostFunction(function) if function == quench_lua::stdlib::ERROR_ID.0 => {
+                self.lua_error(call.pc, state, call.window)
+            }
             Val::HostFunction(_) if call.window.count == 0 => Ok(Held::Known),
             Val::HostFunction(_) => {
                 let kind = kinds::register(state, call.window.base)?;

@@ -11,6 +11,8 @@ pub(crate) const UNCAUGHT_STATUS: i32 = 1;
 
 /// The names of the errors a residual program builds (`kinds::Val::Failure`), by the class word of the record.
 pub(crate) const ERROR_NAMES: [&str; 4] = ["Error", "TypeError", "RangeError", "ReferenceError"];
+/// The class word of an Error: Lua's `error` raises one (`Emitter::lua_error`).
+pub(crate) const ERROR: usize = 0;
 /// The class word of a ReferenceError: a read of a name no binding holds raises one.
 pub(crate) const REFERENCE_ERROR: usize = 3;
 /// The class word of a TypeError: a null object's field read raises one.

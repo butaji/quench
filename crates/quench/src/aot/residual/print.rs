@@ -141,7 +141,7 @@ pub(super) fn string(
 }
 
 /// Writes the Static `value` to `sink`.
-fn text(emitter: &mut Emitter<'_, '_>, sink: Sink, value: &str) {
+pub(super) fn text(emitter: &mut Emitter<'_, '_>, sink: Sink, value: &str) {
     let pointer = emitter.module.pointer;
     let length = code::constant(emitter.b, pointer, value.len() as i64);
     let bytes = emitter

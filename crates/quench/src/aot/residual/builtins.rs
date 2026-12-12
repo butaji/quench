@@ -58,12 +58,19 @@ pub(super) fn date_method(name: &str) -> Option<Val> {
 pub(super) fn lua_function(global: &str) -> Option<Val> {
     quench_lua::stdlib::global_function(global)
         .filter(|function| {
-            [quench_lua::stdlib::TONUMBER_ID, quench_lua::stdlib::PRINT_ID].contains(function)
+            ANSWERED.contains(function)
                 || quench_lua::stdlib::function_intrinsic(*function)
                     == Some(HostIntrinsic::ReturnMulti)
         })
         .map(|function| Val::HostFunction(function.0))
 }
+
+/// The Lua host functions whose calls the residual answers besides a return (`host_call`).
+const ANSWERED: [quench_runtime::HostFunctionId; 3] = [
+    quench_lua::stdlib::TONUMBER_ID,
+    quench_lua::stdlib::PRINT_ID,
+    quench_lua::stdlib::ERROR_ID,
+];
 
 /// The answer of Lua host function `function` called with `arguments`, each the value of its one argument or
 /// `undefined` (`Emitter::called_host`), or a decline:
@@ -71,6 +78,7 @@ pub(super) fn lua_function(global: &str) -> Option<Val> {
 ///   leaves in the multi-return channel only the rows that take extra returns read, and the residual declines those,
 ///   so a return of at most one value is a plain return; a return of more declines.
 /// - `print` writes its line (`print`).
+/// - `error` raises (`raised`).
 /// - `tonumber` of a number is that number, of `nil` is `nil` (`base::host_tonumber`). Of a run-time string it
 ///   declines (`TONUMBER_OF_TEXT`).
 pub(super) fn host_call(function: u32, arguments: &[Val]) -> Result<Val, String> {
@@ -80,6 +88,9 @@ pub(super) fn host_call(function: u32, arguments: &[Val]) -> Result<Val, String>
     }
     if function == quench_lua::stdlib::PRINT_ID {
         return print(arguments);
+    }
+    if function == quench_lua::stdlib::ERROR_ID {
+        return raised(arguments);
     }
     match (quench_lua::stdlib::function_intrinsic(function), arguments) {
         (Some(HostIntrinsic::ReturnMulti), []) => Ok(Val::Undefined),
@@ -104,6 +115,15 @@ fn print(arguments: &[Val]) -> Result<Val, String> {
         [] | [Val::Unset | Val::Bool(_) | Val::Boolean] => Ok(Val::Undefined),
         [value] if super::ops::lua_text(value) => Ok(Val::Undefined),
         arguments => Err(format!("print of {arguments:?}")),
+    }
+}
+
+/// `error` of one message whose text the residual writes (`ops::lua_text`): the call raises it at level 1
+/// (`Emitter::lua_error`) and answers nothing. A level, or a value that is no text, declines.
+fn raised(arguments: &[Val]) -> Result<Val, String> {
+    match arguments {
+        [message] if super::ops::lua_text(message) => Ok(Val::Undefined),
+        arguments => Err(format!("error of {arguments:?}")),
     }
 }
 

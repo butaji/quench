@@ -164,19 +164,52 @@ impl Emitter<'_, '_> {
                 let none = code::constant(self.b, pointer, 0);
                 (none, none)
             }
-            Some(kind) => {
-                self.edge_call(Edge::TextBegin, &[]);
-                super::super::print::print(
-                    self,
-                    super::super::print::Sink::Text,
-                    usize::from(window.base),
-                    &kind,
-                )?;
-                let length_at = self.length_slot();
-                let bytes = self.edge_call(Edge::TextEnd, &[length_at])[0];
-                (bytes, code::slot_word(self.b, pointer, length_at))
-            }
+            Some(kind) => self.text_of("", usize::from(window.base), &kind)?,
         })
+    }
+
+    /// The bytes and length of the text `prefix` then the value `kind` of frame slot `slot`, which the text rows build.
+    fn text_of(
+        &mut self,
+        prefix: &str,
+        slot: usize,
+        kind: &Val,
+    ) -> Result<(ir::Value, ir::Value), String> {
+        use super::super::print::{self, Sink};
+        self.edge_call(Edge::TextBegin, &[]);
+        if !prefix.is_empty() {
+            print::text(self, Sink::Text, prefix);
+        }
+        print::print(self, Sink::Text, slot, kind)?;
+        let length_at = self.length_slot();
+        let bytes = self.edge_call(Edge::TextEnd, &[length_at])[0];
+        Ok((bytes, code::slot_word(self.b, self.module.pointer, length_at)))
+    }
+
+    /// Lua's `error(message)` at `pc` (`builtins::host_call`): it raises an error whose message is `message` after the
+    /// location `error` adds at level 1, the line of this call (`quench_lua::stdlib::error_location`). What follows
+    /// the call is never reached.
+    pub(in crate::aot::residual) fn lua_error(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let program = self.module.program;
+        let line = u32::try_from(pc)
+            .ok()
+            .and_then(|at| program.source_position(self.index, at))
+            .ok_or("an error call with no source line")?
+            .line;
+        let location = quench_lua::stdlib::error_location(&program.source_name, line);
+        let message = kinds::register(state, window.base)?;
+        let (bytes, length) = self.text_of(&location, usize::from(window.base), &message)?;
+        let error = self.error_record(pc, super::super::host::unwind::ERROR, bytes, length);
+        self.throw(pc, error)?;
+        let unreached = self.b.create_block();
+        self.b.switch_to_block(unreached);
+        self.b.seal_block(unreached);
+        Ok(Held::Known)
     }
 
     /// The ReferenceError a read of the unbound name `atom` raises (`kinds::unbound`): its message is the engine's,
