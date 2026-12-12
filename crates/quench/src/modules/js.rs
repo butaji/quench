@@ -49,6 +49,11 @@ pub(crate) fn node_state(c: &mut impl InNodeHost) -> Rc<RefCell<SharedNodeState>
 pub(crate) const THIRD_ARGUMENT: usize = 2;
 pub(crate) const FOURTH_ARGUMENT: usize = 3;
 pub(crate) const FIFTH_ARGUMENT: usize = 4;
+pub(crate) const SIXTH_ARGUMENT: usize = 5;
+pub(crate) const SEVENTH_ARGUMENT: usize = 6;
+pub(crate) const EIGHTH_ARGUMENT: usize = 7;
+pub(crate) const NINTH_ARGUMENT: usize = 8;
+pub(crate) const TENTH_ARGUMENT: usize = 9;
 /// `write(chunk, encoding, callback)`: where every Node writable takes its callback.
 pub(crate) const WRITE_CALLBACK_ARG: usize = 2;
 
