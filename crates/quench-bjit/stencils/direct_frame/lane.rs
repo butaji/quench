@@ -16,7 +16,7 @@ pub(crate) enum Ended {
     Left(u32, u64),
 }
 
-/// Admits the call's window in the lane's values: `admit_native` over the cell's validity and room,
+/// Admits the call's window in the lane's values: `admit_native` over the cell's room,
 /// with the callee's recovery space (`recovery`) reserved. Returns the window's top, room and fill.
 #[inline(always)]
 pub(super) fn admit_window(
@@ -35,7 +35,6 @@ pub(super) fn admit_window(
     let (room, fill) = admit_native(
         stage,
         cell as u64,
-        word_at(record, offset_of!(CallRecord, expected)),
         top,
         end,
         reserved,

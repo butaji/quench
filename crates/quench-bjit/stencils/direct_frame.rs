@@ -8,7 +8,7 @@
 //!
 //! - the arguments: a leading argument may be a pinned register's value (`call_words`, read from the
 //!   places the planner named; the rest from the caller's window);
-//! - admission (`call_room`): the shared `admit_native` (one validity compare, one room check) plus
+//! - admission (`call_room`): the shared `admit_native` (one room check) plus
 //!   the plain depth bound;
 //! - entry (`call_enter`): the callee's plain header, its body in the body table, the lane's new
 //!   tops, then its row entry or lane body entry, a `call reg` only a `call_*` row may make;
@@ -345,7 +345,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         Some(self.field(offset_of!(CallRecord, global_this)))
     }
 
-    /// The cell's validity and room (`admit_native`, less the callee's recovery space) and the plain depth bound.
+    /// The cell's room (`admit_native`, less the callee's recovery space) and the plain depth bound.
     #[inline(always)]
     fn call_room(&mut self, stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
         let (record, payload) = (self.record, payload(&self.places.s));

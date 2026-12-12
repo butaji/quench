@@ -115,18 +115,22 @@ impl InitializerScan {
     pub(super) fn held_fields_skip(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [test, jump] = cursor.window::<HELD_FIELDS_SKIP_RECORDS>()?;
         let receiver = self.receiver_register()?;
-        let covered = cursor
+        // The jump's target is an operand only once the record is known to be the `JumpTrue`.
+        if test.op() != Op::ConstantFieldsHeld
+            || test.register_b() != receiver
+            || jump.op() != Op::JumpTrue
+            || jump.register_a() != test.result_register()
+        {
+            return None;
+        }
+        cursor
             .instructions
-            .get(cursor.pc + HELD_FIELDS_SKIP_RECORDS..jump.jump_target() as usize)?;
-        let defines_only = covered.iter().all(|record| {
-            record.op().traits().has(Traits::CONSTANT_LOAD)
-                || (record.op() == Op::DefineField && record.register_b() == receiver)
-        });
-        (test.op() == Op::ConstantFieldsHeld
-            && test.register_b() == receiver
-            && jump.op() == Op::JumpTrue
-            && jump.register_a() == test.result_register()
-            && defines_only)
+            .get(cursor.pc + HELD_FIELDS_SKIP_RECORDS..jump.jump_target() as usize)?
+            .iter()
+            .all(|record| {
+                record.op().traits().has(Traits::CONSTANT_LOAD)
+                    || (record.op() == Op::DefineField && record.register_b() == receiver)
+            })
             .then_some(HELD_FIELDS_SKIP_RECORDS)
     }
 

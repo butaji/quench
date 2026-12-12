@@ -98,7 +98,8 @@ fn release_whole_pages(start: *mut u8, bytes: usize) -> bool {
     let page = page_size();
     let address = start as usize;
     let head = address.next_multiple_of(page) - address;
-    let tail = (address + bytes) / page * page - address;
+    // A range inside one page ends below its first whole page: no tail, so nothing to release.
+    let tail = ((address + bytes) / page * page).saturating_sub(address);
     if head >= tail {
         return false;
     }
