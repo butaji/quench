@@ -2,7 +2,7 @@
 //! lifecycle events, and the servers it listens on for its workers.
 use super::{
     assign, function, next_tick, number, process, route, send, text, with_state, Pending,
-    SharedServer, SCHED_NONE, SCHED_RR,
+    SharedServer, FORWARDED_ARGUMENTS, SCHED_NONE, SCHED_RR,
 };
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{call_method, emit, get, set, Context};
@@ -68,6 +68,9 @@ fn cluster(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 /// `cluster.setupPrimary([settings])`.
+/// The `process.argv` entries before a worker's own arguments: the executable and the script.
+const ARGV_PREFIX: usize = 2;
+
 pub(crate) fn setup_primary(
     c: &mut Context<'_>,
     _: RootId,
@@ -79,7 +82,7 @@ pub(crate) fn setup_primary(
     let argv = get(c, process, "argv")?;
     let arguments = call_method(c, argv, "slice", &[])?;
     let shift = get(c, arguments, "shift")?;
-    for _ in 0..2 {
+    for _ in 0..ARGV_PREFIX {
         c.call_rooted(shift, arguments, &[])?;
     }
     set(c, settings, "args", arguments)?;
@@ -287,7 +290,7 @@ pub(crate) fn worker_message(
     let (_, worker) = worker(c)?;
     let cluster = cluster(c)?;
     let mut arguments = vec![worker];
-    arguments.extend(args.iter().copied().take(2));
+    arguments.extend(args.iter().copied().take(FORWARDED_ARGUMENTS));
     emit(c, cluster, "message", &arguments)?;
     Ok(c.undefined())
 }

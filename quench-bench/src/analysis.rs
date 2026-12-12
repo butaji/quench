@@ -20,6 +20,8 @@ use validate::{validate_diagnostic_ab, validate_suite};
 
 pub(crate) const MIN_QUALIFYING_ROUNDS: usize = 11;
 const MIN_DIAGNOSTIC_SCREEN_ROUNDS: usize = 3;
+/// A `--flag VALUE` option spans two arguments.
+const ARGUMENTS_PER_VALUED_OPTION: usize = 2;
 const BOOTSTRAP_REPLICATES: usize = 100_000;
 const BOOTSTRAP_INTERVAL_LEVEL: f64 = 0.95;
 const BOOTSTRAP_BASE_SEED: u64 = 0x51A7_BEEF_CAFE_2C31;
@@ -225,7 +227,7 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, Option<PathBuf>), String> {
         match args[index].as_str() {
             "--out" if index + 1 < args.len() => {
                 output = Some(PathBuf::from(&args[index + 1]));
-                index += 2;
+                index += ARGUMENTS_PER_VALUED_OPTION;
             }
             "--out" => return Err("--out requires a path".to_string()),
             other => return Err(format!("unknown analysis option: {other}")),

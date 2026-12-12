@@ -24,6 +24,8 @@ pub(crate) use constants::fs_constants;
 pub(crate) use deprecation::emit_deprecation;
 use ops::Op;
 
+/// `fs.realpathSync.native(path[, options])` declares two parameters.
+const REALPATH_NATIVE_LENGTH: usize = 2;
 const UV_FS_SYMLINK_DIR: i32 = 1;
 const UV_FS_SYMLINK_JUNCTION: i32 = 2;
 pub(super) const UV_DIRENT_UNKNOWN: i32 = 0;
@@ -271,7 +273,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     functions(c, module, MODULE_MEMBERS, &mut other)?;
     for (name, op) in [("realpathSync", Sy), ("realpath", Cb)] {
         let function = get(c, module, name)?;
-        let native = api::function(c, Op::RealpathNative, op, "native", 2)?;
+        let native = api::function(c, Op::RealpathNative, op, "native", REALPATH_NATIVE_LENGTH)?;
         put(c, function, "native", native)?;
     }
     let promisify_arguments =

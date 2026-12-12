@@ -28,19 +28,20 @@ fn write_constant_fields(out: &mut BinaryWriter, fields: &[crate::bytecode::Cons
     out.u32(fields.len() as u32);
     for field in fields {
         out.atom(field.atom);
+        use crate::bytecode::FieldConstant;
+        let tag = match field.value {
+            FieldConstant::Undefined => ConstantFieldTag::Undefined,
+            FieldConstant::Null => ConstantFieldTag::Null,
+            FieldConstant::Boolean(false) => ConstantFieldTag::False,
+            FieldConstant::Boolean(true) => ConstantFieldTag::True,
+            FieldConstant::Number(_) => ConstantFieldTag::Number,
+            FieldConstant::String(_) => ConstantFieldTag::String,
+        };
+        out.u8(tag.binary_tag());
         match field.value {
-            crate::bytecode::FieldConstant::Undefined => out.u8(CONSTANT_FIELD_UNDEFINED),
-            crate::bytecode::FieldConstant::Null => out.u8(CONSTANT_FIELD_NULL),
-            crate::bytecode::FieldConstant::Boolean(false) => out.u8(CONSTANT_FIELD_FALSE),
-            crate::bytecode::FieldConstant::Boolean(true) => out.u8(CONSTANT_FIELD_TRUE),
-            crate::bytecode::FieldConstant::Number(number) => {
-                out.u8(CONSTANT_FIELD_NUMBER);
-                out.u64(number.to_bits());
-            }
-            crate::bytecode::FieldConstant::String(atom) => {
-                out.u8(CONSTANT_FIELD_STRING);
-                out.atom(atom);
-            }
+            FieldConstant::Number(number) => out.u64(number.to_bits()),
+            FieldConstant::String(atom) => out.atom(atom),
+            _ => {}
         }
     }
 }

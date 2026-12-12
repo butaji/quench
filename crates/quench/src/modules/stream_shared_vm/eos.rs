@@ -4,7 +4,9 @@
 use super::errors;
 use super::utils::{self, is_readable_node_stream, is_writable_node_stream};
 use super::{intrinsic, next_tick, on, put_bool};
-use crate::modules::js::{Context, Outcome, arg, closure, get, is_nullish, is_undefined, put};
+use crate::modules::js::{
+    Context, Outcome, THIRD_ARGUMENT, arg, closure, get, is_nullish, is_undefined, put,
+};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "eos/events.rs"]
@@ -55,10 +57,13 @@ const LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
     ),
 ];
 
+/// Arguments of `finished(stream, callback)` when the options are omitted.
+const CALLBACK_WITHOUT_OPTIONS_ARITY: usize = 2;
 /// `eos(stream[, options], callback)`, the exported `finished`.
 pub(crate) fn finished(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, mut options, mut callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
-    if args.len() == 2 {
+    let (stream, mut options, mut callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
+    if args.len() == CALLBACK_WITHOUT_OPTIONS_ARITY {
         callback = options;
         options = c.undefined();
     }

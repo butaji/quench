@@ -8,6 +8,10 @@ use std::{
     ffi::{CStr, c_char, c_int, c_ulong, c_void},
     ptr,
 };
+/// The default output length, in bytes, of SHAKE128 when OpenSSL reports none (DEP0198).
+const SHAKE128_DEFAULT_SIZE: usize = 16;
+/// The default output length, in bytes, of SHAKE256 when OpenSSL reports none (DEP0198).
+const SHAKE256_DEFAULT_SIZE: usize = 32;
 const EVP_MD_FLAG_XOF: c_ulong = 0x0002; // openssl/evp.h authoritative flag.
 unsafe extern "C" {
     fn EVP_MD_is_a(md: *const EVP_MD, name: *const c_char) -> c_int;
@@ -146,8 +150,8 @@ impl Digest {
         // Native digest identity determines this SDK policy, including aliases.
         if size == 0 && self.is_xof() {
             match self.native_md().type_().short_name().ok() {
-                Some("SHAKE128") => 16,
-                Some("SHAKE256") => 32,
+                Some("SHAKE128") => SHAKE128_DEFAULT_SIZE,
+                Some("SHAKE256") => SHAKE256_DEFAULT_SIZE,
                 _ => size,
             }
         } else {

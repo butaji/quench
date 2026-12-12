@@ -155,8 +155,8 @@ impl Heap {
             full,
             age,
             compacts,
-            narrow_arrays: self.narrow_runs,
-            young_function_runs: std::mem::take(&mut self.young_function_runs),
+            narrow_arrays: self.flags.get(HeapFlags::NARROW_RUNS),
+            young_function_runs: self.flags.take(HeapFlags::YOUNG_FUNCTION_RUNS),
             young_runs: self.properties.young_runs(),
         }
     }

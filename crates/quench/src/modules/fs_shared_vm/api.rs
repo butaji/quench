@@ -8,6 +8,12 @@ use crate::modules::js::{arg, Context, Outcome};
 use crate::modules::stream_shared_vm::attempt;
 use quench_runtime::{RootId, RootedError};
 
+/// The captures an `abort_guard` delivery closes over: its delivery, signal and settlement.
+const GUARD_CAPTURES: usize = 3;
+/// The captures of a delivery that closes over a pair: a state and its delivery, or a handle
+/// and its promise.
+pub(crate) const PAIR_CAPTURES: usize = 2;
+
 /// How a public function delivers an operation's reply.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Flavor {
@@ -226,7 +232,7 @@ fn guarded(c: &mut Context<'_>, deliver: RootId, signal: Option<RootId>, settles
 
 /// The delivery `guarded` wraps.
 pub(crate) fn abort_guard(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [deliver, signal, settles] = crate::modules::js::captures::<3>(c)?;
+    let [deliver, signal, settles] = crate::modules::js::captures::<GUARD_CAPTURES>(c)?;
     let aborted = crate::modules::js::get(c, signal, "aborted")?;
     let undefined = c.undefined();
     if !c.truthy_rooted(aborted)? {

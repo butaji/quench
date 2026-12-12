@@ -93,7 +93,7 @@ impl Aging {
             return;
         }
         let death = (aged.died as u64 * u64::from(SURVIVAL_SCALE) / total as u64) as u32;
-        let smoothed = aged_death.map_or(death, |previous| (previous + death) / 2);
+        let smoothed = aged_death.map_or(death, |previous| previous.midpoint(death));
         *aged_death = Some(smoothed);
         if smoothed < AGED_DEATH_TO_KEEP_AGING {
             *self = Self::Off {

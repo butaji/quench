@@ -161,7 +161,12 @@ pub(crate) fn class<M: Members>(
     let registry = get(c, symbol, "for")?;
     let description = c.string_rooted("nodejs.util.inspect.custom");
     let key = c.call_rooted(registry, symbol, &[description])?;
-    let function = web::method_function(c, inspect, "[nodejs.util.inspect.custom]", 2)?;
+    let function = web::method_function(
+        c,
+        inspect,
+        "[nodejs.util.inspect.custom]",
+        crate::modules::blob_shared_vm::INSPECT_CUSTOM_LENGTH,
+    )?;
     c.define_data_property_rooted(prototype, key, function, true, false, true)?;
     Ok(constructor)
 }

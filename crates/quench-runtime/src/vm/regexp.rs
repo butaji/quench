@@ -311,7 +311,7 @@ pub(super) fn advance_string_index_units(
                     .is_some_and(|next| (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&next))
         })
     {
-        index + 2
+        index + super::wtf16::UNITS_PER_PAIR
     } else {
         index + 1
     }

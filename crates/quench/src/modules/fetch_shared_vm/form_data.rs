@@ -5,7 +5,8 @@
 use super::{iterator_class, private_slot, required, type_error, usv_string, Slot};
 use crate::modules::blob_shared_vm;
 use crate::modules::host_members::{current, members};
-use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_ARGUMENT};
+use quench_runtime::units::DECIMAL_RADIX;
 use crate::modules::webstreams_shared_vm::{
     custom_inspect, install, num, put_num, record, ClassMember,
 };
@@ -154,9 +155,9 @@ fn entry(
     operation: &str,
     args: &[RootId],
 ) -> Result<(RootId, RootId), RootedError> {
-    let (name, value, filename) = (args[0], args[1], arg(c, args, 2));
+    let (name, value, filename) = (args[0], args[1], arg(c, args, THIRD_ARGUMENT));
     let is_blob = blob_shared_vm::is_blob(c, value)?;
-    if args.len() > 2 && !is_blob {
+    if args.len() > THIRD_ARGUMENT && !is_blob {
         return Err(type_error(
             c,
             &format!(
@@ -207,7 +208,7 @@ fn random_digits() -> String {
             .map(|time| time.as_nanos())
             .unwrap_or(0),
     );
-    let limit = 10u64.pow(BOUNDARY_DIGITS as u32);
+    let limit = u64::from(DECIMAL_RADIX).pow(BOUNDARY_DIGITS as u32);
     format!(
         "{:0width$}",
         hasher.finish() % limit,

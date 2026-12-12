@@ -2,6 +2,8 @@
 //! `CompressionStream`, `DecompressionStream` over the zlib streams
 //! (`lib/internal/webstreams/compression.js`).
 
+use std::ops::RangeInclusive;
+
 use super::transform::{controller_enqueue, create_transform, side};
 use super::{
     Brand, ClassMember, Context, Done, Outcome, WebError, arg, attach, class_with, custom_inspect,
@@ -65,12 +67,17 @@ const FORMATS: [(&str, &str, &str, bool); 4] = [
     ),
 ];
 
+/// The UTF-16 lead (high) surrogate code units.
+const HIGH_SURROGATES: RangeInclusive<u16> = 0xD800..=0xDBFF;
+/// The UTF-16 trail (low) surrogate code units.
+const LOW_SURROGATES: RangeInclusive<u16> = 0xDC00..=0xDFFF;
+
 fn is_high_surrogate(unit: u16) -> bool {
-    (0xD800..=0xDBFF).contains(&unit)
+    HIGH_SURROGATES.contains(&unit)
 }
 
 fn is_low_surrogate(unit: u16) -> bool {
-    (0xDC00..=0xDFFF).contains(&unit)
+    LOW_SURROGATES.contains(&unit)
 }
 
 /// The encoder transform's chunk steps: well-formed UTF-16 across chunk boundaries.

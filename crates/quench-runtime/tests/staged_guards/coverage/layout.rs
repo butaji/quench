@@ -42,6 +42,9 @@ const LAYOUT_TOKENS: &[&str] = &[
     "NarrowLayout::CODE_SHIFT",
     "proto_mask",
     "proto_record_base",
+    "LEAVES_SHIFT",
+    "LEAVES_MASK",
+    "pair_key",
 ];
 
 #[test]

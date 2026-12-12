@@ -31,12 +31,13 @@ pub mod units {
     pub const MILLISECONDS_PER_SECOND: f64 = 1_000.0;
     pub const BINARY_RADIX: u32 = 2;
     pub const OCTAL_RADIX: u32 = 8;
-    pub const DECIMAL_RADIX: u32 = 10;
     pub const HEXADECIMAL_RADIX: u32 = 16;
+    /// The hexadecimal digits that spell one byte.
+    pub const HEX_DIGITS_PER_BYTE: usize = (u8::BITS / HEXADECIMAL_RADIX.ilog2()) as usize;
     /// A fraction's scale as a percentage.
     pub const PERCENT: f64 = 100.0;
     pub use crate::line_terminators::{CARRIAGE_RETURN, LINE_FEED};
-    pub use crate::number_format::HALF_DIGIT;
+    pub use crate::number_format::{FIXED_EXPONENTIAL_FROM, HALF_DIGIT};
     /// English month and weekday abbreviations (`Date.prototype.toString`, `util.log`, Intl's
     /// fallback locale), January and Sunday first.
     pub const MONTH_ABBREVIATIONS: [&str; 12] = [

@@ -1,10 +1,10 @@
 //! Case execution: each test file runs in its own process, scheduled over worker threads.
 
+use quench_test262::bounded_run::{Bounded, run_bounded};
 use std::{
     env, fs,
-    io::Read,
     path::{Path, PathBuf},
-    process::{Child, ChildStderr, Command, ExitCode, Stdio},
+    process::{Child, Command, ExitCode, Stdio},
     sync::{
         Mutex, RwLock,
         atomic::{AtomicUsize, Ordering},
@@ -18,7 +18,6 @@ use quench_test262::{
     HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, execution_mode_flag,
     take_dynamic_source, take_execution_mode, test262_root, worker_jobs,
 };
-use wait_timeout::ChildExt;
 
 use super::fail;
 
@@ -255,48 +254,11 @@ pub(super) fn run_case_process(
     mode: ExecutionMode,
     dynamic_source: bool,
 ) -> Result<(), String> {
-    let mut child = spawn_case_process(executable, root, path, mode, dynamic_source)?;
-    let stderr = child.stderr.take().expect("piped Test262 case stderr");
-    let stderr_reader = drain_stderr(stderr);
-    let status = match child.wait_timeout(timeout) {
-        Ok(Some(status)) => status,
-        Ok(None) => {
-            terminate_case_process(&mut child, stderr_reader);
-            return Err(format!("timed_out after {}ms", timeout.as_millis()));
-        }
-        Err(error) => {
-            terminate_case_process(&mut child, stderr_reader);
-            return Err(format!("Test262 case process wait failed: {error}"));
-        }
-    };
-    let stderr = stderr_reader
-        .join()
-        .map_err(|_| "Test262 case stderr reader panicked".to_string())?
-        .map_err(|error| format!("Test262 case stderr read failed: {error}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(quench_test262::reporting::process_failure(
-            status,
-            String::from_utf8_lossy(&stderr).into_owned(),
-        ))
+    let child = spawn_case_process(executable, root, path, mode, dynamic_source)?;
+    match run_bounded(child, timeout)? {
+        Bounded::Passed => Ok(()),
+        Bounded::Failed(report) => Err(report),
+        Bounded::TimedOut => Err(format!("timed_out after {}ms", timeout.as_millis())),
     }
 }
 
-fn terminate_case_process(
-    child: &mut Child,
-    stderr_reader: thread::JoinHandle<std::io::Result<Vec<u8>>>,
-) {
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = stderr_reader.join();
-}
-
-fn drain_stderr(stderr: ChildStderr) -> thread::JoinHandle<std::io::Result<Vec<u8>>> {
-    thread::spawn(move || {
-        let mut output = Vec::new();
-        let mut stderr = stderr;
-        stderr.read_to_end(&mut output)?;
-        Ok(output)
-    })
-}

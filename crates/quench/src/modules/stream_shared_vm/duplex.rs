@@ -11,6 +11,7 @@ use super::{
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_nullish, methods, put, Context, Outcome,
+    THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -277,7 +278,8 @@ pub(crate) fn default_transform(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
 
 /// `Transform.prototype._write(chunk, encoding, callback)`.
 pub(crate) fn transform_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, encoding, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (chunk, encoding, callback) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     let readable = get(c, this, "_readableState")?;
     let length = get(c, readable, "length")?;
     let done = closure(
@@ -382,7 +384,7 @@ pub(crate) fn pass_through(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
 
 /// `PassThrough.prototype._transform(chunk, encoding, cb)`: `cb(null, chunk)`.
 pub(crate) fn pass_through_transform(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, callback) = (arg(c, args, 0), arg(c, args, 2));
+    let (chunk, callback) = (arg(c, args, 0), arg(c, args, THIRD_ARGUMENT));
     let null = c.null();
     let undefined = c.undefined();
     c.call_rooted(callback, undefined, &[null, chunk])?;
@@ -435,7 +437,7 @@ pub(crate) fn side_read(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
 /// `DuplexSide.prototype._write(chunk, encoding, callback)`: hand the chunk to the other
 /// side, which calls back once its reader takes more.
 pub(crate) fn side_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let (chunk, callback) = (arg(c, args, 0), arg(c, args, 2));
+    let (chunk, callback) = (arg(c, args, 0), arg(c, args, THIRD_ARGUMENT));
     if number(c, chunk, "length")? == 0.0 {
         next_tick(c, callback, &[])?;
     } else {

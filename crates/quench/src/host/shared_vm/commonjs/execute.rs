@@ -39,8 +39,7 @@ pub(super) fn run_extension_handler(
     let name = context.string_rooted(&filename.to_string_lossy());
     let extensions = crate::modules::module_shared_vm::extensions(context)?;
     context.call_rooted(handler, extensions, &[module, name])?;
-    let loaded = context.boolean(true);
-    set(context, module, "loaded", loaded)?;
+    set_load_state(context, module, LoadState::Loaded)?;
     get(context, module, "exports")
 }
 
@@ -324,8 +323,7 @@ fn evaluate_owned_wrapper(
 /// The end of a module's load: its exports, with the module marked loaded.
 fn mark_loaded(context: &mut Context<'_>, module: RootId) -> Result<RootId, RootedError> {
     let exports = get(context, module, "exports")?;
-    let loaded = context.boolean(true);
-    set(context, module, "loaded", loaded)?;
+    set_load_state(context, module, LoadState::Loaded)?;
     Ok(exports)
 }
 

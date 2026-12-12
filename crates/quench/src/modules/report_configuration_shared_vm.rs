@@ -6,7 +6,9 @@
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{Context, arg, define, functions, node_state};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, define, functions, node_state,
+};
 use quench_runtime::{RootId, RootedError, Value};
 
 #[path = "report_configuration_shared_vm/api.rs"]
@@ -461,7 +463,7 @@ pub(crate) fn binding_write_report(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let file = arg(context, args, 2);
-    let error = arg(context, args, 3);
+    let file = arg(context, args, THIRD_ARGUMENT);
+    let error = arg(context, args, FOURTH_ARGUMENT);
     write_report(context, receiver, &[file, error])
 }

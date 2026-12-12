@@ -4,7 +4,9 @@
 //! process retains each enabled one (`TraceState::enabled`).
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{call_method, get, is_undefined, node_state};
+use crate::modules::js::{
+    FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, is_undefined, node_state,
+};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "trace_shared_vm/bindings.rs"]
@@ -22,6 +24,8 @@ pub(crate) use tracing::*;
 
 const MAX_ENABLED_TRACING_WITHOUT_WARNING: usize = 10;
 const MAX_SAFE_HANDLE: u64 = (1u64 << 53) - 1;
+/// `[columns, rows]`, the two slots of a `getWindowSize` result, both zeroed off a TTY.
+const WINDOW_SIZE_SLOTS: i32 = 2;
 
 fn put(
     context: &mut NativeContext<'_>,
@@ -233,7 +237,7 @@ pub(crate) fn tty_wrap_get_window_size(
         .first()
         .filter(|&&size| context.is_object_rooted(size).unwrap_or(false))
     {
-        for index in 0..2 {
+        for index in 0..WINDOW_SIZE_SLOTS {
             let key = context.number(f64::from(index));
             let zero = context.number(0.0);
             context.set_property_rooted(size, key, zero, size)?;
@@ -290,14 +294,18 @@ pub(crate) fn record(
         return Ok(context.boolean(false));
     }
     let phase = int32(context, args.first().copied().unwrap_or(absent), "phase")? as u8;
-    let name = required_string(context, args.get(2).copied().unwrap_or(absent), "name")?;
-    let raw_id = args.get(3).copied().unwrap_or(absent);
+    let name = required_string(
+        context,
+        args.get(THIRD_ARGUMENT).copied().unwrap_or(absent),
+        "name",
+    )?;
+    let raw_id = args.get(FOURTH_ARGUMENT).copied().unwrap_or(absent);
     let id = optional_id(context, raw_id)?;
     if name.is_empty() {
         let error = context.type_error_rooted("Trace event name must not be an empty string.")?;
         return Err(context.throw(error));
     }
-    let data = event_data(context, args.get(4).copied().unwrap_or(absent))?;
+    let data = event_data(context, args.get(FIFTH_ARGUMENT).copied().unwrap_or(absent))?;
     node_state(context).borrow_mut().modules.trace.record(
         &category,
         &name,

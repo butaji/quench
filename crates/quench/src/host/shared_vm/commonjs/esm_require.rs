@@ -154,7 +154,6 @@ pub(super) fn load_es_module(
         .insert(key.to_owned(), retained);
     let exports = require_es_module(context, filename, parent)?;
     set(context, module, "exports", exports)?;
-    let loaded = context.boolean(true);
-    set(context, module, "loaded", loaded)?;
+    set_load_state(context, module, LoadState::Loaded)?;
     Ok(exports)
 }

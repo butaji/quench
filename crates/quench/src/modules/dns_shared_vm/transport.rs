@@ -176,7 +176,7 @@ fn exchange(
 }
 
 fn query_id() -> u16 {
-    let mut bytes = [0u8; 2];
+    let mut bytes = [0u8; std::mem::size_of::<u16>()];
     // The kernel's randomness, which links nothing of OpenSSL into an image that resolves names.
     // SAFETY: `bytes` is writable for its length.
     #[cfg(any(

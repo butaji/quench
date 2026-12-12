@@ -70,6 +70,13 @@ pub(crate) fn select_memory_policy() -> MemoryPolicy {
     })
 }
 
+/// How many V8 call records one of Quench's recursive Rust dispatch frames weighs: those
+/// frames are much larger than V8's per-call stack records.
+const RUST_FRAME_WEIGHT: usize = 16;
+/// The fewest guest calls a deliberately small stack keeps, enough for the host's builtin
+/// startup.
+const MIN_GUEST_CALL_DEPTH: usize = 128;
+
 /// Convert V8's `--stack_size` (in KiB) into a corresponding guest call
 /// budget. The VM runs on a larger Rust worker stack, so without this virtual
 /// limit a small V8 stack request can overflow Rust before Quench raises the
@@ -96,12 +103,8 @@ fn guest_call_limit(exec_argv: &[String]) -> Option<usize> {
         }
         let scaled = stack_kb.saturating_mul(quench_stack::MAX_GUEST_CALL_DEPTH)
             / quench_stack::DEFAULT_GUEST_STACK_SIZE_KB
-            / 16;
-        // Preserve enough frames for the host's normal builtin startup while
-        // retaining a substantial reduction for deliberately small stacks.
-        // The divisor accounts for Quench's recursive Rust dispatch frames,
-        // which are much larger than V8's per-call stack records.
-        scaled.clamp(128, quench_stack::MAX_GUEST_CALL_DEPTH)
+            / RUST_FRAME_WEIGHT;
+        scaled.clamp(MIN_GUEST_CALL_DEPTH, quench_stack::MAX_GUEST_CALL_DEPTH)
     })
 }
 

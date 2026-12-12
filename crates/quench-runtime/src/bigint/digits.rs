@@ -21,6 +21,8 @@ pub(crate) const STACK_DIGITS: usize = 16;
 const ONE_DIGIT: usize = 1;
 /// Two digits, as a length in the fixed-size division dispatch.
 const PAIR_DIGITS: usize = 2;
+/// The digit a left-shifted operand takes beyond its own digits, for the carry out of the shift.
+const SHIFT_CARRY_DIGITS: usize = 1;
 /// A 256-bit field element's digit count.
 const FIELD_DIGITS: usize = 4;
 /// Digits of a field element times another: the wider operand of `(a * b) % p`.
@@ -345,8 +347,8 @@ fn div_rem_digits<const M: usize, const N: usize>(
     let (a, b) = (&a[..m], &b[..n]);
     let shift = b[n - 1].leading_zeros();
     // Each shifted operand takes one more digit, which stays zero for the divisor.
-    with_scratch(m + n + 2, |scratch| {
-        let (u, v) = scratch.split_at_mut(m + 1);
+    with_scratch((m + SHIFT_CARRY_DIGITS) + (n + SHIFT_CARRY_DIGITS), |scratch| {
+        let (u, v) = scratch.split_at_mut(m + SHIFT_CARRY_DIGITS);
         normalize(a, shift, u);
         normalize(b, shift, v);
         let v = &v[..n];
