@@ -255,6 +255,20 @@ pub fn read_field_lookup<W, P>(operation: Option<&Operation<W, P>>) -> Option<Fi
     }
 }
 
+/// The record a `Jump` continues at, where `instruction` is one.
+pub fn jump_destination(instruction: WideInstruction) -> Option<usize> {
+    jump_target_of(instruction, Meaning::Jump)
+}
+
+/// The record a comparison jump (`CompareJump`) takes its jump to, where `instruction` is one.
+pub fn compare_jump_target(instruction: WideInstruction) -> Option<usize> {
+    jump_target_of(instruction, Meaning::CompareJump)
+}
+
+fn jump_target_of(instruction: WideInstruction, meaning: Meaning) -> Option<usize> {
+    means(instruction, meaning).then(|| instruction.jump_target() as usize)
+}
+
 /// The register a decoded `Move` copies, where `operation` is one.
 pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {

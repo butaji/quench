@@ -113,9 +113,7 @@ fn drop_dead_temps(
 
 /// The target of the first compare-and-jump in `header..=backedge`: the loop's exit.
 fn loop_exit(decoded: &[WideInstruction], header: usize, backedge: usize) -> Option<usize> {
-    (header..=backedge)
-        .find(|&pc| facts::is_compare_jump(decoded[pc]))
-        .map(|pc| decoded[pc].jump_target() as usize)
+    (header..=backedge).find_map(|pc| facts::compare_jump_target(decoded[pc]))
 }
 
 /// A register scalar of `shape` that every definition in the function loads with a non-number
