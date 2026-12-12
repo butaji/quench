@@ -21,7 +21,9 @@ impl Facts {
         };
         let field = (class, atom);
         *joined = match joined.join(value) {
-            Val::Integer(range) if held_integer(range, self.checked.contains(&field)) => {
+            Val::Integer(range)
+                if held_integer(&self.run, range, self.checked.contains(&field)) =>
+            {
                 if !self.checked.contains(&field) {
                     self.checked.push(field);
                 }

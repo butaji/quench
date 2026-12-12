@@ -98,17 +98,10 @@ pub(super) unsafe extern "C" fn constant_step(
         let (program, registers) = unsafe { ((*cx).program, (*cx).registers) };
         let body = crate::dispatch_fast::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]);
-        let loaded = quench_runtime::staged::meaning_residual::is_load_const_opcode(instruction)
-            && instruction.result_flags() == 0;
+        let loaded = quench_runtime::staged::meaning_facts::loaded_constant_index(instruction)
+            .filter(|_| instruction.result_flags() == 0);
         // SAFETY: the VM is the running lane's.
-        match loaded
-            .then(|| {
-                unsafe { &*(*cx).vm }
-                    .programs
-                    .constant(program, instruction.constant_index())
-            })
-            .flatten()
-        {
+        match loaded.and_then(|index| unsafe { &*(*cx).vm }.programs.constant(program, index)) {
             Some(value) => {
                 registers.set(instruction.result_register(), value);
                 super::LANE_CALL_COMPLETED

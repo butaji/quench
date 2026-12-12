@@ -2,7 +2,7 @@
 //! does. Where a join of two kinds has no other arm (an `sc_Pair`'s `car`, a pair on some paths and a symbol, a Number
 //! or `null` on others), each kind boxes into the word at the join (`Emitter::conform`), and a use that needs one kind
 //! reads the word's tag: a `typeof` test answers from it, and a use of one kind checks it, the run restarting as the
-//! engine's where it holds another (`heap::assume`), so the check is an exact fallback, made once per use.
+//! engine's where it holds another (`heap::Run::assume`), so the check is an exact fallback, made once per use.
 //!
 //! The word's encoding and its rows are `staged::residual_word`'s.
 use super::kinds::Context;
@@ -164,12 +164,12 @@ pub(super) fn assumed(
     instruction: WideInstruction,
     state: &[Val],
 ) -> [Option<(usize, Val)>; 2] {
-    // A check needs the run's exact fallback, which withholds the image's output until it ends (`heap::assume`).
-    if !super::heap::fallback() {
+    // A check needs the run's exact fallback, which withholds the image's output until it ends (`heap::Run::assume`).
+    if !cx.facts.run.fallback() {
         return [None, None];
     }
     let uses = used_as(cx, instruction, state);
-    match uses.iter().any(Option::is_some) && super::heap::assume() {
+    match uses.iter().any(Option::is_some) && cx.facts.run.assume() {
         true => uses,
         false => [None, None],
     }

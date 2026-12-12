@@ -27,9 +27,7 @@
 //! could carry one past a change: entering a nested run, ending its own, and restoring a
 //! context a native's callback copied.
 
-#[cfg(test)]
-use super::ArrayElements;
-use super::{Heap, Object};
+use super::{ArrayElements, Heap, Object};
 use crate::value::Value;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -326,9 +324,7 @@ impl Heap {
             return false;
         };
         let inline = array && object.is_inline_array_elements();
-        if !inline {
-            widen_for_proof(object, array);
-        }
+        widen_for_proof(object, array, inline);
         let armed: *mut ArrayStorageProofs = proofs;
         if ARMED_PROOFS.get() != armed {
             retire_array_storage_proofs();
@@ -339,10 +335,11 @@ impl Heap {
     }
 }
 
-/// Widens the narrow backing of a non-inline array a proof reads as values, but not a double one (`KEEP_WIDE`).
-fn widen_for_proof(object: &mut Object, array: bool) {
-    let elements = object.elements_where(array);
-    if elements.is_encoded() && !elements.is_double() {
+/// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one,
+/// which keeps no backing to read.
+fn widen_for_proof(object: &mut Object, array: bool, inline: bool) {
+    let narrow = |elements: &ArrayElements| elements.is_encoded() && !elements.is_double();
+    if !inline && narrow(object.elements_where(array)) {
         object.elements_raw_mut_where(array).widen();
     }
 }

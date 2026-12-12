@@ -4,8 +4,10 @@
 //! `Class.create`, whose class reads `this.initialize` while the prototype object holds one of its own).
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, WideInstruction};
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::copied_register;
 use quench_runtime::staged::meaning_residual::{
-    is_get_field_opcode, is_load_const_opcode, is_load_this_opcode, is_move_opcode,
+    is_get_field_opcode, is_load_const_opcode, is_load_this_opcode,
 };
 
 /// Per pc of `code`, whether it reads a named field of `this` before any instruction that may write `this` or run
@@ -44,7 +46,9 @@ fn load(instruction: WideInstruction, holders: &mut BitSet) -> Option<bool> {
             )
         }
         _ if is_load_this_opcode(instruction) => (false, true),
-        _ if is_move_opcode(instruction) => (false, held(instruction.register_b())),
+        _ if let Some(source) = copied_register(performed(instruction).as_ref()) => {
+            (false, held(source))
+        }
         _ if is_load_const_opcode(instruction) => (false, false),
         _ => return None,
     };

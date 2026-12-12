@@ -14,7 +14,8 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::unfold::parameter_homes;
 use quench_runtime::bytecode::{FieldLookup, Register, Traits};
 use quench_runtime::compile::aot_facts::may_read;
-use quench_runtime::staged::meaning_residual::is_get_field_opcode;
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::read_field_lookup;
 
 /// What the reached named reads take: the (class, atom) pairs, and the atoms read of an object of no known class.
 #[derive(Default)]
@@ -147,9 +148,8 @@ fn reads(analysis: &Analysis) -> Reads {
         let Some(kinds) = kinds else { continue };
         let registers = analysis.bodies.registers(function as u32);
         for (pc, instruction) in analysis.bodies.code(function as u32).iter().enumerate() {
-            let Some(FieldLookup::Atom { atom, base, .. }) = is_get_field_opcode(*instruction)
-                .then(|| instruction.field_lookup())
-                .flatten()
+            let Some(FieldLookup::Atom { atom, base, .. }) =
+                read_field_lookup(performed(instruction).as_ref())
             else {
                 continue;
             };

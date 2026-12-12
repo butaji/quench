@@ -12,10 +12,12 @@ use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::{copied_register, loaded_constant_index};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
     is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode, is_get_index_opcode,
-    is_inc_dec_opcode, is_load_const_opcode, is_load_this_opcode, is_move_opcode, is_unary_opcode,
+    is_inc_dec_opcode, is_load_this_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
@@ -144,7 +146,7 @@ fn allocation_value(
         Allocation::Array { .. } | Allocation::ConstArray { .. } => {
             Ok(Val::Array(cx.function, pc as u32))
         }
-        Allocation::RegExp { site, .. } => super::regexp::literal(cx.program, site),
+        Allocation::RegExp { site, .. } => super::regexp::literal((cx.program, cx.facts), site),
         Allocation::Concat { window } => concatenation_value(state, pc, window),
         _ => return None,
     })
@@ -179,15 +181,15 @@ fn operation_value(
     rels: &LeTable,
 ) -> Result<Val, String> {
     Ok(match instruction.op() {
-        _ if is_load_const_opcode(instruction) => {
-            constant(cx.program, instruction.constant_index())
+        _ if let Some(index) = loaded_constant_index(instruction) => constant(cx.program, index),
+        _ if let Some(source) = copied_register(performed(instruction).as_ref()) => {
+            register(state, source)?
         }
-        _ if is_move_opcode(instruction) => register(state, instruction.register_b())?,
         _ if is_unary_opcode(instruction) => unary(
             instruction.unary_operator(),
             register(state, instruction.register_b())?,
         )?,
-        _ if is_inc_dec_opcode(instruction) => inc_dec(state, instruction)?,
+        _ if is_inc_dec_opcode(instruction) => inc_dec(&cx.facts.run, state, instruction)?,
         // The specialized numeric rows (`NumericAdd`, `NumericMultiply`) are `Binary` of their operator.
         _ if is_binary_instruction(instruction)
             || quench_runtime::staged::meaning::is_numeric_add(instruction)
@@ -424,8 +426,8 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
 /// throw of a value other than an error record, which no handler of the image catches as one; a read of a field some
 /// classes of a union hold as a method and some as a field (`union::load_field`).
 pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
-    // A trap needs the run's exact fallback (`heap::assume`): without one, nothing traps, whatever the operands.
-    if !super::heap::fallback() {
+    // A trap needs the run's exact fallback (`heap::Run::assume`): without one, nothing traps, whatever the operands.
+    if !cx.facts.run.fallback() {
         return false;
     }
     let element = is_get_index_opcode(instruction)
@@ -446,7 +448,7 @@ pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
         || thrown()
         || mixed_union_read(cx, state, instruction)
         || primitive_store(cx, state, instruction))
-        && super::heap::assume()
+        && cx.facts.run.assume()
 }
 
 /// Whether `instruction` reads a field of a union whose classes disagree on it (`union::load_field` declines).
