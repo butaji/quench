@@ -16,6 +16,8 @@ const MIN_INVOLUNTARY_SWITCH_REFERENCE_SAMPLES: usize = 5;
 const MAX_INVOLUNTARY_SWITCH_RATE_RATIO: f64 = 4.0;
 const NANOSECONDS_PER_SECOND: f64 = std::time::Duration::from_secs(1).as_nanos() as f64;
 const MAX_LOAD_PER_LOGICAL_CPU: f64 = 1.0;
+/// Percentiles are parts of this many: `percentile_value / PERCENTILE_DENOMINATOR`.
+const PERCENTILE_DENOMINATOR: usize = 100;
 
 #[derive(Clone, Serialize)]
 pub(super) struct Policy {
@@ -489,7 +491,7 @@ fn sample_load(sample: &Sample) -> Option<f64> {
 
 fn percentile(mut values: Vec<f64>, percentile_value: usize) -> Option<f64> {
     values.sort_by(f64::total_cmp);
-    let index = values.len().checked_sub(1)? * percentile_value / 100;
+    let index = values.len().checked_sub(1)? * percentile_value / PERCENTILE_DENOMINATOR;
     values.get(index).copied()
 }
 
