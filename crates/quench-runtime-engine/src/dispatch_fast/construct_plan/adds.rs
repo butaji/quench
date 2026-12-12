@@ -1,7 +1,5 @@
 //! A forwarded or chain initializer's adds made on a receiver from the caches, without guest code.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The adds an initializing body (`ScriptCallTarget::initializes`) of `function` makes to
 /// `this`, each the parameter its store names (`argument`) as a cached add that runs no guest

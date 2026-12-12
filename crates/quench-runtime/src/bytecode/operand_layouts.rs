@@ -1,6 +1,5 @@
 //! Operand and immediate layouts, instruction roles, and the opcode accessors built on them.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl FieldLayout {

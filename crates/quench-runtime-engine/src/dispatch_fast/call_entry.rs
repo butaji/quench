@@ -1,7 +1,5 @@
 //! How a plain lane call enters a frameless target (`ScriptCallTarget::entry`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::CallEntry;
 

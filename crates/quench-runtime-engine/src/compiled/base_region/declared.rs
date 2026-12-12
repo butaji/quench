@@ -16,8 +16,6 @@ use super::super::declared_checks::{
 use super::super::region_facts::parameter_register;
 use super::function::ClassProto;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::ValueType;
 use quench_runtime::bytecode::{Function, Operand};
 use quench_runtime::staged::value::language_typeof_index;

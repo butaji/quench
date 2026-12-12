@@ -230,12 +230,6 @@ impl Regex {
         }
     }
 
-    pub fn find_range_from_utf16(&self, input: &[u16], start: usize) -> Option<Range<usize>> {
-        self.find_from_utf16(input, start)
-            .next()
-            .map(|matched| matched.range)
-    }
-
     /// The match `golden_check` compares with the recorded answers.
     #[cfg(test)]
     pub(super) fn golden_find(&self, input: &[Unit], first: usize) -> Option<Match> {

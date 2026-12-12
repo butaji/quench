@@ -9,8 +9,6 @@
 
 use super::{CallSite, ImageTarget, symbols::SymbolTable};
 use crate::compiled::base_body::ImageBody;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::binemit::Reloc;
 use quench_runtime::bytecode::ResidualProgram;
 use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};

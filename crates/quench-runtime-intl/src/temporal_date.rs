@@ -1,4 +1,5 @@
 use crate::intl_prelude::*;
+use crate::temporal_date_projection::TemporalDateProjectionVm;
 
 pub(crate) mod fields;
 pub(crate) mod from;
@@ -135,12 +136,7 @@ impl Vm {
         calendar: String,
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let prototype = self.constructor_prototype_value(p, new_target)?;
-        let prototype = if self.is_object_like(prototype) {
-            prototype
-        } else {
-            self.proto.object
-        };
+        let prototype = self.constructor_prototype(p, new_target, self.proto.object)?;
         Ok(self.allocate_cell(Cell::TemporalPlainDate {
             object: Box::new(Self::empty_object(prototype)),
             year: date.year,

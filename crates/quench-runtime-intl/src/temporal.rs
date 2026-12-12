@@ -29,7 +29,7 @@ const DURATION_MILLISECONDS_FIELD: usize = 7;
 const DURATION_MICROSECONDS_FIELD: usize = 8;
 const DURATION_NANOSECONDS_FIELD: usize = 9;
 const DURATION_FIELD_READ_ORDER: [usize; TEMPORAL_DURATION_FIELDS] = [3, 4, 8, 7, 5, 1, 9, 6, 2, 0];
-const DURATION_FIELDS: [&str; TEMPORAL_DURATION_FIELDS] = [
+pub(crate) const DURATION_FIELDS: [&str; TEMPORAL_DURATION_FIELDS] = [
     "years",
     "months",
     "weeks",

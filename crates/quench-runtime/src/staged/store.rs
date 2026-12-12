@@ -136,38 +136,6 @@ fn own_store_with<S: Stage>(
     Some(())
 }
 
-/// `value` into the full-word slot at `address` of record `record_id`, which a frame bound
-/// before the run (the site's cache slot): behind the barrier's gate, as the own store is.
-#[inline(always)]
-pub fn bound_full_store<S: Stage>(
-    stage: &mut S,
-    record_id: S::Word,
-    address: S::Word,
-    (value, fact): (S::Word, Type),
-    miss: S::Miss,
-) -> Option<()> {
-    gate_open(stage, record_id, (value, fact), miss)?;
-    stage.store_u64(Region::ObjectSlots.mutable(), address, 0, value);
-    Some(())
-}
-
-/// `value`'s narrow form into the packed slot at `address` of record `record_id`; a value with
-/// no narrow form leaves at `miss`.
-#[inline(always)]
-pub fn bound_packed_store<S: Stage>(
-    stage: &mut S,
-    record_id: S::Word,
-    address: S::Word,
-    (value, fact): (S::Word, Type),
-    miss: S::Miss,
-) -> Option<()> {
-    let narrow = narrow_form(stage, value, fact);
-    let narrow = storable_form(stage, narrow, miss)?;
-    gate_open(stage, record_id, (value, fact), miss)?;
-    stage.store_u32(Region::Payload.mutable(), address, 0, narrow);
-    Some(())
-}
-
 /// Whether `bits` is a value of the type `holds` names: an int32, a direct object, `null` or
 /// `undefined`, each where `holds` has it. A slot of that type then keeps its representation
 /// under the store (`StoreArm::of`): no value widens it.

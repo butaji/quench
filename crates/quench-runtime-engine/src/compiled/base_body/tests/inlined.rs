@@ -1,8 +1,6 @@
 //! Calls a body inlines: a callee's rows in the caller's body, its guards and its resumes.
 
 use super::{assert_bodies_never_leave, run_both};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// A call of a small callee runs as the callee's rows in the caller's body. A guard that fails
 /// inside it (an operand that is no Number) leaves the body, so the output is the interpreter's

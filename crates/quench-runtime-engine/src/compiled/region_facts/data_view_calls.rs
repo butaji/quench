@@ -4,8 +4,6 @@
 //! is (`LaneHelper::TypedArrayView`). Anything the rows leave to the VM (a range error, a detached buffer, a big-endian
 //! float, a value that is no Number, an endianness that is no Boolean) leaves at the call before it changes anything.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::tier_surface::Native;
 
 /// The arguments a DataView setter takes: its offset and its value.

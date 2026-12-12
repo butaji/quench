@@ -7,7 +7,6 @@ use super::{
     Contract, Facts, Flow, INLINE_ANALYSIS_ITEMS, Observed, hold_contracts, join_types,
     meet_relations, set, transfer_observed,
 };
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 
 #[path = "run/enter.rs"]

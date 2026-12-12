@@ -6,8 +6,6 @@
 //! the virtual clock alike (policies follow work, not wall time).
 
 use super::tier_policy::{PER_MILLE, Priors, Tiers};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// What the model knows of one function at a decision point.
 pub(crate) struct Observed {

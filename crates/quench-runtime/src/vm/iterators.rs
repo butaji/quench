@@ -33,7 +33,6 @@ pub(super) const ITERATOR_RESULT_DONE_SLOT: usize = 1;
 mod collection_steps;
 #[path = "iterator_in_place.rs"]
 mod iterator_in_place;
-#[allow(unused_imports)]
 pub use iterator_in_place::InPlaceStep;
 
 mod array_steps;

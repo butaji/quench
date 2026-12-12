@@ -1,6 +1,7 @@
 //! Recursive watch policy composes the canonical public per-path watcher.
 //! Private class data owns the tree in the VM heap, so callback cycles are GC-visible.
-use crate::modules::js::{THIRD_ARGUMENT, define, get, is_nullish, node_state};
+use super::boolean_option;
+use crate::modules::js::{THIRD_ARGUMENT, define, get, is_nullish};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 pub(crate) mod iterator;
 mod notify;
@@ -10,14 +11,7 @@ pub(crate) use notify::notify;
 use tree::{close_child, emit, relative, unwatch_tree, watch_file, watch_folder};
 
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(context);
-    let parent = shared
-        .borrow()
-        .modules
-        .fs_watch
-        .api
-        .ok_or_else(|| RootedError::host("watch API missing"))?;
-    get(context, parent, "recursive")
+    super::sub_api(context, "recursive")
 }
 fn operation(
     context: &mut NativeContext<'_>,
@@ -25,9 +19,7 @@ fn operation(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let api = api(context)?;
-    let function = get(context, api, name)?;
-    context.call_rooted(function, receiver, args)
+    super::call_sub_api(context, "recursive", name, receiver, args)
 }
 fn fs_call(
     context: &mut NativeContext<'_>,
@@ -95,27 +87,6 @@ fn is_enoent(context: &mut NativeContext<'_>, error: &RootedError) -> Result<boo
     let code = get(context, exception, "code")?;
     Ok(context.string_text(code)?.as_deref() == Some("ENOENT"))
 }
-fn boolean_option(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if !is_nullish(context, value)
-        && context
-            .rooted_value(value)
-            .and_then(|value| value.as_bool())
-            .is_none()
-    {
-        let error =
-            crate::modules::util_shared_vm::argument_type_error(context, value, name, "boolean")?;
-        return Err(crate::modules::net_options_shared_vm::validator_error(
-            context,
-            error,
-            crate::modules::codes::INVALID_ARG_TYPE,
-        )?);
-    }
-    Ok(())
-}
 pub(crate) fn initialize(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -158,12 +129,12 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
     }
     for name in ["recursive", "persistent"] {
         let value = get(context, saved, name)?;
-        boolean_option(context, value, &format!("options.{name}"))?;
+        boolean_option(context, value, &format!("options.{name}"), true)?;
     }
     let signal = get(context, saved, "signal")?;
     crate::modules::util_shared_vm::validate_abort_signal(context, signal, "options.signal")?;
     let throw = get(context, saved, "throwIfNoEntry")?;
-    boolean_option(context, throw, "options.throwIfNoEntry")?;
+    boolean_option(context, throw, "options.throwIfNoEntry", true)?;
     if is_nullish(context, throw) {
         let yes = context.boolean(true);
         define(context, saved, "throwIfNoEntry", yes)?;
@@ -234,7 +205,7 @@ pub(crate) fn promise_watch(
     let recursive = get(context, options, "recursive")?;
     if !is_nullish(context, recursive) {
         let recursive = get(context, options, "recursive")?;
-        boolean_option(context, recursive, "options.recursive")?;
+        boolean_option(context, recursive, "options.recursive", true)?;
         let recursive = get(context, options, "recursive")?;
         if context.truthy_rooted(recursive)? {
             return recursive_async_iterator(context, filename, options);

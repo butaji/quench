@@ -16,8 +16,6 @@
 
 use super::call_plan::inline::{InlineSite, Proof};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::tier_surface::GlobalFact;
 
 /// What a caller instruction becomes: a row, or a call's inlined site.

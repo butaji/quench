@@ -1,7 +1,5 @@
 //! The field stores a loop region writes natively get their slots' addresses at entry.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The slot addresses of `region`'s field stores, for `entry` (`loop_entry_in_lane`).
 pub(crate) fn loop_field_stores(

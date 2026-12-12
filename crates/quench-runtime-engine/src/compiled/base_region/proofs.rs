@@ -10,8 +10,6 @@
 //! access. A proof the entry seed alone reaches needs no such gate: a resume stub re-runs the declared entry rows.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bitset::BitSet;
 
 /// What one row runs knowing: the registers whose value was proved a direct object, by the register that

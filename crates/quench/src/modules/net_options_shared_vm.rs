@@ -145,20 +145,11 @@ fn validate_fd(context: &mut NativeContext<'_>, options: RootId) -> Result<(), R
     };
     if !number.is_finite() || number.fract() != 0.0 || number < 0.0 || number > i32::MAX as f64 {
         let received = super::util_shared_vm::range_error_received(context, fd)?;
-        let error = context.range_error_rooted(&format!(
+        let message = format!(
             "The value of \"options.fd\" is out of range. It must be >= 0 && <= {}. Received {received}",
             i32::MAX,
-        ))?;
-        super::node_errors_shared_vm::decorate_range_error(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        )?;
-        super::node_errors_shared_vm::hide_range_error(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        )?;
+        );
+        let error = super::node_errors_shared_vm::out_of_range_error(context, &message)?;
         return Err(context.throw(error));
     }
     Ok(())
@@ -377,19 +368,9 @@ fn attempt_timeout_out_of_range(
     range: &str,
 ) -> Result<RootedError, RootedError> {
     let received = super::util_shared_vm::range_error_received(context, value)?;
-    let error = context.range_error_rooted(&format!(
-        "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
-    ))?;
-    super::node_errors_shared_vm::decorate_range_error(
-        context,
-        error,
-        crate::modules::codes::OUT_OF_RANGE,
-    )?;
-    super::node_errors_shared_vm::hide_range_error(
-        context,
-        error,
-        crate::modules::codes::OUT_OF_RANGE,
-    )?;
+    let message =
+        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
+    let error = super::node_errors_shared_vm::out_of_range_error(context, &message)?;
     Ok(context.throw(error))
 }
 

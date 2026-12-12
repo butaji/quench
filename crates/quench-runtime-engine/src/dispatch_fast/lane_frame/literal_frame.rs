@@ -4,6 +4,56 @@
 use super::*;
 use quench_runtime::staged::AllocationFrame;
 
+/// The `Frame` steps of a value frame (`LiteralFrame`, `OperatorFrame`): a value carries no `this`, its fact is
+/// boxed, and its constants, branches and booleans are the row's own. Each frame names its `read` and `truthiness`.
+macro_rules! value_frame_steps {
+    () => {
+        type Fact = Boxing;
+        type Control = LaneControl;
+
+        #[inline(always)]
+        fn fact(&self, _register: Register) -> Boxing {
+            Boxing::Value
+        }
+
+        #[inline(always)]
+        fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Boxing) {
+            self.registers.set(register, fact.boxed(value, false));
+        }
+
+        /// A value row reads no `this`: the frame holds none.
+        #[inline(always)]
+        fn this(&mut self, _stage: &mut Concrete) -> u64 {
+            Value::DELETED.to_bits()
+        }
+
+        #[inline(always)]
+        fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
+            self.write(stage, destination, this, Boxing::Value);
+        }
+
+        #[inline(always)]
+        fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Boxing) {
+            (constant.value.to_bits(), Boxing::Value)
+        }
+
+        #[inline(always)]
+        fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
+            LaneControl::branch(condition)
+        }
+
+        #[inline(always)]
+        fn jump(&mut self, _stage: &mut Concrete) -> LaneControl {
+            LaneControl::Edge(Edge::Target)
+        }
+
+        #[inline(always)]
+        fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Boxing) {
+            (Value::boolean(condition).to_bits(), Boxing::Value)
+        }
+    };
+}
+
 /// The frame a literal row steps over (`literal_step`): the allocation capability the literal step names
 /// (`AllocationFrame`) and the register reads and writes beneath it. A closure made in a window whose names
 /// resolve through its scope (`FLAG`, `scope_reads`) is made over that scope, at the record `ip`.
@@ -49,13 +99,7 @@ pub(crate) fn literal_step<const OP: u16, const ACC: u8, const FLAG: u8>(
 }
 
 impl<const ACC: u8, const FLAG: u8> Frame<Concrete> for LiteralFrame<ACC, FLAG> {
-    type Fact = Boxing;
-    type Control = LaneControl;
-
-    #[inline(always)]
-    fn fact(&self, _register: Register) -> Boxing {
-        Boxing::Value
-    }
+    value_frame_steps!();
 
     #[inline(always)]
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
@@ -63,44 +107,8 @@ impl<const ACC: u8, const FLAG: u8> Frame<Concrete> for LiteralFrame<ACC, FLAG> 
     }
 
     #[inline(always)]
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Boxing) {
-        self.registers.set(register, fact.boxed(value, false));
-    }
-
-    /// A literal row reads no `this`: the frame holds none.
-    #[inline(always)]
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        Value::DELETED.to_bits()
-    }
-
-    #[inline(always)]
-    fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
-        self.write(stage, destination, this, Boxing::Value);
-    }
-
-    #[inline(always)]
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Boxing) {
-        (constant.value.to_bits(), Boxing::Value)
-    }
-
-    #[inline(always)]
     fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
         Value::from_bits(self.read(stage, register)).truthiness()
-    }
-
-    #[inline(always)]
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
-        LaneControl::branch(condition)
-    }
-
-    #[inline(always)]
-    fn jump(&mut self, _stage: &mut Concrete) -> LaneControl {
-        LaneControl::Edge(Edge::Target)
-    }
-
-    #[inline(always)]
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Boxing) {
-        (Value::boolean(condition).to_bits(), Boxing::Value)
     }
 }
 
@@ -115,32 +123,10 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<A
         allocation: Allocation,
         _proof: (),
     ) -> Option<u64> {
-        // SAFETY: the record and the lane context are the running row's.
-        let value = match (
-            scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip }),
-            &allocation,
-        ) {
-            (Some(scope), Allocation::Closure { .. }) => unsafe {
-                if scope.window_closure {
-                    crate::dispatch_fast::window_closure_into(
-                        scope.context,
-                        self.registers,
-                        scope.ip,
-                        scope.function,
-                        scope.window,
-                    )
-                } else {
-                    crate::dispatch_fast::scoped_names::scoped_closure_into(
-                        scope.context,
-                        self.registers,
-                        scope.ip,
-                        scope.function,
-                        scope.window,
-                    )
-                }
-            },
-            _ => unsafe { allocation_in_lane(self.cx, self.registers, allocation) },
-        }?;
+        // SAFETY: the record is the running row's.
+        let scope = scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip });
+        // SAFETY: the lane context is the running row's, and the scope was read for its record.
+        let value = unsafe { allocation_value(scope, self.cx, self.registers, allocation) }?;
         self.registers.set(destination, value);
         Some(value.to_bits())
     }

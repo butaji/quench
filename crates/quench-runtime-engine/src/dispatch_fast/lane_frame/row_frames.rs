@@ -28,6 +28,42 @@ pub(super) fn scope_reads<const FLAG: u8>(
     })
 }
 
+/// The value a row's allocation makes (`Frame::allocate_value`): a window's closure over the window's scope
+/// (`ScopeReads::closure`), else the value made in the lane context (`allocation_in_lane`).
+///
+/// # Safety
+/// `cx` is the running lane's context, and `scope`, when present, was read for the running record.
+#[inline(always)]
+pub(super) unsafe fn allocation_value(
+    scope: Option<ScopeReads>,
+    cx: *mut LaneContext,
+    registers: Registers,
+    allocation: Allocation,
+) -> Option<Value> {
+    match (scope, &allocation) {
+        (Some(scope), Allocation::Closure { .. }) => unsafe {
+            if scope.window_closure {
+                crate::dispatch_fast::window_closure_into(
+                    scope.context,
+                    registers,
+                    scope.ip,
+                    scope.function,
+                    scope.window,
+                )
+            } else {
+                crate::dispatch_fast::scoped_names::scoped_closure_into(
+                    scope.context,
+                    registers,
+                    scope.ip,
+                    scope.function,
+                    scope.window,
+                )
+            }
+        },
+        _ => unsafe { allocation_in_lane(cx, registers, allocation) },
+    }
+}
+
 /// The frame `generated_row` steps opcode `OP`'s row over: the register file and the carried view, and
 /// the running frame's local slots where the row is a local one (`Decoder::Local`).
 /// The carried accumulator stands for the record's field B alone (`LaneFrame::accumulated`).

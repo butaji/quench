@@ -9,8 +9,6 @@
 
 use super::{Planned, codes, row, slot};
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_memory::Memory;
 

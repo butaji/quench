@@ -67,19 +67,9 @@ fn splice_replacements(
         }
     }
     map[old.len()] = code.len();
-    super::rewrite::relocate(
-        &mut code,
-        &mut function.wide,
-        &*map,
-        &mut function.handlers,
-        &mut function.parameter_end_pc,
-        &mut function.binding_sites,
-        &mut function.source_positions,
-        &old,
-    );
+    let replaced = super::rewrite::install_rebuilt_code(function, code, map, old);
     let next = map[pc];
-    function.code = code;
-    scratch.recycle_code(old);
+    scratch.recycle_code(replaced);
     next
 }
 

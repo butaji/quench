@@ -12,8 +12,6 @@
 //! beneath its activations. A Wasm frame, or a lane in a state the walk does not cover,
 //! declines, and the capture materializes as before.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::activation::{FrameRecord, SuspendKind};
 use quench_runtime::vm::error::FrameSite;
 

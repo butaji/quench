@@ -56,25 +56,6 @@ impl Vm {
         }
     }
 
-    /// `identity_equality` decided from the operand words alone: identical non-Number
-    /// words, or a record object against another record object or a nullish value. A record
-    /// object is never `document.all` (`is_html_dda`), so loose and strict equality agree.
-    /// `None` leaves the operands to `identity_equality`.
-    #[inline(always)]
-    pub fn word_identity_equality(op: u32, left: Value, right: Value) -> Option<bool> {
-        let (_, negated) = equality_operator(op)?;
-        let record = |value: Value| {
-            value.direct_object_index().is_some() || value.direct_array_index().is_some()
-        };
-        let record_or_nullish =
-            |value: Value| record(value) || value.is_null() || value.is_undefined();
-        if left == right {
-            return left.as_number().is_none().then_some(!negated);
-        }
-        ((record(left) && record_or_nullish(right)) || (record(right) && record_or_nullish(left)))
-            .then_some(negated)
-    }
-
     /// `==`, `!=`, `===` or `!==` when no conversion can decide it: a Number is strictly
     /// equal only to a Number; equal bits are the same value; distinct strict operands are
     /// equal only as strings or BigInts of equal contents, as are loose operands of one of

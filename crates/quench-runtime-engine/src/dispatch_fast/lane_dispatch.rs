@@ -3,8 +3,6 @@
 //! hashes absolute spans). Keep widely inlined hubs out of large, often edited files.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Dispatch lane records from `ip` until a handler exits; the record it exits at.
 #[inline(always)]

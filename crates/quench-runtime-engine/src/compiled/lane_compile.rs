@@ -4,8 +4,6 @@
 //! generator's thread (`jit_backend::OffThread`) while the program runs on.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use super::lane_method::{LaneMethodFacts, finish_lane_method};
 #[path = "lane_compile/image.rs"]

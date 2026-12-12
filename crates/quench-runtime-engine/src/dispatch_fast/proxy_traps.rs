@@ -1,8 +1,6 @@
 //! Reads of a proxy whose `get` trap runs as an activation of the lane. The activations are
 //! `AccessorCall`'s (`accessor_protocol.rs`); this file decides which trap a read calls.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::object_get::ordinary_chain::ChainRead;
 
 /// The values a `get` trap is called with: the target, the key and the receiver.

@@ -16,8 +16,6 @@
 use cranelift_codegen::ir::InstBuilder;
 use super::tier_homomorphism_tests::EmitNumberFrame;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::AbiParam;
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction};
 use quench_runtime::bytecode::{Operand, Register};

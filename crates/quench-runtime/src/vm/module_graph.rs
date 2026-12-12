@@ -156,13 +156,9 @@ struct StaticModuleLinks {
 }
 
 impl StaticModuleLinks {
-    fn add_local(&mut self, name: String, value: StaticModuleValue) -> StaticModuleAdd {
-        self.insert_explicit(name, value)
-    }
-
     fn add_locals(&mut self, locals: Vec<(String, StaticModuleValue)>) -> StaticModuleAdd {
         for (name, value) in locals {
-            if self.add_local(name, value) != StaticModuleAdd::Added {
+            if self.insert_explicit(name, value) != StaticModuleAdd::Added {
                 return StaticModuleAdd::Conflict;
             }
         }

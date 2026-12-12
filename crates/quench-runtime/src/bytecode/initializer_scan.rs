@@ -1,6 +1,5 @@
 //! The initializer-store scan: records a `this.f = ...` body reads, and its scan state.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// One initializer scan's state: each defaulted parameter's fallback number, the stores found

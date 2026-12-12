@@ -1,8 +1,6 @@
 //! Admission on value identities (JL10, `admit_lifetime_roles`): the fallback that splits each
 //! register into its webs where the register analysis rejects a loop for a reused register.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::meaning_facts as facts;
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "lifetime/parts.rs"]
@@ -88,21 +86,19 @@ fn admit_renamed(
     Some(Ok(region))
 }
 
-/// The loop's instructions as a region every register of which enters as a number: what the
-/// webs are computed over.
-fn flow_region(
-    instructions: Vec<WideInstruction>,
-    registers: usize,
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+/// The region of `instructions` from `header` to `backedge` with no roles: its per-offset tables span the
+/// instructions (`empty_table`), and its roles are named by the caller's struct update.
+pub(super) fn unroled_region(
     header: u32,
+    backedge: u32,
+    instructions: Vec<WideInstruction>,
+    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
 ) -> LoopRegion {
     let len = instructions.len();
     LoopRegion {
         header,
-        backedge: header + len as u32 - 1,
-        numbers: (0..registers)
-            .map(|register| register as Register)
-            .collect(),
+        backedge,
+        numbers: Vec::new(),
         tagged: Vec::new(),
         arrays: Vec::new(),
         captures: Vec::new(),
@@ -121,6 +117,23 @@ fn flow_region(
         live,
         inlining: None,
         stencil_only: false,
+    }
+}
+
+/// The loop's instructions as a region every register of which enters as a number: what the
+/// webs are computed over.
+fn flow_region(
+    instructions: Vec<WideInstruction>,
+    registers: usize,
+    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    header: u32,
+) -> LoopRegion {
+    let backedge = header + instructions.len() as u32 - 1;
+    LoopRegion {
+        numbers: (0..registers)
+            .map(|register| register as Register)
+            .collect(),
+        ..unroled_region(header, backedge, instructions, live)
     }
 }
 

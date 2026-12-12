@@ -2,8 +2,6 @@
 //! its direction (`fuse_chains`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 use super::pairs::table_bits;
 use super::raw::{chain_link_raw, jump_targets, raw_out_link};

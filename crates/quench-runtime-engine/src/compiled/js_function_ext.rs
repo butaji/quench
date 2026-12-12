@@ -4,18 +4,6 @@ use super::*;
 
 #[quench_macros::ext(CompiledJsFunctionOps1)]
 impl CompiledJsFunction {
-    pub(crate) fn from_artifact(artifact: crate::js_compiled::JsJitArtifact) -> Option<Self> {
-        let code = CodeMemory::new(&artifact.code)?;
-        Some(Self {
-            mapped_bytes: code.length(),
-            // SAFETY: a numeric region emits the lane body ABI (`body_signature_in_lane`).
-            entry: unsafe { std::mem::transmute::<*mut u8, BodyEntry>(code.pointer()) },
-            _code: code,
-            result: artifact.result,
-            params: artifact.params,
-            native_entries: std::cell::Cell::new(0),
-        })
-    }
 
     pub(crate) fn params(&self) -> usize {
         self.params

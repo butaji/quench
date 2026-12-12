@@ -48,18 +48,6 @@ const ZONED_DATE_TIME_ROUND_UNITS: [(&str, i128, i128); 7] = [
     ),
     ("nanosecond", NANOSECOND, MAX_SUBSECOND_ROUNDING_INCREMENT),
 ];
-const ZONED_DATE_TIME_DIFFERENCE_UNITS: [&str; 10] = [
-    "year",
-    "month",
-    "week",
-    "day",
-    "hour",
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-];
 pub(super) const NANOSECONDS_PER_DAY: i128 = HOURS_PER_DAY * NANOSECONDS_PER_HOUR;
 const FRACTIONAL_MILLISECOND_DIGITS: usize = 3;
 const FRACTIONAL_MICROSECOND_DIGITS: usize = 6;

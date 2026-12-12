@@ -68,46 +68,6 @@ impl ProgramStore {
             .get_or_insert_with(FxHashMap::default);
     }
 
-    pub fn install_js_tier(
-        &mut self,
-        id: ProgramId,
-        function: u32,
-        compiled: Option<Rc<crate::vm::engine_types::CompiledJsFunction>>,
-    ) -> bool {
-        let Some(entry) = self.entry(id) else {
-            return false;
-        };
-        if entry.jit_tiers.is_wasm() {
-            return false;
-        }
-        let compiled = compiled.filter(|compiled| {
-            self.jit_code_cache
-                .retain(JitArtifactKind::JsFunction, compiled.mapped_bytes())
-        });
-        if let Some(entry) = self.entry_mut(id) {
-            let tier = compiled.map_or(JsTierState::Unsupported, JsTierState::Compiled);
-            if let Some(state) = entry.jit_tiers.js_mut(function) {
-                *state = tier;
-            } else {
-                entry.jit_tiers.js_insert(function, tier);
-            }
-        }
-        self.js_tier(id, function)
-            .is_some_and(|tier| matches!(tier, JsTierState::Compiled(_)))
-    }
-
-    #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::vm) fn js_jit_tracked_function_count(&self) -> usize {
-        self.js_jit_tracked_functions
-    }
-
-    #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::vm) fn js_jit_tracking_exhaustion_count(&self) -> u64 {
-        self.js_jit_tracking_exhaustions
-    }
-
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(in crate::vm) fn jit_mapped_bytes(&self) -> usize {

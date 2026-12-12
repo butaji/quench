@@ -1,6 +1,5 @@
 //! Activation facts a call plan derives: dynamic scope helpers, the register layouts, and the suspension shape.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// The fixed-width form of `packed`, a wide one read through its function's `wide` table: the one

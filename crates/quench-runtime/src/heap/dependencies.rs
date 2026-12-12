@@ -397,6 +397,7 @@ impl Dependencies {
     /// changes or dies: for a proof that read several objects' layouts, not one chain. With no
     /// subject, the shared cell of no chain (`chain_cell`), which an event no subject names
     /// retires.
+    #[cfg(test)]
     pub(crate) fn subjects_cell(&self, subjects: &[u32]) -> ChainCell {
         if subjects.is_empty() {
             return self.chain_cell(subjects);

@@ -1,4 +1,5 @@
 use crate::intl_prelude::*;
+use crate::temporal_date_projection::TemporalDateProjectionVm;
 mod install;
 use install::TemporalInstantInstallVm;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
@@ -68,12 +69,7 @@ impl Vm {
         if epoch.unsigned_abs() > MAX_INSTANT_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "epochNanoseconds outside supported range".into()));
         }
-        let prototype = self.constructor_prototype_value(p, new_target)?;
-        let prototype = if self.is_object_like(prototype) {
-            prototype
-        } else {
-            self.proto.object
-        };
+        let prototype = self.constructor_prototype(p, new_target, self.proto.object)?;
         Ok(self.allocate_cell(Cell::TemporalInstant {
             object: Box::new(Self::empty_object(prototype)),
             epoch_nanoseconds: Box::new(epoch),
@@ -310,12 +306,7 @@ impl Vm {
         if epoch.unsigned_abs() > MAX_INSTANT_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "epochNanoseconds outside supported range".into()));
         }
-        let prototype = self.constructor_prototype_value(p, new_target)?;
-        let prototype = if self.is_object_like(prototype) {
-            prototype
-        } else {
-            self.proto.object
-        };
+        let prototype = self.constructor_prototype(p, new_target, self.proto.object)?;
         Ok(self.allocate_cell(Cell::TemporalInstant {
             object: Box::new(Self::empty_object(prototype)),
             epoch_nanoseconds: Box::new(epoch),

@@ -2,7 +2,9 @@
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, node_state};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, node_state, remove_dead,
+};
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
@@ -71,17 +73,11 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = shared
-        .borrow()
-        .modules
-        .icu_converters
-        .entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| (!runtime.host_weak_root_is_live(e.identity)).then_some(i))
-        .collect::<Vec<_>>();
-    for i in dead.into_iter().rev() {
-        let entry = shared.borrow_mut().modules.icu_converters.entries.remove(i);
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.icu_converters.entries,
+        |e| runtime.host_weak_root_is_live(e.identity),
+    );
+    for entry in dead {
         runtime.release_host_weak_root(entry.identity);
     }
 }
@@ -95,21 +91,11 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 /// Drops the converter entries whose JavaScript objects have been collected.
 fn prune_converters(c: &mut Context<'_>) {
     let shared = node_state(c);
-    let identities = shared
-        .borrow()
-        .modules
-        .icu_converters
-        .entries
-        .iter()
-        .map(|e| e.identity)
-        .collect::<Vec<_>>();
-    let dead = identities
-        .iter()
-        .enumerate()
-        .filter_map(|(i, id)| c.resolve_host_weak_root(*id).is_none().then_some(i))
-        .collect::<Vec<_>>();
-    for i in dead.into_iter().rev() {
-        let e = shared.borrow_mut().modules.icu_converters.entries.remove(i);
+    let dead = remove_dead(
+        &mut shared.borrow_mut().modules.icu_converters.entries,
+        |e| c.host_weak_root_is_live(e.identity),
+    );
+    for e in dead {
         c.release_host_weak_root(e.identity);
     }
 }

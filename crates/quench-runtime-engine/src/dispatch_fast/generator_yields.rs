@@ -7,8 +7,6 @@
 //! generator.
 use super::lane_frame::{LANE_YIELD, LaneControl, LaneFrame, Suspender, yield_star_kind};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::{Concrete, Step, SuspendEffect, Suspending, Suspension};
 use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 

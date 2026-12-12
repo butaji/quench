@@ -2,7 +2,6 @@
 
 use super::entry_protocol::{self, EntryDescriptor, EntryKind};
 use super::{BodyEntry, CallContext, LoopEntry, Raised, RegionRun};
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 
 /// A bare run's payload is the entry record's address alone, where the dispatch holds it.
