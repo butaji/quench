@@ -80,6 +80,16 @@ impl<W, P> Operation<W, P> {
         }
     }
 
+    /// The key an element access (`ElementRead`, `ElementReadOperand`, `ElementWrite`) indexes by, if this is one.
+    #[inline]
+    pub fn element_key(&self) -> Option<Operand> {
+        match self {
+            Self::ElementRead { key, .. } | Self::ElementReadOperand { key, .. } => Some(*key),
+            Self::ElementWrite { key, .. } => Some(Operand::register(*key)),
+            _ => None,
+        }
+    }
+
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]

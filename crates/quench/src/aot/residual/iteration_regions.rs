@@ -14,7 +14,9 @@ use super::loop_access::innermost_loops;
 use super::regions::holds_object;
 use quench_runtime::ResidualProgram;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::bytecode::{ControlFlowLayout, Register, Traits, WideInstruction};
+use quench_runtime::bytecode::{
+    ControlFlowLayout, InstructionField, Register, Traits, WideInstruction,
+};
 use quench_runtime::compile::liveness::{RegisterSet, register_in, transfer};
 
 /// Where a function stores objects into the heap: into objects other than its `this`, and into its `this`.
@@ -44,6 +46,38 @@ enum Callee {
 /// capture or an environment local), other than one that makes the record it writes.
 fn heap_store(instruction: WideInstruction) -> bool {
     instruction.op().writes_heap() && !instruction.op().traits().has(Traits::ALLOCATES)
+}
+
+/// The record a heap store writes, as the store's layout names it.
+#[derive(Clone, Copy)]
+enum Target {
+    /// A field store with no receiver register writes `this`.
+    This,
+    /// A field or element store writes the object in its register.
+    Register(Register),
+    /// A capture, binding or global store writes a record no frame slot names.
+    Elsewhere,
+}
+
+impl Target {
+    fn of(instruction: WideInstruction) -> Self {
+        let op = instruction.op();
+        if op.field_store().is_some() {
+            return written_object(instruction).map_or(Self::This, Self::Register);
+        }
+        match op.field_layout(InstructionField::B).is_register_field() {
+            true => Self::Register(instruction.register_b()),
+            false => Self::Elsewhere,
+        }
+    }
+
+    /// The slot that holds the written record rather than a stored value.
+    fn slot(self) -> Option<Register> {
+        match self {
+            Self::Register(register) => Some(register),
+            Self::This | Self::Elsewhere => None,
+        }
+    }
 }
 
 /// Whether `instruction` makes a record its caller's region keeps: an allocation or a construction (`Traits::ALLOCATES`).
@@ -142,11 +176,14 @@ fn own_stores(
             }
             continue;
         }
-        let target = written_object(instruction);
-        if heap_store(instruction) && reads_object(frame, instruction, &state, target) {
+        if !heap_store(instruction) {
+            continue;
+        }
+        let target = Target::of(instruction);
+        if reads_object(frame, instruction, &state, target.slot()) {
             match target {
-                None => own.to_this = true,
-                Some(_) => own.beyond_this = true,
+                Target::This => own.to_this = true,
+                Target::Register(_) | Target::Elsewhere => own.beyond_this = true,
             }
         }
     }
@@ -259,7 +296,7 @@ fn body_stores_nothing(
             return callee(bodies, (index, pc), instruction, &state).keeps(stores, passes_object);
         }
         !(heap_store(instruction)
-            && reads_object(frame, instruction, &state, written_object(instruction)))
+            && reads_object(frame, instruction, &state, Target::of(instruction).slot()))
     })
 }
 
