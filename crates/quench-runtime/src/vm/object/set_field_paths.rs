@@ -392,8 +392,9 @@ impl Vm {
         value: Value,
     ) {
         debug_assert_eq!(slot as usize, self.shapes[shape as usize].storage_len());
+        let before = self.prototype_mutations_before_add();
         self.heap
             .record_property_add_at(object, usize::from(slot), value, target_shape);
-        self.note_prototype_property_added(object, PropertyKey::string(atom));
+        self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
     }
 }

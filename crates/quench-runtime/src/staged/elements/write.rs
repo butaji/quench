@@ -206,7 +206,7 @@ pub fn store_added<S: super::super::NumericStage>(
 /// The index an int32 `key` (a value word) names; a negative one leaves at `miss`.
 #[inline(always)]
 fn int32_index<S: Stage>(stage: &mut S, key: S::Word, miss: S::Miss) -> Option<S::Word> {
-    let index = stage.add_imm(key, crate::value::ValueLayout::INT_TAG.wrapping_neg());
+    let index = super::super::value::int_payload(stage, key);
     let over = stage.ugt_imm(index, u64::from(i32::MAX as u32));
     let within_int = stage.not(over);
     stage.guard(within_int, miss)?;

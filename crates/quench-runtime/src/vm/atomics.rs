@@ -2,6 +2,7 @@ use super::agent::{AGENT_SLEEP_UNIT_MS, AGENT_SPIN_LIMIT, AGENT_YIELD_TIMEOUT_MS
 use super::promise::PromiseState;
 use super::*;
 use crate::api::DescriptorFields;
+use crate::bitset::BitSet;
 use crate::staged::typed_elements::{
     NATIVE_LITTLE_ENDIAN, element_number, element_word, field_bits, store_field_bits,
 };
@@ -25,7 +26,7 @@ pub struct Test262AgentState {
     pub(super) next_waiter: usize,
     pub(super) callbacks: Vec<Value>,
     pub(super) reports: Vec<Value>,
-    pub(super) consumed_reports: Vec<bool>,
+    pub(super) consumed_reports: BitSet,
     pub(super) waiters: Vec<AgentWaiter>,
     pub(super) timers: Vec<AgentTimer>,
     pub(super) started_at: Instant,
@@ -65,7 +66,7 @@ impl Default for Test262AgentState {
             next_waiter: 0,
             callbacks: Vec::new(),
             reports: Vec::new(),
-            consumed_reports: Vec::new(),
+            consumed_reports: BitSet::default(),
             waiters: Vec::new(),
             timers: Vec::new(),
             started_at: Instant::now(),

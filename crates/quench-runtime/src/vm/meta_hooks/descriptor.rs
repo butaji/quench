@@ -309,26 +309,14 @@ impl Vm {
             && self
                 .object_data(target)
                 .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
-        let mut retained_any = false;
-        for atom in undefined_atoms {
+        for atom in undefined_atoms.into_iter().rev() {
             if !retain_nil
                 || (self.is_prototype_atom(atom) && self.prototype_chain_defines_atom(target, atom))
             {
                 self.delete_typed_named_property(target, atom);
             } else {
-                self.mark_nil_retained_atom(atom);
-                retained_any = true;
+                self.note_nil_retained_on_object(target, atom);
             }
-        }
-        if retained_any {
-            self.record_nil_retained_proto_epoch();
-        }
-    }
-
-    fn record_nil_retained_proto_epoch(&mut self) {
-        if self.atom.meta_hooks.nil_retained_proto_epoch.is_none() {
-            self.atom.meta_hooks.nil_retained_proto_epoch =
-                Some(self.heap.prototype_shape_mutations());
         }
     }
 

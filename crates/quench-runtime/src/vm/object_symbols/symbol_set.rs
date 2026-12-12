@@ -148,8 +148,9 @@ impl Vm {
                 self.heap.property_set(object, slot as usize, value)
             }
             Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
+                let before = self.prototype_mutations_before_add();
                 self.heap.property_add(object, value, target);
-                self.note_prototype_property_added(object, PropertyKey::symbol(key));
+                self.sync_prototype_nil_invalidation(PropertyKey::symbol(key), before);
             }
             _ => return false,
         }

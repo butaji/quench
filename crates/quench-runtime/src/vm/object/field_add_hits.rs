@@ -133,8 +133,9 @@ impl Vm {
         transition: Transition,
         value: Value,
     ) {
+        let before = self.prototype_mutations_before_add();
         self.add_by_transition_step(object, record_id, transition, value);
-        self.note_prototype_property_added(object, super::super::property_key::PropertyKey::string(atom));
+        self.sync_prototype_nil_invalidation(PropertyKey::String(atom), before);
     }
 
     #[inline(always)]

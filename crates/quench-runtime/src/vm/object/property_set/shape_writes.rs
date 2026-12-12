@@ -66,9 +66,10 @@ impl Vm {
             .shape();
         self.check_property_key_write(object, key, false)?;
         let next_shape = self.transition_data_property_shape(shape, key, attributes);
+        let before = self.prototype_mutations_before_add();
         self.heap.property_add(object, value, next_shape);
         self.note_meta_descriptor_write(object, key);
-        self.note_prototype_property_added(object, key);
+        self.sync_prototype_nil_invalidation(key, before);
         Ok(())
     }
 
@@ -94,6 +95,7 @@ impl Vm {
         self.check_property_key_write(object, key, false)?;
         let (next_shape, recorded) = self.accessor_add_transition(shape, key, attributes);
         let value = self.slot_accessor_value(attributes, recorded);
+        let before = self.prototype_mutations_before_add();
         self.heap.property_add(object, value, next_shape);
         // A getter and setter pair is held by the shape's accessor table, not by the slot, so
         // the add's store passes no barrier for it: the owner is logged as a descriptor
@@ -101,7 +103,7 @@ impl Vm {
         if recorded.table_accessors() {
             self.heap.write_barrier(object);
         }
-        self.note_prototype_property_added(object, key);
+        self.sync_prototype_nil_invalidation(key, before);
         Ok(())
     }
 

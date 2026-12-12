@@ -105,8 +105,8 @@ pub fn dense_immediate_capture_store<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let tag = stage.and_imm(value, ValueLayout::TAG_MASK);
-    let immediate = stage.ne_imm(tag, ValueLayout::HEAP_TAG);
+    let heap = super::value::is_heap(stage, value);
+    let immediate = stage.not(heap);
     stage.guard(immediate, miss)?;
     dense_capture_store(stage, slots, slot, value, miss)
 }
@@ -419,7 +419,8 @@ mod tests {
                 owner,
                 &[0, 1],
                 crate::bytecode::Resets::listed(&[]),
-                #[inline(always)] |_, _| None,
+                #[inline(always)]
+                |_, _| None,
             )
             .expect("a copy")
     }

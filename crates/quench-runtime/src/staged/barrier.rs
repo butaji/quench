@@ -7,7 +7,6 @@
 use super::region::Region;
 use super::stage::Stage;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::value::ValueLayout;
 
 /// Where a record space's mark block list lies in the dispatch payload: the byte offsets of its
 /// block table pointer and of its block count.
@@ -77,8 +76,7 @@ pub fn value_unlogged<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let tag = stage.and_imm(value, ValueLayout::TAG_MASK);
-    let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
+    let heap = super::value::is_heap(stage, value);
     let zero = stage.constant(0);
     stage
         .choose_leaving(
@@ -107,8 +105,7 @@ pub fn counted_store_unlogged<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let tag = stage.and_imm(value, ValueLayout::TAG_MASK);
-    let heap = stage.eq_imm(tag, ValueLayout::HEAP_TAG);
+    let heap = super::value::is_heap(stage, value);
     let word = stage.load_u64(Region::Dispatch.mutable(), payload, watch as i32);
     let counted_bit = stage.and_imm(word, counts);
     let counted = stage.ne_imm(counted_bit, 0_u64);
