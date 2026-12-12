@@ -69,9 +69,23 @@ impl Vm {
         right: Value,
     ) -> Option<bool> {
         match probe {
-            RelationProbe::Numbers => {
-                number_relation(operator, left, right)
-            }
+            RelationProbe::Numbers => number_relation(operator, left, right),
+            _ => self.relation_probe_unnumbered(probe, operator, left, right),
+        }
+    }
+
+    /// The probes past `Numbers`, kept out of line: inlined, the value classifications their
+    /// equality tests share are speculated ahead of every relation's probe loop, two Numbers'
+    /// included.
+    #[inline(never)]
+    fn relation_probe_unnumbered(
+        &mut self,
+        probe: RelationProbe,
+        operator: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
+        match probe {
             RelationProbe::LooseUnconverted => {
                 let negated = equality_operator(operator)?.1;
                 Some(self.equal_without_conversion(left, right)? != negated)

@@ -108,6 +108,16 @@ pub(in crate::aot::residual) fn element(
     }
 }
 
+/// The holder (`holder`) of the array the element read `instruction` indexes, where a register holds it.
+pub(in crate::aot::residual) fn element_holder(
+    cx: &Context<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+) -> Option<u16> {
+    let array = Operation::<u64, ()>::of(instruction)?.element_base()?;
+    Some(holder(cx, pc, array))
+}
+
 /// The element of an array literal, a union of arrays or `process.argv` that the key of the read names.
 fn indexed_element(
     cx: &Context<'_>,
@@ -122,15 +132,15 @@ fn indexed_element(
         return union_element(cx, &sites.get(), key);
     }
     // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
-    let array = instruction.register_b();
-    let bounded = match (&base, instruction.operand_c().register_index()) {
-        (Val::Array(function, site_pc), Some(key)) => trails::in_bounds(
+    let holder = element_holder(cx, pc, instruction);
+    let bounded = match (&base, holder, instruction.operand_c().register_index()) {
+        (Val::Array(function, site_pc), Some(holder), Some(key)) => trails::in_bounds(
             state,
             rels,
             key,
             Bound {
                 site: (*function, *site_pc),
-                holder: holder(cx, pc, array),
+                holder,
             },
         ),
         _ => false,

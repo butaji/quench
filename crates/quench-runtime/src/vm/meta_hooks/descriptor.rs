@@ -183,6 +183,13 @@ impl Vm {
         let Some(data) = self.object_data(target) else {
             return SmallVec::new();
         };
+        let facts = self.shapes[data.shape() as usize].facts;
+        if !facts.slot_getters()
+            && !facts.accessor_pairs()
+            && !self.heap.may_hold_undefined_value(data)
+        {
+            return SmallVec::new();
+        }
         self.shape_entries(data.shape())
             .filter_map(|(key, slot)| match key {
                 PropertyKey::String(atom) => Some((atom, slot)),
