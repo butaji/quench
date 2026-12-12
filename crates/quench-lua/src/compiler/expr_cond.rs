@@ -33,11 +33,7 @@ impl Compiler {
         dst: Register,
     ) {
         let mut short_jumps = Vec::new();
-        if on_true {
-            self.emit_jump_if_truthy(left, &mut short_jumps);
-        } else {
-            self.emit_jump_if_falsy(left, &mut short_jumps);
-        }
+        self.emit_branch(on_true, left, &mut short_jumps);
         self.compile_expr_single(right, dst);
         let j_end = self.fn_mut().code.jump(0);
         let short_pc = self.fn_mut().code.pc();
@@ -48,35 +44,67 @@ impl Compiler {
         self.fn_mut().code.patch_jump(j_end, end_pc);
     }
 
-    fn emit_jump_if_truthy(&mut self, expr: &Expr, true_jumps: &mut Vec<Pc>) {
-        let expr = peel_parens(expr);
-        match expr {
-            Expr::Binary {
-                op: BinOp::Or,
-                left,
-                right,
-                ..
-            } => {
-                self.emit_jump_if_truthy(left, true_jumps);
-                self.emit_jump_if_truthy(right, true_jumps);
+    pub(super) fn emit_branch(&mut self, on_true: bool, expr: &Expr, jumps: &mut Vec<Pc>) {
+        match peel_parens(expr) {
+            Expr::Bool(b, _) => {
+                if *b == on_true {
+                    jumps.push(self.fn_mut().code.jump(0));
+                }
             }
-            Expr::Binary {
-                op: op @ (BinOp::Eq | BinOp::Ne),
-                left,
-                right,
-                ..
-            } => true_jumps.push(self.emit_flipped_eq_jump(*op, left, right)),
-            Expr::Unary {
-                op: UnOp::Not,
-                expr: inner,
-                ..
-            } => true_jumps.push(self.emit_cond_jump_false(inner, 0)),
-            _ => {
-                let saved = self.fn_mut().next_reg;
-                let r = self.compile_expr_to_reg(expr);
-                true_jumps.push(self.emit_jump_true(r, 0));
-                self.fn_mut().next_reg = saved;
+            Expr::Nil(_) => {
+                if !on_true {
+                    jumps.push(self.fn_mut().code.jump(0));
+                }
             }
+            Expr::Unary { op: UnOp::Not, expr: inner, .. } => {
+                self.emit_branch(!on_true, inner, jumps);
+            }
+            Expr::Binary { op, left, right, .. } => {
+                self.emit_binary_branch(on_true, *op, left, right, jumps, expr);
+            }
+            other => self.emit_value_branch(other, on_true, jumps),
+        }
+    }
+
+    fn emit_binary_branch(
+        &mut self,
+        on_true: bool,
+        op: BinOp,
+        left: &Expr,
+        right: &Expr,
+        jumps: &mut Vec<Pc>,
+        whole: &Expr,
+    ) {
+        match op {
+            BinOp::Or => self.emit_short_branch(on_true, true, left, right, jumps),
+            BinOp::And => self.emit_short_branch(on_true, false, left, right, jumps),
+            _ if !on_true && comparison_op_code(op).is_some() => {
+                jumps.push(self.emit_binary_cmp_jump_false(op, left, right));
+            }
+            _ if on_true && is_eq_op(op) => {
+                jumps.push(self.emit_flipped_eq_jump(op, left, right));
+            }
+            _ => self.emit_value_branch(whole, on_true, jumps),
+        }
+    }
+
+    fn emit_short_branch(
+        &mut self,
+        on_true: bool,
+        is_or: bool,
+        left: &Expr,
+        right: &Expr,
+        jumps: &mut Vec<Pc>,
+    ) {
+        if on_true == is_or {
+            self.emit_branch(on_true, left, jumps);
+            self.emit_branch(on_true, right, jumps);
+        } else {
+            let mut skip = Vec::new();
+            self.emit_branch(!on_true, left, &mut skip);
+            self.emit_branch(on_true, right, jumps);
+            let fall = self.fn_mut().code.pc();
+            self.patch_all(&skip, fall);
         }
     }
 
@@ -93,23 +121,28 @@ impl Compiler {
         pc
     }
 
-    fn emit_jump_if_falsy(&mut self, expr: &Expr, false_jumps: &mut Vec<Pc>) {
-        let expr = peel_parens(expr);
-        if let Expr::Binary {
-            op: BinOp::And,
-            left,
-            right,
-            ..
-        } = expr
-        {
-            self.emit_jump_if_falsy(left, false_jumps);
-            self.emit_jump_if_falsy(right, false_jumps);
-        } else {
-            false_jumps.push(self.emit_cond_jump_false(expr, 0));
-        }
+    fn emit_binary_cmp_jump_false(&mut self, op: BinOp, left: &Expr, right: &Expr) -> Pc {
+        let op_code = comparison_op_code(op).expect("verified comparison operator");
+        let saved = self.fn_mut().next_reg;
+        let (l_op, r_op) = self.compile_canonical_pair(op, left, right);
+        let jump = self.fn_mut().code.jump_unless(op_code, l_op, r_op, 0);
+        self.fn_mut().next_reg = saved;
+        jump
     }
 
-    fn patch_all(&mut self, jumps: &[Pc], target: usize) {
+    fn emit_value_branch(&mut self, expr: &Expr, on_true: bool, jumps: &mut Vec<Pc>) {
+        let saved = self.fn_mut().next_reg;
+        let r = self.compile_expr_to_reg(expr);
+        let jump = if on_true {
+            self.emit_jump_true(r, 0)
+        } else {
+            self.emit_jump_false(r, 0)
+        };
+        jumps.push(jump);
+        self.fn_mut().next_reg = saved;
+    }
+
+    pub(super) fn patch_all(&mut self, jumps: &[Pc], target: usize) {
         let code = &mut self.fn_mut().code;
         for &j in jumps {
             code.patch_jump(j, target);
@@ -127,36 +160,6 @@ impl Compiler {
         canonicalize_eq_operands(op, l_op, r_op)
     }
 
-    pub(super) fn emit_cond_jump_false(&mut self, cond: &Expr, target: Pc) -> Pc {
-        let cond = peel_parens(cond);
-        if let Expr::Binary {
-            op, left, right, ..
-        } = cond
-            && let Some(op_code) = comparison_op_code(*op)
-        {
-            let saved = self.fn_mut().next_reg;
-            let (l_op, r_op) = self.compile_canonical_pair(*op, left, right);
-            let j = self.fn_mut().code.jump_unless(op_code, l_op, r_op, target);
-            self.fn_mut().next_reg = saved;
-            return j;
-        }
-        let saved = self.fn_mut().next_reg;
-        let j = if let Expr::Unary {
-            op: UnOp::Not,
-            expr,
-            ..
-        } = cond
-        {
-            let r = self.compile_expr_to_reg(expr);
-            self.emit_jump_true(r, target)
-        } else {
-            let r = self.compile_expr_to_reg(cond);
-            self.emit_jump_false(r, target)
-        };
-        self.fn_mut().next_reg = saved;
-        j
-    }
-
     pub(super) fn emit_jump_false(&mut self, cond: Register, target: Pc) -> Pc {
         self.fn_mut()
             .code
@@ -170,12 +173,16 @@ impl Compiler {
     }
 }
 
+pub(super) fn is_eq_op(op: BinOp) -> bool {
+    matches!(op, BinOp::Eq | BinOp::Ne)
+}
+
 pub(super) fn canonicalize_eq_operands(
     op: BinOp,
     l_op: Operand,
     r_op: Operand,
 ) -> (Operand, Operand) {
-    if matches!(op, BinOp::Eq | BinOp::Ne)
+    if is_eq_op(op)
         && l_op.kind() == Some(OperandKind::Constant)
         && r_op.kind() == Some(OperandKind::Register)
     {

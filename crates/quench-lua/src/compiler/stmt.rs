@@ -244,14 +244,15 @@ impl Compiler {
         let mut exit_jumps = Vec::new();
         let mut all_terminated = else_block.is_some();
         for (i, (cond, body)) in branches.iter().enumerate() {
-            let j_false = self.emit_cond_jump_false(cond, 0);
+            let mut false_jumps = Vec::new();
+            self.emit_branch(false, cond, &mut false_jumps);
             let branch_term = self.compile_scoped_block(body)?;
             all_terminated &= branch_term;
             if !branch_term && (else_block.is_some() || i + 1 < branches.len()) {
                 exit_jumps.push(self.fn_mut().code.jump(0));
             }
             let next_pc = self.fn_mut().code.pc();
-            self.fn_mut().code.patch_jump(j_false, next_pc);
+            self.patch_all(&false_jumps, next_pc);
         }
         if let Some(blk) = else_block {
             all_terminated &= self.compile_scoped_block(blk)?;
