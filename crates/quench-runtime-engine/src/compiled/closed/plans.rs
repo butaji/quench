@@ -169,8 +169,8 @@ pub struct ClosedPlans {
     /// The definite-initialization fact of the running function (`bytecode::Initialized`), proven at the edge:
     /// a checked local row on a slot it holds is the plain row (`Operation::initialized`), with no test.
     pub initialized: Option<quench_runtime::bytecode::InitializedSlot>,
-    /// The Static truthiness of a conditional jump's register (a value the build holds whole, as `undefined` or
-    /// a closure): the jump is decided (`Operation::decided`), with no test.
+    /// The Static truthiness of a conditional jump's register under the jump's own rule (a value the build holds
+    /// whole, as `undefined` or a closure): the jump is decided (`Operation::decided`), with no test.
     pub truth: Option<bool>,
     /// The environment slot an environment-local or capture row reads or writes (`SlotAt`): a function whose
     /// closures share its locals keeps them in a record, as each closure's captures read them.

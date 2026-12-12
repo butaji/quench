@@ -151,6 +151,20 @@ pub(super) const fn host_intrinsic(index: usize) -> Option<HostIntrinsic> {
     }
 }
 
+/// The host function the realm binds as global `global`, by its index in `LUA_HOST_FUNCTIONS`.
+pub fn global_function(global: &str) -> Option<HostFunctionId> {
+    LUA_HOST_FUNCTIONS
+        .iter()
+        .position(|function| function.global == Some(global))
+        .map(|index| HostFunctionId(index as u32))
+}
+
+/// The runtime intrinsic of host function `function`: the row the VM runs for its call
+/// (`Host::host_function_intrinsic`), which a projection specializes.
+pub fn function_intrinsic(function: HostFunctionId) -> Option<HostIntrinsic> {
+    host_intrinsic(function.0 as usize)
+}
+
 /// Compile-time bitset of `LUA_HOST_FUNCTIONS` entries safe to run beside frameless lane activations.
 const HOST_BESIDE_MASK: u128 = {
     let mut mask = 0_u128;
@@ -175,6 +189,13 @@ pub(super) const fn runs_beside_activations(index: usize) -> bool {
 pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = HostFunctionId(56);
 pub(crate) const GMATCH_NEXT_ID: HostFunctionId = HostFunctionId(57);
 
+/// `tonumber`, whose answer for a value of a static subtype a projection derives (`base::host_tonumber`).
+pub const TONUMBER_ID: HostFunctionId = HostFunctionId(12);
+
+const _: () = assert!(bytes_eq(
+    LUA_HOST_FUNCTIONS[TONUMBER_ID.0 as usize].name.as_bytes(),
+    b"tonumber"
+));
 const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize].name.as_bytes(),
     b"co_wrap_call"
