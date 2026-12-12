@@ -76,7 +76,7 @@ impl ValueArena {
     /// dense, so the table's length is the live count plus the free count.
     fn read_dictionaries(
         reader: &mut crate::snapshot::Reader<'_>,
-    ) -> crate::snapshot::SnapshotResult<(Vec<Option<FxHashMap<u32, Value>>>, Vec<u32>)> {
+    ) -> crate::snapshot::SnapshotResult<(Vec<Option<super::Dictionary>>, Vec<u32>)> {
         let live = crate::snapshot::read_list(reader, |reader| {
             let id = reader.u32()?;
             let entries =
@@ -92,13 +92,13 @@ impl ValueArena {
         live: Vec<(u32, Vec<(u32, Value)>)>,
         next: usize,
         free: usize,
-    ) -> crate::snapshot::SnapshotResult<Vec<Option<FxHashMap<u32, Value>>>> {
+    ) -> crate::snapshot::SnapshotResult<Vec<Option<super::Dictionary>>> {
         if live.len() + free != next {
             return Err(crate::snapshot::SnapshotError(
                 "invalid snapshot dictionaries".into(),
             ));
         }
-        let mut slots: Vec<Option<FxHashMap<u32, Value>>> = Vec::new();
+        let mut slots: Vec<Option<super::Dictionary>> = Vec::new();
         slots.resize_with(next, || None);
         for (id, entries) in live {
             let slot = slots

@@ -290,13 +290,13 @@ impl ValueArena {
     }
 
     /// The entries of the live dictionary `id`.
-    pub(super) fn dictionary(&self, id: u32) -> &FxHashMap<u32, Value> {
+    pub(super) fn dictionary(&self, id: u32) -> &super::Dictionary {
         self.dictionaries[id as usize]
             .as_ref()
             .expect("object dictionary exists")
     }
 
-    pub(super) fn dictionary_mut(&mut self, id: u32) -> &mut FxHashMap<u32, Value> {
+    pub(super) fn dictionary_mut(&mut self, id: u32) -> &mut super::Dictionary {
         self.dictionaries[id as usize]
             .as_mut()
             .expect("object dictionary exists")

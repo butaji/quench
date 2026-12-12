@@ -221,7 +221,7 @@ impl ValueArena {
 
     pub(crate) fn memory_bytes(&self) -> usize {
         self.values.capacity() * size_of::<Value>()
-            + self.dictionaries.capacity() * size_of::<Option<FxHashMap<u32, Value>>>()
+            + self.dictionaries.capacity() * size_of::<Option<super::Dictionary>>()
             + self
                 .dictionaries
                 .iter()

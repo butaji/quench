@@ -247,6 +247,9 @@ pub(crate) struct ValueVec {
 /// or one of the empty and inline markers.
 pub(crate) const VALUE_VEC_START_BITS: u32 = START_MASK;
 /// `ValueVec::start` bits that hold the object's integrity level, and the integrity bit of a frozen
+/// A sparse array's elements by index: indices are sparse by definition, so a hash map.
+pub(crate) type Dictionary = FxHashMap<u32, Value>;
+
 /// object, whose elements no store replaces (`staged::object_encoding`).
 pub(crate) use crate::staged::object_encoding::{VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS};
 
@@ -435,7 +438,7 @@ pub(crate) struct ValueArena {
     prototype_shape_mutations: u64,
     /// Dictionary entries by dictionary id; `None` marks a released id, listed in
     /// `free_dictionaries`. The length is the next id to allocate.
-    dictionaries: Vec<Option<FxHashMap<u32, Value>>>,
+    dictionaries: Vec<Option<Dictionary>>,
     free_dictionaries: Vec<u32>,
     nursery: Nursery,
     /// Values the arena held, past its idle nursery and released runs, after the last full
