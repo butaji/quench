@@ -76,9 +76,8 @@ impl StoppedRecordSweep<'_> {
     /// property run's owner for a compaction, or for the evacuation of its young run.
     fn sweep_objects(&mut self) -> (usize, usize) {
         let flags = self.flags;
-        let dispose = |_record_id: RecordId, object: &Object| {
-            object.release_storage(self.properties)
-        };
+        let dispose =
+            |_record_id: RecordId, object: &Object| object.release_storage(self.properties);
         self.object_records.sweep_disposing(
             flags.full,
             flags.age,

@@ -20,7 +20,6 @@ impl Heap {
         self.free_by_slab.clear();
         self.free_slabs.clear();
         self.bump_bits = 0;
-        self.free_slots = 0;
         buffer_bytes::bump_view_epoch();
     }
     /// Zeroes the byte, pacing and collection counters.
@@ -71,6 +70,5 @@ impl Heap {
         self.collection_state = CollectionState::Idle;
     }
     /// Restarts the GC and memory profiles when their features are on.
-    pub(super) fn reset_profiles(&mut self) {
-    }
+    pub(super) fn reset_profiles(&mut self) {}
 }

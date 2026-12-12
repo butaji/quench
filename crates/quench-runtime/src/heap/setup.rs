@@ -175,14 +175,36 @@ impl Heap {
         }
     }
 
+    /// The slots nothing holds: the free bitmaps' bits and the bits of the claimed word not yet
+    /// taken (`bump_bits`). Derived from those bits, so no count is kept beside them.
+    pub(crate) fn free_slots(&self) -> usize {
+        self.bump_bits.count_ones() as usize
+            + self
+                .free_by_slab
+                .iter()
+                .map(FreeSlotBitmap::len)
+                .sum::<usize>()
+    }
+
+    /// The slots that hold a cell.
+    #[inline]
+    pub(crate) fn occupied_slots(&self) -> usize {
+        self.slots.len() - self.free_slots()
+    }
+
     #[inline]
     pub(crate) fn live_slots(&self) -> usize {
-        self.slots.len() - self.free_slots
-            + self
-                .record_families()
-                .iter()
-                .map(|(family, _)| family.live_count())
-                .sum::<usize>()
+        self.occupied_slots() + self.live_records()
+    }
+
+    /// The live records of every record family (`record_families`): the one enumeration the
+    /// live counts add to the occupied slots (`live_slots`, restored pacing).
+    #[inline]
+    pub(super) fn live_records(&self) -> usize {
+        self.record_families()
+            .iter()
+            .map(|(family, _)| family.live_count())
+            .sum::<usize>()
     }
 
     /// The registered prototypes, direct objects, of exact shape `shape`; none where the

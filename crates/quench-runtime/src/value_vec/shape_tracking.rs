@@ -265,7 +265,8 @@ impl ValueArena {
     /// objects keep ordinary runs from then on (`widened_shapes`). A structural widen (an
     /// added property, extras) says nothing of the shape's values and leaves it narrowable.
     pub(crate) fn keep_shape_wide(&mut self, vector: ValueVec) {
-        self.widened_shapes.insert(vector.auxiliary());
+        self.widened_shapes
+            .insert_growing(vector.auxiliary() as usize);
     }
 
     /// `widen` for a value without a narrow form (`keep_shape_wide`).

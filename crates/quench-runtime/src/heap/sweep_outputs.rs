@@ -94,18 +94,18 @@ impl StoppedStringSweep<'_> {
         let atoms = self.atoms;
         self.records.warm_before_drop(JsString::prefetch_allocation);
         // Survivors are visited only by a full sweep, which recounts the payload ledger.
-        let (live, _) =
-            self.records
-                .sweep(self.full, self.age, self.full, |record| match record {
-                    RecordSweep::Keep(_, string) => out.live_bytes += string.flat_unit_bytes(),
-                    RecordSweep::Dead(record_id, string) => {
-                        atoms.forget(record_id);
-                        out.dead_bytes += string.flat_unit_bytes();
-                        if on_worker && !string.drop_is_local() {
-                            out.rc_strings.push(string);
-                        }
+        let (live, _) = self
+            .records
+            .sweep(self.full, self.age, self.full, |record| match record {
+                RecordSweep::Keep(_, string) => out.live_bytes += string.flat_unit_bytes(),
+                RecordSweep::Dead(record_id, string) => {
+                    atoms.forget(record_id);
+                    out.dead_bytes += string.flat_unit_bytes();
+                    if on_worker && !string.drop_is_local() {
+                        out.rc_strings.push(string);
                     }
-                });
+                }
+            });
         // Small strings share no atom or record with them; their texts are payload as well.
         let (small_live, _) =
             self.small

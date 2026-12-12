@@ -44,7 +44,8 @@ impl Heap {
     /// Recomputes `store_watched` after a gate input changed: slot observation
     /// (`track_slot_representations`).
     pub(super) fn refresh_store_watch(&mut self) {
-        self.flags.set(HeapFlags::STORE_WATCHED, self.properties.tracks());
+        self.flags
+            .set(HeapFlags::STORE_WATCHED, self.properties.tracks());
     }
 
     /// The word native stores read as their gate (`JsStepHead::store_watch`): `store_watched`,

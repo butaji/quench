@@ -28,8 +28,8 @@ use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
     FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
-    PromiseCell, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord,
-    mark_bits, mark_word_if_new, weak,
+    PromiseCell, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord, mark_bits,
+    mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;

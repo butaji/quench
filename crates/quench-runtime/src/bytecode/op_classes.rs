@@ -3,40 +3,75 @@
 
 use super::{ControlFlowLayout, Decoder, FieldLayout, GenericStep, ImmediateLayout, Op, Traits};
 
-impl Op {
-    /// A leaf record that only moves or computes an immediate value.  // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate this family of predicates from the opcodes! trait columns in op_catalog.rs, not hand-written Traits bit reads.
-    pub(crate) const fn is_leaf_value(self) -> bool {
-        self.traits().has(Traits::LEAF_VALUE)
-    }
+/// Predicates that each read one trait column of the opcode catalog (`Traits`): the body is
+/// generated from the column, so no predicate repeats the bit read by hand.
+macro_rules! trait_predicates {
+    ($($(#[$attr:meta])* $vis:vis $method:ident => $column:ident),+ $(,)?) => {
+        impl Op { $(
+            $(#[$attr])*
+            $vis const fn $method(self) -> bool { self.traits().has(Traits::$column) }
+        )+ }
+    };
+}
 
+trait_predicates! {
+    // AUDIT(TOD-2539 #35) open work order (do it, then delete this comment; never delete it unfixed): Generate this family of predicates from the opcodes! trait columns in op_catalog.rs, not hand-written Traits bit reads.
+    /// A leaf record that only moves or computes an immediate value.
+    pub(crate) is_leaf_value => LEAF_VALUE,
     /// A branch a leaf may hold.
-    pub(crate) const fn is_leaf_jump(self) -> bool {
-        self.traits().has(Traits::LEAF_JUMP)
-    }
-
+    pub(crate) is_leaf_jump => LEAF_JUMP,
     /// A binary record a leaf admits with register or constant operands.
-    pub(crate) const fn is_leaf_binary(self) -> bool {
-        self.traits().has(Traits::LEAF_BINARY)
-    }
-
+    pub(crate) is_leaf_binary => LEAF_BINARY,
     /// A record that makes a closure.
-    pub(crate) const fn makes_closure(self) -> bool {
-        self.traits().has(Traits::MAKES_CLOSURE)
-    }
+    pub(crate) makes_closure => MAKES_CLOSURE,
+    /// A branch on a binary comparison of two operands.
+    pub compares_and_jumps => FUSED_BINARY_JUMP,
+    /// A copy of register B into the result register, and nothing else.
+    pub copies_register => REGISTER_COPY,
+    /// An op whose step binds the frame's `this` (`super()`).
+    pub binds_this => BINDS_THIS,
+    /// An op an inlined callee's unit holds by its own rewrite or an exit rather than by renaming.
+    pub is_unit_rewritten => UNIT_REWRITTEN,
+    /// An op whose result may be an arbitrary boxed value (a capture, field, element or global name read).
+    pub boxes_result => BOXED_RESULT,
+    /// An op that always completes abruptly, raising its operand: no row follows it, and a handler
+    /// of its function may take it.
+    pub raises => RAISES,
+    /// A suspension point: an `await`, or a `yield` (or `yield*`) of a generator.
+    pub suspends => SUSPENSION_POINT,
+    /// A binary operation whose arithmetic `binary_operator` names.
+    pub is_binary_arithmetic => ARITHMETIC_BINARY,
+    /// An access that reads its object register as an indexed receiver.
+    pub(crate) is_indexed_access => INDEXED_RECEIVER,
+    /// A store to an indexed element, which a compiled loop lowers in place or leaves.
+    pub stores_element => ELEMENT_STORE,
+    /// A store to a binding by name.
+    pub stores_name => NAME_STORE,
+    /// A load of a binding by name.
+    pub loads_name => NAME_LOAD,
+    /// A read of the activation's passed arguments.
+    pub reads_arguments => ARGUMENTS_READ,
+    /// A call through a callee register, with a window or a spread array of arguments.
+    pub is_ordinary_call => ORDINARY_CALL,
+    /// An instruction that captures the current environment: a closure or an environment clone.
+    pub captures_environment => ENVIRONMENT_CAPTURE,
+    /// A conditional branch on a register's truthiness.
+    pub is_truthiness_jump => TRUTHINESS_JUMP,
+    /// A load or store of a captured slot.
+    pub addresses_capture => CAPTURE_ACCESS,
+    /// A load or store of an environment-resident local.
+    pub(crate) addresses_env_local => ENV_LOCAL_ACCESS,
+    /// A load of a frame-resident local.
+    pub loads_frame_local => FRAME_LOCAL_LOAD,
+    /// A frame local access that capture layout can move into the environment.
+    #[quench_macros::test_visible]
+    pub(crate) is_relocatable_local_access => RELOCATABLE_LOCAL,
+}
 
+impl Op {
     /// A JavaScript conditional branch on a value or a binary comparison.
     pub(crate) const fn is_js_conditional_jump(self) -> bool {
         self.is_truthiness_jump() || self.compares_and_jumps()
-    }
-
-    /// A branch on a binary comparison of two operands.
-    pub const fn compares_and_jumps(self) -> bool {
-        self.traits().has(Traits::FUSED_BINARY_JUMP)
-    }
-
-    /// A copy of register B into the result register, and nothing else.
-    pub const fn copies_register(self) -> bool {
-        self.traits().has(Traits::REGISTER_COPY)
     }
 
     /// A general step a b-jit body's helper makes in place (`body_general_step`): one that only continues,
@@ -70,67 +105,10 @@ impl Op {
         self.owned_step().is_some()
     }
 
-    /// An op whose step binds the frame's `this` (`super()`).
-    pub const fn binds_this(self) -> bool {
-        self.traits().has(Traits::BINDS_THIS)
-    }
-
-    /// An op an inlined callee's unit holds by its own rewrite or an exit rather than by renaming.
-    pub const fn is_unit_rewritten(self) -> bool {
-        self.traits().has(Traits::UNIT_REWRITTEN)
-    }
-
-    /// An op whose result may be an arbitrary boxed value (a capture, field, element or global name read).
-    pub const fn boxes_result(self) -> bool {
-        self.traits().has(Traits::BOXED_RESULT)
-    }
-
-    /// An op that always completes abruptly, raising its operand: no row follows it, and a handler
-    /// of its function may take it.
-    pub const fn raises(self) -> bool {
-        self.traits().has(Traits::RAISES)
-    }
-
     /// A call form that activates a script function: the plain call, the method, known, array, spread and
     /// forwarding calls, and the construction (the catalog's `Call` control flow).
     pub const fn makes_script_call(self) -> bool {
         matches!(self.control_flow_layout(), ControlFlowLayout::Call)
-    }
-
-    /// A suspension point: an `await`, or a `yield` (or `yield*`) of a generator.
-    pub const fn suspends(self) -> bool {
-        self.traits().has(Traits::SUSPENSION_POINT)
-    }
-
-    /// A binary operation whose arithmetic `binary_operator` names.
-    pub const fn is_binary_arithmetic(self) -> bool {
-        self.traits()
-            .has(crate::bytecode::Traits::ARITHMETIC_BINARY)
-    }
-
-    /// An access that reads its object register as an indexed receiver.
-    pub(crate) const fn is_indexed_access(self) -> bool {
-        self.traits().has(Traits::INDEXED_RECEIVER)
-    }
-
-    /// A store to an indexed element, which a compiled loop lowers in place or leaves.
-    pub const fn stores_element(self) -> bool {
-        self.traits().has(Traits::ELEMENT_STORE)
-    }
-
-    /// An instruction that names a frame or environment local slot.
-    pub(crate) const fn addresses_local_slot(self) -> bool {
-        self.loads_frame_local() || self.addresses_env_local()
-    }
-
-    /// A store to a binding by name.
-    pub const fn stores_name(self) -> bool {
-        self.traits().has(Traits::NAME_STORE)
-    }
-
-    /// A load of a binding by name.
-    pub const fn loads_name(self) -> bool {
-        self.traits().has(Traits::NAME_LOAD)
     }
 
     /// A load by name that throws for an unresolvable binding (every one but `typeof`'s).
@@ -143,45 +121,9 @@ impl Op {
         self.loads_name() && !self.is_throwing_name_load()
     }
 
-    /// A read of the activation's passed arguments.
-    pub const fn reads_arguments(self) -> bool {
-        self.traits().has(Traits::ARGUMENTS_READ)
-    }
-
-    /// A call through a callee register, with a window or a spread array of arguments.
-    pub const fn is_ordinary_call(self) -> bool {
-        self.traits().has(Traits::ORDINARY_CALL)
-    }
-
-    /// An instruction that captures the current environment: a closure or an environment clone.
-    pub const fn captures_environment(self) -> bool {
-        self.traits().has(Traits::ENVIRONMENT_CAPTURE)
-    }
-
-    /// A conditional branch on a register's truthiness.
-    pub const fn is_truthiness_jump(self) -> bool {
-        self.traits().has(Traits::JUMPS_ON_FALSE) || self.traits().has(Traits::JUMPS_ON_TRUE)
-    }
-
-    /// A load or store of a captured slot.
-    pub const fn addresses_capture(self) -> bool {
-        self.traits().has(Traits::CAPTURE_ACCESS)
-    }
-
-    /// A load or store of an environment-resident local.
-    pub(crate) const fn addresses_env_local(self) -> bool {
-        self.traits().has(Traits::ENV_LOCAL_ACCESS)
-    }
-
-    /// A load of a frame-resident local.
-    pub const fn loads_frame_local(self) -> bool {
-        self.traits().has(Traits::FRAME_LOCAL_LOAD)
-    }
-
-    /// A frame local access that capture layout can move into the environment.
-    #[quench_macros::test_visible]
-    pub(crate) const fn is_relocatable_local_access(self) -> bool {
-        self.traits().has(Traits::RELOCATABLE_LOCAL)
+    /// An instruction that names a frame or environment local slot.
+    pub(crate) const fn addresses_local_slot(self) -> bool {
+        self.loads_frame_local() || self.addresses_env_local()
     }
 }
 
