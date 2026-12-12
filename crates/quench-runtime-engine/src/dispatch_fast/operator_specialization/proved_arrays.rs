@@ -111,11 +111,10 @@ fn loop_ranges(decoded: &[WideInstruction]) -> Vec<std::ops::RangeInclusive<usiz
     decoded
         .iter()
         .enumerate()
-        .filter(|(pc, instruction)| {
-            instruction.op().immediate_role() == ImmediateRole::JumpTarget
-                && instruction.imm() as usize <= *pc
+        .filter_map(|(pc, instruction)| {
+            let target = instruction.immediate_as(ImmediateRole::JumpTarget)? as usize;
+            (target <= pc).then(|| target..=pc)
         })
-        .map(|(pc, instruction)| instruction.imm() as usize..=pc)
         .collect()
 }
 

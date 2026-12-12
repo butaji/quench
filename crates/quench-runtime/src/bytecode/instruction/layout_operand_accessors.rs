@@ -4,6 +4,23 @@
 macro_rules! layout_operand_accessors {
     ($instruction:ty) => {
         impl $instruction {
+            /// The immediate, where the opcode's immediate is `role` (`Op::immediate_role`): the
+            /// read of a record whose opcode is not yet proved, `None` for any other opcode.
+            #[inline]
+            pub fn immediate_as(self, role: ImmediateRole) -> Option<u32> {
+                (self.op().immediate_role() == role).then(|| self.imm())
+            }
+
+            /// The register in `field`, where the opcode's layout makes it one
+            /// (`FieldLayout::is_register_field`): `None` for any other opcode.
+            #[inline]
+            pub fn register_in(self, field: InstructionField) -> Option<Register> {
+                self.op()
+                    .field_layout(field)
+                    .is_register_field()
+                    .then(|| self.field_value(field))
+            }
+
             #[allow(dead_code)]
             #[inline]
             pub fn register_c(self) -> Register {
