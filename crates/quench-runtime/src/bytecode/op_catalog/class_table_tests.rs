@@ -9,8 +9,8 @@ fn catalog_tables_are_compact_and_the_runtime_uses_direct_predicates() {
     assert_eq!(core::mem::size_of::<Traits>(), 32);
     let bytes = Op::COUNT * (core::mem::size_of::<Class>() + core::mem::size_of::<Traits>());
     assert!(bytes <= 16384, "catalog tables take {bytes} bytes");
-    assert!(Op::Call.class().eq(Class::Call) && !Op::Return.class().eq(Class::Call));
-    assert!(Op::Return.class().eq(Class::Return) && !Op::Call.class().eq(Class::Return));
+    assert!(Op::Call.class() == Class::Call && Op::Return.class() != Class::Call);
+    assert!(Op::Return.class() == Class::Return && Op::Call.class() != Class::Return);
 }
 
 /// The opcodes whose traits include `role`, in table order.
