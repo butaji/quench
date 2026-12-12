@@ -5,11 +5,11 @@
 //! names. Context-insensitive (0-CFA: Shivers, "Control-Flow Analysis of Higher-Order Languages",
 //! 1991): one summary per function, widened as the block frames are.
 
-use super::DecodeContext;
-use super::abstract_calls::{Passed, entered};
+use super::abstract_calls::{entered, Passed};
 use super::abstract_flow::{self, Solved};
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
+use super::DecodeContext;
 use crate::bytecode::ResidualProgram;
 use crate::typed_ir::WIDENING_ROUNDS;
 
@@ -74,7 +74,7 @@ impl Calls {
         }
         self.rounds[index] += 1;
         if self.rounds[index] > u32::from(WIDENING_ROUNDS) {
-            joined = Slot::ANY;
+            joined = joined.widened(before);
         }
         self.returned[index] = joined;
         for &caller in &self.callers[index] {
@@ -109,14 +109,7 @@ pub fn solve(
             abstract_flow::solve((stage, &mut calls), program, context, (index as u32, entry));
         calls.returns(stage, index, function.returned);
         solved[index] = Some(function);
-        let anything = Passed {
-            listed: Vec::new(),
-            rest: Slot::ANY,
-        };
-        for released in stage.take_released() {
-            let any = entered(stage, program, (Slot::ANY, &anything), released);
-            calls.enter(stage, released, any);
-        }
+        enter_released(stage, program, &mut calls);
         // The store is the program's: a cell that grew may change what any solved function read.
         if stage.grew() {
             for (index, done) in solved.iter().enumerate() {
@@ -127,4 +120,18 @@ pub fn solve(
         }
     }
     solved
+}
+
+/// A function whose closure was released may be called by anything with anything.
+#[cold]
+fn enter_released(stage: &mut Abstract, program: &ResidualProgram, calls: &mut Calls) {
+    let anything = Passed {
+        listed: Vec::new(),
+        rest: Slot::ANY,
+    };
+    for released in stage.take_released() {
+        let any = entered(stage, program, (Slot::ANY, &anything), released);
+        calls.enter(stage, released, any);
+        calls.pass_extras(stage, program, released, &anything);
+    }
 }

@@ -246,6 +246,19 @@ impl<'a> NativeContext<'a> {
     }
 
     /// Apply ToBoolean without invoking guest coercion hooks.
+    /// Orders `items` so none is "less" than one before it: less is `comparator(a, b)`'s truth
+    /// under `truth`, or the `<` operator without a comparator. Each comparison is one prepared
+    /// call, holding no root.
+    pub fn sort_by_less(
+        &mut self,
+        items: &mut [RootId],
+        comparator: Option<RootId>,
+        truth: crate::staged::TruthRule,
+    ) -> Result<(), RootedError> {
+        let result = self.vm.embedding_sort_by_less(items, comparator, truth);
+        result.map_err(|error| self.error(error))
+    }
+
     pub fn truthy_rooted(&mut self, root: RootId) -> Result<bool, RootedError> {
         self.vm
             .embedding_truthy(root)

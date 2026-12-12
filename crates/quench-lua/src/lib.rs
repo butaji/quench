@@ -80,7 +80,7 @@ fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
         }
     }
     let script = args.get(i).cloned();
-    let script_args = if i + 1 <= args.len() { args[i + usize::from(script.is_some())..].to_vec() } else { Vec::new() };
+    let script_args = if i < args.len() { args[i + usize::from(script.is_some())..].to_vec() } else { Vec::new() };
     Ok(CliOptions { mode: chosen_mode.unwrap_or_default(), evals, script, script_args, help: false })
 }
 
