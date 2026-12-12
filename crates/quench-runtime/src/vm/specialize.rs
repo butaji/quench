@@ -20,7 +20,7 @@ mod tests {
     use crate::typed_ir::Division;
 
     #[test]
-    fn only_the_online_division_folds_stable_facts() {
+    fn stable_facts_fold_unless_offline_and_sites_fold_only_online() {
         assert!(Division::Online.folds(BindingTime::Stable));
         assert!(
             Division::Frozen.folds(BindingTime::Stable),
