@@ -41,7 +41,7 @@ const LUA_METATABLES: &[(&str, Expect)] = &[
     ("lua_class_methods.lua", Expect::Rows),
     (
         "lua_metatable_hooks.lua",
-        Expect::Declines("a metatable of the fields"),
+        Expect::Declines("a metatable of the hooks"),
     ),
     ("lua_metatable_late.lua", Expect::Declines("may read before")),
 ];

@@ -85,8 +85,9 @@ fn born_class(
         .ok_or_else(|| "setmetatable of a table some code may read before it".into())
 }
 
-/// The table `__index` names in a metatable of kind `metatable`, whose one field it is; `None` where no round has
-/// joined it yet.
+/// The table `__index` names in a metatable of kind `metatable`, where `__index` is the metatable's one metamethod
+/// (`METAMETHOD_NAMES`); its other fields are the class's own, which a table that is its own prototype reads as
+/// ordinary fields. `None` where no round has joined it yet.
 fn index_table(cx: &Context<'_>, metatable: &Val) -> Result<Option<u32>, String> {
     let class = match metatable {
         Val::Unset => return Ok(None),
@@ -96,16 +97,23 @@ fn index_table(cx: &Context<'_>, metatable: &Val) -> Result<Option<u32>, String>
     let index = quench_lua::stdlib::METAMETHOD_NAMES[MetaHook::Index as usize];
     let fields = cx.facts.classes.get(class as usize).map_or(&[][..], Vec::as_slice);
     let name = |atom: u32| cx.program.atoms.get(atom as usize);
-    match fields {
+    let hooks: Vec<(u32, Val)> = fields
+        .iter()
+        .filter(|(atom, _)| {
+            name(*atom).is_some_and(|field| quench_lua::stdlib::METAMETHOD_NAMES.contains(&field))
+        })
+        .copied()
+        .collect();
+    match hooks.as_slice() {
         [] if !cx.facts.settled() => Ok(None),
         [(atom, Val::Object(table))] if name(*atom) == Some(index) => Ok(Some(*table)),
         [(atom, Val::Unset)] if name(*atom) == Some(index) => Ok(None),
         [(atom, kind)] if name(*atom) == Some(index) => {
             Err(format!("a metatable whose __index is {kind:?}"))
         }
-        fields => Err(format!(
-            "a metatable of the fields {:?}",
-            fields.iter().map(|(atom, _)| name(*atom)).collect::<Vec<_>>()
+        hooks => Err(format!(
+            "a metatable of the hooks {:?}",
+            hooks.iter().map(|(atom, _)| name(*atom)).collect::<Vec<_>>()
         )),
     }
 }
