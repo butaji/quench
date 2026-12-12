@@ -98,18 +98,38 @@ impl Vm {
             return;
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
-        let shadows_nil = if !proto.is_null() {
-            self.purge_undefined_named_properties(proto);
-            let shadows = self.mark_prototype_shape_atoms(proto);
-            self.heap.mark_prototype(proto);
-            shadows
-        } else {
-            false
+        let already_proto = !proto.is_null()
+            && self
+                .object_data(proto)
+                .is_some_and(Object::was_used_as_prototype);
+        let shadows_nil = match (!proto.is_null(), already_proto && keeps_shape) {
+            (true, false) => {
+                if !already_proto {
+                    self.purge_undefined_named_properties(proto);
+                    self.heap.mark_prototype(proto);
+                }
+                self.mark_prototype_shape_atoms(proto)
+            }
+            _ => false,
         };
         self.object_data_mut(target)
             .expect("target object")
             .set_proto(proto);
         self.invalidate_after_meta_prototype_change(target, keeps_shape, shadows_nil);
+    }
+
+    fn has_undefined_named_slot(&self, target: Value) -> bool {
+        let Some(data) = self.object_data(target) else {
+            return false;
+        };
+        if self.shape_is_dictionary(data.shape()) {
+            return true;
+        }
+        let len = self.shapes[data.shape() as usize].storage_len();
+        (0..len).any(|slot| {
+            self.slot_data_value(data, slot)
+                .is_some_and(Value::is_undefined)
+        })
     }
 
     fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {
@@ -125,12 +145,18 @@ impl Vm {
     }
 
     fn purge_undefined_named_properties(&mut self, target: Value) {
+        if !self.has_undefined_named_slot(target) {
+            return;
+        }
         for atom in self.undefined_named_atoms(target).into_iter().rev() {
             self.delete_typed_named_property(target, atom);
         }
     }
 
     fn purge_shadowing_undefined_properties(&mut self, target: Value) {
+        if !self.has_undefined_named_slot(target) {
+            return;
+        }
         let undefined_atoms = self.undefined_named_atoms(target);
         if undefined_atoms.is_empty() {
             return;

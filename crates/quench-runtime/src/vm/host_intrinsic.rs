@@ -16,6 +16,7 @@ const CONCAT_END_ARG: usize = 3;
 const SLICE_MIN_ARGS: usize = 2;
 const SLICE_MAX_ARGS: usize = 3;
 const SLICE_END_ARG: usize = 2;
+const SETMETA_MIN_ARGS: usize = 2;
 const FIRST_ONE_BASED: i64 = 1;
 const LAST_INDEX_SENTINEL: i64 = -1;
 
@@ -74,6 +75,8 @@ impl Vm {
             HostIntrinsic::SequenceConcatOneBased => self.intrinsic_sequence_concat_one_based(args),
             HostIntrinsic::SequenceAppendOneBased => self.intrinsic_sequence_append_one_based(args),
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
+            HostIntrinsic::AssertTruthy => self.intrinsic_assert_truthy(args),
+            HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
             _ => None,
         }
     }
@@ -290,6 +293,30 @@ impl Vm {
         })?;
         self.reset_extra_returns_if_set();
         Some(sliced)
+    }
+
+    fn intrinsic_assert_truthy(&mut self, args: &[Value]) -> Option<Value> {
+        let cond = *args.first()?;
+        if !self.truthy(cond) {
+            return None;
+        }
+        Some(self.set_return_values(args))
+    }
+
+    fn intrinsic_set_meta_descriptor(&mut self, args: &[Value]) -> Option<Value> {
+        if args.len() < SETMETA_MIN_ARGS {
+            return None;
+        }
+        let (tbl, mt) = (args[0], args[1]);
+        if self.object_data(tbl)?.has_meta_descriptor() {
+            return None;
+        }
+        if !mt.is_undefined() && !mt.is_null() && self.object_data(mt).is_none() {
+            return None;
+        }
+        self.set_meta_descriptor(tbl, mt).ok()?;
+        self.reset_extra_returns_if_set();
+        Some(tbl)
     }
 }
 

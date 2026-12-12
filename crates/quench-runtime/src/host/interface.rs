@@ -17,6 +17,8 @@ pub enum HostIntrinsic {
     SequenceConcatOneBased,
     SequenceAppendOneBased,
     StringSliceOneBased,
+    AssertTruthy,
+    SetMetaDescriptor,
 }
 
 pub trait Host: core::any::Any {
