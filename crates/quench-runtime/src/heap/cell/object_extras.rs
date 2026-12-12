@@ -71,6 +71,19 @@ pub(super) struct RareExtras {
     pub(super) value_keys: Option<Box<ValueKeyMap>>,
     /// The index keys its dense elements leave out (`Object::sparse`).
     pub(super) sparse: Option<Box<crate::heap::SparseElements>>,
+    /// A metatable's hooks, as its first attachment derived them (`Vm::descriptor_hooks`).
+    pub(super) descriptor_hooks: Option<DescriptorHooks>,
+}
+
+/// What a metatable's `__index` and `__newindex` slots hold, for each attachment to read: fixed
+/// from its marking until a write of either hook drops it (`Vm::note_meta_descriptor_write`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DescriptorHooks {
+    /// The `__index` hook where it is a table, which becomes the prototype of each table the
+    /// metatable is attached to.
+    pub(crate) index_table: Option<Value>,
+    /// Whether a `__newindex` hook is present.
+    pub(crate) has_newindex: bool,
 }
 
 impl ObjectExtras {

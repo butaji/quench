@@ -1,5 +1,5 @@
-use super::{LoopRegion, MAX_REGION_INSTRUCTIONS, Register, Value, WideInstruction, empty_table};
-use std::collections::{BTreeMap, BTreeSet};
+use super::lifetime::unroled_region;
+use super::{LoopRegion, MAX_REGION_INSTRUCTIONS, Value, WideInstruction};
 
 #[quench_macros::ext(LoopRegionOps4)]
 impl LoopRegion {
@@ -51,29 +51,9 @@ impl LoopRegion {
         let backedge =
             header.checked_add(u32::try_from(instructions.len().checked_sub(1)?).ok()?)?;
         let live = live?.clone();
-        let len = instructions.len();
         Some(Self {
-            stencil_only: false,
-            header,
-            backedge,
-            numbers: Vec::<Register>::new(),
-            tagged: Vec::new(),
-            arrays: Vec::new(),
-            captures: Vec::new(),
-            stored_captures: Vec::new(),
-            fields: Vec::new(),
-            field_reads: empty_table(len),
-            dynamic_field_reads: empty_table(len),
-            dynamic_arrays: BTreeSet::new(),
-            field_stores: empty_table(len),
-            dynamic_field_stores: empty_table(len),
-            field_store_sites: Vec::new(),
-            held: BTreeMap::new(),
-            identity_branches: empty_table(len),
-            instructions,
             constants: constants.iter().map(|value| value.as_number()).collect(),
-            live: Some(live),
-            inlining: None,
+            ..unroled_region(header, backedge, instructions, Some(live))
         })
     }
 }

@@ -270,10 +270,17 @@ impl Vm {
         if !self.object_data(object).is_some_and(Object::is_meta_descriptor) {
             return;
         }
-        if key == PropertyKey::string(atoms[MetaHook::Index.index()]) {
+        let index = PropertyKey::string(atoms[MetaHook::Index.index()]);
+        let new_index = PropertyKey::string(atoms[MetaHook::NewIndex.index()]);
+        if key == index || key == new_index {
+            self.object_data_mut(object)
+                .expect("descriptor checked as object")
+                .drop_descriptor_hooks();
+        }
+        if key == index {
             self.note_primitive_meta_index_write(object);
             self.record_meta_index_mutation();
-        } else if key == PropertyKey::string(atoms[MetaHook::NewIndex.index()]) {
+        } else if key == new_index {
             self.record_meta_newindex_installed();
         } else if key == PropertyKey::string(atoms[MetaHook::Eq.index()]) {
             self.atom.meta_hooks.eq_installed = true;

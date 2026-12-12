@@ -122,28 +122,15 @@ pub(crate) fn plan(
     let add = decoded.add.ok_or("add: no site")?;
     let (value, value_hole) = operand(&layout.homes, decoded.a);
     let (object, object_hole) = operand(&layout.homes, decoded.base.map(Source::Register));
-    if value != Place::Mem || object != Place::Mem {
-        return slow.map_or_else(|| steps::leave(pc), Ok);
-    }
-    let row = HeapRow {
-        heap: add.heap(),
-        dst: Place::Mem,
-        a: Place::Mem,
-        b: Place::Mem,
-        entry: add.site.link.is_some(),
-    };
-    let mut run = Planned::single(
-        base_rows::stencil(row)?,
-        add.holes(object_hole, value_hole),
-        Some(pc + 1),
-        slow.is_none().then_some(pc),
-    );
-    Ok(match slow {
-        Some(slow) => {
-            run.exits = vec![Exit::Ahead(1)];
-            steps::behind(run, slow)
-        }
-        None => run,
+    memory_row_run(pc, slow, value == Place::Mem && object == Place::Mem, || {
+        let row = HeapRow {
+            heap: add.heap(),
+            dst: Place::Mem,
+            a: Place::Mem,
+            b: Place::Mem,
+            entry: add.site.link.is_some(),
+        };
+        Ok((base_rows::stencil(row)?, add.holes(object_hole, value_hole)))
     })
 }
 
@@ -191,4 +178,28 @@ mod tests {
         );
         assert_eq!(add(None).chain(), None);
     }
+}
+
+/// The run of a heap row at `pc` (`adds`, `names`): its fast arm is the `row` stencil and holes, whose hit hops to
+/// the next instruction and whose miss enters `slow`, laid out behind it, or with none leaves at `pc`
+/// (`Step::Guard`). An operand not in memory (`in_memory` false) leaves the row no fast arm: the slow arm alone,
+/// or the leave.
+pub(super) fn memory_row_run(
+    pc: u32,
+    slow: Option<Planned>,
+    in_memory: bool,
+    row: impl FnOnce() -> Result<(&'static Stencil, [u64; HOLES]), String>,
+) -> Result<Planned, String> {
+    if !in_memory {
+        return slow.map_or_else(|| steps::leave(pc), Ok);
+    }
+    let (stencil, holes) = row()?;
+    let mut run = Planned::single(stencil, holes, Some(pc + 1), slow.is_none().then_some(pc));
+    Ok(match slow {
+        Some(slow) => {
+            run.exits = vec![Exit::Ahead(1)];
+            steps::behind(run, slow)
+        }
+        None => run,
+    })
 }

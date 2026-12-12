@@ -18,7 +18,6 @@ fn direct_record(
         proven_args,
         callee: facts.callee,
         cell: facts.cell as u64,
-        expected: facts.validity,
         call: facts.call,
         caller_base: facts.caller_base,
         packed,

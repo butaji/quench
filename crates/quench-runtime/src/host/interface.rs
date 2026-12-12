@@ -21,6 +21,8 @@ pub enum HostIntrinsic {
     SequenceConcatOneBased,
     SequenceAppendOneBased,
     StringSliceOneBased,
+    /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
+    /// present metatable, or an argument of another type, is left to the host function.
     SetMetaDescriptor,
 }
 

@@ -79,7 +79,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            immutable_data_attributes(),
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DisplayNames")?;
@@ -234,16 +234,6 @@ impl Vm {
     }
 }
 
-pub(crate) fn immutable_data_attributes() -> PropertyAttributes {
-    PropertyAttributes {
-        writable: false,
-        enumerable: false,
-        configurable: false,
-        accessor: false,
-        getter: None,
-        setter: None,
-    }
-}
 
 fn valid_display_name_code(code: &str, kind: &str) -> bool {
     match kind {

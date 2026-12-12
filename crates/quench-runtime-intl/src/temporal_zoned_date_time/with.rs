@@ -37,16 +37,11 @@ impl Vm {
             Some(Cell::TemporalZonedDateTime { .. }) => "iso8601".to_owned(),
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds: record_epoch,
-                time_zone: record_time_zone,
-                calendar,
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds: record_epoch,
+            time_zone: record_time_zone,
+            calendar,
+        })
     }
 
     fn temporal_zoned_date_time_with_plain_time(
@@ -66,16 +61,11 @@ impl Vm {
         if epoch.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
         }
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds: epoch,
-                time_zone: receiver.time_zone,
-                calendar: receiver.calendar,
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds: epoch,
+            time_zone: receiver.time_zone,
+            calendar: receiver.calendar,
+        })
     }
 
     /// The epoch nanoseconds of a ZonedDateTime whose time is replaced by a PlainTime or a time
@@ -133,16 +123,11 @@ impl Vm {
         self.check_zoned_with_fields(p, &supplied)?;
         let (epoch_nanoseconds, calendar) =
             self.zoned_with_resolved(p, &receiver, &supplied, &options)?;
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds,
-                time_zone: receiver.time_zone,
-                calendar,
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone: receiver.time_zone,
+            calendar,
+        })
     }
 
     /// Rejects a ZonedDateTime.with object that supplies no field, or an invalid offset.
@@ -221,7 +206,7 @@ impl Vm {
 }
 
 /// The hour, minute, second, and sub-second fields of a zoned field array.
-fn clock_fields(fields: [i32; 9]) -> [i32; ZONED_TIME_FIELD_COUNT] {
+pub(super) fn clock_fields(fields: [i32; 9]) -> [i32; ZONED_TIME_FIELD_COUNT] {
     let [
         _,
         _,

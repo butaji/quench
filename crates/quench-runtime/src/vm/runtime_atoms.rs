@@ -10,7 +10,7 @@ pub(in crate::vm) fn fresh_random_seed() -> u64 {
     if let Some(seed) = crate::clock::fixed_random_seed() {
         return seed;
     }
-    std::collections::hash_map::RandomState::new().hash_one(std::time::SystemTime::now()) | 1
+    std::collections::hash_map::RandomState::new().hash_one(crate::clock::system_now()) | 1
 }
 
 pub const ROOT_FUNCTION_ID: u32 = 0;

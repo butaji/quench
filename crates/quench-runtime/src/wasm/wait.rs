@@ -97,7 +97,6 @@ impl SharedMemory {
 mod tests {
     use super::*;
     use std::sync::mpsc;
-    use std::time::Instant;
 
     const REGISTRATION_DEADLINE: Duration = Duration::from_secs(2);
     const WORKER_TIMEOUT_NS: i64 = 5_000_000_000;
@@ -152,7 +151,7 @@ mod tests {
 
     /// Whether both waiters register on `memory` before the registration deadline.
     fn waiters_register(memory: &SharedMemory) -> bool {
-        let started = Instant::now();
+        let started = crate::clock::host_instant();
         loop {
             if memory.0.waiter_count() == 2 {
                 return true;

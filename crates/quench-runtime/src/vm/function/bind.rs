@@ -13,15 +13,6 @@ fn bound_length(target_length: Value, bound_count: f64) -> f64 {
     }
 }
 
-/// A bound function's own `length` and `name`: read-only, not enumerable, configurable.
-const BOUND_FUNCTION_NAMED_ATTRIBUTES: PropertyAttributes = PropertyAttributes {
-    writable: false,
-    enumerable: false,
-    configurable: true,
-    accessor: false,
-    getter: None,
-    setter: None,
-};
 
 /// What `bind_function` reads from the target and the call's arguments before it makes the
 /// bound function's object.
@@ -154,13 +145,13 @@ impl Vm {
             function,
             length_atom,
             Value::number(parts.length),
-            BOUND_FUNCTION_NAMED_ATTRIBUTES,
+            PropertyAttributes::READ_ONLY,
         )?;
         self.set_property_with_attributes(
             function,
             self.atom.runtime.name,
             parts.name,
-            BOUND_FUNCTION_NAMED_ATTRIBUTES,
+            PropertyAttributes::READ_ONLY,
         )?;
         self.capture_function_name_for_atom(function, parts.name_atom);
         let shape_of = |vm: &Self, object: Value| {

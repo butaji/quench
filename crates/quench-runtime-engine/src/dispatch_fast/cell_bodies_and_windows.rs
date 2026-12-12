@@ -310,7 +310,24 @@ fn push_script_activation(
     record: quench_runtime::staged::call_keeping::KeepingRecord,
     completion: Completion,
 ) {
-    let activation = Activation::of_parts(
+    let activation = script_activation(cx, r, ip, target, record, completion);
+    let stack = &mut vm.lane_stack;
+    // SAFETY: the capacity check above leaves room for the activation.
+    unsafe { stack.push_activation(activation, callee_registers.0) };
+}
+
+/// The activation of `target`'s call from `ip` in the caller's registers `r`, over the script `record` the
+/// callee's window holds, completing as `completion`. The callee's base and program are the lane's.
+#[inline(always)]
+pub(super) fn script_activation(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    record: quench_runtime::staged::call_keeping::KeepingRecord,
+    completion: Completion,
+) -> Activation {
+    Activation::of_parts(
         target.function,
         ip,
         unsafe { (*cx).base },
@@ -325,10 +342,34 @@ fn push_script_activation(
             environment: false,
             record: std::ptr::null_mut(),
         }),
-    );
-    let stack = &mut vm.lane_stack;
-    // SAFETY: the capacity check above leaves room for the activation.
-    unsafe { stack.push_activation(activation, callee_registers.0) };
+    )
+}
+
+/// Makes `callee_registers` the running context's registers, with the base of `target`'s view, and returns that
+/// base (`entry_record` picks the record the callee starts at from it).
+#[inline(always)]
+pub(super) fn enter_callee_frame(
+    cx: *mut LaneContext,
+    target: &ScriptCallTarget,
+    callee_registers: Registers,
+) -> Ip {
+    // SAFETY: the program store keeps a derived view alive with its program.
+    let base = unsafe { (*target.view).records() };
+    unsafe {
+        (*cx).registers = callee_registers;
+        (*cx).base = base;
+    }
+    base
+}
+
+/// The record a callee starts at: its base for a construction, else its view's start.
+#[inline(always)]
+pub(super) fn entry_record(target: &ScriptCallTarget, base: Ip, constructs: bool) -> Ip {
+    if constructs {
+        base
+    } else {
+        unsafe { (*target.view).start() }
+    }
 }
 
 /// Makes `callee_registers` the running context's, with `target`'s environment and captures, and
@@ -344,12 +385,7 @@ fn enter_script_context<const COUNTED: bool>(
     cross: bool,
     constructs: bool,
 ) -> Ip {
-    // SAFETY: the program store keeps a derived view alive with its program.
-    let base = unsafe { (*target.view).records() };
-    unsafe {
-        (*cx).registers = callee_registers;
-        (*cx).base = base;
-    }
+    let base = enter_callee_frame(cx, target, callee_registers);
     callee_registers.set_env(target.env);
     callee_registers.set_capture(target.capture);
     if cross {
@@ -361,11 +397,7 @@ fn enter_script_context<const COUNTED: bool>(
         vm.programs
             .record_js_jit_lane_entry(target.program(), target.function);
     }
-    if constructs {
-        base
-    } else {
-        unsafe { (*target.view).start() }
-    }
+    entry_record(target, base, constructs)
 }
 
 #[path = "cell_bodies_and_windows/plain_windows.rs"]

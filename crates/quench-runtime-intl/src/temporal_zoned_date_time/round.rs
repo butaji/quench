@@ -31,16 +31,11 @@ impl Vm {
             quantum,
             &rounding_mode,
         )?;
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds: rounded,
-                time_zone,
-                calendar,
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds: rounded,
+            time_zone,
+            calendar,
+        })
     }
 
     /// The smallestUnit, roundingIncrement, and roundingMode of a rounding options argument: a

@@ -38,7 +38,7 @@ pub(super) fn await_settlement(
         match deadline {
             None => state = waiter.wake.wait(state).map_err(|_| AccessError::Poisoned)?,
             Some(deadline) => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
+                let remaining = deadline.saturating_duration_since(crate::clock::host_instant());
                 if remaining.is_zero() {
                     return Ok(None);
                 }

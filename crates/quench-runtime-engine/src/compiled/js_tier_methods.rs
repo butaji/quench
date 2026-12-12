@@ -325,7 +325,7 @@ impl Vm {
             && self.programs.js_jit_diagnostics_enabled()
             && self.frames[frame].js_jit_interpreter_started.is_none()
         {
-            self.frames[frame].js_jit_interpreter_started = Some(std::time::Instant::now());
+            self.frames[frame].js_jit_interpreter_started = Some(quench_runtime::clock::host_instant());
         }
     }
 }

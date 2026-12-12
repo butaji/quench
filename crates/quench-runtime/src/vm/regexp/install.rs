@@ -32,14 +32,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_regexp_methods(realm, constructor, prototype)
@@ -128,14 +121,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(getter),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(getter), None),
         );
         Ok(())
     }
@@ -172,14 +158,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         Ok(())
     }

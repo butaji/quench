@@ -342,6 +342,11 @@ impl Vm {
             return None;
         }
         let (tbl, mt) = (args[0], args[1]);
+        if matches!(self.heap.get(tbl), Some(Cell::Coroutine(_)))
+            || matches!(self.heap.get(mt), Some(Cell::Coroutine(_)))
+        {
+            return None;
+        }
         if self.object_data(tbl)?.has_meta_descriptor() && self.has_protected_metatable(tbl) {
             return None;
         }

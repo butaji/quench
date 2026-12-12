@@ -19,30 +19,11 @@ impl<T: Text + ?Sized> MatchStage for Concrete<'_, T> {
     type Unit = u32;
     type Flag = bool;
     type Test = UnitTest;
+    crate::backtrack::matcher::scalar_match_ops!();
 
     #[inline(always)]
     fn length(&mut self) -> usize {
         self.text.len()
-    }
-
-    #[inline(always)]
-    fn at_start(&mut self, position: usize) -> bool {
-        position == 0
-    }
-
-    #[inline(always)]
-    fn equal(&mut self, left: usize, right: usize) -> bool {
-        left == right
-    }
-
-    #[inline(always)]
-    fn before(&mut self, left: usize, right: usize) -> bool {
-        left < right
-    }
-
-    #[inline(always)]
-    fn offset(&mut self, position: usize, delta: isize) -> usize {
-        position.wrapping_add_signed(delta)
     }
 
     #[inline(always)]
@@ -58,26 +39,6 @@ impl<T: Text + ?Sized> MatchStage for Concrete<'_, T> {
     #[inline(always)]
     fn in_ranges(&mut self, unit: u32, ranges: &[(u32, u32)]) -> bool {
         in_units(unit, ranges)
-    }
-
-    #[inline(always)]
-    fn not(&mut self, flag: bool) -> bool {
-        !flag
-    }
-
-    #[inline(always)]
-    fn differ(&mut self, left: bool, right: bool) -> bool {
-        left != right
-    }
-
-    #[inline(always)]
-    fn guarded(&mut self, condition: bool, then: impl FnOnce(&mut Self) -> bool) -> bool {
-        condition && then(self)
-    }
-
-    #[inline(always)]
-    fn or_else(&mut self, first: bool, otherwise: impl FnOnce(&mut Self) -> bool) -> bool {
-        first || otherwise(self)
     }
 }
 

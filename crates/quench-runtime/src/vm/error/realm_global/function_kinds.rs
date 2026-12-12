@@ -66,7 +66,7 @@ impl Vm {
             self.set_property_attributes(
                 prototype,
                 PropertyKey::string(constructor_atom),
-                hidden_attributes(true),
+                PropertyAttributes::READ_ONLY,
             );
         }
         if native == Native::AsyncGeneratorFunction {
@@ -106,7 +106,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            hidden_attributes(false),
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         Ok(constructor)
@@ -125,7 +125,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(prototype_atom),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }
@@ -141,13 +141,13 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(prototype_atom),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         let constructor_atom = self.atom.runtime.constructor;
         self.set_property_attributes(
             prototype,
             PropertyKey::string(constructor_atom),
-            hidden_attributes(true),
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }

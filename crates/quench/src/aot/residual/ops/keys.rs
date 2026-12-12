@@ -10,6 +10,9 @@ pub(in crate::aot::residual) enum Keyed {
     Named(u32),
     /// An element access: the key rule leaves the key to it (ECMAScript's `ToPropertyKey`).
     Element,
+    /// A value-keyed entry of a table under typed-value keys (`KeyClass::Valued`): only the script's arguments
+    /// (`Realm::reads_argument`) hold such entries the residual reads; any other access declines.
+    Valued,
     /// A key no round has solved yet, whose access waits for it.
     Unsolved,
 }
@@ -35,6 +38,7 @@ pub(in crate::aot::residual) fn keyed(
     match (program.key_rule.classify(key_type(key)), key) {
         (KeyClass::Coerced, _) => Ok(Keyed::Element),
         (_, Val::Unset) => Ok(Keyed::Unsolved),
+        (KeyClass::Valued, _) => Ok(Keyed::Valued),
         (KeyClass::Named, Val::Text(text)) => program
             .atoms
             .iter()

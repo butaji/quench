@@ -38,7 +38,6 @@ fn facts() -> DirectFacts {
     DirectFacts {
         callee: IDENTITY,
         cell: 0x1000,
-        validity: 5,
         facts: cell,
         call: 0x3000,
         caller_base: 0x4000,

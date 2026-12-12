@@ -48,14 +48,7 @@ impl Vm {
             prototype,
             description_atom,
             Value::UNDEFINED,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(getter),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(getter), None),
         )?;
         Ok(())
     }

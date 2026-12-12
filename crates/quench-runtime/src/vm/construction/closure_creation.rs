@@ -277,14 +277,7 @@ impl Vm {
             function,
             atom,
             prototype,
-            PropertyAttributes {
-                writable: !class_constructor,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::data(!class_constructor, false, false),
         )?;
         if !generator {
             self.set_builtin_value_named(prototype, "constructor", function)?;

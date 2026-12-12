@@ -81,8 +81,7 @@ impl Vm {
             args.first().copied().unwrap_or(Value::UNDEFINED),
             options,
         )?;
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(p, constructor, input)
+        self.make_intrinsic_zoned_date_time(p, input)
     }
 
     fn zoned_date_time_compare(
@@ -129,15 +128,10 @@ impl Vm {
         let receiver = self.zoned_receiver(p, this)?;
         let zone = args.first().copied().unwrap_or(Value::UNDEFINED);
         let time_zone = self.temporal_timezone_id(p, zone)?;
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                time_zone,
-                ..receiver
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            time_zone,
+            ..receiver
+        })
     }
 
     fn zoned_date_time_to_string_native(

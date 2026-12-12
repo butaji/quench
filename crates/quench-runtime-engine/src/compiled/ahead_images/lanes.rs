@@ -202,7 +202,6 @@ impl Vm {
         };
         (direct.method, direct.body) = (None, None);
         if live.calls.names(key, direct.callee) {
-            live.calls.refresh(key);
             return;
         }
         if !admits_proven(program, target.function, &direct) {

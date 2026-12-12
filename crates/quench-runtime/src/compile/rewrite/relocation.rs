@@ -82,6 +82,29 @@ pub(super) fn sound_replacement(first: Instr, second: Instr, replacement: Instr)
         .then_some(replacement)
 }
 
+/// Installs `code`, the rebuilt `old` code of `function` in which each old pc sits at `map[pc]`:
+/// relocates the function's jumps, handlers and positions onto it. Returns `old` for the caller
+/// to recycle.
+pub(in crate::compile) fn install_rebuilt_code(
+    function: &mut BcFunction,
+    mut code: Vec<Instr>,
+    map: &[usize],
+    old: Vec<Instr>,
+) -> Vec<Instr> {
+    relocate(
+        &mut code,
+        &mut function.wide,
+        map,
+        &mut function.handlers,
+        &mut function.parameter_end_pc,
+        &mut function.binding_sites,
+        &mut function.source_positions,
+        &old,
+    );
+    function.code = code;
+    old
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::compile) fn relocate(
     code: &mut [Instr],

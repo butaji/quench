@@ -1,4 +1,5 @@
 use crate::intl_prelude::*;
+use crate::temporal::DURATION_FIELDS;
 use quench_runtime::units::DECIMAL_RADIX;
 
 mod options;
@@ -14,18 +15,6 @@ const DURATION_FORMAT_STYLE_SLOT: &str = "\0quench:intl-duration-format-style";
 const DURATION_FORMAT_BOUND_SLOT: &str = "\0quench:intl-duration-format-bound";
 const DURATION_FORMAT_FRACTIONAL_DIGITS_SLOT: &str =
     "\0quench:intl-duration-format-fractional-digits";
-const DURATION_UNITS: &[&str] = &[
-    "years",
-    "months",
-    "weeks",
-    "days",
-    "hours",
-    "minutes",
-    "seconds",
-    "milliseconds",
-    "microseconds",
-    "nanoseconds",
-];
 const DURATION_OPTION_ORDER: &[&str] = &[
     "localeMatcher",
     "numberingSystem",
@@ -104,7 +93,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            immutable_duration_property(),
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DurationFormat")?;
@@ -203,7 +192,7 @@ impl Vm {
         ] {
             self.set_hidden_string(instance, slot, value)?;
         }
-        for ((unit, style), display) in DURATION_UNITS
+        for ((unit, style), display) in DURATION_FIELDS
             .iter()
             .zip(options.units.iter())
             .zip(options.displays.iter())
@@ -333,14 +322,14 @@ impl Vm {
         let style = self
             .hidden_string(formatter, DURATION_FORMAT_STYLE_SLOT)
             .unwrap_or_else(|| "short".into());
-        let units = DURATION_UNITS
+        let units = DURATION_FIELDS
             .iter()
             .map(|unit| {
                 self.hidden_string(formatter, &unit_slot(unit))
                     .unwrap_or_else(|| "short".into())
             })
             .collect();
-        let displays = DURATION_UNITS
+        let displays = DURATION_FIELDS
             .iter()
             .map(|unit| {
                 self.hidden_string(formatter, &display_slot(unit))
@@ -375,7 +364,7 @@ impl Vm {
         ] {
             self.set_intl_string_property(result, key, &value)?;
         }
-        for ((unit, style), display) in DURATION_UNITS
+        for ((unit, style), display) in DURATION_FIELDS
             .iter()
             .zip(options.units.iter())
             .zip(options.displays.iter())
@@ -400,16 +389,6 @@ impl Vm {
     }
 }
 
-fn immutable_duration_property() -> PropertyAttributes {
-    PropertyAttributes {
-        writable: false,
-        enumerable: false,
-        configurable: false,
-        accessor: false,
-        getter: None,
-        setter: None,
-    }
-}
 
 fn unit_slot(unit: &str) -> String {
     format!("\0quench:intl-duration-format:{unit}")

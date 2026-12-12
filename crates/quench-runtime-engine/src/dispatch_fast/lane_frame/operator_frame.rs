@@ -148,38 +148,11 @@ impl<const ACC: u8> OperatorFrame<ACC> {
 lane_arith_frame!(OperatorFrame);
 
 impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
-    type Fact = Boxing;
-    type Control = LaneControl;
-
-    #[inline(always)]
-    fn fact(&self, _register: Register) -> Boxing {
-        Boxing::Value
-    }
+    value_frame_steps!();
 
     #[inline(always)]
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
         self.read_value(register).to_bits()
-    }
-
-    #[inline(always)]
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Boxing) {
-        self.registers.set(register, fact.boxed(value, false));
-    }
-
-    /// An operator row reads no `this`: the frame holds none.
-    #[inline(always)]
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
-        Value::DELETED.to_bits()
-    }
-
-    #[inline(always)]
-    fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
-        self.write(stage, destination, this, Boxing::Value);
-    }
-
-    #[inline(always)]
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Boxing) {
-        (constant.value.to_bits(), Boxing::Value)
     }
 
     /// The truth its word decides; a string's or another cell's is the row's miss, as the lane frame without a
@@ -187,21 +160,6 @@ impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
     #[inline(always)]
     fn truthiness(&mut self, _stage: &mut Concrete, register: Register) -> Option<bool> {
         self.read_value(register).truthiness()
-    }
-
-    #[inline(always)]
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
-        LaneControl::branch(condition)
-    }
-
-    #[inline(always)]
-    fn jump(&mut self, _stage: &mut Concrete) -> LaneControl {
-        LaneControl::Edge(Edge::Target)
-    }
-
-    #[inline(always)]
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Boxing) {
-        (Value::boolean(condition).to_bits(), Boxing::Value)
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`).

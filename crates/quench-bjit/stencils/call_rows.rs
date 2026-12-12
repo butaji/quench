@@ -25,7 +25,7 @@
 //! `CallRecord`. A checked row compares the callee word (the `_unchecked` row, whose callee a Stable fact
 //! holds, does not read the callee register) and (sloppy) binds the receiver (an arrow, lexical, binds
 //! none: its body finds its `this` in its environment, as `body_call_helper` passes it), admits the call with the
-//! shared `admit_native` row (one validity compare, one room check) plus the plain depth bound,
+//! shared `admit_native` row (one room check) plus the plain depth bound,
 //! writes `N` arguments and `undefined` for the rest into the callee's window at the lane
 //! stack's top, pushes the body's plain header (depth bumped, its body in the body table), calls the cell's entry with the body ABI (context,
 //! this, captures, window) and handles the returned (status, word) as the u-jit's direct call
@@ -118,43 +118,38 @@ type HelperPacked = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
 /// are the two expansions, so the row's contract is written once.
 macro_rules! helper_row {
     ($(#[$doc:meta])* $name:ident, $packed:expr) => {
-        $(#[$doc])*
-        #[unsafe(no_mangle)]
-        pub unsafe extern "rust-preserve-none" fn $name(frame: usize, ctx: usize, p0: usize, p1: usize, p2: usize, p3: usize, f0: f64, f1: f64, f2: f64, f3: f64, f4: f64, f5: f64, f6: f64, f7: f64) -> usize {
+        row_entry!($(#[$doc])* $name, s, {
             const PACKED: bool = $packed;
-            unsafe {
-                let s = S { frame, ctx, p: [p0, p1, p2, p3], f: [f0, f1, f2, f3, f4, f5, f6, f7] };
-                let payload = payload(&s);
-                let (vm, residual, context) = (word_at(payload, JS_STEP_VM), word_at(payload, JS_STEP_RESIDUAL), word_at(payload, JS_STEP_LANE_CONTEXT));
-                #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-                let status = if PACKED {
-                    helper_branch(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
-                } else {
-                    // The four-argument helper reads only its four: the packed words are unused.
-                    helper_branch(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), 0, 0)
-                };
-                #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
-                let status = if PACKED {
-                    let helper: HelperPacked = transmute(hole64::<{ HelperHole::Helper as u8 }>() as usize);
-                    helper(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
-                } else {
-                    let helper: Helper = transmute(hole64::<{ HelperHole::Helper as u8 }>() as usize);
-                    helper(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>())
-                };
-                match helper_outcome(status) {
-                    Outcome::Next => go!(HOLE_NEXT, dead(&s)),
-                    Outcome::Taken => go!(HOLE_TAKEN, dead(&s)),
-                    Outcome::Missed => {
-                        core::hint::cold_path();
-                        go!(HOLE_EXIT0, dead(&s))
-                    }
-                    Outcome::Leaves(leave) => {
-                        core::hint::cold_path();
-                        go!(HOLE_EXIT1, leave_by(&s, leave, payload, hole64::<{ HelperHole::CallPc as u8 }>()))
-                    }
+            let payload = payload(&s);
+            let (vm, residual, context) = (word_at(payload, JS_STEP_VM), word_at(payload, JS_STEP_RESIDUAL), word_at(payload, JS_STEP_LANE_CONTEXT));
+            #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+            let status = if PACKED {
+                helper_branch(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
+            } else {
+                // The four-argument helper reads only its four: the packed words are unused.
+                helper_branch(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), 0, 0)
+            };
+            #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+            let status = if PACKED {
+                let helper: HelperPacked = transmute(hole64::<{ HelperHole::Helper as u8 }>() as usize);
+                helper(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
+            } else {
+                let helper: Helper = transmute(hole64::<{ HelperHole::Helper as u8 }>() as usize);
+                helper(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>())
+            };
+            match helper_outcome(status) {
+                Outcome::Next => go!(HOLE_NEXT, dead(&s)),
+                Outcome::Taken => go!(HOLE_TAKEN, dead(&s)),
+                Outcome::Missed => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, dead(&s))
+                }
+                Outcome::Leaves(leave) => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT1, leave_by(&s, leave, payload, hole64::<{ HelperHole::CallPc as u8 }>()))
                 }
             }
-        }
+        });
     };
 }
 
@@ -195,50 +190,26 @@ unsafe fn enter<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PL
 
 macro_rules! direct_row {
     ($name:ident, $argc:expr, $mode:expr, $checked:expr, $placed:expr) => {
-        #[unsafe(no_mangle)]
-        pub unsafe extern "rust-preserve-none" fn $name(
-            frame: usize,
-            ctx: usize,
-            p0: usize,
-            p1: usize,
-            p2: usize,
-            p3: usize,
-            f0: f64,
-            f1: f64,
-            f2: f64,
-            f3: f64,
-            f4: f64,
-            f5: f64,
-            f6: f64,
-            f7: f64,
-        ) -> usize {
-            unsafe {
-                let s = S {
-                    frame,
-                    ctx,
-                    p: [p0, p1, p2, p3],
-                    f: [f0, f1, f2, f3, f4, f5, f6, f7],
-                };
-                match enter::<{ $argc }, { $mode }, { $checked }, { $placed }>(&s) {
-                    Ended::Returned => go!(HOLE_TAKEN, dead(&s)),
-                    Ended::Refused => {
-                        core::hint::cold_path();
-                        go!(HOLE_NEXT, dead(&s))
-                    }
-                    Ended::Raised => {
-                        core::hint::cold_path();
-                        go!(
-                            HOLE_EXIT0,
-                            leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
-                        )
-                    }
-                    Ended::Left(status, word) => {
-                        core::hint::cold_path();
-                        go!(HOLE_EXIT0, leaving(&s, status, word))
-                    }
+        row_entry!($name, s, {
+            match enter::<{ $argc }, { $mode }, { $checked }, { $placed }>(&s) {
+                Ended::Returned => go!(HOLE_TAKEN, dead(&s)),
+                Ended::Refused => {
+                    core::hint::cold_path();
+                    go!(HOLE_NEXT, dead(&s))
+                }
+                Ended::Raised => {
+                    core::hint::cold_path();
+                    go!(
+                        HOLE_EXIT0,
+                        leave_by(&s, Leave::Raised, payload(&s), hole64::<{ DirectHole::CallPc as u8 }>())
+                    )
+                }
+                Ended::Left(status, word) => {
+                    core::hint::cold_path();
+                    go!(HOLE_EXIT0, leaving(&s, status, word))
                 }
             }
-        }
+        });
     };
 }
 
@@ -266,33 +237,7 @@ unsafe fn reload<const P: u8>(s: S) -> S {
 
 macro_rules! reload_row {
     ($name:ident, $place:expr) => {
-        #[unsafe(no_mangle)]
-        pub unsafe extern "rust-preserve-none" fn $name(
-            frame: usize,
-            ctx: usize,
-            p0: usize,
-            p1: usize,
-            p2: usize,
-            p3: usize,
-            f0: f64,
-            f1: f64,
-            f2: f64,
-            f3: f64,
-            f4: f64,
-            f5: f64,
-            f6: f64,
-            f7: f64,
-        ) -> usize {
-            unsafe {
-                let s = reload::<{ $place }>(S {
-                    frame,
-                    ctx,
-                    p: [p0, p1, p2, p3],
-                    f: [f0, f1, f2, f3, f4, f5, f6, f7],
-                });
-                go!(HOLE_NEXT, s)
-            }
-        }
+        row_entry!($name, s, { go!(HOLE_NEXT, reload::<{ $place }>(s)) });
     };
 }
 

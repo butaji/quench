@@ -387,11 +387,7 @@ pub(super) fn unwound_in_place<T>(
 #[cold]
 #[inline(never)]
 fn defer_beside_record(cx: *mut LaneContext, vm: &mut Vm, pc: usize) {
-    vm.lane.deferred = Some(DeferredLaneCall {
-        cx: cx.cast(),
-        call_pc: pc,
-        frames: vm.frames.len(),
-    });
+    vm.defer_lane_call(cx, pc);
 }
 
 /// The raise of an operation made in place at the record `ip`, out of line: the record the run

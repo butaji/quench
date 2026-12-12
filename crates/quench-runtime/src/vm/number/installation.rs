@@ -61,14 +61,7 @@ impl Vm {
         self.set_property_attributes(
             owner,
             PropertyKey::string(prototype_key),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
     }
 

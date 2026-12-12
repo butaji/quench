@@ -169,14 +169,8 @@ impl Compiler {
         let terminated = self.compile_block_stmts(&body.stmts);
         if !terminated {
             emit_step(self);
-            if let Some(plan) = self.fn_mut().record_loop_clone(body_scope) {
-                self.fn_mut().code.emit_clone_env(plan);
-            }
-            self.pop_scope();
-            self.fn_mut().code.jump(head);
-        } else {
-            self.pop_scope_unwind_only();
         }
+        self.close_loop_body(terminated, body_scope, head);
     }
 
     fn emit_cold_split_for_tail(
