@@ -66,40 +66,23 @@ impl Vm {
         if self.call.coroutines.active.is_empty() || self.push_blocked(p, f) {
             return None;
         }
-        let target = self.resolve_in_loop_user_target(p, callee)?;
+        let (program_id, id, env, _) = self.coroutine_user_entry(p, callee)?;
         let destination = i.result_register();
         self.with_call_roots(
             [callee, this].into_iter().chain(args.iter().copied()),
-            |vm| vm.push_in_loop_call(p, f, pc, target, callee, this, args, destination),
+            |vm| {
+                vm.push_in_loop_call(
+                    p,
+                    f,
+                    pc,
+                    (program_id, id, env),
+                    callee,
+                    this,
+                    args,
+                    destination,
+                )
+            },
         )
-    }
-
-    fn resolve_in_loop_user_target(
-        &self,
-        p: &ResidualProgram,
-        callee: Value,
-    ) -> Option<(ProgramId, u32, Value)> {
-        let CallTarget::User(program_id, id, env) = self.call_target(callee).ok()? else {
-            return None;
-        };
-        let realm = self
-            .heap
-            .function(callee)
-            .map_or(self.realm.globals, |func| self.record_realm(func));
-        if realm != self.realm.globals {
-            return None;
-        }
-        let retained = (program_id != self.active.program)
-            .then(|| self.programs.get(program_id))
-            .flatten();
-        if program_id != self.active.program && retained.is_none() {
-            return None;
-        }
-        let func = retained.as_deref().unwrap_or(p).function(id as usize);
-        if func.is_async || func.is_generator || func.is_class_constructor {
-            return None;
-        }
-        Some((program_id, id, env))
     }
 
     #[allow(clippy::too_many_arguments)]

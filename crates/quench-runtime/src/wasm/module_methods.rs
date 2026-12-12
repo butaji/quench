@@ -25,17 +25,6 @@ impl WasmModule {
         Ok(self)
     }
 
-    /// Imports in table-index order, derived from the table declarations.
-    #[inline]
-    pub fn table_imports(&self) -> impl Iterator<Item = &WasmImportName> {
-        self.tables
-            .iter()
-            .filter_map(|table| match &table.initializer {
-                WasmTableInitializer::Import(name) => Some(name),
-                WasmTableInitializer::Reference(_) => None,
-            })
-    }
-
     /// Import order is derived from declaration indices, independent of resource kind.
     #[inline]
     pub fn imports(&self) -> Vec<&WasmImportName> {

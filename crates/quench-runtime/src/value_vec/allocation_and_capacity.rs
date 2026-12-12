@@ -171,7 +171,7 @@ impl ValueArena {
             return 0;
         }
         if vector.is_dictionary() {
-            return self.dictionaries[&vector.dictionary_id()].capacity();
+            return self.dictionary(vector.dictionary_id()).capacity();
         }
         Self::ordered_capacity(vector, self.len(vector))
     }
@@ -277,16 +277,29 @@ impl ValueArena {
         &mut self,
         slots: impl IntoIterator<Item = (u32, Value)>,
     ) -> u32 {
-        let id = self.free_dictionaries.pop().unwrap_or_else(|| {
-            let id = self.next_dictionary;
-            self.next_dictionary = id
-                .checked_add(1)
-                .expect("property dictionary table exhausted");
-            assert!(id <= START_MASK, "property dictionary table exhausted");
-            id
-        });
-        self.dictionaries.insert(id, slots.into_iter().collect());
+        let entries = slots.into_iter().collect();
+        if let Some(id) = self.free_dictionaries.pop() {
+            self.dictionaries[id as usize] = Some(entries);
+            return id;
+        }
+        let id = u32::try_from(self.dictionaries.len())
+            .expect("property dictionary table exhausted");
+        assert!(id <= START_MASK, "property dictionary table exhausted");
+        self.dictionaries.push(Some(entries));
         id
+    }
+
+    /// The entries of the live dictionary `id`.
+    pub(super) fn dictionary(&self, id: u32) -> &super::Dictionary {
+        self.dictionaries[id as usize]
+            .as_ref()
+            .expect("object dictionary exists")
+    }
+
+    pub(super) fn dictionary_mut(&mut self, id: u32) -> &mut super::Dictionary {
+        self.dictionaries[id as usize]
+            .as_mut()
+            .expect("object dictionary exists")
     }
 
     /// The free list of a size class (`capacity_class`): `MIN_CAPACITY` and its step first,

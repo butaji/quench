@@ -28,20 +28,6 @@ use quench_runtime::typed_ir::IntRange;
 pub(super) const EXPORTS: [(&str, &str); 1] = [("readline", "createInterface")];
 const CREATE_INTERFACE: u8 = 0;
 
-/// The `createInterface` options the residual gives a meaning: `input` standard input, whose
-/// lines the interface reads, and `crlfDelay` infinite, which joins no `\r` to a later `\n`.
-#[derive(Clone, Copy)]
-enum InterfaceOption {
-    Input,
-    CrlfDelay,
-}
-
-/// Each option's name in Node's `readline.createInterface` options object.
-const INTERFACE_OPTIONS: [(&str, InterfaceOption); 2] = [
-    ("input", InterfaceOption::Input),
-    ("crlfDelay", InterfaceOption::CrlfDelay),
-];
-
 /// The scheme a built-in module's specifier may carry (`node:readline`).
 const BUILTIN_SCHEME: &str = "node:";
 
@@ -297,6 +283,26 @@ pub(super) fn call(cx: &Context<'_>, callee: &Val, arguments: &[Val]) -> Result<
     }
 }
 
+/// The options of Node's `createInterface` the residual gives a meaning, by their API name.
+#[derive(Clone, Copy)]
+enum InterfaceOption {
+    Input,
+    CrlfDelay,
+}
+
+impl InterfaceOption {
+    const NAMES: [(&'static str, Self); 2] =
+        [("input", Self::Input), ("crlfDelay", Self::CrlfDelay)];
+
+    /// The option an options object's field `name` sets (`None` for a field Node's API does not read here).
+    fn named(name: Option<&str>) -> Option<Self> {
+        Self::NAMES
+            .iter()
+            .find(|(api, _)| Some(*api) == name)
+            .map(|(_, option)| *option)
+    }
+}
+
 /// The interface `createInterface` makes of an options object of `class`: its `input` is standard input, and its
 /// `crlfDelay`, where it has one, is `Infinity` (a `\r\n` across reads is one line ending, as the input row reads
 /// it; a finite delay pairs them as Node does wherever the second read comes within it).
@@ -313,8 +319,7 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
     let mut input = false;
     for (atom, kind) in fields {
         let name = cx.program.atoms.get(*atom as usize);
-        let option = INTERFACE_OPTIONS.iter().find(|row| Some(row.0) == name);
-        match (option.map(|row| row.1), kind) {
+        match (InterfaceOption::named(name), kind) {
             (Some(InterfaceOption::Input), Val::Stdin) => input = true,
             (Some(InterfaceOption::CrlfDelay), Val::Frozen(at)) if infinite(*at) => {}
             (_, Val::Unset) => {}

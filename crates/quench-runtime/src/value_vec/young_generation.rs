@@ -12,18 +12,14 @@ impl ValueArena {
         assert!(!vector.is_narrow(), "an add widens a narrow vector first");
         let len = self.len(*vector);
         if vector.is_dictionary() {
-            self.dictionaries
-                .get_mut(&vector.dictionary_id())
-                .expect("object dictionary exists")
+            self.dictionary_mut(vector.dictionary_id())
                 .insert(len as u32, value);
             return;
         }
         if len == Self::ordered_capacity(*vector, len) {
             self.grow(vector, MAX_ARENA_START, want);
             if vector.is_dictionary() {
-                self.dictionaries
-                    .get_mut(&vector.dictionary_id())
-                    .expect("object dictionary exists")
+                self.dictionary_mut(vector.dictionary_id())
                     .insert(len as u32, value);
                 return;
             }
@@ -386,7 +382,7 @@ impl ValueArena {
     pub(super) fn append_held_heap_references(&self, vector: ValueVec, output: &mut Vec<Value>) {
         let len = self.len(vector);
         if vector.is_dictionary() {
-            let values = &self.dictionaries[&vector.dictionary_id()];
+            let values = self.dictionary(vector.dictionary_id());
             output.extend(
                 (0..len)
                     .filter_map(|slot| values.get(&(slot as u32)).copied())
@@ -424,7 +420,7 @@ impl ValueArena {
             return copy;
         }
         if vector.is_dictionary() {
-            let slots = self.dictionaries[&vector.dictionary_id()].clone();
+            let slots = self.dictionary(vector.dictionary_id()).clone();
             copy.use_dictionary(self.insert_dictionary(slots));
             return copy;
         }

@@ -228,8 +228,8 @@ pub struct LeafCall {
     pub call: Ip,
     pub caller_registers: Registers,
     pub caller_base: Ip,
-    /// The target the call resolved, which stays in its cache while the leaf runs: nothing
-    /// in a leaf resolves a target.
+    /// The target the call resolved, which stays in its cache while the leaf runs: a resolution
+    /// inside a leaf makes the leaf its activation first (`script_target_in_in_lane`).
     pub target: *const ScriptCallTarget,
     /// The values the call passed, which its activation records.
     pub argc: u16,

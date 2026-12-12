@@ -75,6 +75,7 @@ pub(crate) use fields::*;
 #[path = "lane_frame/row_frames.rs"]
 mod row_frames;
 use row_frames::*;
+#[macro_use]
 #[path = "lane_frame/literal_frame.rs"]
 mod literal_frame;
 pub(crate) use literal_frame::{literal_row, literal_step};

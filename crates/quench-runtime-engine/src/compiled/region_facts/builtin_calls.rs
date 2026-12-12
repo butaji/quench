@@ -4,8 +4,6 @@
 //! interpreter's own step takes, and the call leaves at its PC to run it. Each row reads what
 //! it proves once: a string record's form in place, an array's backing through its record.
 
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::tier_surface::Native;
 
 /// A builtin a call runs on its staged row.

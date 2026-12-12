@@ -1,8 +1,6 @@
 //! The one entry word of a function's lane body, which native callers read.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::EntryCell;
 
@@ -14,7 +12,6 @@ const _: () = {
     assert!(std::mem::offset_of!(EntryCell, entry) as i32 == ENTRY_CELL.entry_offset);
     assert!(std::mem::offset_of!(EntryCell, body) as i32 == ENTRY_CELL.body_offset);
     assert!(std::mem::offset_of!(EntryCell, facts) as i32 == ENTRY_CELL.facts_offset);
-    assert!(std::mem::offset_of!(EntryCell, validity) as i32 == ENTRY_CELL.validity_offset);
     assert!(std::mem::offset_of!(EntryCell, recovery) as i32 == ENTRY_CELL.recovery_offset);
     assert!(std::mem::offset_of!(EntryCell, counters) as i32 == ENTRY_CELL.counters_offset);
     assert!(std::mem::offset_of!(EntryCell, scalar) as i32 == ENTRY_CELL.scalar_offset);
@@ -40,7 +37,6 @@ impl EntryCell {
             recovery: Default::default(),
             body: Default::default(),
             facts: Default::default(),
-            validity: Default::default(),
             counters: Default::default(),
             scalar: Default::default(),
             rows: Default::default(),

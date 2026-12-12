@@ -157,9 +157,12 @@ impl Compiler {
         })
     }
 
+    /// The constant of a string literal. An ASCII one is also an atom: under typed-value keys a string key names the
+    /// property of its text (`KeyRule::classify`), so a projection that holds the key Static names that field.
     pub(super) fn const_lua_bytes(&mut self, bytes: &[u8]) -> u32 {
         if bytes.iter().all(u8::is_ascii) {
             let s = std::str::from_utf8(bytes).expect("verified ascii");
+            self.prog.intern(s);
             self.prog.const_str(s)
         } else {
             let units: Vec<u16> = bytes.iter().map(|&b| u16::from(b)).collect();

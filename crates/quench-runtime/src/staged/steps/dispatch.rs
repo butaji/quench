@@ -4,18 +4,9 @@ use super::calls::call_step_of;
 use super::guards::guard_step_of;
 use super::locals::inc_dec_local;
 use super::registers::{REGISTER_KINDS, register_step_of};
-use super::values::{ROUTED_KINDS, value_step_of};
+use super::property::PROPERTY_KINDS;
+use super::values::value_step_of;
 use super::*;
-
-/// The kinds of the named property operations (`property::property_step_of`).
-const PROPERTY_KINDS: &[u16] = &[
-    super::op_kind::GET_FIELD,
-    super::op_kind::SET_FIELD,
-    super::op_kind::STORE_FIELD,
-    super::op_kind::FIELD_GET_HOST,
-    super::op_kind::FIELD_ADD,
-    super::op_kind::INDEX_GET_HOST,
-];
 
 /// The kinds of the keyed operations (`keyed_step_of`).
 const KEYED_KINDS: &[u16] = &[
@@ -74,6 +65,24 @@ pub(super) const GUARD_KINDS: &[u16] = &[
     super::op_kind::BACK_EDGE,
 ];
 
+/// Every group of kinds `step_of` routes above its value tail: the value tail runs only the others.
+const ROUTED_GROUPS: &[&[u16]] = &[
+    &[
+        super::op_kind::JUMP,
+        super::op_kind::JUMP_IF,
+        super::op_kind::THROW,
+        super::op_kind::NUMBER,
+        super::op_kind::INC_DEC_LOCAL,
+    ],
+    PROPERTY_KINDS,
+    KEYED_KINDS,
+    GENERIC_KINDS,
+    CALL_KINDS,
+    REGISTER_KINDS,
+    NAMES_KINDS,
+    GUARD_KINDS,
+];
+
 /// Run `operation` on `frame`; its word or where control goes.
 #[inline(always)]
 pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
@@ -82,31 +91,25 @@ pub fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Jump => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::JUMP]) } {
-                Step::Control(frame.jump(stage))
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::Jump => admitted_arm!(
+            KIND,
+            &[super::op_kind::JUMP],
+            Step::Control(frame.jump(stage))
+        ),
         Operation::JumpIf {
             register,
             taken,
             truth,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::JUMP_IF]) } {
-                jump_if(stage, frame, register, taken, truth)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::Throw { source } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::THROW]) } {
-                raise_step(stage, frame, source)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::JUMP_IF],
+            jump_if(stage, frame, register, taken, truth)
+        ),
+        Operation::Throw { source } => admitted_arm!(
+            KIND,
+            &[super::op_kind::THROW],
+            raise_step(stage, frame, source)
+        ),
         rest => step_of_numeric::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -119,24 +122,20 @@ fn step_of_numeric<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Number(operation) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::NUMBER]) } {
-                numeric::step(stage, frame, operation)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::Number(operation) => admitted_arm!(
+            KIND,
+            &[super::op_kind::NUMBER],
+            numeric::step(stage, frame, operation)
+        ),
         Operation::IncDecLocal {
             local,
             source,
             decrement,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::INC_DEC_LOCAL]) } {
-                inc_dec_local(stage, frame, local, source, decrement)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::INC_DEC_LOCAL],
+            inc_dec_local(stage, frame, local, source, decrement)
+        ),
         rest => step_of_properties::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -154,23 +153,19 @@ fn step_of_properties<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::StoreField { .. }
         | Operation::FieldGetHost { .. }
         | Operation::FieldAdd { .. }
-        | Operation::IndexGetHost { .. }) => {
-            if const { super::op_kind::admits(KIND, PROPERTY_KINDS) } {
-                super::property::property_step_of::<KIND, _, _>(stage, frame, property)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::IndexGetHost { .. }) => admitted_arm!(
+            KIND,
+            PROPERTY_KINDS,
+            super::property::property_step_of::<KIND, _, _>(stage, frame, property)
+        ),
         keyed @ (Operation::Delete { .. }
         | Operation::ElementRead { .. }
         | Operation::ElementReadOperand { .. }
-        | Operation::ElementWrite { .. }) => {
-            if const { super::op_kind::admits(KIND, KEYED_KINDS) } {
-                keyed_step_of::<KIND, _, _>(stage, frame, keyed)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::ElementWrite { .. }) => admitted_arm!(
+            KIND,
+            KEYED_KINDS,
+            keyed_step_of::<KIND, _, _>(stage, frame, keyed)
+        ),
         rest => step_of_generic::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -188,13 +183,11 @@ fn step_of_generic<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::PropertyKey { .. }
         | Operation::Equality { .. }
         | Operation::Binary { .. }
-        | Operation::CompareJump { .. }) => {
-            if const { super::op_kind::admits(KIND, GENERIC_KINDS) } {
-                super::generic::step_of::<KIND, _, _>(stage, frame, generic)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::CompareJump { .. }) => admitted_arm!(
+            KIND,
+            GENERIC_KINDS,
+            super::generic::step_of::<KIND, _, _>(stage, frame, generic)
+        ),
         rest => step_of_wasm_jumps::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -208,21 +201,17 @@ fn step_of_wasm_jumps<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation {
         #[cfg(not(stencil_build))]
-        Operation::WasmJump(jump) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::WASM_JUMP]) } {
-                super::wasm_jump::step(stage, frame, jump)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::WasmJump(jump) => admitted_arm!(
+            KIND,
+            &[super::op_kind::WASM_JUMP],
+            super::wasm_jump::step(stage, frame, jump)
+        ),
         #[cfg(not(stencil_build))]
-        Operation::BranchTable(table) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::BRANCH_TABLE]) } {
-                super::wasm_jump::branch_table(stage, frame, table)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::BranchTable(table) => admitted_arm!(
+            KIND,
+            &[super::op_kind::BRANCH_TABLE],
+            super::wasm_jump::branch_table(stage, frame, table)
+        ),
         rest => step_of_calls::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -235,21 +224,17 @@ fn step_of_calls<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        call @ (Operation::Call(_) | Operation::Return { .. }) => {
-            if const { super::op_kind::admits(KIND, CALL_KINDS) } {
-                call_step_of::<KIND, _, _>(stage, frame, call)
-            } else {
-                unreachable!()
-            }
-        }
+        call @ (Operation::Call(_) | Operation::Return { .. }) => admitted_arm!(
+            KIND,
+            CALL_KINDS,
+            call_step_of::<KIND, _, _>(stage, frame, call)
+        ),
         #[cfg(not(stencil_build))]
-        call @ Operation::Suspend { .. } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::SUSPEND]) } {
-                call_step_of::<KIND, _, _>(stage, frame, call)
-            } else {
-                unreachable!()
-            }
-        }
+        call @ Operation::Suspend { .. } => admitted_arm!(
+            KIND,
+            &[super::op_kind::SUSPEND],
+            call_step_of::<KIND, _, _>(stage, frame, call)
+        ),
         rest => step_of_registers::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -271,13 +256,11 @@ fn step_of_registers<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::InitializeLocal { .. }
         | Operation::LogicalNot { .. }
         | Operation::Safepoint { .. }
-        | Operation::Nop) => {
-            if const { super::op_kind::admits(KIND, REGISTER_KINDS) } {
-                register_step_of::<KIND, _, _>(stage, frame, register)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::Nop) => admitted_arm!(
+            KIND,
+            REGISTER_KINDS,
+            register_step_of::<KIND, _, _>(stage, frame, register)
+        ),
         rest => step_of_names::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -309,13 +292,11 @@ fn step_of_names<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::CloneEnv { .. }
         | Operation::IteratorCleanupPush { .. }
         | Operation::IteratorCleanupPop
-        | Operation::SetFunctionName { .. }) => {
-            if const { super::op_kind::admits(KIND, NAMES_KINDS) } {
-                super::names::step_of::<KIND, _, _>(stage, frame, names)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::SetFunctionName { .. }) => admitted_arm!(
+            KIND,
+            NAMES_KINDS,
+            super::names::step_of::<KIND, _, _>(stage, frame, names)
+        ),
         rest => step_of_superinstructions::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -329,14 +310,11 @@ fn step_of_superinstructions<const KIND: u16, S: NumericStage, F: NumericFrame<S
 ) -> Step<S::Word, F::Control> {
     match operation {
         #[cfg(not(stencil_build))]
-        Operation::SuperConstArrayObject2(pair) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::SUPER_CONST_ARRAY_OBJECT2]) }
-            {
-                super::superinstructions::step(stage, frame, pair)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::SuperConstArrayObject2(pair) => admitted_arm!(
+            KIND,
+            &[super::op_kind::SUPER_CONST_ARRAY_OBJECT2],
+            super::superinstructions::step(stage, frame, pair)
+        ),
         rest => step_of_guards::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -356,13 +334,11 @@ fn step_of_guards<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::GuardPrototype { .. }
         | Operation::GuardShape { .. }
         | Operation::GuardStores { .. }
-        | Operation::BackEdge { .. }) => {
-            if const { super::op_kind::admits(KIND, GUARD_KINDS) } {
-                guard_step_of::<KIND, _, _>(stage, frame, guard)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::BackEdge { .. }) => admitted_arm!(
+            KIND,
+            GUARD_KINDS,
+            guard_step_of::<KIND, _, _>(stage, frame, guard)
+        ),
         rest => step_of_values::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -374,7 +350,7 @@ fn step_of_values<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::outside(KIND, ROUTED_KINDS) } {
+    if const { super::op_kind::outside_groups(KIND, ROUTED_GROUPS) } {
         value_step_of::<KIND, _, _>(stage, frame, operation)
     } else {
         unreachable!()
@@ -404,20 +380,16 @@ pub(super) fn keyed_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
             base,
             key,
             strict,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::DELETE]) } {
-                super::delete::step(stage, frame, destination, [base, key], strict)
-            } else {
-                unreachable!()
-            }
-        }
-        element => {
-            if const { super::op_kind::outside(KIND, &[super::op_kind::DELETE]) } {
-                super::element_rows::step_of::<KIND, _, _>(stage, frame, element)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::DELETE],
+            super::delete::step(stage, frame, destination, [base, key], strict)
+        ),
+        element => excluded_arm!(
+            KIND,
+            &[super::op_kind::DELETE],
+            super::element_rows::step_of::<KIND, _, _>(stage, frame, element)
+        ),
     }
 }
 

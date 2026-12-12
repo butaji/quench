@@ -27,12 +27,19 @@ pub(in crate::aot::residual) fn operand(
     }
 }
 
-/// The kind of the Number `number`: an int32's singleton, NaN's Number, or any other's one-point interval.
+/// The kind of the Number `number`: an int32's singleton, else its binary64's (`float_kind`).
 pub(in crate::aot::residual) fn number_kind(number: f64) -> Val {
     match number {
         number if is_int32(number) => integer(number),
-        number if number.is_nan() => Val::Number,
-        number => Val::real(number, number, number == 0.0 && number.is_sign_negative()),
+        number => float_kind(number),
+    }
+}
+
+/// The kind of the binary64 `float`: NaN's Number, or any other's one-point interval.
+fn float_kind(float: f64) -> Val {
+    match float {
+        float if float.is_nan() => Val::Number,
+        float => Val::real(float, float, float == 0.0 && float.is_sign_negative()),
     }
 }
 
@@ -40,6 +47,12 @@ pub(in crate::aot::residual) fn number_kind(number: f64) -> Val {
 pub(in crate::aot::residual) fn constant(program: &ResidualProgram, index: usize) -> Val {
     match program.constants.get(index) {
         Some(Constant::Number(number)) => number_kind(*number),
+        // The runtime's values of a Lua integer and float (`Vm::scalar_constant_value`): an exact integer is an int32
+        // inline where it fits one (`Vm::exact_int64`), else a cell no kind names; a float is its binary64 as it is,
+        // never an int32, since the integer is the other subtype.
+        Some(Constant::ExactInt64(integer)) => i32::try_from(*integer)
+            .map_or(Val::Top, |integer| Val::Int(IntRange::singleton(integer))),
+        Some(Constant::Float64(float)) => float_kind(*float),
         Some(Constant::String(text)) => Val::Text(text.clone().into()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
@@ -242,11 +255,15 @@ fn apply_memory(
     }
 }
 
-/// Checks a branch on a register's truthiness: whether the kind decides it.
+/// Checks a branch on a register's truthiness: whether the kind decides it. Under Lua's rule only a kind that decides
+/// it and a boolean's byte branch; a word's or a number's test is ECMAScript's (`0`, `null`) and declines.
 fn truthiness_jump(state: &[Val], instruction: WideInstruction) -> Result<(), String> {
+    let coercive = branch_rule(instruction) == TruthRule::Coercive;
     match register(state, instruction.register_a())? {
-        Val::Boolean | Val::StringProbe(_) | Val::Unset => Ok(()),
-        kind if kind.truth().is_some() => Ok(()),
+        Val::Boolean | Val::Unset => Ok(()),
+        _ if branch_truth(state, instruction)?.is_some() => Ok(()),
+        kind if !coercive => Err(format!("a Lua branch on {kind:?}")),
+        Val::StringProbe(_) => Ok(()),
         // A word's truthiness is whether it is an address, not `null` (`closed`'s truthiness of a word).
         kind if kind.is_pointer() => Ok(()),
         // A number's is whether it is neither 0 nor NaN (an absent int32's NaN reads falsy, as `undefined` and `null` do).
@@ -285,7 +302,7 @@ fn apply_control(
         }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
         _ if quench_runtime::staged::meaning_facts::is_throw_operation(performed)
-            || is_jump_opcode(instruction) =>
+            || quench_runtime::staged::meaning_facts::is_jump_operation(performed) =>
         {
             Flow::Stop(None)
         }
@@ -305,7 +322,8 @@ fn apply_control(
     Ok(Some(flow))
 }
 
-/// The stores of `site`: a literal's element definition, and an indexed store (the catalog's element-store column).
+/// The stores of `site`: a literal's element definition, and an indexed store (the catalog's element-store column),
+/// named or of an element.
 fn apply_store(
     cx: &Context<'_>,
     site: Site<'_>,
@@ -319,13 +337,16 @@ fn apply_store(
     if is_define_array_element_opcode(instruction) {
         crate::aot::residual::heap::define_element(state, instruction, &mut out.facts)?;
     } else if instruction.op().stores_element() {
-        crate::aot::residual::heap::store_element(
-            cx,
-            (pc, state),
-            rels,
-            instruction,
-            &mut out.facts,
-        )?;
+        // A key the key rule names a property of is a named store (`heap::store_named_key`), any other an element's.
+        if !crate::aot::residual::heap::store_named_key(cx, state, instruction, &mut out.facts)? {
+            crate::aot::residual::heap::store_element(
+                cx,
+                (pc, state),
+                rels,
+                instruction,
+                &mut out.facts,
+            )?;
+        }
     } else {
         return Ok(None);
     }

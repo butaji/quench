@@ -186,7 +186,6 @@ macro_rules! opcodes {
             $(pub const $name: u16 = super::Op::$name as u16;)+
         }
 
-        #[allow(dead_code)]
         impl Op {
             pub const COUNT: usize = [$(stringify!($name)),+].len();
             pub const NAMES: [&'static str; Self::COUNT] = [$(stringify!($name)),+];
@@ -342,7 +341,6 @@ pub(crate) use closure_reads::{ClosureReads, EnvironmentDemand, FunctionReadFact
 mod disassemble;
 mod flow_view;
 pub(crate) use flow_view::used_registers;
-pub use flow_view::{FlowFunction, FlowInstruction};
 mod operands;
 mod validate;
 pub use operands::{

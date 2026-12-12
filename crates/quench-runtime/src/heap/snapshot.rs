@@ -243,17 +243,26 @@ impl Heap {
         }
     }
 
-    /// Plans pacing as a full collection that kept everything restored would.
-    fn settle_restored_pacing(&mut self) {
+    /// The payload a full sweep that keeps every restored cell and record counts: the families
+    /// its survivors are summed over (`sweep_all_slots`, `sweep_collections`,
+    /// `list_surviving_array`, `StoppedStringSweep`), each read through the accessor it uses.
+    fn live_payload_bytes(&mut self) -> usize {
         let mut payload = 0;
         self.for_each_cell(|cell| payload += cell.payload_bytes());
         self.array_records
             .for_each_live(|_, array| payload += external::array_payload_bytes(array));
+        self.collection_records
+            .for_each_live(|_, collection| payload += collection.payload_bytes());
         self.string_records
             .for_each_live(|_, string| payload += string.flat_unit_bytes());
         self.small_strings
             .for_each_live(|_, record| payload += record.text_bytes());
-        self.payload_bytes = payload;
+        payload
+    }
+
+    /// Plans pacing as a full collection that kept everything restored would.
+    fn settle_restored_pacing(&mut self) {
+        self.payload_bytes = self.live_payload_bytes();
         let legacy_live = self.occupied_slots();
         let live = legacy_live + self.live_records();
         self.old_live = legacy_live;

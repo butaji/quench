@@ -1,6 +1,5 @@
 //! The call plan and the derived facts a function packs for its calls.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Function {

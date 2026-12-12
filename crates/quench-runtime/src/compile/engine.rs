@@ -1,3 +1,4 @@
+use super::source_parse::SourceRequest;
 use super::*;
 
 impl Engine {
@@ -95,21 +96,21 @@ impl Engine {
         source_type: SourceType,
         provided_text: Option<crate::bytecode::SourceText>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        Self::specialize_with_mode_and_private_names(
+        Self::specialize_request(&SourceRequest {
             source,
             name,
-            SpecializationMode::of(atom_prefix),
+            mode: SpecializationMode::of(atom_prefix),
             atom_prefix,
             source_type,
-            false,
-            true,
-            false,
-            &[],
-            &[],
-            shape,
+            module_goal: false,
+            capture_script_completion: true,
+            inherited_strict: false,
+            private_name_overrides: &[],
+            annex_b_forbidden_names: &[],
+            expected_shape: shape,
             released,
             provided_text,
-        )
+        })
     }
     pub fn specialize_unspecialized(
         source: &str,
@@ -140,21 +141,21 @@ impl Engine {
         let normalized = early::normalize_hashbang(source);
         let (text, source_type, body_span) =
             eval_parts(&normalized, inherited_strict, private_names, &context);
-        Self::specialize_with_mode_and_private_names(
-            &text,
+        Self::specialize_request(&SourceRequest {
+            source: &text,
             name,
-            SpecializationMode::of(atom_prefix),
+            mode: SpecializationMode::of(atom_prefix),
             atom_prefix,
             source_type,
-            false,
-            true,
+            module_goal: false,
+            capture_script_completion: true,
             inherited_strict,
-            private_names,
+            private_name_overrides: private_names,
             annex_b_forbidden_names,
-            ParsedProgramShape::Eval(context, body_span),
-            ReleasedRecords::Dropped,
+            expected_shape: ParsedProgramShape::Eval(context, body_span),
+            released: ReleasedRecords::Dropped,
             provided_text,
-        )
+        })
     }
 
     pub fn specialize_module_unspecialized(
@@ -173,21 +174,21 @@ impl Engine {
         atom_prefix: &dyn AtomPrefix,
         released: ReleasedRecords,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        Self::specialize_with_mode_and_private_names(
+        Self::specialize_request(&SourceRequest {
             source,
             name,
-            SpecializationMode::of(atom_prefix),
+            mode: SpecializationMode::of(atom_prefix),
             atom_prefix,
-            SourceType::mjs().with_typescript(typescript),
-            true,
-            false,
-            false,
-            &[],
-            &[],
-            ParsedProgramShape::Any,
+            source_type: SourceType::mjs().with_typescript(typescript),
+            module_goal: true,
+            capture_script_completion: false,
+            inherited_strict: false,
+            private_name_overrides: &[],
+            annex_b_forbidden_names: &[],
+            expected_shape: ParsedProgramShape::Any,
             released,
-            None,
-        )
+            provided_text: None,
+        })
     }
     /// Compile a TypeScript module: the typed tree is the program, as for `.ts`/`.mts` files.
     pub fn specialize_typescript_module(
@@ -280,7 +281,7 @@ impl Engine {
         inherited_strict: bool,
         expected_shape: ParsedProgramShape<'_>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
-        Self::specialize_with_mode_and_private_names(
+        Self::specialize_request(&SourceRequest {
             source,
             name,
             mode,
@@ -289,49 +290,22 @@ impl Engine {
             module_goal,
             capture_script_completion,
             inherited_strict,
-            &[],
-            &[],
+            private_name_overrides: &[],
+            annex_b_forbidden_names: &[],
             expected_shape,
-            ReleasedRecords::Dropped,
-            None,
-        )
+            released: ReleasedRecords::Dropped,
+            provided_text: None,
+        })
     }
-    #[allow(clippy::too_many_arguments)]
     /// Without the source routes (`source_routes`) nothing compiles: the callers refused it first
     /// (`Vm::require_source_compilation`).
-    pub(super) fn specialize_with_mode_and_private_names(
-        source: &str,
-        name: &str,
-        mode: SpecializationMode,
-        atom_prefix: &dyn AtomPrefix,
-        source_type: SourceType,
-        module_goal: bool,
-        capture_script_completion: bool,
-        inherited_strict: bool,
-        private_name_overrides: &[(String, String)],
-        annex_b_forbidden_names: &[String],
-        expected_shape: ParsedProgramShape<'_>,
-        released: ReleasedRecords,
-        provided_text: Option<crate::bytecode::SourceText>,
+    pub(super) fn specialize_request(
+        request: &SourceRequest<'_>,
     ) -> Result<ResidualProgram, Vec<Diagnostic>> {
         match source_routes::routes() {
-            Some(routes) => (routes.specialize)(
-                source,
-                name,
-                mode,
-                atom_prefix,
-                source_type,
-                module_goal,
-                capture_script_completion,
-                inherited_strict,
-                private_name_overrides,
-                annex_b_forbidden_names,
-                expected_shape,
-                released,
-                provided_text,
-            ),
+            Some(routes) => (routes.specialize)(request),
             None => Err(vec![Diagnostic::unsupported(
-                name,
+                request.name,
                 "native guest code required: source compilation is unavailable",
             )]),
         }

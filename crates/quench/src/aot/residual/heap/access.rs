@@ -1,6 +1,7 @@
 //! The fields of the heap as code reads and writes them: a store's target and value, a load's kind, and the prototype
 //! and static cases of both.
 use super::super::kinds::{Bound, Context, UNHELD, Val, register};
+use super::super::ops::{Keyed, keyed};
 use super::this_fields::{STORED_FLAG, this_atom, this_home};
 use super::*;
 use quench_runtime::bytecode::WideInstruction;
@@ -54,7 +55,31 @@ pub(in crate::aot::residual) fn store_field(
     if matches!(value, Val::Method(_)) {
         return Err("a store of a union's method".into());
     }
-    store_into(cx, target, instruction, &value, facts)
+    store_into(cx, target, atom, &value, facts)
+}
+
+/// An indexed store whose key the program's key rule names a property of (`ops::keyed`): the named store of that atom,
+/// whose field holds `nil` until its first store (a table's string key is absent until set). `false` where the key goes
+/// to the element store.
+pub(in crate::aot::residual) fn store_named_key(
+    cx: &Context<'_>,
+    state: &[Val],
+    instruction: WideInstruction,
+    facts: &mut Facts,
+) -> Result<bool, String> {
+    let atom = match keyed(cx.program, &register(state, instruction.register_c())?)? {
+        Keyed::Element => return Ok(false),
+        Keyed::Unsolved => return Ok(true),
+        Keyed::Valued => return Err("a store of a table's value-keyed entry".into()),
+        Keyed::Named(atom) => atom,
+    };
+    let value = register(state, instruction.register_a())?;
+    if matches!(value, Val::Method(_)) {
+        return Err("a store of a union's method".into());
+    }
+    let target = register(state, instruction.register_b())?;
+    store_into(cx, target, atom, &value.join(&Val::Undefined), facts)?;
+    Ok(true)
 }
 
 /// Records a store of `value` into `this`'s field at `home`: a store through `this` is the field's value and is
@@ -79,15 +104,14 @@ fn store_this_field(
     false
 }
 
-/// Joins `value` into the field `instruction` stores, on the object `target` (`store_target`), by the object's form.
+/// Joins `value` into field `atom` of the object `target` (`store_target`), by the object's form.
 fn store_into(
     cx: &Context<'_>,
     target: Val,
-    instruction: WideInstruction,
+    atom: u32,
     value: &Val,
     facts: &mut Facts,
 ) -> Result<(), String> {
-    let atom = instruction.atom_index();
     match target {
         Val::Object(class) => facts.store_field(class, atom, value),
         // A maybe-null object's store, as its read, faults on the first page where it is null (its fields lie
@@ -186,9 +210,7 @@ fn arrays_union_field(cx: &Context<'_>, sites: &[(u32, u32)], atom: u32) -> Resu
     match cx.program.atoms.get(atom as usize) {
         Some("length") => {
             super::super::union::union_site(cx.facts, sites)?;
-            Ok(Val::Int(
-                IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
-            ))
+            Ok(Val::Int(IntRange::NON_NEGATIVE))
         }
         name => Err(format!("the field {name:?} of a union of arrays")),
     }

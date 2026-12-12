@@ -3,8 +3,6 @@
 //! record of a plain slot takes its generated row with `FLAG_WINDOW` (`lane_frame::row_frame` reads
 //! the window's locals there); any other local record takes its miss, which leaves to the general path.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 // merge: theirs window_record/window_local_handler taken whole (staged queries, op-based); HEAD's class-match helpers and window handlers are dropped with the hand fast paths. meaning_fast import dropped as unused.
 
 /// What an environment window does with one record.
@@ -24,7 +22,7 @@ pub(crate) fn window_record(function: &Function, instruction: WideInstruction) -
     }
     // A closure's immediate names its function; a clone's is its plan, which the row reads
     // (`staged::clones_environment`).
-    if quench_runtime::staged::makes_closure(op) || quench_runtime::staged::clones_environment(op) {
+    if op.makes_closure() || quench_runtime::staged::clones_environment(op) {
         return WindowRecord::Local(instruction.imm());
     }
     // A function's Annex B store to its `var` binding is a store to the slot
@@ -96,7 +94,7 @@ fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<LaneRow> {
             lane_row!(generated_row; quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD),
         );
     }
-    if quench_runtime::staged::makes_closure(op) {
+    if op.makes_closure() {
         return Some(if scoped {
             super::lane_frame::closure_row::<{ super::lane_frame::FLAG_SCOPE }>()
         } else {

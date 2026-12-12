@@ -1,4 +1,3 @@
-use crate::intl_display_names::immutable_data_attributes;
 use crate::intl_prelude::*;
 
 mod locale;
@@ -67,14 +66,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::string(compare_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(compare_getter),
-                setter: None,
-            },
+            PropertyAttributes::builtin_accessor(Some(compare_getter), None),
         );
         Ok(())
     }
@@ -84,7 +76,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             PropertyKey::string(atom),
-            immutable_data_attributes(),
+            PropertyAttributes::FROZEN,
         );
     }
 
@@ -289,27 +281,13 @@ impl Vm {
         self.set_property_attributes(
             bound,
             PropertyKey::string(name_atom),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         self.set_property_with_attributes(
             bound,
             name_atom,
             name,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         )?;
         Ok(bound)
     }

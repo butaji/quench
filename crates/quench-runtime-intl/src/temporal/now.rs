@@ -27,14 +27,7 @@ impl Vm {
             self.set_property_attributes(
                 now,
                 PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::READ_ONLY,
             );
         }
         self.set_builtin_value_named(temporal, "Now", now)

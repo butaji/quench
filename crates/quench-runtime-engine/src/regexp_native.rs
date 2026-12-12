@@ -4,7 +4,6 @@
 use crate::compiled::CodeMemory;
 use crate::compiled::admission::CompiledUnit;
 use crate::compiled::emit_machine::raw;
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use cranelift_codegen::isa::TargetIsa;

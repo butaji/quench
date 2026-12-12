@@ -6,8 +6,6 @@
 //! every instance of its module: a cell address is per instance, so it cannot be baked in.
 
 use super::{Planned, World, leak, slot};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm::{self as codes};
 use quench_runtime::bytecode::WideInstruction;

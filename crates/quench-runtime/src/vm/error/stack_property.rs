@@ -1,6 +1,5 @@
 //! error objects: stack property.
 
-use super::realm_global::hidden_attributes;
 use super::*;
 use crate::api::DescriptorFields;
 
@@ -397,7 +396,7 @@ impl Vm {
                 call_site_prototype,
                 key,
                 function,
-                hidden_attributes(false),
+                PropertyAttributes::FROZEN,
             )?;
         }
         Ok(())

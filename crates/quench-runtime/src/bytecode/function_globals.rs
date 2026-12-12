@@ -1,6 +1,5 @@
 //! Global, declared, and module-environment declarations of a function.
 
-#[allow(unused_imports)]
 use super::*;
 
 impl Function {

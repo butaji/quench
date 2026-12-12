@@ -107,34 +107,15 @@ impl<'a, 'live> Lane<'a, 'live> {
         }
     }
 
-    /// The loop sites of a JavaScript body, after its body records are specialized.
+    /// The returning, local, capture and environment-window records of the body, then its loop
+    /// sites. A Wasm view's records take no JavaScript context (`script_handler!`), so it has no
+    /// environment window.
     pub(super) fn specialize_sites(
         &mut self,
         function_id: u32,
         sites: &[quench_runtime::bytecode::FieldSite],
         diagnostics: (bool, &'static Tiers),
     ) {
-        let _entry_jumps = branch_table_entry_records(&self.facts.decoded);
-        self.specialize_body_records();
-        (self.spec.loops, self.spec.osr_rejections) = if self.facts.loop_tier && !self.facts.wasm {
-            install_loop_sites(
-                function_id,
-                self.facts.function,
-                &self.facts.decoded,
-                self.facts.constants,
-                sites,
-                self.facts.live,
-                diagnostics,
-                &mut self.scanned.records,
-            )
-        } else {
-            Default::default()
-        };
-    }
-
-    /// The returning, local, capture and environment-window records of the body. A Wasm view's records take no
-    /// JavaScript context (`script_handler!`), so it has no environment window.
-    fn specialize_body_records(&mut self) {
         specialize_returning_binaries(
             &self.facts.decoded,
             self.facts.constants,
@@ -157,6 +138,33 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &mut self.scanned.records,
             )
         };
+        (self.spec.loops, self.spec.osr_rejections) =
+            self.loop_sites(function_id, sites, diagnostics);
+    }
+
+    /// The loop sites the loop tier installs in a JavaScript body, with the loops it rejects.
+    fn loop_sites(
+        &mut self,
+        function_id: u32,
+        sites: &[quench_runtime::bytecode::FieldSite],
+        diagnostics: (bool, &'static Tiers),
+    ) -> (
+        Box<[LoopSite]>,
+        Vec<(crate::compiled::RegionRejection, usize)>,
+    ) {
+        if !self.facts.loop_tier || self.facts.wasm {
+            return Default::default();
+        }
+        install_loop_sites(
+            function_id,
+            self.facts.function,
+            &self.facts.decoded,
+            self.facts.constants,
+            sites,
+            self.facts.live,
+            diagnostics,
+            &mut self.scanned.records,
+        )
     }
 
     /// The script handlers of a JavaScript body, then its loop kernels.

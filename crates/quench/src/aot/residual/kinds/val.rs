@@ -193,6 +193,19 @@ impl Val {
         }
     }
 
+    /// Its truthiness under `rule`, where the kind decides it: ECMAScript's (`truth`), or Lua's, under which only
+    /// `nil` (`undefined`, `null`) and `false` are falsy, so a kind ECMAScript's proves truthy, and any present kind
+    /// but a boolean, is truthy.
+    pub(in crate::aot::residual) fn truth_under(&self, rule: TruthRule) -> Option<bool> {
+        match (rule, self) {
+            (TruthRule::Coercive, kind) => kind.truth(),
+            (_, Self::Undefined | Self::Null) => Some(false),
+            (_, Self::Bool(value)) => Some(*value),
+            (_, Self::Boolean) => None,
+            (_, kind) => (kind.truth() == Some(true) || present(kind)).then_some(true),
+        }
+    }
+
     /// Whether the kind is truthy whatever it holds: an object, a closure, a host object or a host method.
     fn always_truthy(&self) -> bool {
         self.host_method()
@@ -243,7 +256,7 @@ impl Val {
     pub(in crate::aot::residual) fn range(&self) -> Option<IntRange> {
         match self {
             Self::Int(range) | Self::Wrapped(range) | Self::Below(_, range) => Some(*range),
-            Self::Length(_) => IntRange::bounds(0, IntRange::FULL.max),
+            Self::Length(_) => Some(IntRange::NON_NEGATIVE),
             _ => None,
         }
     }

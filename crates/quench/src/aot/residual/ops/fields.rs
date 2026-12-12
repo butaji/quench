@@ -179,25 +179,31 @@ fn constructor_fallback(intrinsic: Intrinsic, name: Option<&str>) -> Result<Val,
 /// The field of a base that is a value rather than an object: `process.argv`, `console.log`, a Date's method, a
 /// Number's or a text's method, and the lengths of text and bytes.
 fn value_field(base: &Val, name: Option<&str>) -> Result<Val, String> {
+    let number_method = name
+        .filter(|_| base.rank().is_some())
+        .and_then(number_method);
     match (base, name) {
         (Val::Text(text), Some("length")) => Ok(Val::Int(IntRange::singleton(
             text.get().encode_utf16().count() as i64,
         ))),
-        (Val::Process, Some("argv")) => Ok(Val::Argv),
-        (Val::Argv, Some("length")) => Ok(Val::Int(
-            IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
-        )),
-        (Val::Console, Some("log")) => Ok(Val::Log),
         // A Date's fields are `Date.prototype`'s (no program writes a Date): the methods that read its time value.
-        (Val::Date, Some(name)) => match builtins::date_method(name) {
-            Some(kind) => Ok(kind),
-            None => Err(format!("the Date field {name}")),
-        },
-        (Val::Log, Some("bind")) => Ok(Val::LogBind),
-        // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
-        (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
-            Ok(number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8)))
+        (Val::Date, Some(name)) => {
+            builtins::date_method(name).ok_or_else(|| format!("the Date field {name}"))
         }
+        // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
+        _ if let Some(index) = number_method => Ok(Val::NumberMethod(index as u8)),
+        _ => host_field(base, name),
+    }
+}
+
+/// A field of a host object the residual holds whole: `process`, its `argv`, `console` and its `log`, Lua's globals.
+fn host_field(base: &Val, name: Option<&str>) -> Result<Val, String> {
+    match (base, name) {
+        (Val::Process, Some("argv")) => Ok(Val::Argv),
+        (Val::Argv, Some("length")) => Ok(Val::Int(IntRange::NON_NEGATIVE)),
+        (Val::Console, Some("log")) => Ok(Val::Log),
+        (Val::Log, Some("bind")) => Ok(Val::LogBind),
+        (Val::LuaGlobals, Some(name)) => lua_global(name),
         _ => method_field(base, name),
     }
 }
@@ -209,9 +215,7 @@ fn method_field(base: &Val, name: Option<&str>) -> Result<Val, String> {
         (Val::Text(_), Some("charAt")) => Ok(Val::CharAt),
         (Val::Bytes, Some("substr")) => Ok(Val::Substr),
         // An edge row's ASCII string: its byte count is its unit count.
-        (Val::Bytes, Some("length")) => Ok(Val::Int(
-            IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL),
-        )),
+        (Val::Bytes, Some("length")) => Ok(Val::Int(IntRange::NON_NEGATIVE)),
         (base, name) => Err(format!("the field {name:?} of {base:?}")),
     }
 }
@@ -275,9 +279,7 @@ pub(in crate::aot::residual) fn string_method(
 /// `length` of one that may be absent (`Val::NullishStr`), which checks it is present too.
 pub(in crate::aot::residual) fn string_field(base: &Val, name: Option<&str>) -> Option<Val> {
     let value = match (base, name?) {
-        (Val::Str | Val::NullishStr, "length") => {
-            Val::Int(IntRange::bounds(0, IntRange::FULL.max)?)
-        }
+        (Val::Str | Val::NullishStr, "length") => Val::Int(IntRange::NON_NEGATIVE),
         (Val::Str, name) => match name {
             "charCodeAt" => Val::CharCodeAt,
             "charAt" => Val::CharAt,

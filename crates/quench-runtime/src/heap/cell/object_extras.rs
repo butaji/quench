@@ -20,6 +20,12 @@ pub(super) enum PrototypeLookupState {
 pub(super) struct ObjectExtras {
     pub(super) head: ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
     pub(super) prototype_lookup: PrototypeLookupState,
+    /// Marked true when this object is attached as another object's meta-descriptor.
+    pub(super) is_meta_descriptor: bool,
+    /// Per-instance meta-behavior descriptor object: every Lua table under a metatable holds one,
+    /// so it sits here rather than in `RareExtras`, whose box would cost each such table hundreds
+    /// of bytes.
+    pub(super) meta_descriptor: Option<Value>,
     /// A prototype's subject in its heap's dependency table, which its layout and element
     /// changes retire (`Object::note_prototype_layout_change`).
     pub(super) watch: super::super::dependencies::Watch,
@@ -69,12 +75,21 @@ pub(super) struct RareExtras {
     pub(super) global_values: Option<Box<global_values::GlobalValues>>,
     /// General non-string, non-dense value-keyed properties.
     pub(super) value_keys: Option<Box<ValueKeyMap>>,
-    /// Per-instance meta-behavior descriptor object.
-    pub(super) meta_descriptor: Option<Value>,
-    /// Marked true when this object is attached as another object's meta-descriptor.
-    pub(super) is_meta_descriptor: bool,
     /// The index keys its dense elements leave out (`Object::sparse`).
     pub(super) sparse: Option<Box<crate::heap::SparseElements>>,
+    /// A metatable's hooks, as its first attachment derived them (`Vm::descriptor_hooks`).
+    pub(super) descriptor_hooks: Option<DescriptorHooks>,
+}
+
+/// What a metatable's `__index` and `__newindex` slots hold, for each attachment to read: fixed
+/// from its marking until a write of either hook drops it (`Vm::note_meta_descriptor_write`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DescriptorHooks {
+    /// The `__index` hook where it is a table, which becomes the prototype of each table the
+    /// metatable is attached to.
+    pub(crate) index_table: Option<Value>,
+    /// Whether a `__newindex` hook is present.
+    pub(crate) has_newindex: bool,
 }
 
 impl ObjectExtras {

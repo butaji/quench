@@ -4,8 +4,6 @@
 //! with no VM frame beneath it; its `await` suspends it back into the record (`await_in_lane`), its
 //! return ends the run, and any other exit makes it a frame the general loop finishes.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 mod job_run;
 mod job_window;
 use job_run::DispatchFastJobRunVm;

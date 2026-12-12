@@ -266,14 +266,7 @@ impl Vm {
         let source = empty.shape();
         let object = self.heap.alloc_regexp(empty, meta);
         let last_index_atom = self.atom.runtime.last_index;
-        let attributes = PropertyAttributes {
-            writable: true,
-            enumerable: false,
-            configurable: false,
-            accessor: false,
-            getter: None,
-            setter: None,
-        };
+        let attributes = PropertyAttributes::data(true, false, false);
         self.set_property_with_attributes(object, last_index_atom, Value::number(0.0), attributes)?;
         if let Some(target) = self.object_data(object).map(Object::shape)
             && !self.shape_is_dictionary(source)

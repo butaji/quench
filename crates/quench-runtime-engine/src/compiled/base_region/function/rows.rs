@@ -3,8 +3,6 @@
 //! from the planned calls and the rest (`parts`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The method call `instruction` at `pc` as a `Method` chain, its callee read into the scratch register past the
 /// function's own (`Sites::scratch`), where the call is a method call of a window of consecutive registers (`call_plan::method_shape`).
@@ -85,7 +83,7 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
         return None;
     }
     // A closure captures its owner's binding environment, a frame's or an activation's (`base_body::closure_step`).
-    if staged::makes_closure(plain.op()) {
+    if plain.op().makes_closure() {
         return Some(LaneHelper::ClosureStep);
     }
     // An array literal's element define (`base_body::define_element_step`).

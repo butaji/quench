@@ -4,8 +4,6 @@
 //! other definition is unknown.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use ir::condcodes::IntCC;
 
 /// The bits of `value` in its type's width (zero-extended), where every word it is computed from is a constant.

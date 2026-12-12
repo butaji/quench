@@ -2,6 +2,30 @@
 //! `Concrete` and the tiers generate with `Emit`.
 use super::*;
 
+/// The arm of an operation a dispatcher for `KIND` admits (`op_kind::admits` over `kinds`): `$body`, and
+/// `unreachable` for any other kind, which the match never sends it.
+macro_rules! admitted_arm {
+    ($KIND:ident, $kinds:expr, $body:expr) => {
+        if const { super::op_kind::admits($KIND, $kinds) } {
+            $body
+        } else {
+            unreachable!()
+        }
+    };
+}
+
+/// The catch-all arm of a dispatcher for `KIND` (`op_kind::outside` over `kinds`): `$body` for the kinds
+/// that do not run the arms `kinds` names, and `unreachable` for those that do.
+macro_rules! excluded_arm {
+    ($KIND:ident, $kinds:expr, $body:expr) => {
+        if const { super::op_kind::outside($KIND, $kinds) } {
+            $body
+        } else {
+            unreachable!()
+        }
+    };
+}
+
 #[path = "steps/arith.rs"]
 mod arith;
 #[path = "steps/calls.rs"]
@@ -27,8 +51,8 @@ pub use guards::step_back_edge_of;
 #[cfg(not(stencil_build))]
 pub use rows::step_wasm_jump;
 pub use rows::{
-    step_element, step_flow, step_generic, step_keyed, step_local, step_names, step_number, step_property,
-    step_value,
+    step_element, step_flow, step_generic, step_keyed, step_local, step_names, step_number,
+    step_property, step_value,
 };
 #[cfg(stencil_build)]
 pub(crate) use rows::{
@@ -184,8 +208,12 @@ pub fn step_literal<S: Stage, F: AllocationFrame<S>>(
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        allocate @ Operation::Allocate { .. } => super::heap::allocation_step(stage, frame, allocate),
-        define @ Operation::DefineElement { .. } => super::heap::element_define_step(stage, frame, define),
+        allocate @ Operation::Allocate { .. } => {
+            super::heap::allocation_step(stage, frame, allocate)
+        }
+        define @ Operation::DefineElement { .. } => {
+            super::heap::element_define_step(stage, frame, define)
+        }
         _ => Step::Unresolved,
     }
 }

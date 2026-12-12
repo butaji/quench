@@ -6,13 +6,6 @@ use super::*;
 const COVERAGE_PER_MILLE: usize = 1000;
 
 impl ProgramStore {
-    /// Whether an already retained selective-tier artifact contains this
-    /// function. This check is intentionally borrow-only so lane dispatches
-    /// do not clone its `Rc` on every call.
-    pub fn has_wasm_tier_containing(&self, id: ProgramId, function: usize) -> bool {
-        self.entry(id)
-            .is_some_and(|entry| entry.jit_tiers.wasm_holding(function as u32).is_some())
-    }
 
     /// Whether a root tier may take `function` of Wasm module `id` (`wasm_activation::offer_entry`):
     /// the module promotes its hot roots one by one, the function is small enough, and the code

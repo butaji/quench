@@ -2,8 +2,6 @@
 //! instructions; a vector loads and stores as `Lane::V128` (`MachineAccess`). A vector shift reduces its count modulo the lane width, as Wasm does.
 
 use super::super::{Emitter, Kind, VECTOR_IR};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use quench_runtime::WasmType;
 use quench_runtime::staged::machine::MachineVector;

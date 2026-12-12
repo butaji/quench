@@ -15,6 +15,9 @@ pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> Snapsh
                 element_facts,
             },
         prototype_lookup: lookup,
+        // Descriptors stay out of a snapshot (`read_extras` restores none).
+        is_meta_descriptor: _,
+        meta_descriptor: _,
         // A restored heap gives each prototype a new watch (`Heap::register_restored_prototypes`).
         watch: _,
         rare,
@@ -53,9 +56,9 @@ fn write_rare_extras(
         global_values: _,
         window_depth: _,
         value_keys: _,
-        meta_descriptor: _,
-        is_meta_descriptor: _,
         sparse,
+        // Derived from the metatable's slots, which a restored heap derives again.
+        descriptor_hooks: _,
     } = rare;
     writer.bool(arguments_map.is_some());
     if let Some(map) = arguments_map {
@@ -168,6 +171,8 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
             element_facts: element_facts.0,
         },
         prototype_lookup,
+        is_meta_descriptor: false,
+        meta_descriptor: None,
         watch: Default::default(),
         rare: Some(Box::new(rare)),
     })
@@ -203,9 +208,8 @@ fn read_rare_extras(
         global_values: None,
         window_depth: None,
         value_keys: None,
-        meta_descriptor: None,
-        is_meta_descriptor: false,
         sparse,
+        descriptor_hooks: None,
     })
 }
 

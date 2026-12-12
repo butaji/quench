@@ -35,6 +35,8 @@ impl Emitter<'_, '_> {
         allocation: Allocation,
     ) -> Result<ClosedPlans, String> {
         let allocated = match allocation {
+            // A table is an object of its site's class, each field `nil` until its first store (`table_at`).
+            allocation if super::super::bodies::is_table(allocation) => self.table_at(pc)?,
             // A growing array is its record (length, values' address, capacity), empty: the push edge grows it.
             Allocation::Array { length, .. } => self.array_at(pc, length as usize),
             // An empty object literal is an object of its site's class (`Bodies::literal_class`), allocated as a

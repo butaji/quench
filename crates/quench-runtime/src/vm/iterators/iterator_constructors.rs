@@ -382,14 +382,7 @@ impl Vm {
             global,
             iterator_atom,
             constructor,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         )?;
         Ok(())
     }

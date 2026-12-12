@@ -20,24 +20,20 @@ pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::LoadLocalPlain { destination, slot } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_LOCAL_PLAIN]) } {
-                load_plain_local(stage, frame, destination, slot)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::LoadLocalPlain { destination, slot } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOAD_LOCAL_PLAIN],
+            load_plain_local(stage, frame, destination, slot)
+        ),
         Operation::StoreLocalPlain {
             source,
             slot,
             result,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::STORE_LOCAL_PLAIN]) } {
-                store_plain_local(stage, frame, source, slot, result)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::STORE_LOCAL_PLAIN],
+            store_plain_local(stage, frame, source, slot, result)
+        ),
         rest => local_checked_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -54,25 +50,21 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             destination,
             slot,
             numeric,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_LOCAL_CHECKED]) } {
-                load_checked_local(stage, frame, destination, slot, numeric)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOAD_LOCAL_CHECKED],
+            load_checked_local(stage, frame, destination, slot, numeric)
+        ),
         Operation::StoreLocalChecked {
             source,
             slot,
             result,
             initializing,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::STORE_LOCAL_CHECKED]) } {
-                store_checked_local(stage, frame, source, slot, result, initializing)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::STORE_LOCAL_CHECKED],
+            store_checked_local(stage, frame, source, slot, result, initializing)
+        ),
         rest => local_initialize_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -85,20 +77,12 @@ fn local_initialize_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::InitializeLocal { slot } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::INITIALIZE_LOCAL]) } {
-                initialize_local(stage, frame, slot)
-            } else {
-                unreachable!()
-            }
-        }
-        _ => {
-            if const { super::op_kind::outside(KIND, LOCAL_KINDS) } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::InitializeLocal { slot } => admitted_arm!(
+            KIND,
+            &[super::op_kind::INITIALIZE_LOCAL],
+            initialize_local(stage, frame, slot)
+        ),
+        _ => excluded_arm!(KIND, LOCAL_KINDS, Step::Unresolved),
     }
 }
 
@@ -158,7 +142,12 @@ fn load_checked_local<S: NumericStage, F: NumericFrame<S>>(
     }
     match read_initialized_local(stage, frame, destination, slot, frame.miss()) {
         Some(value) => Step::Value(value),
-        None => by_binding_rules(stage, frame, LocalStep::Read { slot }, (None, Some(destination))),
+        None => by_binding_rules(
+            stage,
+            frame,
+            LocalStep::Read { slot },
+            (None, Some(destination)),
+        ),
     }
 }
 
@@ -191,7 +180,10 @@ fn store_checked_local<S: NumericStage, F: NumericFrame<S>>(
         write_initialized_local(stage, frame, source, slot, miss)
     };
     let Some(value) = stored else {
-        let step = LocalStep::Assign { slot, initialize: initializing };
+        let step = LocalStep::Assign {
+            slot,
+            initialize: initializing,
+        };
         return by_binding_rules(stage, frame, step, (Some(source), result));
     };
     if let Some(result) = result {

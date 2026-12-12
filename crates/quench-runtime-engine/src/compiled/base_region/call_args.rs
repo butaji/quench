@@ -11,8 +11,6 @@ use super::link::INT32_BIT;
 use super::plan::Homes;
 use super::span::Span;
 use super::webs::Webs;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, Function, Register, WideInstruction};
 use quench_runtime::typed_ir::Type;
 

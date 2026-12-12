@@ -2,8 +2,6 @@
 //! states the plan held, and the time and memory planning took.
 
 use super::{AnalysisState, Slot, jit_memory_snapshot};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// Reports the plan of function `index` that started at `started`: its bytecodes, registers, the
 /// reachable states and their stored slots, and the memory before and after (`memory_before`).

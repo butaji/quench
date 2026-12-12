@@ -87,7 +87,7 @@ fn apply_setter_arguments(
             *component = value;
         }
     }
-    if values.len() < setter.required_arguments {
+    if values.len() < REQUIRED_DATE_SETTER_ARGUMENTS {
         components[setter.start_component] = f64::NAN;
     }
 }

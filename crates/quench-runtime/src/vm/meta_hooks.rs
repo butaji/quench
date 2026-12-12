@@ -153,9 +153,17 @@ impl Vm {
         if !self.object_data(object).is_some_and(Object::is_meta_descriptor) {
             return;
         }
-        if key == PropertyKey::string(atoms[MetaHook::Index.index()]) {
+        let index = PropertyKey::string(atoms[MetaHook::Index.index()]);
+        let new_index = PropertyKey::string(atoms[MetaHook::NewIndex.index()]);
+        if key == index || key == new_index {
+            self.object_data_mut(object)
+                .expect("descriptor checked as object")
+                .drop_descriptor_hooks();
+        }
+        if key == index {
+            self.note_primitive_meta_index_write(object);
             self.record_meta_index_mutation();
-        } else if key == PropertyKey::string(atoms[MetaHook::NewIndex.index()]) {
+        } else if key == new_index {
             self.record_meta_newindex_installed();
         }
     }
@@ -203,14 +211,19 @@ impl Vm {
     /// Synchronizes lazy prototype-shape mutation invalidation after an add of `key`, which found
     /// the prototype-shape count at `before`. Where that add is the only prototype change since
     /// the baseline, the hazard is that one atom: a prototype gaining an atom no retained `nil`
-    /// names moves the baseline (and names the atom a prototype's, for the store gate); any other
-    /// change latches.
+    /// names moves the baseline; any other change latches. Every atom a prototype gains is named a
+    /// prototype's, for the store gate.
     #[inline(always)]
     pub(in crate::vm) fn sync_prototype_nil_invalidation(&mut self, key: PropertyKey, before: u64) {
+        let now = self.heap.prototype_shape_mutations();
+        if now != before
+            && let PropertyKey::String(atom) = key
+        {
+            self.mark_prototype_atom(atom);
+        }
         let Some(epoch) = self.atom.meta_hooks.nil_retained_proto_epoch else {
             return;
         };
-        let now = self.heap.prototype_shape_mutations();
         if self.atom.meta_hooks.proto_mutated_after_nil || now == epoch {
             return;
         }
@@ -227,9 +240,6 @@ impl Vm {
         if !only_this_add || shadowed {
             self.note_prototype_mutation_after_nil();
             return;
-        }
-        if let PropertyKey::String(atom) = key {
-            self.mark_prototype_atom(atom);
         }
         self.atom.meta_hooks.nil_retained_proto_epoch = Some(self.heap.prototype_shape_mutations());
     }
@@ -299,13 +309,13 @@ impl Vm {
         if let Some(data) = self.object_data(value) {
             return data.meta_descriptor();
         }
-        if self.heap.is_string(value) && !self.proto.string.is_null() {
-            return Some(self.proto.string);
+        if self.heap.is_string(value) && !self.proto.string_meta.is_null() {
+            return Some(self.proto.string_meta);
         }
         let is_num = value.as_number().is_some()
             || matches!(self.heap.get(value), Some(Cell::ExactInt64(_)));
-        if is_num && !self.proto.number.is_null() {
-            return Some(self.proto.number);
+        if is_num && !self.proto.number_meta.is_null() {
+            return Some(self.proto.number_meta);
         }
         None
     }

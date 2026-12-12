@@ -23,14 +23,7 @@ impl Vm {
                 object,
                 length,
                 Value::number(units as f64),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::FROZEN,
             )?;
         }
         self.object_data_mut(object)

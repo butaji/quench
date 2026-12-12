@@ -183,6 +183,22 @@ impl Heap {
         value: Value,
         shape: u32,
     ) -> bool {
+        self.append_unlogged(record_id, value, |data, properties| {
+            data.append_plain(properties, slot, value, shape);
+            true
+        })
+    }
+
+    /// The append `append` makes to object record `record_id`'s data over the property arena,
+    /// answering whether it stored `value`. A store the write barrier would log is left to the
+    /// caller (`false`, nothing changed).
+    #[inline(always)]
+    pub(super) fn append_unlogged(
+        &mut self,
+        record_id: u32,
+        value: Value,
+        append: impl FnOnce(&mut Object, &mut ValueArena) -> bool,
+    ) -> bool {
         if self.object_records.store_logs(record_id, value) {
             return false;
         }
@@ -194,7 +210,6 @@ impl Heap {
         // SAFETY: the caller read the record from a direct-object Value; `&mut self` is
         // exclusive, and the barrier logs nothing for this store.
         let data = unsafe { object_records.get_live_mut_unbarriered(record_id) };
-        data.append_plain(properties, slot, value, shape);
-        true
+        append(data, properties)
     }
 }

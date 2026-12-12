@@ -68,14 +68,7 @@ impl Vm {
         self.set_property_attributes(
             promise,
             property_key::PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", promise)
     }

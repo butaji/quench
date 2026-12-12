@@ -93,14 +93,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             PropertyKey::symbol(key),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         Ok(true)
     }
@@ -179,14 +172,7 @@ impl Vm {
         let getter = getter(self);
         self.set_builtin_function_name(getter, "get [Symbol.species]")?;
         self.set_symbol_property(constructor, species, Value::UNDEFINED)?;
-        let attributes = PropertyAttributes {
-            writable: false,
-            enumerable: false,
-            configurable: true,
-            accessor: true,
-            getter: Some(getter),
-            setter: None,
-        };
+        let attributes = PropertyAttributes::builtin_accessor(Some(getter), None);
         self.set_property_attributes(constructor, PropertyKey::symbol(species), attributes);
         Ok(())
     }
@@ -220,14 +206,7 @@ impl Vm {
             self.set_property_attributes(
                 thrower,
                 PropertyKey::string(atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::FROZEN,
             );
         }
         self.object_data_mut(thrower)

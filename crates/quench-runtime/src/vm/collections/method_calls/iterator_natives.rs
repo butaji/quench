@@ -171,7 +171,7 @@ impl Vm {
             | Native::AsyncGeneratorThrow => {
                 self.collection_generator_methods(p, native, this, args)
             }
-            _ => unreachable!("collection_iterator_native dispatch is exhaustive"),
+            _ => Err(JsError("invalid collection native".into())),
         }
     }
 }

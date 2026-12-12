@@ -2,8 +2,6 @@
 //! definition, any other proves its operands Numbers or leaves.
 
 use super::{Flow, boolean_binary, constant_number, operand_type, prove_number, ranges, set};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::bytecode::{Constant, WideInstruction};
 use quench_runtime::typed_ir::Type;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};

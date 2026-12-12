@@ -19,7 +19,6 @@ macro_rules! engine_hooks {
         /// The engine's symbols in the core's library tests, which link no engine.
         #[cfg(test)]
         mod engine_absent {
-            #[allow(unused_imports)]
             use super::*;
             $(
                 $(#[$meta])*
@@ -88,7 +87,6 @@ macro_rules! layer_hooks {
         }
         /// The type of each layer entry, which its definition is checked against.
         pub mod signatures {
-            #[allow(unused_imports)]
             use super::*;
             $(#[allow(non_camel_case_types)] pub type $name = layer_hooks!(@type $safety ($($ty),*) $ret);)*
         }

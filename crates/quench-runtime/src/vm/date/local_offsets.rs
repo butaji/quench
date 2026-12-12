@@ -54,11 +54,22 @@ fn local_offset_at(timestamp: i64) -> Option<i32> {
         .map(|date| date.offset().fix().local_minus_utc())
 }
 
-/// The local offset now, at the engine clock's instant (`clock::unix_millis`, which `Date.now`
-/// reads, virtual or not). A UTC instant maps to one local time, so only a timestamp out of
-/// `chrono`'s range finds none, which "now" never is.
 pub(super) fn local_offset_now() -> i32 {
-    local_offset_at(crate::clock::unix_millis() as i64).unwrap_or_default()
+    #[cfg(feature = "tzdb")]
+    if let Some(offset) = local_timezone()
+        .and_then(|zone| {
+            zone.timestamp_millis_opt(crate::clock::unix_millis() as i64)
+                .single()
+        })
+        .map(|date| date.offset().fix().local_minus_utc())
+    {
+        return offset;
+    }
+    chrono::DateTime::<Utc>::from(crate::clock::system_now())
+        .with_timezone(&Local)
+        .offset()
+        .fix()
+        .local_minus_utc()
 }
 
 #[cfg(feature = "tzdb")]

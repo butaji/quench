@@ -1,7 +1,7 @@
 use super::*;
 
 /// The position of the calendar argument of `new Temporal.ZonedDateTime`.
-use crate::temporal_date_projection::CALENDAR_ARG_INDEX;
+use crate::temporal_date_projection::{CALENDAR_ARG_INDEX, TemporalDateProjectionVm};
 
 #[quench_macros::ext(TemporalZonedDateTimeConstructVm)]
 impl Vm {
@@ -12,16 +12,11 @@ impl Vm {
         time_zone_value: Value,
     ) -> Result<Value, JsError> {
         let time_zone = self.temporal_timezone_id(p, time_zone_value)?;
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds,
-                time_zone,
-                calendar: "iso8601".into(),
-            },
-        )
+        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone,
+            calendar: "iso8601".into(),
+        })
     }
 
     pub(super) fn install_temporal_zoned_date_time(
@@ -38,14 +33,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_named(p, constructor, "from", Native::TemporalZonedDateTimeFrom)?;
@@ -73,14 +61,7 @@ impl Vm {
                 prototype,
                 atom,
                 Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
+                PropertyAttributes::builtin_accessor(Some(getter), None),
             )?;
         }
         Ok(())
@@ -94,14 +75,7 @@ impl Vm {
             self.set_property_attributes(
                 prototype,
                 PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                PropertyAttributes::READ_ONLY,
             );
         }
         Ok(())
@@ -123,12 +97,7 @@ impl Vm {
                 .copied()
                 .unwrap_or(Value::UNDEFINED),
         )?;
-        let prototype = self.constructor_prototype_value(p, new_target)?;
-        let prototype = if self.is_object_like(prototype) {
-            prototype
-        } else {
-            self.proto.object
-        };
+        let prototype = self.constructor_prototype(p, new_target, self.proto.object)?;
         Ok(self.allocate_cell(Cell::TemporalZonedDateTime {
             object: Box::new(Self::empty_object(prototype)),
             instant: Box::new(quench_runtime::library_surface::ZonedInstant {
@@ -258,6 +227,17 @@ impl Vm {
         self.get_property(p, temporal, constructor_atom)
     }
 
+    /// Makes a ZonedDateTime through the intrinsic `Temporal.ZonedDateTime` constructor, as the
+    /// methods that return a new ZonedDateTime do.
+    pub(super) fn make_intrinsic_zoned_date_time(
+        &mut self,
+        p: &ResidualProgram,
+        record: ZonedDateTimeRecord,
+    ) -> Result<Value, JsError> {
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
+        self.make_temporal_zoned_date_time(p, constructor, record)
+    }
+
     pub(super) fn make_temporal_zoned_date_time(
         &mut self,
         p: &ResidualProgram,
@@ -267,12 +247,7 @@ impl Vm {
         if record.epoch_nanoseconds.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
         }
-        let prototype = self.constructor_prototype_value(p, new_target)?;
-        let prototype = if self.is_object_like(prototype) {
-            prototype
-        } else {
-            self.proto.object
-        };
+        let prototype = self.constructor_prototype(p, new_target, self.proto.object)?;
         Ok(self.allocate_cell(Cell::TemporalZonedDateTime {
             object: Box::new(Self::empty_object(prototype)),
             instant: Box::new(quench_runtime::library_surface::ZonedInstant {

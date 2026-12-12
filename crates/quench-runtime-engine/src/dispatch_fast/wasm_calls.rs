@@ -3,8 +3,6 @@
 //! step's Wasm frame runs on (`LaneCall`) and the lane's own steps.
 use super::lane_stack_growth::LaneStackFull;
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm_activation::{
     self as activation, CallTarget, EntryOffer, NativeCall, WasmActivation, WasmNativeEntry,

@@ -5,17 +5,17 @@
 //! makes the program not residual, and the compile keeps its engine image.
 use super::held::{Held, Ids};
 use super::trails::{self, LeTable};
+use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
     Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_forwarding_call_opcode,
-    is_jump_opcode, is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
+    is_load_const_opcode, is_make_closure_opcode, is_return_opcode,
 };
-use quench_runtime::staged::Operation;
+use quench_runtime::staged::{Operation, TruthRule};
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
-use quench_runtime::ResidualProgram;
 use std::rc::Rc;
 
 #[path = "kinds/analyze.rs"]
@@ -67,7 +67,7 @@ pub(in crate::aot::residual) fn unbind(state: &mut [Val], slot: usize) {
         *kind = match kind {
             Val::Below(bound, range) if usize::from(bound.holder) == slot => Val::Int(*range),
             Val::Length(bound) if usize::from(bound.holder) == slot => {
-                Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL))
+                Val::Int(IntRange::NON_NEGATIVE)
             }
             _ => continue,
         };
@@ -165,6 +165,13 @@ pub(in crate::aot::residual) enum Val {
     /// number reads it (`ops::numeric`).
     Date,
     Console,
+    /// A Lua chunk's global table, the one name its front-end loads (`quench_lua::compiler::GLOBAL_ENV_NAME`): its
+    /// globals are this table's fields (`ops::lua_global`).
+    LuaGlobals,
+    /// A host function of the Lua realm, by its index in the host's function table, that a global binds
+    /// (`builtins::lua_function`): a Static value, since no store of the closed program reaches a global. Its call
+    /// answers from the argument kinds (`builtins::host_call`).
+    HostFunction(u32),
     Log,
     /// `console.log`'s own `bind`: what it returns given at most a `this` calls as `console.log` does, since Node's
     /// console methods are bound to their console already (`ops::call`).

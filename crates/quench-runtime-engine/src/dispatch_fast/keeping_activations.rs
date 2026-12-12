@@ -293,22 +293,7 @@ fn keeping_activation(
     // An activation keeping nothing passed its parameters alone, which its window holds
     // (a rest body's rest array among them): its materialization reads them there.
     let record = quench_runtime::staged::call_keeping::KeepingRecord::of(plan.shape, plan.argc);
-    Activation::of_parts(
-        target.function,
-        ip,
-        unsafe { (*cx).base },
-        r,
-        unsafe { (*cx).program },
-        ActivationKind::Script(ScriptActivation {
-            callee: target.callee,
-            argc: record.argc,
-            completion,
-            forwards: record.forwards,
-            kept: record.kept,
-            environment: false,
-            record: std::ptr::null_mut(),
-        }),
-    )
+    script_activation(cx, r, ip, target, record, completion)
 }
 
 /// Pushes the keeping activation with its window at `callee_registers`, and the forwarder's payload
@@ -337,12 +322,7 @@ fn enter_keeping_callee(
     constructs: bool,
     cross: bool,
 ) -> Ip {
-    // SAFETY: the program store keeps a derived view alive with its program.
-    let base = unsafe { (*target.view).records() };
-    unsafe {
-        (*cx).registers = callee_registers;
-        (*cx).base = base;
-    }
+    let base = enter_callee_frame(cx, target, callee_registers);
     note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     quench_runtime::staged::call_keeping::enter_context(
         &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
@@ -356,11 +336,7 @@ fn enter_keeping_callee(
     }
     vm.programs
         .record_js_jit_lane_entry(target.program(), target.function);
-    if constructs {
-        base
-    } else {
-        unsafe { (*target.view).start() }
-    }
+    entry_record(target, base, constructs)
 }
 
 /// A frameless call without room on the lane stack: grow the stack, then take the

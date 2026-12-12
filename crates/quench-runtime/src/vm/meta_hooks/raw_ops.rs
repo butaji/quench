@@ -2,6 +2,7 @@
 
 use super::super::property_key::PropertyKey;
 use super::super::*;
+use crate::bytecode::{KeyClass, KeyRule, KeyType};
 use crate::heap::{NormalizedKey, normalize_value_key};
 
 const MAX_DENSE_GAP: usize = 16;
@@ -34,13 +35,28 @@ impl Vm {
         normalize_value_key(key, self.as_exact_int64_direct(key))
     }
 
+    /// The type of a table key (`KeyType`): `nil` or a deleted hole, a string, or any other value.
+    fn key_type(&self, key: Value) -> KeyType {
+        if key.is_undefined() || key.is_deleted() {
+            KeyType::Absent
+        } else if self.heap.is_string(key) {
+            KeyType::String
+        } else {
+            KeyType::Value
+        }
+    }
+
+    /// Where `key` goes in a table: its class under typed-value keys (`KeyRule::classify`).
+    fn typed_key(&self, key: Value) -> KeyClass {
+        KeyRule::TypedValue.classify(self.key_type(key))
+    }
+
     /// Reads an own key directly from `target` without invoking metadata hooks or prototype lookup.
     pub(crate) fn raw_get_value(&self, target: Value, key: Value) -> Value {
-        if key.is_undefined() || key.is_deleted() {
-            return Value::UNDEFINED;
-        }
-        if self.heap.is_string(key) {
-            return self.raw_get_string(target, key).unwrap_or(Value::UNDEFINED);
+        match self.typed_key(key) {
+            KeyClass::Named => return self.raw_get_string(target, key).unwrap_or(Value::UNDEFINED),
+            KeyClass::Valued => {}
+            KeyClass::Absent | KeyClass::Coerced => return Value::UNDEFINED,
         }
         if let Some(val) = self.raw_get_dense_element(target, key) {
             return val;
@@ -79,7 +95,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         self.validate_table_key(p, key)?;
-        if self.heap.is_string(key) {
+        if self.typed_key(key) == KeyClass::Named {
             self.raw_set_string(target, key, value);
             return Ok(());
         }

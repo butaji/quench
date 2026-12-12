@@ -112,30 +112,22 @@ impl Vm {
     ) -> Result<StepResult, JsError> {
         let form =
             crate::staged::invoke::general_call_form(i.op()).expect("a call runner names its form");
-        match self.step_row_of(
-            p,
-            f,
-            i,
-            pc,
-            allow_inline_calls,
-            crate::staged::DecodeContext::EMPTY,
-        ) {
-            RowRun::Done(_) => Ok(StepResult::Continue),
-            RowRun::Stop(stop) => stop,
-            RowRun::Declined => match InterpreterFrame::call_row(
-                self as *mut Self,
+        if let Some(step) = self
+            .step_row_of(
                 p,
                 f,
-                *pc,
-                allow_inline_calls,
                 i,
-                form,
-            ) {
-                RowRun::Done(_) => Ok(StepResult::Continue),
-                RowRun::Stop(stop) => stop,
-                RowRun::Declined => unreachable!("the interpreter frame answers every call form"),
-            },
+                pc,
+                allow_inline_calls,
+                crate::staged::DecodeContext::EMPTY,
+            )
+            .completed()
+        {
+            return step;
         }
+        InterpreterFrame::call_row(self as *mut Self, p, f, *pc, allow_inline_calls, i, form)
+            .completed()
+            .unwrap_or_else(|| unreachable!("the interpreter frame answers every call form"))
     }
 
     /// `Runner::Literal`: a literal's allocation or element definition, its staged row (`decode_literal`), run

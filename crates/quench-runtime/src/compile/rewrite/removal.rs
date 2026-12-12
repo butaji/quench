@@ -74,8 +74,9 @@ pub(super) fn remove_dead_moves(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let Some(analysis) = removal_analysis(
+    let Some(analysis) = candidate_analysis(
         function,
+        removable,
         methods,
         field_sites,
         superinstructions,
@@ -101,9 +102,10 @@ pub(super) fn removable(i: Instr) -> bool {
     i.op().traits().has(Traits::REMOVABLE_WHEN_DEAD) && !i.is_wide() && i.result_flags() == 0
 }
 
-/// The liveness a removal pass reads, or `None` when `function` has no removable instruction.
-pub(super) fn removal_analysis(
+/// The liveness a pass reads, or `None` when `function` has no instruction `candidate` accepts.
+pub(super) fn candidate_analysis(
     function: &BcFunction,
+    candidate: impl Fn(Instr) -> bool,
     methods: &(impl liveness::MethodArguments + ?Sized),
     field_sites: &[FieldSite],
     superinstructions: &[Superinstruction],
@@ -113,7 +115,7 @@ pub(super) fn removal_analysis(
     if !function
         .code
         .iter()
-        .any(|&instruction| removable(instruction))
+        .any(|&instruction| candidate(instruction))
     {
         return None;
     }
@@ -170,16 +172,6 @@ pub(in crate::compile) fn remove_nops(
         live[code.len()] = live[old.len()];
         live.truncate(code.len() + 1);
     }
-    relocate(
-        &mut code,
-        &mut function.wide,
-        &*map,
-        &mut function.handlers,
-        &mut function.parameter_end_pc,
-        &mut function.binding_sites,
-        &mut function.source_positions,
-        &old,
-    );
-    function.code = code;
-    scratch.recycle_code(old);
+    let replaced = install_rebuilt_code(function, code, map, old);
+    scratch.recycle_code(replaced);
 }

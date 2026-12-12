@@ -52,7 +52,7 @@ impl Vm {
     #[inline]
     pub fn typeof_index_value(&self, value: Value) -> Value {
         let index = immediate_typeof_index(value)
-            .unwrap_or_else(|| typeof_name_index(self.typeof_kind(value)));
+            .unwrap_or_else(|| kind_typeof_index(self.typeof_kind(value)));
         Value::integer(index as i32)
     }
 
@@ -61,7 +61,7 @@ impl Vm {
     #[inline]
     pub fn typeof_test_value(&self, value: Value, index: usize, negated: bool) -> Value {
         let named = immediate_typeof_index(value)
-            .unwrap_or_else(|| typeof_name_index(self.typeof_kind(value)));
+            .unwrap_or_else(|| kind_typeof_index(self.typeof_kind(value)));
         if (named == index) != negated {
             Value::TRUE
         } else {
@@ -73,7 +73,7 @@ impl Vm {
     /// constant spelling one (`Vm::materialize_constant`) is this value, so `===` between two
     /// of them is identity. `null` and objects share the object's.
     fn typeof_name(&self, kind: crate::ValueType) -> Value {
-        self.atom.typeof_names[typeof_name_index(kind)]
+        self.atom.typeof_names[kind_typeof_index(kind)]
     }
 
     /// Interns the eight `typeof` result strings of a fresh heap, in the order of `bytecode::TYPEOF_NAMES`.
@@ -414,11 +414,11 @@ impl Vm {
 
 /// The index in `bytecode::TYPEOF_NAMES` of the name `typeof` yields for a value of `kind`.
 #[inline]
-pub fn typeof_name_index(kind: crate::ValueType) -> usize {
+pub fn kind_typeof_index(kind: crate::ValueType) -> usize {
     use crate::ValueType as T;
     match kind {
-        T::Undefined => 0,
-        T::Null | T::Object => 1,
+        T::Undefined => UNDEFINED_TYPEOF_INDEX,
+        T::Null | T::Object => OBJECT_TYPEOF_INDEX,
         T::Boolean => BOOLEAN_TYPEOF_INDEX,
         T::Number => NUMBER_TYPEOF_INDEX,
         T::String => STRING_TYPEOF_INDEX,
@@ -428,7 +428,11 @@ pub fn typeof_name_index(kind: crate::ValueType) -> usize {
     }
 }
 
-/// `bytecode::TYPEOF_NAMES` index of `"boolean"`, read from the name table that owns the indexes.
+/// `bytecode::TYPEOF_NAMES` index of `"undefined"`, read from the name table that owns the indexes.
+const UNDEFINED_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("undefined").unwrap();
+/// `bytecode::TYPEOF_NAMES` index of `"object"`.
+const OBJECT_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("object").unwrap();
+/// `bytecode::TYPEOF_NAMES` index of `"boolean"`.
 const BOOLEAN_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("boolean").unwrap();
 /// `bytecode::TYPEOF_NAMES` index of `"number"`.
 const NUMBER_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("number").unwrap();
@@ -443,7 +447,7 @@ const FUNCTION_TYPEOF_INDEX: usize = crate::bytecode::typeof_name_index("functio
 
 /// The text `typeof` yields for a value of `kind`.
 pub fn typeof_text(kind: crate::ValueType) -> &'static str {
-    crate::bytecode::TYPEOF_NAMES[typeof_name_index(kind)]
+    crate::bytecode::TYPEOF_NAMES[kind_typeof_index(kind)]
 }
 
 /// ToString where the value alone decides it: `undefined` (the deleted marker reads as it),

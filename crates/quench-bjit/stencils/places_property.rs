@@ -127,13 +127,7 @@ pub(crate) struct PlannedPlaces<'a, const N: usize> {
 }
 
 impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
-    type Fact = Representation;
-    type Control = ();
-
-    #[inline(always)]
-    fn fact(&self, register: Register) -> Representation {
-        self.places.fact(register)
-    }
+    forward_places!();
 
     #[inline(always)]
     fn read(&mut self, stage: &mut Concrete, register: Register) -> u64 {
@@ -151,77 +145,7 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
         }
     }
 
-    #[inline(always)]
-    fn write(
-        &mut self,
-        stage: &mut Concrete,
-        register: Register,
-        value: u64,
-        fact: Representation,
-    ) {
-        self.places.write(stage, register, value, fact)
-    }
-
-    #[inline(always)]
-    fn this(&mut self, stage: &mut Concrete) -> u64 {
-        self.places.this(stage)
-    }
-
-    #[inline(always)]
-    fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
-        self.places.define_this(stage, destination, this)
-    }
-
-    #[inline(always)]
-    fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Representation) {
-        self.places.constant(stage, constant)
-    }
-
-    #[inline(always)]
-    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
-        self.places.truthiness(stage, register)
-    }
-
-    #[inline(always)]
-    fn branch(&mut self, stage: &mut Concrete, condition: bool) {
-        self.places.branch(stage, condition)
-    }
-
-    #[inline(always)]
-    fn jump(&mut self, stage: &mut Concrete) {
-        self.places.jump(stage)
-    }
-
-    #[inline(always)]
-    fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Representation) {
-        self.places.boolean(stage, condition)
-    }
-
-    #[inline(always)]
-    fn load_local(
-        &mut self,
-        stage: &mut Concrete,
-        slot: u16,
-        miss: Option<()>,
-    ) -> Option<(u64, Representation)> {
-        self.places.load_local(stage, slot, miss)
-    }
-
-    #[inline(always)]
-    fn store_local(
-        &mut self,
-        stage: &mut Concrete,
-        slot: u16,
-        value: u64,
-        miss: Option<()>,
-    ) -> bool {
-        self.places.store_local(stage, slot, value, miss)
-    }
-
-    #[inline(always)]
-    fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> {
-        self.places.heap_records(stage)
-    }
+    forward_places_locals!();
 
     /// The object record table, which a row's receiver and prototype reads address; a table the
     /// process has not reserved leaves.
@@ -237,43 +161,7 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
 impl<'a, const N: usize> crate::staged::AllocationFrame<Concrete> for PlannedPlaces<'a, N> {}
 
 impl<'a, const N: usize> ArithFrame<Concrete> for PlannedPlaces<'a, N> {
-    #[inline(always)]
-    fn int_operand(
-        &mut self,
-        stage: &mut Concrete,
-        operand: Operand,
-        miss: (),
-    ) -> Option<crate::staged::Int32<u64>> {
-        self.places.int_operand(stage, operand, miss)
-    }
-
-    #[inline(always)]
-    fn number_operand(
-        &mut self,
-        stage: &mut Concrete,
-        operand: Operand,
-        miss: (),
-    ) -> Option<crate::staged::Float64<u64>> {
-        self.places.number_operand(stage, operand, miss)
-    }
-
-    #[inline(always)]
-    fn prove_number(&mut self, stage: &mut Concrete, register: Register, miss: ()) -> Option<()> {
-        self.places.prove_number(stage, register, miss)
-    }
-
-    #[inline(always)]
-    fn miss(&self) {}
-
-    #[inline(always)]
-    fn int_fact(&self) -> Representation {
-        self.places.int_fact()
-    }
-
-    #[inline(always)]
-    fn number_fact(&self) -> Representation {
-        self.places.number_fact()
-    }
+    forward_arith_places!();
 }
 
 impl<'a, const N: usize> NumericFrame<Concrete> for PlannedPlaces<'a, N> {}

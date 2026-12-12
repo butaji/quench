@@ -197,27 +197,13 @@ impl Vm {
         self.set_property_attributes(
             function,
             key,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
         self.set_property(function, atom, value)?;
         self.set_property_attributes(
             function,
             key,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }

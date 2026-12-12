@@ -29,7 +29,7 @@ const DURATION_MILLISECONDS_FIELD: usize = 7;
 const DURATION_MICROSECONDS_FIELD: usize = 8;
 const DURATION_NANOSECONDS_FIELD: usize = 9;
 const DURATION_FIELD_READ_ORDER: [usize; TEMPORAL_DURATION_FIELDS] = [3, 4, 8, 7, 5, 1, 9, 6, 2, 0];
-const DURATION_FIELDS: [&str; TEMPORAL_DURATION_FIELDS] = [
+pub(crate) const DURATION_FIELDS: [&str; TEMPORAL_DURATION_FIELDS] = [
     "years",
     "months",
     "weeks",
@@ -129,14 +129,7 @@ impl Vm {
                 prototype,
                 name_atom,
                 Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
+                PropertyAttributes::builtin_accessor(Some(getter), None),
             )?;
         }
         Ok(())
@@ -170,14 +163,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
         Ok(())
     }

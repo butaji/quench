@@ -2,8 +2,6 @@
 //! (`exit_targets`), and the exit stubs and their routines written behind the rows (`exit_addresses`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::{EXIT_STUB_LEN, exit_stub};
 
 /// A leave row of the cold area, behind the body: what it returns and what it writes back first.

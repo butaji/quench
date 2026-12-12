@@ -20,7 +20,7 @@ pub(super) unsafe fn type_of_in_lane(
     value: Value,
 ) -> Option<quench_runtime::staged::value::TypeofKind> {
     let vm = unsafe { vm(cx) };
-    let index = quench_runtime::vm::coercion::typeof_name_index(vm.typeof_kind(value));
+    let index = quench_runtime::vm::coercion::kind_typeof_index(vm.typeof_kind(value));
     Some(quench_runtime::staged::value::TypeofKind::of_index(
         index as u64,
     ))

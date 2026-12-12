@@ -3,14 +3,14 @@ concept_runs lane-leaders 3
 concept_runs liveness-graph-solve 3
 concept_runs liveness-solve 0
 concept_runs successor-table 4
-concept_twin length-int32-guard 1
+concept_twin length-int32-guard 0
 concept_twin math-imul 0
 concept_twin packed-instruction-decode 0
 concept_twin string-order 0
 concept_twin to-int32 0
 concept_twin to-uint8-clamp 0
-concept_twin typeof-classifier 1
-concept_twin value-tag-test 5
+concept_twin typeof-classifier 0
+concept_twin value-tag-test 0
 concept_twin call-row 47
 concept_twin hand-clif 45
 concept_twin hand-stencil 8
@@ -60,7 +60,7 @@ dod-dense-hash crates/quench-runtime/src/compile/replay.rs 2
 dod-dense-hash crates/quench-runtime/src/heap.rs 1
 dod-dense-hash crates/quench-runtime/src/heap/environment_trace.rs 1
 dod-dense-hash crates/quench-runtime/src/shared_backing.rs 1
-dod-dense-hash crates/quench-runtime/src/value_vec.rs 2
+dod-dense-hash crates/quench-runtime/src/value_vec.rs 1
 dod-dense-hash crates/quench-runtime/src/vm/program_store.rs 2
 dod-dense-hash crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench-runtime/src/vm/value_serializer.rs 1
@@ -68,5 +68,5 @@ dod-dense-hash crates/quench-wasm-test/src/shared_wast.rs 1
 dod-dense-hash quench-bench/src/bin/verify-fixed-work.rs 1
 hot-alloc crates/quench-runtime/src/vm/activation.rs::Continuation::unsnap 1
 native_form StringCaseIndex 1
-inline_always_count total 4285
+inline_always_count total 5312
 inline_always_step crates/quench-runtime/src/vm/dispatch_frame/interpreter_frame.rs::InterpreterFrame<'a>::step_row 1

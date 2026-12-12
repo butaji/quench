@@ -8,7 +8,7 @@
 //!
 //! - the arguments: a leading argument may be a pinned register's value (`call_words`, read from the
 //!   places the planner named; the rest from the caller's window);
-//! - admission (`call_room`): the shared `admit_native` (one validity compare, one room check) plus
+//! - admission (`call_room`): the shared `admit_native` (one room check) plus
 //!   the plain depth bound;
 //! - entry (`call_enter`): the callee's plain header, its body in the body table, the lane's new
 //!   tops, then its row entry or lane body entry, a `call reg` only a `call_*` row may make;
@@ -204,64 +204,18 @@ impl<'p, const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: b
 impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> Frame<Concrete>
     for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED>
 {
-    type Fact = Representation;
-    type Control = ();
+    forward_places!();
 
-    #[inline(always)]
-    fn fact(&self, register: Register) -> Representation {
-        self.places.fact(register)
-    }
     #[inline(always)]
     fn read(&mut self, stage: &mut Concrete, register: Register) -> u64 {
         self.places.read(stage, register)
-    }
-    #[inline(always)]
-    fn write(
-        &mut self,
-        stage: &mut Concrete,
-        register: Register,
-        value: u64,
-        fact: Representation,
-    ) {
-        self.places.write(stage, register, value, fact)
-    }
-    #[inline(always)]
-    fn this(&mut self, stage: &mut Concrete) -> u64 {
-        self.places.this(stage)
-    }
-    #[inline(always)]
-    fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
-        self.places.define_this(stage, destination, this)
-    }
-    #[inline(always)]
-    fn constant(&mut self, stage: &mut Concrete, constant: Constant) -> (u64, Representation) {
-        self.places.constant(stage, constant)
-    }
-    #[inline(always)]
-    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
-        self.places.truthiness(stage, register)
-    }
-    #[inline(always)]
-    fn branch(&mut self, stage: &mut Concrete, condition: bool) {
-        self.places.branch(stage, condition)
-    }
-    #[inline(always)]
-    fn jump(&mut self, stage: &mut Concrete) {
-        self.places.jump(stage)
-    }
-    #[inline(always)]
-    fn boolean(&mut self, stage: &mut Concrete, condition: bool) -> (u64, Representation) {
-        self.places.boolean(stage, condition)
     }
 }
 
 impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
     crate::staged::PropertyFrame<Concrete> for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED>
 {
-    type Plans = crate::staged::NoPlans;
-    fn plans(&self) -> crate::staged::NoPlans {
-        crate::staged::NoPlans
-    }
+    forward_no_plans!();
 }
 
 impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> CallFrame<Concrete>
@@ -345,7 +299,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
         Some(self.field(offset_of!(CallRecord, global_this)))
     }
 
-    /// The cell's validity and room (`admit_native`, less the callee's recovery space) and the plain depth bound.
+    /// The cell's room (`admit_native`, less the callee's recovery space) and the plain depth bound.
     #[inline(always)]
     fn call_room(&mut self, stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
         let (record, payload) = (self.record, payload(&self.places.s));

@@ -103,6 +103,20 @@ pub(crate) fn read_option(
     vm.get_property(p, options, key)
 }
 
+/// The units a Temporal difference may report, largest first.
+pub(crate) const DIFFERENCE_UNITS: [&str; 10] = [
+    "year",
+    "month",
+    "week",
+    "day",
+    "hour",
+    "minute",
+    "second",
+    "millisecond",
+    "microsecond",
+    "nanosecond",
+];
+
 /// A unit name without its plural `s`.
 pub(crate) fn strip_unit_plural(unit: &str) -> &str {
     unit.strip_suffix('s').unwrap_or(unit)

@@ -1,8 +1,6 @@
 //! Protocol misses of native, applied, spread and array calls (`protocol_family::NATIVE_CALL`).
 
 use super::super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// `native_call_miss`: a `Call` record whose callee is a native.
 pub(crate) const NATIVE: u8 = 0;

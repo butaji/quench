@@ -1,8 +1,6 @@
 //! A retired shape or slot binding unlinks the native code that relied on it, and the code stays
 //! alive while a caller or recovery still holds it.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// The published OSR regions of the main program's loops whose code depends on the receiver
 /// shape `shape` (`shape_dependencies`).

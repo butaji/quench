@@ -48,22 +48,37 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<StoreAt, String> {
-        let target = match super::super::heap::written_object(instruction) {
-            Some(register) => kinds::register(state, register)?,
-            None => self.kinds.this,
-        };
-        if let Some(at) = self.static_store(&target, instruction)? {
+        let target = self.written_target(state, instruction)?;
+        let value = kinds::register(state, instruction.register_a())?;
+        self.store_at(&target, instruction.atom_index(), &value)
+    }
+
+    /// The object a named store writes: its register's, or `this`.
+    fn written_target(&self, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+        match super::super::heap::written_object(instruction) {
+            Some(register) => kinds::register(state, register),
+            None => Ok(self.kinds.this),
+        }
+    }
+
+    /// Where a store of `value` to field `atom` of `target` goes (`field_store`): a named store's, or an indexed
+    /// store's whose key names the field (`ops::keyed`).
+    pub(in crate::aot::residual) fn store_at(
+        &self,
+        target: &Val,
+        atom: u32,
+        value: &Val,
+    ) -> Result<StoreAt, String> {
+        if let Some(at) = self.static_store(target, atom)? {
             return Ok(at);
         }
-        let (offset, field) = self.field_of(&target, instruction.atom_index())?;
+        let (offset, field) = self.field_of(target, atom)?;
         // A field every write fills with one value the build holds whole (a closure, a text) folds.
         if field.whole() {
             return Ok(StoreAt::Folded);
         }
-        let place =
-            super::super::object_emit::property_place(offset, &field, instruction.atom_index())?;
-        let value = kinds::register(state, instruction.register_a())?;
-        let holds = field_holds(&value, &field);
+        let place = super::super::object_emit::property_place(offset, &field, atom)?;
+        let holds = field_holds(value, &field);
         if !holds {
             return Err(format!("a store of {value:?} to a field of {field:?}"));
         }
@@ -73,33 +88,22 @@ impl Emitter<'_, '_> {
     /// The store a static fact decides, where it has one: a store to a prototype writes a method (`heap::Facts::methods`),
     /// a replaced prototype is a link of its class's chain (`heap::Facts::protos`), and a closure's own field is its
     /// static record's place, folded where the field holds a value whole.
-    fn static_store(
-        &self,
-        target: &Val,
-        instruction: WideInstruction,
-    ) -> Result<Option<StoreAt>, String> {
+    fn static_store(&self, target: &Val, atom: u32) -> Result<Option<StoreAt>, String> {
         if matches!(target, Val::Prototype(_)) {
             return Ok(Some(StoreAt::Folded));
         }
         if matches!(target, Val::Closure(_))
-            && self
-                .module
-                .program
-                .atoms
-                .get(instruction.atom_index() as usize)
-                == Some("prototype")
+            && self.module.program.atoms.get(atom as usize) == Some("prototype")
         {
             return Ok(Some(StoreAt::Folded));
         }
         let Some(record) = self.module.analysis.facts.record(target) else {
             return Ok(None);
         };
-        Ok(Some(
-            match self.static_place(record, instruction.atom_index())? {
-                Some(place) => StoreAt::Sealed(place),
-                None => StoreAt::Folded,
-            },
-        ))
+        Ok(Some(match self.static_place(record, atom)? {
+            Some(place) => StoreAt::Sealed(place),
+            None => StoreAt::Folded,
+        }))
     }
 
     /// The register a named store writes from into a field that holds its value in another form, and that form's
@@ -115,7 +119,24 @@ impl Emitter<'_, '_> {
         if !instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
             return Ok(None);
         }
-        let value = kinds::register(state, instruction.register_a())?;
+        let target = self.written_target(state, instruction)?;
+        self.converted_write(
+            state,
+            (&target, instruction.atom_index()),
+            instruction.register_a(),
+        )
+    }
+
+    /// The converted word of a store of register `value` to field `atom` of `target` (`converted_store`): a named
+    /// store's, or an indexed store's whose key names the field (`ops::keyed`).
+    pub(in crate::aot::residual) fn converted_write(
+        &mut self,
+        state: &[Val],
+        (target, atom): (&Val, u32),
+        value: quench_runtime::bytecode::Register,
+    ) -> Result<Option<(usize, ir::Value, Rep)>, String> {
+        let slot = usize::from(value);
+        let value = kinds::register(state, value)?;
         // An int32 or an integer may go to a field that holds the other form (`heap::held_integer`).
         let integer =
             value.held_rank() == Some(kinds::RANK_INT32) || matches!(value, Val::Integer(_));
@@ -127,10 +148,9 @@ impl Emitter<'_, '_> {
         {
             return Ok(None);
         }
-        let Some(field) = self.converted_field(state, instruction, integer)? else {
+        let Some(field) = self.converted_field(target, atom, integer)? else {
             return Ok(None);
         };
-        let slot = usize::from(instruction.register_a());
         Ok(self
             .converted_word(slot, &value, &field)?
             .map(|(word, rep)| (slot, word, rep)))
@@ -175,22 +195,18 @@ impl Emitter<'_, '_> {
         })
     }
 
-    /// The field a store of `instruction` writes into, where its object is a class or a union that holds it. An
-    /// int32 with no such field is no conversion (`None`), as is a target that holds no fields.
+    /// Field `atom` of `target` a store writes into, where the object is a class or a union that holds it. An int32
+    /// with no such field is no conversion (`None`), as is a target that holds no fields.
     fn converted_field(
         &mut self,
-        state: &[Val],
-        instruction: WideInstruction,
+        target: &Val,
+        atom: u32,
         int32: bool,
     ) -> Result<Option<Val>, String> {
-        let target = match super::super::heap::written_object(instruction) {
-            Some(register) => kinds::register(state, register)?,
-            None => self.kinds.this,
-        };
         if target.class().is_none() && !matches!(target, Val::Union(..)) {
             return Ok(None);
         }
-        match self.field_of(&target, instruction.atom_index()) {
+        match self.field_of(target, atom) {
             Ok((_, field)) => Ok(Some(field)),
             Err(_) if int32 => Ok(None),
             Err(error) => Err(error),

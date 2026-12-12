@@ -13,8 +13,6 @@ use crate::vm::wtf16::native_string as form;
 /// The truth `flat_truth` reports where no flat record reads: the caller decides.
 const FLAT_TRUTH_UNDECIDED: u64 = 2;
 
-/// Bytes in the word a record compares word by word.
-const SAME_WORD_BYTES: usize = 8;
 
 /// The record of the flat string `value` names among the string records at `record_base`, with
 /// whether its form is the short one and whether it is the wide one: `None` (leaving at `miss`)
@@ -30,6 +28,25 @@ pub fn flat_record<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Cond, S::Cond)> {
+    let (record, tag) = string_record(stage, record_base, value, miss)?;
+    let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
+    let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
+    let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
+    let shared = stage.any(ascii, wide);
+    let flat = stage.any(short, shared);
+    stage.guard(flat, miss)?;
+    Some((record, short, wide))
+}
+
+/// The record of the direct string `value` and its form tag, where `value` is a direct string that
+/// names a record (not a small string); `None` (leaving at `miss`) otherwise.
+#[inline(always)]
+fn string_record<S: Stage>(
+    stage: &mut S,
+    record_base: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<(S::Word, S::Word)> {
     let is_string = is_direct_string(stage, value);
     stage.guard(is_string, miss)?;
     // The small-id mask lies in the low word, so it reads `value` as it is.
@@ -40,13 +57,7 @@ pub fn flat_record<S: Stage>(
     let offset = stage.mul_imm(index, form::RECORD_SIZE as u64);
     let record = stage.add(record_base, offset);
     let tag = stage.load_u8(Region::HeapMeta.mutable(), record, form::TAG_OFFSET);
-    let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
-    let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
-    let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
-    let shared = stage.any(ascii, wide);
-    let flat = stage.any(short, shared);
-    stage.guard(flat, miss)?;
-    Some((record, short, wide))
+    Some((record, tag))
 }
 
 /// `flat_record`, or the record of an ASCII append-buffer prefix (`FlatUnits::AsciiPrefix`), whose
@@ -60,16 +71,7 @@ pub(crate) fn unit_record<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Cond, S::Cond, S::Cond)> {
-    let is_string = is_direct_string(stage, value);
-    stage.guard(is_string, miss)?;
-    // The small-id mask lies in the low word, so it reads `value` as it is.
-    let small_bits = stage.and_imm(value, u64::from(crate::heap::SMALL_STRING_ID_MASK));
-    let has_record = stage.ne_imm(small_bits, u64::from(crate::heap::SMALL_STRING_ID_BASE));
-    stage.guard(has_record, miss)?;
-    let index = stage.and_imm(value, u64::from(u32::MAX));
-    let offset = stage.mul_imm(index, form::RECORD_SIZE as u64);
-    let record = stage.add(record_base, offset);
-    let tag = stage.load_u8(Region::HeapMeta.mutable(), record, form::TAG_OFFSET);
+    let (record, tag) = string_record(stage, record_base, value, miss)?;
     let short = stage.eq_imm(tag, u64::from(form::TAG_SHORT));
     let ascii = stage.eq_imm(tag, u64::from(form::TAG_ASCII));
     let wide = stage.eq_imm(tag, u64::from(form::TAG_WIDE));
@@ -297,45 +299,3 @@ pub(crate) fn concrete_length_of(
 #[cfg(test)]
 mod tests;
 
-/// Whether `===` of two heap words that `generic::decide` left open compares contents: one family, and a
-/// direct string or a legacy cell (a BigInt). Any other open pair is unequal.
-#[inline(always)]
-pub fn content_pair<S: Stage>(stage: &mut S, [left, right]: [S::Word; 2]) -> S::Cond {
-    let family = stage.and_imm(left, crate::value::ValueLayout::HEAP_FAMILY_MASK);
-    let right_family = stage.and_imm(right, crate::value::ValueLayout::HEAP_FAMILY_MASK);
-    let one_family = stage.eq(family, right_family);
-    let string = is_direct_string(stage, left);
-    let legacy = stage.eq_imm(family, crate::value::ValueLayout::HEAP_TAG);
-    let contents = stage.any(string, legacy);
-    stage.all(one_family, contents)
-}
-
-/// `===` of two strings both held inline in their records (the short form, zero-padded): equal exactly when
-/// their records' words are. Any other pair (a small string, another form) leaves at `miss`, the VM's compare.
-#[inline(always)]
-pub fn short_strings_equal<S: Stage>(
-    stage: &mut S,
-    record_base: S::Word,
-    [left, right]: [S::Word; 2],
-    miss: S::Miss,
-) -> Option<S::Cond> {
-    let (left_record, left_short, _) = flat_record(stage, record_base, left, miss)?;
-    let (right_record, right_short, _) = flat_record(stage, record_base, right, miss)?;
-    let shorts = stage.all(left_short, right_short);
-    stage.guard(shorts, miss)?;
-    let same_word = |stage: &mut S, word: usize| {
-        let at = (word * SAME_WORD_BYTES) as i32;
-        let (a, b) = (
-            stage.load_u64(Region::HeapMeta.mutable(), left_record, at),
-            stage.load_u64(Region::HeapMeta.mutable(), right_record, at),
-        );
-        stage.eq(a, b)
-    };
-    let first = same_word(stage, 0);
-    Some(
-        (1..form::RECORD_SIZE / SAME_WORD_BYTES).fold(first, |equal, word| {
-            let same = same_word(stage, word);
-            stage.all(equal, same)
-        }),
-    )
-}

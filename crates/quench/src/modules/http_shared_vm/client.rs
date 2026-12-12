@@ -30,7 +30,7 @@ use super::parser::{is_informational, HeadOutcome, Kind};
 use super::parsing::{self, Executed};
 use super::{
     captured, class, connection_reset, current, format, function, get_slot, put_slot, throw_coded,
-    Class, ErrorClass, Slot, MAX_SAFE_INTEGER,
+    Class, ErrorClass, Slot,
 };
 use crate::modules::http_shared_vm::agent::DEFAULT_PORT;
 use crate::modules::js::{

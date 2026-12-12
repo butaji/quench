@@ -33,16 +33,15 @@ pub(super) fn forward_move_sources(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let Some(analysis) = move_analysis(
+    let analysis = candidate_analysis(
         function,
+        |instruction| instruction.op() == MOVE,
         methods,
         field_sites,
         superinstructions,
         current,
         scratch,
-    ) else {
-        return false;
-    };
+    );
     forward_analysed_moves(
         analysis,
         function,
@@ -54,10 +53,11 @@ pub(super) fn forward_move_sources(
     )
 }
 
-/// Forwards the moves of `function` over its code `analysis`, then hands the changed positions on
-/// to the code liveness the rest of the pass uses; reports whether a rewrite happened.
+/// Forwards the moves of `function` over its code `analysis` (`None` where it holds no `Move`),
+/// then hands the changed positions on to the code liveness the rest of the pass uses; reports
+/// whether a rewrite happened.
 fn forward_analysed_moves(
-    mut analysis: CodeLiveness,
+    analysis: Option<CodeLiveness>,
     function: &mut BcFunction,
     methods: &(impl liveness::MethodArguments + ?Sized),
     field_sites: &[FieldSite],
@@ -65,6 +65,9 @@ fn forward_analysed_moves(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
+    let Some(mut analysis) = analysis else {
+        return false;
+    };
     let changed = forward_scanned_moves(
         function,
         &mut analysis,
@@ -144,32 +147,6 @@ fn forward_scanned_moves(
     scratch.readers = readers;
     scratch.rewritten_readers = rewritten_readers;
     changed
-}
-
-/// The liveness of `function`'s code when it has a move to forward, else `None`.
-fn move_analysis(
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
-) -> Option<CodeLiveness> {
-    if !function
-        .code
-        .iter()
-        .any(|instruction| instruction.op() == MOVE)
-    {
-        return None;
-    }
-    CodeLiveness::of(
-        current,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    )
 }
 
 /// Forwards the reads of each move of `function` in code order, `scan_move` finding each one's

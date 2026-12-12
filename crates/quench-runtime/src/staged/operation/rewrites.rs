@@ -45,26 +45,14 @@ impl<W, P> Operation<W, P> {
         }
     }
 
-    /// The operation under the Static truthiness `truth` of its branch register (rule 1, fact elimination): a
-    /// conditional jump the fact decides is the jump, or the fall-through (`Nop`), so no tier tests the register.
+    /// The operation under the Static truthiness `truth` of its branch register under the branch's own rule (rule 1,
+    /// fact elimination): a conditional jump the fact decides is the jump, or the fall-through (`Nop`), so no tier
+    /// tests the register.
     #[cfg(not(stencil_build))]
     pub fn decided(self, truth: Option<bool>) -> Self {
         match (self, truth) {
-            (
-                Self::JumpIf {
-                    taken,
-                    truth: super::TruthRule::Coercive,
-                    ..
-                },
-                Some(truth),
-            ) if truth == taken => Self::Jump,
-            (
-                Self::JumpIf {
-                    truth: super::TruthRule::Coercive,
-                    ..
-                },
-                Some(_),
-            ) => Self::Nop,
+            (Self::JumpIf { taken, .. }, Some(truth)) if truth == taken => Self::Jump,
+            (Self::JumpIf { .. }, Some(_)) => Self::Nop,
             (other, _) => other,
         }
     }

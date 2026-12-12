@@ -28,24 +28,20 @@ pub(super) fn register_step_of<const KIND: u16, S: NumericStage, F: NumericFrame
         Operation::Move {
             destination,
             source,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::MOVE]) } {
-                Step::Value(frame.move_register(stage, destination, source))
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::MOVE],
+            Step::Value(frame.move_register(stage, destination, source))
+        ),
         Operation::LoadConst {
             destination,
             constant,
         } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOAD_CONST]) } {
+            admitted_arm!(KIND, &[super::op_kind::LOAD_CONST], {
                 let (value, fact) = frame.constant(stage, constant);
                 frame.write(stage, destination, value, fact);
                 Step::Value(value)
-            } else {
-                unreachable!()
-            }
+            })
         }
         rest => register_local_step_of::<KIND, _, _>(stage, frame, rest),
     }
@@ -63,13 +59,11 @@ fn register_local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         | Operation::StoreLocalPlain { .. }
         | Operation::LoadLocalChecked { .. }
         | Operation::StoreLocalChecked { .. }
-        | Operation::InitializeLocal { .. }) => {
-            if const { super::op_kind::admits(KIND, LOCAL_KINDS) } {
-                local_step_of::<KIND, _, _>(stage, frame, local)
-            } else {
-                unreachable!()
-            }
-        }
+        | Operation::InitializeLocal { .. }) => admitted_arm!(
+            KIND,
+            LOCAL_KINDS,
+            local_step_of::<KIND, _, _>(stage, frame, local)
+        ),
         rest => register_effect_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -86,19 +80,13 @@ fn register_effect_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
             destination,
             source,
             truth,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::LOGICAL_NOT]) } {
-                logical_not(stage, frame, destination, source, truth)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::LOGICAL_NOT],
+            logical_not(stage, frame, destination, source, truth)
+        ),
         Operation::Nop => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::NOP]) } {
-                Step::Value(stage.constant(0))
-            } else {
-                unreachable!()
-            }
+            admitted_arm!(KIND, &[super::op_kind::NOP], Step::Value(stage.constant(0)))
         }
         rest => register_safepoint_step_of::<KIND, _, _>(stage, frame, rest),
     }
@@ -112,22 +100,14 @@ fn register_safepoint_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Safepoint { proof } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::SAFEPOINT]) } {
-                match frame.safepoint(stage, proof) {
-                    Some(()) => Step::Value(stage.constant(0)),
-                    None => Step::Unresolved,
-                }
-            } else {
-                unreachable!()
+        Operation::Safepoint { proof } => admitted_arm!(
+            KIND,
+            &[super::op_kind::SAFEPOINT],
+            match frame.safepoint(stage, proof) {
+                Some(()) => Step::Value(stage.constant(0)),
+                None => Step::Unresolved,
             }
-        }
-        _ => {
-            if const { super::op_kind::outside(KIND, REGISTER_KINDS) } {
-                Step::Unresolved
-            } else {
-                unreachable!()
-            }
-        }
+        ),
+        _ => excluded_arm!(KIND, REGISTER_KINDS, Step::Unresolved),
     }
 }

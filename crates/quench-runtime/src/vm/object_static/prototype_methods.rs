@@ -222,14 +222,7 @@ impl Vm {
             prototype,
             prototype_atom,
             Value::UNDEFINED,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: true,
-                getter: Some(getter),
-                setter: Some(setter),
-            },
+            PropertyAttributes::builtin_accessor(Some(getter), Some(setter)),
         )?;
         Ok(())
     }

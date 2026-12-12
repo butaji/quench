@@ -20,7 +20,7 @@ impl Vm {
         // The unit is the gate's proof that the trace range admits `function` (`admission::ahead_unit`).
         let _ = unit;
         let images = self.ahead_images_for_install(program, entry, generic)?;
-        let method = self.install_lane_method(program, &images, function)?;
+        let method = self.ahead_lane_method(program, &images, function)?;
         let published = {
             let (mut facts, programs) = self.fact_watch();
             programs.publish_lane_method(method, &mut facts)
@@ -52,20 +52,10 @@ impl Vm {
         Some(images)
     }
 
-    /// The lane method `function` installs from `images`. An image's base body does not
-    /// run a lane activation (`fbits9`), so it installs nothing: a function without a usable lane body runs its records in
-    /// the general loop, which resumes the lane at the next record it can take (`ExecutionMode::NativeOnly` admits that
-    /// one step, `Vm::may_run_in_lane`).
-    fn install_lane_method(
-        &mut self,
-        program: &ResidualProgram,
-        images: &AheadImages,
-        function: u32,
-    ) -> Option<LaneMethod> {
-        self.ahead_lane_method(program, images, function)
-    }
-
     /// `function`'s lane body from `images`, linked at the address it will run.
+    /// An image's base body does not run a lane activation (`fbits9`), so it installs nothing: a function without a
+    /// usable lane body runs its records in the general loop, which resumes the lane at the next record it can take
+    /// (`ExecutionMode::NativeOnly` admits that one step, `Vm::may_run_in_lane`).
     fn ahead_lane_method(
         &mut self,
         program: &ResidualProgram,
@@ -212,7 +202,6 @@ impl Vm {
         };
         (direct.method, direct.body) = (None, None);
         if live.calls.names(key, direct.callee) {
-            live.calls.refresh(key);
             return;
         }
         if !admits_proven(program, target.function, &direct) {

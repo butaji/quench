@@ -17,8 +17,6 @@ use super::{
     Analysis, AnalysisState, BODY_CALL_CONV, Emitter, Kind, Plan, Slot, function_name,
     internal_signature,
 };
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use cranelift_codegen::ir;
 use quench_runtime::WasmSignature;
 use quench_runtime::bytecode::Register;

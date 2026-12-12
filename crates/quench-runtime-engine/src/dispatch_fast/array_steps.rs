@@ -2,8 +2,6 @@
 //! callbacks' activations in the calling lane, each return stepping the loop
 //! (`begin_array_iteration_in_lane`).
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::array_iteration::{self as step_rules, Kind};
 #[path = "array_steps/steps.rs"]
 mod steps;

@@ -16,8 +16,6 @@ use super::{
     file,
     symbols::{Symbol, SymbolTable},
 };
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData, NativeDataAddress,
     NativeFunction, NativeFunctionAddress, NativeJsModule, NativeReloc,
@@ -404,7 +402,6 @@ fn record_bytes(record: &CallRecord) -> Vec<u8> {
     let words = [
         (offset_of!(CallRecord, callee), record.callee),
         (offset_of!(CallRecord, cell), record.cell),
-        (offset_of!(CallRecord, expected), record.expected),
         (offset_of!(CallRecord, captures), record.captures),
         (offset_of!(CallRecord, global_this), record.global_this),
         (offset_of!(CallRecord, call), record.call),

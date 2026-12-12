@@ -419,18 +419,8 @@ fn place_preheaders(
         code.push(packed);
     }
     map[old.len()] = code.len();
-    relocate(
-        &mut code,
-        &mut function.wide,
-        &*map,
-        &mut function.handlers,
-        &mut function.parameter_end_pc,
-        &mut function.binding_sites,
-        &mut function.source_positions,
-        &old,
-    );
-    function.code = code;
-    scratch.recycle_code(old);
+    let replaced = install_rebuilt_code(function, code, map, old);
+    scratch.recycle_code(replaced);
 }
 
 /// `instruction` in packed form, spilling it to the wide table when the packed domain cannot hold it.

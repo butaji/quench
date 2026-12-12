@@ -18,8 +18,6 @@ use super::call_plan::inline::Context;
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::callees::{Callees, chains};
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::bitset::BitSet;
@@ -225,7 +223,7 @@ unsafe fn build(
     callees: &Callees,
     helpers: LaneHelpers,
 ) -> Result<Body, String> {
-    let started = std::time::Instant::now();
+    let started = quench_runtime::clock::host_instant();
     // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };
     let function = spec.known.program.function(spec.function as usize);

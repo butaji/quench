@@ -7,8 +7,6 @@
 //! `unsettle` is the inverse, for a caller that reads a run as a `JsNativeStep`.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::call_record::TERMINATED_STATUS;
 
 /// The (status, word) the entry returns for `step`, the payload's activation's, recording what the

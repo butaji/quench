@@ -101,55 +101,13 @@ pub(crate) fn neutralize_native_bootstrap_environment(command: &mut std::process
         command.env_remove(name);
     }
 }
-/// The Node builtins a `Preloaded` snapshot loads, as Node's own startup snapshot does: the
-/// modules nearly every program that loads modules loads, whose loading is most of its run.
-/// `zlib` costs a restore that loads none of it 0.35 ms (11.61 -> 11.95 ms, 31 interleaved
-/// runs, x86_64 VM, 2026-10-23) and saves each package that loads it more: npm scenarios
-/// node-fetch 50.0 -> 44.1 ms, axios 108.2 -> 96.9, minizlib 34.0 -> 30.4.
-const PRELOADED_BUILTINS: &[&str] = &[
-    "events",
-    "buffer",
-    "util",
-    "path",
-    "fs",
-    "url",
-    "timers",
-    "querystring",
-    "async_hooks",
-    "diagnostics_channel",
-    "stream",
-    "module",
-    "child_process",
-    "http",
-    "zlib",
-];
-
-/// What a bootstrap snapshot holds beyond the bootstrap. A restore decodes everything a snapshot
-/// holds (heap, programs, shapes, atoms), so its builtins cost every process that restores it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SnapshotKind {
-    /// The bootstrap alone.
-    Bootstrap,
-    /// The bootstrap with `PRELOADED_BUILTINS` loaded.
-    Preloaded,
-}
-
-impl SnapshotKind {
-    fn builtins(self) -> &'static [&'static str] {
-        match self {
-            Self::Bootstrap => &[],
-            Self::Preloaded => PRELOADED_BUILTINS,
-        }
-    }
-}
-
 /// Refuses a read of the process's own state while a snapshot is built: what the snapshot
 /// keeps must not depend on the process that built it.
 pub(crate) fn refuse_process_state(
     context: &mut quench_runtime::NativeContext<'_>,
     what: &str,
 ) -> Result<(), quench_runtime::RootedError> {
-    if node_host(context).building_snapshot.is_some() {
+    if node_host(context).building_snapshot {
         return Err(quench_runtime::RootedError::host(format!(
             "a startup snapshot cannot keep {what}"
         )));
@@ -157,16 +115,8 @@ pub(crate) fn refuse_process_state(
     Ok(())
 }
 
-/// Loads the builtins and makes the lazy globals a snapshot of `kind` keeps, at the snapshot
-/// point.
+/// Loads `builtins` at the snapshot point, so the snapshot keeps them.
 pub(crate) fn preload(
-    context: &mut quench_runtime::NativeContext<'_>,
-    kind: SnapshotKind,
-) -> Result<(), quench_runtime::RootedError> {
-    preload_named(context, kind.builtins())
-}
-
-pub(crate) fn preload_named(
     context: &mut quench_runtime::NativeContext<'_>,
     builtins: &[&str],
 ) -> Result<(), quench_runtime::RootedError> {
@@ -185,5 +135,3 @@ pub(crate) fn preload_named(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests;

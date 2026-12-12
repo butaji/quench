@@ -16,8 +16,6 @@
 
 use super::wasm_stitch_simd_more;
 use super::{Planned, WasmCode, World, codes, leak, row, slot};
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_bjit::padded_holes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_instance::Instance;

@@ -3,8 +3,6 @@
 
 use super::*;
 use quench_runtime::vm::engine_types::LaneRow;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::vm::tier_machine::TierState;
 
 #[quench_macros::ext(LaneViewPublishOps)]
@@ -26,16 +24,6 @@ impl LaneView {
         for caller in callers {
             unsafe { &*caller }.respecialize();
         }
-    }
-
-    /// A compile a lifecycle edge outran counts as a dropped body: no run
-    /// of it took place.
-    pub(crate) fn note_dropped_compile(&self) {
-        let history = self.tier().history.get();
-        self.tier().history.set(LaneBodyHistory {
-            lifetimes: history.lifetimes.saturating_add(1),
-            ..history
-        });
     }
 
     /// The body a just published method makes of this view.

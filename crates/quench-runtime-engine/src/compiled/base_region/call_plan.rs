@@ -32,11 +32,9 @@
 //! lives in the chain: the code that uses the chain must not outlive it.
 //!
 //! Direct admission reads the cell's facts word once at plan time (`CellFacts`: its registers,
-//! room, params and entry kind must describe the callee this site recorded) and the cell's
-//! validity word becomes the row's expected word, so a republish or withdrawal that bumps the
-//! validity sends the call to the helper row, which resolves the target anew.
+//! room, params and entry kind must describe the callee this site recorded). A republish or
+//! withdrawal rewrites the cell's `entry`, which the row calls through, so no validity word is kept.
 
-#[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::pinned::Pinned;
 pub(crate) mod builtin;
@@ -77,7 +75,6 @@ pub(crate) use shape::{CallForm, CallShape, method_shape};
 pub(crate) struct DirectFacts {
     pub(crate) callee: u64,
     pub(crate) cell: usize,
-    pub(crate) validity: u64,
     pub(crate) facts: CellFacts,
     /// The caller's call record and base, and the callee's function: the header words (`CallRecord::call`,
     /// `caller_base`, `packed`).
@@ -106,7 +103,7 @@ pub(crate) struct DirectFacts {
 }
 
 impl DirectFacts {
-    /// The facts of `callee`, whose cell's validity and facts words are read now; `held` is whether the site's
+    /// The facts of `callee`, whose cell's facts word is read now; `held` is whether the site's
     /// callee register is a Stable fact's (`DirectFacts::held`).
     ///
     /// # Safety
@@ -117,7 +114,6 @@ impl DirectFacts {
         Self {
             callee: callee.callee.to_bits(),
             cell: callee.cell,
-            validity: word(ENTRY_CELL.validity_offset),
             facts: CellFacts::of_word(word(ENTRY_CELL.facts_offset)),
             call: callee.call as u64,
             caller_base: callee.caller_base as u64,
@@ -135,7 +131,7 @@ impl DirectFacts {
     }
 
     /// Whether the cell's facts describe this callee as a plain activation that takes `argc`
-    /// arguments, so the stencil's admission (validity and room) is all that is left to check.
+    /// arguments, so the stencil's admission (room) is all that is left to check.
     fn describes(&self, argc: u16) -> bool {
         let facts = self.facts;
         facts.registers == self.registers

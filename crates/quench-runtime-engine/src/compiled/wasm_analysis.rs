@@ -192,7 +192,7 @@ impl Analysis<'_> {
         let timing = self
             .compile_rejections
             .as_ref()
-            .map(|_| (std::time::Instant::now(), jit_memory_snapshot()));
+            .map(|_| (quench_runtime::clock::host_instant(), jit_memory_snapshot()));
         let function = &self.code.function(index);
         let (params, result, parameter_base) = self.checked_signature(index, function)?;
         let memory_register = crate::dispatch_fast::memory_register(function);

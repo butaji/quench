@@ -158,14 +158,7 @@ impl Vm {
                 prototype,
                 atom,
                 Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter_value),
-                    setter: None,
-                },
+                PropertyAttributes::builtin_accessor(Some(getter_value), None),
             )?;
         }
         Ok(())
@@ -180,14 +173,7 @@ impl Vm {
         self.set_property_attributes(
             prototype,
             PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
         Ok(())
     }
@@ -366,7 +352,8 @@ impl Vm {
         Ok(Value::number(f64::from(ordering as i8)))
     }
 
-    fn validate_temporal_with_fields(
+    /// Rejects a `with` bag that is not a plain object: an array, or a Temporal object.
+    pub(crate) fn reject_non_plain_with_bag(
         &mut self,
         p: &ResidualProgram,
         changes: Value,
@@ -386,6 +373,15 @@ impl Vm {
         {
             return Err(self.type_error(p, "Invalid fields".into()));
         }
+        Ok(())
+    }
+
+    fn validate_temporal_with_fields(
+        &mut self,
+        p: &ResidualProgram,
+        changes: Value,
+    ) -> Result<(), JsError> {
+        self.reject_non_plain_with_bag(p, changes)?;
         let calendar_atom = self.intern_atom("calendar");
         let calendar = self.get_property(p, changes, calendar_atom)?;
         let time_zone_atom = self.intern_atom("timeZone");

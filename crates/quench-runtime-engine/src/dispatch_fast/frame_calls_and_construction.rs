@@ -132,11 +132,7 @@ fn enter_construction_in_lane(
     // runs (`call_native_in_lane`): the first point that observes frames makes them frames.
     let beside = vm.lane_stack.has_frames() && vm.constructs_beside_activations(callee);
     if beside {
-        vm.lane.deferred = Some(DeferredLaneCall {
-            cx: cx.cast(),
-            call_pc,
-            frames: vm.frames.len(),
-        });
+        vm.defer_lane_call(cx, call_pc);
     } else {
         // SAFETY: the lane context is live while its run materializes.
         unsafe { vm.materialize_lane_activations(cx) };
@@ -161,16 +157,7 @@ fn finish_construction_in_lane(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            // The general path raises it from the frames the activations become.
-            if unobserved {
-                vm.lane.deferred = Some(DeferredLaneCall {
-                    cx: cx.cast(),
-                    call_pc,
-                    frames: vm.frames.len(),
-                });
-                vm.materialize_deferred_lane();
-            }
-            vm.lane.completion.raise(error);
+            vm.raise_deferred_error(cx, call_pc, unobserved, error);
             None
         }
     }

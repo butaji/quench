@@ -11,27 +11,21 @@ pub(super) fn call_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     match operation {
-        Operation::Call(CallOperation::Site(site)) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::CALL]) } {
-                super::invoke::invoke(stage, frame, frame.miss(), site)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::Return { source } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::RETURN]) } {
-                return_step(stage, frame, source)
-            } else {
-                unreachable!()
-            }
-        }
-        Operation::Call(operation) => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::CALL]) } {
-                super::protocol::step(stage, frame.miss(), operation)
-            } else {
-                unreachable!()
-            }
-        }
+        Operation::Call(CallOperation::Site(site)) => admitted_arm!(
+            KIND,
+            &[super::op_kind::CALL],
+            super::invoke::invoke(stage, frame, frame.miss(), site)
+        ),
+        Operation::Return { source } => admitted_arm!(
+            KIND,
+            &[super::op_kind::RETURN],
+            return_step(stage, frame, source)
+        ),
+        Operation::Call(operation) => admitted_arm!(
+            KIND,
+            &[super::op_kind::CALL],
+            super::protocol::step(stage, frame.miss(), operation)
+        ),
         rest => suspend_step_of::<KIND, _, _>(stage, frame, rest),
     }
 }
@@ -49,24 +43,14 @@ fn suspend_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             kind,
             destination,
             value,
-        } => {
-            if const { super::op_kind::admits(KIND, &[super::op_kind::SUSPEND]) } {
-                super::suspend::suspend(stage, frame, kind, destination, value)
-            } else {
-                unreachable!()
-            }
-        }
+        } => admitted_arm!(
+            KIND,
+            &[super::op_kind::SUSPEND],
+            super::suspend::suspend(stage, frame, kind, destination, value)
+        ),
         _ => {
-            if const {
-                super::op_kind::outside(
-                    KIND,
-                    &[
-                        super::op_kind::CALL,
-                        super::op_kind::RETURN,
-                        super::op_kind::CALL,
-                    ],
-                )
-            } {
+            if const { super::op_kind::outside(KIND, &[super::op_kind::CALL, super::op_kind::RETURN]) }
+            {
                 unreachable!("`step` sends only calls, returns and suspensions")
             } else {
                 unreachable!()

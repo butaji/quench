@@ -99,21 +99,7 @@ impl Vm {
         p: &ResidualProgram,
         changes: Value,
     ) -> Result<(), JsError> {
-        if !self.is_object_like(changes)
-            || self.heap_reads().array(changes).is_some()
-            || matches!(
-                self.heap_reads().get(changes),
-                Some(
-                    Cell::TemporalPlainDate { .. }
-                        | Cell::TemporalPlainDateTime { .. }
-                        | Cell::TemporalPlainMonthDay { .. }
-                        | Cell::TemporalPlainYearMonth { .. }
-                        | Cell::TemporalZonedDateTime { .. }
-                )
-            )
-        {
-            return Err(self.type_error(p, "Invalid fields".into()));
-        }
+        self.reject_non_plain_with_bag(p, changes)?;
         for name in ["calendar", "timeZone"] {
             if !self.plain_date_property(p, changes, name)?.is_undefined() {
                 return Err(self.type_error(p, "Invalid fields".into()));

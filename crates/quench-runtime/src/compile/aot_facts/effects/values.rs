@@ -1,6 +1,6 @@
 //! The fact of the value an instruction defines, read from the facts before it.
 
-use super::numbers::{binary_value, number_value};
+use super::numbers::{binary_value, number_value, operand_fact};
 use super::*;
 use crate::bytecode::{FieldBase, Traits};
 use crate::staged::Allocation;
@@ -240,9 +240,9 @@ fn computed_value(
         ) => Fact::of(Type::language(crate::ValueType::Boolean)),
         Some(Operation::Void { .. }) => Fact::of(Type::language(crate::ValueType::Undefined)),
         // An indexed read of the array a field holds: the field's element type, or `undefined` for a hole or an
-        // index past its length.
+        // index past its length. Its base is an operand (a register or a constant), not a register.
         _ if ctx.types.is_some() && instruction.op() == crate::bytecode::Op::GetIndex => {
-            element_value(ctx, state[usize::from(instruction.register_b())])
+            element_value(ctx, operand_fact(ctx.scope, state, instruction.operand_b()))
         }
         Some(Operation::ElementRead { base, .. }) => element_value(ctx, state[usize::from(base)]),
         Some(Operation::Binary {

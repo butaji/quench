@@ -2,8 +2,6 @@
 //! arrays are read as dense backings or as typed elements, or nowhere (`Facts`).
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::typed_elements::NativeKind;
 use quench_runtime::tier_surface::TypedArrayKind;
 

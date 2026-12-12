@@ -23,7 +23,7 @@ trait_predicates! {
     /// A binary record a leaf admits with register or constant operands.
     pub(crate) is_leaf_binary => LEAF_BINARY,
     /// A record that makes a closure.
-    pub(crate) makes_closure => MAKES_CLOSURE,
+    pub makes_closure => MAKES_CLOSURE,
     /// A branch on a binary comparison of two operands.
     pub compares_and_jumps => FUSED_BINARY_JUMP,
     /// A copy of register B into the result register, and nothing else.

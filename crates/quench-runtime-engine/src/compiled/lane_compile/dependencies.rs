@@ -1,8 +1,6 @@
 //! What a lane body's code depends on, and its subscription to the changes that retire it.
 
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneDependencies;
 

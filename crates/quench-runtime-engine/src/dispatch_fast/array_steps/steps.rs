@@ -2,8 +2,6 @@
 //! innermost iteration and either enters the callback again for the next element in place or
 //! retires the activation to its caller and finishes the iteration.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::array_iteration::{self as step_rules, Kind};
 use quench_runtime::staged::call_callback::{CallbackReturned, step_callback_returned_of};

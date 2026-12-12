@@ -1,6 +1,4 @@
 use super::tests::osr_run;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 
 /// A method call in a loop region calls the method its site reads, and a prototype's method replaced after the region
 /// was built is the one the next calls run: the site read's value (the callee the direct row checks) follows the

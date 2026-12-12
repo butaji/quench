@@ -93,14 +93,7 @@ impl Vm {
             namespace,
             atom,
             js_tag,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         )
     }
 
@@ -127,14 +120,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             PropertyKey::string(atom),
-            PropertyAttributes {
-                writable: true,
-                enumerable: true,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::data(true, true, true),
         );
     }
 

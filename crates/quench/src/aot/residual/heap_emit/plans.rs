@@ -2,6 +2,7 @@
 //! function, so the dispatch reads as the table of families it is, and the guards of a family keep their order.
 use super::super::emit::Emitter;
 use super::super::kinds::{self, Val};
+use super::super::ops::{Keyed, keyed};
 use quench_layers::engine::closed::ClosedPlans;
 use quench_runtime::bytecode::{
     ControlFlowLayout, Decoder, ImmediateRole, Traits, WideInstruction,
@@ -75,9 +76,58 @@ impl Emitter<'_, '_> {
             }
             Decoder::Flow => self.flow_plans(state, instruction),
             Decoder::Literal => self.literal_plan(pc, state, instruction),
-            Decoder::Element => self.element_plan(pc, state, instruction),
+            Decoder::Element => match self.named_key(state, instruction)? {
+                Some(atom) => self.keyed_plans(pc, state, instruction, atom),
+                None => self.element_plan(pc, state, instruction),
+            },
             _ => Ok(ClosedPlans::default()),
         }
+    }
+
+    /// The atom an indexed access's key names, where the key rule names a property of the key the build holds
+    /// (`ops::keyed`); `None` for an element access.
+    pub(in crate::aot::residual) fn named_key(
+        &self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<Option<u32>, String> {
+        let key = match instruction.op().stores_element() {
+            true => kinds::register(state, instruction.register_c())?,
+            false => kinds::operand(&self.context(), state, instruction.operand_c())?,
+        };
+        match keyed(self.module.program, &key)? {
+            Keyed::Named(atom) => Ok(Some(atom)),
+            Keyed::Element | Keyed::Valued => Ok(None),
+            Keyed::Unsolved => Err("an indexed access at an unsolved key".into()),
+        }
+    }
+
+    /// The plan of an indexed access whose key names field `atom` (`named_key`): the named store or read of that
+    /// field, which the element row reduces to (`ElementFrame::named_key`).
+    fn keyed_plans(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        instruction: WideInstruction,
+        atom: u32,
+    ) -> Result<ClosedPlans, String> {
+        let named = Some(atom);
+        if instruction.op().stores_element() {
+            let target = kinds::register(state, instruction.register_b())?;
+            let value = kinds::register(state, instruction.register_a())?;
+            let store = Some(self.store_at(&target, atom, &value)?);
+            return Ok(ClosedPlans {
+                named,
+                store,
+                ..ClosedPlans::default()
+            });
+        }
+        let field = Some(self.keyed_read(pc, state, instruction, atom)?);
+        Ok(ClosedPlans {
+            named,
+            field,
+            ..ClosedPlans::default()
+        })
     }
 
     /// The plan of a generic operation: its number domain (or the remainder or concatenation that replaces it), and
@@ -205,7 +255,7 @@ impl Emitter<'_, '_> {
         }
         if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
             return Ok(ClosedPlans {
-                truth: kinds::register(state, instruction.register_a())?.truth(),
+                truth: kinds::branch_truth(state, instruction)?,
                 ..ClosedPlans::default()
             });
         }

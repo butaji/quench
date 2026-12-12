@@ -1,6 +1,5 @@
 //! The compiled function record: its fields, rare fields and header.
 
-#[allow(unused_imports)]
 use super::*;
 
 #[quench_macros::test_visible]

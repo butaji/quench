@@ -9,10 +9,9 @@ const WORD_BYTES: u64 = std::mem::size_of::<u64>() as u64;
 
 /// The entry cell, one 64-byte line per function, the one definition every projection reads
 /// (`entry-cell-contract.md`): the interpreter's lane call, the u-jit's native call and the b-jit's
-/// call stencil. `entry` is also the native validity (the stub means not entered); the
-/// interpreter's validity is `epoch` (generation and program, a never-matching value once
-/// retired), compared once against the lane's expected word. `facts` packs registers, room,
-/// params and the entry kind, one load.
+/// call stencil. `entry` is the native validity: publish and withdraw write it (the stub means not
+/// entered), so a caller reads no separate validity word. `facts` packs registers, room, params
+/// and the entry kind, one load.
 ///
 /// The cell is per function: the callee closure's `env`, `capture` and view are read from the
 /// closure (`ScriptCallTarget`), so only per-function constants (`facts`) live here.
@@ -24,7 +23,6 @@ pub(crate) struct EntryCellLayoutWords {
     /// The published body (owns the recovery space); read by leave and exit paths only.
     pub(crate) body: u64,
     pub(crate) facts: u64,
-    pub(crate) epoch: u64,
     /// The address of the published body's recovery space (`LaneMethod::recovery_space`).
     pub(crate) recovery: u64,
     /// Leaves (low half) and completions (high half), the tier machine's run statistics (`EntryCell::evidence`).
@@ -53,7 +51,6 @@ pub(crate) struct EntryCellLayoutWords {
 pub struct CellLayout {
     pub entry_offset: i32,
     pub body_offset: i32,
-    pub validity_offset: i32,
     pub facts_offset: i32,
     pub recovery_offset: i32,
     pub counters_offset: i32,
@@ -66,7 +63,6 @@ pub struct CellLayout {
 pub const ENTRY_CELL: CellLayout = CellLayout {
     entry_offset: std::mem::offset_of!(EntryCellLayoutWords, entry) as i32,
     body_offset: std::mem::offset_of!(EntryCellLayoutWords, body) as i32,
-    validity_offset: std::mem::offset_of!(EntryCellLayoutWords, epoch) as i32,
     facts_offset: std::mem::offset_of!(EntryCellLayoutWords, facts) as i32,
     recovery_offset: std::mem::offset_of!(EntryCellLayoutWords, recovery) as i32,
     counters_offset: std::mem::offset_of!(EntryCellLayoutWords, counters) as i32,
@@ -185,8 +181,8 @@ impl CellFacts {
     }
 }
 
-/// Admits a native call: leaving at `miss` unless the cell's validity word is `expected` (one
-/// compare) and the values stack from `top` to `end` holds the cell's room past `reserved` words
+/// Admits a native call: leaving at `miss` unless the values stack from `top` to `end` holds the
+/// cell's room past `reserved` words
 /// (the callee's recovery space and the frame context): one pointer compare, `top + (room + reserved)
 /// words <= end`. Returns the room and the window's fill, both read from the one facts word. Entry
 /// kind and argc are decided at site admission or publish, so the admission does not read them.
@@ -195,16 +191,11 @@ impl CellFacts {
 pub(crate) fn admit_native<S: Stage>(
     stage: &mut S,
     cell: S::Word,
-    expected: S::Word,
     top: S::Word,
     end: S::Word,
     reserved: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let validity = stage.load_u64(Region::EntryCell.mutable(), cell, CELL.validity_offset);
-    let difference = stage.sub(validity, expected);
-    let valid = stage.eq_imm(difference, 0u32);
-    stage.guard(valid, miss)?;
     let facts = stage.load_u64(Region::EntryCell.readonly(), cell, CELL.facts_offset);
     let room = stage.shr_imm(facts, ROOM_SHIFT);
     let room = stage.and_imm(room, u64::from(u16::MAX));
@@ -223,31 +214,6 @@ pub(crate) fn window_fill<S: Stage>(stage: &mut S, facts: S::Word, room: S::Word
     let fill = stage.and_imm(fill, u64::from(u8::MAX));
     let all = stage.eq_imm(fill, u32::from(FILL_ALL));
     stage.select(all, room, fill)
-}
-
-/// The direct native call both JIT tiers emit at a bound call site: the callee identity guard
-/// inlined (`guard_callee`, one compare of the held word against the identity the site was bound
-/// to) and the code pointer read from the callee's entry cell, the word the tier then jumps or
-/// calls through (`call *entry`). No validity compare is needed: `entry` is the native validity
-/// itself, a withdrawn or never-published body leaves the stub there, which enters nothing and
-/// answers the status the tier's fallback already handles. Where the identity is folded (a
-/// written-once root binding, `Identity::Folded`) the tier passes `expected = None` and the row
-/// is the one load. `cell` is the bound function's cell, a constant at a bound site.
-#[allow(dead_code)] // emitted by the JIT tiers (u-jit `call_frames.rs`, b-jit `call_rows.rs`)
-#[inline(always)]
-pub(crate) fn enter_cached<S: Stage>(
-    stage: &mut S,
-    held: S::Word,
-    expected: Option<u64>,
-    cell: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    if let Some(expected) = expected {
-        // `protocol::guard_callee`, written out: the stencil build includes this file without `protocol`.
-        let same = stage.eq_imm(held, expected);
-        stage.guard(same, miss)?;
-    }
-    Some(stage.load_u64(Region::EntryCell.mutable(), cell, CELL.entry_offset))
 }
 
 /// The one guard of a call's bound target (a lane's script call entry, an image's call record):
@@ -277,7 +243,6 @@ mod tests {
     use crate::staged::Concrete;
 
     fn cell(
-        validity: u64,
         registers: u64,
         room: u64,
         params: u64,
@@ -288,7 +253,6 @@ mod tests {
             entry: 1,
             body: 0,
             facts,
-            epoch: validity,
             recovery: 0,
             counters: 0,
             scalar: 0,
@@ -307,7 +271,6 @@ mod tests {
             ENTRY_CELL.entry_offset,
             ENTRY_CELL.body_offset,
             ENTRY_CELL.facts_offset,
-            ENTRY_CELL.validity_offset,
             ENTRY_CELL.recovery_offset,
             ENTRY_CELL.counters_offset,
             ENTRY_CELL.scalar_offset,
@@ -316,7 +279,7 @@ mod tests {
             ENTRY_CELL.numbers_offset,
             ENTRY_CELL.uses_this_offset,
         ];
-        assert_eq!(offsets, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
+        assert_eq!(offsets, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72]);
         assert_eq!(
             (
                 std::mem::size_of::<EntryCellLayoutWords>(),
@@ -327,33 +290,13 @@ mod tests {
     }
 
     #[test]
-    fn a_cached_entry_is_one_identity_compare_and_one_load() {
-        let mut stage = Concrete::new(std::ptr::null());
-        let mut cell = cell(7, 5, 8, 2, 1);
-        cell.entry = 0xC0DE;
-        let at = std::ptr::addr_of!(cell) as u64;
-        assert_eq!(enter_cached(&mut stage, 42, Some(42), at, ()), Some(0xC0DE));
-        assert_eq!(
-            enter_cached(&mut stage, 41, Some(42), at, ()),
-            None,
-            "another callee leaves"
-        );
-        assert_eq!(
-            enter_cached(&mut stage, 41, None, at, ()),
-            Some(0xC0DE),
-            "a folded identity is the load alone"
-        );
-    }
-
-    #[test]
-    fn a_native_admission_is_one_validity_compare_and_a_room_check() {
+    fn a_native_admission_is_one_room_check() {
         let mut stage = Concrete::new(std::ptr::null());
         // The values stack from 0 to `free` words, with nothing reserved past the room.
-        let mut admit = |cell: EntryCellLayoutWords, expected: u64, free: u64| {
+        let mut admit = |cell: EntryCellLayoutWords, free: u64| {
             admit_native(
                 &mut stage,
                 std::ptr::addr_of!(cell) as u64,
-                expected,
                 0,
                 free * WORD_BYTES,
                 0,
@@ -362,11 +305,10 @@ mod tests {
             .map(|(room, _)| room)
         };
         assert_eq!(
-            admit(cell(7, 5, 8, 2, 1), 7, 100),
+            admit(cell(5, 8, 2, 1), 100),
             Some(8),
             "kind and argc are not read"
         );
-        assert_eq!(admit(cell(7, 5, 8, 2, 0), 6, 100), None);
-        assert_eq!(admit(cell(7, 5, 8, 2, 0), 7, 7), None);
+        assert_eq!(admit(cell(5, 8, 2, 0), 7), None);
     }
 }

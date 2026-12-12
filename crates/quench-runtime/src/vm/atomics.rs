@@ -69,7 +69,7 @@ impl Default for Test262AgentState {
             consumed_reports: BitSet::default(),
             waiters: Vec::new(),
             timers: Vec::new(),
-            started_at: Instant::now(),
+            started_at: crate::clock::host_instant(),
         }
     }
 }

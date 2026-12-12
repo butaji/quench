@@ -169,8 +169,8 @@ pub struct ClosedPlans {
     /// The definite-initialization fact of the running function (`bytecode::Initialized`), proven at the edge:
     /// a checked local row on a slot it holds is the plain row (`Operation::initialized`), with no test.
     pub initialized: Option<quench_runtime::bytecode::InitializedSlot>,
-    /// The Static truthiness of a conditional jump's register (a value the build holds whole, as `undefined` or
-    /// a closure): the jump is decided (`Operation::decided`), with no test.
+    /// The Static truthiness of a conditional jump's register under the jump's own rule (a value the build holds
+    /// whole, as `undefined` or a closure): the jump is decided (`Operation::decided`), with no test.
     pub truth: Option<bool>,
     /// The environment slot an environment-local or capture row reads or writes (`SlotAt`): a function whose
     /// closures share its locals keeps them in a record, as each closure's captures read them.
@@ -186,6 +186,10 @@ pub struct ClosedPlans {
     pub element_write: Option<ElementWrite>,
     /// The element an indexed store writes (`ElementFrame::planned_element_store`).
     pub element_store: Option<ElementStore>,
+    /// The atom an indexed access's key names, where the caller proved the key a Static string its program's key
+    /// rule classifies named (`KeyRule::classify`): the access is the named read or store of that atom, by `field` or
+    /// `store` (`ElementFrame::named_key`).
+    pub named: Option<u32>,
     /// The value of the VM step a row leaves to its frame (`Frame::general_unary`, `general_binary`, `LoadElement`), which
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).

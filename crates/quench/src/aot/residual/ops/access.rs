@@ -9,7 +9,8 @@ pub(in crate::aot::residual) fn load_name(
 ) -> Result<Val, String> {
     let atom = instruction.atom_index();
     let name = cx.program.atoms.get(atom as usize);
-    match name.and_then(host_name) {
+    let realm = Realm::of(cx.program);
+    match name.and_then(|name| realm.name(name)) {
         Some(value) => Ok(value),
         None if super::super::kinds::unbound(atom) && instruction.op().loads_name_for_typeof() => {
             Ok(Val::Undefined)
@@ -85,7 +86,8 @@ pub(in crate::aot::residual) fn text_char(text: &str, index: Option<&Val>) -> Re
     }
 }
 
-/// The element of `process.argv` a numeric index reads.
+/// The value an indexed read reads: the field a key the key rule names a property of names (`keyed`), `nil` until its
+/// first store, else the element the key names (`indexed_element`).
 pub(in crate::aot::residual) fn element(
     cx: &Context<'_>,
     pc: usize,
@@ -94,6 +96,26 @@ pub(in crate::aot::residual) fn element(
     instruction: WideInstruction,
 ) -> Result<Val, String> {
     let base = operand(cx, state, instruction.operand_b())?;
+    match keyed(cx.program, &operand(cx, state, instruction.operand_c())?)? {
+        Keyed::Named(atom) => super::super::heap::load_field(cx, &base, atom),
+        Keyed::Unsolved => Ok(Val::Unset),
+        Keyed::Element => indexed_element(cx, (pc, state), rels, instruction, base),
+        Keyed::Valued => match (base, operand(cx, state, instruction.operand_c())?) {
+            (Val::Argv, key) if Realm::of(cx.program).reads_argument(&key) => Ok(Val::Argument),
+            (Val::Unset, _) => Ok(Val::Unset),
+            (base, key) => Err(format!("a table entry of {base:?} at {key:?}")),
+        },
+    }
+}
+
+/// The element of an array literal, a union of arrays or `process.argv` that the key of the read names.
+fn indexed_element(
+    cx: &Context<'_>,
+    (pc, state): (usize, &[Val]),
+    rels: &LeTable,
+    instruction: WideInstruction,
+    base: Val,
+) -> Result<Val, String> {
     // A `Below` index proves the read in bounds only of its own array (`bounded`); of any other it is the int32 it is.
     let key = super::super::kinds::index_kind(operand(cx, state, instruction.operand_c())?);
     if let Val::Arrays(sites) = &base {
@@ -102,7 +124,7 @@ pub(in crate::aot::residual) fn element(
     let bounded = bounded(cx, (pc, state, rels), instruction, &base);
     match (base, key) {
         (Val::Array(function, pc), _) if bounded => Ok(cx.facts.values((function, pc))),
-        (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
+        (Val::Argv, index) if Realm::of(cx.program).reads_argument(&index) => Ok(Val::Argument),
         (Val::Array(function, pc), key) => {
             array_element(cx, state, instruction, (function, pc), key)
         }

@@ -63,7 +63,7 @@ fn call_sample_start(
             pc,
             instruction.op(),
         )
-        .then(std::time::Instant::now)
+        .then(quench_runtime::clock::host_instant)
 }
 
 fn run_instruction(

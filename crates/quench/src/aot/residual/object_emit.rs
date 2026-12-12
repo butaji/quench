@@ -8,6 +8,7 @@ use super::lower::Edge;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, WideInstruction};
+use quench_runtime::staged::machine::{Binary, MachineScalar as _};
 use quench_runtime::staged::sealed;
 
 #[path = "object_emit/alloc.rs"]
@@ -24,12 +25,19 @@ mod stores;
 mod tested;
 
 impl Emitter<'_, '_> {
-    /// `process.argv[index]`: the edge row's bytes and length.
+    /// `process.argv[index]`, or Lua's `arg[index]` (`Realm::argument_offset`): the edge row's bytes and length.
     fn argument(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let (Held::Number(index, rank), _) = self.operand(state, instruction.operand_c())? else {
             return Err("an argument index that is no number".into());
         };
         let index = self.widen(index, rank, RANK_NUMBER);
+        let offset = super::ops::Realm::of(self.module.program).argument_offset();
+        let index = if offset == 0.0 {
+            index
+        } else {
+            let offset = code::number(self.b, offset);
+            code::scalar_machine(self.b).raw_binary(Binary::FloatAdd, index, offset)
+        };
         let pointer = self.module.pointer;
         let length_at = self.length_slot();
         let entry = self.module.entry_path.clone();

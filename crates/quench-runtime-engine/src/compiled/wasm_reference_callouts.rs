@@ -348,7 +348,7 @@ unsafe fn run_native_entry(
     let mut nested = context.nested_entry();
     // SAFETY: the record belongs to the environment the target runs in.
     nested.enter(unsafe { &*record });
-    let sample_started = native_entry_should_sample.then(std::time::Instant::now);
+    let sample_started = native_entry_should_sample.then(quench_runtime::clock::host_instant);
     // SAFETY: as the direct path's call; the nested context outlives the call.
     let status = unsafe { enter_wasm(&mut nested, base, length, args, out, entry) };
     if let Some(started) = sample_started {

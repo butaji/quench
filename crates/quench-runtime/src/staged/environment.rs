@@ -2,8 +2,8 @@
 //! interpreter reads it on `Concrete`; a specializer emits it.
 
 use super::region::Region;
+use super::value::is_ordinary;
 use super::{Concrete, Stage};
-use crate::value::ValueLayout;
 
 /// The address of `slot` of the dense run of `len` environment values at `values`, or `None` (leaving at `miss`) past
 /// the run.
@@ -50,16 +50,9 @@ pub(crate) fn capture_at<S: Stage>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let value = stage.load_u64(Region::Cells.mutable(), address, 0);
-    let ordinary = ordinary_slot(stage, value);
+    let ordinary = is_ordinary(stage, value);
     stage.guard(ordinary, miss)?;
     Some(value)
-}
-
-/// Whether the environment slot word `value` is an ordinary value: not an internal marker.
-#[inline(always)]
-fn ordinary_slot<S: Stage>(stage: &mut S, value: S::Word) -> S::Cond {
-    let tag = stage.and_imm(value, ValueLayout::TAG_MASK);
-    stage.ne_imm(tag, ValueLayout::INTERNAL_TAG)
 }
 
 /// Value `slot` of the dense run of `len` environment values at `values`: its ordinary
@@ -247,7 +240,7 @@ pub fn environment_slot_define<S: Stage>(
     let (values, len) = storage_run(stage, storage, miss)?;
     let address = slot_address(stage, values, len, slot, miss)?;
     let current = stage.load_u64(Region::Cells.mutable(), address, 0);
-    let ordinary = ordinary_slot(stage, current);
+    let ordinary = is_ordinary(stage, current);
     let hole = stage.eq_imm(current, crate::Value::DELETED.to_bits());
     let definable = stage.any(ordinary, hole);
     stage.guard(definable, miss)?;

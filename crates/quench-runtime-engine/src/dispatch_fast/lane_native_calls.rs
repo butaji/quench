@@ -367,11 +367,7 @@ pub(super) fn call_deferred_native_in_lane(
     call: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
 ) -> Option<Value> {
     let vm = unsafe { vm(cx) };
-    vm.lane.deferred = Some(DeferredLaneCall {
-        cx: cx.cast(),
-        call_pc,
-        frames: vm.frames.len(),
-    });
+    vm.defer_lane_call(cx, call_pc);
     let result = call(vm, unsafe { &*(*cx).code });
     note_allocation(vm);
     vm.lane_stack.refresh_activation_limit();
@@ -379,16 +375,7 @@ pub(super) fn call_deferred_native_in_lane(
     match result {
         Ok(value) => Some(value),
         Err(error) => {
-            // The general path raises it from the frames its activations become.
-            if unobserved {
-                vm.lane.deferred = Some(DeferredLaneCall {
-                    cx: cx.cast(),
-                    call_pc,
-                    frames: vm.frames.len(),
-                });
-                vm.materialize_deferred_lane();
-            }
-            vm.lane.completion.raise(error);
+            vm.raise_deferred_error(cx, call_pc, unobserved, error);
             None
         }
     }

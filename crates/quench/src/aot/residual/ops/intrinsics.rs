@@ -163,6 +163,63 @@ pub(in crate::aot::residual) fn intrinsic(name: &str) -> Option<Intrinsic> {
 pub(in crate::aot::residual) const FROZEN_NUMBERS: [(&str, f64); 2] =
     [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
 
+/// The index among the image's arguments of the entry script's path (`quench_argument`), after the executable's.
+const SCRIPT_ARGUMENT: f64 = 1.0;
+
+/// The realm a program's global names resolve in. A program of typed-value keys is a Lua chunk (the only front-end
+/// that compiles one): its front-end loads only the realm's global table, and a name the residual does not hold is
+/// one it declines, not one the Node realm proves unbound (`residual::unbound_atoms`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::aot::residual) enum Realm {
+    Node,
+    Lua,
+}
+
+impl Realm {
+    pub(in crate::aot::residual) fn of(program: &quench_runtime::ResidualProgram) -> Self {
+        match program.key_rule {
+            quench_runtime::bytecode::KeyRule::TypedValue => Self::Lua,
+            quench_runtime::bytecode::KeyRule::CoerceToString => Self::Node,
+        }
+    }
+
+    /// The value the global `name` reads in this realm, where the residual holds it.
+    pub(in crate::aot::residual) fn name(self, name: &str) -> Option<Val> {
+        match self {
+            Self::Node => host_name(name),
+            Self::Lua if name == quench_lua::compiler::GLOBAL_ENV_NAME => Some(Val::LuaGlobals),
+            Self::Lua => builtins::lua_function(name),
+        }
+    }
+
+    /// The image argument index 0 of the realm's argument table names: Node's `process.argv` lists the executable
+    /// first, Lua's `arg` the script (`quench_lua::stdlib::ARG_TABLE_NAME`).
+    pub(in crate::aot::residual) fn argument_offset(self) -> f64 {
+        match self {
+            Self::Node => 0.0,
+            Self::Lua => SCRIPT_ARGUMENT,
+        }
+    }
+
+    /// Whether an element read of the argument table at a key of kind `key` reads an argument (`undefined` past the
+    /// last): at any Number of Node's, at an int32 at least 0 of Lua's, whose table holds none below the script.
+    pub(in crate::aot::residual) fn reads_argument(self, key: &Val) -> bool {
+        match self {
+            Self::Node => key.rank().is_some(),
+            Self::Lua => matches!(key, Val::Int(range) if range.min >= 0),
+        }
+    }
+}
+
+/// The value the Lua global `name` holds, a field of the realm's global table no store of the closed program writes:
+/// the script's arguments (`arg`, the image's own, as `process.argv` is), or a host function the residual answers.
+pub(in crate::aot::residual) fn lua_global(name: &str) -> Result<Val, String> {
+    match name {
+        quench_lua::stdlib::ARG_TABLE_NAME => Ok(Val::Argv),
+        name => builtins::lua_function(name).ok_or_else(|| format!("the Lua global {name}")),
+    }
+}
+
 /// The value a name the residual holds reads: an import binding's (`stdin_lines::import`), or a global host object's.
 pub(in crate::aot::residual) fn host_name(name: &str) -> Option<Val> {
     match name {

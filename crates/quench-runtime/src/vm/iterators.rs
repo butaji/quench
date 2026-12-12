@@ -33,7 +33,6 @@ pub(super) const ITERATOR_RESULT_DONE_SLOT: usize = 1;
 mod collection_steps;
 #[path = "iterator_in_place.rs"]
 mod iterator_in_place;
-#[allow(unused_imports)]
 pub use iterator_in_place::InPlaceStep;
 
 mod array_steps;
@@ -145,14 +144,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             key,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::BUILTIN,
         );
     }
 
@@ -161,14 +153,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             key,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::READ_ONLY,
         );
     }
 
@@ -177,14 +162,7 @@ impl Vm {
         self.set_property_attributes(
             object,
             key,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            PropertyAttributes::FROZEN,
         );
     }
 }

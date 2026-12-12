@@ -4,8 +4,6 @@
 //! copies no register. A `yield` suspends the frame in place and pops the activation, and a
 //! return completes the generator.
 use super::*;
-#[allow(unused_imports)]
-use crate::ext_traits::*;
 pub(crate) mod plans;
 mod step_results;
 mod window_plans;

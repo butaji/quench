@@ -23,7 +23,7 @@ mod narrow;
 #[path = "heap/this_fields.rs"]
 mod this_fields;
 
-pub(super) use access::{load_field, store_field, store_target, written_object};
+pub(super) use access::{load_field, store_field, store_named_key, store_target, written_object};
 pub(super) use arrays::{
     define_constants, define_element, literal_length, observe_identity, pushed_kind, store_element,
 };

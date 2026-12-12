@@ -346,6 +346,30 @@ impl Emitter<'_, '_> {
         )))
     }
 
+    /// The table the empty table constructor at `pc` builds (`bodies::is_table`): an object of its site's class whose
+    /// every field holds `nil` until its first store, written as the field's nil word (`nil_word`); a field the build
+    /// holds whole is no word.
+    pub(super) fn table_at(&mut self, pc: usize) -> Result<ir::Value, String> {
+        let (object, class) = self.object_class_at(pc)?;
+        let analysis = self.module.analysis;
+        let fields: Vec<(u32, usize, Val)> = analysis
+            .facts
+            .classes
+            .get(class as usize)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter(|(_, (_, kind))| !kind.whole())
+            .map(|(index, (atom, kind))| (*atom, analysis.field_offset(class, index), *kind))
+            .collect();
+        for (atom, offset, kind) in fields {
+            let word = self.absent_value(nil_word(&kind)?);
+            let place = super::object_emit::property_place(offset, &kind, atom)?;
+            closed::field_write(self.b, object, place, word);
+        }
+        Ok(object)
+    }
+
     /// The word a class lacking the field reads as `absent`.
     fn absent_value(&mut self, absent: Absent) -> ir::Value {
         match absent {
@@ -392,6 +416,19 @@ impl Emitter<'_, '_> {
         self.b.switch_to_block(merge);
         (self.b.block_params(merge)[0], rep)
     }
+}
+
+/// The word a table's field of kind `field` holds for `nil` (`Emitter::table_at`): an int32-or-absent field's absent
+/// word, a `NumberOptional` one's NaN, or `undefined`'s word of a pointer kind that holds it.
+fn nil_word(field: &Val) -> Result<Absent, String> {
+    Ok(match field {
+        Val::Optional(..) => Absent::Int32,
+        Val::NumberOptional(_) => Absent::Nan,
+        field if field.holds_undefined() || matches!(field, Val::Closures(_, true)) => {
+            Absent::Word(undefined_word(field))
+        }
+        field => return Err(format!("a table field of {field:?}, which holds no nil")),
+    })
 }
 
 /// The hole a read of a union's field `field` takes, past the classes lacking it, as a read of kind `result` holds it.
