@@ -22,6 +22,12 @@ const FRAME_REGISTRATION_HOOKS: &[&str] = &["__register_frame_info", "__deregist
 /// The linker that applies a symbol order.
 const ORDERING_LINKER: &str = "ld.lld";
 
+/// Set to `off` to link without the trained symbol order: a build whose code layout owes
+/// nothing to a recorded profile (no PGO, BOLT or ordering), for measurements of source
+/// changes alone.
+const LINK_ORDER_ENV: &str = "QUENCH_LINK_ORDER";
+const LINK_ORDER_OFF: &str = "off";
+
 /// Whether the target links the C runtime statically.
 pub fn static_runtime() -> bool {
     env::var("CARGO_CFG_TARGET_FEATURE")
@@ -31,13 +37,30 @@ pub fn static_runtime() -> bool {
 /// The linker driver arguments of this target's executables; `ordered` is false when the build
 /// asks to link without the trained order. Cargo binaries get them from `link_binaries`; native
 /// images the including crate links later get the same list.
-pub fn executable_link_args(ordered: bool) -> Vec<String> {
-    println!("cargo::rerun-if-changed={X86_64_LINUX_ORDER}");
-    println!("cargo::rerun-if-changed={X86_64_LINUX_STATIC_ORDER}");
-    let mut arguments = Vec::new();
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
-        return arguments;
+fn order_file_path(file: &str) -> Option<std::path::PathBuf> {
+    let manifest = env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+    let base = Path::new(&manifest);
+    let direct = base.join(file);
+    if direct.is_file() {
+        return Some(direct);
     }
+    let fallback = base.join("../quench").join(file);
+    fallback.is_file().then_some(fallback)
+}
+
+fn macos_link_args(ordered: bool) -> Vec<String> {
+    if !ordered || env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("aarch64") {
+        return Vec::new();
+    }
+    let Some(order) = order_file_path(X86_64_LINUX_ORDER) else {
+        return Vec::new();
+    };
+    println!("cargo::rerun-if-changed={}", order.display());
+    vec![format!("-Wl,-order_file,{}", order.display())]
+}
+
+fn linux_link_args(ordered: bool) -> Vec<String> {
+    let mut arguments = Vec::new();
     let static_runtime = static_runtime();
     // A static C runtime chooses its own executable kind.
     if static_runtime {
@@ -68,6 +91,16 @@ pub fn executable_link_args(ordered: bool) -> Vec<String> {
     arguments
 }
 
+pub fn executable_link_args(ordered: bool) -> Vec<String> {
+    println!("cargo::rerun-if-changed={X86_64_LINUX_ORDER}");
+    println!("cargo::rerun-if-changed={X86_64_LINUX_STATIC_ORDER}");
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => macos_link_args(ordered),
+        Ok("linux") => linux_link_args(ordered),
+        _ => Vec::new(),
+    }
+}
+
 /// Emits `executable_link_args` for the including crate's binaries and returns them.
 pub fn link_binaries(ordered: bool) -> Vec<String> {
     let arguments = executable_link_args(ordered);
@@ -75,6 +108,13 @@ pub fn link_binaries(ordered: bool) -> Vec<String> {
         println!("cargo::rustc-link-arg-bins={argument}");
     }
     arguments
+}
+
+/// Emits `executable_link_args` respecting `QUENCH_LINK_ORDER` and returns them.
+pub fn link_binaries_from_env() -> Vec<String> {
+    println!("cargo::rerun-if-env-changed={LINK_ORDER_ENV}");
+    let ordered = env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF);
+    link_binaries(ordered)
 }
 
 fn on_path(program: &str) -> bool {

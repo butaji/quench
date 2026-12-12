@@ -35,12 +35,6 @@ const OPENSSL_VERSION_RADIX: u32 = 16;
 /// The first OpenSSL version number with the provider interface (OpenSSL 3.0.0).
 const OPENSSL_PROVIDER_VERSION_NUMBER: u64 = 0x3000_0000;
 
-/// Set to `off` to link without the trained symbol order: a build whose code layout owes
-/// nothing to a recorded profile (no PGO, BOLT or ordering), for measurements of source
-/// changes alone.
-const LINK_ORDER_ENV: &str = "QUENCH_LINK_ORDER";
-const LINK_ORDER_OFF: &str = "off";
-
 fn main() {
     configure_openssl_version();
     configure_icu();
@@ -49,7 +43,6 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../link_layout.rs");
     println!("cargo:rerun-if-changed={NODE_API_DYNAMIC_LIST}");
-    println!("cargo:rerun-if-env-changed={LINK_ORDER_ENV}");
     configure_openssl_engine();
     link_binaries_for_target();
 }
@@ -101,9 +94,7 @@ fn link_binaries_for_target() {
     if os == "linux" {
         link_linux_binaries(static_runtime);
     }
-    let arguments = link_layout::link_binaries(
-        env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF),
-    );
+    let arguments = link_layout::link_binaries_from_env();
     if arguments
         .iter()
         .any(|argument| argument.starts_with(ORDER_OPTION))

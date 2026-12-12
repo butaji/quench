@@ -16,6 +16,7 @@ rustflags = ["-D", "warnings", "-C", "llvm-args=-align-all-functions=6", "-Z", "
 # Use LLVM's target alignment on Apple ARM; the forced alignment above is a
 # Linux measurement. Host-specific qualification and code residency: Linear TOD-8.
 [target.aarch64-apple-darwin]
+linker = "tools/ordered-ld/cc"
 rustflags = ["-D", "warnings", "-Z", "merge-functions=disabled", "-Z", "threads=4"]
 
 # x86-64 Linux links OpenSSL statically: the shared libssl/libcrypto pair costs
@@ -34,6 +35,9 @@ quench = "build --profile experiment -p quench --bin quench"
 # quench-runtime's lane handlers use the `rust-preserve-none` calling convention
 # (`#![feature(rust_preserve_none_cc)]`), which the pinned toolchain gates as unstable.
 RUSTC_BOOTSTRAP = "1"
+AARCH64_APPLE_DARWIN_OPENSSL_STATIC = "1"
+AARCH64_APPLE_DARWIN_OPENSSL_LIB_DIR = "/opt/homebrew/opt/openssl@4/lib"
+AARCH64_APPLE_DARWIN_OPENSSL_INCLUDE_DIR = "/opt/homebrew/opt/openssl@4/include"
 X86_64_UNKNOWN_LINUX_GNU_OPENSSL_STATIC = "1"
 X86_64_UNKNOWN_LINUX_GNU_OPENSSL_LIB_DIR = "/usr/lib/x86_64-linux-gnu"
 X86_64_UNKNOWN_LINUX_GNU_OPENSSL_INCLUDE_DIR = "/usr/include"
