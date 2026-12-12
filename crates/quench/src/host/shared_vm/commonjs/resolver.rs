@@ -2,30 +2,71 @@
 
 use super::*;
 
-/// Node's `require` export conditions: `node-addons` is present unless `--no-addons`.
-pub(super) fn commonjs_condition_names(addons_enabled: bool) -> Vec<String> {
-    let mut condition_names = vec!["node".into()];
-    if addons_enabled {
-        condition_names.push("node-addons".into());
-    }
-    condition_names.extend(["require".into(), "default".into()]);
-    condition_names
+/// What a resolver resolves: a `require` (whose export conditions follow `--addons`), or an ES
+/// module's `import`.
+#[derive(Clone, Copy)]
+pub(super) enum ResolveKey {
+    Require { addons: bool },
+    Import,
 }
 
-/// The require resolver's options: each ancestor's `node_modules`, then Node's global paths. // AUDIT(TOD-2544 #57) open work order (do it, then delete this comment; never delete it unfixed): replace this literal block with one ResolveProfile table keyed by (goal, addons); derive the options from that row
-pub(super) fn commonjs_resolve_options(addons_enabled: bool) -> oxc_resolver::ResolveOptions {
-    let modules = std::iter::once(NODE_MODULES.to_owned())
-        .chain(
+/// One resolver option set: the values its `ResolveKey` builds the options from.
+pub(super) struct ResolveProfile {
+    extensions: &'static [&'static str],
+    condition_names: &'static [&'static str],
+    /// Whether the module directories end with Node's global paths.
+    global_paths: bool,
+}
+
+const MAIN_FILES: &[&str] = &["index"];
+const REQUIRE_EXTENSIONS: &[&str] = &[".js", ".json", ".node"];
+
+/// The option set of each resolver. `node-addons` is an export condition unless `--no-addons`.
+fn resolve_profile(key: ResolveKey) -> ResolveProfile {
+    match key {
+        ResolveKey::Require { addons: true } => ResolveProfile {
+            extensions: REQUIRE_EXTENSIONS,
+            condition_names: &["node", "node-addons", "require", "default"],
+            global_paths: true,
+        },
+        ResolveKey::Require { addons: false } => ResolveProfile {
+            extensions: REQUIRE_EXTENSIONS,
+            condition_names: &["node", "require", "default"],
+            global_paths: true,
+        },
+        ResolveKey::Import => ResolveProfile {
+            extensions: &[".mjs", ".js", ".json", ".cjs"],
+            condition_names: &["node", "import", "default"],
+            global_paths: false,
+        },
+    }
+}
+
+fn owned_names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// The module directories of a profile: each ancestor's `node_modules`, then Node's global paths.
+fn module_directories(profile: &ResolveProfile) -> Vec<String> {
+    let mut modules = vec![NODE_MODULES.to_owned()];
+    if profile.global_paths {
+        modules.extend(
             crate::modules::module_shared_vm::global_paths()
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned()),
-        )
-        .collect();
+        );
+    }
+    modules
+}
+
+/// The resolver options of `key`, derived from its option set.
+pub(super) fn resolve_options(key: ResolveKey) -> oxc_resolver::ResolveOptions {
+    let profile = resolve_profile(key);
     oxc_resolver::ResolveOptions {
-        extensions: vec![".js".into(), ".json".into(), ".node".into()],
-        main_files: vec!["index".into()],
-        condition_names: commonjs_condition_names(addons_enabled),
-        modules,
+        extensions: owned_names(profile.extensions),
+        main_files: owned_names(MAIN_FILES),
+        condition_names: owned_names(profile.condition_names),
+        modules: module_directories(&profile),
         ..Default::default()
     }
 }
@@ -36,10 +77,12 @@ thread_local! {
     /// `package.json`, which a resolver made per require read again (undici: its
     /// `package.json` 309 times). Node enables addons by default.
     static COMMONJS_RESOLVER: oxc_resolver::Resolver =
-        oxc_resolver::Resolver::new(commonjs_resolve_options(true));
+        oxc_resolver::Resolver::new(resolve_options(ResolveKey::Require { addons: true }));
     /// The `--no-addons` CommonJS resolver, sharing the default resolver's cache.
-    static NO_ADDONS_COMMONJS_RESOLVER: oxc_resolver::Resolver =
-        COMMONJS_RESOLVER.with(|resolver| resolver.clone_with_options(commonjs_resolve_options(false)));
+    static NO_ADDONS_COMMONJS_RESOLVER: oxc_resolver::Resolver = COMMONJS_RESOLVER
+        .with(|resolver| {
+            resolver.clone_with_options(resolve_options(ResolveKey::Require { addons: false }))
+        });
 }
 
 pub(crate) fn with_commonjs_resolver<R>(
@@ -66,12 +109,7 @@ thread_local! {
     /// keeps its real path for the other (a symlink retargeted after a `require` still names
     /// its old target for an `import`, and the reverse).
     static IMPORT_RESOLVER: oxc_resolver::Resolver = COMMONJS_RESOLVER.with(|resolver| {
-        resolver.clone_with_options(oxc_resolver::ResolveOptions {
-            extensions: vec![".mjs".into(), ".js".into(), ".json".into(), ".cjs".into()],
-            main_files: vec!["index".into()],
-            condition_names: vec!["node".into(), "import".into(), "default".into()],
-            ..Default::default()
-        })
+        resolver.clone_with_options(resolve_options(ResolveKey::Import))
     });
 }
 
@@ -305,6 +343,7 @@ pub(super) fn resolve_request(
     if requested_builtin(context, specifier).is_some() {
         return Ok(context.string_rooted(specifier));
     }
-    let filename = resolve_filename_in(context, specifier, parent, lookup)?;
+    let resolution = resolve_filename_in(context, specifier, parent, lookup)?;
+    let filename = record_resolution(context, specifier, resolution)?;
     Ok(context.string_rooted(&filename.to_string_lossy()))
 }

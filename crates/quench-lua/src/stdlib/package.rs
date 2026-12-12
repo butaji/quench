@@ -102,6 +102,15 @@ fn find_loader(
             &format!("module '{name}' not found:\n\tno field package.preload['{name}']{tried}"),
         )
     })?;
+    load_module_file(cx, name, &file)
+}
+
+/// The chunk of the module `name` found at `file`, with the file name as its loader data.
+fn load_module_file(
+    cx: &mut NativeContext<'_>,
+    name: &str,
+    file: &str,
+) -> Result<(RootId, RootId), RootedError> {
     let file_root = alloc_lua_bytes(cx, file.as_bytes());
     let undef = cx.undefined();
     let chunk = host_loadfile(cx, undef, &[file_root])?;
