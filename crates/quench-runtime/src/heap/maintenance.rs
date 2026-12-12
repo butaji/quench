@@ -56,7 +56,7 @@ impl Heap {
             };
             let mut vector = object.properties();
             // A promoted plain object's values may take a narrow run, as at compaction.
-            let narrows = self.narrow_runs && !object.has_extras();
+            let narrows = self.flags.get(HeapFlags::NARROW_RUNS) && !object.has_extras();
             self.properties.evacuate_young(&mut vector, narrows);
             object.set_properties(vector, &mut self.properties);
         }

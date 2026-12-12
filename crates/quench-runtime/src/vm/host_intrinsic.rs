@@ -24,10 +24,17 @@ impl Vm {
     /// without allocating a rooted `NativeContext`. Returns `None` for non-intrinsic or slow paths.
     pub fn try_host_intrinsic(&mut self, callee: Value, args: &[Value]) -> Option<Value> {
         let intrinsic = self.resolve_host_intrinsic(callee)?;
-        if let Some(value) = self.try_numeric_or_return_intrinsic(intrinsic, args) {
-            return Some(value);
-        }
-        self.try_container_or_slice_intrinsic(intrinsic, args)
+        self.host_intrinsic_value(intrinsic, args)
+    }
+
+    /// The value of `intrinsic` over `args` where it answers without a `NativeContext`.
+    pub(in crate::vm) fn host_intrinsic_value(
+        &mut self,
+        intrinsic: HostIntrinsic,
+        args: &[Value],
+    ) -> Option<Value> {
+        self.try_numeric_or_return_intrinsic(intrinsic, args)
+            .or_else(|| self.try_container_or_slice_intrinsic(intrinsic, args))
     }
 
     fn resolve_host_intrinsic(&self, callee: Value) -> Option<HostIntrinsic> {
@@ -58,6 +65,11 @@ impl Vm {
             HostIntrinsic::ExactCeil => self.intrinsic_exact_round(args, FloatUnary::Ceil),
             HostIntrinsic::ExactAbs => self.intrinsic_exact_abs(args),
             HostIntrinsic::ReturnMulti => Some(self.set_return_values(args)),
+            HostIntrinsic::ReturnMultiIfFirstHolds => {
+                let first = *args.first()?;
+                (!first.is_undefined() && !first.is_null() && first != Value::FALSE)
+                    .then(|| self.set_return_values(args))
+            }
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
             HostIntrinsic::TakeFirstExtraReturn => Some(self.take_first_extra_return()),
             _ => None,

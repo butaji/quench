@@ -455,12 +455,11 @@ fn url(c: &mut Context<'_>, text: RootId) -> Outcome {
     c.construct_rooted(class, class, &[text])
 }
 
-/// Numbers below this magnitude are printed in full, not in exponent notation.
-const INTEGER_TEXT_LIMIT: f64 = 1e21;
+use quench_runtime::units::FIXED_EXPONENTIAL_FROM;
 
 /// Fault values whose message shows a number as JavaScript prints it.
 fn number_text(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < INTEGER_TEXT_LIMIT {
+    if value.fract() == 0.0 && value.abs() < FIXED_EXPONENTIAL_FROM {
         format!("{}", value as i64)
     } else {
         format!("{value}")

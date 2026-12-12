@@ -78,6 +78,8 @@ const DIGIT_BASES: &[(&str, u32)] = &[
     ("wcho", 0x1e2f0),
 ];
 
+use quench_temporal::units::DECIMAL_RADIX;
+
 pub fn localize_digits(text: String, numbering_system: &str) -> String {
     if numbering_system == "hanidec" {
         return text
@@ -85,7 +87,8 @@ pub fn localize_digits(text: String, numbering_system: &str) -> String {
             .map(|character| {
                 "〇一二三四五六七八九"
                     .chars()
-                    .nth(character.to_digit(10).unwrap_or(10) as usize)
+                    // A non-digit maps past the ten numerals, so `nth` misses and keeps the character.
+                    .nth(character.to_digit(DECIMAL_RADIX).unwrap_or(DECIMAL_RADIX) as usize)
                     .unwrap_or(character)
             })
             .collect();
@@ -99,7 +102,7 @@ pub fn localize_digits(text: String, numbering_system: &str) -> String {
     text.chars()
         .map(|character| {
             character
-                .to_digit(10)
+                .to_digit(DECIMAL_RADIX)
                 .and_then(|digit| char::from_u32(base + digit))
                 .unwrap_or(character)
         })

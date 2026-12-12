@@ -72,6 +72,9 @@ mod shape_append;
 /// Filter bits per owned-roots owner: a marked object probes the map only when its bit is
 /// set, so the hundreds of owners cost the millions of marked objects one bit test each.
 const OWNED_ROOT_FILTER_BITS_PER_OWNER: usize = 16;
+/// The shift to the high half of a 64-bit multiplicative hash, whose high bits spread
+/// consecutive heap indices.
+const HASH_HIGH_HALF_SHIFT: u32 = u64::BITS / 2;
 
 /// Which owners `OwnedRoots` may hold: one bit per owner, by a hash of its identity.
 pub(super) struct OwnedRootFilter {
@@ -108,8 +111,7 @@ impl OwnedRootFilter {
         use std::hash::{Hash, Hasher};
         let mut hasher = rustc_hash::FxHasher::default();
         owner.hash(&mut hasher);
-        // The high bits of the multiplicative hash spread consecutive heap indices.
-        (hasher.finish() >> 32) as usize & self.mask
+        (hasher.finish() >> HASH_HIGH_HALF_SHIFT) as usize & self.mask
     }
 
     #[inline(always)]

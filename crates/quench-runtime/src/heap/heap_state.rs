@@ -146,23 +146,13 @@ pub struct Heap {
     pub(super) roots: RootTable,
     /// The typed arrays' view records by slot (`Heap::typed_view_directory`); declared after `slots`, whose cells' records drop first.
     pub(super) typed_views: TypedViewTable,
-    /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
-    /// promotion and compaction: only the interpreter reads one in place, so only a run without
-    /// native tiers (`Heap::set_narrow_runs`) makes them.
-    pub(super) narrow_runs: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
-    /// Whether a function record took a young run since the last collection
-    /// (`finished_run_object`): only then does a minor sweep visit live functions to list
-    /// their young survivors (`YoungOwner::Function`).
-    pub(super) young_function_runs: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
+    /// The heap's on/off facts (`HeapFlags`).
+    pub(super) flags: HeapFlags,
     /// The least arena length since the last narrowing pass and the fulls since it: the pass
     /// reads every live run, so it reruns only once the arena grew an eighth over that low or
     /// eight fulls went by. The low, not the pass's own length, so that an arena that shrank
     /// and grows again narrows on the way back up.
     pub(super) narrow_pass: (usize, u32),
-    /// Whether any store gate input is on: a concurrent cycle's snapshot barrier or the arena's
-    /// slot observation (`Heap::refresh_store_watch`). Off, a store of a
-    /// value naming no heap record passes the gate on this byte and the value's tag alone.
-    pub(super) store_watched: bool, // AUDIT(TOD-2541 #63a) open work order (do it, then delete this comment; never delete it unfixed): Replace this bool with a named bit of HeapFlags(u8), as AtomClass packs its bits; read it through the flag accessor.
     /// Marks on the parallel pool whatever the heap's size (`Heap::parallel_mark`), so unit
     /// tests reach the parallel path with small heaps.
     #[cfg(test)]
@@ -171,4 +161,44 @@ pub struct Heap {
     /// (`Heap::promotion_age`).
     #[cfg(any(test, feature = "test-support"))]
     pub(super) promotion_age_for_test: Option<PromotionAge>,
+}
+
+/// One bit per on/off fact of the heap, as `AtomClass` packs its facts; all clear by default.
+#[derive(Default)]
+pub(super) struct HeapFlags(u8);
+
+impl HeapFlags {
+    /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
+    /// promotion and compaction: only the interpreter reads one in place, so only a run without
+    /// native tiers (`Heap::set_narrow_runs`) makes them.
+    pub(super) const NARROW_RUNS: u8 = 1 << 0;
+    /// Whether a function record took a young run since the last collection
+    /// (`finished_run_object`): only then does a minor sweep visit live functions to list
+    /// their young survivors (`YoungOwner::Function`).
+    pub(super) const YOUNG_FUNCTION_RUNS: u8 = 1 << 1;
+    /// Whether any store gate input is on: a concurrent cycle's snapshot barrier or the arena's
+    /// slot observation (`Heap::refresh_store_watch`). Off, a store of a
+    /// value naming no heap record passes the gate on this byte and the value's tag alone.
+    pub(super) const STORE_WATCHED: u8 = 1 << 2;
+
+    #[inline]
+    pub(super) fn get(&self, bit: u8) -> bool {
+        self.0 & bit != 0
+    }
+
+    #[inline]
+    pub(super) fn set(&mut self, bit: u8, on: bool) {
+        if on {
+            self.0 |= bit;
+        } else {
+            self.0 &= !bit;
+        }
+    }
+
+    /// Reads `bit` and clears it.
+    pub(super) fn take(&mut self, bit: u8) -> bool {
+        let on = self.get(bit);
+        self.set(bit, false);
+        on
+    }
 }

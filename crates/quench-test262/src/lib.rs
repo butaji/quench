@@ -15,6 +15,7 @@ pub use metadata::TestMetadata;
 pub use runner::Test262Runner;
 mod harness_cache;
 pub mod ratchet;
+pub mod bounded_run;
 pub mod reporting;
 mod runner_support;
 pub use runner_support::{

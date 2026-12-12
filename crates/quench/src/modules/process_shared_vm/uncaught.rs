@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::modules::js::node_state;
+use crate::modules::shared_event_loop::ExitEventOrigin;
 
 fn capture_state(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     node_state(context)
@@ -180,7 +181,10 @@ pub(crate) fn finish_after_uncaught_error(
     let handler_error = routed.err();
     let state = runtime.host_mut().shared_state();
     cleanup_environment(runtime, &state);
-    state.borrow_mut().scheduler.begin_shared_exit(); // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): pass a fatal origin (a new ExitEventOrigin variant) here so the Exiting state records its origin.
+    state
+        .borrow_mut()
+        .scheduler
+        .begin_shared_exit(ExitEventOrigin::Fatal);
     cleanup_after_exit(runtime);
     handler_error.map_or(Ok(false), Err)
 }

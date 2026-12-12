@@ -19,6 +19,12 @@ const GUARD_RUN_COUNTS: usize = 2;
 const CALLGRIND_ARGUMENT_COUNT: usize = 4;
 /// Arguments of the default mode: INPUT_DIR, FRESH_OUT_DIR and at least one BINARY.
 const DEFAULT_MODE_MIN_ARGUMENT_COUNT: usize = 3;
+/// Arguments that precede the binaries: INPUT_DIR and FRESH_OUT_DIR.
+const DIRECTORY_ARGUMENT_COUNT: usize = 2;
+/// Hex digits of a SHA-256 digest.
+const SHA256_HEX_LENGTH: usize = 64;
+/// The percent of a full instruction count, the scale of the reported delta.
+const PERCENT_POINTS: f64 = 100.0;
 const CASE_TIMEOUT: Duration = Duration::from_secs(60);
 const CALLGRIND_TIMEOUT: Duration = Duration::from_secs(600);
 const INSTRUCTION_LIMIT_PERCENT: f64 = 1.0;
@@ -52,7 +58,7 @@ fn hash(path: &Path) -> Result<String, String> {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let hash = text.split_whitespace().next().unwrap_or("");
-    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if hash.len() != SHA256_HEX_LENGTH || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("invalid SHA256 output".into());
     }
     Ok(hash.to_owned())
@@ -340,7 +346,7 @@ fn execute() -> Result<bool, String> {
     let cases = inventory(&inputs)?;
     fs::create_dir(&args[1]).map_err(|e| format!("output must be a fresh directory: {e}"))?;
     let out = fs::canonicalize(&args[1]).map_err(|e| e.to_string())?;
-    let (binaries, pending) = plan_jobs(&args[2..], &cases)?;
+    let (binaries, pending) = plan_jobs(&args[DIRECTORY_ARGUMENT_COUNT..], &cases)?;
     let expected = pending.len();
     let mut rows = run_jobs(pending, &out, callgrind);
     rows.sort_by_key(row_order);
@@ -397,7 +403,7 @@ fn instruction_comparisons(cases: &[Case], rows: &[Value]) -> Result<Vec<Value>,
             .checked_sub(candidate_startup)
             .filter(|n| *n > 0)
             .ok_or("invalid candidate startup subtraction")?;
-        let delta = (candidate as f64 / base as f64 - 1.0) * 100.0;
+        let delta = (candidate as f64 / base as f64 - 1.0) * PERCENT_POINTS;
         comparisons.push(json!({"fixture":case.fixture,"runs":case.runs,"base_startup":base_startup,
             "candidate_startup":candidate_startup,"base_per_run":base as f64 / case.runs as f64,
             "candidate_per_run":candidate as f64 / case.runs as f64,"delta_percent":delta,"within_limit":delta <= INSTRUCTION_LIMIT_PERCENT}));
@@ -406,12 +412,13 @@ fn instruction_comparisons(cases: &[Case], rows: &[Value]) -> Result<Vec<Value>,
 }
 
 fn main() -> std::process::ExitCode {
+    const ERROR_EXIT_CODE: u8 = 2;
     match execute() {
         Ok(true) => std::process::ExitCode::SUCCESS,
         Ok(false) => std::process::ExitCode::FAILURE,
         Err(error) => {
             eprintln!("{error}");
-            std::process::ExitCode::from(2)
+            std::process::ExitCode::from(ERROR_EXIT_CODE)
         }
     }
 }

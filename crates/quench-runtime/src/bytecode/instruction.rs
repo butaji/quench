@@ -206,6 +206,10 @@ impl Instr {
     const FIELD_RESERVED_TAG_MASK: u16 = ((1 << Self::FIELD_TAG_BITS) - 1) << Self::FIELD_TAG_SHIFT;
     const FIELD_PAYLOAD_MASK: u16 = (1 << Self::FIELD_PAYLOAD_BITS) - 1;
     const FIELD_SOURCE_HIGH_SHIFT: u32 = Self::FIELD_BITS;
+    /// The operand position of `c`: the opcode is position 0, then `a` and `b`.
+    const C_POSITION: usize = 2;
+    /// The wide form's field slot of the immediate, after `a`, `b` and `c`.
+    const IMM_FIELD_SLOT: u32 = 3;
     const FIELD_PACKED_HIGH_SHIFT: u32 = Self::FIELD_PAYLOAD_BITS;
     const FIELD_SENTINEL: u16 = Self::FIELD_MASK as u16 - 1;
     const FIELD_SENTINEL_NEXT: u16 = Self::FIELD_SENTINEL + 1;
@@ -226,7 +230,7 @@ impl Instr {
     pub fn try_new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Option<Self> {
         let a = Self::pack_field(op, 0, a)?;
         let b = Self::pack_field(op, 1, b)?;
-        let c = Self::pack_field(op, 2, c)?;
+        let c = Self::pack_field(op, Self::C_POSITION, c)?;
         let imm = Self::pack_immediate(op, imm)?;
         Some(Self(
             op as u64
@@ -251,8 +255,8 @@ impl Instr {
         }
         let index = u64::from(a)
             | (u64::from(b) << Self::FIELD_BITS)
-            | (u64::from(c) << (Self::FIELD_BITS * 2))
-            | (u64::from(imm) << (Self::FIELD_BITS * 3));
+            | (u64::from(c) << (Self::FIELD_BITS * Self::C_POSITION as u32))
+            | (u64::from(imm) << (Self::FIELD_BITS * Self::IMM_FIELD_SLOT));
         Self::wide(usize::try_from(index).ok()?)
     }
 
@@ -305,7 +309,7 @@ impl Instr {
         if self.is_wide() {
             return ((self.0 >> Self::C_SHIFT) & Self::FIELD_MASK) as u16;
         }
-        Self::unpack_field(self.op(), 2, (self.0 >> Self::C_SHIFT) as u16)
+        Self::unpack_field(self.op(), Self::C_POSITION, (self.0 >> Self::C_SHIFT) as u16)
     }
 
     #[inline]

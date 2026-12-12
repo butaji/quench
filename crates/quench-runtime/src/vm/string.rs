@@ -356,7 +356,7 @@ fn map_case(units: super::wtf16::Units<'_>, map: impl Fn(&str) -> String) -> JsS
                 .get(index + 1)
                 .is_some_and(|low| crate::unicode::is_low_surrogate(*low));
         if paired {
-            index += 2;
+            index += super::wtf16::UNITS_PER_PAIR;
         } else if crate::unicode::is_surrogate(u32::from(unit)) {
             flush(&units[start..index], &mut output);
             output.push(unit);

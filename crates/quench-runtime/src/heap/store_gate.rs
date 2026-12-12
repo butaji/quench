@@ -1,4 +1,5 @@
 //! The store barrier's gate, as the staged store reads it.
+use super::heap_state::HeapFlags;
 use super::{Heap, Object};
 use crate::Value;
 use crate::staged::StagedRecordSpace;
@@ -15,7 +16,7 @@ impl Heap {
         value: Value,
     ) -> bool {
         // The common store: nothing watches, and the value names no record a log could need.
-        if !self.store_watched && value.heap_index().is_none() {
+        if !self.flags.get(HeapFlags::STORE_WATCHED) && value.heap_index().is_none() {
             return true;
         }
         let logs = match space {
@@ -43,7 +44,7 @@ impl Heap {
     /// Recomputes `store_watched` after a gate input changed: slot observation
     /// (`track_slot_representations`).
     pub(super) fn refresh_store_watch(&mut self) {
-        self.store_watched = self.properties.tracks();
+        self.flags.set(HeapFlags::STORE_WATCHED, self.properties.tracks());
     }
 
     /// The word native stores read as their gate (`JsStepHead::store_watch`): `store_watched`,

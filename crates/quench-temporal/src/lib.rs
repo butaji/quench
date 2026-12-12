@@ -8,6 +8,7 @@ mod timezone_aliases;
 
 /// Calendar and clock unit facts every Temporal and Date operation shares.
 pub mod units {
+    pub const DECIMAL_RADIX: u32 = 10;
     pub const NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
     pub const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
     /// `NANOSECONDS_PER_SECOND` as a JavaScript number.
