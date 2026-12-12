@@ -7,7 +7,7 @@ pub use super::meaning_instructions::*;
 pub use super::meaning_parts::*;
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
-use crate::bytecode::{FieldLookup, Register, WideInstruction};
+use crate::bytecode::{FieldLookup, Register, Traits, WideInstruction};
 use crate::staged::numeric::{IncDecOperation, IntCaseOperation, ToNumericOperation};
 
 mod value_body;
@@ -233,6 +233,18 @@ pub fn is_super_call_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
     matches!(operation, Some(Operation::SuperCall { .. }))
 }
 
+/// The register an `await` reads its value from, where `operation` is one.
+pub fn awaited_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::Suspend {
+            kind: super::Suspension::Await,
+            value,
+            ..
+        }) => Some(*value),
+        _ => None,
+    }
+}
+
 /// The register a decoded `Return` returns, where `operation` is one.
 pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
@@ -245,6 +257,15 @@ pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Re
 /// needs the tier's pool (`Operation::LoadConst`), so an analysis without one reads the index.
 pub fn loaded_constant_index(instruction: WideInstruction) -> Option<usize> {
     means(instruction, Meaning::LoadConst).then(|| instruction.constant_index())
+}
+
+/// The function a `MakeClosure` record makes a closure of, where `instruction` is one.
+pub fn made_closure_function(instruction: WideInstruction) -> Option<u32> {
+    instruction
+        .op()
+        .traits()
+        .has(Traits::MAKES_CLOSURE)
+        .then(|| instruction.closure_function_index())
 }
 
 /// The lookup a decoded `GetField` reads, where `operation` is one.
@@ -267,6 +288,26 @@ pub fn compare_jump_target(instruction: WideInstruction) -> Option<usize> {
 
 fn jump_target_of(instruction: WideInstruction, meaning: Meaning) -> Option<usize> {
     means(instruction, meaning).then(|| instruction.jump_target() as usize)
+}
+
+/// The register a decoded increment or decrement reads (`IncDec`, into a register or a numeric
+/// local), where `operation` is one.
+pub fn inc_dec_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(
+            Operation::Number(NumberOperation::IncDec(IncDecOperation { source, .. }))
+            | Operation::IncDecLocal { source, .. },
+        ) => Some(*source),
+        _ => None,
+    }
+}
+
+/// The stored value and base registers of a named field store (`SetField`), where `instruction` is one.
+pub fn field_store_registers(instruction: WideInstruction) -> Option<(Register, Register)> {
+    instruction
+        .op()
+        .is_set_field()
+        .then(|| (instruction.register_a(), instruction.register_b()))
 }
 
 /// The register a decoded `Move` copies, where `operation` is one.

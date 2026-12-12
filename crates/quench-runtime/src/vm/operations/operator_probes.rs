@@ -70,6 +70,11 @@ impl Vm {
     ) -> Option<bool> {
         match probe {
             RelationProbe::Numbers => number_relation(operator, left, right),
+            // In line: the lane leaves here every strict pair its words did not decide (two strings).
+            RelationProbe::StrictEqual => {
+                let negated = equality_operator(operator)?.1;
+                Some(self.strict_equal(left, right) != negated)
+            }
             _ => self.relation_probe_unnumbered(probe, operator, left, right),
         }
     }
@@ -89,10 +94,6 @@ impl Vm {
             RelationProbe::LooseUnconverted => {
                 let negated = equality_operator(operator)?.1;
                 Some(self.equal_without_conversion(left, right)? != negated)
-            }
-            RelationProbe::StrictEqual => {
-                let negated = equality_operator(operator)?.1;
-                Some(self.strict_equal(left, right) != negated)
             }
             RelationProbe::Identity => self.identity_equality(operator, left, right),
             _ => self.relation_probe_other(probe, operator, left, right),

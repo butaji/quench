@@ -6,7 +6,7 @@ use super::ops;
 use oxc_ast::ast::BinaryOperator as B;
 use quench_layers::engine::closed_code as code;
 use quench_runtime::bytecode::{Operand, OperandKind, WideInstruction};
-use quench_runtime::staged::meaning;
+use quench_runtime::staged::{meaning, meaning_facts};
 
 impl Emitter<'_, '_> {
     /// Holds each register operand that an arithmetic `instruction` or an update reads as an int32 by
@@ -21,10 +21,11 @@ impl Emitter<'_, '_> {
             _ if instruction.op().stores_element() => {
                 return self.held_element_store(state, instruction);
             }
-            _ if meaning::is_inc_dec(instruction) => (
-                B::Addition as u32,
-                [Some(Operand::register(instruction.register_b())), None],
-            ),
+            _ if let Some(source) =
+                meaning_facts::inc_dec_source(meaning::performed(instruction).as_ref()) =>
+            {
+                (B::Addition as u32, [Some(Operand::register(source)), None])
+            }
             _ => return,
         };
         let kinds = operands.map(|operand| match operand {
