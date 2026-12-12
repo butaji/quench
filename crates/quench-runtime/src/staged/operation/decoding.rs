@@ -80,6 +80,16 @@ impl<W, P> Operation<W, P> {
         }
     }
 
+    /// The key an element access (`ElementRead`, `ElementReadOperand`, `ElementWrite`) indexes by, if this is one.
+    #[inline]
+    pub fn element_key(&self) -> Option<Operand> {
+        match self {
+            Self::ElementRead { key, .. } | Self::ElementReadOperand { key, .. } => Some(*key),
+            Self::ElementWrite { key, .. } => Some(Operand::register(*key)),
+            _ => None,
+        }
+    }
+
     /// The Wasm i32 jumps of `decode` (`Decoder::WasmJump`), from any record's wide fields
     /// (`Fields::wide`).
     #[inline(always)]
@@ -225,6 +235,13 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_a(),
             },
             Op::Nop => Self::Nop,
+            // A `Return` of no values settles the value count, which only the tiers' general
+            // returns do (`Vm::settle_return_count`). Its field B is the flag `RETURN_NO_VALUES` sets.
+            Op::Return
+                if instruction.boolean_field(crate::bytecode::InstructionField::B) == Some(true) =>
+            {
+                return None;
+            }
             _ => Self::Return {
                 source: instruction.register_a(),
             },

@@ -37,6 +37,12 @@ pub struct WideInstruction {
 }
 
 impl WideInstruction {
+    /// Whether this is a `Return` of no values (`RETURN_NO_VALUES`).
+    #[inline]
+    pub fn returns_no_values(self) -> bool {
+        self.op() == Op::Return && self.b() == super::RETURN_NO_VALUES
+    }
+
     /// The local slot a field lookup reads its base from (`FieldBase::local`). Only
     /// field-lookup instructions carry a `FieldBase` in `b`; elsewhere `b` may be an
     /// operand whose tag bits overlap the local flag.

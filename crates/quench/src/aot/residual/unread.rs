@@ -112,9 +112,7 @@ fn only_folded_stores(analysis: &Analysis, function: u32, register: Register) ->
             if !kinds.states.reached(pc) || !may_read(*instruction, register) {
                 return true;
             }
-            if !instruction.op().traits().has(Traits::OWN_FIELD_WRITE)
-                || instruction.register_a() != register
-            {
+            if !instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
                 return false;
             }
             let base = super::heap::written_object(*instruction);
@@ -122,7 +120,8 @@ fn only_folded_stores(analysis: &Analysis, function: u32, register: Register) ->
                 Some(base) => kinds.states.slot(pc, usize::from(base)).cloned(),
                 None => Some(kinds.this),
             };
-            base != Some(register)
+            instruction.register_a() == register
+                && base != Some(register)
                 && target.is_some_and(|target| {
                     folded(&analysis.facts, &target, instruction.atom_index())
                 })

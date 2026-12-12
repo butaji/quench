@@ -46,6 +46,17 @@ impl Vm {
         self.call.last_return_count
     }
 
+    /// The value count a `Return` leaves its caller: zero for a `Return` of no values
+    /// (`RETURN_NO_VALUES` in field B), else one, clearing any stale trailing values.
+    #[inline]
+    pub fn settle_return_count(&mut self, flag: Register) {
+        if flag == crate::bytecode::RETURN_NO_VALUES {
+            self.set_return_values(&[]);
+        } else {
+            self.reset_extra_returns_if_set();
+        }
+    }
+
     /// Fast inline guard run before non-tail returns to avoid stale trailing return state.
     #[inline]
     pub fn reset_extra_returns_if_set(&mut self) {

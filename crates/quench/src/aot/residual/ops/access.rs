@@ -108,6 +108,16 @@ pub(in crate::aot::residual) fn element(
     }
 }
 
+/// The holder (`holder`) of the array the element read `instruction` indexes, where a register holds it.
+pub(in crate::aot::residual) fn element_holder(
+    cx: &Context<'_>,
+    pc: usize,
+    instruction: WideInstruction,
+) -> Option<u16> {
+    let array = Operation::<u64, ()>::of(instruction)?.element_base()?;
+    Some(holder(cx, pc, array))
+}
+
 /// The element of an array literal, a union of arrays or `process.argv` that the key of the read names.
 fn indexed_element(
     cx: &Context<'_>,
@@ -121,7 +131,20 @@ fn indexed_element(
     if let Val::Arrays(sites) = &base {
         return union_element(cx, &sites.get(), key);
     }
-    let bounded = bounded(cx, (pc, state, rels), instruction, &base);
+    // An index the relations bound below the literal's length reads one of its values, as a `Below` index does.
+    let holder = element_holder(cx, pc, instruction);
+    let bounded = match (&base, holder, instruction.operand_c().register_index()) {
+        (Val::Array(function, site_pc), Some(holder), Some(key)) => trails::in_bounds(
+            state,
+            rels,
+            key,
+            Bound {
+                site: (*function, *site_pc),
+                holder,
+            },
+        ),
+        _ => false,
+    };
     match (base, key) {
         (Val::Array(function, pc), _) if bounded => Ok(cx.facts.values((function, pc))),
         (Val::Argv, index) if Realm::of(cx.program).reads_argument(&index) => Ok(Val::Argument),
@@ -131,32 +154,6 @@ fn indexed_element(
         // A base no round has solved yet (a field a construction this round has not published) reads nothing so far.
         (Val::Unset, _) => Ok(Val::Unset),
         (base, index) => Err(format!("an element of {base:?} at {index:?}")),
-    }
-}
-
-/// Whether the relations bound the register key of `instruction` below the length of the literal `base`, a register
-/// holds: the read is then one of its values, as a `Below` index's is.
-fn bounded(
-    cx: &Context<'_>,
-    (pc, state, rels): (usize, &[Val], &LeTable),
-    instruction: WideInstruction,
-    base: &Val,
-) -> bool {
-    let (array, key) = (
-        instruction.operand_b().register_index(),
-        instruction.operand_c().register_index(),
-    );
-    match (base, array, key) {
-        (Val::Array(function, site_pc), Some(array), Some(key)) => trails::in_bounds(
-            state,
-            rels,
-            key,
-            Bound {
-                site: (*function, *site_pc),
-                holder: holder(cx, pc, array),
-            },
-        ),
-        _ => false,
     }
 }
 

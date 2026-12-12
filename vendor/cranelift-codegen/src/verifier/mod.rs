@@ -2076,16 +2076,18 @@ impl<'a> Verifier<'a> {
         entity: impl Into<AnyEntity>,
         errors: &mut VerifierErrors,
     ) -> VerifierStepResult {
-        match sig.call_conv {
-            CallConv::PreserveAll => {
-                if !sig.returns.is_empty() {
-                    errors.fatal((
-                        entity,
-                        "Signature with `preserve_all` ABI cannot have return values".to_string(),
-                    ))?;
-                }
-            }
-            _ => {}
+        // Quench: a `preserve_all` function this compiles would have to save its own return
+        // registers, so it returns nothing. A callee it imports (a hand-written stub) may return
+        // a result: the call defines the return register and clobbers nothing else.
+        let entity = entity.into();
+        if sig.call_conv == CallConv::PreserveAll
+            && entity == AnyEntity::Function
+            && !sig.returns.is_empty()
+        {
+            errors.fatal((
+                entity,
+                "Signature with `preserve_all` ABI cannot have return values".to_string(),
+            ))?;
         }
         Ok(())
     }

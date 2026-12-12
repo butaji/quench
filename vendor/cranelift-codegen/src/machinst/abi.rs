@@ -2578,12 +2578,13 @@ impl<T> CallInfo<T> {
         }
 
         let temp = M::retval_temp_reg(self.callee_conv);
-        // The temporary must be noted as clobbered unless there are
-        // no returns (hence it isn't needed). The latter can only be
-        // the case statically for an ABI when the ABI doesn't allow
-        // any returns at all (e.g., preserve-all ABI).
+        // The temporary must be noted as clobbered unless no return is
+        // on the stack (hence it isn't needed). Quench: a preserve-all
+        // callee may return in registers, which needs no temporary.
         debug_assert!(
-            self.defs.is_empty()
+            self.defs
+                .iter()
+                .all(|def| matches!(def.location, RetLocation::Reg(..)))
                 || M::get_regs_clobbered_by_call(self.callee_conv, self.try_call_info.is_some())
                     .contains(PReg::from(temp.to_reg().to_real_reg().unwrap()))
         );

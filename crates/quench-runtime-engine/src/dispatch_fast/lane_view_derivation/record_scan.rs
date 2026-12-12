@@ -193,6 +193,8 @@ fn backward_jump_of(
         quench_runtime::bytecode::branch_table_entries(pc, instruction)
             .any(|entry| decoded[entry].imm() as usize <= pc)
     } else {
-        op.immediate_role() == ImmediateRole::JumpTarget && instruction.imm() as usize <= pc
+        instruction
+            .immediate_as(ImmediateRole::JumpTarget)
+            .is_some_and(|target| target as usize <= pc)
     }
 }

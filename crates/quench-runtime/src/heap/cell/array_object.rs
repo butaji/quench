@@ -8,9 +8,8 @@ use super::*;
 
 mod indexed_store;
 
-/// The memo of a layout is indexed by a Fibonacci hash of the 32-bit layout, into 16 entries.
-const LAYOUT_MEMO_MULTIPLIER: u32 = 0x9e37_79b9;
-const LAYOUT_MEMO_SHIFT: u32 = 28;
+/// The entries of a layout memo, indexed by a Fibonacci hash of the 32-bit layout.
+const LAYOUT_MEMO_ENTRIES: usize = 16;
 
 impl ArrayObject {
     /// A new array of `prototype` with no properties: `new` of `Object::new(prototype)`,
@@ -20,9 +19,9 @@ impl ArrayObject {
         // The layout depends on the prototype alone: the last one's is kept, so a run of new
         // arrays (every literal of one realm) interns nothing.
         #[thread_local]
-        static mut LAST: [(u32, u32); 16] = [(u32::MAX, 0); 16];
+        static mut LAST: [(u32, u32); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, 0); LAYOUT_MEMO_ENTRIES];
         let meta = Object::encode_array_proto(prototype) | OBJECT_ARRAY;
-        let at = (meta.wrapping_mul(LAYOUT_MEMO_MULTIPLIER) >> LAYOUT_MEMO_SHIFT) as usize;
+        let at = crate::fibonacci::slot32(meta, LAYOUT_MEMO_ENTRIES.trailing_zeros());
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };
         let object = if key == meta {
@@ -69,9 +68,9 @@ impl ArrayObject {
         // Without extras before or after, the array form is a function of the object's layout
         // alone (its payload ends as the empty position): the last ones are kept.
         #[thread_local]
-        static mut LAST: [(u32, u32); 16] = [(u32::MAX, 0); 16];
+        static mut LAST: [(u32, u32); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, 0); LAYOUT_MEMO_ENTRIES];
         let input = object.layout;
-        let at = (input.wrapping_mul(LAYOUT_MEMO_MULTIPLIER) >> LAYOUT_MEMO_SHIFT) as usize;
+        let at = crate::fibonacci::slot32(input, LAYOUT_MEMO_ENTRIES.trailing_zeros());
         let plain = object.extras_pointer().is_none();
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };

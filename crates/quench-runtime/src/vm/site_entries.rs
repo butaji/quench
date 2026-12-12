@@ -232,7 +232,7 @@ pub(in crate::vm) struct FieldCacheSet {
     /// only prototype holders, so a read probes no own entry.
     pub(in crate::vm) holds_own: bool,
     pub(in crate::vm) entries: [FieldCache; crate::vm::tier_policy::POLYMORPHISM],
-    pub(in crate::vm) overflow: Option<FieldOverflow>,
+    pub(in crate::vm) overflow: Option<field_overflow::OverflowEntries>,
 }
 
 #[quench_macros::test_visible]

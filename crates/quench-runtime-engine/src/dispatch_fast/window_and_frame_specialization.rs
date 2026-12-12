@@ -107,9 +107,9 @@ fn window_count_row(
     instruction: WideInstruction,
     kind: RowKind,
 ) -> Option<LaneRow> {
-    let reads_slot = instruction.op().immediate_role() == ImmediateRole::LocalSlot;
+    let local = instruction.immediate_as(ImmediateRole::LocalSlot);
     counts
-        .is_some_and(|slot| reads_slot && u16::try_from(instruction.local_slot()) == Ok(slot))
+        .is_some_and(|slot| local == Some(u32::from(slot)))
         .then(|| lane_frame::row_at_flag::<ARGUMENTS_COUNT, FLAG_WINDOW>(kind))
         .flatten()
 }
@@ -310,8 +310,9 @@ pub(super) fn may_loop(function: &Function) -> bool {
     function.code.iter().enumerate().any(|(pc, packed)| {
         let instruction = function.widened(*packed);
         quench_runtime::staged::wasm_branch_table(instruction.op())
-            || (instruction.op().immediate_role() == ImmediateRole::JumpTarget
-                && instruction.imm() as usize <= pc)
+            || instruction
+                .immediate_as(ImmediateRole::JumpTarget)
+                .is_some_and(|target| target as usize <= pc)
     })
 }
 
@@ -376,10 +377,12 @@ pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &BitSet) -> 
 
 pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &BitSet) -> bool {
     decoded.iter().enumerate().any(|(pc, &instruction)| {
-        let target = instruction.imm() as usize;
-        instruction.op().immediate_role() == ImmediateRole::JumpTarget
-            && target <= pc
-            && !(target..=pc).any(|index| exits.contains(index))
+        instruction
+            .immediate_as(ImmediateRole::JumpTarget)
+            .is_some_and(|target| {
+                let target = target as usize;
+                target <= pc && !(target..=pc).any(|index| exits.contains(index))
+            })
     })
 }
 
@@ -424,11 +427,11 @@ pub(super) fn entered_records(
 ) -> InstructionSet {
     let mut targets = InstructionSet::new(instructions.len());
     for instruction in instructions {
-        let target = instruction.imm() as usize;
-        if instruction.op().immediate_role() == ImmediateRole::JumpTarget
-            && target < instructions.len()
+        if let Some(target) = instruction
+            .immediate_as(ImmediateRole::JumpTarget)
+            .filter(|&target| (target as usize) < instructions.len())
         {
-            targets.insert(target);
+            targets.insert(target as usize);
         }
     }
     if parameter_end_pc != 0 {

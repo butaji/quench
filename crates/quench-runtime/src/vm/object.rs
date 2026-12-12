@@ -259,7 +259,7 @@ impl FieldCacheSet {
             self.entries[usize::from(self.len)] = cache;
             self.len += 1;
         } else {
-            let mut entries = FieldOverflow::of(&self.entries);
+            let mut entries = field_overflow::OverflowEntries::of(&self.entries);
             entries.insert(cache);
             self.overflow = Some(entries);
         }
@@ -268,7 +268,7 @@ impl FieldCacheSet {
     pub(in crate::vm) fn len(&self) -> usize {
         self.overflow
             .as_ref()
-            .map_or_else(|| usize::from(self.len), FieldOverflow::len)
+            .map_or_else(|| usize::from(self.len), |entries| entries.len())
     }
 }
 

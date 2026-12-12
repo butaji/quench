@@ -13,6 +13,13 @@ pub(crate) const fn encode_optional_register(register: Option<Register>) -> Regi
         None => NO_OPTIONAL_REGISTER,
     }
 }
+/// Field B of a `Return` of no values (a Lua `return` of none, or a body's end): its activation's
+/// value is the `undefined` its register holds, and its value count zero
+/// (`Vm::settle_return_count`). No tier folds such a `Return` into another record
+/// (`WideInstruction::returns_no_values`).
+pub const RETURN_NO_VALUES: Register = 1;
+/// Field B of a `Return` of its register's one value.
+pub const RETURN_ONE_VALUE: Register = 0;
 pub(crate) const SINGLE_ARGUMENT_CALL_ARGUMENT_COUNT: u16 = 1;
 pub(crate) const NUMERIC_LOCAL_DECREMENT_FLAG: Register = RETURN_REGISTER;
 pub(crate) const NUMERIC_LOCAL_INC_STORE: u16 = 1;

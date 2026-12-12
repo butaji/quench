@@ -24,7 +24,7 @@ pub(crate) mod split;
 mod text_hash;
 use append_buffer::{APPEND_BUFFER_MIN_UNITS, AppendBuffer};
 use host_text::utf16_lossy;
-pub(crate) use text_hash::{FIBONACCI_MULTIPLIER, TextHash, str_text_hash, table_hash};
+pub(crate) use text_hash::{TextHash, str_text_hash, table_hash};
 
 #[path = "wtf16/flat_units.rs"]
 mod flat_units;

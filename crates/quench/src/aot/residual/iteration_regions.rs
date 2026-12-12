@@ -43,38 +43,39 @@ enum Callee {
 }
 
 /// Whether `instruction` is a store into the heap: a row whose effect class writes a record (a field, an element, a
-/// capture or an environment local), other than one that makes the record it writes (an allocation, or a closure over
-/// the current environment, which names no object it writes).
+/// capture or an environment local), other than one that makes the record it writes.
 fn heap_store(instruction: WideInstruction) -> bool {
-    let traits = instruction.op().traits();
-    instruction.op().writes_heap()
-        && !traits.has(Traits::ALLOCATES)
-        && !traits.has(Traits::MAKES_CLOSURE)
+    instruction.op().writes_heap() && !instruction.op().traits().has(Traits::ALLOCATES)
 }
 
-/// The object a heap store writes: the frame's `this`, the object in a frame slot (field B's register), or one no
-/// slot holds (an environment local's environment).
+/// The record a heap store writes, as the store's layout names it.
 #[derive(Clone, Copy)]
-enum Written {
+enum Target {
+    /// A field store with no receiver register writes `this`.
     This,
-    Slot(Register),
-    Unheld,
+    /// A field or element store writes the object in its register.
+    Register(Register),
+    /// A capture, binding or global store writes a record no frame slot names.
+    Elsewhere,
 }
 
-impl Written {
+impl Target {
     fn of(instruction: WideInstruction) -> Self {
         let op = instruction.op();
-        if op.field_store().is_none() && !op.field_layout(InstructionField::B).is_register_field() {
-            return Self::Unheld;
+        if op.field_store().is_some() {
+            return written_object(instruction).map_or(Self::This, Self::Register);
         }
-        written_object(instruction).map_or(Self::This, Self::Slot)
+        match op.field_layout(InstructionField::B).is_register_field() {
+            true => Self::Register(instruction.register_b()),
+            false => Self::Elsewhere,
+        }
     }
 
-    /// The slot `reads_object` skips: the written object is not a value the store puts in the heap.
+    /// The slot that holds the written record rather than a stored value.
     fn slot(self) -> Option<Register> {
         match self {
-            Self::Slot(register) => Some(register),
-            Self::This | Self::Unheld => None,
+            Self::Register(register) => Some(register),
+            Self::This | Self::Elsewhere => None,
         }
     }
 }
@@ -178,11 +179,11 @@ fn own_stores(
         if !heap_store(instruction) {
             continue;
         }
-        let target = Written::of(instruction);
+        let target = Target::of(instruction);
         if reads_object(frame, instruction, &state, target.slot()) {
             match target {
-                Written::This => own.to_this = true,
-                Written::Slot(_) | Written::Unheld => own.beyond_this = true,
+                Target::This => own.to_this = true,
+                Target::Register(_) | Target::Elsewhere => own.beyond_this = true,
             }
         }
     }
@@ -295,7 +296,7 @@ fn body_stores_nothing(
             return callee(bodies, (index, pc), instruction, &state).keeps(stores, passes_object);
         }
         !(heap_store(instruction)
-            && reads_object(frame, instruction, &state, Written::of(instruction).slot()))
+            && reads_object(frame, instruction, &state, Target::of(instruction).slot()))
     })
 }
 

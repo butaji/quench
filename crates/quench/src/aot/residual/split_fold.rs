@@ -84,13 +84,21 @@ fn shaped(
         && is_load_const_opcode(receiver)
         && is_get_field_opcode(method)
         && is_load_const_opcode(separator)
-        && method.register_b() == receiver.result_register()
+        && method_base(method) == Some(receiver.result_register())
         && call.register_b() == method.result_register()
         && call.register_c() == receiver.result_register()
         && {
             let window = call.call_window();
             (window.base, window.count) == (separator.result_register(), SEPARATOR_ONLY)
         }
+}
+
+/// The register the field read `method` reads its base from (`None` for `this`, a local or a site's base).
+fn method_base(method: WideInstruction) -> Option<quench_runtime::bytecode::Register> {
+    match method.field_lookup()? {
+        quench_runtime::bytecode::FieldLookup::Atom { base, .. } => base.register_index(),
+        quench_runtime::bytecode::FieldLookup::Site(_) => None,
+    }
 }
 
 /// Whether the field read `method` names `split` by its atom; a read through a field site folds nothing.
