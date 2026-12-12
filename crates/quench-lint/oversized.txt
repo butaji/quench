@@ -38,7 +38,6 @@ dod-cache crates/quench-runtime/src/vm/program_store.rs 1
 dod-cache crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench/src/aot/graph.rs 3
 dod-dense-hash crates/quench/src/aot/graph/loader_bindings.rs 3
-dod-dense-hash crates/quench/src/host/node_host.rs 7
 dod-dense-hash crates/quench/src/modules/async_hooks_state.rs 5
 dod-dense-hash crates/quench/src/modules/cluster/mod.rs 2
 dod-dense-hash crates/quench/src/modules/contextify_shared_vm.rs 1
