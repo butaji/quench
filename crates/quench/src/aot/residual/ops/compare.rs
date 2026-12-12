@@ -177,12 +177,13 @@ pub(in crate::aot::residual) fn decided(
 }
 
 /// Whether `operator` is an equality that reads `null` and `undefined` as one, of an int32-or-absent value
-/// (`Val::Optional`) with `null`: whether the value is absent, read off its word (`closed_code::optional_present`).
+/// (`Val::Optional`) with `null` or `undefined`: whether the value is absent, read off its word (`closed_code::optional_present`).
 pub(in crate::aot::residual) fn absence_test(operator: u32, left: &Val, right: &Val) -> bool {
     equality(operator).is_some_and(|equality| equality.absent_one)
         && matches!(
             (left, right),
-            (Val::Optional(..), Val::Null) | (Val::Null, Val::Optional(..))
+            (Val::Optional(..), Val::Null | Val::Undefined)
+                | (Val::Null | Val::Undefined, Val::Optional(..))
         )
 }
 
