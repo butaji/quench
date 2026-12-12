@@ -165,7 +165,7 @@ return_handler! {
     pub(super) fn return_miss<LEAF: u8>(cx, r, ip, i, view) {
         if i.b == quench_runtime::bytecode::RETURN_NO_VALUES {
             // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-            unsafe { (*(*cx).vm).settle_return_count(i.b) };
+            unsafe { (*(*cx).vm).settle_return_count(true) };
             if let Some(resumed) = return_counted_in_lane::<LEAF>(cx, r, r.get(i.a)) {
                 resume!(cx, resumed)
             }
@@ -181,8 +181,9 @@ lane_handler! {
     /// line, so the lane's return row keeps its registers.
     #[inline(never)]
     pub(super) fn return_general_in_lane<>(cx, r, ip, i, view) {
+        let no_values = i.b == quench_runtime::bytecode::RETURN_NO_VALUES;
         // SAFETY: `cx` points to the active `LaneContext`, whose `vm` outlives every lane call.
-        unsafe { (*(*cx).vm).settle_return_count(i.b) };
+        unsafe { (*(*cx).vm).settle_return_count(no_values) };
         let value = r.get(i.a);
         if let Some(resumed) = complete_native_step_in_lane(cx, value) {
             resume!(cx, resumed)

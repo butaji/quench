@@ -47,10 +47,10 @@ impl Vm {
     }
 
     /// The value count a `Return` leaves its caller: zero for a `Return` of no values
-    /// (`RETURN_NO_VALUES` in field B), else one, clearing any stale trailing values.
+    /// (`WideInstruction::returns_no_values`), else one, clearing any stale trailing values.
     #[inline]
-    pub fn settle_return_count(&mut self, flag: Register) {
-        if flag == crate::bytecode::RETURN_NO_VALUES {
+    pub fn settle_return_count(&mut self, no_values: bool) {
+        if no_values {
             self.set_return_values(&[]);
         } else {
             self.reset_extra_returns_if_set();
