@@ -1,5 +1,6 @@
 //! Comparison operators: the decided outcomes of `===`, `<` and their kin over the kinds.
 use super::*;
+use quench_runtime::vm::operations::NumberRelation;
 
 /// The comparison codes a residual jump keeps: the relations and the equalities, which on
 /// Numbers agree whether strict or loose.
@@ -65,11 +66,11 @@ pub(in crate::aot::residual) fn equality(operator: u32) -> Option<Equality> {
 
 /// The relations of two texts as data: each holds where the order of its two texts (`Ordering` of their bytes) is one
 /// the predicate accepts.
-const TEXT_RELATIONS: [(quench_runtime::vm::operations::NumberRelation, fn(std::cmp::Ordering) -> bool); 4] = [
-    (quench_runtime::vm::operations::NumberRelation::LessThan, std::cmp::Ordering::is_lt),
-    (quench_runtime::vm::operations::NumberRelation::LessEqual, std::cmp::Ordering::is_le),
-    (quench_runtime::vm::operations::NumberRelation::GreaterThan, std::cmp::Ordering::is_gt),
-    (quench_runtime::vm::operations::NumberRelation::GreaterEqual, std::cmp::Ordering::is_ge),
+const TEXT_RELATIONS: [(NumberRelation, fn(std::cmp::Ordering) -> bool); 4] = [
+    (NumberRelation::LessThan, std::cmp::Ordering::is_lt),
+    (NumberRelation::LessEqual, std::cmp::Ordering::is_le),
+    (NumberRelation::GreaterThan, std::cmp::Ordering::is_gt),
+    (NumberRelation::GreaterEqual, std::cmp::Ordering::is_ge),
 ];
 
 /// A relation (`Comparison::of_operator`) of two texts the build holds, where both are ASCII, so their bytes are
