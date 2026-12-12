@@ -9,6 +9,7 @@ use super::kinds::Context;
 use super::kinds::Val;
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{FieldLookup, Operand, Traits, WideInstruction};
+use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{is_get_index_opcode, is_set_index_opcode};
 use quench_runtime::staged::residual_word as word;
 use std::cell::Cell;
@@ -185,12 +186,14 @@ fn used_as(
         matches!(state.get(register), Some(Val::Dynamic(..))).then_some(register)
     };
     if is_get_index_opcode(instruction) || is_set_index_opcode(instruction) {
-        let base =
-            dynamic(instruction.operand_b()).and_then(|at| Some((at, as_array(&state[at])?)));
-        return [
-            base,
-            dynamic(instruction.operand_c()).map(|at| (at, Val::Number)),
-        ];
+        let access = Operation::<u64, ()>::of(instruction);
+        let base = access
+            .as_ref()
+            .and_then(Operation::element_base)
+            .and_then(|register| dynamic(Operand::register(register)))
+            .and_then(|at| Some((at, as_array(&state[at])?)));
+        let key = access.as_ref().and_then(Operation::element_key);
+        return [base, key.and_then(dynamic).map(|at| (at, Val::Number))];
     }
     if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
         let object = super::heap::written_object(instruction).and_then(|object| {

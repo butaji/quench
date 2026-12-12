@@ -50,6 +50,17 @@ impl Heap {
             _ => {}
         }
     }
+    /// Whether a slot of `object`'s shape holds `undefined`, read off its values alone; true
+    /// for an object in dictionary storage, whose slots its shape does not number.
+    pub(crate) fn may_hold_undefined_value(&self, object: &Object) -> bool {
+        let shape = object.exact_shape();
+        shape != object.shape()
+            || (0..self.properties.shape_length(shape)).any(|slot| {
+                self.property_get(object, slot)
+                    .is_some_and(Value::is_undefined)
+            })
+    }
+
     #[inline(always)]
     pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
         let value = match object.properties().has_inline_property_storage() {

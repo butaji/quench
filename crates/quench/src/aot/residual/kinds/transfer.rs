@@ -302,7 +302,7 @@ fn apply_control(
         }
         // A throw leaves the instruction for its handler, or the function (`raised`): control does not go on.
         _ if quench_runtime::staged::meaning_facts::is_throw_operation(performed)
-            || is_jump_opcode(instruction) =>
+            || quench_runtime::staged::meaning_facts::is_jump_operation(performed) =>
         {
             Flow::Stop(None)
         }
