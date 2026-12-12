@@ -290,6 +290,4 @@ impl NarrowLayout {
     pub(crate) const INDEX_BITS: u32 = NARROW_INDEX_BITS;
     #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
     pub(crate) const DIRECT_OBJECT_UPPER: u64 = DIRECT_OBJECT_UPPER;
-    #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-    pub(crate) const DIRECT_OBJECT_CODE: u32 = DIRECT_OBJECT_NARROW_CODE;
 }

@@ -124,20 +124,12 @@ pub(crate) const JS_STEP_EMPTY_OBJECT_LAYOUT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_layout);
 pub(crate) const JS_STEP_EMPTY_OBJECT_PAYLOAD: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_payload);
-pub(crate) const JS_STEP_EMPTY_OBJECT_PROTO: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_object_proto);
 pub(crate) const JS_STEP_ARRAY_CURSOR: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, array_cursor);
 pub(crate) const JS_STEP_EMPTY_ARRAY_LAYOUT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_layout);
 pub(crate) const JS_STEP_EMPTY_ARRAY_PAYLOAD: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_payload);
-pub(crate) const JS_STEP_EMPTY_ARRAY_PROTO: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, empty_array_proto);
-pub(crate) const JS_STEP_ASCII_UNIT_STRINGS: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, ascii_unit_strings);
-pub(crate) const JS_STEP_ARMED_ARRAY_PROOFS: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, armed_array_proofs);
 pub(crate) const JS_STEP_ARRAY_CHAIN_INDEX_FREE_ADDRESS: usize = core::mem::offset_of!(
     super::js_step_head::JsStepHead<u8>,
     array_chain_index_free_address
@@ -205,10 +197,6 @@ pub const CAPTURE_ADDRESS_PAD: u32 = u64::BITS - super::shared_words::CAPTURE_AD
 /// The record a completed body names (`LANE_BODY_RETURNED`).
 pub(crate) const JS_STEP_RETURNED_PC: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, returned_pc);
-/// The activation's environment record, which an environment-resident local reads and writes
-/// through (`staged::environment`'s dense-slot rows); zero where the activation has none.
-pub(crate) const JS_STEP_ENVIRONMENT_STORAGE: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, environment_storage);
 /// More `JsStepDispatch` fields the call rows read: the lane body's VM, residual and lane
 /// context (a helper call's first three arguments), the lane stack's free span and the shadow
 /// frames' span. Checked against the runtime by `stencil_layout_matches`.
@@ -223,10 +211,6 @@ pub(crate) const JS_STEP_LANE_VALUES_TOP: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_values_top);
 pub(crate) const JS_STEP_LANE_VALUES_END: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_values_end);
-pub(crate) const JS_STEP_LANE_ACTIVATIONS_TOP: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_activations_top);
-pub(crate) const JS_STEP_LANE_FRAMES_END: usize =
-    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_frames_end);
 /// The plain-frame words a native frame's header bumps (`PlainFrames`), and the body table each depth indexes.
 /// (reconciled with u-jit F5 on merge)
 pub(crate) const JS_STEP_PLAIN_DEPTH: usize =

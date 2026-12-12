@@ -21,8 +21,6 @@ macro_rules! linked_native_sources {
      } $(errors {
          $(($error_name:literal, [$($error_part:expr),*]) => $message:expr,)*
      })?) => {
-        pub const NATIVE_SOURCE_COUNT: usize = (&[$(stringify!($symbol)),*] as &[&str]).len()
-            + (&[$($(stringify!($error_name)),*)?] as &[&str]).len();
         /// # Safety
         /// Metadata, host ABI and all entry tables must be emitted together by
         /// this compiler, linked unmodified, and kept alive for the process.

@@ -18,7 +18,6 @@ use std::sync::{Mutex, OnceLock};
 /// the second operand's frame offset or value.
 const DESTINATION: u32 = 0;
 pub const FIRST: u32 = DESTINATION + 1;
-pub const SECOND: u32 = FIRST + 1;
 
 /// Where a row's operand lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -1,6 +1,6 @@
 //! The Wasm codes only the lib's runtime reads (`quench-runtime`'s `wasm_codes_check.rs` and the Wasm
-//! lowering): the SIMD operator tags, the table and target layouts the runtime checks, and the frame's
-//! result word. The stencil crate and the build script do not include this file (`src/lib.rs` does), so
+//! lowering): the SIMD operator tags, and the table and target layouts the runtime checks.
+//! The stencil crate and the build script do not include this file (`src/lib.rs` does), so
 //! none of it compiles there.
 
 use crate::wasm_families::*;
@@ -22,8 +22,6 @@ macro_rules! simd_tag_enum {
 simd_operator_list!(simd_tag_enum);
 
 pub const T_F64: u8 = AccessType::F64 as u8;
-
-pub const FRAME_RESULT_WORD: usize = WASM_RESULT_WORD;
 
 pub const TARGET_ENTRY_AT: usize = core::mem::offset_of!(TableTargetLayout, entry);
 

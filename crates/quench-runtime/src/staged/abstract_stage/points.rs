@@ -17,7 +17,6 @@ enum Form {
     Value,
     Id,
     Scaled,
-    RecordsBase,
     Record(Option<i64>),
     Table(Table),
 }
@@ -51,12 +50,6 @@ impl Points {
         }
     }
 
-    /// The base of the object record table.
-    pub const RECORDS_BASE: Self = Self {
-        set: 0,
-        form: Form::RecordsBase,
-    };
-
     pub const fn table(table: Table) -> Self {
         Self {
             set: 0,
@@ -80,12 +73,9 @@ impl Points {
         Self { form, ..self }
     }
 
-    /// The sum of two words: a scaled id plus the table's base is its record's address, and an
-    /// address plus a word is an address further into that record.
+    /// The sum of two words: an address plus a word is an address further into that record.
     pub fn add(a: Self, b: Self, word_a: super::AbstractWord, word_b: super::AbstractWord) -> Self {
         match (a.form, b.form) {
-            (Form::Scaled, Form::RecordsBase) => a.with(Form::Record(Some(0))),
-            (Form::RecordsBase, Form::Scaled) => b.with(Form::Record(Some(0))),
             (Form::Record(_), Form::None) => a.offset_by(word_b, 1),
             (Form::None, Form::Record(_)) => b.offset_by(word_a, 1),
             _ => Self::NONE,

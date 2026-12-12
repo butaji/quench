@@ -40,7 +40,7 @@ pub const T_F32: u8 = AccessType::F32 as u8;
 #[allow(dead_code)]
 #[path = "../../quench-runtime/src/staged/frame.rs"]
 mod frame;
-pub(crate) use frame::{WASM_BASE_WORD, WASM_HEADER_WORDS, WASM_LENGTH_WORD, WASM_RESULT_WORD};
+pub(crate) use frame::{WASM_BASE_WORD, WASM_HEADER_WORDS, WASM_LENGTH_WORD};
 
 pub const FRAME_BASE_WORD: usize = WASM_BASE_WORD;
 pub const FRAME_LENGTH_WORD: usize = WASM_LENGTH_WORD;

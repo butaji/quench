@@ -201,13 +201,7 @@ pub struct ScriptCallTarget {
     pub forwarded_method: u16,
 }
 
-/// Where the call row's one guard (`staged::call::guard_bound_target`) reads a `ScriptCallTarget`: its
-/// callee word and its admission word, and the entry's size, for a tier that addresses the entries itself.
-pub const SCRIPT_TARGET_CALLEE_OFFSET: usize = core::mem::offset_of!(ScriptCallTarget, callee);
-
-pub const SCRIPT_TARGET_ADMISSION_OFFSET: usize =
-    core::mem::offset_of!(ScriptCallTarget, admission);
-
+/// The size of a `ScriptCallTarget` entry, for a tier that addresses the entries itself.
 pub const SCRIPT_TARGET_BYTES: usize = core::mem::size_of::<ScriptCallTarget>();
 const _: () = assert!(SCRIPT_TARGET_BYTES == 64);
 
