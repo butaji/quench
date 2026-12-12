@@ -37,9 +37,11 @@ pub(super) fn register_step_of<const KIND: u16, S: NumericStage, F: NumericFrame
             destination,
             constant,
         } => {
-            admitted_arm!(KIND, &[super::op_kind::LOAD_CONST], let (value, fact) = frame.constant(stage, constant);
+            admitted_arm!(KIND, &[super::op_kind::LOAD_CONST], {
+                let (value, fact) = frame.constant(stage, constant);
                 frame.write(stage, destination, value, fact);
-                Step::Value(value))
+                Step::Value(value)
+            })
         }
         rest => register_local_step_of::<KIND, _, _>(stage, frame, rest),
     }
