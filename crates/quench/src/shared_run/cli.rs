@@ -9,8 +9,6 @@ use super::cli_help::{print_bash_completion, print_cli_help};
 use super::cli_scan::CliScan;
 use super::*;
 
-/// The index of the first guest argument in argv: the executable and the entry's path precede it.
-const GUEST_ARGV_START: usize = 2;
 
 /// The status of a command line that its startup environment or its options refuse before any
 /// entry is read.
