@@ -17,32 +17,34 @@ mod sqrt;
 pub(crate) use self::log::log;
 pub(crate) use self::pow::pow;
 
+use crate::float_layout::{BINARY64, power_of_two};
+
 /// The sign bit of a binary64 value, which `fabs` clears.
-const F64_SIGN_BIT: u64 = 0x8000_0000_0000_0000;
+const F64_SIGN_BIT: u64 = BINARY64.sign_bit();
 /// The sign bit of a high word, which `root` tests and `pow` joins to a word.
-const WORD_SIGN: u32 = 0x8000_0000;
+const WORD_SIGN: u32 = crate::float_layout::high_word(BINARY64.sign_bit());
 /// The high word of `+Infinity`, which is also the all-ones exponent field of a binary64.
-const INF_HIGH: i32 = 0x7ff0_0000;
+const INF_HIGH: i32 = crate::float_layout::high_word(BINARY64.infinity()) as i32;
 /// The high word of `1.0`.
-const ONE_HIGH: i32 = 0x3ff0_0000;
+const ONE_HIGH: i32 = crate::float_layout::high_word(power_of_two(0).to_bits()) as i32;
 /// The high word of `0.5`.
-const HALF_HIGH: i32 = 0x3fe0_0000;
+const HALF_HIGH: i32 = crate::float_layout::high_word(power_of_two(-1).to_bits()) as i32;
 /// The implicit leading bit of a normal significand, as a high-word bit (`2^20`).
-const HIDDEN_BIT: i32 = 0x0010_0000;
+const HIDDEN_BIT: i32 = crate::float_layout::high_word(BINARY64.implicit_bit()) as i32;
 /// The mantissa bits of a high word: its low 20 bits.
-const HIGH_MANTISSA_MASK: i32 = 0x000f_ffff;
+const HIGH_MANTISSA_MASK: i32 = crate::float_layout::high_word(BINARY64.fraction_mask()) as i32;
 /// The mask that clears a high word's sign bit.
-const HIGH_ABS_MASK: i32 = 0x7fff_ffff;
+const HIGH_ABS_MASK: i32 = crate::float_layout::high_word(BINARY64.magnitude_mask()) as i32;
 /// The shift from a high word to its exponent field, past the 20 mantissa bits.
-const HIGH_EXP_SHIFT: i32 = 20;
+const HIGH_EXP_SHIFT: i32 = (BINARY64.fraction_bits - u32::BITS) as i32;
 /// The exponent bias (`0x3ff`): the field value of `2^0`, which is also the largest exponent step.
-const EXP_BIAS: i32 = 0x3ff;
+const EXP_BIAS: i32 = BINARY64.bias();
 /// The smallest normal binary64 exponent, `1 - EXP_BIAS`.
 const MIN_EXP: i32 = 1 - EXP_BIAS;
 /// The significand bits of a binary64, its implicit leading one included.
 const SIGNIFICAND_BITS: i32 = f64::MANTISSA_DIGITS as i32;
 /// The stored mantissa bits of a binary64, the shift of its exponent field in a 64-bit word.
-const MANTISSA_BITS: i32 = SIGNIFICAND_BITS - 1;
+const MANTISSA_BITS: i32 = BINARY64.fraction_bits as i32;
 /// `1e-300`: squaring it underflows to zero, and adding it to `1` picks a rounding direction.
 const TINY: f64 = f64::from_bits(0x01a5_6e1f_c2f8_f359);
 /// `0.5`.
@@ -52,7 +54,7 @@ const TWO: f64 = 2.0;
 
 /// The high 32 bits of the binary64 representation of `x`.
 fn high_word(x: f64) -> u32 {
-    (x.to_bits() >> u32::BITS) as u32
+    crate::float_layout::high_word(x.to_bits())
 }
 
 /// The low 32 bits of the binary64 representation of `x`.

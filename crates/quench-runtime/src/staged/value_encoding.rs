@@ -23,7 +23,8 @@ pub(crate) const TAG_INT: u64 = 0x7ffd_0000_0000_0000;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) const TAG_DELETED: u64 = 0x7ffe_0000_0000_0000;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-pub(crate) const CANONICAL_NAN: u64 = 0x7ff8_0000_0000_0000;
+pub(crate) const CANONICAL_NAN: u64 =
+    crate::float_layout::BINARY64.infinity() | crate::float_layout::BINARY64.quiet_bit();
 /// The high dword of every int32's word (`Registers::int` compares it in memory).
 pub const INT_TAG_HIGH: u32 = (TAG_INT >> 32) as u32;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]

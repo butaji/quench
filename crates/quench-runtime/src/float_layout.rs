@@ -15,6 +15,11 @@ pub(crate) const BINARY64: FloatLayout = FloatLayout {
     width: u64::BITS,
     fraction_bits: f64::MANTISSA_DIGITS - 1,
 };
+/// `f32`: Wasm's `f32` and `Math.fround`.
+pub(crate) const BINARY32: FloatLayout = FloatLayout {
+    width: u32::BITS,
+    fraction_bits: f32::MANTISSA_DIGITS - 1,
+};
 /// `Float16Array`, `DataView.prototype.getFloat16` and `Math.f16round`.
 pub(crate) const BINARY16: FloatLayout = FloatLayout {
     width: u16::BITS,
@@ -43,6 +48,11 @@ impl FloatLayout {
     /// The significand bit a normal value carries above its fraction.
     pub(crate) const fn implicit_bit(self) -> u64 {
         1 << self.fraction_bits
+    }
+
+    /// The fraction's top bit: set in a quiet NaN.
+    pub(crate) const fn quiet_bit(self) -> u64 {
+        self.implicit_bit() >> 1
     }
 
     /// The exponent field, unshifted; all ones encodes infinity and NaN.
@@ -90,10 +100,15 @@ pub(crate) fn binary64_parts(value: f64) -> (u64, i32) {
     BINARY64.parts(value.abs().to_bits())
 }
 
+/// The high 32 bits of a binary64 word, the word fdlibm's constants name.
+pub(crate) const fn high_word(bits: u64) -> u32 {
+    (bits >> u32::BITS) as u32
+}
+
 /// 2^exponent, exact down to the least subnormal, zero below it and infinity past the
 /// largest exponent. (`powi` of a negative exponent takes the reciprocal of a positive power,
 /// which overflows to infinity, and so to zero, below 2^-1023.)
-pub(crate) fn power_of_two(exponent: i32) -> f64 {
+pub(crate) const fn power_of_two(exponent: i32) -> f64 {
     let layout = BINARY64;
     let bits = if exponent > layout.bias() {
         layout.infinity()

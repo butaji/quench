@@ -238,7 +238,7 @@ pub fn within_word<M: MachineScalar>(
 
 /// The bias that makes a product exact: `|product| < 2^52`, so the biased product is an unsigned
 /// prefix of 2^53 (`truncated_int32_product`).
-const PRODUCT_EXACT_BIAS: i64 = 1 << 52;
+const PRODUCT_EXACT_BIAS: i64 = crate::float_layout::BINARY64.implicit_bit() as i64;
 
 /// `left * right` of two int32 words: the low 32 bits of their exact 64-bit product, and whether
 /// the product lies within `PRODUCT_EXACT_BIAS`, where its binary64 is exact, so its ToInt32 is
