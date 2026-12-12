@@ -57,7 +57,7 @@ impl Vm {
             self.frames[f].registers.get(usize::from(i.a())).copied(),
             pc
         );
-        self.settle_return_count(i.register_b());
+        self.settle_return_count(i.returns_no_values());
         Ok(StepResult::Return(self.read(f, i.register_a())))
     }
 
