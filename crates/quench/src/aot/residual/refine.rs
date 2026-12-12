@@ -52,7 +52,7 @@ fn with_constant_copies(
         .unrolled(program)
         .enumerated(program, enumerations);
     let (bodies, _) = super::splice::unfolded_into(bodies, program, first);
-    super::kinds::analyze_bodies(program, bodies.overwriting(overwrites), &mut Vec::new()).ok()
+    super::kinds::analyze_bodies(program, bodies.overwriting(overwrites), &mut Vec::new(), first.facts.host).ok()
 }
 
 /// `solved`, with its calls unfolded (`splice::unfolded`) and the spliced bodies solved again; `solved` where no call
@@ -69,5 +69,6 @@ fn unfolded(program: &ResidualProgram, solved: Analysis) -> Analysis {
             .map(|f| bodies.code(f).len())
             .sum(),
     );
-    super::kinds::analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(solved)
+    let host = solved.facts.host;
+    super::kinds::analyze_bodies(program, bodies, &mut Vec::new(), host).unwrap_or(solved)
 }

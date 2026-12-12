@@ -97,7 +97,7 @@ pub(super) fn set_thresholds(program: &ResidualProgram) {
 }
 
 /// What runs a residual image.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::aot::residual) enum Host {
     /// An image of its own (`quench compile`), after which nothing runs; `stdin_alone` is the build-time proof that
     /// standard input is the program's sole pending source (`stdin_lines`).
@@ -201,9 +201,10 @@ pub(in crate::aot::residual) fn analyze_bodies(
     program: &ResidualProgram,
     bodies: crate::aot::residual::bodies::Bodies,
     splits: &mut Vec<crate::aot::residual::bodies::Specialized>,
+    host: Host,
 ) -> Result<Analysis, String> {
     let entry = module_body(program);
-    let (mut functions, mut facts) = entry_state(program, &bodies, entry)?;
+    let (mut functions, mut facts) = entry_state(program, &bodies, (entry, host))?;
     let mut reach = Reach::default();
     let mut reuse = crate::aot::residual::reuse::Reuse::default();
     for round in 0..MOST_ROUNDS {
@@ -253,7 +254,7 @@ fn check_clash(
 fn entry_state(
     program: &ResidualProgram,
     bodies: &crate::aot::residual::bodies::Bodies,
-    entry: u32,
+    (entry, host): (u32, Host),
 ) -> Result<
     (
         Vec<Option<FunctionKinds>>,
@@ -265,7 +266,8 @@ fn entry_state(
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
-    let mut facts = crate::aot::residual::heap::Facts::new(bodies.count(), bodies.classes(), entry);
+    let mut facts =
+        crate::aot::residual::heap::Facts::new(bodies.count(), bodies.classes(), entry, host);
     crate::aot::residual::heap::share_prototypes(&mut facts, bodies.copy_origins());
     crate::aot::residual::stdin_lines::link(program, entry, &mut facts);
     Ok((functions, facts))
