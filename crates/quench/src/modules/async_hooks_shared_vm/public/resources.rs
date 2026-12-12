@@ -1,6 +1,10 @@
 //! The public `AsyncResource` class methods and the functions bound to a resource.
 
 use super::*;
+use crate::modules::async_hooks_shared_vm::{
+    emit_destroy, enter_async_scope, exit_async_scope, initialize_resource, ASYNC_ID,
+    MANUAL_DESTROY, TRIGGER_ID,
+};
 use crate::modules::host_members::leading;
 
 pub(crate) fn resource(
@@ -9,12 +13,12 @@ pub(crate) fn resource(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     new_only(c, "AsyncResource")?;
-    engine::initialize_resource(c, this, args)?;
-    let manual = get(c, this, engine::MANUAL_DESTROY)?;
+    initialize_resource(c, this, args)?;
+    let manual = get(c, this, MANUAL_DESTROY)?;
     if !c.truthy_rooted(manual)? {
         let data = c.host_function_data()?;
         let registry = get(c, data, "finalizer")?;
-        let id = get(c, this, engine::ASYNC_ID)?;
+        let id = get(c, this, ASYNC_ID)?;
         call_method(c, registry, "register", &[this, id, this])?;
     }
     Ok(this)
@@ -26,9 +30,9 @@ pub(crate) fn resource_run(
 ) -> Result<RootId, RootedError> {
     let ([function, receiver], function_args) = leading(c, args);
     validate_function(c, function, "fn")?;
-    engine::enter_async_scope(c, this, &[function])?;
+    enter_async_scope(c, this, &[function])?;
     let result = c.call_rooted(function, receiver, function_args);
-    engine::exit_async_scope(c, this, &[])?;
+    exit_async_scope(c, this, &[])?;
     result
 }
 pub(crate) fn resource_id(
@@ -36,14 +40,14 @@ pub(crate) fn resource_id(
     this: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    get(c, this, engine::ASYNC_ID)
+    get(c, this, ASYNC_ID)
 }
 pub(crate) fn resource_trigger(
     c: &mut Context<'_>,
     this: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    get(c, this, engine::TRIGGER_ID)
+    get(c, this, TRIGGER_ID)
 }
 pub(crate) fn resource_destroy(
     c: &mut Context<'_>,
@@ -53,7 +57,7 @@ pub(crate) fn resource_destroy(
     let data = c.host_function_data()?;
     let registry = get(c, data, "finalizer")?;
     call_method(c, registry, "unregister", &[this])?;
-    engine::emit_destroy(c, this, &[])
+    emit_destroy(c, this, &[])
 }
 pub(crate) fn resource_finalize(
     c: &mut Context<'_>,
@@ -62,8 +66,8 @@ pub(crate) fn resource_finalize(
 ) -> Result<RootId, RootedError> {
     let id = arg(c, args, 0);
     let resource = c.object_rooted()?;
-    put(c, resource, engine::ASYNC_ID, id)?;
-    engine::emit_destroy(c, resource, &[])?;
+    put(c, resource, ASYNC_ID, id)?;
+    emit_destroy(c, resource, &[])?;
     Ok(c.undefined())
 }
 pub(crate) fn resource_bind(
