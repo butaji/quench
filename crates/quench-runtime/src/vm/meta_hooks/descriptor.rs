@@ -3,6 +3,7 @@
 use super::super::property_key::PropertyKey;
 use super::super::*;
 use super::MetaHook;
+use smallvec::SmallVec;
 
 impl Vm {
     /// Attaches or clears `meta` on `target`, unifying prototype lookup when `Index` is an object.
@@ -101,8 +102,13 @@ impl Vm {
     /// guards (`is_meta_hook_write_atom`) is never cached, and the prototype a descriptor's
     /// `__index` gives its target invalidates as a prototype change (`sync_meta_prototype`).
     pub(in crate::vm) fn mark_descriptor_object(&mut self, descriptor: Value) {
-        if let Some(meta_data) = self.object_data_mut(descriptor) {
-            meta_data.mark_as_meta_descriptor();
+        if self
+            .object_data(descriptor)
+            .is_some_and(|data| !data.is_meta_descriptor())
+        {
+            self.object_data_mut(descriptor)
+                .expect("descriptor checked as object")
+                .mark_as_meta_descriptor();
         }
     }
 
@@ -148,18 +154,26 @@ impl Vm {
         self.heap.mark_prototype(proto);
     }
 
-    /// Whether any named slot of `target` holds `undefined`: `undefined_named_atoms`'s question
-    /// without its lists, which most tables answer no.
-    fn holds_undefined_named(&self, target: Value) -> bool {
+    /// The names whose own slot of `target` holds `undefined`, in shape order: the question
+    /// `undefined_named_atoms` answers in own-key order, without its allocations, and which
+    /// most tables answer with none.
+    fn undefined_named_atoms_unordered(&self, target: Value) -> SmallVec<[Atom; 4]> {
         let Some(data) = self.object_data(target) else {
-            return false;
+            return SmallVec::new();
         };
-        self.shape_entries(data.shape()).any(|(key, slot)| {
-            matches!(key, PropertyKey::String(_))
-                && self
-                    .slot_data_value(data, slot as usize)
-                    .is_some_and(Value::is_undefined)
-        })
+        self.shape_entries(data.shape())
+            .filter_map(|(key, slot)| match key {
+                PropertyKey::String(atom) => Some((atom, slot)),
+                _ => None,
+            })
+            .filter(|&(atom, slot)| {
+                !self.is_internal_property_name(atom)
+                    && self
+                        .slot_data_value(data, slot as usize)
+                        .is_some_and(Value::is_undefined)
+            })
+            .map(|(atom, _)| atom)
+            .collect()
     }
 
     fn undefined_named_atoms(&self, target: Value) -> Vec<Atom> {
@@ -181,18 +195,25 @@ impl Vm {
     }
 
     fn purge_shadowing_undefined_properties(&mut self, target: Value) {
-        if !self.holds_undefined_named(target) {
-            return;
-        }
-        let undefined_atoms = self.undefined_named_atoms(target);
-        if undefined_atoms.is_empty() {
+        let undefined = self.undefined_named_atoms_unordered(target);
+        if undefined.is_empty() {
             return;
         }
         let retain_nil = !self.atom.meta_hooks.index_mutated
             && self
                 .object_data(target)
                 .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
-        for atom in undefined_atoms.into_iter().rev() {
+        if retain_nil
+            && !undefined
+                .iter()
+                .any(|&atom| self.prototype_chain_defines_atom(target, atom))
+        {
+            for atom in undefined {
+                self.note_nil_retained_on_object(target, atom);
+            }
+            return;
+        }
+        for atom in self.undefined_named_atoms(target).into_iter().rev() {
             if !retain_nil || self.prototype_chain_defines_atom(target, atom) {
                 self.delete_typed_named_property(target, atom);
             } else {
