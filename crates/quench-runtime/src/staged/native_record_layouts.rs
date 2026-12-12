@@ -7,10 +7,11 @@
 use super::object_encoding::{
     ARRAY_RECORD_CAPACITY, DICTIONARY_STORAGE, EXOTIC_ACCESS, EXTRAS_FORM, EXTRAS_TAG,
     EXTRAS_TAG_MASK, HEADER_CAPACITY_MASK, INDEXED_DESCRIPTORS_FACT, INLINE_FORM,
-    INLINE_PROPERTY_COUNT, META_OFFSET, NARROW_FORM, NARROW_RUN_TAG, OBJECT_ARRAY,
-    OBJECT_INLINE_STORAGE, OBJECT_RECORD_CAPACITY, OCCUPANCY_WORD_BITS, PROTO_ARRAY_RECORD_BASE,
-    PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE, PROTOTYPE_FACT, RECORDS_PER_BLOCK, RecordBlock,
-    START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS, WASM_GC_RECORD_CAPACITY,
+    INLINE_PROPERTY_COUNT, META_DESCRIPTOR_FLAG, META_OFFSET, NARROW_FORM, NARROW_RUN_TAG,
+    OBJECT_ARRAY, OBJECT_INLINE_STORAGE, OBJECT_RECORD_CAPACITY, OCCUPANCY_WORD_BITS,
+    PROTO_ARRAY_RECORD_BASE, PROTO_INDEX_BITS, PROTO_OBJECT_RECORD_BASE, PROTOTYPE_FACT,
+    RECORDS_PER_BLOCK, RecordBlock, START_MASK, VALUE_VEC_FROZEN, VALUE_VEC_INTEGRITY_BITS,
+    WASM_GC_RECORD_CAPACITY,
 };
 use super::object_extras::ObjectExtrasWords;
 
@@ -35,6 +36,8 @@ pub struct NativeObjectLayout {
     pub extras_element_facts_offset: usize,
     /// The auxiliary bit of exotic property access (`object_encoding::EXOTIC_ACCESS`).
     pub exotic_access_mask: u32,
+    /// The auxiliary bit of an object with a metadata descriptor (`object_encoding::META_DESCRIPTOR_FLAG`).
+    pub meta_descriptor_flag: u32,
     /// The element facts that keep a native store from replacing a present element in place: an
     /// index-keyed descriptor, a prototype's dependents (`elements::object_writable_header`).
     pub replace_blocking_facts: u8,
@@ -77,6 +80,7 @@ pub const NATIVE_OBJECT_LAYOUT: NativeObjectLayout = NativeObjectLayout {
     extras_arena_start_offset: core::mem::offset_of!(ObjectExtrasWords, arena_start),
     extras_element_facts_offset: core::mem::offset_of!(ObjectExtrasWords, element_facts),
     exotic_access_mask: EXOTIC_ACCESS,
+    meta_descriptor_flag: META_DESCRIPTOR_FLAG,
     replace_blocking_facts: INDEXED_DESCRIPTORS_FACT | PROTOTYPE_FACT,
     extras_inline_values_offset: core::mem::offset_of!(ObjectExtrasWords, inline_properties),
     inline_storage_mask: OBJECT_INLINE_STORAGE,

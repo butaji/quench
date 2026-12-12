@@ -84,9 +84,6 @@ impl Object {
         if let Some(realm) = extras.function_realm {
             visit(realm);
         }
-        if let Some(descriptor) = extras.meta_descriptor {
-            visit(descriptor);
-        }
         if let Some(ref value_keys) = extras.value_keys {
             value_keys.visit_roots(&mut visit);
         }
@@ -119,20 +116,22 @@ impl Object {
             .is_some_and(|map| !map.is_empty())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(crate) fn has_meta_descriptor(&self) -> bool {
-        self.extras()
-            .and_then(ObjectExtras::rare)
-            .is_some_and(|rare| rare.meta_descriptor.is_some())
+        self.aux() & crate::value_vec::META_DESCRIPTOR_FLAG != 0
     }
 
     #[inline]
-    pub(crate) fn meta_descriptor(&self) -> Option<Value> {
-        self.extras()?.rare()?.meta_descriptor
-    }
-
-    pub(crate) fn set_meta_descriptor(&mut self, descriptor: Option<Value>) {
-        self.extras_mut().rare_mut().meta_descriptor = descriptor;
+    pub(crate) fn set_has_meta_descriptor(&mut self, present: bool) {
+        let aux = self.aux();
+        let next = if present {
+            aux | crate::value_vec::META_DESCRIPTOR_FLAG
+        } else {
+            aux & !crate::value_vec::META_DESCRIPTOR_FLAG
+        };
+        if next != aux {
+            self.set_aux(next);
+        }
     }
 
     #[inline]
@@ -231,7 +230,8 @@ impl Object {
         self.aux()
             & !(crate::value_vec::DICTIONARY_STORAGE
                 | crate::value_vec::STORAGE_FORM
-                | crate::value_vec::CONSTANT_FORM)
+                | crate::value_vec::CONSTANT_FORM
+                | crate::value_vec::META_DESCRIPTOR_FLAG)
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).

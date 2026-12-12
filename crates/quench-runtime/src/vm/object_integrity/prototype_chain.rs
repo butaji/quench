@@ -157,12 +157,23 @@ impl Vm {
         if self.prototype_chain_reaches(proto, target) {
             return Ok(false);
         }
+        self.preserve_meta_descriptor_on_proto_change(target);
         self.heap.mark_prototype(proto);
         self.object_data_mut(target)
             .expect("object validated")
             .set_proto(proto);
         self.invalidate_after_prototype_change(target, keeps_shape);
         Ok(true)
+    }
+
+    fn preserve_meta_descriptor_on_proto_change(&mut self, target: Value) {
+        if let Some(data) = self.object_data(target)
+            && data.has_meta_descriptor()
+            && !self.atom.meta_hooks.side_descriptors.contains_key(&target)
+        {
+            let proto = data.proto();
+            self.atom.meta_hooks.side_descriptors.insert(target, proto);
+        }
     }
 
     /// Clears the caches that a prototype change of `target` may stale. A change that does not keep

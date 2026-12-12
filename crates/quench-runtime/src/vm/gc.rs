@@ -321,6 +321,12 @@ impl Vm {
             .site_homes
             .prune_dead(|value| heap.is_live(value));
         self.private.classes.prune_dead(|value| heap.is_live(value));
+        if !self.atom.meta_hooks.side_descriptors.is_empty() {
+            self.atom
+                .meta_hooks
+                .side_descriptors
+                .retain(|&owner, _| heap.is_live(owner));
+        }
     }
 
     fn reclaim_collected_programs(&mut self, full: bool) {

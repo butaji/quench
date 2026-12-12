@@ -123,6 +123,9 @@ const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.narrow_form == crate::value_vec::N
 const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.narrow_run_tag == cell::NATIVE_OBJECT_NARROW_RUN_TAG);
 const _: () =
     assert!(L::NATIVE_OBJECT_LAYOUT.integrity_mask == crate::value_vec::VALUE_VEC_INTEGRITY_BITS);
+const _: () = assert!(
+    L::NATIVE_OBJECT_LAYOUT.meta_descriptor_flag == crate::value_vec::META_DESCRIPTOR_FLAG
+);
 const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.inline_property_count == INLINE_PROPERTY_COUNT);
 const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.extras_tag == cell::NATIVE_OBJECT_EXTRAS_TAG);
 const _: () =

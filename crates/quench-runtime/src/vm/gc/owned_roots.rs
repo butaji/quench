@@ -32,6 +32,9 @@ impl Vm {
             }
         }
         self.realm.promise.for_each_owned_edge(&mut own);
+        for (&owner, &descriptor) in &self.atom.meta_hooks.side_descriptors {
+            own(owner, descriptor);
+        }
         self.reuse.owned_root_count = owned_roots.len();
         let external_roots = if full {
             Vec::new()

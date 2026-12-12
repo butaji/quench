@@ -261,7 +261,7 @@ impl Object {
         self.note_constant_write();
         let (meta, current) = (self.meta(), self.aux());
         let auxiliary = (auxiliary & !crate::value_vec::CONSTANT_FORM)
-            | (current & crate::value_vec::EXOTIC_ACCESS);
+            | (current & (crate::value_vec::EXOTIC_ACCESS | crate::value_vec::META_DESCRIPTOR_FLAG));
         let flags = meta & !(VALUE_VEC_INTEGRITY_BITS | OBJECT_INLINE_STORAGE);
         let position = start & VALUE_VEC_START_BITS;
         if properties.has_inline_property_storage() {
@@ -375,8 +375,9 @@ impl Object {
     #[inline(always)]
     pub(crate) fn formed_plain_start(&self, hint: u32) -> Option<usize> {
         // The arena form (`STORAGE_FORM` clear) has neither inline storage nor extras, so the
-        // payload is the start (`plain_arena_start`) once the whole word matches.
-        let plain = hint & crate::value_vec::STORAGE_FORM == 0 && self.aux() == hint;
+        // payload is the start (`plain_arena_start`) once the shape and non-meta bits match.
+        let plain = hint & crate::value_vec::STORAGE_FORM == 0
+            && (self.aux() & !crate::value_vec::META_DESCRIPTOR_FLAG) == hint;
         debug_assert!(!plain || self.plain_arena_start() == Some(self.payload as usize));
         plain.then_some(self.payload as usize)
     }

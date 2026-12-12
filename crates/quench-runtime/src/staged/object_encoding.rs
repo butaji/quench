@@ -16,6 +16,9 @@ pub const DICTIONARY_STORAGE: u32 = 1 << 31;
 /// An object whose property access is not the ordinary one its shape describes: set once, never cleared
 /// (`value_vec::EXOTIC_ACCESS`).
 pub const EXOTIC_ACCESS: u32 = 1 << 30;
+/// An object with a metadata descriptor attached (`value_vec::META_DESCRIPTOR_FLAG`), excluded
+/// from recorded shapes and storage forms.
+pub const META_DESCRIPTOR_FLAG: u32 = 1 << 24;
 /// An object record's storage form, kept in its auxiliary word beside the shape: its values are inline
 /// (`value_vec::INLINE_FORM`), behind extras (`EXTRAS_FORM`), or in a narrow run (`NARROW_FORM`).
 pub const INLINE_FORM: u32 = 1 << 29;

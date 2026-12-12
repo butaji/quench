@@ -60,6 +60,8 @@ pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) prototype_atoms: Vec<u64>,
     pub(in crate::vm) nil_retained_atoms: Vec<u64>,
     pub(in crate::vm) last_deleted_named: Option<(Value, Atom)>,
+    /// Meta-descriptors when they differ from `target.proto()` (self-proto descriptors need no entry).
+    pub(in crate::vm) side_descriptors: FxHashMap<Value, Value>,
 }
 
 #[inline(always)]
@@ -314,7 +316,15 @@ impl Vm {
     #[inline]
     pub(crate) fn get_meta_descriptor(&self, value: Value) -> Option<Value> {
         if let Some(data) = self.object_data(value) {
-            return data.meta_descriptor();
+            if !data.has_meta_descriptor() {
+                return None;
+            }
+            if !self.atom.meta_hooks.side_descriptors.is_empty()
+                && let Some(&descriptor) = self.atom.meta_hooks.side_descriptors.get(&value)
+            {
+                return Some(descriptor);
+            }
+            return Some(data.proto());
         }
         if self.heap.is_string(value) && !self.proto.string.is_null() {
             return Some(self.proto.string);

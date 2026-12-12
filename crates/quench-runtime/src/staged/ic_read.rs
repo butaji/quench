@@ -258,7 +258,7 @@ pub fn layout_form(id: u32) -> u32 {
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
 pub fn layout_shape(id: u32) -> u32 {
-    crate::heap::layouts::auxiliary(id) & !FORM_BITS
+    crate::heap::layouts::auxiliary(id) & !(FORM_BITS | OBJECT.meta_descriptor_flag)
 }
 
 /// Every storage-form bit of an auxiliary word.

@@ -180,7 +180,12 @@ pub(crate) fn aux_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 pub(crate) fn recorded_shape<S: Stage>(stage: &mut S, word: S::Word) -> S::Word {
     stage.and_imm(
         word,
-        u64::from(!(OBJECT.inline_form | OBJECT.extras_form | OBJECT.narrow_form)),
+        u64::from(
+            !(OBJECT.inline_form
+                | OBJECT.extras_form
+                | OBJECT.narrow_form
+                | OBJECT.meta_descriptor_flag),
+        ),
     )
 }
 

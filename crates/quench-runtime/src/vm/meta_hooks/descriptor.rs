@@ -15,23 +15,11 @@ impl Vm {
             return Err(JsError("bad argument #1 to set_meta_descriptor".into()));
         }
         let next_meta = (!meta.is_undefined() && !meta.is_null()).then_some(meta);
-        self.object_data_mut(target)
-            .expect("target checked as object")
-            .set_meta_descriptor(next_meta);
         if let Some(descriptor) = next_meta {
             self.mark_descriptor_object(descriptor);
-            if self
-                .meta_hook_atom(MetaHook::NewIndex)
-                .and_then(|atom| {
-                    let d = self.object_data(descriptor)?;
-                    let slot = self.shape_slot(d.shape(), atom)?;
-                    self.slot_data_value(d, slot)
-                })
-                .is_some_and(|v| !v.is_undefined())
-            {
-                self.record_meta_newindex_installed();
-            }
+            self.note_newindex_on_descriptor(descriptor);
             self.unify_descriptor_prototype(target, descriptor);
+            self.store_meta_descriptor_link(target, Some(descriptor));
             if self
                 .object_data(target)
                 .is_some_and(|data| data.was_used_as_prototype() && data.proto().is_null())
@@ -39,10 +27,43 @@ impl Vm {
                 self.invalidate_after_prototype_change(target, false);
             }
         } else {
+            self.store_meta_descriptor_link(target, None);
             self.sync_meta_prototype(target, Value::NULL);
         }
         self.purge_shadowing_undefined_properties(target);
         Ok(())
+    }
+
+    fn note_newindex_on_descriptor(&mut self, descriptor: Value) {
+        let has_newindex = self
+            .meta_hook_atom(MetaHook::NewIndex)
+            .and_then(|atom| {
+                let d = self.object_data(descriptor)?;
+                let slot = self.shape_slot(d.shape(), atom)?;
+                self.slot_data_value(d, slot)
+            })
+            .is_some_and(|v| !v.is_undefined());
+        if has_newindex {
+            self.record_meta_newindex_installed();
+        }
+    }
+
+    fn store_meta_descriptor_link(&mut self, target: Value, descriptor: Option<Value>) {
+        let proto = self
+            .object_data(target)
+            .map_or(Value::NULL, Object::proto);
+        self.object_data_mut(target)
+            .expect("target checked as object")
+            .set_has_meta_descriptor(descriptor.is_some());
+        match descriptor {
+            Some(desc) if !self.same_value(proto, desc) => {
+                self.atom.meta_hooks.side_descriptors.insert(target, desc);
+            }
+            _ if !self.atom.meta_hooks.side_descriptors.is_empty() => {
+                self.atom.meta_hooks.side_descriptors.remove(&target);
+            }
+            _ => {}
+        }
     }
 
     pub(crate) fn set_string_prototype(&mut self, value: Value) {

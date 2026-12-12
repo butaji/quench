@@ -367,7 +367,11 @@ impl Vm {
         receiver_value: Value,
         atom: Atom,
     ) -> Option<(u32, u32, usize, Value)> {
-        let holder_value = self.object_data(receiver_value)?.proto();
+        let receiver = self.object_data(receiver_value)?;
+        if self.needs_meta_index_fallback(receiver) {
+            return None;
+        }
+        let holder_value = receiver.proto();
         let holder = self.shape_property_lookup(holder_value, atom)?;
         // A module namespace's [[Get]] is exotic: no field cache names it as a holder. A
         // namespace's shape descends from its own dictionary transition
