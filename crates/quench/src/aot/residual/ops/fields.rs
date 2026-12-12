@@ -190,17 +190,25 @@ fn value_field(base: &Val, name: Option<&str>) -> Result<Val, String> {
         (Val::Console, Some("log")) => Ok(Val::Log),
         (Val::LuaGlobals, Some(name)) => lua_global(name),
         // A Date's fields are `Date.prototype`'s (no program writes a Date): the methods that read its time value.
-        (Val::Date, Some(name)) => match builtins::date_method(name) {
-            Some(kind) => Ok(kind),
-            None => Err(format!("the Date field {name}")),
-        },
+        (Val::Date, Some(name)) => date_field(name),
         (Val::Log, Some("bind")) => Ok(Val::LogBind),
-        // A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype).
-        (base, Some(name)) if base.rank().is_some() && number_method(name).is_some() => {
-            Ok(number_method(name).map_or(Val::Unset, |index| Val::NumberMethod(index as u8)))
-        }
+        (base, Some(name)) if let Some(kind) = number_method_field(base, name) => Ok(kind),
         _ => method_field(base, name),
     }
+}
+
+/// The method of `Date.prototype` a Date's field names, which reads its time value.
+fn date_field(name: &str) -> Result<Val, String> {
+    builtins::date_method(name).ok_or_else(|| format!("the Date field {name}"))
+}
+
+/// A method of `Number.prototype` read from a Number (no program writes the intrinsic prototype), or nothing where
+/// `base` is not a Number or `name` is no such method.
+fn number_method_field(base: &Val, name: &str) -> Option<Val> {
+    if base.rank().is_none() {
+        return None;
+    }
+    number_method(name).map(|index| Val::NumberMethod(index as u8))
 }
 
 /// A method of a text or of an edge row's bytes, read off the value.

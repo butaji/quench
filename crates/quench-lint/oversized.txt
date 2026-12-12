@@ -12,7 +12,7 @@ concept_twin to-uint8-clamp 0
 concept_twin typeof-classifier 0
 concept_twin value-tag-test 0
 concept_twin call-row 47
-concept_twin hand-clif 45
+concept_twin hand-clif 44
 concept_twin hand-stencil 8
 concept_twin inliner 5
 concept_twin specializer 50

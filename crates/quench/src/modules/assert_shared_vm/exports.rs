@@ -75,9 +75,24 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     for &(assertion, function) in &functions {
         put(c, module, assertion.name(), function)?;
     }
+    let strict = strict_function(c, &functions, error_class)?;
+    put(c, strict, ASSERT_CLASS, class)?;
+    put(c, strict, "strict", strict)?;
+    put(c, module, "strict", strict)?;
+    put(c, module, ASSERT_CLASS, class)?;
+    cache(c, MODULE_KEY, module)?;
+    Ok(module)
+}
+
+/// `assert.strict`: the strict function, whose loose names alias the strict assertions they become.
+fn strict_function(
+    c: &mut Context<'_>,
+    functions: &[(Assertion, RootId)],
+    error_class: RootId,
+) -> Result<RootId, RootedError> {
     let strict = assertion_function(c, Assertion::Strict)?;
     put(c, strict, "AssertionError", error_class)?;
-    for &(assertion, function) in &functions {
+    for &(assertion, function) in functions {
         let alias = STRICT_ALIASES
             .iter()
             .find(|(name, _)| *name == assertion.name())
@@ -92,12 +107,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         };
         put(c, strict, assertion.name(), function)?;
     }
-    put(c, strict, ASSERT_CLASS, class)?;
-    put(c, strict, "strict", strict)?;
-    put(c, module, "strict", strict)?;
-    put(c, module, ASSERT_CLASS, class)?;
-    cache(c, MODULE_KEY, module)?;
-    Ok(module)
+    Ok(strict)
 }
 
 /// `Assert`, whose prototype carries the module's assertions (and an `ok` of its own).

@@ -19,9 +19,8 @@ mod tests;
 /// (`scan_move`), so `s` still holds the value there. When no path reads `d` after the scan, the
 /// move is dead and becomes a `Nop` too. A parameter's register is never a destination (legacy
 /// `f.arguments` reflection reads it). Inside a handler region the move's reads are rewritten
-/// only when no covering handler reads `d` (`CodeLiveness::handler_live`): an abrupt completion
-/// in the span enters that handler with `s` and `d` as the span left them, so only `d` can
-/// differ. Only register, operand and field-base fields are rewritten; a read through a window
+/// only when no covering handler reads `d` (`CodeLiveness::handler_live`). Only register,
+/// operand and field-base fields are rewritten; a read through a window
 /// or a register pair is never rewritten (`forward_read`). A read of a binding a statement
 /// copied before evaluating its other operands (`o.v = o.v + 1`) then reads the binding: each
 /// tier sees one value, not a copy.

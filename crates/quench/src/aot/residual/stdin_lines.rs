@@ -31,6 +31,11 @@ const CREATE_INTERFACE: u8 = 0;
 /// The scheme a built-in module's specifier may carry (`node:readline`).
 const BUILTIN_SCHEME: &str = "node:";
 
+/// The options of `readline.createInterface` the residual reads, by Node's documented names: `input` is the stream
+/// read, `crlfDelay` the delay a `\r\n` pair may span.
+const INPUT_OPTION: &str = "input";
+const CRLF_DELAY_OPTION: &str = "crlfDelay";
+
 /// The site `Val::Length` and `Val::Below` name for the current line: no array literal is at it, as no function has
 /// this index.
 pub(super) const LINE_SITE: (u32, u32) = (u32::MAX, u32::MAX);
@@ -299,8 +304,8 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
     let mut input = false;
     for (atom, kind) in fields {
         match (cx.program.atoms.get(*atom as usize), kind) {
-            (Some("input"), Val::Stdin) => input = true,
-            (Some("crlfDelay"), Val::Frozen(at)) if infinite(*at) => {}
+            (Some(INPUT_OPTION), Val::Stdin) => input = true,
+            (Some(CRLF_DELAY_OPTION), Val::Frozen(at)) if infinite(*at) => {}
             (_, Val::Unset) => {}
             (name, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
         }
