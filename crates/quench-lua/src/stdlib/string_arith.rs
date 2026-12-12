@@ -14,31 +14,6 @@ enum StrArithOp {
     Pow,
 }
 
-const STRING_ARITH_HOOKS: &[(&str, &str)] = &[
-    ("__add", "\0host:qlua_str_mm_add"),
-    ("__sub", "\0host:qlua_str_mm_sub"),
-    ("__mul", "\0host:qlua_str_mm_mul"),
-    ("__div", "\0host:qlua_str_mm_div"),
-    ("__idiv", "\0host:qlua_str_mm_idiv"),
-    ("__mod", "\0host:qlua_str_mm_mod"),
-    ("__pow", "\0host:qlua_str_mm_pow"),
-    ("__unm", "\0host:qlua_str_mm_unm"),
-];
-
-pub(super) fn install_string_arith_mt(
-    cx: &mut NativeContext<'_>,
-    globals: RootId,
-    str_mt: RootId,
-) -> Result<(), RootedError> {
-    for &(mm_name, host_name) in STRING_ARITH_HOOKS {
-        let kh = cx.string_rooted(host_name);
-        let fv = cx.raw_get(globals, kh);
-        let km = cx.string_rooted(mm_name);
-        cx.raw_set(str_mt, km, fv)?;
-    }
-    Ok(())
-}
-
 pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     str_arith_bin(cx, args, StrArithOp::Add, "__add")
 }

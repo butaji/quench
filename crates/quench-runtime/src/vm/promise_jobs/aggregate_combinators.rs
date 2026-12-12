@@ -166,7 +166,7 @@ impl Vm {
                 reject: self.heap.root_value(capability.reject).unwrap(),
                 remaining: AGGREGATE_ITERATION_SENTINEL,
                 values: vec![],
-                called: vec![],
+                called: crate::bitset::BitSet::default(),
                 keys: mode.is_keyed().then(Vec::new),
             },
         );
@@ -215,7 +215,6 @@ impl Vm {
             record.keys.as_mut().unwrap().push(key);
         }
         record.values.push(Value::UNDEFINED);
-        record.called.push(false);
         record.remaining += 1;
         index
     }

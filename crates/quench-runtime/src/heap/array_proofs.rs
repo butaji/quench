@@ -339,8 +339,12 @@ impl Heap {
 
 /// Widens a narrow backing a proof reads as values, but not a double backing (`KEEP_WIDE`) or an inline one.
 fn widen_for_proof(object: &mut Object, array: bool, inline: bool) {
+    // An inline array has no backing: its payload holds the elements themselves.
+    if inline {
+        return;
+    }
     let elements = object.elements_where(array);
-    if !inline && elements.is_encoded() && !elements.is_double() {
+    if elements.is_encoded() && !elements.is_double() {
         object.elements_raw_mut_where(array).widen();
     }
 }

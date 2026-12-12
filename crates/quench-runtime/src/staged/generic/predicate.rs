@@ -2,6 +2,7 @@
 //! and the Number, nullish and record classes that state tests.
 
 use super::*;
+use crate::float_layout::BINARY64;
 use crate::staged::value::{
     is_direct_array, is_direct_object, is_double, is_heap, is_int, is_legacy_slot,
 };
@@ -127,7 +128,7 @@ fn value_equal_non_number_state<S: NumericStage>(
 #[inline(always)]
 fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
     let double = is_double(stage, left);
-    let magnitude = stage.and_imm(left, !(1u64 << 63));
+    let magnitude = stage.and_imm(left, BINARY64.magnitude_mask());
     let past_infinity = stage.ugt_imm(magnitude, f64::INFINITY.to_bits());
     let unordered = stage.both(double, past_infinity);
     let (equal, apart) = (stage.constant(NUMBERS_EQUAL), stage.constant(NOT_OPEN));

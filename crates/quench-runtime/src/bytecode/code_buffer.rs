@@ -65,7 +65,7 @@ impl CodeBuffer {
         let target = target as u32;
         let packed = self.code[jump];
         if packed.is_wide() {
-            let record = &mut self.wide[packed.wide_index()];
+            let record = super::wide_entry_mut(&mut self.wide, packed);
             *record = WideInstruction::new(record.op(), record.a(), record.b(), record.c(), target);
             return;
         }

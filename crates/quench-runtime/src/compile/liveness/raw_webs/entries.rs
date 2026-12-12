@@ -3,6 +3,26 @@
 
 use super::*;
 
+/// A lowered function's transfers, successor table and live sets, the solve both entries start from.
+struct Solved {
+    transfers: Vec<(RegisterSet, RegisterSet)>,
+    successors: Successors,
+    live: Vec<RegisterSet>,
+}
+
+/// `function` solved: `None` past the liveness budget.
+fn solved(function: &Function) -> Option<Solved> {
+    let no_method_sites: &[MethodSite] = &[];
+    let transfers = crate::compile::liveness::transfers(function, no_method_sites, &[], &[])?;
+    let successors = Successors::of_code(function);
+    let live = crate::compile::liveness::solve::analyze_wide(function, &transfers, &successors);
+    Some(Solved {
+        transfers,
+        successors,
+        live,
+    })
+}
+
 /// The registers live before each pc of the lowered Wasm function `function` that hold raw
 /// words there, which a collection must not read as `Value`s; `None` where it has no raw op.
 pub(crate) fn raw_live(function: &Function) -> Option<Vec<RegisterSet>> {
@@ -12,10 +32,11 @@ pub(crate) fn raw_live(function: &Function) -> Option<Vec<RegisterSet>> {
     {
         return None;
     }
-    let no_method_sites: &[MethodSite] = &[];
-    let transfers = crate::compile::liveness::transfers(function, no_method_sites, &[], &[])?;
-    let successors = Successors::of_code(function);
-    let live = crate::compile::liveness::solve::analyze_wide(function, &transfers, &successors);
+    let Solved {
+        transfers,
+        successors,
+        live,
+    } = solved(function)?;
     Some(
         webs(
             function,
@@ -40,10 +61,11 @@ pub(crate) fn use_raw_forms(
     constant_neutral: &dyn Fn(usize) -> bool,
     returns_wide: bool,
 ) -> Option<Vec<RegisterSet>> {
-    let no_method_sites: &[MethodSite] = &[];
-    let transfers = crate::compile::liveness::transfers(function, no_method_sites, &[], &[])?;
-    let successors = Successors::of_code(function);
-    let live = crate::compile::liveness::solve::analyze_wide(function, &transfers, &successors);
+    let Solved {
+        transfers,
+        successors,
+        live,
+    } = solved(function)?;
     let webs = raw_webs(
         function,
         &successors,

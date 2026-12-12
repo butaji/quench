@@ -78,8 +78,14 @@ fn write_appended<S: Stage>(
         others,
     );
     stage.store_u64(Region::Elements.mutable(), address, 0, value);
+    advance_length(stage, values, length)
+}
+
+/// The length word of the backing at `values` advanced past `length`, keeping its flags
+/// (`LEN_FLAGS_MASK`: a 1-based origin); the new length is returned.
+#[inline(always)]
+fn advance_length<S: Stage>(stage: &mut S, values: S::Word, length: S::Word) -> S::Word {
     let grown = stage.add_imm(length, 1u32);
-    // The length word keeps its flags (`LEN_FLAGS_MASK`: a 1-based origin) past the count.
     let flagged = stage.load_u32(
         Region::Elements.mutable(),
         values,
@@ -177,6 +183,19 @@ pub fn store_added<S: super::super::NumericStage>(
     stage.guard(present, miss)?;
     // An index below the origin wraps past every length, and leaves at both tests below.
     let slot = stage.sub(index, origin);
+    add_at_slot(stage, (backing, double, zero_origin), slot, value, miss)
+}
+
+/// `store_added` past its guards: the hole at `slot` filled, or `value` appended where `slot` is
+/// the length of a wide `backing`.
+#[inline(always)]
+fn add_at_slot<S: super::super::NumericStage>(
+    stage: &mut S,
+    (backing, double, zero_origin): (Backing<S::Word>, S::Word, S::Cond),
+    slot: S::Word,
+    value: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
     let inside = stage.ult(slot, backing.length);
     stage
         .choose_leaving(

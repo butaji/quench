@@ -26,6 +26,16 @@ impl FloatLayout {
         self.width - 1
     }
 
+    /// The sign bit: negative zero's bits.
+    pub(crate) const fn sign_bit(self) -> u64 {
+        1 << self.sign_shift()
+    }
+
+    /// The bits below the sign: a value's magnitude.
+    pub(crate) const fn magnitude_mask(self) -> u64 {
+        self.sign_bit() - 1
+    }
+
     pub(crate) const fn fraction_mask(self) -> u64 {
         self.implicit_bit() - 1
     }

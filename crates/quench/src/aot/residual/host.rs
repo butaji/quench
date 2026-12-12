@@ -22,6 +22,10 @@ mod line_terminators;
 mod preserving;
 /// Standard input's descriptor, which the support's input reads.
 use libc::STDIN_FILENO as STANDARD_INPUT;
+/// The binary64 layout `number_format.rs` decodes by (one definition with the engine's).
+#[path = "../../../../quench-runtime/src/float_layout.rs"]
+#[allow(dead_code)]
+mod float_layout;
 #[path = "../../../../quench-runtime/src/number_format.rs"]
 #[allow(dead_code)]
 mod number_format;

@@ -28,6 +28,20 @@ use quench_runtime::typed_ir::IntRange;
 pub(super) const EXPORTS: [(&str, &str); 1] = [("readline", "createInterface")];
 const CREATE_INTERFACE: u8 = 0;
 
+/// The `createInterface` options the residual gives a meaning: `input` standard input, whose
+/// lines the interface reads, and `crlfDelay` infinite, which joins no `\r` to a later `\n`.
+#[derive(Clone, Copy)]
+enum InterfaceOption {
+    Input,
+    CrlfDelay,
+}
+
+/// Each option's name in Node's `readline.createInterface` options object.
+const INTERFACE_OPTIONS: [(&str, InterfaceOption); 2] = [
+    ("input", InterfaceOption::Input),
+    ("crlfDelay", InterfaceOption::CrlfDelay),
+];
+
 /// The scheme a built-in module's specifier may carry (`node:readline`).
 const BUILTIN_SCHEME: &str = "node:";
 
@@ -298,11 +312,13 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
     let mut input = false;
     for (atom, kind) in fields {
-        match (cx.program.atoms.get(*atom as usize), kind) {
-            (Some("input"), Val::Stdin) => input = true,
-            (Some("crlfDelay"), Val::Frozen(at)) if infinite(*at) => {}
+        let name = cx.program.atoms.get(*atom as usize);
+        let option = INTERFACE_OPTIONS.iter().find(|row| Some(row.0) == name);
+        match (option.map(|row| row.1), kind) {
+            (Some(InterfaceOption::Input), Val::Stdin) => input = true,
+            (Some(InterfaceOption::CrlfDelay), Val::Frozen(at)) if infinite(*at) => {}
             (_, Val::Unset) => {}
-            (name, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
+            (_, kind) => return Err(format!("createInterface with {name:?} of {kind:?}")),
         }
     }
     match input || !cx.facts.settled() {

@@ -34,8 +34,7 @@ macro_rules! wrapping_int32_arithmetic {
 }
 crate::vm::operations::number_arithmetic_rows!(wrapping_int32_arithmetic);
 
-/// The sign bit of a binary64 word.
-const F64_SIGN_BIT: u64 = 1 << (u64::BITS - 1);
+const F64_SIGN_BIT: u64 = crate::float_layout::BINARY64.sign_bit();
 
 impl NumericStage for super::super::Concrete {
     #[inline(always)]

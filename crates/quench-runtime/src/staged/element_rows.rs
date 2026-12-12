@@ -14,9 +14,7 @@
 
 use super::elements::{DenseView, prove_view, read_element, replace_present};
 use super::property::Owner;
-use super::typed_elements::{
-    TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
-};
+use super::typed_elements::{TypedView, typed_read, typed_read_value};
 use super::{Concrete, ElementFrame, NumericStage, Operation, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -26,6 +24,9 @@ use crate::typed_ir::Type;
 #[path = "element_rows/host_steps.rs"]
 mod host_steps;
 use host_steps::read_host;
+#[path = "element_rows/typed_store.rs"]
+mod typed_store;
+use typed_store::write_typed;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -193,38 +194,6 @@ fn read<S: NumericStage, F: ElementFrame<S>>(
         },
     };
     read_view(stage, frame, view, object, key, miss)
-}
-
-/// `base[key] = value` for a typed array whose view the frame kept: the Number `value` converted
-/// to the element's kind. Any other value, key or index leaves at the frame's miss edge.
-#[inline(always)]
-fn write_typed<S: NumericStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    view: TypedView<S::Word>,
-    (value, key): (Register, Register),
-) -> Option<S::Word> {
-    let miss = frame.miss();
-    // A value the frame holds as an int32 (its facts prove it) stores its low bytes into a
-    // wrapping integer kind as they are (`typed_write_int`), with no Number made and truncated.
-    if let super::typed_elements::ViewKind::Static(native) = view.kind
-        && native.wraps_int32()
-        && let Some(int) = frame
-            .held_int(stage, Operand::register(value))
-            .map(super::Int32::word)
-    {
-        let index = frame.index_key(stage, Operand::register(key), miss)?;
-        let index = stage.uextend32(index);
-        typed_write_int(stage, view, index, int, miss)?;
-        return Some(int);
-    }
-    let number = frame
-        .number_operand(stage, Operand::register(value), miss)
-        .map(super::Float64::word)?;
-    let index = frame.index_key(stage, Operand::register(key), miss)?;
-    let index = stage.uextend32(index);
-    typed_write(stage, view, index, number, miss)?;
-    Some(number)
 }
 
 /// The present dense element of `object` replaced in place with `word`, where the array owns its

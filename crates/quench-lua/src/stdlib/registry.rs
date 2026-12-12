@@ -28,11 +28,72 @@ pub(super) const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
     "__le",
 ];
 
-macro_rules! hf {
-    ($n:expr, $l:expr, $g:expr, $f:path) => {
-        HostFunction { name: $n, length: $l, global: $g, call: $f }
+/// The one home of each library's registry prefix: an entry named `<prefix><member>` is the
+/// library's `member` (`LIBRARIES`); the string hooks' members are the string metatable's `__<member>`.
+macro_rules! lib_prefix {
+    (math) => { "math_" };
+    (string) => { "str_" };
+    (table) => { "tbl_" };
+    (coroutine) => { "co_" };
+    (io) => { "io_" };
+    (os) => { "os_" };
+    (utf8) => { "utf8_" };
+    (string_hooks) => { "strmm_" };
+}
+
+/// The hidden global through which every registry function but a closure is reached.
+macro_rules! hidden_global {
+    ($($part:expr),+) => { concat!("\0host:qlua_", $($part),+) };
+}
+
+/// A library member: `lib!(math, "abs", ..)` is `math.abs`.
+macro_rules! lib {
+    ($lib:ident, $member:literal, $l:expr, $f:path) => {
+        HostFunction {
+            name: concat!(lib_prefix!($lib), $member),
+            length: $l,
+            global: Some(hidden_global!(lib_prefix!($lib), $member)),
+            call: $f,
+        }
     };
 }
+
+/// A global function, reached by its own name.
+macro_rules! global {
+    ($n:literal, $l:expr, $f:path) => {
+        HostFunction { name: $n, length: $l, global: Some($n), call: $f }
+    };
+}
+
+/// A helper the compiled chunk calls (`INTERNAL_HELPER_PREFIX`).
+macro_rules! internal {
+    ($n:literal, $l:expr, $f:path) => {
+        HostFunction { name: concat!("__qlua_", $n), length: $l, global: Some(hidden_global!($n)), call: $f }
+    };
+}
+
+/// A function reached only as a native closure over its data (`host_function_with_data`).
+macro_rules! closure {
+    ($n:literal, $l:expr, $f:path) => {
+        HostFunction { name: $n, length: $l, global: None, call: $f }
+    };
+}
+
+/// A Lua library table: its global name and the registry prefix of its members.
+pub(super) struct Library {
+    pub(super) name: &'static str,
+    pub(super) prefix: &'static str,
+}
+
+macro_rules! library {
+    ($($lib:ident),+) => { [$(Library { name: stringify!($lib), prefix: lib_prefix!($lib) }),+] };
+}
+
+/// The library tables, in the order they become globals.
+pub(super) const LIBRARIES: [Library; 7] = library!(math, string, table, coroutine, io, os, utf8);
+
+/// The registry prefix of the string metatable's arithmetic hooks.
+pub(super) const STRING_HOOKS_PREFIX: &str = lib_prefix!(string_hooks);
 
 #[path = "registry/entries_core.rs"]
 mod entries_core;
@@ -75,7 +136,7 @@ const LUA_HOST_FUNCTIONS_STORAGE: [HostFunction; TOTAL_HOST_FUNCTIONS] =
 pub(super) const LUA_HOST_FUNCTIONS: &[HostFunction] = &LUA_HOST_FUNCTIONS_STORAGE;
 
 /// Prefix identifying coroutine host functions that inspect or manipulate activations.
-const COROUTINE_HOST_PREFIX: &[u8] = b"co_";
+const COROUTINE_HOST_PREFIX: &[u8] = lib_prefix!(coroutine).as_bytes();
 
 const fn starts_with_bytes(haystack: &[u8], prefix: &[u8]) -> bool {
     if haystack.len() < prefix.len() {
@@ -170,16 +231,18 @@ pub(super) const fn runs_beside_activations(index: usize) -> bool {
     index < LUA_HOST_FUNCTIONS.len() && ((HOST_BESIDE_MASK >> index) & 1) != 0
 }
 
+/// The index of the registry function named `name`; a name the registry lacks fails the build.
+const fn host_id(name: &[u8]) -> HostFunctionId {
+    let mut i = 0;
+    while i < LUA_HOST_FUNCTIONS.len() {
+        if bytes_eq(LUA_HOST_FUNCTIONS[i].name.as_bytes(), name) {
+            return HostFunctionId(i as u32);
+        }
+        i += 1;
+    }
+    panic!("no such Lua host function")
+}
+
 /// Indices in `LUA_HOST_FUNCTIONS` used directly for stateful native closures.
-pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = HostFunctionId(56);
-pub(crate) const GMATCH_NEXT_ID: HostFunctionId = HostFunctionId(57);
-
-const _: () = assert!(bytes_eq(
-    LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize].name.as_bytes(),
-    b"co_wrap_call"
-));
-const _: () = assert!(bytes_eq(
-    LUA_HOST_FUNCTIONS[GMATCH_NEXT_ID.0 as usize].name.as_bytes(),
-    b"str_gmatch_next"
-));
-
+pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = host_id(b"co_wrap_call");
+pub(crate) const GMATCH_NEXT_ID: HostFunctionId = host_id(b"str_gmatch_next");

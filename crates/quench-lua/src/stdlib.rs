@@ -17,7 +17,7 @@ pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
 pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
-use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
+use registry::{LIBRARIES, LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
 use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 use std::time::Instant;
 
@@ -104,12 +104,36 @@ impl Host for LuaHost {
         cx.raw_set(globals, ver_key, ver_val)?;
         install_arg_table(cx, globals)?;
         base_pcall::install_yieldable_pcall_xpcall(cx, globals)?;
-        math::install_math(cx, globals)?;
-        string::install_string(cx, globals)?;
-        table_co::install_table_and_coroutine(cx, globals)?;
-        os_io_utf8::install_io_os_utf8(cx, globals)?;
-        Ok(())
+        for library in &LIBRARIES {
+            let table = cx.create_bare_object();
+            install_members(cx, globals, table, library.prefix, "")?;
+            let key = cx.string_rooted(library.name);
+            cx.raw_set(globals, key, table)?;
+        }
+        math::install_math_constants(cx, globals)?;
+        string::install_string_metatable(cx, globals)
     }
+}
+
+/// Sets on `table` each registry function named `prefix` + member, under `key_prefix` + member,
+/// reading it from the hidden global the runtime bound it to.
+pub(crate) fn install_members(
+    cx: &mut NativeContext<'_>,
+    globals: RootId,
+    table: RootId,
+    prefix: &str,
+    key_prefix: &str,
+) -> Result<(), RootedError> {
+    for function in LUA_HOST_FUNCTIONS {
+        let (Some(member), Some(global)) = (function.name.strip_prefix(prefix), function.global) else {
+            continue;
+        };
+        let hidden = cx.string_rooted(global);
+        let value = cx.raw_get(globals, hidden);
+        let key = cx.string_rooted(&format!("{key_prefix}{member}"));
+        cx.raw_set(table, key, value)?;
+    }
+    Ok(())
 }
 
 fn install_arg_table(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {

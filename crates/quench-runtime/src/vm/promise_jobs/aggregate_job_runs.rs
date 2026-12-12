@@ -103,13 +103,7 @@ impl Vm {
     /// Marks element `index` of `aggregate` called, answering whether this is its first call.
     fn claim_aggregate_element(&mut self, aggregate: Value, index: usize) -> bool {
         let record = self.realm.promise.aggregates.get_mut(&aggregate).unwrap();
-        match record.called.get_mut(index) {
-            Some(called) if !*called => {
-                *called = true;
-                true
-            }
-            _ => false,
-        }
+        record.called.insert_growing(index)
     }
 
     /// The value an element settles its aggregate with: `allSettled` wraps it in a

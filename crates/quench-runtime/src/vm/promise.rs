@@ -170,7 +170,7 @@ pub(super) struct AggregateRecord {
     pub(super) reject: Value,
     pub(super) remaining: usize,
     pub(super) values: Vec<Value>,
-    pub(super) called: Vec<bool>,
+    pub(super) called: crate::bitset::BitSet,
     pub(super) keys: Option<Vec<Value>>,
 }
 

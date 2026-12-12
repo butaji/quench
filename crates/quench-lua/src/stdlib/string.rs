@@ -3,35 +3,14 @@
 use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, coerce_bytes_arg, to_lua_integer, with_bytes_arg};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
-pub(crate) fn install_string(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let tbl = cx.create_bare_object();
-    for &(pub_name, host_name) in &[
-        ("byte", "\0host:qlua_str_byte"),
-        ("char", "\0host:qlua_str_char"),
-        ("len", "\0host:qlua_str_len"),
-        ("sub", "\0host:qlua_str_sub"),
-        ("rep", "\0host:qlua_str_rep"),
-        ("reverse", "\0host:qlua_str_reverse"),
-        ("lower", "\0host:qlua_str_lower"),
-        ("upper", "\0host:qlua_str_upper"),
-        ("format", "\0host:qlua_str_format"),
-        ("find", "\0host:qlua_str_find"),
-        ("match", "\0host:qlua_str_match"),
-        ("gmatch", "\0host:qlua_str_gmatch"),
-        ("gsub", "\0host:qlua_str_gsub"),
-    ] {
-        let kh = cx.string_rooted(host_name);
-        let fv = cx.raw_get(globals, kh);
-        let kp = cx.string_rooted(pub_name);
-        cx.raw_set(tbl, kp, fv)?;
-    }
+/// Gives strings their metatable: `__index` is the `string` library, plus the arithmetic hooks.
+pub(crate) fn install_string_metatable(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let sk = cx.string_rooted("string");
-    cx.raw_set(globals, sk, tbl)?;
-
+    let tbl = cx.raw_get(globals, sk);
     let str_mt = cx.create_bare_object();
     let idx_k = cx.string_rooted("__index");
     cx.raw_set(str_mt, idx_k, tbl)?;
-    super::string_arith::install_string_arith_mt(cx, globals, str_mt)?;
+    super::install_members(cx, globals, str_mt, super::registry::STRING_HOOKS_PREFIX, "__")?;
     cx.set_string_prototype(str_mt);
     Ok(())
 }

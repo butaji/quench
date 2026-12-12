@@ -1,6 +1,9 @@
 //! Number.prototype.toFixed and toPrecision texts (ECMA-262 21.1.3.3, 21.1.3.5) of finite Numbers, exact: the
 //! binary64's decimal expansion from a fixed-size big integer, rounded half up (a tie takes the larger digits).
-//! Core alone, so a residual image's edge rows run this same file (`aot::replay_support`).
+//! Core alone, so a residual image's edge rows run this same file (`aot::replay_support`), mounted beside
+//! `float_layout.rs`.
+
+use super::float_layout::BINARY64;
 
 /// The magnitude from which `toFixed` writes `Number::toString` instead (step 8).
 pub(crate) const FIXED_EXPONENTIAL_FROM: f64 = 1e21;
@@ -39,18 +42,11 @@ const POW2_STEP_EXP: u32 = 16;
 const POW5_STEP: u32 = 1_220_703_125;
 /// Exponent of `POW5_STEP`.
 const POW5_STEP_EXP: u32 = 13;
-/// Stored fraction bits of a binary64.
-pub(crate) const FRACTION_BITS: u32 = 52;
-/// Mask selecting the stored fraction bits of a binary64.
-pub(crate) const FRACTION_MASK: u64 = (1 << FRACTION_BITS) - 1;
-/// The implicit leading bit of a normal binary64 significand.
-pub(crate) const HIDDEN_BIT: u64 = 1 << FRACTION_BITS;
-/// The sign bit of a binary64.
-pub(crate) const SIGN_MASK: u64 = 1 << 63;
-/// Binary exponent of the lowest bit of a subnormal (biased exponent field zero).
-pub(crate) const SUBNORMAL_EXPONENT: i64 = -1074;
-/// Offset from a nonzero biased exponent field to the binary exponent of its value.
-const BIAS_OFFSET: i64 = -1075;
+pub(crate) const FRACTION_BITS: u32 = BINARY64.fraction_bits;
+pub(crate) const FRACTION_MASK: u64 = BINARY64.fraction_mask();
+pub(crate) const HIDDEN_BIT: u64 = BINARY64.implicit_bit();
+pub(crate) const SIGN_MASK: u64 = BINARY64.sign_bit();
+pub(crate) const SUBNORMAL_EXPONENT: i64 = BINARY64.subnormal_exponent() as i64;
 /// Smallest digit that rounds up (round half up).
 pub const HALF_DIGIT: u8 = 5;
 /// Largest decimal digit.
@@ -202,13 +198,8 @@ fn digit_at(value: &Exact, index: usize) -> u8 {
 /// A positive finite binary64 given its bits without the sign as its significand and the binary exponent of the
 /// significand's lowest bit: value = significand * 2^exponent.
 pub(crate) fn decoded(magnitude: u64) -> (u64, i64) {
-    let biased = magnitude >> FRACTION_BITS;
-    let fraction = magnitude & FRACTION_MASK;
-    if biased == 0 {
-        (fraction, SUBNORMAL_EXPONENT)
-    } else {
-        (fraction | HIDDEN_BIT, biased as i64 + BIAS_OFFSET)
-    }
+    let (significand, exponent) = BINARY64.parts(magnitude);
+    (significand, i64::from(exponent))
 }
 
 /// The big integer N with value = N * 10^(-scale) for `significand * 2^exponent`, and that scale.

@@ -6,9 +6,6 @@ use super::numeric::{Domain, NumericStage};
 use crate::float_layout::{BINARY16, BINARY64, power_of_two};
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
-/// The mask that clears a float's sign bit (`abs`).
-#[cfg(stencil_build)]
-const ABS_SIGN_CLEAR_MASK: u64 = !(1 << 63);
 // The fdlibm and libm bodies of `atan`, `atan2` and `cbrt`; the stencil build has no libm.
 #[cfg(not(stencil_build))]
 #[path = "fdlibm.rs"]
@@ -117,7 +114,7 @@ mod machine {
 }
 #[cfg(stencil_build)]
 mod machine {
-    use super::ABS_SIGN_CLEAR_MASK;
+    use crate::float_layout::BINARY64;
     #[inline(always)]
     pub(super) fn floor(value: f64) -> f64 {
         core::f64::math::floor(value)
@@ -138,7 +135,7 @@ mod machine {
     /// from a constant pool a stencil cannot reach.
     #[inline(always)]
     pub(super) fn abs(value: f64) -> f64 {
-        f64::from_bits(value.to_bits() & constant_bits(ABS_SIGN_CLEAR_MASK))
+        f64::from_bits(value.to_bits() & constant_bits(BINARY64.magnitude_mask()))
     }
     /// `value` materialized as an immediate (`movabs`): a stencil holds no constant pool.
     #[inline(always)]

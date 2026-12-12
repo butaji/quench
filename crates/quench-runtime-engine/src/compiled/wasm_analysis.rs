@@ -196,7 +196,7 @@ impl Analysis<'_> {
         let function = &self.code.function(index);
         let (params, result, parameter_base) = self.checked_signature(index, function)?;
         let memory_register = crate::dispatch_fast::memory_register(function);
-        let instructions = Self::widened_instructions(function);
+        let instructions: Vec<WideInstruction> = function.instructions().collect();
         let entry = Self::entry_state(function, &params, parameter_base)?;
         let (states, catches, bound) = self.settle_states(
             index,
@@ -241,14 +241,6 @@ impl Analysis<'_> {
         }
     }
 
-    /// The function's instructions, widened, in order.
-    fn widened_instructions(function: &Function) -> Vec<WideInstruction> {
-        function
-            .code
-            .iter()
-            .map(|packed| function.widened(*packed))
-            .collect()
-    }
     /// The signature a plan admits for function `index`, with its parameter register base; a
     /// function outside it is rejected with its reason.
     fn checked_signature(
