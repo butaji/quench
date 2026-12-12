@@ -20,8 +20,14 @@ use crate::units::{DECIMAL_RADIX, HEXADECIMAL_RADIX};
 const HEX_DIGIT_BITS: u32 = HEXADECIMAL_RADIX.ilog2();
 /// A URI escape is `%` and two hex digits.
 const URI_ESCAPE_LEN: usize = 1 + ESCAPE_BYTE_HEX_DIGITS;
+/// Offset of a `%XX` escape's low hex digit.
+const URI_LOW_DIGIT_OFFSET: usize = URI_ESCAPE_LEN - 1;
+/// The `%u` that opens a wide `%uXXXX` escape.
+const WIDE_ESCAPE_PREFIX_LENGTH: usize = 2;
 /// The longest UTF-8 sequence.
 const UTF8_MAX_WIDTH: usize = 4;
+/// The shortest UTF-8 sequence that is not one ASCII byte.
+const UTF8_MIN_MULTIBYTE_WIDTH: usize = 2;
 const URI_RESERVED: &[u8] = b";/?:@&=+$,#";
 const URI_UNESCAPED: &[u8] = b"-_.!~*'()";
 const ESCAPE_UNESCAPED: &[u8] = b"@*_+-./";
@@ -84,14 +90,15 @@ pub(super) fn unescape(value: &super::wtf16::JsString) -> super::wtf16::JsString
 
 fn unescape_escape(units: &[u16], index: usize) -> Option<(u16, usize)> {
     if units.get(index + 1) == Some(&ESCAPE_WIDE_MARKER) {
-        let digits = units.get(index + 2..index + 2 + ESCAPE_WIDE_HEX_DIGITS)?;
+        let digits_start = index + WIDE_ESCAPE_PREFIX_LENGTH;
+        let digits = units.get(digits_start..digits_start + ESCAPE_WIDE_HEX_DIGITS)?;
         let unit = digits.iter().try_fold(0_u16, |value, digit| {
             Some((value << HEX_DIGIT_BITS) | u16::from(hex_digit(*digit)?))
         })?;
-        return Some((unit, 2 + ESCAPE_WIDE_HEX_DIGITS));
+        return Some((unit, WIDE_ESCAPE_PREFIX_LENGTH + ESCAPE_WIDE_HEX_DIGITS));
     }
     let high = hex_digit(*units.get(index + 1)?)?;
-    let low = hex_digit(*units.get(index + 2)?)?;
+    let low = hex_digit(*units.get(index + URI_LOW_DIGIT_OFFSET)?)?;
     Some((u16::from((high << HEX_DIGIT_BITS) | low), URI_ESCAPE_LEN))
 }
 
@@ -218,13 +225,16 @@ fn decode_uri_escape(
         if index + URI_ESCAPE_LEN > len || at(index) != u16::from(b'%') {
             return None;
         }
-        Some(hex_digit(at(index + 1))? << HEX_DIGIT_BITS | hex_digit(at(index + 2))?)
+        Some(
+            hex_digit(at(index + 1))? << HEX_DIGIT_BITS
+                | hex_digit(at(index + URI_LOW_DIGIT_OFFSET))?,
+        )
     };
     let lead = escaped_byte(index).ok_or(MALFORMED_URI_MESSAGE)?;
     // A UTF-8 lead byte's leading ones count the sequence's bytes; an ASCII byte has none.
     let width = match lead.leading_ones() as usize {
         0 => 1,
-        width @ 2..=UTF8_MAX_WIDTH => width,
+        width @ UTF8_MIN_MULTIBYTE_WIDTH..=UTF8_MAX_WIDTH => width,
         _ => return Err(MALFORMED_URI_MESSAGE),
     };
     let escapes = index..index + width * URI_ESCAPE_LEN;

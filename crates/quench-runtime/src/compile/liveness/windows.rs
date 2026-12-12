@@ -35,6 +35,7 @@ pub(super) fn masked(
     methods: &(impl MethodArguments + ?Sized),
     fields: &[FieldSite],
     superinstructions: &[Superinstruction],
+    successors: &Successors,
 ) -> Option<RegisterMasks> {
     let width = RegisterSet::BITS as usize;
     let windows = usize::from(function.registers).div_ceil(width);
@@ -42,7 +43,6 @@ pub(super) fn masked(
     if over_budget(windows, transfers.len()) {
         return None;
     }
-    let successors = Successors::of_code(function);
     let parameters = parameter_mask(function);
     let mut masks = vec![RegisterSet::default(); (transfers.len() + 1) * windows];
     for window in 0..windows {

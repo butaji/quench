@@ -6,6 +6,10 @@ pub(super) const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 /// A frame header: 24-bit length, type, flags and 31-bit stream identifier.
 pub(super) const HEADER_LENGTH: usize = 9;
 const LENGTH_OCTETS: usize = 3;
+/// The frame header's fields after the length, in wire order (RFC 9113 §4.1).
+const KIND_OFFSET: usize = LENGTH_OCTETS;
+const FLAGS_OFFSET: usize = KIND_OFFSET + 1;
+const STREAM_OFFSET: usize = FLAGS_OFFSET + 1;
 /// The reserved bit ahead of every stream identifier and window increment.
 pub(super) const RESERVED_BIT: u32 = 1 << 31;
 /// The largest flow-control window (RFC 9113 §6.9.1).
@@ -186,20 +190,20 @@ pub(super) struct Header {
 
 impl Header {
     pub(super) fn read(bytes: &[u8]) -> Self {
-        let length = bytes[..LENGTH_OCTETS]
-            .iter()
-            .fold(0usize, |length, &byte| (length << 8) | usize::from(byte));
+        let length = bytes[..LENGTH_OCTETS].iter().fold(0usize, |length, &byte| {
+            (length << u8::BITS) | usize::from(byte)
+        });
         Self {
             length,
-            kind: bytes[LENGTH_OCTETS],
-            flags: bytes[LENGTH_OCTETS + 1],
-            stream: read_u32(&bytes[LENGTH_OCTETS + 2..]) & !RESERVED_BIT,
+            kind: bytes[KIND_OFFSET],
+            flags: bytes[FLAGS_OFFSET],
+            stream: read_u32(&bytes[STREAM_OFFSET..]) & !RESERVED_BIT,
         }
     }
 }
 
 pub(super) fn read_u32(bytes: &[u8]) -> u32 {
-    u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+    u32::from_be_bytes(bytes[..size_of::<u32>()].try_into().expect("four octets"))
 }
 
 pub(super) fn read_u16(bytes: &[u8]) -> u16 {

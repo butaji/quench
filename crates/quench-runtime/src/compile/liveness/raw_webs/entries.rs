@@ -3,6 +3,22 @@
 
 use super::*;
 
+/// The transfers, successor table and wide live sets of `function` with no method sites: the
+/// solve both entries start from. `None` where its transfers have none.
+fn solve_unsited(
+    function: &Function,
+) -> Option<(
+    Vec<(RegisterSet, RegisterSet)>,
+    Successors,
+    Vec<RegisterSet>,
+)> {
+    let no_method_sites: &[MethodSite] = &[];
+    let transfers = crate::compile::liveness::transfers(function, no_method_sites, &[], &[])?;
+    let successors = Successors::of_code(function);
+    let live = crate::compile::liveness::solve::analyze_wide(function, &transfers, &successors);
+    Some((transfers, successors, live))
+}
+
 /// The registers live before each pc of the lowered Wasm function `function` that hold raw
 /// words there, which a collection must not read as `Value`s; `None` where it has no raw op.
 pub(crate) fn raw_live(function: &Function) -> Option<Vec<RegisterSet>> {
@@ -12,10 +28,7 @@ pub(crate) fn raw_live(function: &Function) -> Option<Vec<RegisterSet>> {
     {
         return None;
     }
-    let no_method_sites: &[MethodSite] = &[];
-    let transfers = crate::compile::liveness::transfers(function, no_method_sites, &[], &[])?;
-    let successors = Successors::of_code(function);
-    let live = crate::compile::liveness::solve::analyze_wide(function, &transfers, &successors);
+    let (transfers, successors, live) = solve_unsited(function)?;
     Some(
         webs(
             function,
@@ -40,10 +53,7 @@ pub(crate) fn use_raw_forms(
     constant_neutral: &dyn Fn(usize) -> bool,
     returns_wide: bool,
 ) -> Option<Vec<RegisterSet>> {
-    let no_method_sites: &[MethodSite] = &[];
-    let transfers = crate::compile::liveness::transfers(function, no_method_sites, &[], &[])?;
-    let successors = Successors::of_code(function);
-    let live = crate::compile::liveness::solve::analyze_wide(function, &transfers, &successors);
+    let (transfers, successors, live) = solve_unsited(function)?;
     let webs = raw_webs(
         function,
         &successors,

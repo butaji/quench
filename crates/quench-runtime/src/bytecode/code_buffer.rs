@@ -5,7 +5,7 @@
 //! spilling to a wide record where a field does not fit the packed one.
 use super::{
     Atom, Emit, FieldBase, ImmediateLayout, Instr, Op, Operand, RETURN_REGISTER, Register,
-    WideInstruction,
+    WideInstruction, wide_entry_mut,
 };
 
 /// The field count `MakeObject2` builds, its values in two consecutive registers.
@@ -65,7 +65,7 @@ impl CodeBuffer {
         let target = target as u32;
         let packed = self.code[jump];
         if packed.is_wide() {
-            let record = &mut self.wide[packed.wide_index()];
+            let record = wide_entry_mut(&mut self.wide, packed);
             *record = WideInstruction::new(record.op(), record.a(), record.b(), record.c(), target);
             return;
         }

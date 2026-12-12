@@ -1,6 +1,7 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::js::{arg, Context};
+use crate::modules::js::{Context, arg};
+use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{RootId, RootedError, ValueType};
 
 pub(crate) const PERCENT: u16 = b'%' as u16;
@@ -12,6 +13,10 @@ const DEFAULT_EQUALS: u16 = b'=' as u16;
 const SEPARATOR_ARGUMENT: usize = 1;
 const EQUALS_ARGUMENT: usize = 2;
 const OPTIONS_ARGUMENT: usize = 3;
+/// A `%XX` escape: its `%` and two hex digits.
+const ESCAPE_UNITS: usize = 3;
+/// The offset of the second hex digit of a `%XX` escape from its `%`.
+const LOW_DIGIT_OFFSET: usize = 2;
 /// `parse`'s default `maxKeys`.
 const DEFAULT_MAX_KEYS: f64 = 1000.0;
 /// `encodeStringified`: numbers at least this large are written in exponent notation, whose
@@ -90,7 +95,7 @@ fn unreserved(unit: u16) -> bool {
 fn hex_value(unit: u16) -> Option<u8> {
     u8::try_from(unit)
         .ok()
-        .and_then(|byte| (byte as char).to_digit(16))
+        .and_then(|byte| (byte as char).to_digit(HEXADECIMAL_RADIX))
         .map(|digit| digit as u8)
 }
 
@@ -221,12 +226,15 @@ fn unescape_bytes(units: &[u16], decode_spaces: bool) -> (Vec<u8>, bool) {
             index += 1;
             continue;
         }
-        if unit == PERCENT && index + 2 < units.len() {
-            match (hex_value(units[index + 1]), hex_value(units[index + 2])) {
+        if unit == PERCENT && index + LOW_DIGIT_OFFSET < units.len() {
+            match (
+                hex_value(units[index + 1]),
+                hex_value(units[index + LOW_DIGIT_OFFSET]),
+            ) {
                 (Some(high), Some(low)) => {
-                    output.push(high * 16 + low);
+                    output.push(high * HEXADECIMAL_RADIX as u8 + low);
                     decoded = true;
-                    index += 3;
+                    index += ESCAPE_UNITS;
                 }
                 _ => {
                     output.push(PERCENT as u8);

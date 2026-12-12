@@ -6,9 +6,9 @@
 //! (`api`): private slot keys, the classes' prototypes and the intrinsics they use. The
 //! children hold the helpers, `Performance`, the timing entries and `timerify`.
 use super::event_target_shared_vm::missing_args;
-use super::node_errors_shared_vm::{throw_coded, ErrorClass};
+use super::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::js::node_state;
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 #[path = "perf_hooks/helpers.rs"]
@@ -188,10 +188,11 @@ const NODE_TIMING_JSON: [&str; 7] = [
 ];
 const NODE_TIMING_NAME: &str = "node";
 
-/// The nanoseconds of a millisecond and of a second, as Node converts clock readings.
+/// The nanoseconds of a millisecond, as Node converts clock readings.
 pub(super) const NANOS_PER_MILLI: f64 = 1e6;
-const NANOS_PER_SECOND: f64 = 1e9;
-const MILLIS_PER_SECOND: f64 = 1e3;
+use quench_runtime::units::{
+    MILLISECONDS_PER_SECOND as MILLIS_PER_SECOND, NANOSECONDS_PER_SECOND_F64 as NANOS_PER_SECOND,
+};
 /// The microseconds of a millisecond, as `timeOrigin` converts the origin timestamp.
 const MICROS_PER_MILLI: f64 = 1e3;
 /// A milestone not yet reached.

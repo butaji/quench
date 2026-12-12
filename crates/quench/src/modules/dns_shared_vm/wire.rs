@@ -5,6 +5,7 @@
 #[path = "wire/resource.rs"]
 mod resource;
 
+use quench_runtime::units::DECIMAL_RADIX;
 use resource::record;
 
 /// Fixed DNS header length.
@@ -14,14 +15,26 @@ const QUESTION_FIXED_LEN: usize = 4;
 /// Longest label and longest encoded name (RFC 1035 §2.3.4).
 const MAX_LABEL_LEN: usize = 63;
 const MAX_NAME_LEN: usize = 255;
+/// The length octet of the first label and the root's zero octet (RFC 1035 §3.1): the framing
+/// a query name reserves beyond its presentation text.
+const FIRST_LABEL_AND_ROOT_LEN: usize = 2;
 /// Top two bits of a length byte mark a compression pointer.
 const POINTER_MASK: u8 = 0xC0;
 const POINTER_OFFSET_MASK: u16 = 0x3FFF;
-/// Header flag bits.
+/// A compression pointer is two octets (RFC 1035 §4.1.4).
+const POINTER_LEN: usize = 2;
+/// Header flag bits (RFC 1035 §4.1.1).
 const FLAG_QR: u16 = 0x8000;
 const FLAG_TC: u16 = 0x0200;
 const FLAG_RD: u16 = 0x0100;
+/// The response code occupies the header's low four bits (RFC 1035 §4.1.1).
 const RCODE_MASK: u16 = 0x000F;
+const RCODE_NOERROR: u16 = 0;
+const RCODE_FORMERR: u16 = 1;
+const RCODE_SERVFAIL: u16 = 2;
+const RCODE_NXDOMAIN: u16 = 3;
+const RCODE_NOTIMP: u16 = 4;
+const RCODE_REFUSED: u16 = 5;
 /// The Internet class.
 pub(crate) const CLASS_IN: u16 = 1;
 const IPV4_LEN: usize = 4;
@@ -83,12 +96,12 @@ pub(crate) enum ResponseCode {
 impl ResponseCode {
     fn from_bits(bits: u16) -> Self {
         match bits & RCODE_MASK {
-            0 => Self::NoError,
-            1 => Self::FormErr,
-            2 => Self::ServFail,
-            3 => Self::NxDomain,
-            4 => Self::NotImp,
-            5 => Self::Refused,
+            RCODE_NOERROR => Self::NoError,
+            RCODE_FORMERR => Self::FormErr,
+            RCODE_SERVFAIL => Self::ServFail,
+            RCODE_NXDOMAIN => Self::NxDomain,
+            RCODE_NOTIMP => Self::NotImp,
+            RCODE_REFUSED => Self::Refused,
             other => Self::Other(other as u8),
         }
     }
@@ -170,7 +183,8 @@ pub(crate) struct BadName;
 /// channel sets its own flags, which turns off c-ares' default EDNS(0), so the query
 /// carries one question and no OPT record.
 pub(crate) fn encode_query(id: u16, name: &str, kind: RecordType) -> Result<Vec<u8>, BadName> {
-    let mut message = Vec::with_capacity(HEADER_LEN + name.len() + 2 + QUESTION_FIXED_LEN);
+    let mut message =
+        Vec::with_capacity(HEADER_LEN + name.len() + FIRST_LABEL_AND_ROOT_LEN + QUESTION_FIXED_LEN);
     message.extend_from_slice(&id.to_be_bytes());
     message.extend_from_slice(&FLAG_RD.to_be_bytes());
     for count in [1, 0, 0, 0] {
@@ -231,9 +245,9 @@ fn unescape(rest: &[u8]) -> Option<(u8, usize)> {
     if !digits.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    let value = digits
-        .iter()
-        .fold(0u32, |value, digit| value * 10 + u32::from(digit - b'0'));
+    let value = digits.iter().fold(0u32, |value, digit| {
+        value * DECIMAL_RADIX + u32::from(digit - b'0')
+    });
     u8::try_from(value)
         .ok()
         .map(|byte| (byte, DECIMAL_ESCAPE_DIGITS))
@@ -260,14 +274,16 @@ impl<'a> Reader<'a> {
         Ok(self.take(1)?[0])
     }
 
+    fn take_array<const N: usize>(&mut self) -> Result<[u8; N], BadResponse> {
+        self.take(N)?.try_into().map_err(|_| BadResponse)
+    }
+
     fn u16(&mut self) -> Result<u16, BadResponse> {
-        let bytes = self.take(2)?;
-        Ok(u16::from_be_bytes([bytes[0], bytes[1]]))
+        Ok(u16::from_be_bytes(self.take_array()?))
     }
 
     fn u32(&mut self) -> Result<u32, BadResponse> {
-        let bytes = self.take(4)?;
-        Ok(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        Ok(u32::from_be_bytes(self.take_array()?))
     }
 
     /// A possibly compressed name, as presentation text without the trailing dot.
@@ -282,7 +298,7 @@ impl<'a> Reader<'a> {
             let length = *self.message.get(offset).ok_or(BadResponse)?;
             if length & POINTER_MASK == POINTER_MASK {
                 let target = pointer_target(self.message, offset, length, limit)?;
-                resume.get_or_insert(offset + 2);
+                resume.get_or_insert(offset + POINTER_LEN);
                 limit = target;
                 offset = target;
                 continue;

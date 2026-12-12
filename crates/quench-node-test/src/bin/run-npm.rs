@@ -1,5 +1,6 @@
 //! Differential observations of pinned, published npm packages.
 use quench_node_test::case_process::{CaseObservation, observe_command};
+use quench_node_test::inventory::sha256_hex;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -101,11 +102,6 @@ struct Report {
     lock_sha256: String,
     scenario_sha256: String,
     records: Vec<Record>,
-}
-
-fn digest(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
 }
 
 fn complete_success(observation: &CaseObservation, marker: &[u8]) -> bool {
@@ -331,17 +327,17 @@ fn start_report(
         source_commit,
         source_dirty,
         host: format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
-        quench_sha256: digest(&fs::read(&quench_executable)?),
-        node_sha256: digest(&fs::read(&node_executable)?),
+        quench_sha256: sha256_hex(&fs::read(&quench_executable)?),
+        node_sha256: sha256_hex(&fs::read(&node_executable)?),
         bun_version: bun_version(invocation.bun.as_ref())?,
         bun_executable: invocation.bun.clone(),
         node_executable,
         node_version: String::from_utf8(node_output.stdout)?.trim().into(),
         quench_executable,
         timeout_seconds: invocation.timeout_seconds,
-        inventory_sha256: digest(inventory_bytes),
-        lock_sha256: digest(&fs::read(suite.join("package-lock.json"))?),
-        scenario_sha256: digest(&fs::read(suite.join(if invocation.surface {
+        inventory_sha256: sha256_hex(inventory_bytes),
+        lock_sha256: sha256_hex(&fs::read(suite.join("package-lock.json"))?),
+        scenario_sha256: sha256_hex(&fs::read(suite.join(if invocation.surface {
             "surface.mjs"
         } else {
             "scenario.mjs"

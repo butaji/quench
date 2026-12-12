@@ -37,7 +37,7 @@ pub const PROVEN_ARGS_SEEDS: usize = 4;
 
 /// A boolean a function derives on its first ask and keeps (`Function::lazy_flag`). Each owns a
 /// bit pair of `Function::lazy_flags`: its known bit, and its value bit above that.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)] // AUDIT(TOD-2540 #19) open work order (do it, then delete this comment; never delete it unfixed): Add DerivedFact's four facts here as the single fact enum; delete DerivedFact so one enum owns the bit layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LazyFlag {
     ActivationBindings,
     MakerBindings,
@@ -49,12 +49,22 @@ pub enum LazyFlag {
     JsTierCandidate,
     RestView,
     LocalsUseEnvironment,
+    MakesClosure,
 }
 
 /// The bits a lazy flag's pair spans: its known bit, then its value bit.
 const LAZY_FLAG_PAIR_BITS: u32 = 2;
 
 impl LazyFlag {
+    /// The facts the packed `derived_facts` word holds, by bit: bit `i` is `DERIVED_FACTS[i]`.
+    /// That word is persisted in snapshots, so this order is its layout, not the enum's.
+    pub(crate) const DERIVED_FACTS: [LazyFlag; 4] = [
+        LazyFlag::ActivationBindings,
+        LazyFlag::LiveParameters,
+        LazyFlag::StaticNameScope,
+        LazyFlag::DynamicScopeAccess,
+    ];
+
     const fn known_bit(self) -> u32 {
         1 << (self as u32 * LAZY_FLAG_PAIR_BITS)
     }

@@ -39,7 +39,8 @@ use module::{
 pub(super) use reader::BinaryReader;
 use reader::field_source_word;
 use record::{
-    RecordRanges, StaticNames, append_to, enclosing_names_static, write_deferred_entry, write_record,
+    RecordRanges, StaticNames, append_to, enclosing_names_static, write_deferred_entry,
+    write_record,
 };
 pub(super) use writer::BinaryWriter;
 use writer::{AtomEncoding, CompactAtoms};
@@ -335,12 +336,26 @@ fn kept_residual_text(encoded: &super::KeptBytes, text: &str) -> Result<super::S
 /// one u32 each.
 const RECORD_INFERRED_NAME_AT: usize = 2 * size_of::<u32>();
 
-const CONSTANT_FIELD_UNDEFINED: u8 = 0; // AUDIT(TOD-2540 #28) open work order (do it, then delete this comment; never delete it unfixed): Replace the CONSTANT_FIELD_* u8 constants with one binary_tags! enum and delete these hand constants.
-const CONSTANT_FIELD_NULL: u8 = 1;
-const CONSTANT_FIELD_FALSE: u8 = 2;
-const CONSTANT_FIELD_TRUE: u8 = 3;
-const CONSTANT_FIELD_NUMBER: u8 = 4;
-const CONSTANT_FIELD_STRING: u8 = 5;
+/// The tag before a constant field's value: its payload-free kind, then the number's bits or
+/// the string's atom where the kind carries one.
+#[derive(Clone, Copy)]
+enum ConstantFieldTag {
+    Undefined,
+    Null,
+    False,
+    True,
+    Number,
+    String,
+}
+
+binary_tags!(ConstantFieldTag {
+    Undefined = 0,
+    Null = 1,
+    False = 2,
+    True = 3,
+    Number = 4,
+    String = 5,
+});
 
 /// A lowered instruction's fixed-width record: four `u16` fields and a `u32` immediate.
 const INSTRUCTION_FIELDS: usize = 4;

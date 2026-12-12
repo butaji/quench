@@ -7,7 +7,7 @@ use std::{
 
 use quench_test262::{
     AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestOutcome,
-    TestVariant, VariantOutcome, take_dynamic_source, take_execution_mode,
+    TestVariant, VariantOutcome, take_dynamic_source, take_execution_mode, test262_root,
 };
 
 fn main() -> ExitCode {
@@ -110,13 +110,7 @@ fn test_path(args: Vec<OsString>) -> Result<PathBuf, ExitCode> {
     Ok(path)
 }
 
-fn test262_root() -> PathBuf {
-    env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tests/test262"))
-}
-
 fn fail(message: String) -> ExitCode {
     eprintln!("FAIL: {message}");
     ExitCode::from(1)
-} // AUDIT(TOD-2545 #4) open work order (do it, then delete this comment; never delete it unfixed): move to one shared runner_support::test262_root (quench-test262 lib) and delete this copy.
+}

@@ -4,7 +4,7 @@
 
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
-use crate::modules::js::{arg, get, is_undefined, Context};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined};
 use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::util_shared_vm::validate_number;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
@@ -55,6 +55,12 @@ const DEFAULT_ENCODING: &str = "utf8";
 const SEARCH_FIRST: u8 = 0;
 const SEARCH_LAST: u8 = 1;
 const SEARCH_INCLUDES: u8 = 2;
+/// `compare`'s range arguments after `target`, in call order: each operand's start, then its end.
+/// `compare`'s operands (target, source), each with a range of two ends (start, end).
+const COMPARE_OPERANDS: usize = 2;
+const RANGE_ENDS: usize = 2;
+const COMPARE_RANGE_NAMES: [[&str; RANGE_ENDS]; COMPARE_OPERANDS] =
+    [["targetStart", "targetEnd"], ["sourceStart", "sourceEnd"]];
 
 fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
@@ -257,7 +263,7 @@ pub(crate) fn constructor(
     {
         return construct_view(c, args);
     }
-    let (second, third) = (arg(c, args, 1), arg(c, args, 2));
+    let (second, third) = (arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     from(c, first, second, third)
 }
 
@@ -267,7 +273,11 @@ pub(crate) fn static_from(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let (value, second, third) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (value, second, third) = (
+        arg(c, args, 0),
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+    );
     from(c, value, second, third)
 }
 
@@ -280,7 +290,7 @@ pub(crate) fn alloc(
     let size = arg(c, args, 0);
     let size = validate_size(c, size)?;
     let fill_value = arg(c, args, 1);
-    let encoding = arg(c, args, 2);
+    let encoding = arg(c, args, THIRD_ARGUMENT);
     alloc_filled(c, size, fill_value, encoding)
 }
 
@@ -293,7 +303,7 @@ pub(crate) fn copy_bytes_from(
 ) -> Result<RootId, RootedError> {
     let view = arg(c, args, 0);
     let offset = arg(c, args, 1);
-    let length = arg(c, args, 2);
+    let length = arg(c, args, THIRD_ARGUMENT);
     copy_view_bytes(c, view, offset, length)
 }
 
@@ -308,12 +318,31 @@ pub(crate) fn to_string(
         return binding::decode_bytes(c, &bytes, DEFAULT_ENCODING);
     }
     let start = arg(c, args, 1);
-    let end = arg(c, args, 2);
+    let end = arg(c, args, THIRD_ARGUMENT);
     let encoding = arg(c, args, 0);
     decode_range(c, &bytes, start, end, encoding)
 }
 
-/// `buf.compare(target[, targetStart[, targetEnd[, sourceStart[, sourceEnd]]]])`.  // AUDIT(TOD-2545 #11) open work order (do it, then delete this comment; never delete it unfixed): name the bound-argument literals (0, MAX_LENGTH and index slots 1-4) as one const table in this file.
+/// `compare`'s ranges, `[start, end]` for the target and then the source: a start defaults to 0
+/// under `MAX_LENGTH`, an end to its operand's length, which also caps it.
+fn compare_range_bounds(
+    c: &mut Context<'_>,
+    args: &[RootId],
+    lengths: [usize; COMPARE_OPERANDS],
+) -> Result<[[usize; RANGE_ENDS]; COMPARE_OPERANDS], RootedError> {
+    let mut bounds = [[0; RANGE_ENDS]; COMPARE_OPERANDS];
+    let mut position = 1;
+    for ((range, [start, end]), length) in bounds.iter_mut().zip(COMPARE_RANGE_NAMES).zip(lengths) {
+        *range = [
+            compare_bound(c, args, position, start, 0, MAX_LENGTH as usize)?,
+            compare_bound(c, args, position + 1, end, length, length)?,
+        ];
+        position += range.len();
+    }
+    Ok(bounds)
+}
+
+/// `buf.compare(target[, targetStart[, targetEnd[, sourceStart[, sourceEnd]]]])`.
 pub(crate) fn compare(
     c: &mut Context<'_>,
     this: RootId,
@@ -329,10 +358,8 @@ pub(crate) fn compare(
     }
     let target_length = length_of(c, target);
     let source_length = length_of(c, this);
-    let target_start = compare_bound(c, args, 1, "targetStart", 0, MAX_LENGTH as usize)?;
-    let target_end = compare_bound(c, args, 2, "targetEnd", target_length, target_length)?;
-    let source_start = compare_bound(c, args, 3, "sourceStart", 0, MAX_LENGTH as usize)?;
-    let source_end = compare_bound(c, args, 4, "sourceEnd", source_length, source_length)?;
+    let [[target_start, target_end], [source_start, source_end]] =
+        compare_range_bounds(c, args, [target_length, source_length])?;
     compare_ranges(
         c,
         this,
@@ -349,8 +376,8 @@ pub(crate) fn copy(
 ) -> Result<RootId, RootedError> {
     let target = arg(c, args, 0);
     let target_start = arg(c, args, 1);
-    let source_start = arg(c, args, 2);
-    let source_end = arg(c, args, 3);
+    let source_start = arg(c, args, THIRD_ARGUMENT);
+    let source_end = arg(c, args, FOURTH_ARGUMENT);
     copy_into(c, this, target, [target_start, source_start, source_end])
 }
 
@@ -363,8 +390,8 @@ pub(crate) fn fill(
     let (value, offset, end, encoding) = (
         arg(c, args, 0),
         arg(c, args, 1),
-        arg(c, args, 2),
-        arg(c, args, 3),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
     );
     fill_buffer(c, this, value, offset, end, encoding, true)
 }
@@ -376,7 +403,11 @@ pub(crate) fn write(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let string = arg(c, args, 0);
-    let (offset, count, encoding) = (arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
+    let (offset, count, encoding) = (
+        arg(c, args, 1),
+        arg(c, args, THIRD_ARGUMENT),
+        arg(c, args, FOURTH_ARGUMENT),
+    );
     write_string(c, this, string, offset, count, encoding)
 }
 
@@ -389,7 +420,7 @@ pub(crate) fn encoding_write(
     let encoding = encoding_data(c)?;
     let string = arg(c, args, 0);
     let offset = arg(c, args, 1);
-    let count = arg(c, args, 2);
+    let count = arg(c, args, THIRD_ARGUMENT);
     encoding_write_units(c, this, encoding, string, offset, count)
 }
 
@@ -403,7 +434,7 @@ fn search(
 ) -> Result<f64, RootedError> {
     let value = arg(c, args, 0);
     let offset = arg(c, args, 1);
-    let encoding = arg(c, args, 2);
+    let encoding = arg(c, args, THIRD_ARGUMENT);
     search_operands(c, buffer, value, offset, encoding, forward)
 }
 
@@ -417,7 +448,11 @@ pub(crate) fn numeric(
     let spec = accessors::ACCESSORS[number_of(c, data).unwrap_or_default() as usize];
     let length = length_of(c, this);
     let (value, offset, width_arg) = if spec.write {
-        (Some(arg(c, args, 0)), arg(c, args, 1), arg(c, args, 2))
+        (
+            Some(arg(c, args, 0)),
+            arg(c, args, 1),
+            arg(c, args, THIRD_ARGUMENT),
+        )
     } else {
         (None, arg(c, args, 0), arg(c, args, 1))
     };
