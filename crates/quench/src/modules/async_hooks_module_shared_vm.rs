@@ -2,7 +2,7 @@
 //! (`async_hooks_shared_vm`, `async_hook_registry_shared_vm`): `AsyncLocalStorage`,
 //! `AsyncResource`, `createHook`'s `AsyncHook`, and the execution context queries.
 use super::event_target_shared_vm::require_new;
-use crate::modules::js::{arg, get, is_nullish, is_undefined, Context};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, Context, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 
 /// The hook callbacks `AsyncHook` reads, in `initialize_hook`'s argument order.
@@ -118,7 +118,7 @@ pub(crate) fn run_in_async_scope(
     let function = arg(c, args, 0);
     super::async_hooks_shared_vm::enter_async_scope(c, receiver, &[function])?;
     let this = arg(c, args, 1);
-    let result = c.call_rooted(function, this, args.get(2..).unwrap_or_default());
+    let result = c.call_rooted(function, this, args.get(THIRD_ARGUMENT..).unwrap_or_default());
     let exited = super::async_hooks_shared_vm::exit_async_scope(c, receiver, &[]);
     exited.and(result)
 }
@@ -212,7 +212,7 @@ pub(crate) fn resource_static_bind(
     } else {
         None
     };
-    let this = arg(c, args, 2);
+    let this = arg(c, args, THIRD_ARGUMENT);
     let resource = new_resource(c, function, kind)?;
     resource_bind(c, resource, &[function, this])
 }

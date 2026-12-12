@@ -173,6 +173,9 @@ pub(crate) mod tee {
     pub(crate) const READ_AGAIN2: &str = "readAgainForBranch2";
 }
 
+/// `ReadableStreamDefaultTee` yields two branches.
+const TEE_BRANCHES: usize = 2;
+
 fn default_tee(c: &mut Context<'_>, stream: RootId) -> Outcome {
     let reader = default_reader(c, stream)?;
     let reader = slots(c, reader)?;
@@ -191,7 +194,7 @@ fn default_tee(c: &mut Context<'_>, stream: RootId) -> Outcome {
         put_flag(c, tee, name, false)?;
     }
     let undefined = c.undefined();
-    let mut branches = [undefined; 2];
+    let mut branches = [undefined; TEE_BRANCHES];
     for (index, (name, cancel)) in [
         (tee::BRANCH1, Member::TeeCancel1),
         (tee::BRANCH2, Member::TeeCancel2),

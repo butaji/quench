@@ -1,5 +1,5 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
-use crate::modules::js::{get, is_nullish, node_state, set};
+use crate::modules::js::{SEVENTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = node_state(context);
@@ -191,7 +191,7 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let receiver = args.first().copied().unwrap_or_else(|| context.undefined());
     let existing = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let values = (2..6)
+    let values = (THIRD_ARGUMENT..SEVENTH_ARGUMENT)
         .map(|index| {
             args.get(index)
                 .copied()

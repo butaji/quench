@@ -5,7 +5,7 @@ use super::errors;
 use super::state::{self, bits, change, raw_bits};
 use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, put, set_capture, Context, Outcome,
+    arg, call_method, captures, closure, get, put, set_capture, Context, Outcome, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -17,6 +17,8 @@ pub(crate) use construct::{
     on_constructed,
 };
 
+/// The `called` slot of `onDestroy`'s captures: `[stream, callback, called]`.
+const CALLED_CAPTURE: usize = 2;
 /// A stream's `_readableState` and `_writableState`, each when present (truthy).
 pub(crate) struct Halves {
     pub(crate) readable: Option<RootId>,
@@ -163,7 +165,7 @@ pub(crate) fn on_destroy(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
         return Ok(c.undefined());
     }
     let yes = c.boolean(true);
-    set_capture(c, 2, yes)?;
+    set_capture(c, CALLED_CAPTURE, yes)?;
     let error = arg(c, args, 0);
     let halves = Halves::of(c, stream)?;
     check_error(c, error, &halves)?;
@@ -331,7 +333,7 @@ pub(crate) fn error_or_destroy(
 
 /// `errorOrDestroy(stream, err, sync)`, as the destroy module exports it.
 pub(crate) fn error_or_destroy_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (stream, error, sync) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (stream, error, sync) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     let sync = c.truthy_rooted(sync)?;
     error_or_destroy(c, stream, error, sync)?;
     Ok(c.undefined())

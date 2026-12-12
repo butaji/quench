@@ -1,7 +1,7 @@
 //! `FileHandle` (`internal/fs/promises.js`): an `EventEmitter` owning one descriptor, whose
 //! methods are the promise API over it.
 
-use super::api::{self, Flavor};
+use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
 use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
@@ -224,7 +224,7 @@ fn close_handle(c: &mut Context<'_>, this: RootId) -> Outcome {
 
 /// The close `close` queued: settle, forget the pending close, and emit `'close'`.
 pub(crate) fn closed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [handle, promise] = crate::modules::js::captures::<2>(c)?;
+    let [handle, promise] = crate::modules::js::captures::<PAIR_CAPTURES>(c)?;
     let closing = classes::root(c, Root::HandleClosing)?;
     let undefined = c.undefined();
     c.set_property_rooted(handle, closing, undefined, handle)?;

@@ -1,5 +1,5 @@
 //! Net endpoint overloads select TCP ports or local paths before OS effects.
-use crate::modules::js::get;
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -11,9 +11,9 @@ pub(crate) fn normalize(
     let undefined = context.undefined();
     let first = args.first().copied().unwrap_or(undefined);
     let second = args.get(1).copied().unwrap_or(undefined);
-    let third = args.get(2).copied().unwrap_or(undefined);
+    let third = args.get(THIRD_ARGUMENT).copied().unwrap_or(undefined);
     let connecting = args
-        .get(3)
+        .get(FOURTH_ARGUMENT)
         .copied()
         .and_then(|root| context.rooted_value(root))
         .and_then(|value| value.as_bool())

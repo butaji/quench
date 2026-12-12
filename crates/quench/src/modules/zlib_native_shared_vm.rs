@@ -224,13 +224,15 @@ pub(crate) fn reset(
         Engine::reset,
     )
 }
+/// `params(level, strategy)` takes two arguments.
+const PARAMS_ARGUMENT_COUNT: usize = 2;
 /// `params(level, strategy)`.
 pub(crate) fn params(
     c: &mut Context<'_>,
     handle: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let mut values = [0; 2];
+    let mut values = [0; PARAMS_ARGUMENT_COUNT];
     for (value, arg) in values.iter_mut().zip(args) {
         *value = c.to_number(*arg)? as i32;
     }

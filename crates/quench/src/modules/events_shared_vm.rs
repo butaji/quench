@@ -3,7 +3,7 @@
 //! family on first use.
 
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, arg, get, node_state};
+use crate::modules::js::{Context, THIRD_ARGUMENT, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// The `events` module's static functions: (property, function name, operation, length).
@@ -402,7 +402,7 @@ pub(crate) fn strict_assign(
     let (object, key, value) = (
         arg(context, args, 0),
         arg(context, args, 1),
-        arg(context, args, 2),
+        arg(context, args, THIRD_ARGUMENT),
     );
     if !context.set_property_rooted(object, key, value, object)? {
         let name = context.to_string(key)?;

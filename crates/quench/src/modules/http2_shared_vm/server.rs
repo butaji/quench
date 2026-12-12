@@ -10,7 +10,9 @@ pub(super) use options::{initialize_options, tls_options, validate_session_optio
 
 use super::{Class, Slot, class, closure, get_slot, put_slot};
 use crate::modules::host_members::{captured, constructor, current, members};
-use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, put};
+use crate::modules::js::{
+    Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_undefined, put,
+};
 use crate::modules::stream_shared_vm::{
     emit, on, once, put_number, remove_listener, truthy_member,
 };
@@ -230,8 +232,8 @@ fn capture_rejection(
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     let (error, event) = (at(0), at(1));
     match c.string_text(event)?.as_deref() {
-        Some("stream") => reject_stream(c, error, at(2)),
-        Some("request") => reject_request(c, at(3)),
+        Some("stream") => reject_stream(c, error, at(THIRD_ARGUMENT)),
+        Some("request") => reject_request(c, at(FOURTH_ARGUMENT)),
         _ => reject_via_net_server(c, server, args),
     }
 }

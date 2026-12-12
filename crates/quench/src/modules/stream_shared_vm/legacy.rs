@@ -3,7 +3,9 @@
 use super::{
     define_methods, emit, intrinsic, listener_count, on, put_bool, remove_listener, Class, Key,
 };
-use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
+use crate::modules::js::{
+    arg, call_method, captures, closure, get, put, Context, Outcome, THIRD_ARGUMENT,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// `Stream(opts)`: `EventEmitter.call(this, opts)`.
@@ -252,7 +254,8 @@ pub(crate) fn prepend_listener(
 }
 
 pub(crate) fn prepend_listener_export(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let (emitter, event, listener) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
+    let (emitter, event, listener) =
+        (arg(c, args, 0), arg(c, args, 1), arg(c, args, THIRD_ARGUMENT));
     prepend_listener(c, emitter, event, listener)?;
     Ok(c.undefined())
 }
