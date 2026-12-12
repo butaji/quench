@@ -28,6 +28,18 @@ pub struct Slot {
 impl Slot {
     /// The values either of two paths reaches. An immediate names no record, so the join names
     /// the other side's records.
+    /// `self`, grown from `old` once too often, widened: its numbers to their widened ranges and
+    /// any word, its type widened; the sites it names stay, since they are finitely many.
+    pub fn widened(mut self, old: Self) -> Self {
+        if self.value != old.value {
+            self.value.reals = self.value.reals().widen(old.value.reals());
+            self.value.ints = old.value.ints.widen(self.value.ints);
+            self.value.word = AbstractWord::TOP;
+        }
+        self.ty = old.ty.widen(self.ty);
+        self
+    }
+
     pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
         let mut value = stage.join(self.value, other.value);
         let immediate = |slot: Self| slot.ty != Type::NEVER && slot.ty.is_subtype(Type::IMMEDIATE);
@@ -183,12 +195,7 @@ impl AbstractFrame {
     /// Widens every word that grew since `before` to any word (its type widens in `join`).
     pub fn widen(&mut self, before: &Self) {
         for (slot, old) in self.slots.iter_mut().zip(&before.slots) {
-            if slot.value != old.value {
-                slot.value.reals = slot.value.reals().widen(old.value.reals());
-                slot.value.ints = old.value.ints.widen(slot.value.ints);
-                slot.value.word = AbstractWord::TOP;
-            }
-            slot.ty = old.ty.widen(slot.ty);
+            *slot = slot.widened(*old);
         }
     }
 
