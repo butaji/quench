@@ -12,7 +12,7 @@ impl Heap {
         object: &Object,
         properties: &ValueArena,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
@@ -40,7 +40,7 @@ impl Heap {
         properties: &ValueArena,
         mut mark_leaf: impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
@@ -50,14 +50,9 @@ impl Heap {
             if last_proto.first_link(link) {
                 Self::push_fresh_prototype(last_proto, link.prototype(), work);
             }
-            object_roots(trace_kind, owner, object.shape(), false, work);
-            Some(narrows.map(|narrow| {
-                if Value::narrow_is_heap(narrow) {
-                    Value::from_narrow(narrow)
-                } else {
-                    Value::UNDEFINED
-                }
-            }))
+            let flags = ObjectTraceFlags::of(false, object.has_meta_descriptor());
+            object_roots(trace_kind, owner, object.shape(), flags, work);
+            Some(Self::narrow_inline_values(narrows))
         } else {
             Self::push_extras_roots(owner, object, work, object_roots, trace_kind, last_proto);
             object.inline_properties()
@@ -69,13 +64,26 @@ impl Heap {
         }
     }
 
+    #[inline(always)]
+    fn narrow_inline_values(
+        narrows: [u32; crate::value_vec::INLINE_PROPERTY_COUNT],
+    ) -> [Value; crate::value_vec::INLINE_PROPERTY_COUNT] {
+        narrows.map(|narrow| {
+            if Value::narrow_is_heap(narrow) {
+                Value::from_narrow(narrow)
+            } else {
+                Value::UNDEFINED
+            }
+        })
+    }
+
     /// The roots of an object the inline walk does not take: its prototype, its shape roots and
     /// the values its extras hold (`object_children_marking`'s extras branch).
     pub(super) fn push_extras_roots(
         owner: Value,
         object: &Object,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
@@ -84,7 +92,7 @@ impl Heap {
             trace_kind,
             owner,
             object.shape(),
-            object.was_used_as_prototype(),
+            ObjectTraceFlags::of(object.was_used_as_prototype(), object.has_meta_descriptor()),
             work,
         );
         object.visit_extras_roots(|value| work.push(value));
@@ -163,7 +171,7 @@ impl Heap {
         properties: &ValueArena,
         mut mark_string: impl FnMut(RecordId) -> bool,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {
@@ -274,7 +282,7 @@ impl Heap {
         function: &FunctionRecord,
         properties: &ValueArena,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {

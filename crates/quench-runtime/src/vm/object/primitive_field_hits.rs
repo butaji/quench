@@ -135,7 +135,7 @@ impl Vm {
         (self
             .object_data(tbl)
             .is_some_and(|d| !d.has_meta_descriptor())
-            && self.call_target(tbl).is_err())
+            && !self.is_callable(tbl))
         .then_some(tbl)
     }
 

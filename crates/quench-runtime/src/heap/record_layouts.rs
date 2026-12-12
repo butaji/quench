@@ -126,6 +126,9 @@ const _: () =
 const _: () = assert!(
     L::NATIVE_OBJECT_LAYOUT.meta_descriptor_flag == crate::value_vec::META_DESCRIPTOR_FLAG
 );
+const _: () = assert!(
+    L::NATIVE_OBJECT_LAYOUT.meta_descriptor_bits == crate::value_vec::META_DESCRIPTOR_BITS
+);
 const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.inline_property_count == INLINE_PROPERTY_COUNT);
 const _: () = assert!(L::NATIVE_OBJECT_LAYOUT.extras_tag == cell::NATIVE_OBJECT_EXTRAS_TAG);
 const _: () =

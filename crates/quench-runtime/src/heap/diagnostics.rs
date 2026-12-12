@@ -5,7 +5,7 @@ impl Heap {
     pub(super) fn debug_verify_full(
         &mut self,
         roots: &[Value],
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         closure_reads: Option<&dyn ClosureReadSource>,
         environment_reads: EnvironmentReads,
     ) {
@@ -33,7 +33,7 @@ impl Heap {
         &mut self,
         roots: &[Value],
         old_records: &[Value],
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     ) {
         let minor_marks = Self::snapshot_marks(&self.marks);
         let minor_record_marks = self.snapshot_record_marks();
@@ -75,7 +75,7 @@ impl Heap {
     fn mark_sequentially(
         &mut self,
         roots: &[Value],
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         closure_reads: Option<&dyn ClosureReadSource>,
         environment_reads: EnvironmentReads,
     ) {

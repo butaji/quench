@@ -69,8 +69,8 @@ use crate::bytecode::{
 use crate::heap::{
     CallSiteLocation, CallSiteName, CallSiteRecord, Cell, CollectionStorage, FunctionKind,
     FunctionRecord, GcTraceKind, Heap, IteratorConsumer, IteratorHelper, IteratorKind,
-    IteratorRecord, Native, Object, ProtoLink, ProxyKind, RootId, StackData, TypedArrayKind,
-    WeakHandle,
+    IteratorRecord, Native, Object, ObjectTraceFlags, ProtoLink, ProxyKind, RootId, StackData,
+    TypedArrayKind, WeakHandle,
 };
 use crate::host::{CapabilityId, Host, HostContext};
 use crate::staged::add_plan::{

@@ -6,7 +6,7 @@ impl Heap {
     pub(crate) fn collect_with_object_roots(
         &mut self,
         roots: impl IntoIterator<Item = Value>,
-        mut object_roots: impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        mut object_roots: impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
         closure_reads: Option<&dyn ClosureReadSource>,
         full: bool,
@@ -64,7 +64,7 @@ impl Heap {
     pub(super) fn mark_work(
         &mut self,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         parallel: Option<parallel_mark::ParallelMark<'_>>,
         ephemerons: &mut weak::EphemeronWork,
         trace_kind: GcTraceKind,
@@ -90,7 +90,7 @@ impl Heap {
     // Kept out of line: `collect_with_object_roots` then inlines one serial visit
     // (`mark_value`), and with it the children walks, as before parallel rounds existed.
     #[inline(never)]
-    pub(super) fn mark_work_in_rounds<R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)>(
+    pub(super) fn mark_work_in_rounds<R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>)>(
         &mut self,
         ctx: &mut MarkCtx<'_, '_, R>,
         parallel: parallel_mark::ParallelMark<'_>,
@@ -124,7 +124,7 @@ impl Heap {
         round_minimum: usize,
     ) -> bool
     where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         loop {
             if ROUNDS && ctx.work.len() > round_minimum {

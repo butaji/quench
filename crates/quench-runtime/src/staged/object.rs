@@ -184,7 +184,7 @@ pub(crate) fn recorded_shape<S: Stage>(stage: &mut S, word: S::Word) -> S::Word 
             !(OBJECT.inline_form
                 | OBJECT.extras_form
                 | OBJECT.narrow_form
-                | OBJECT.meta_descriptor_flag),
+                | OBJECT.meta_descriptor_bits),
         ),
     )
 }

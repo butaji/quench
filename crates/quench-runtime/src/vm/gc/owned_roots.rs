@@ -32,11 +32,8 @@ impl Vm {
             }
         }
         self.realm.promise.for_each_owned_edge(&mut own);
-        for (&owner, &descriptor) in &self.atom.meta_hooks.side_descriptors {
-            own(owner, descriptor);
-        }
         self.reuse.owned_root_count = owned_roots.len();
-        let external_roots = if full {
+        let mut external_roots = if full {
             Vec::new()
         } else {
             owned_roots
@@ -45,6 +42,20 @@ impl Vm {
                 .flat_map(|(_, edges)| edges.iter().copied())
                 .collect::<Vec<_>>()
         };
+        if !full {
+            self.append_minor_side_descriptor_roots(&mut external_roots);
+        }
         (owned_roots, external_roots)
+    }
+
+    fn append_minor_side_descriptor_roots(&self, external_roots: &mut Vec<Value>) {
+        for (&owner, &descriptor) in &self.atom.meta_hooks.side_descriptors {
+            if descriptor.heap_index().is_some()
+                && self.heap.is_old(owner)
+                && !self.heap.is_old(descriptor)
+            {
+                external_roots.push(descriptor);
+            }
+        }
     }
 }

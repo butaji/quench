@@ -114,7 +114,7 @@ impl Vm {
             })
             .filter(|value| {
                 !self.atom.meta_hooks.index_mutated
-                    && self.call_target(*value).is_err()
+                    && !self.is_callable(*value)
                     && self.object_data(*value).is_some()
             })
             .filter(|value| !self.prototype_chain_reaches(*value, target))
@@ -258,7 +258,9 @@ impl Vm {
                 .object_data(target)
                 .is_some_and(|d| !d.was_used_as_prototype() && !d.proto().is_null());
         for atom in undefined_atoms {
-            if !retain_nil || self.prototype_chain_defines_atom(target, atom) {
+            if !retain_nil
+                || (self.is_prototype_atom(atom) && self.prototype_chain_defines_atom(target, atom))
+            {
                 self.delete_typed_named_property(target, atom);
             } else {
                 self.note_nil_retained_on_object(target, atom);

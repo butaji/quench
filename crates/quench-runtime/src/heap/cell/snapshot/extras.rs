@@ -53,7 +53,6 @@ fn write_rare_extras(
         global_values: _,
         window_depth: _,
         value_keys: _,
-        is_meta_descriptor: _,
         sparse,
     } = rare;
     writer.bool(arguments_map.is_some());
@@ -202,7 +201,6 @@ fn read_rare_extras(
         global_values: None,
         window_depth: None,
         value_keys: None,
-        is_meta_descriptor: false,
         sparse,
     })
 }

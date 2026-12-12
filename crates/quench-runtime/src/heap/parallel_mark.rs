@@ -26,10 +26,10 @@ mod visit;
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
     ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
-    FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
-    PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
-    PromiseCell, PushedProtos, SlotArena, SmallParts, SymbolData, WasmGcRecord,
-    mark_bits, mark_word_if_new, weak,
+    FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, ObjectTraceFlags,
+    PARALLEL_MARK_MAX_THREADS, PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES,
+    ParallelObjectRootTrace, PromiseCell, PushedProtos, SlotArena, SmallParts, SymbolData,
+    WasmGcRecord, mark_bits, mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
@@ -109,8 +109,8 @@ unsafe impl Sync for ParallelMarkView<'_> {}
 /// What one worker marked and what it left for the collector (see the module documentation).
 #[derive(Default)]
 struct ParallelMarkBatch {
-    /// Shape roots, as `(owner, shape, prototype)`, without a shareable trace.
-    object_roots: Vec<(Value, u32, bool)>,
+    /// Shape roots, as `(owner, shape, flags)`, without a shareable trace.
+    object_roots: Vec<(Value, u32, ObjectTraceFlags)>,
     /// Function records whose closure environment edges the trace follows.
     closures: Vec<RecordId>,
     /// Environments reached whole, for the collector's serial visit.
@@ -183,6 +183,7 @@ impl<'heap> ParallelMarkView<'heap> {
             || !array.properties().holds_no_values()
             || !array.holds_only_int32_elements()
             || array.was_used_as_prototype()
+            || (roots.has_side_descriptors && array.has_meta_descriptor())
             || !roots.adds_nothing(trace_kind, array.shape())
             || self.ephemerons.awaits_key(value)
     }
@@ -227,7 +228,7 @@ impl Heap {
         parallel: ParallelMark<'_>,
         work: &mut Vec<Value>,
         left_to_collector: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,
@@ -254,13 +255,13 @@ impl Heap {
         &mut self,
         batch: ParallelMarkBatch,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
         trace_kind: GcTraceKind,
         environments: &mut EnvironmentTrace<'_>,
     ) {
-        for (owner, shape, prototype) in batch.object_roots {
-            object_roots(trace_kind, owner, shape, prototype, work);
+        for (owner, shape, flags) in batch.object_roots {
+            object_roots(trace_kind, owner, shape, flags, work);
         }
         for id in batch.closures {
             // SAFETY: a worker marked this occupied function record in the round just joined.

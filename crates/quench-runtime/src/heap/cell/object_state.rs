@@ -134,15 +134,18 @@ impl Object {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub(crate) fn is_meta_descriptor(&self) -> bool {
-        self.extras()
-            .and_then(ObjectExtras::rare)
-            .is_some_and(|rare| rare.is_meta_descriptor)
+        self.aux() & crate::value_vec::IS_META_DESCRIPTOR_FLAG != 0
     }
 
+    #[inline]
     pub(crate) fn mark_as_meta_descriptor(&mut self) {
-        self.extras_mut().rare_mut().is_meta_descriptor = true;
+        let aux = self.aux();
+        let next = aux | crate::value_vec::IS_META_DESCRIPTOR_FLAG;
+        if next != aux {
+            self.set_aux(next);
+        }
     }
 
     #[inline]
@@ -231,7 +234,7 @@ impl Object {
             & !(crate::value_vec::DICTIONARY_STORAGE
                 | crate::value_vec::STORAGE_FORM
                 | crate::value_vec::CONSTANT_FORM
-                | crate::value_vec::META_DESCRIPTOR_FLAG)
+                | crate::value_vec::META_DESCRIPTOR_BITS)
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).

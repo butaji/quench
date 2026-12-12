@@ -9,7 +9,7 @@ impl Heap {
     #[inline]
     pub(super) fn mark_value<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
     where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if let Some(record_id) = value.direct_object_index() {
             self.mark_direct_object(value, record_id, ctx);
@@ -33,7 +33,7 @@ impl Heap {
         record_id: u32,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if !self.object_records.mark(record_id) {
             return;
@@ -57,7 +57,7 @@ impl Heap {
     #[inline]
     fn mark_direct_array<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
     where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if !self.array_records.mark(record_id) {
             return;
@@ -87,7 +87,7 @@ impl Heap {
         record_id: u32,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if !self.function_records.mark(record_id) {
             return;
@@ -127,7 +127,7 @@ impl Heap {
     #[inline(never)]
     pub(super) fn mark_rare_value<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
     where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if let Some(record_id) = value.direct_iterator_index() {
             self.mark_iterator(value, record_id, ctx);
@@ -157,7 +157,7 @@ impl Heap {
         record_id: RecordId,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if !self.iterator_records.mark(record_id) {
             return;
@@ -184,7 +184,7 @@ impl Heap {
         record_id: RecordId,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if !self.collection_records.mark(record_id) {
             return;

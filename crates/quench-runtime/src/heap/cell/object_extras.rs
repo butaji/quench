@@ -69,8 +69,6 @@ pub(super) struct RareExtras {
     pub(super) global_values: Option<Box<global_values::GlobalValues>>,
     /// General non-string, non-dense value-keyed properties.
     pub(super) value_keys: Option<Box<ValueKeyMap>>,
-    /// Marked true when this object is attached as another object's meta-descriptor.
-    pub(super) is_meta_descriptor: bool,
     /// The index keys its dense elements leave out (`Object::sparse`).
     pub(super) sparse: Option<Box<crate::heap::SparseElements>>,
 }

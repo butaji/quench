@@ -26,30 +26,59 @@ pub enum GcTraceKind {
     VerifyFull,
 }
 
+/// Per-object flags passed to the GC object-root callback.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObjectTraceFlags(u8);
+
+impl ObjectTraceFlags {
+    const PROTOTYPE_BIT: u8 = 1 << 0;
+    const META_DESCRIPTOR_BIT: u8 = 1 << 1;
+
+    #[inline(always)]
+    pub const fn of(prototype: bool, meta_descriptor: bool) -> Self {
+        Self((prototype as u8) | ((meta_descriptor as u8) * Self::META_DESCRIPTOR_BIT))
+    }
+
+    #[inline(always)]
+    pub const fn is_prototype(self) -> bool {
+        self.0 & Self::PROTOTYPE_BIT != 0
+    }
+
+    #[inline(always)]
+    pub const fn has_meta_descriptor(self) -> bool {
+        self.0 & Self::META_DESCRIPTOR_BIT != 0
+    }
+}
+
 /// The object-root trace parallel markers call (`ParallelMarkView::mark_value`), and the
 /// shapes whose roots it has already added for every holder that is no prototype: a marker
 /// tests that bit inline and calls the trace only for a shape it does not hold. Empty where
 /// every holder must reach the trace (owned roots, or a verifying trace).
 pub(crate) struct ParallelObjectRootTrace<'a> {
-    pub(crate) trace: &'a (dyn Fn(GcTraceKind, Value, u32, bool, &mut Vec<Value>) + Sync + 'a),
+    pub(crate) trace:
+        &'a (dyn Fn(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>) + Sync + 'a),
     pub(crate) seen_shapes: &'a [std::sync::atomic::AtomicU64],
+    pub(crate) has_side_descriptors: bool,
 }
 
 impl ParallelObjectRootTrace<'_> {
-    /// Calls the trace unless `shape`'s roots are already added and the holder is no prototype.
+    /// Calls the trace unless `shape`'s roots are already added and the holder needs no per-owner lookup.
     #[inline(always)]
     pub(crate) fn append(
         &self,
         kind: GcTraceKind,
         owner: Value,
         shape: u32,
-        prototype: bool,
+        flags: ObjectTraceFlags,
         roots: &mut Vec<Value>,
     ) {
-        if !prototype && self.adds_nothing(kind, shape) {
+        if !flags.is_prototype()
+            && !(self.has_side_descriptors && flags.has_meta_descriptor())
+            && self.adds_nothing(kind, shape)
+        {
             return;
         }
-        (self.trace)(kind, owner, shape, prototype, roots);
+        (self.trace)(kind, owner, shape, flags, roots);
     }
 
     /// Whether the trace would add nothing for a holder of `shape` that is no prototype.

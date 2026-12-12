@@ -25,7 +25,7 @@ impl Heap {
         record_id: RecordId,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         // A full collection traces environments by what their readers read.
         // SAFETY: a direct environment Value names an initialized record while it is live.
@@ -51,7 +51,7 @@ impl Heap {
         record_id: RecordId,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         // The payload holds the references the object keeps: marking it pushes them.
         if self.wasm_gc_records.mark(record_id) {
@@ -70,7 +70,7 @@ impl Heap {
         record_id: RecordId,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         // A symbol holds no edges: marking it is the whole visit, and a weak key's ephemeron
         // is told that it is marked.
@@ -82,7 +82,7 @@ impl Heap {
     /// Marks an await state and its roots.
     pub(super) fn mark_await<R>(&mut self, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
     where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if !self.await_records.mark(record_id) {
             return;
@@ -98,7 +98,7 @@ impl Heap {
         record_id: RecordId,
         ctx: &mut MarkCtx<'_, '_, R>,
     ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         if !self.promise_records.mark(record_id) {
             return;
@@ -121,7 +121,7 @@ impl Heap {
     /// Marks a legacy heap cell (`mark_rare_value`), the last kind a value can be.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Remove mark_legacy_cell: ordinary objects have one representation, record space, so this legacy cell arm is deleted.
     pub(super) fn mark_legacy_cell<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
     where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        R: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
     {
         let Some(index) = value.legacy_heap_index().map(|value| value as usize) else {
             return;

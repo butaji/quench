@@ -15,6 +15,7 @@ pub(super) struct ParallelShapeTrace<'a> {
     pub(super) constructors: &'a [Value],
     pub(super) owned_roots: &'a OwnedRoots,
     pub(super) owned_root_filter: OwnedRootFilter,
+    pub(super) side_descriptors: &'a FxHashMap<Value, Value>,
     _shape_borrow: std::marker::PhantomData<&'a [Shape]>,
 }
 
@@ -151,6 +152,7 @@ pub(super) fn shape_trace_of<'a>(
     marked_shapes: &'a [AtomicU64],
     marked_constructor_shapes: &'a [AtomicU64],
     owned_roots: &'a OwnedRoots,
+    side_descriptors: &'a FxHashMap<Value, Value>,
 ) -> ParallelShapeTrace<'a> {
     ParallelShapeTrace {
         shapes: shapes.as_ptr(),
@@ -161,6 +163,7 @@ pub(super) fn shape_trace_of<'a>(
         constructors,
         owned_roots,
         owned_root_filter: OwnedRootFilter::new(owned_roots),
+        side_descriptors,
         _shape_borrow: std::marker::PhantomData,
     }
 }

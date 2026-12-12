@@ -11,7 +11,7 @@ struct CellEdges<'a, F> {
     last_proto: &'a mut PushedProtos,
 }
 
-impl<F: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>)> CellEdges<'_, F> {
+impl<F: FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>)> CellEdges<'_, F> {
     fn object(&mut self, object: &Object) {
         Heap::object_children(
             self.owner,
@@ -185,7 +185,7 @@ impl Heap {
         cell: &Cell,
         properties: &ValueArena,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         trace_kind: GcTraceKind,
         last_proto: &mut PushedProtos,
     ) {

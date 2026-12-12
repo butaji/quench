@@ -184,7 +184,7 @@ impl Heap {
     fn visit_remembered_owners(
         &self,
         work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         ephemerons: &mut weak::EphemeronWork,
     ) {
         let properties = &self.properties;
@@ -212,7 +212,7 @@ impl Heap {
     pub(super) fn trace_marks(
         &mut self,
         cycle: &mut Cycle,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         parallel_object_roots: Option<&ParallelObjectRootTrace<'_>>,
         environments: &mut EnvironmentTrace<'_>,
     ) {
@@ -239,7 +239,7 @@ impl Heap {
     pub(super) fn verify_marks(
         &mut self,
         cycle: &Cycle,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>),
         closure_reads: Option<&dyn ClosureReadSource>,
         environment_reads: EnvironmentReads,
     ) {

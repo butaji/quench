@@ -3,6 +3,11 @@
 use super::*;
 
 impl Vm {
+    #[inline]
+    pub(in crate::vm) fn is_callable(&self, callee: Value) -> bool {
+        self.heap.function(callee).is_some() || callee.as_known_closure().is_some()
+    }
+
     #[quench_macros::test_visible]
     pub(in crate::vm) fn call_target(&self, callee: Value) -> Result<CallTarget, JsError> {
         match self.heap.function(callee) {

@@ -15,8 +15,8 @@ use slot_words::{NARROW_VALUES_PER_WORD, narrow_slot, narrow_words};
 
 // The storage-form and integrity bits are the shared object encoding (`staged::object_encoding`).
 pub use crate::staged::object_encoding::{
-    DICTIONARY_STORAGE, EXOTIC_ACCESS, EXTRAS_FORM, FROZEN, INLINE_FORM, META_DESCRIPTOR_FLAG,
-    NARROW_FORM, NON_EXTENSIBLE, START_MASK,
+    DICTIONARY_STORAGE, EXOTIC_ACCESS, EXTRAS_FORM, FROZEN, INLINE_FORM, IS_META_DESCRIPTOR_FLAG,
+    META_DESCRIPTOR_BITS, META_DESCRIPTOR_FLAG, NARROW_FORM, NON_EXTENSIBLE, START_MASK,
 };
 pub const STORAGE_FORM: u32 = INLINE_FORM | EXTRAS_FORM | NARROW_FORM;
 /// An object whose values code holds as constants (`Object::mark_constant`, an own-constant
@@ -33,15 +33,15 @@ const SHAPE_MASK: u32 = !(DICTIONARY_STORAGE
     | EXOTIC_ACCESS
     | STORAGE_FORM
     | CONSTANT_FORM
-    | META_DESCRIPTOR_FLAG
+    | META_DESCRIPTOR_BITS
     | SHAPE_LIMIT_BITS);
 /// The auxiliary bits above `CONSTANT_FORM` no storage form uses (26): no shape reaches them.
 const SHAPE_LIMIT_BITS: u32 = 1 << 26;
-/// Shapes are numbered below `META_DESCRIPTOR_FLAG`.
-const SHAPE_LIMIT: u32 = META_DESCRIPTOR_FLAG - 1;
+/// Shapes are numbered below `IS_META_DESCRIPTOR_FLAG`.
+const SHAPE_LIMIT: u32 = IS_META_DESCRIPTOR_FLAG - 1;
 const _: () = assert!(
     CONSTANT_FORM & (STORAGE_FORM | DICTIONARY_STORAGE | EXOTIC_ACCESS) == 0
-        && META_DESCRIPTOR_FLAG
+        && META_DESCRIPTOR_BITS
             & (CONSTANT_FORM | STORAGE_FORM | DICTIONARY_STORAGE | EXOTIC_ACCESS)
             == 0
         && SHAPE_MASK == SHAPE_LIMIT
@@ -301,7 +301,7 @@ impl ValueVec {
     /// object's, so one comparison with a recorded shape proves all three.
     #[inline(always)]
     pub(crate) const fn exact_auxiliary(self) -> u32 {
-        self.auxiliary & !(STORAGE_FORM | CONSTANT_FORM | META_DESCRIPTOR_FLAG)
+        self.auxiliary & !(STORAGE_FORM | CONSTANT_FORM | META_DESCRIPTOR_BITS)
     }
 
     #[inline]

@@ -38,12 +38,16 @@ impl Visit<'_> {
 /// deferred to the collector in `deferred` (`ParallelMarkBatch::object_roots`).
 pub(super) fn object_roots_sink<'a>(
     parallel: Option<&'a ParallelObjectRootTrace<'_>>,
-    deferred: &'a mut Vec<(Value, u32, bool)>,
-) -> impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>) + 'a {
-    move |kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
+    deferred: &'a mut Vec<(Value, u32, ObjectTraceFlags)>,
+) -> impl FnMut(GcTraceKind, Value, u32, ObjectTraceFlags, &mut Vec<Value>) + 'a {
+    move |kind: GcTraceKind,
+          owner: Value,
+          shape: u32,
+          flags: ObjectTraceFlags,
+          roots: &mut Vec<Value>| {
         match parallel {
-            Some(trace) => trace.append(kind, owner, shape, prototype, roots),
-            None => deferred.push((owner, shape, prototype)),
+            Some(trace) => trace.append(kind, owner, shape, flags, roots),
+            None => deferred.push((owner, shape, flags)),
         }
     }
 }

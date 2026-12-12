@@ -136,9 +136,9 @@ fn collect_traced_heap(
     let parallel_trace = |trace_kind: GcTraceKind,
                           owner: Value,
                           shape: u32,
-                          prototype: bool,
+                          flags: ObjectTraceFlags,
                           roots: &mut Vec<Value>| {
-        shape_trace.append(trace_kind, owner, shape, prototype, roots);
+        shape_trace.append(trace_kind, owner, shape, flags, roots);
     };
     let parallel_object_roots = crate::heap::ParallelObjectRootTrace {
         trace: &parallel_trace,
@@ -147,6 +147,7 @@ fn collect_traced_heap(
         } else {
             &[]
         },
+        has_side_descriptors: !shape_trace.side_descriptors.is_empty(),
     };
     let closure_reads = ProgramClosureReads {
         programs,
@@ -154,8 +155,8 @@ fn collect_traced_heap(
     };
     let finalization_jobs = heap.collect_with_object_roots(
         roots,
-        |trace_kind, owner, shape, prototype, roots| {
-            shape_trace.append(trace_kind, owner, shape, prototype, roots);
+        |trace_kind, owner, shape, flags, roots| {
+            shape_trace.append(trace_kind, owner, shape, flags, roots);
         },
         Some(&parallel_object_roots),
         Some(&closure_reads),
@@ -192,6 +193,7 @@ impl Vm {
             &marked_shape_bits,
             &marked_constructor_shape_bits,
             owned_roots,
+            &self.atom.meta_hooks.side_descriptors,
         );
         collect_traced_heap(
             &mut self.heap,
