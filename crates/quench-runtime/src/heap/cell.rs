@@ -97,6 +97,7 @@ pub use iterator_cells::IteratorExt;
 pub use iterator_cells::IteratorHelper;
 pub use iterator_cells::IteratorKind;
 pub(crate) use iterator_cells::IteratorZipMode;
+pub(crate) use object_extras::DescriptorHooks;
 use object_extras::ObjectExtras;
 use object_extras::PrototypeLookupState;
 use object_extras::RareExtras;

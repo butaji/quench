@@ -148,6 +148,24 @@ impl Object {
     }
 
     #[inline]
+    pub(crate) fn descriptor_hooks(&self) -> Option<DescriptorHooks> {
+        self.extras()?.rare()?.descriptor_hooks
+    }
+
+    pub(crate) fn set_descriptor_hooks(&mut self, hooks: DescriptorHooks) {
+        self.extras_mut().rare_mut().descriptor_hooks = Some(hooks);
+    }
+
+    pub(crate) fn drop_descriptor_hooks(&mut self) {
+        if let Some(rare) = self
+            .extras_mut_existing()
+            .and_then(ObjectExtras::rare_mut_existing)
+        {
+            rare.descriptor_hooks = None;
+        }
+    }
+
+    #[inline]
     pub(crate) fn value_key_get(&self, norm: NormalizedKey) -> Option<Value> {
         self.extras()?.rare()?.value_keys.as_deref()?.get(norm)
     }
