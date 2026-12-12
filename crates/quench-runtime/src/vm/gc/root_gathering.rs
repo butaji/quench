@@ -81,6 +81,7 @@ impl Vm {
             self.reuse.entry_pair,
             self.reuse.await_state,
         ]);
+        roots.extend([self.proto.string_meta, self.proto.number_meta]);
     }
 
     fn append_global_lexical_roots(&self, roots: &mut Vec<Value>) {
