@@ -223,7 +223,6 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         &mut self,
         stage: &mut Guided<S>,
         object: GuidedWord<S>,
-        atom: u32,
         site: u16,
         value: GuidedWord<S>,
         hint: (u32, u16),
@@ -232,7 +231,6 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         self.inner.field_store_hinted(
             stage.inner(),
             inner::<S>(object),
-            atom,
             site,
             inner::<S>(value),
             hint,
@@ -269,15 +267,9 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
             .math_call(stage.inner(), inner::<S>(callee), arguments, count)
             .map(top::<S>)
     }
-    fn sink_store(
-        &mut self,
-        stage: &mut Guided<S>,
-        atom: u32,
-        site: u16,
-        value: GuidedWord<S>,
-    ) -> Option<()> {
+    fn sink_store(&mut self, stage: &mut Guided<S>, site: u16, value: GuidedWord<S>) -> Option<()> {
         self.inner
-            .sink_store(stage.inner(), atom, site, inner::<S>(value))
+            .sink_store(stage.inner(), site, inner::<S>(value))
     }
     fn field_store_bound(
         &mut self,
@@ -309,15 +301,6 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
     }
     fn store_admitted(&mut self, stage: &mut Guided<S>, miss: S::Miss) -> Option<()> {
         self.inner.store_admitted(stage.inner(), miss)
-    }
-    fn store_admission(
-        &mut self,
-        stage: &mut Guided<S>,
-        miss: S::Miss,
-    ) -> Option<Option<GuidedCond<S>>> {
-        self.inner
-            .store_admission(stage.inner(), miss)
-            .map(|cond| cond.map(top_cond::<S>))
     }
     fn delete_property(
         &mut self,

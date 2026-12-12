@@ -15,9 +15,13 @@ pub(crate) struct ObjectExtrasHead<Inline, Elements> {
     pub(crate) inline_properties: Inline,
     /// An array's storage position, displaced from its first payload word.
     pub(crate) arena_start: u32,
-    /// An array's element backing, displaced from its payload word (`ArrayObject`); empty for any
-    /// other object.
+    /// The object's indexed store (`Object::elements`): an array's backing displaced from its
+    /// payload word, any other object's own.
     pub(crate) elements: Elements,
+    /// What has been recorded about the object's properties beside its shape (`ElementFacts`);
+    /// bits are set once and never cleared. In the head so a native store reads whether a
+    /// present element may be replaced in place (`elements::object_writable_header`).
+    pub(crate) element_facts: u8,
 }
 
 /// The head with the stencil's words: the inline values as words, the element backing as two words.

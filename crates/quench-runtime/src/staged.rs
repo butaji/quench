@@ -28,7 +28,11 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+pub mod abstract_objects;
+#[cfg(not(stencil_build))]
 pub mod abstract_program;
+#[cfg(not(stencil_build))]
+pub mod abstract_realm;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
 #[cfg(not(stencil_build))]

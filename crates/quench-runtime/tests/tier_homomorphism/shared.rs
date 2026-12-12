@@ -77,6 +77,7 @@ fn arithmetic(
         domain,
         overflow,
         zero,
+        mode: quench_runtime::staged::numeric::ArithmeticMode::Canonical,
     })
 }
 

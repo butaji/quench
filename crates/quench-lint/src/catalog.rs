@@ -23,6 +23,11 @@ pub const LANE_DECODERS: [&str; 3] = ["Flow", "Value", "Local"];
 pub const JS: &str = "js";
 /// The `step` value of a lane step whose result the lane writes back (a call-out row).
 pub const RESULT_STEP: &str = "LaneResult";
+/// The column naming an opcode's tier traits.
+pub const TRAITS: &str = "traits";
+/// The trait of a lane view's synthetic record, which the bytecode validator refuses in any
+/// program: native code is compiled from bytecode, so it never meets one.
+pub const LANE_RECORD: &str = "LANE_RECORD";
 
 /// One opcode of the table: the idents each column of its row declares.
 pub struct Row {
@@ -35,6 +40,13 @@ impl Row {
     /// Whether the row declares `column`.
     pub fn declares(&self, column: &str) -> bool {
         self.columns.contains_key(column)
+    }
+
+    /// Whether `column` declares `value` among its values.
+    pub fn holds(&self, column: &str, value: &str) -> bool {
+        self.columns
+            .get(column)
+            .is_some_and(|values| values.iter().any(|held| held == value))
     }
 
     /// The first value `column` declares.

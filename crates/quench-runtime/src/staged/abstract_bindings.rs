@@ -147,7 +147,10 @@ impl Abstract {
         let stored = self.bindings().cells.get(&binding).copied();
         let start = match self.bindings().scopes.initial(binding) {
             _ if self.escaped() => return Slot::ANY,
-            Initial::Host => return Slot::ANY,
+            Initial::Host => match binding {
+                Binding::Name(atom) => return self.realm_global(atom).unwrap_or(Slot::ANY),
+                Binding::Slot { .. } => return Slot::ANY,
+            },
             Initial::Nothing => Slot::UNSET,
             Initial::Undefined => {
                 let (value, ty) = constant_word(Constant::untyped(Value::UNDEFINED));
@@ -262,6 +265,22 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         let value = self.operand(source);
         stage.bind(binding, value);
         answer(value)
+    }
+
+    /// A field definition is the abstract VM's definition (`Abstract::define`).
+    fn protocol(
+        &mut self,
+        stage: &mut Abstract,
+        step: super::Protocol,
+        [value, object]: [Option<Register>; 2],
+    ) -> Option<(AbstractValue, Type)> {
+        match step {
+            super::Protocol::Class(super::protocol_classes::ClassStep::DefineField { atom, .. }) => {
+                stage.define(self.operand(object), atom, self.operand(value));
+                answer(Slot::ANY)
+            }
+            _ => None,
+        }
     }
 
     /// `LoadNameCall` of a global: its binding, called with an `undefined` receiver.

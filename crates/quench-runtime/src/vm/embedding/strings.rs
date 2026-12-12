@@ -3,57 +3,15 @@
 use super::*;
 
 impl Vm {
-    pub(crate) fn embedding_string_units(&self, root: RootId) -> Result<Option<Vec<u16>>, JsError> {
-        let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| text.units().to_vec()))
-    }
-
-    pub(crate) fn embedding_string_utf8(&self, root: RootId) -> Result<Option<Vec<u8>>, JsError> {
-        let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| text.units().to_utf8()))
-    }
-
-    pub(crate) fn embedding_string_utf8_length(
+    /// `read` of the code units of the string at `root`, read in place; `None` denotes a
+    /// non-string.
+    pub(crate) fn embedding_string_units_with<R>(
         &self,
         root: RootId,
-    ) -> Result<Option<usize>, JsError> {
+        read: impl FnOnce(crate::vm::wtf16::Units<'_>) -> R,
+    ) -> Result<Option<R>, JsError> {
         let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| text.units().utf8_len()))
-    }
-
-    /// Whether `accept(index, unit, length)` holds for every code unit of the string at `root`;
-    /// `None` denotes a non-string.
-    pub(crate) fn embedding_string_units_all(
-        &self,
-        root: RootId,
-        mut accept: impl FnMut(usize, u16, usize) -> bool,
-    ) -> Result<Option<bool>, JsError> {
-        let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| {
-            let units = text.units();
-            let length = units.len();
-            units
-                .iter()
-                .enumerate()
-                .all(|(index, unit)| accept(index, unit, length))
-        }))
-    }
-
-    /// The index of the first code unit of the string at `root` above `limit`, or its length
-    /// when none is; `None` denotes a non-string.
-    pub(crate) fn embedding_string_units_within(
-        &self,
-        root: RootId,
-        limit: u16,
-    ) -> Result<Option<usize>, JsError> {
-        let value = self.embedding_value(root)?;
-        Ok(self.heap.string(value).map(|text| {
-            let units = text.units();
-            units
-                .iter()
-                .position(|unit| unit > limit)
-                .unwrap_or(units.len())
-        }))
+        Ok(self.heap.string(value).map(|text| read(text.units())))
     }
 
     pub(crate) fn embedding_string_text(&self, root: RootId) -> Result<Option<String>, JsError> {

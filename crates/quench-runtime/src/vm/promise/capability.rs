@@ -38,7 +38,7 @@ impl Vm {
         self.install_species(promise, |vm| {
             vm.realm_native_value(Native::PromiseSpeciesGetter, global, method_realm.is_none())
         })?;
-        self.set_builtin_value_named(global, "Promise", promise)
+        self.set_builtin_value_named(global, crate::vm::native_rows::Holder::PromiseConstructor.global_name(), promise)
     }
 
     fn register_promise_intrinsics(&mut self, global: Value, promise: Value, prototype: Value) {

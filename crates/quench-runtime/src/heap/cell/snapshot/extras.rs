@@ -12,9 +12,9 @@ pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> Snapsh
                 arena_start,
                 // Every object's elements are written after its header (`write_object`).
                 elements: _,
+                element_facts,
             },
         prototype_lookup: lookup,
-        element_facts,
         // A restored heap gives each prototype a new watch (`Heap::register_restored_prototypes`).
         watch: _,
         rare,
@@ -29,14 +29,14 @@ pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> Snapsh
     prototype_lookup::write(writer, *lookup);
     writer.values(&inline_properties.0);
     writer.u32(*arena_start);
-    write_rare_extras(writer, rare, element_facts)
+    write_rare_extras(writer, rare, ElementFacts(*element_facts))
 }
 
 /// The rare fields of an object's extras, in the order the snapshot holds them.
 fn write_rare_extras(
     writer: &mut Writer,
     rare: &RareExtras,
-    element_facts: &ElementFacts,
+    element_facts: ElementFacts,
 ) -> SnapshotResult<()> {
     let RareExtras {
         arguments_map,
@@ -161,9 +161,9 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
             inline_properties,
             arena_start,
             elements: Default::default(),
+            element_facts: element_facts.0,
         },
         prototype_lookup,
-        element_facts,
         watch: Default::default(),
         rare: Some(Box::new(rare)),
     })

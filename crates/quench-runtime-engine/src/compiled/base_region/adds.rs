@@ -4,8 +4,7 @@
 //! helper step behind the row (`DefineField`, which has one) or leaves at the instruction (a store,
 //! which has none, `Step::Guard`).
 //!
-//! Facts the row relies on rather than checks: that no method cache names the atom (`Known::stores_in_place`,
-//! a Stable fact the body holds, `Decoded::atom`) and, for a store, that the receiver's prototype
+//! Facts the row relies on rather than checks: for a store, that the receiver's prototype
 //! chain holds no setter or read-only name for it, proved for one prototype link (`AddSite::link`),
 //! which the row tests per receiver; a layout change of a prototype on that chain retires the code
 //! (`Add::chain`).
@@ -92,10 +91,10 @@ pub(crate) fn of(known: Known, instruction: WideInstruction) -> Option<Add> {
     if !(defines || stores) || instruction.result_flags() != 0 {
         return None;
     }
-    let atom = instruction.atom_index();
-    if !known.stores_in_place(atom) {
+    if !known.stores {
         return None;
     }
+    let atom = instruction.atom_index();
     let site = adds(instruction.cache_site_index(), atom, !defines)?;
     Some(Add {
         site,

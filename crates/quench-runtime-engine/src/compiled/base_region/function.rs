@@ -52,9 +52,6 @@ pub(crate) struct Body {
     pub(crate) frames: Vec<InlinedCall>,
     /// The Stable facts it folded, which its publication subscribes.
     pub(crate) stable: Box<[GlobalFact]>,
-    /// The atoms its stores run in place for, held unnamed by method caches (a Stable fact): a
-    /// cache naming one retires the body (`StableFacts::atoms`).
-    pub(crate) atoms: Box<[Atom]>,
     /// The exact shapes of the holders whose values its folded reads hold (a Stable fact): a change
     /// of a value a prototype of one holds retires the body (`StableFacts::holders`).
     pub(crate) holders: Box<[u32]>,

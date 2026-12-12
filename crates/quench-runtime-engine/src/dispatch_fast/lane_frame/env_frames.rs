@@ -386,7 +386,7 @@ pub(super) unsafe fn global_lexical_assign_in_lane(
     unsafe { vm(cx) }.global_lexical_assign_declared(code, declaration, statics, value)
 }
 
-/// The store of `value` to the global object's own writable data field `atom` that `hint` names
+/// The store of `value` to the global object's own writable data field that `hint` names
 /// (`GlobalFrame::global_write`): it runs no guest code, and `false` where the hint misses.
 ///
 /// # Safety
@@ -394,9 +394,8 @@ pub(super) unsafe fn global_lexical_assign_in_lane(
 pub(super) unsafe fn global_name_store(
     cx: *mut LaneContext,
     hint: quench_runtime::vm::FieldCache,
-    atom: u32,
     value: Value,
 ) -> bool {
     let vm = unsafe { vm(cx) };
-    vm.hinted_own_field_store_hit(hint, vm.realm.globals, atom, value)
+    vm.hinted_own_field_store_hit(hint, vm.realm.globals, value)
 }

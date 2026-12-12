@@ -349,6 +349,9 @@ impl Traits {
     /// (`row_context`). Tagged: `Move`, `LoadConst`, `LoadLocal`, `StoreLocal`, `Jump`, `Return`, `Call`,
     /// `CallKnown`, `GetIndex`, `MakeArray`, `DefineArrayElement`.
     pub const WASM_LOWERED: Self = Self(0, 1 << 22);
+    /// A lane view's synthetic record, which no bytecode holds and the validator refuses: the edges from
+    /// the interpreter into native code. Tagged: `TierPrologue`, `BodyEntry`.
+    pub(crate) const LANE_RECORD: Self = Self(0, 1 << 23);
 
     #[inline(always)]
     pub const fn has(self, other: Self) -> bool {

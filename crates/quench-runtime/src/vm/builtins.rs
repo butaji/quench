@@ -256,7 +256,7 @@ impl Vm {
             string,
             super::native_rows::Holder::StringConstructor,
         )?;
-        self.global(program, "String", string)?;
+        self.global(program, crate::vm::native_rows::Holder::StringConstructor.global_name(), string)?;
         self.install_iterator_self(program)?;
         self.install_native_rows(
             program,

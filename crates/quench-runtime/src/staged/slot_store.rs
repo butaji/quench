@@ -74,10 +74,8 @@ fn recorded_word<S: Stage>(
     Some(word)
 }
 
-/// Whether a store admits in place: `specialized` is the dispatch's word that the run stores specialized (a run
-/// that does not leaves), and the atom at the next site hole stays numbered. That no method cache names the atom
-/// is a Stable fact the code holds (`held_atoms`): naming it retires the code, and a run already inside learns
-/// that from the invalidation word its rows test after a call, so no bitset is read here.
+/// Whether a store admits in place: the dispatch word `specialized` says the run stores specialized
+/// (a run that does not leaves). It takes the atom at the next site hole, so the hole stays numbered.
 #[allow(dead_code)] // the stencil rows' admission; the interpreter's stores hold no per-store test
 #[inline(always)]
 pub(crate) fn store_admitted<S: Stage>(

@@ -60,7 +60,7 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
     let (shape, slot) = install_int32_slot_cache(&mut vm, receiver, atom, site);
     widen_slot_to_number(&mut vm, &program, receiver, (atom, site), (shape, slot));
     write_numbers_through_pointer(&mut vm, &program, receiver, (atom, site));
-    check_reference_barrier(&mut vm, &program, receiver, (atom, site), slot);
+    check_reference_barrier(&mut vm, &program, receiver, site, slot);
 }
 
 /// Records the receiver's `value` slot as the site's cache and proves that slot is `INT32`.
@@ -146,13 +146,13 @@ fn check_reference_barrier(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    (atom, site): (u32, u16),
+    site: u16,
     slot: usize,
 ) {
     let hint = vm.field_cache_entry(site);
     let child = vm.object();
     assert!(
-        !vm.hinted_primary_field_store_hit::<true>(hint, receiver, atom, child),
+        !vm.hinted_primary_field_store_hit::<true>(hint, receiver, child),
         "the hinted no-log store must defer a reference barrier"
     );
     let record = receiver.direct_object_index().unwrap();

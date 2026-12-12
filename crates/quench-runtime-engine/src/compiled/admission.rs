@@ -260,37 +260,6 @@ pub(crate) fn retire_after_native(vm: &quench_runtime::vm::Vm, handed: impl FnOn
     }
 }
 
-/// Where a function's lane body comes from (`route_for_lane`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum LaneRoute {
-    /// The program's loaded AOT image serves it (`install_ahead_lane_body`): no warm-up, no runtime tier.
-    Ahead,
-    /// The stencil tier stitches it at once (`--b-jit`).
-    Base,
-    /// The lane body tier plans it (`LanePlan` and the gates after it).
-    Lane,
-}
-
-/// The facts `route_for_lane` reads.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct LaneRouteFacts {
-    /// The function's program has a loaded AOT image.
-    pub(crate) ahead_image: bool,
-    /// The process runs the stencil tier only (`jit_mode::base_only`).
-    pub(crate) base_only: bool,
-}
-
-/// The route of a function's lane body: the specializer decides it, as it decides each unit after.
-pub(crate) fn route_for_lane(facts: LaneRouteFacts) -> LaneRoute {
-    if facts.ahead_image {
-        LaneRoute::Ahead
-    } else if facts.base_only {
-        LaneRoute::Base
-    } else {
-        LaneRoute::Lane
-    }
-}
-
 /// How a callee would run: inlined into a lane unit under the call's `CalleeBinding`, or called
 /// frameless.
 #[derive(Clone, Copy)]

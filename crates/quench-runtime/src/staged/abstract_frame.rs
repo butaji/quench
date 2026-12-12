@@ -26,12 +26,17 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// The values either of two paths reaches.
+    /// The values either of two paths reaches. An immediate names no record, so the join names
+    /// the other side's records.
     pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
-        Self {
-            value: stage.join(self.value, other.value),
-            ty: self.ty.join(other.ty),
+        let mut value = stage.join(self.value, other.value);
+        let immediate = |slot: Self| slot.ty != Type::NEVER && slot.ty.is_subtype(Type::IMMEDIATE);
+        match (immediate(self), immediate(other)) {
+            (true, false) => value.points = other.value.points,
+            (false, true) => value.points = self.value.points,
+            _ => {}
         }
+        Self { value, ty: self.ty.join(other.ty) }
     }
 
     /// A register no path has defined: what the solve starts from.
@@ -118,7 +123,7 @@ impl AbstractFrame {
         }
     }
 
-    fn slot(&self, register: Register) -> Slot {
+    pub(super) fn slot(&self, register: Register) -> Slot {
         self.slots
             .get(usize::from(register))
             .copied()
@@ -126,7 +131,7 @@ impl AbstractFrame {
     }
 
     /// A register's slot, or a constant operand's as the stage resolved it (`Abstract::constant_operand`).
-    fn operand_slot(&self, operand: Operand) -> Option<Slot> {
+    pub(super) fn operand_slot(&self, operand: Operand) -> Option<Slot> {
         match operand.kind()? {
             OperandKind::Register => Some(self.slot(operand.payload())),
             OperandKind::Constant => self.pooled(operand).map(|constant| {
@@ -219,6 +224,9 @@ fn int_type(value: AbstractValue) -> Type {
 }
 
 impl Frame<Abstract> for AbstractFrame {
+    fn this_value(&mut self, _stage: &mut Abstract) -> Option<(AbstractValue, Type)> {
+        Some((self.this.value, self.this.ty))
+    }
     type Fact = Type;
     type Control = AbstractControl;
 
@@ -445,27 +453,6 @@ impl super::PropertyFrame<Abstract> for AbstractFrame {
     }
 }
 
-impl super::ElementFrame<Abstract> for AbstractFrame {}
-/// An allocation is a record of its site (`Abstract::allocate`); a closure is a function, a
-/// concatenation a string, any other literal an object.
-impl super::AllocationFrame<Abstract> for AbstractFrame {
-    fn allocate_value(
-        &mut self,
-        stage: &mut Abstract,
-        destination: Register,
-        allocation: super::Allocation,
-        _proof: (),
-    ) -> Option<AbstractValue> {
-        let value = stage.allocate(self.at, allocation);
-        let ty = match allocation {
-            super::Allocation::Closure { .. } => Type::language(crate::ValueType::Function),
-            super::Allocation::Concat { .. } => Type::language(crate::ValueType::String),
-            _ => Type::language(crate::ValueType::Object),
-        };
-        self.write(stage, destination, value, ty);
-        Some(value)
-    }
-}
 impl super::GlobalFrame<Abstract> for AbstractFrame {}
 /// A call is the driver's to realize (`abstract_program`): the row's decoded site is recorded and
 /// its result defined there.
@@ -481,4 +468,3 @@ impl super::CallFrame<Abstract> for AbstractFrame {
     }
 }
 impl super::EnvironmentFrame<Abstract> for AbstractFrame {}
-impl super::NumericFrame<Abstract> for AbstractFrame {}

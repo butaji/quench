@@ -201,16 +201,12 @@ impl FieldSites {
     }
 }
 
-/// Method call sites' entries and the atoms they read.
+/// Method call sites' entries.
 #[quench_macros::test_visible]
 #[derive(Default)]
 pub struct MethodSites {
     pub(super) caches: method_cache::MethodCacheTable,
     pub(super) megamorphic: Vec<MethodCacheSet>,
-    pub cache_atoms: method_cache::MethodCacheAtoms,
-    /// The inline method-cache sites that may hold an entry for each atom: a superset, pushed
-    /// when a site first records the atom, so invalidating an atom visits only its sites.
-    pub(super) cache_sites: FxHashMap<Atom, Vec<u32>>,
 }
 
 /// Job queue state: the running queue's programs and flags, async waiters and kept-alive targets.

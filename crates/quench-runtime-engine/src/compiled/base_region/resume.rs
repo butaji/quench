@@ -280,7 +280,7 @@ mod tests {
         let known = Known {
             program,
             stitch: &crate::compiled::tier_policy::STATIC_ROWS.stitch,
-            stores: None,
+            stores: false,
             reads: None,
             adds: None,
             names: None,

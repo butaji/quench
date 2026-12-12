@@ -84,20 +84,17 @@ impl Vm {
     }
 
     /// `Set(R, "lastIndex", value, true)`, stored in its slot when it is an own writable data
-    /// property no method cache can observe.
+    /// property.
     pub(super) fn store_regexp_last_index(
         &mut self,
         p: &ResidualProgram,
         receiver: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        let last_index = self.atom.runtime.last_index;
-        if !self.method_caches_may_name(last_index)
-            && let Some(slot) = self.regexp_last_index_slot(receiver)
-        {
+        if let Some(slot) = self.regexp_last_index_slot(receiver) {
             self.heap.property_set(receiver, slot, value);
             return Ok(());
         }
-        self.set_property_with_program_mode(p, receiver, last_index, value, true)
+        self.set_property_with_program_mode(p, receiver, self.atom.runtime.last_index, value, true)
     }
 }

@@ -70,8 +70,6 @@ pub struct StableFacts {
     /// The chains it read those values through, whose prototypes' layouts it holds
     /// (`Heap::subscribe_prototype_chain`).
     pub chains: Box<[crate::code_dependencies::PrototypeChain]>,
-    /// Atoms it stores without a method-cache test (`MethodCacheAtoms::readers`).
-    pub atoms: Box<[Atom]>,
     /// Global cells whose values it holds (`heap::subscribe_global_value`).
     pub globals: Box<[crate::heap::GlobalFact]>,
     /// The heap identities its code names (`Lowering::is_identity`), which its publication keeps alive.

@@ -1,7 +1,9 @@
 //! Dense array views: the backing an access reads or replaces through, proved once, and the
 //! element reads and replacements through it.
 
-use super::backing::{flagged_backing, writable_array_backing};
+use super::backing::{
+    header_backing, indexed_backing, object_writable_header, writable_array_backing,
+};
 use super::write::{replace_element, replace_uncounted_element};
 use super::*;
 
@@ -33,25 +35,42 @@ pub struct DenseView<W> {
     pub origin: Option<W>,
 }
 
-/// The view of the direct array `base` among the array records at `records`, writable where
-/// `writable`, of a wide or a double backing (`DenseView::double`): `None` (leaving at `miss`)
+/// The view of `base`'s indexed store (`indexed_backing`: a direct array among the array records
+/// at `records`, or a direct object among `object_records`), writable where `writable`
+/// (`writable_array_backing`, `object_writable_header`), of a wide or a double backing (`DenseView::double`): `None` (leaving at `miss`)
 /// for any other value or a narrow backing.
 #[inline(always)]
 pub(crate) fn prove_view<S: Stage>(
     stage: &mut S,
     records: S::Word,
+    object_records: Option<S::Word>,
     base: S::Word,
     writable: bool,
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
-    let backing = if writable {
-        writable_array_backing(stage, records, base, miss)?
-    } else {
-        flagged_backing(stage, records, base, miss)?
+    let (values, length) = match (writable, object_records) {
+        (false, _) => indexed_backing(stage, records, object_records, base, miss)?,
+        (true, None) => {
+            let backing = writable_array_backing(stage, records, base, miss)?;
+            (backing.values, backing.length)
+        }
+        (true, Some(objects)) => {
+            let is_array = super::super::value::is_direct_array(stage, base);
+            let header = stage.choose_leaving(
+                is_array,
+                #[inline(always)]
+                |stage| {
+                    writable_array_backing(stage, records, base, miss).map(|backing| backing.header)
+                },
+                #[inline(always)]
+                |stage| object_writable_header(stage, objects, base, miss),
+            )?;
+            header_backing(stage, header)
+        }
     };
-    let (length, double, origin) = wide_or_double(stage, backing.length, miss)?;
+    let (length, double, origin) = wide_or_double(stage, length, miss)?;
     Some(DenseView {
-        values: backing.values,
+        values,
         length,
         packed: false,
         within: false,
@@ -118,7 +137,9 @@ fn read_double<S: Stage>(
 ) -> Option<S::Word> {
     bounded(stage, view.within, view.length, slot, miss)?;
     match view.origin {
-        Some(origin) => super::inline_backing::double_with_origin(stage, view.values, slot, origin, miss),
+        Some(origin) => {
+            super::inline_backing::double_with_origin(stage, view.values, slot, origin, miss)
+        }
         None => double_element(stage, view.values, slot, miss),
     }
 }

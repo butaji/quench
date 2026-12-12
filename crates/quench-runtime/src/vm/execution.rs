@@ -3,13 +3,6 @@
 use super::*;
 
 impl Vm {
-    /// Record a method-cache name, as a call site's first call does (tests).
-    #[cfg(any(test, feature = "test-support"))]
-    #[quench_macros::test_visible]
-    pub(crate) fn name_method_atom(&mut self, atom: crate::bytecode::Atom) {
-        self.method.cache_atoms.name(atom);
-    }
-
     #[quench_macros::test_visible]
     pub(crate) fn execution_interrupt_handle(&self) -> crate::ExecutionInterrupt {
         self.execution.interrupt.clone()

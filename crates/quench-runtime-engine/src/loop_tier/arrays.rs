@@ -94,6 +94,11 @@ fn push_array_view(
     } else if vm.heap_reads().record_array(value).is_some() {
         push_dense_array(vm, value, written, entry)?;
         ElementViews::Dense
+    } else if let Some((elements, length)) = vm.object_elements_view(value, written) {
+        // An ordinary object's indexed store is the same dense backing; no store appends to it
+        // in the region (its capacity is its length), as appending defines a key past it.
+        entry.push_array(elements, length, length)?;
+        ElementViews::Dense
     } else {
         // A typed array read through a field the region never stores holds its view for the run, as a
         // record array's does (`field_value` answers the entry's read).

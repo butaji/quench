@@ -193,6 +193,7 @@ pub(crate) fn concrete_record_element(
     any_backing_element(
         &mut stage,
         record_base as u64,
+        None,
         base.to_bits(),
         index as u64,
         (),

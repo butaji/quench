@@ -145,9 +145,6 @@ view_handler! {
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
-            // A method cache that may name the atom must see the store (`store_admitted`); an add
-            // leaves that to the VM's adds, which admit it themselves.
-            if const { FLAG != crate::dispatch_fast::ADD_SITE } && unsafe { vm(script) }.method_caches_may_name(i.imm()) { store_miss!(OP, FLAG, r, ip, view, this_store) }
             // `this` as the VM's own-field hit resolves it (`fixed_this_in_lane`), so a fixed one stores;
             // a plain own-field store row keeps the record's `this` and no call on its path.
             if this_store {
@@ -434,10 +431,10 @@ view_handler! {
                 // A sinking read stores its value to `this` before its register is written: a refused
                 // store repeats the read from the registers as they were.
                 if const { crate::dispatch_fast::sink_site(FLAG) } {
-                    let Some((atom, site)) = crate::dispatch_fast::sink_operands(script, i) else {
+                    let Some(site) = crate::dispatch_fast::sink_operands(script, i) else {
                         sibling!(crate::dispatch_fast::row_get_field_sink, r, ip, Carried::script_in(script, view))
                     };
-                    if quench_runtime::staged::property::PropertyFrame::sink_store(&mut frame, &mut stage, atom, site, value.to_bits()).is_none() {
+                    if quench_runtime::staged::property::PropertyFrame::sink_store(&mut frame, &mut stage, site, value.to_bits()).is_none() {
                         sibling!(crate::dispatch_fast::row_get_field_sink, r, ip, Carried::script_in(script, view))
                     }
                     r.set(i.a & quench_runtime::bytecode::REGISTER_MASK, value);
