@@ -198,7 +198,7 @@ impl StoppedRecordSweep<'_> {
             .sweep(full, age, full, |record| match record {
                 RecordSweep::Keep(record_id, collection) => {
                     if full {
-                        *self.live_payload_bytes += collection.entries.payload_bytes();
+                        *self.live_payload_bytes += collection.payload_bytes();
                     }
                     if compacts && collection.object.properties().has_compact_range() {
                         self.lists.direct_property_owners.push((

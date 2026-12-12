@@ -78,7 +78,7 @@ impl ValueArena {
     pub(super) fn release_held(&mut self, vector: ValueVec) {
         if vector.is_dictionary() {
             let id = vector.dictionary_id();
-            self.dictionaries.remove(&id);
+            self.dictionaries[id as usize] = None;
             self.free_dictionaries.push(id);
             return;
         }
@@ -221,10 +221,11 @@ impl ValueArena {
 
     pub(crate) fn memory_bytes(&self) -> usize {
         self.values.capacity() * size_of::<Value>()
-            + self.dictionaries.capacity() * size_of::<(u32, FxHashMap<u32, Value>)>()
+            + self.dictionaries.capacity() * size_of::<Option<FxHashMap<u32, Value>>>()
             + self
                 .dictionaries
-                .values()
+                .iter()
+                .flatten()
                 .map(|values| values.capacity() * size_of::<(u32, Value)>())
                 .sum::<usize>()
             + self.free_dictionaries.capacity() * size_of::<u32>()

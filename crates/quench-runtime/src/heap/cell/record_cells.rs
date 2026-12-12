@@ -32,6 +32,13 @@ impl CollectionStorage {
 }
 
 impl CollectionRecord {
+    /// The payload a Map or Set owns: its entries. A full sweep sums it over the survivors and a
+    /// restore recounts it over the restored records.
+    #[inline]
+    pub(crate) fn payload_bytes(&self) -> usize {
+        self.entries.payload_bytes()
+    }
+
     /// The kind a Map or Set reports as.
     #[inline]
     pub(crate) fn cell_kind(&self) -> super::super::CellKind {

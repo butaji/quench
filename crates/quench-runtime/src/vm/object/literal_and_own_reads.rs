@@ -393,7 +393,7 @@ impl Vm {
     /// The `length` of a direct array or string, from the one staged row over both record
     /// tables (`staged::string_length::length_of`); any other form is the general read's.
     #[inline(always)]
-    pub fn length_value(&self, object: Value) -> Option<Value> {
+    pub fn direct_array_or_string_length(&self, object: Value) -> Option<Value> {
         let (arrays, strings) = (
             self.heap.array_record_base()?,
             self.heap.string_record_base()?,

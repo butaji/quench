@@ -29,7 +29,6 @@ impl ValueArena {
             tracking: _,
             dictionaries: _,
             free_dictionaries: _,
-            next_dictionary: _,
             nursery: _,
             settled_values: _,
             widened_shapes: _,
@@ -51,12 +50,18 @@ impl ValueArena {
         }
     }
 
-    /// The dictionaries a snapshot keeps: each one's entries by key, then the free ids and the
-    /// next id to allocate.
+    /// The dictionaries a snapshot keeps: the live ones by ascending id, each one's entries by
+    /// key, then the free ids and the next id to allocate.
     fn write_dictionaries(&self, writer: &mut crate::snapshot::Writer) {
-        writer.len(self.dictionaries.len());
-        for (id, entries) in &self.dictionaries {
-            writer.u32(*id);
+        let live = || {
+            self.dictionaries
+                .iter()
+                .enumerate()
+                .filter_map(|(id, entries)| Some((id as u32, entries.as_ref()?)))
+        };
+        writer.len(live().count());
+        for (id, entries) in live() {
+            writer.u32(id);
             writer.len(entries.len());
             for (key, value) in entries {
                 writer.u32(*key);
@@ -64,7 +69,47 @@ impl ValueArena {
             }
         }
         writer.u32s(&self.free_dictionaries);
-        writer.u32(self.next_dictionary);
+        writer.u32(self.dictionaries.len() as u32);
+    }
+
+    /// The dictionary table a snapshot keeps (`write_dictionaries`) and its free ids. The ids are
+    /// dense, so the table's length is the live count plus the free count.
+    fn read_dictionaries(
+        reader: &mut crate::snapshot::Reader<'_>,
+    ) -> crate::snapshot::SnapshotResult<(Vec<Option<FxHashMap<u32, Value>>>, Vec<u32>)> {
+        let live = crate::snapshot::read_list(reader, |reader| {
+            let id = reader.u32()?;
+            let entries =
+                crate::snapshot::read_list(reader, |reader| Ok((reader.u32()?, reader.value()?)))?;
+            Ok((id, entries))
+        })?;
+        let free = reader.u32s()?;
+        let next = reader.u32()? as usize;
+        Ok((Self::dictionary_slots(live, next, free.len())?, free))
+    }
+
+    fn dictionary_slots(
+        live: Vec<(u32, Vec<(u32, Value)>)>,
+        next: usize,
+        free: usize,
+    ) -> crate::snapshot::SnapshotResult<Vec<Option<FxHashMap<u32, Value>>>> {
+        if live.len() + free != next {
+            return Err(crate::snapshot::SnapshotError(
+                "invalid snapshot dictionaries".into(),
+            ));
+        }
+        let mut slots: Vec<Option<FxHashMap<u32, Value>>> = Vec::new();
+        slots.resize_with(next, || None);
+        for (id, entries) in live {
+            let slot = slots
+                .get_mut(id as usize)
+                .filter(|slot| slot.is_none())
+                .ok_or_else(|| {
+                    crate::snapshot::SnapshotError("invalid snapshot dictionary id".into())
+                })?;
+            *slot = Some(entries.into_iter().collect());
+        }
+        Ok(slots)
     }
 
     pub(crate) fn read_snapshot(
@@ -79,22 +124,14 @@ impl ValueArena {
         let mut values: PropertyBuffer = values.into();
         let lists = Self::read_free_lists(&mut values, &free)?;
         let shape_lengths = reader.u32s()?;
-        let dictionaries = crate::snapshot::read_list(reader, |reader| {
-            let id = reader.u32()?;
-            let entries =
-                crate::snapshot::read_list(reader, |reader| Ok((reader.u32()?, reader.value()?)))?;
-            Ok((id, entries.into_iter().collect()))
-        })?
-        .into_iter()
-        .collect();
+        let (dictionaries, free_dictionaries) = Self::read_dictionaries(reader)?;
         Ok(Self {
             values,
             free: lists,
             released_values,
             shape_lengths,
             dictionaries,
-            free_dictionaries: reader.u32s()?,
-            next_dictionary: reader.u32()?,
+            free_dictionaries,
             ..Self::default()
         })
     }
