@@ -163,6 +163,16 @@ pub(in crate::aot::residual) fn intrinsic(name: &str) -> Option<Intrinsic> {
 pub(in crate::aot::residual) const FROZEN_NUMBERS: [(&str, f64); 2] =
     [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
 
+/// The value a global name of a Lua chunk reads: its front-end loads only the realm's global table.
+pub(in crate::aot::residual) fn lua_name(name: &str) -> Option<Val> {
+    (name == quench_lua::compiler::GLOBAL_ENV_NAME).then_some(Val::LuaGlobals)
+}
+
+/// The value the Lua global `name` holds: a field of the realm's global table the residual does not model yet.
+pub(in crate::aot::residual) fn lua_global(name: &str) -> Result<Val, String> {
+    Err(format!("the Lua global {name}"))
+}
+
 /// The value a name the residual holds reads: an import binding's (`stdin_lines::import`), or a global host object's.
 pub(in crate::aot::residual) fn host_name(name: &str) -> Option<Val> {
     match name {

@@ -9,7 +9,12 @@ pub(in crate::aot::residual) fn load_name(
 ) -> Result<Val, String> {
     let atom = instruction.atom_index();
     let name = cx.program.atoms.get(atom as usize);
-    match name.and_then(host_name) {
+    // A program of typed-value keys is a Lua chunk (the only front-end that compiles one): its realm is Lua's.
+    let realm = match cx.program.key_rule {
+        quench_runtime::bytecode::KeyRule::TypedValue => lua_name,
+        quench_runtime::bytecode::KeyRule::CoerceToString => host_name,
+    };
+    match name.and_then(realm) {
         Some(value) => Ok(value),
         None if super::super::kinds::unbound(atom) && instruction.op().loads_name_for_typeof() => {
             Ok(Val::Undefined)
