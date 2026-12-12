@@ -75,7 +75,6 @@ pub(crate) mod engine_prelude {
     pub use crate::dispatch_fast::DispatchFastVm2;
     pub use crate::dispatch_fast::DispatchFastVm3;
     pub use crate::dispatch_fast::DispatchFastVm4;
-    pub use crate::dispatch_fast::DispatchFastVm5;
     pub use crate::dispatch_fast::DispatchFastVm6;
     pub use crate::dispatch_fast::DispatchFastVm7;
     pub use crate::dispatch_fast::closure_targets::DispatchFastClosureTargetsVm;
@@ -271,7 +270,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::DispatchFastVm2 as _;
     pub use crate::dispatch_fast::DispatchFastVm3 as _;
     pub use crate::dispatch_fast::DispatchFastVm4 as _;
-    pub use crate::dispatch_fast::DispatchFastVm5 as _;
     pub use crate::dispatch_fast::DispatchFastVm6 as _;
     pub use crate::dispatch_fast::DispatchFastVm7 as _;
     pub use crate::dispatch_fast::ForOfTestOps1 as _;

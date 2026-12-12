@@ -183,7 +183,7 @@ impl Abstract {
         let rounds = self.bindings_mut().rounds.entry(binding).or_default();
         *rounds += 1;
         if *rounds > crate::typed_ir::WIDENING_ROUNDS {
-            new = Slot::ANY;
+            new = new.widened(old);
         }
         self.bindings_mut().cells.insert(binding, new);
         self.mark_grown();

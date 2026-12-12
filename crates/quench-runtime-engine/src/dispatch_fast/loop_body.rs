@@ -227,25 +227,11 @@ fn planned_body_outcome(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let function = site.function;
-    let direct = |vm: &Vm| {
-        code.function_get(function as usize)
-            .map(|body| direct_callees_in_lane(vm, own, function, code, body))
-            .unwrap_or_default()
-    };
     let work = LaneBodyStart {
         generic: &stuck.listed(),
         caller: own,
     };
-    vm.body_work_in_lane(
-        code,
-        function,
-        &|function, pc| unit_targets_in_lane(cx, function, pc),
-        &|function, header| unit_trips_in_lane(cx, function, header),
-        &|callee| callee_captures_in_lane(cx, callee),
-        &direct,
-        work,
-        Some(site.header),
-    )
+    vm.body_work_in_lane(code, function, work, Some(site.header))
 }
 
 /// Sets `site`'s wait for the iterations that pay for its body at the planned size, when it has not

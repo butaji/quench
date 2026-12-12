@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
-/// install on (`native_rows::GLOBAL_HOLDERS`), or a realm function.
+/// install on (`native_rows::GLOBAL_HOLDERS`), a realm function, or a function's `arguments`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Position {
     Allocation(u32, u32),
@@ -25,6 +25,8 @@ pub enum Position {
     Prototype(Site),
     Intrinsic(Holder),
     Native(Native),
+    /// The `arguments` object of a function's activations.
+    Arguments(u32),
 }
 
 /// The cell key of every element of an array site's records: no atom names it, since the atom
@@ -123,12 +125,6 @@ impl Abstract {
         }
         let mut seen = Vec::new();
         let sites = self.sites(base.value).to_vec();
-        if self
-            .objects
-            .names
-            .get(atom as usize)
-            .is_some_and(|n| &**n == "superConstructor")
-        {}
         sites.into_iter().fold(Slot::UNSET, |read, site| {
             let one = self.site_load(site, atom, &mut seen);
             read.join(self, one)
@@ -197,12 +193,6 @@ impl Abstract {
             return;
         }
         let sites = self.sites(base.value).to_vec();
-        if self
-            .objects
-            .names
-            .get(atom as usize)
-            .is_some_and(|n| &**n == "superConstructor")
-        {}
         for site in sites {
             self.grow((site, atom), value);
             if self.objects.released.contains(&site) {
@@ -270,7 +260,7 @@ impl Abstract {
         let rounds = self.objects.rounds.entry(key).or_default();
         *rounds += 1;
         if *rounds > crate::typed_ir::WIDENING_ROUNDS {
-            new = Slot::ANY;
+            new = new.widened(old);
         }
         self.objects.cells.insert(key, new);
         self.mark_grown();
@@ -362,7 +352,6 @@ impl AbstractFrame {
 
 /// A row its plan leaves takes the abstract VM's read and store in place; an element access is
 /// the access of an array site's elements cell, a read past them `undefined`.
-
 impl super::NumericFrame<Abstract> for AbstractFrame {
     fn field_load(
         &mut self,

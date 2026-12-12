@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use crate::compiled::tier_policy::BACKEDGE_BUDGET;
 
 /// The entry record native code reads: each capture's value, then each cached field's,
 /// then each array's element pointer, length and capacity, then each guarded field-store
@@ -22,9 +23,6 @@ pub(crate) const MAX_INDEXED_LENGTH: usize = i32::MAX as usize;
 /// The first record word counts executions of the region's own backward edge: the iterations
 /// a run completed natively, which weigh what its entry paid for (`LoopSite::note_run`).
 pub(crate) const ENTRY_BACKEDGE_COUNT: usize = 0;
-/// The backward edges one native run may take before it leaves to the interpreter, which re-enters the loop (a run's
-/// budget is the record's first word, primed here and debited by the stencils' `count_edge` and the lane's flush).
-pub(crate) const BACKEDGE_BUDGET: i64 = 1 << 20;
 pub(crate) const ENTRY_CAPTURES: usize = 1;
 
 /// The entry word of the region's `index`th field: the single home of the record's field

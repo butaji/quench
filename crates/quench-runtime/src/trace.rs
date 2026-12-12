@@ -86,8 +86,8 @@ setting! {
         /// Per-loop residual counts of each compiled hot loop (`quench-bench --residuals`).
         Residuals = "residuals",
         PerfMap = "perf-map",
-        /// The Jones census of each compiled region and body: residual computations whose every
-        /// input is Static (`static_loops::static_rows`), which `tools/ir-gate.sh` holds shrink-only.
+        /// No emitter of the Jones census exists yet. The channel gates only the b-jit's row-exit
+        /// report (`compiled/checks_certificate.rs`), which counts exits, not Static-only rows.
         Jones = "jones",
     }
 }

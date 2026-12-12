@@ -4,7 +4,7 @@
 //! names entered with the call's frame.
 
 use super::abstract_frame::{AbstractFrame, Slot};
-use super::abstract_objects::ELEMENTS;
+use super::abstract_objects::{ELEMENTS, Position};
 use super::abstract_program::Calls;
 use super::abstract_stage::Abstract;
 use super::{Allocation, Arguments, Callee, Frame, Invocation, Receiver};
@@ -397,9 +397,8 @@ pub(super) fn entered(
 }
 
 impl Calls {
-    /// Joins what `passed` holds past function `callee`'s parameters into its extras: handed to
-    /// code the solve does not see where the function makes an `arguments` object, which it
-    /// reads them from.
+    /// Joins what `passed` holds past function `callee`'s parameters into its extras (what a
+    /// forwarding call of it passes on), and binds its `arguments` object where it makes one.
     #[cold]
     pub(super) fn pass_extras(
         &mut self,
@@ -409,13 +408,16 @@ impl Calls {
         passed: &Passed,
     ) {
         let function = program.function(callee as usize);
-        let params = usize::from(function.params);
         let mut extras = passed.rest;
-        for slot in passed.listed.iter().skip(params) {
+        for slot in passed.listed.iter().skip(usize::from(function.params)) {
             extras = extras.join(stage, *slot);
         }
-        if function.arguments_slot.is_some() {
-            stage.release([extras]);
+        if let Some(slot) = function.arguments_slot {
+            stage.bind_arguments(
+                (callee, slot),
+                passed,
+                function.arguments_alias_parameters(),
+            );
         }
         let before = self.extras[callee as usize];
         let joined = before.join(stage, extras);
@@ -423,5 +425,33 @@ impl Calls {
             self.extras[callee as usize] = joined;
             self.dirty.insert(callee as usize);
         }
+    }
+}
+
+impl Abstract {
+    /// Binds local `slot` of `function` to its `arguments` object: a record of the function's
+    /// arguments site holding every value passed as its elements, its `length` a Number. Where
+    /// its indices alias the parameters, a write through it may change them unseen: the object is
+    /// released, and the values passed with it.
+    #[cold]
+    fn bind_arguments(&mut self, (function, slot): (u32, u16), passed: &Passed, aliased: bool) {
+        let site = self.site_at(Position::Arguments(function), Allocation::Empty);
+        let value = self.record_of(site, super::abstract_word::AbstractWord::TOP);
+        let record = Slot {
+            value,
+            ty: Type::language(crate::ValueType::Object),
+        };
+        for value in passed.values() {
+            self.named_store(record, ELEMENTS, value);
+        }
+        let length = Slot {
+            ty: Type::NUMBER,
+            ..Slot::ANY
+        };
+        self.named_store(record, self.objects.length, length);
+        if aliased {
+            self.release(passed.values().chain([record]));
+        }
+        self.bind_local(function, slot, record);
     }
 }

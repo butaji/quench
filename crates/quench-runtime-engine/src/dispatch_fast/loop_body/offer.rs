@@ -1,8 +1,6 @@
 //! The offer of a loop's body: whether a loop no region runs pays for a body of its own (`offer_body`).
 use super::*;
-
-/// The warm-ups of iterations per entry past which a loop no region runs runs long (`offer_body`).
-const LONG_TRIP_WARMUPS: u64 = 4;
+use crate::compiled::tier_policy::LONG_TRIP_WARMUPS;
 
 /// Makes `site`'s loop a body's once, where its call boundary has no region (no inlinable
 /// script callee): loop bodies are off where a region runs the loop,
