@@ -10,7 +10,6 @@ use super::bodies::{ProgramPc, is_literal, retargeted};
 use super::kinds::{self, Val};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::unfold::constant_load;
-use quench_runtime::vm::tier_policy::{RESIDUAL_UNROLL_LOOPS, RESIDUAL_UNROLL_TRIPS, RESIDUAL_UNROLL_INSTRUCTIONS};
 use quench_runtime::bytecode::{
     Operand, OperandKind, Register, ResidualProgram, WideInstruction,
     for_each_instruction_successor,
@@ -19,6 +18,9 @@ use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
     is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode, is_jump_opcode,
     is_load_const_opcode, is_make_closure_opcode, is_move_opcode,
+};
+use quench_runtime::vm::tier_policy::{
+    RESIDUAL_UNROLL_INSTRUCTIONS, RESIDUAL_UNROLL_LOOPS, RESIDUAL_UNROLL_TRIPS,
 };
 
 /// What the unroll knows of a function: its register count, the argument count its calls all pass (`None` where they
@@ -208,7 +210,8 @@ fn plan(
         None => operand_value(program, &regs, test.operand_c())?,
     };
     let values = trips(start, step, bound, holds)?;
-    (values.len() * (body.len() + 1) <= RESIDUAL_UNROLL_INSTRUCTIONS).then_some(Plan { counter, values })
+    (values.len() * (body.len() + 1) <= RESIDUAL_UNROLL_INSTRUCTIONS)
+        .then_some(Plan { counter, values })
 }
 
 /// The registers at the head, from the straight-line code that leads to it from its last entry point (a pc control
