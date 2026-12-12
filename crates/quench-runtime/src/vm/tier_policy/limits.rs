@@ -171,4 +171,3 @@ pub const PRIOR_BYTECODES: u64 = 256;
 /// The backward edges one native run may take before it leaves to the interpreter, which re-enters the loop (a run's
 /// budget is the record's first word, primed here and debited by the stencils' `count_edge` and the lane's flush).
 pub const BACKEDGE_BUDGET: i64 = 1 << 20;
-

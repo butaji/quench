@@ -251,7 +251,6 @@ impl TierRows {
 }
 
 impl LaneBody {
-
     /// The entries before a function's body specializes in this process's mode.
     pub fn warmup(&self) -> u16 {
         self.base_entries

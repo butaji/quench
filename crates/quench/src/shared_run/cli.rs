@@ -9,7 +9,6 @@ use super::cli_help::{print_bash_completion, print_cli_help};
 use super::cli_scan::CliScan;
 use super::*;
 
-
 /// The status of a command line that its startup environment or its options refuse before any
 /// entry is read.
 fn startup_refusal(args: &[String]) -> Result<Option<ExitCode>, String> {

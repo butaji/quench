@@ -62,7 +62,7 @@ fn report_and_output_aliases_cannot_replace_source_or_each_other() {
                 profile: "iteration".into(),
                 support: SourceSupport::Static,
                 target: NativeTarget::default(),
-                    })
+            })
             .is_err()
         );
     }
