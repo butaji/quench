@@ -80,6 +80,16 @@ impl<'a> CompilerAtoms<'a> {
         }
     }
 
+    /// Reads an already-interned atom slice with no host prefix (`ProgramBuilder` layout).
+    pub(super) fn from_rcs(atoms: &[Rc<str>]) -> CompilerAtoms<'static> {
+        CompilerAtoms {
+            prefix: &NoAtomPrefix,
+            prefix_len: 0,
+            added: atoms.to_vec(),
+            index: hashbrown::HashTable::new(),
+        }
+    }
+
     /// The count of atoms the host's prefix had when the compilation began.
     pub(super) fn prefix_len(&self) -> usize {
         self.prefix_len

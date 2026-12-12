@@ -52,12 +52,8 @@ pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram,
     compiler.fn_stack.push(main_fn);
     compiler.cur_fn = 0;
 
-    let terminated = compiler.compile_block_stmts(&block.stmts);
-    compiler.finish_body_and_return(terminated);
-    if let Some(err) = compiler.error.take() {
-        return Err(err);
-    }
-    compiler.finish_current_function(None)?;
+    compiler.compile_chunk_body(&block, None)?;
+    compiler.prog.apply_capture_layout();
     compiler.prog.build_validated()
 }
 
@@ -73,6 +69,19 @@ pub fn compile_chunk_with_custom_env(
     let wrapper_id = compiler.prog.reserve_function();
     let chunk_id = compiler.prog.reserve_function();
 
+    compiler.fn_stack.push(custom_env_wrapper(wrapper_id, chunk_id));
+    compiler.fn_stack.push(FnState::new(chunk_id, Some(0), 1, true, scan));
+    compiler.cur_fn = 1;
+
+    compiler.compile_chunk_body(&block, Some(wrapper_id))?;
+    compiler.fn_stack.pop();
+    compiler.cur_fn = 0;
+    compiler.finish_current_function(None)?;
+    compiler.prog.apply_capture_layout();
+    compiler.prog.build_validated()
+}
+
+fn custom_env_wrapper(wrapper_id: u32, chunk_id: u32) -> FnState {
     let mut wrapper_fn = FnState::new(wrapper_id, None, 1, false, FnScan::empty());
     wrapper_fn.scopes[0].vars.push(scope::LocalVar {
         name: ENV_NAME.to_owned(),
@@ -83,22 +92,7 @@ pub fn compile_chunk_with_custom_env(
     let cl_reg = wrapper_fn.alloc_reg();
     wrapper_fn.code.emit_make_closure(cl_reg, chunk_id);
     wrapper_fn.code.emit_return(cl_reg, quench_runtime::bytecode::RETURN_MODE_SINGLE);
-
-    let chunk_fn = FnState::new(chunk_id, Some(0), 1, true, scan);
-    compiler.fn_stack.push(wrapper_fn);
-    compiler.fn_stack.push(chunk_fn);
-    compiler.cur_fn = 1;
-
-    let terminated = compiler.compile_block_stmts(&block.stmts);
-    compiler.finish_body_and_return(terminated);
-    if let Some(err) = compiler.error.take() {
-        return Err(err);
-    }
-    compiler.finish_current_function(Some(wrapper_id))?;
-    compiler.fn_stack.pop();
-    compiler.cur_fn = 0;
-    compiler.finish_current_function(None)?;
-    compiler.prog.build_validated()
+    wrapper_fn
 }
 
 fn lossless_line_text(input: &[u8]) -> String {
@@ -125,6 +119,19 @@ impl Compiler {
         &mut self.fn_stack[self.cur_fn]
     }
 
+    fn compile_chunk_body(
+        &mut self,
+        block: &crate::ast::Block,
+        parent: Option<u32>,
+    ) -> Result<(), String> {
+        let terminated = self.compile_block_stmts(&block.stmts);
+        self.finish_body_and_return(terminated);
+        if let Some(err) = self.error.take() {
+            return Err(err);
+        }
+        self.finish_current_function(parent)
+    }
+
     pub(super) fn compile_closure(&mut self, func: &FuncBody, dst: Register) {
         let fid = self.compile_func_body(func, "anonymous");
         self.fn_mut().code.emit_make_closure(dst, fid);
@@ -140,10 +147,9 @@ impl Compiler {
         let parent_fn_idx = self.cur_fn;
         let parent_fn_id = self.fn_stack[parent_fn_idx].id;
         let scan = capture_scan::scan_block(&func.body);
-        let promote_params = !func.variadic && !scan.makes_closure;
         let params = func.params.len() as u16 + u16::from(func.variadic);
         let mut child = FnState::new(id, Some(parent_fn_idx), params, func.variadic, scan);
-        self.bind_child_params(&mut child, &func.params, promote_params);
+        self.bind_child_params(&mut child, &func.params, !func.variadic);
         let _ = name_hint;
         self.fn_stack.push(child);
         let child_idx = self.fn_stack.len() - 1;
@@ -161,13 +167,21 @@ impl Compiler {
     }
 
     fn bind_child_params(&mut self, child: &mut FnState, names: &[String], promote: bool) {
-        if promote && !names.is_empty() {
+        let promoted_count = if promote {
+            names
+                .iter()
+                .take_while(|name| !child.is_captured(name))
+                .count()
+        } else {
+            0
+        };
+        if promoted_count > 0 {
             let p_atom = self.prog.intern(PARAM_ATOM_NAME);
-            let count = names.len() as u16;
+            let count = promoted_count as u16;
             child.next_reg = count;
             child.max_reg = count.max(1);
             child.scopes[0].saved_next_reg = count;
-            for (slot, pname) in names.iter().enumerate() {
+            for (slot, pname) in names[..promoted_count].iter().enumerate() {
                 let s = slot as u16;
                 child.local_registers.push(LocalRegister {
                     local: s,
@@ -176,10 +190,10 @@ impl Compiler {
                 child.local_atoms.push(p_atom);
                 child.push_var(pname.clone(), VarStorage::Reg(s), false);
             }
-            return;
         }
-        for (slot, pname) in names.iter().enumerate() {
-            child.push_var(pname.clone(), VarStorage::Slot(slot as u16), false);
+        for (offset, pname) in names[promoted_count..].iter().enumerate() {
+            let s = (promoted_count + offset) as u16;
+            child.push_var(pname.clone(), VarStorage::Slot(s), false);
         }
     }
 
@@ -192,10 +206,11 @@ impl Compiler {
 
     fn finish_current_function(&mut self, parent_fn_id: Option<u32>) -> Result<(), String> {
         self.resolve_gotos_in_current_fn()?;
+        let local_atom = self.prog.intern(PARAM_ATOM_NAME);
         let state = &mut self.fn_stack[self.cur_fn];
         let id = state.id;
         let taken = std::mem::replace(state, FnState::new(id, None, 0, false, FnScan::empty()));
-        let mut draft = taken.into_draft(parent_fn_id);
+        let mut draft = taken.into_draft(parent_fn_id, local_atom);
         let mut cur_name = None;
         let _ = &mut cur_name;
         draft.name = cur_name;

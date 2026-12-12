@@ -80,7 +80,7 @@ pub const GLOBAL_SCRIPT_GOAL: &str = "global-script";
 pub const GLOBAL_SCRIPT_SOURCE_NAME: &str = "<global-script>";
 mod binding_time;
 mod call_only;
-mod capture_layout;
+pub(crate) mod capture_layout;
 mod capture_scope;
 mod class;
 mod class_private;

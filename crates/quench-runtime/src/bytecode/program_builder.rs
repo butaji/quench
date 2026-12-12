@@ -54,6 +54,7 @@ pub struct ProgramBuilder {
     method_sites: Vec<MethodSite>,
     method_arguments: Vec<Register>,
     object_sites: Vec<ObjectSite>,
+    closure_reads: Option<Rc<super::ClosureReads>>,
 }
 
 impl ProgramBuilder {
@@ -77,6 +78,7 @@ impl ProgramBuilder {
             method_sites: Vec::new(),
             method_arguments: Vec::new(),
             object_sites: Vec::new(),
+            closure_reads: None,
         }
     }
 
@@ -229,6 +231,21 @@ impl ProgramBuilder {
         id
     }
 
+    /// Lays out each function's selective capture slots and derives program-wide closure reads.
+    pub fn apply_capture_layout(&mut self) {
+        let mut functions: Vec<Function> = self
+            .functions
+            .iter_mut()
+            .map(|entry| entry.take().expect("reserved function slot left undefined"))
+            .collect();
+        let reads =
+            crate::compile::capture_layout::apply_program_builder(&mut functions, &self.atoms);
+        self.closure_reads = Some(reads);
+        for (slot, function) in self.functions.iter_mut().zip(functions) {
+            *slot = Some(function);
+        }
+    }
+
     /// Finalizes the `ResidualProgram` without validating.
     pub fn build(self) -> ResidualProgram {
         let functions = self
@@ -265,7 +282,7 @@ impl ProgramBuilder {
             validated: Default::default(),
             undefined_constant: Default::default(),
             load_encoding: Default::default(),
-            closure_reads: None,
+            closure_reads: self.closure_reads,
             wasm_lazy: None,
         }
     }

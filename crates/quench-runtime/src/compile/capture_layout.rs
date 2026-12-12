@@ -292,6 +292,27 @@ pub(super) fn apply_function(
     }
 }
 
+/// Applies selective capture layouts and computes `ClosureReads` for a `ProgramBuilder` chunk.
+pub(crate) fn apply_program_builder(
+    functions: &mut [Function],
+    atoms: &[std::rc::Rc<str>],
+) -> std::rc::Rc<crate::bytecode::ClosureReads> {
+    let compiler_atoms = CompilerAtoms::from_rcs(atoms);
+    let facts: Vec<FunctionFacts> = functions
+        .iter()
+        .map(|function| FunctionFacts::of(function, &compiler_atoms))
+        .collect();
+    let dynamic = dynamic_name_resolution(&facts);
+    let reachable = dynamic_name_scopes(&facts, &dynamic);
+    let initializers = vec![InstanceInitializer::Known(None); functions.len()];
+    let reads = std::rc::Rc::new(closure_reads(&facts, &reachable, &initializers));
+    let layout_inputs = inputs(&facts, &dynamic, |id| mapped_arguments(&functions[id]));
+    for (id, function) in functions.iter_mut().enumerate() {
+        apply_function(function, id, &layout_inputs[id], &compiler_atoms);
+    }
+    reads
+}
+
 /// Splits the activation of `function`: the environment keeps `captured` (and the compiler's
 /// named bindings), the other locals stay in registers.
 fn split_activation(function: &mut Function, mut captured: Vec<u16>, atoms: &CompilerAtoms<'_>) {

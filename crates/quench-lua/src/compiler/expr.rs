@@ -5,7 +5,7 @@ use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{
-    ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+    ImmediateLayout, Operand, OperandKind, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
 };
 use quench_runtime::staged::TruthRule;
@@ -282,6 +282,12 @@ impl Compiler {
     }
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
+        if let Expr::Binary { op, .. } = peel_parens(left)
+            && comparison_op_code(*op).is_some()
+        {
+            self.compile_short_circuit_compare(on_true, left, right, dst);
+            return;
+        }
         self.compile_expr_single(left, dst);
         let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, 0);
         self.compile_expr_single(right, dst);
@@ -289,10 +295,40 @@ impl Compiler {
         self.fn_mut().code.patch_jump(jump_pc, end_pc);
     }
 
+    fn compile_short_circuit_compare(
+        &mut self,
+        on_true: bool,
+        left: &Expr,
+        right: &Expr,
+        dst: Register,
+    ) {
+        let j_false = self.emit_cond_jump_false(left, 0);
+        if on_true {
+            let c_true = self.prog.const_bool(true);
+            self.fn_mut().code.emit_load_const(dst, c_true);
+            let j_end = self.fn_mut().code.jump(0);
+            let rhs_pc = self.fn_mut().code.pc();
+            self.fn_mut().code.patch_jump(j_false, rhs_pc);
+            self.compile_expr_single(right, dst);
+            let end_pc = self.fn_mut().code.pc();
+            self.fn_mut().code.patch_jump(j_end, end_pc);
+        } else {
+            self.compile_expr_single(right, dst);
+            let j_end = self.fn_mut().code.jump(0);
+            let false_pc = self.fn_mut().code.pc();
+            self.fn_mut().code.patch_jump(j_false, false_pc);
+            let c_false = self.prog.const_bool(false);
+            self.fn_mut().code.emit_load_const(dst, c_false);
+            let end_pc = self.fn_mut().code.pc();
+            self.fn_mut().code.patch_jump(j_end, end_pc);
+        }
+    }
+
     fn compile_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, dst: Register) {
         let saved = self.fn_mut().next_reg;
         let l_op = self.compile_operand(left);
         let r_op = self.compile_operand(right);
+        let (l_op, r_op) = canonicalize_eq_operands(op, l_op, r_op);
         let code = binary_op_code(op);
         self.fn_mut().code.emit_binary(dst, l_op, r_op, code);
         self.fn_mut().next_reg = saved;
@@ -325,13 +361,24 @@ impl Compiler {
             let saved = self.fn_mut().next_reg;
             let l_op = self.compile_operand(left);
             let r_op = self.compile_operand(right);
+            let (l_op, r_op) = canonicalize_eq_operands(*op, l_op, r_op);
             let j = self.fn_mut().code.jump_unless(op_code, l_op, r_op, target);
             self.fn_mut().next_reg = saved;
             return j;
         }
         let saved = self.fn_mut().next_reg;
-        let r = self.compile_expr_to_reg(cond);
-        let j = self.emit_jump_false(r, target);
+        let j = if let Expr::Unary {
+            op: UnOp::Not,
+            expr,
+            ..
+        } = cond
+        {
+            let r = self.compile_expr_to_reg(expr);
+            self.emit_jump_true(r, target)
+        } else {
+            let r = self.compile_expr_to_reg(cond);
+            self.emit_jump_false(r, target)
+        };
         self.fn_mut().next_reg = saved;
         j
     }
@@ -370,6 +417,17 @@ const BINARY_OP_LAYOUTS: &[(BinOp, u32)] = &[
     (BinOp::Gt, binary_operator::GreaterThan),
     (BinOp::Ge, binary_operator::GreaterEqualThan),
 ];
+
+fn canonicalize_eq_operands(op: BinOp, l_op: Operand, r_op: Operand) -> (Operand, Operand) {
+    if matches!(op, BinOp::Eq | BinOp::Ne)
+        && l_op.kind() == Some(OperandKind::Constant)
+        && r_op.kind() == Some(OperandKind::Register)
+    {
+        (r_op, l_op)
+    } else {
+        (l_op, r_op)
+    }
+}
 
 fn binary_op_code(op: BinOp) -> u32 {
     BINARY_OP_LAYOUTS

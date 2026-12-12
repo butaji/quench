@@ -325,8 +325,13 @@ impl FnState {
         Some(plan_idx)
     }
 
-    pub(super) fn into_draft(mut self, parent_fn_id: Option<u32>) -> FunctionDraft {
+    pub(super) fn into_draft(
+        mut self,
+        parent_fn_id: Option<u32>,
+        local_atom: quench_runtime::bytecode::Atom,
+    ) -> FunctionDraft {
         self.env_owned_slots.sort_unstable();
+        self.local_atoms.resize(usize::from(self.locals), local_atom);
         let clones = EnvironmentClones::new(self.env_owned_slots, self.env_clones);
         let (code, wide) = self.code.into_parts();
         FunctionDraft {
