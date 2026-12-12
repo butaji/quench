@@ -118,7 +118,7 @@ impl ActivationCall<Concrete> for LaneKeepingCall<'_> {
         // A call that returns its callee's completion completes its caller too, which only an
         // activation's return does in the lane (`plain_activation_refused`).
         match u16::try_from(self.plan.argc) {
-            Ok(argc) if !plain_activation_refused(self.cx, vm, self.ip) => Ok((argc, ())),
+            Ok(argc) if !plain_activation_refused(self.cx, self.ip) => Ok((argc, ())),
             _ => Err(Err(exit(self.ip))),
         }
     }

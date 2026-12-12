@@ -151,7 +151,6 @@ pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
     script_calls
-        && !vm.scope.with_entered
         && vm.call.construct_target.is_none()
         && !unsafe { context_locals_in_window_in_lane(cx as usize) }
 }
@@ -190,8 +189,7 @@ pub(super) fn room_admits_in_lane(
             .saturating_sub(vm.lane_stack.activation_count() + pending)
             >= room.activations
             && vm.lane_stack.values.room() >= room.values
-            && unsafe { (*cx).script_calls }
-            && !vm.scope.with_entered)
+            && unsafe { (*cx).script_calls })
 }
 
 /// A compiled region's recovery demand may exceed the calls the lane has observed.
@@ -213,7 +211,7 @@ pub(super) fn body_prepare_recovery_in_lane(
 #[inline(never)]
 pub(super) fn room_prepare_in_lane(cx: *mut LaneContext, room: LaneRecoverySpace) -> bool {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.scope.with_entered {
+    if !unsafe { (*cx).script_calls } {
         return false;
     }
     let values = vm.lane_stack.values.room() < room.values;

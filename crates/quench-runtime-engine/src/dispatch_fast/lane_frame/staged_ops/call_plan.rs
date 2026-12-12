@@ -55,19 +55,18 @@ pub(super) fn frame_plan(callee: Value) -> quench_runtime::staged::CallEntry {
 }
 
 /// A getter's entry (`getters::invoke_getter`), a plain call where it is one: a read that writes its register,
-/// no `with` scope, an entry that activates its registers alone, of the running program; else `Helper`.
+/// an entry that activates its registers alone, of the running program; else `Helper`.
 #[inline(always)]
 pub(super) fn getter_entry(
     call: &LaneCall,
     site: &quench_runtime::staged::Invocation,
 ) -> quench_runtime::staged::CallEntry {
     let cx = call.context.cast::<LaneContext>();
-    // SAFETY: the running lane's context; `target` is the entry the read resolved, which outlives the call.
-    let (vm, target) = unsafe { (vm(cx), &*call.target.get()) };
+    // SAFETY: `target` is the entry the read resolved, which outlives the call.
+    let target = unsafe { &*call.target.get() };
     let returns = unsafe { (*call.record).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if site.returns
         || returns
-        || vm.scope.with_entered
         || !target.entry.activates()
         || target.forwards()
         || target.settles()

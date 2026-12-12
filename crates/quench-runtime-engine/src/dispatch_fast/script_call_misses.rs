@@ -160,7 +160,6 @@ script_handler! {
             if (argc > target.params && !target.drops_extra_arguments())
                 || !activation_room_in_lane(vm, target)
                 || (returns && !returning_call_admitted(cx))
-                || vm.scope.with_entered
             {
                 sibling!(script_call_general_miss, r, ip, Carried::script_in(cx, view))
             }
@@ -277,7 +276,6 @@ script_handler! {
         // the promise would otherwise suspend with it ("await requires async continuation").
         if ImmediateLayout::argument_count(i.imm()) > target.params
             || (returns && (!returning_call_admitted(cx) || settling_body_suspends(cx, &target)))
-            || vm.scope.with_entered
             || vm.host.observes_promise_lifecycle()
         {
             return exit(ip);

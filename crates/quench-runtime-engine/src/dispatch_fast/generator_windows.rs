@@ -154,7 +154,6 @@ pub(crate) fn start_called_generator(
     let vm = unsafe { vm(cx) };
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if !unsafe { (*cx).script_calls }
-        || vm.scope.with_entered
         || returns && !returning_call_admitted(cx)
     {
         return None;

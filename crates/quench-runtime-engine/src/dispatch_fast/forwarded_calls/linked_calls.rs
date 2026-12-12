@@ -97,7 +97,7 @@ fn gathering_linked_binding_in_lane<'a>(
     }
     // Refused here, not by the activation: without room it makes the lane's activations
     // frames (`script_call_frame_in_lane`), after which the caller may not go on in the lane.
-    if plain_activation_refused(cx, vm, ip)
+    if plain_activation_refused(cx, ip)
         || !admits_room_in_lane(vm, gathering_room(target, argc))
     {
         return None;
@@ -177,6 +177,5 @@ fn plain_linked_admits_in_lane(
         && !target.forwards()
         && (argc <= target.params || target.drops_extra_arguments())
         && (!returns || returning_call_admitted(cx))
-        && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
 }

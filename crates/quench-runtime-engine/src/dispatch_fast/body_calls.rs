@@ -208,7 +208,7 @@ fn body_call(cx: *mut LaneContext, call: &BodyCall) -> (u64, bool) {
 }
 
 /// Whether the lane admits a body's call of `callee` at all: it may activate script calls, the
-/// callee is not being constructed, no `with` scope is open, and a returning call may complete.
+/// callee is not being constructed, and a returning call may complete.
 fn call_admitted(
     cx: *mut LaneContext,
     vm: &Vm,
@@ -223,9 +223,6 @@ fn call_admitted(
             Miss::CallConstructing
         };
         return Err(miss(vm, reason));
-    }
-    if vm.scope.with_entered {
-        return Err(miss(vm, Miss::WithScope));
     }
     if call.site.returns && !returning_call_admitted(cx) {
         return Err(miss(vm, Miss::CallReturningNotAdmitted));
