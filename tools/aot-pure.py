@@ -47,7 +47,7 @@ def ir_per_run(quench, bench, work):
         return "K runner refused: " + first_line(built)
     runs = {}
     for k in (LO, HI):
-        job = (f"{bench}-{k}", [breakdown.fresh_copy(work, image), str(k)], os.path.join(work, f"{bench}-{k}.cg"),
+        job = (f"{bench}-{k}", [board.fresh_copy(image, work), str(k)], os.path.join(work, f"{bench}-{k}.cg"),
                f"done {k}")
         runs[k] = breakdown.profile_one(work, job)[1].collected
     return (runs[HI] - runs[LO]) // (HI - LO)
