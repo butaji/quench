@@ -294,7 +294,18 @@ fn freeze_source_positions(offsets: &[(u32, u32)]) -> SourcePositions {
     builder.freeze()
 }
 
+/// The function a draft states. A body whose environment holds every local (`locals_use_environment`,
+/// no selective layout) addresses them as environment locals, as the capture layout lays out a
+/// compiled one (`locals_to_environment`).
 fn assemble_function(draft: FunctionDraft) -> Function {
+    let mut function = draft_function(draft);
+    if function.selective_capture_slots.is_none() && function.locals_use_environment() {
+        super::locals_to_environment(&mut function.code, &mut function.wide);
+    }
+    function
+}
+
+fn draft_function(draft: FunctionDraft) -> Function {
     let source_positions = freeze_source_positions(&draft.source_offsets);
     Function {
         parent: draft.parent,

@@ -168,7 +168,7 @@ pub use op_catalog::{
 };
 pub(crate) use op_roles::{
     CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
-    negated_jump, op_table, row_ops, strict_variant, the_op,
+    env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
 };
 
 macro_rules! opcodes {
@@ -460,6 +460,7 @@ pub use residual_program::*;
 #[path = "bytecode/code_buffer.rs"]
 mod code_buffer;
 pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
+pub(crate) use code_buffer::locals_to_environment;
 #[path = "bytecode/program_builder.rs"]
 mod program_builder;
 pub use program_builder::*;

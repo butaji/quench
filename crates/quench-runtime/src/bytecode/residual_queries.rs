@@ -137,6 +137,19 @@ impl ResidualProgram {
                 && self.functions.first().is_some_and(|root| root.strict))
     }
 
+    /// Whether root `slot` of a Script is its binding alone (`RootSlotRule::Binding`) that a store
+    /// also writes plainly: no global var or lexical, import, or immutable global of its name, so the
+    /// root frame's environment slot answers it as a function's does.
+    pub fn root_slot_is_own_binding(&self, slot: usize) -> bool {
+        self.kind == ProgramKind::Script
+            && matches!(self.root_slot_rule(slot), RootSlotRule::Binding)
+            && self.functions.first().is_some_and(|root| {
+                root.local_atoms
+                    .get(slot)
+                    .is_none_or(|atom| !root.declares_global_immutable(*atom))
+            })
+    }
+
     /// What root `slot` of this program holds (`RootSlotRule`), from its declaration.
     pub(crate) fn root_slot_rule(&self, slot: usize) -> RootSlotRule {
         let Some(root) = self.functions.first() else {
