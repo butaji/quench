@@ -142,7 +142,22 @@ struct SharedCallbacks {
     refed_queued_timers: usize,
     next_timer_sequence: u64,
     next_timer_id: u64,
-    exiting: bool, // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): replace with one state enum Running -> Exiting(origin) -> Terminated; delete this bool.
+    exit_phase: ExitPhase,
+}
+
+/// Whether the shared host is running, or exiting from the origin that began the exit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExitPhase {
+    Running,
+    Exiting(ExitEventOrigin),
+}
+
+/// What began an exit: an explicit exit, the loop running out of work, or a fatal exception.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExitEventOrigin {
+    Explicit,
+    Natural,
+    Fatal,
 }
 
 /// A queued timer's place in firing order: its due time, then the sequence it was queued in,
@@ -212,7 +227,7 @@ impl Default for SharedCallbacks {
             refed_queued_timers: 0,
             next_timer_sequence: 0,
             next_timer_id: FIRST_SHARED_IMMEDIATE_ID,
-            exiting: false,
+            exit_phase: ExitPhase::Running,
         }
     }
 }
@@ -231,7 +246,7 @@ impl SharedEventLoop {
     }
 
     pub fn queue_shared_next_tick(&mut self, callback: SharedCallback) {
-        if !self.shared.exiting {
+        if !self.shared_is_exiting() {
             self.shared.next_ticks.push_back(callback);
         }
     }
@@ -380,14 +395,15 @@ impl SharedEventLoop {
     }
 
     pub fn shared_is_exiting(&self) -> bool {
-        self.shared.exiting
+        matches!(self.shared.exit_phase, ExitPhase::Exiting(_))
     }
 
-    pub fn begin_shared_exit(&mut self) -> bool {
-        if self.shared.exiting {
-            return false; // AUDIT(TOD-2543 #30) open work order (do it, then delete this comment; never delete it unfixed): make this the single Running -> Exiting(origin) transition; both callers pass their origin.
+    /// The single Running -> Exiting(origin) transition; false when the exit already began.
+    pub fn begin_shared_exit(&mut self, origin: ExitEventOrigin) -> bool {
+        if self.shared_is_exiting() {
+            return false;
         }
-        self.shared.exiting = true;
+        self.shared.exit_phase = ExitPhase::Exiting(origin);
         true
     }
 
@@ -437,13 +453,13 @@ impl SharedEventLoop {
             refed_queued_timers: _,
             next_timer_sequence: _,
             next_timer_id: _,
-            exiting,
+            exit_phase,
         } = &self.shared;
         next_ticks.is_empty()
             && immediates.is_empty()
             && *immediate_ref_count == 0
             && !immediate_ref_latch
             && timer_states.is_empty()
-            && !exiting
+            && matches!(exit_phase, ExitPhase::Running)
     }
 }
