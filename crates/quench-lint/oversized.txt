@@ -96,8 +96,6 @@ magic crates/quench/src/modules/blob_shared_vm.rs::build 1
 magic crates/quench/src/modules/blob_shared_vm.rs::class 1
 magic crates/quench/src/modules/blob_shared_vm.rs::random_uuid 1
 magic crates/quench/src/modules/blob_shared_vm.rs::slice 1
-magic crates/quench/src/modules/cares_binding.rs::getaddrinfo 6
-magic crates/quench/src/modules/cares_binding.rs::getnameinfo 2
 magic crates/quench/src/modules/child_process_class_shared_vm.rs::dispatch 1
 magic crates/quench/src/modules/child_process_class_shared_vm.rs::initialize 2
 magic crates/quench/src/modules/child_process_exec_shared_vm.rs::exec 1
@@ -108,14 +106,7 @@ magic crates/quench/src/modules/cluster/primary.rs::worker_message 1
 magic crates/quench/src/modules/crypto_asymmetric.rs::OwnedKey::raw_private 1
 magic crates/quench/src/modules/crypto_asymmetric_operations.rs::from_p1363 1
 magic crates/quench/src/modules/crypto_asymmetric_operations.rs::signature_width 2
-magic crates/quench/src/modules/crypto_asymmetric_shared_vm.rs::export 2
-magic crates/quench/src/modules/crypto_asymmetric_shared_vm.rs::import_input 8
-magic crates/quench/src/modules/crypto_asymmetric_shared_vm.rs::initialize 2
 magic crates/quench/src/modules/crypto_digest.rs::Digest::size 2
-magic crates/quench/src/modules/crypto_hash_shared_vm.rs::create_hash 3
-magic crates/quench/src/modules/crypto_hash_shared_vm.rs::one_shot 5
-magic crates/quench/src/modules/crypto_key_layout.rs::Encoding::from_native 2
-magic crates/quench/src/modules/crypto_key_layout.rs::Format::from_native 5
 magic crates/quench/src/modules/crypto_node/cipher.rs::construct 2
 magic crates/quench/src/modules/crypto_node/cipher.rs::create_cipheriv 1
 magic crates/quench/src/modules/crypto_node/cipher.rs::create_decipheriv 1
@@ -129,10 +120,6 @@ magic crates/quench/src/modules/crypto_node/random.rs::timing_safe_equal 1
 magic crates/quench/src/modules/crypto_node/sign.rs::verify 1
 magic crates/quench/src/modules/crypto_node/sign.rs::write 1
 magic crates/quench/src/modules/crypto_provider_shared_vm.rs::random_fill 1
-magic crates/quench/src/modules/crypto_rsa_shared_vm.rs::operation 9
-magic crates/quench/src/modules/crypto_signature_shared_vm.rs::options 1
-magic crates/quench/src/modules/crypto_signature_shared_vm.rs::sign 5
-magic crates/quench/src/modules/crypto_signature_shared_vm.rs::verify 5
 magic crates/quench/src/modules/dns_shared_vm/mod.rs::channel 1
 magic crates/quench/src/modules/dns_shared_vm/mod.rs::query 2
 magic crates/quench/src/modules/dns_shared_vm/transport.rs::query_id 1
@@ -142,8 +129,6 @@ magic crates/quench/src/modules/dns_shared_vm/wire.rs::Reader<'a>::u32 3
 magic crates/quench/src/modules/dns_shared_vm/wire.rs::ResponseCode::from_bits 4
 magic crates/quench/src/modules/dns_shared_vm/wire.rs::encode_query 1
 magic crates/quench/src/modules/dns_shared_vm/wire.rs::unescape 1
-magic crates/quench/src/modules/encoding_binding_shared_vm.rs::decode 4
-magic crates/quench/src/modules/encoding_binding_shared_vm.rs::encode_into 2
 magic crates/quench/src/modules/event_emitter_shared_vm.rs::count 1
 magic crates/quench/src/modules/events_shared_vm.rs::strict_assign 1
 magic crates/quench/src/modules/fetch_shared_vm/fetch.rs::percent_decode 3
@@ -153,8 +138,6 @@ magic crates/quench/src/modules/fetch_shared_vm/headers.rs::guard_of 1
 magic crates/quench/src/modules/fetch_shared_vm/mod.rs::class 1
 magic crates/quench/src/modules/fs_directory_shared_vm.rs::read 2
 magic crates/quench/src/modules/fs_directory_shared_vm.rs::write_file_utf8 2
-magic crates/quench/src/modules/fs_error_codes.rs::code_for 4
-magic crates/quench/src/modules/fs_error_codes.rs::code_name#1 7
 magic crates/quench/src/modules/fs_shared_vm.rs::module 1
 magic crates/quench/src/modules/fs_shared_vm/api.rs::abort_guard 1
 magic crates/quench/src/modules/fs_shared_vm/copy.rs::cp 1
@@ -167,8 +150,6 @@ magic crates/quench/src/modules/fs_shared_vm/stats.rs::milliseconds 1
 magic crates/quench/src/modules/fs_shared_vm/stats.rs::round_half_up 1
 magic crates/quench/src/modules/fs_watch_shared_vm/promise.rs::event 1
 magic crates/quench/src/modules/fs_watch_shared_vm/recursive.rs::start 1
-magic crates/quench/src/modules/hdr_histogram.rs::Histogram<'a>::percentiles 2
-magic crates/quench/src/modules/hdr_histogram.rs::Layout::new 6
 magic crates/quench/src/modules/http2_shared_vm/frame.rs::Header::read 2
 magic crates/quench/src/modules/http2_shared_vm/frame.rs::read_u32 2
 magic crates/quench/src/modules/http2_shared_vm/mod.rs::module_member 1
@@ -197,8 +178,6 @@ magic crates/quench/src/modules/process_shared_vm/env.rs::env_set 1
 magic crates/quench/src/modules/process_shared_vm/stdio.rs::stdio_end 1
 magic crates/quench/src/modules/process_signals_state.rs::platform::Hub::new 1
 magic crates/quench/src/modules/process_state.rs::config_variable_facts 1
-magic crates/quench/src/modules/querystring_shared_vm.rs::hex_value 1
-magic crates/quench/src/modules/querystring_shared_vm.rs::unescape_bytes 4
 magic crates/quench/src/modules/report_configuration_shared_vm.rs::binding_write_report 2
 magic crates/quench/src/modules/source_map_shared_vm.rs::set_support_operation 1
 magic crates/quench/src/modules/stream_binding.rs::deliver_read 1
@@ -236,15 +215,8 @@ magic crates/quench/src/modules/udp_binding.rs::buffer_size 1
 magic crates/quench/src/modules/udp_binding.rs::deliver_message 3
 magic crates/quench/src/modules/udp_binding.rs::send 1
 magic crates/quench/src/modules/udp_transport.rs::Endpoint<T>::disconnect 2
-magic crates/quench/src/modules/url_binding_shared_vm.rs::format 1
-magic crates/quench/src/modules/url_binding_shared_vm.rs::parse 1
-magic crates/quench/src/modules/url_binding_shared_vm.rs::path_to_file_url 1
-magic crates/quench/src/modules/url_binding_shared_vm.rs::scheme_type 5
-magic crates/quench/src/modules/url_binding_shared_vm.rs::update 1
 magic crates/quench/src/modules/util_callbackify_shared_vm.rs::callbackified 1
 magic crates/quench/src/modules/util_shared_vm.rs::promise_details 1
-magic crates/quench/src/modules/util_style_shared_vm.rs::hex 6
-magic crates/quench/src/modules/util_style_shared_vm.rs::style_text 1
 magic crates/quench/src/modules/webstreams_shared_vm/adapters.rs::install 2
 magic crates/quench/src/modules/webstreams_shared_vm/codecs.rs::is_high_surrogate 2
 magic crates/quench/src/modules/webstreams_shared_vm/codecs.rs::is_low_surrogate 2
@@ -292,7 +264,6 @@ magic crates/quench-runtime/src/heap/slots.rs::reservation::Reservation::new 1
 magic crates/quench-runtime/src/native_link/footprint.rs::symbols 1
 magic crates/quench-runtime/src/snapshot.rs::Writer::new 1
 magic crates/quench-runtime/src/typed_ir/slot_type.rs::SlotType::join 2
-magic crates/quench-runtime/src/vm/coercion.rs::typeof_name_index 6
 magic crates/quench-runtime/src/vm/disposal.rs::disposal_native_length 2
 magic crates/quench-runtime/src/vm/environment.rs::capture_walk_index 1
 magic crates/quench-runtime/src/vm/error.rs::error_native_length 1
@@ -300,7 +271,6 @@ magic crates/quench-runtime/src/vm/eval.rs::only_trivia 3
 magic crates/quench-runtime/src/vm/finalization.rs::finalization_native_length 1
 magic crates/quench-runtime/src/vm/gc.rs::OwnedRootFilter::bit 1
 magic crates/quench-runtime/src/vm/json/heap_builder.rs::short_run_ends 1
-magic crates/quench-runtime/src/vm/number.rs::format_scientific_exponential 5
 magic crates/quench-runtime/src/vm/object_static.rs::array_index 1
 magic crates/quench-runtime/src/vm/regexp.rs::advance_string_index_units 1
 magic crates/quench-runtime/src/vm/shape_lookup.rs::ShapeLookupIndex::remove 1
@@ -310,8 +280,6 @@ magic crates/quench-runtime/src/vm/string.rs::map_case 1
 magic crates/quench-runtime/src/vm/string_extra.rs::decode_uri_escape 2
 magic crates/quench-runtime/src/vm/string_extra.rs::unescape_escape 4
 magic crates/quench-runtime/src/vm/typed_array_access.rs::store_element 4
-magic crates/quench-runtime/src/vm/typed_array_base64.rs::decode_hex 5
-magic crates/quench-runtime/src/vm/typed_array_base64.rs::encode_base64 14
 magic crates/quench-runtime/src/vm/value_serializer.rs::put_zigzag 1
 magic crates/quench-runtime/src/vm/wasm_js.rs::wasm_js_native_length 1
 magic crates/quench-runtime/src/vm/wtf16.rs::is_ascii_unit 1
@@ -321,10 +289,6 @@ magic crates/quench-runtime/src/wasm/types/fingerprint.rs::value_type 1
 magic crates/quench-temporal/src/duration.rs::parse_duration_number 1
 magic crates/quench-temporal/src/duration_total.rs::divide_duration 1
 magic crates/quench-temporal/src/duration_total.rs::relative_duration 1
-magic crates/quench-temporal/src/lib.rs::civil_from_days 8
-magic crates/quench-temporal/src/lib.rs::days_from_civil 7
-magic crates/quench-temporal/src/lib.rs::days_in_month 16
-magic crates/quench-temporal/src/lib.rs::is_leap_year 3
 magic quench-bench/src/analysis.rs::parse_args 1
 magic quench-bench/src/bin/conformance-compare.rs::area_of 1
 magic quench-bench/src/bin/conformance-compare.rs::main 1
