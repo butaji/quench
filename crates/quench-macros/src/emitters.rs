@@ -119,7 +119,7 @@ fn row_doc(row: &Row) -> String {
             .join(", "),
         row.meaning
             .as_ref()
-            .map_or("layout-encoded".to_owned(), Ident::to_string),
+            .map_or_else(|| "layout-encoded".to_owned(), Ident::to_string),
         name = row.name,
     )
 }

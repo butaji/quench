@@ -72,7 +72,7 @@ pub(crate) fn format_lua_float(v: f64) -> String {
     if v.is_infinite() {
         return if v.is_sign_negative() { "-inf" } else { "inf" }.to_owned();
     }
-    let s = if v == 0.0 && v.is_sign_negative() {
+    if v == 0.0 && v.is_sign_negative() {
         "-0.0".to_owned()
     } else {
         let mut s = format!("{v}");
@@ -80,8 +80,7 @@ pub(crate) fn format_lua_float(v: f64) -> String {
             s.push_str(".0");
         }
         s
-    };
-    s
+    }
 }
 
 pub(crate) fn opt_float_arg(

@@ -242,7 +242,10 @@ fn scan_dec_escape(cur: &mut Cursor<'_>, out: &mut Vec<u8>, span: Span) -> Resul
         val = val * DEC_ESCAPE_RADIX + u32::from(d - b'0');
     }
     if val > MAX_DECIMAL_ESCAPE {
-        return Err(format!("{}:{}: decimal escape too large", span.line, span.col));
+        return Err(format!(
+            "{}:{}: decimal escape too large",
+            span.line, span.col
+        ));
     }
     out.push(val as u8);
     Ok(())

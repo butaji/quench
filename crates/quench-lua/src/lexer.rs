@@ -160,14 +160,14 @@ fn scan_next_token(cur: &mut Cursor<'_>, b: u8, span: Span) -> Result<Token, Str
             span,
         });
     }
-    if b == b'[' {
-        if let Some(eq) = count_open_equals(cur) {
-            let bytes = scan_long_bracket(cur, eq)?;
-            return Ok(Token {
-                kind: TokenKind::Str(bytes),
-                span,
-            });
-        }
+    if b == b'['
+        && let Some(eq) = count_open_equals(cur)
+    {
+        let bytes = scan_long_bracket(cur, eq)?;
+        return Ok(Token {
+            kind: TokenKind::Str(bytes),
+            span,
+        });
     }
     if is_number_start(cur, b) {
         return match scan_number_token(cur.bytes, &mut cur.pos, &mut cur.col, span)? {
@@ -284,8 +284,12 @@ fn scan_punct_token(cur: &mut Cursor<'_>, b: u8, span: Span) -> Result<Token, St
             span,
         });
     }
-    let single = single_char_punct(b)
-        .ok_or_else(|| format!("{}:{}: unexpected symbol '{}'", span.line, span.col, b as char))?;
+    let single = single_char_punct(b).ok_or_else(|| {
+        format!(
+            "{}:{}: unexpected symbol '{}'",
+            span.line, span.col, b as char
+        )
+    })?;
     cur.bump();
     Ok(Token {
         kind: TokenKind::Punct(single),
