@@ -25,7 +25,7 @@ impl Vm {
         self.install_native_rows(program, prototype, Holder::NumberPrototype)?;
         self.install_native_rows(program, number, Holder::NumberConstructor)?;
         self.install_number_constants(program, number)?;
-        self.global(program, "Number", number)?;
+        self.global(program, crate::vm::native_rows::Holder::NumberConstructor.global_name(), number)?;
         Ok(())
     }
 

@@ -37,7 +37,9 @@ fn walk_stmts(stmts: &[Stmt], scan: &mut FnScan, in_child: bool) {
 fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
     match stmt {
         Stmt::Do { body } => walk_stmts(&body.stmts, scan, in_child),
-        Stmt::Assign { targets, values, .. } => walk_assign(targets, values, scan, in_child),
+        Stmt::Assign {
+            targets, values, ..
+        } => walk_assign(targets, values, scan, in_child),
         Stmt::Local { values, .. } | Stmt::Return { values, .. } => {
             walk_exprs(values, scan, in_child);
         }
@@ -66,7 +68,10 @@ fn walk_assign(targets: &[LValue], values: &[Expr], scan: &mut FnScan, in_child:
 
 fn walk_stmt_control(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
     match stmt {
-        Stmt::If { branches, else_block } => {
+        Stmt::If {
+            branches,
+            else_block,
+        } => {
             for (cond, body) in branches {
                 walk_expr(cond, scan, in_child);
                 walk_stmts(&body.stmts, scan, in_child);
@@ -79,7 +84,13 @@ fn walk_stmt_control(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             walk_expr(cond, scan, in_child);
             walk_stmts(&body.stmts, scan, in_child);
         }
-        Stmt::ForNum { start, stop, step, body, .. } => {
+        Stmt::ForNum {
+            start,
+            stop,
+            step,
+            body,
+            ..
+        } => {
             walk_expr(start, scan, in_child);
             walk_expr(stop, scan, in_child);
             if let Some(s) = step {
@@ -133,14 +144,24 @@ fn walk_expr(expr: &Expr, scan: &mut FnScan, in_child: bool) {
         | Expr::Field { table: inner, .. } => {
             walk_expr(inner, scan, in_child);
         }
-        Expr::Binary { left, right, .. } | Expr::Index { table: left, key: right, .. } => {
+        Expr::Binary { left, right, .. }
+        | Expr::Index {
+            table: left,
+            key: right,
+            ..
+        } => {
             walk_expr(left, scan, in_child);
             walk_expr(right, scan, in_child);
         }
         Expr::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
         Expr::Table { fields, .. } => walk_table_fields(fields, scan, in_child),
         Expr::Function(func) => walk_child_fn(None, func, scan),
-        Expr::Nil(_) | Expr::Bool(..) | Expr::Int(..) | Expr::Float(..) | Expr::Str(..) | Expr::Vararg(_) => {}
+        Expr::Nil(_)
+        | Expr::Bool(..)
+        | Expr::Int(..)
+        | Expr::Float(..)
+        | Expr::Str(..)
+        | Expr::Vararg(_) => {}
     }
 }
 

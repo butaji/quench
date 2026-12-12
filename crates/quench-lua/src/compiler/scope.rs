@@ -4,8 +4,8 @@ use super::ENV_NAME;
 use super::capture_scan::FnScan;
 use crate::ast::Span;
 use quench_runtime::bytecode::{
-    Atom, EnvironmentClone, EnvironmentClones, FunctionDraft, Handler, Instr, LocalRegister,
-    ProgramBuilder, Register, ThrownValueSlot, WideInstruction,
+    Atom, CodeBuffer, EnvironmentClone, EnvironmentClones, FunctionDraft, Handler, LocalRegister,
+    ProgramBuilder, Register, ThrownValueSlot,
 };
 use rustc_hash::FxHashSet;
 
@@ -141,8 +141,7 @@ pub(super) struct FnState {
     pub(super) source_offsets: Vec<(u32, u32)>,
     pub(super) env_owned_slots: Vec<u16>,
     pub(super) env_clones: Vec<EnvironmentClone>,
-    pub(super) code: Vec<Instr>,
-    pub(super) wide: Vec<WideInstruction>,
+    pub(super) code: CodeBuffer,
     pub(super) helper_atoms: [Option<Atom>; HELPER_NAMES.len()],
     pub(super) captured_names: FxHashSet<String>,
     pub(super) has_gotos: bool,
@@ -177,8 +176,7 @@ impl FnState {
             source_offsets: Vec::new(),
             env_owned_slots: Vec::new(),
             env_clones: Vec::new(),
-            code: Vec::new(),
-            wide: Vec::new(),
+            code: CodeBuffer::default(),
             helper_atoms: [None; HELPER_NAMES.len()],
             captured_names: scan.captured,
             has_gotos: scan.has_gotos,
@@ -275,7 +273,7 @@ impl FnState {
     }
 
     pub(super) fn mark_close_slot(&mut self, slot: u16) {
-        let pc = self.code.len() as u32;
+        let pc = self.code.pc() as u32;
         let top = self.scopes.last_mut().expect("at least one scope");
         top.close_slots.push(slot);
         top.close_try_starts.push(pc);
@@ -287,49 +285,6 @@ impl FnState {
             Some(last) if last.0 == pc => last.1 = offset,
             Some(last) if last.0 > pc => {}
             _ => self.source_offsets.push((pc, offset)),
-        }
-    }
-
-    pub(super) fn emit(
-        &mut self,
-        op: quench_runtime::bytecode::Op,
-        a: u16,
-        b: u16,
-        c: u16,
-        imm: u32,
-    ) -> usize {
-        let pc = self.code.len();
-        match Instr::try_new(op, a, b, c, imm) {
-            Some(ins) => self.code.push(ins),
-            None => {
-                let wide_idx = self.wide.len();
-                self.wide.push(WideInstruction::new(op, a, b, c, imm));
-                self.code.push(Instr::wide(wide_idx).expect("wide index fits"));
-            }
-        }
-        pc
-    }
-
-    pub(super) fn current_pc(&self) -> u32 {
-        self.code.len() as u32
-    }
-
-    pub(super) fn patch_jump(&mut self, jump_pc: usize, target: u32) {
-        let packed = self.code[jump_pc];
-        if packed.is_wide() {
-            let wid = packed.wide_index();
-            let old = self.wide[wid];
-            self.wide[wid] = WideInstruction::new(old.op(), old.a(), old.b(), old.c(), target);
-            return;
-        }
-        let old = packed.as_wide();
-        if let Some(updated) = Instr::try_new(old.op(), old.a(), old.b(), old.c(), target) {
-            self.code[jump_pc] = updated;
-        } else {
-            let wid = self.wide.len();
-            self.wide
-                .push(WideInstruction::new(old.op(), old.a(), old.b(), old.c(), target));
-            self.code[jump_pc] = Instr::wide(wid).expect("wide index fits");
         }
     }
 
@@ -373,6 +328,7 @@ impl FnState {
     pub(super) fn into_draft(mut self, parent_fn_id: Option<u32>) -> FunctionDraft {
         self.env_owned_slots.sort_unstable();
         let clones = EnvironmentClones::new(self.env_owned_slots, self.env_clones);
+        let (code, wide) = self.code.into_parts();
         FunctionDraft {
             parent: parent_fn_id,
             name: None,
@@ -389,8 +345,8 @@ impl FnState {
             environment_clones: clones,
             handlers: self.handlers,
             source_offsets: self.source_offsets,
-            code: self.code,
-            wide: self.wide,
+            code,
+            wide,
         }
     }
 

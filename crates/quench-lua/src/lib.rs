@@ -4,7 +4,6 @@ extern crate quench_layers;
 
 pub mod ast;
 pub mod compiler;
-mod lane;
 pub mod lexer;
 pub mod parser;
 pub mod stdlib;
@@ -31,7 +30,6 @@ pub fn execute_bytes(
     mode: JitMode,
 ) -> Result<(), String> {
     mode.set_process_mode();
-    lane::install();
     let program = compiler::compile_chunk(input, source_name)?;
     let mut runtime = Runtime::new_bare(stdlib::LuaHost::new(source_name, script_args));
     runtime.set_execution_mode(mode.execution_mode());

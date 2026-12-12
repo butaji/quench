@@ -7,9 +7,11 @@
 
 use super::abstract_flow::{self, Solved};
 use super::abstract_frame::{AbstractFrame, Slot};
+use super::abstract_objects::ELEMENTS;
 use super::abstract_stage::Abstract;
 use super::{Allocation, Arguments, Callee, DecodeContext, Frame, Invocation, Receiver};
 use crate::bytecode::{Register, ResidualProgram};
+use crate::heap::Native;
 use crate::typed_ir::Type;
 use crate::typed_ir::WIDENING_ROUNDS;
 
@@ -135,27 +137,101 @@ pub(super) fn realize(
     site: Invocation,
 ) {
     let callee = callee_slot(stage, frame, &site);
-    let result = match callees(stage, callee, site.callee) {
-        Some(callees) if !callees.is_empty() => {
-            let this = match site.receiver {
-                Receiver::Allocated => stage.constructed(frame.at, callee),
-                receiver => receiver_slot(stage, frame, receiver),
-            };
-            let returned = enter(
-                (stage, calls),
-                program,
-                (caller, frame),
-                (&site, this),
-                callees,
-            );
-            match site.receiver {
-                Receiver::Allocated => constructed(stage, this, returned),
-                _ => returned,
-            }
-        }
-        _ => released(stage, program, frame, (&site, callee)),
+    // Calling `null` or `undefined` raises: the call hands nothing on and defines nothing.
+    if callee.ty.is_subtype(Type::NULLISH) {
+        return;
+    }
+    let result = match stage.natives(callee) {
+        Some(natives) => native_call(stage, program, frame, (&site, callee), &natives),
+        None => script_call((stage, calls), program, (caller, frame), (&site, callee)),
     };
     frame.write(stage, site.result, result.value, result.ty);
+}
+
+/// A call of the closures `callee` names: each entered, the result what they return (a
+/// construction's, its receiver where they return no object); released where `callee` names
+/// anything else.
+#[cold]
+fn script_call(
+    (stage, calls): (&mut Abstract, &mut Calls),
+    program: &ResidualProgram,
+    (caller, frame): (u32, &AbstractFrame),
+    (site, callee): (&Invocation, Slot),
+) -> Slot {
+    let Some(callees) = callees(stage, callee, site.callee).filter(|callees| !callees.is_empty())
+    else {
+        return released(stage, program, frame, (site, callee));
+    };
+    let this = match site.receiver {
+        Receiver::Allocated => stage.constructed(frame.at, callee),
+        receiver => receiver_slot(stage, frame, receiver),
+    };
+    let returned = enter(
+        (stage, calls),
+        program,
+        (caller, frame),
+        (site, this),
+        callees,
+    );
+    match site.receiver {
+        Receiver::Allocated => constructed(stage, this, returned),
+        _ => returned,
+    }
+}
+
+/// A call of realm natives, by the effect their rows state: a `Math` function of Numbers answers a
+/// Number, reading its arguments only as Numbers (an object argument's `valueOf` runs, so it is
+/// released); `push` and `unshift` add their arguments to the receiver's elements and answer the
+/// length; `pop` and `shift` answer one of its elements or `undefined`. Any other native is code
+/// the solve does not see.
+#[cold]
+fn native_call(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    frame: &AbstractFrame,
+    (site, callee): (&Invocation, Slot),
+    natives: &[Native],
+) -> Slot {
+    let arguments: Vec<Slot> = passed(program, site)
+        .into_iter()
+        .map(|register| frame.slot(register))
+        .collect();
+    let receiver = receiver_slot(stage, frame, site.receiver);
+    match site.receiver {
+        Receiver::Allocated => released(stage, program, frame, (site, callee)),
+        _ => native_effect(stage, natives, receiver, arguments)
+            .unwrap_or_else(|| released(stage, program, frame, (site, callee))),
+    }
+}
+
+/// What natives answer by the effect their rows state; `None` where no row states one.
+#[cold]
+fn native_effect(
+    stage: &mut Abstract,
+    natives: &[Native],
+    receiver: Slot,
+    arguments: Vec<Slot>,
+) -> Option<Slot> {
+    let all = |rule: fn(Native) -> bool| natives.iter().all(|native| rule(*native));
+    let number = Slot {
+        ty: Type::NUMBER,
+        ..Slot::ANY
+    };
+    if all(Native::is_math_function) {
+        stage.release(
+            arguments
+                .into_iter()
+                .filter(|slot| !slot.ty.is_subtype(Type::NUMBER)),
+        );
+        return Some(number);
+    }
+    if all(Native::adds_elements) {
+        arguments
+            .into_iter()
+            .for_each(|argument| stage.named_store(receiver, ELEMENTS, argument));
+        return Some(number);
+    }
+    all(Native::takes_element).then(|| stage.element_of(receiver))
 }
 
 /// A call the solve cannot resolve: its callee, receiver and arguments are handed to code it does
@@ -168,8 +244,15 @@ fn released(
     (site, callee): (&Invocation, Slot),
 ) -> Slot {
     let receiver = receiver_slot(stage, frame, site.receiver);
-    let passed = passed(program, site).into_iter().map(|register| frame.slot(register));
-    stage.release([callee, receiver].into_iter().chain(passed).collect::<Vec<_>>());
+    let passed = passed(program, site)
+        .into_iter()
+        .map(|register| frame.slot(register));
+    stage.release(
+        [callee, receiver]
+            .into_iter()
+            .chain(passed)
+            .collect::<Vec<_>>(),
+    );
     Slot::ANY
 }
 
@@ -200,7 +283,13 @@ fn enter(
 fn constructed(stage: &mut Abstract, this: Slot, returned: Slot) -> Slot {
     match returned.ty.is_subtype(Type::IMMEDIATE) {
         true => this,
-        false => this.join(stage, Slot { ty: returned.ty.join(this.ty), ..returned }),
+        false => this.join(
+            stage,
+            Slot {
+                ty: returned.ty.join(this.ty),
+                ..returned
+            },
+        ),
     }
 }
 
@@ -222,7 +311,9 @@ fn receiver_slot(stage: &mut Abstract, frame: &AbstractFrame, receiver: Receiver
     match receiver {
         Receiver::Register(register) => frame.slot(register),
         Receiver::This { path: None } => frame.this,
-        Receiver::This { path: Some((atom, _)) } => stage.named_load(frame.this, atom),
+        Receiver::This {
+            path: Some((atom, _)),
+        } => stage.named_load(frame.this, atom),
         _ => Slot::ANY,
     }
 }
@@ -264,7 +355,12 @@ fn entered(
     let function = program.function(callee as usize);
     let mut entry = AbstractFrame::new(usize::from(function.registers), this);
     entry.slots.fill(Slot::ANY);
-    for (slot, register) in entry.slots.iter_mut().zip(passed(program, site)).take(usize::from(function.params)) {
+    for (slot, register) in entry
+        .slots
+        .iter_mut()
+        .zip(passed(program, site))
+        .take(usize::from(function.params))
+    {
         *slot = frame.slot(register);
     }
     entry

@@ -24,7 +24,7 @@ impl Vm {
             super::super::native_rows::Holder::Uint8ArrayPrototype,
         )?;
         self.install_typed_array_getters(program)?;
-        self.global(program, "Uint8Array", uint8_array)?;
+        self.global(program, crate::vm::native_rows::Holder::Uint8ArrayConstructor.global_name(), uint8_array)?;
         self.install_native_rows(
             program,
             uint8_array,
