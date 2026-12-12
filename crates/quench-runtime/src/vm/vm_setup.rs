@@ -83,6 +83,7 @@ impl Vm {
         self.realm.promise = Default::default();
         self.atom.meta_hooks.index_mutated = false;
         self.atom.meta_hooks.last_deleted_named = None;
+        self.atom.meta_hooks.string_index_slot = None;
         self.atom.meta_hooks.side_descriptors.clear();
         self.call.coroutines.clear();
         self.call.extra_returns.clear();

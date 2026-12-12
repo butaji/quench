@@ -71,11 +71,25 @@ fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
         Stmt::Assign {
             targets, values, ..
         } => walk_assign(targets, values, scan, in_child),
+        Stmt::Return { values, .. } => walk_exprs(values, scan, in_child),
+        Stmt::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
+        Stmt::Goto { .. } | Stmt::Label { .. } => {
+            scan.has_gotos |= !in_child;
+        }
+        Stmt::Break(_) => {}
+        Stmt::Local { .. } | Stmt::LocalFunc { .. } | Stmt::FuncDecl { .. } => {
+            walk_stmt_decl(stmt, scan, in_child);
+        }
+        _ => walk_stmt_control(stmt, scan, in_child),
+    }
+}
+
+fn walk_stmt_decl(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
         Stmt::Local { names, values, .. } => {
             walk_exprs(values, scan, in_child);
             scan.bind(names.iter().map(|(name, _)| name), in_child);
         }
-        Stmt::Return { values, .. } => walk_exprs(values, scan, in_child),
         Stmt::LocalFunc { name, func } => {
             scan.bind([name], in_child);
             walk_child_fn(func, None, scan);
@@ -86,14 +100,7 @@ fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             }
             walk_child_fn(func, method.as_ref(), scan);
         }
-        Stmt::Call(call) => walk_call(&call.callee, &call.args, scan, in_child),
-        Stmt::Goto { .. } | Stmt::Label { .. } => {
-            if !in_child {
-                scan.has_gotos = true;
-            }
-        }
-        Stmt::Break(_) => {}
-        _ => walk_stmt_control(stmt, scan, in_child),
+        _ => {}
     }
 }
 
@@ -127,6 +134,12 @@ fn walk_stmt_control(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             walk_stmts(&body.stmts, scan, in_child);
             walk_expr(cond, scan, in_child);
         }),
+        _ => walk_stmt_for(stmt, scan, in_child),
+    }
+}
+
+fn walk_stmt_for(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
         Stmt::ForNum {
             var,
             start,

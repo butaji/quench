@@ -61,6 +61,7 @@ pub(in crate::vm) struct MetaHookState {
     pub(in crate::vm) prototype_atoms: Vec<u64>,
     pub(in crate::vm) nil_retained_atoms: Vec<u64>,
     pub(in crate::vm) last_deleted_named: Option<(Value, Atom)>,
+    pub(in crate::vm) string_index_slot: Option<(u32, u16)>,
     /// Meta-descriptors when they differ from `target.proto()` (self-proto descriptors need no entry).
     pub(in crate::vm) side_descriptors: FxHashMap<Value, Value>,
 }

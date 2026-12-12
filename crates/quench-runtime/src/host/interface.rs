@@ -21,7 +21,6 @@ pub enum HostIntrinsic {
     SequenceConcatOneBased,
     SequenceAppendOneBased,
     StringSliceOneBased,
-    AssertTruthy,
     SetMetaDescriptor,
 }
 

@@ -67,15 +67,17 @@ impl Vm {
             HostIntrinsic::ExactCeil => self.intrinsic_exact_round(args, FloatUnary::Ceil),
             HostIntrinsic::ExactAbs => self.intrinsic_exact_abs(args),
             HostIntrinsic::ReturnMulti => Some(self.set_return_values(args)),
-            HostIntrinsic::ReturnMultiIfFirstHolds => {
-                let first = *args.first()?;
-                (!first.is_undefined() && !first.is_null() && first != Value::FALSE)
-                    .then(|| self.set_return_values(args))
-            }
+            HostIntrinsic::ReturnMultiIfFirstHolds => self.intrinsic_return_multi_if_first_holds(args),
             HostIntrinsic::TakeExtraReturns => Some(self.intrinsic_take_extra_returns()),
             HostIntrinsic::TakeFirstExtraReturn => Some(self.take_first_extra_return()),
             _ => None,
         }
+    }
+
+    fn intrinsic_return_multi_if_first_holds(&mut self, args: &[Value]) -> Option<Value> {
+        let first = *args.first()?;
+        (!first.is_undefined() && !first.is_null() && first != Value::FALSE)
+            .then(|| self.set_return_values(args))
     }
 
     fn try_container_or_slice_intrinsic(
@@ -88,7 +90,6 @@ impl Vm {
             HostIntrinsic::SequenceConcatOneBased => self.intrinsic_sequence_concat_one_based(args),
             HostIntrinsic::SequenceAppendOneBased => self.intrinsic_sequence_append_one_based(args),
             HostIntrinsic::StringSliceOneBased => self.intrinsic_string_slice_one_based(args),
-            HostIntrinsic::AssertTruthy => self.intrinsic_assert_truthy(args),
             HostIntrinsic::SetMetaDescriptor => self.intrinsic_set_meta_descriptor(args),
             HostIntrinsic::PackTail => Some(self.intrinsic_pack_tail(args)),
             _ => None,
@@ -333,14 +334,6 @@ impl Vm {
         })?;
         self.reset_extra_returns_if_set();
         Some(sliced)
-    }
-
-    fn intrinsic_assert_truthy(&mut self, args: &[Value]) -> Option<Value> {
-        let cond = *args.first()?;
-        if !self.truthy(cond) {
-            return None;
-        }
-        Some(self.set_return_values(args))
     }
 
     fn intrinsic_set_meta_descriptor(&mut self, args: &[Value]) -> Option<Value> {

@@ -5,7 +5,7 @@ use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{
-    ImmediateLayout, Operand, OperandKind, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+    ImmediateLayout, Operand, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
 };
 use quench_runtime::staged::TruthRule;
@@ -16,7 +16,7 @@ use quench_runtime::vm::operations::{
     BINARY_OP_INT64_XOR, BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, binary_operator,
 };
 
-const LUA_TRUTH_FLAG: u16 = TruthRule::NullishOrFalse as u16;
+pub(super) const LUA_TRUTH_FLAG: u16 = TruthRule::NullishOrFalse as u16;
 
 pub(super) fn peel_parens(mut expr: &Expr) -> &Expr {
     while let Expr::Paren(inner, _) = expr {
@@ -281,54 +281,9 @@ impl Compiler {
         self.fn_mut().code.patch_jump(j_end, end_pc);
     }
 
-    fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
-        if let Expr::Binary { op, .. } = peel_parens(left)
-            && comparison_op_code(*op).is_some()
-        {
-            self.compile_short_circuit_compare(on_true, left, right, dst);
-            return;
-        }
-        self.compile_expr_single(left, dst);
-        let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, 0);
-        self.compile_expr_single(right, dst);
-        let end_pc = self.fn_mut().code.pc();
-        self.fn_mut().code.patch_jump(jump_pc, end_pc);
-    }
-
-    fn compile_short_circuit_compare(
-        &mut self,
-        on_true: bool,
-        left: &Expr,
-        right: &Expr,
-        dst: Register,
-    ) {
-        let j_false = self.emit_cond_jump_false(left, 0);
-        if on_true {
-            let c_true = self.prog.const_bool(true);
-            self.fn_mut().code.emit_load_const(dst, c_true);
-            let j_end = self.fn_mut().code.jump(0);
-            let rhs_pc = self.fn_mut().code.pc();
-            self.fn_mut().code.patch_jump(j_false, rhs_pc);
-            self.compile_expr_single(right, dst);
-            let end_pc = self.fn_mut().code.pc();
-            self.fn_mut().code.patch_jump(j_end, end_pc);
-        } else {
-            self.compile_expr_single(right, dst);
-            let j_end = self.fn_mut().code.jump(0);
-            let false_pc = self.fn_mut().code.pc();
-            self.fn_mut().code.patch_jump(j_false, false_pc);
-            let c_false = self.prog.const_bool(false);
-            self.fn_mut().code.emit_load_const(dst, c_false);
-            let end_pc = self.fn_mut().code.pc();
-            self.fn_mut().code.patch_jump(j_end, end_pc);
-        }
-    }
-
     fn compile_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, dst: Register) {
         let saved = self.fn_mut().next_reg;
-        let l_op = self.compile_operand(left);
-        let r_op = self.compile_operand(right);
-        let (l_op, r_op) = canonicalize_eq_operands(op, l_op, r_op);
+        let (l_op, r_op) = self.compile_canonical_pair(op, left, right);
         let code = binary_op_code(op);
         self.fn_mut().code.emit_binary(dst, l_op, r_op, code);
         self.fn_mut().next_reg = saved;
@@ -349,50 +304,6 @@ impl Compiler {
         let key_reg = self.compile_expr_to_reg(key);
         self.fn_mut().code.emit_get_index(dst, tbl, key_reg);
         self.fn_mut().next_reg = saved;
-    }
-
-    pub(super) fn emit_cond_jump_false(&mut self, cond: &Expr, target: Pc) -> Pc {
-        let cond = peel_parens(cond);
-        if let Expr::Binary {
-            op, left, right, ..
-        } = cond
-            && let Some(op_code) = comparison_op_code(*op)
-        {
-            let saved = self.fn_mut().next_reg;
-            let l_op = self.compile_operand(left);
-            let r_op = self.compile_operand(right);
-            let (l_op, r_op) = canonicalize_eq_operands(*op, l_op, r_op);
-            let j = self.fn_mut().code.jump_unless(op_code, l_op, r_op, target);
-            self.fn_mut().next_reg = saved;
-            return j;
-        }
-        let saved = self.fn_mut().next_reg;
-        let j = if let Expr::Unary {
-            op: UnOp::Not,
-            expr,
-            ..
-        } = cond
-        {
-            let r = self.compile_expr_to_reg(expr);
-            self.emit_jump_true(r, target)
-        } else {
-            let r = self.compile_expr_to_reg(cond);
-            self.emit_jump_false(r, target)
-        };
-        self.fn_mut().next_reg = saved;
-        j
-    }
-
-    pub(super) fn emit_jump_false(&mut self, cond: Register, target: Pc) -> Pc {
-        self.fn_mut()
-            .code
-            .jump_if(cond, LUA_TRUTH_FLAG, false, target)
-    }
-
-    pub(super) fn emit_jump_true(&mut self, cond: Register, target: Pc) -> Pc {
-        self.fn_mut()
-            .code
-            .jump_if(cond, LUA_TRUTH_FLAG, true, target)
     }
 }
 
@@ -418,29 +329,10 @@ const BINARY_OP_LAYOUTS: &[(BinOp, u32)] = &[
     (BinOp::Ge, binary_operator::GreaterEqualThan),
 ];
 
-fn canonicalize_eq_operands(op: BinOp, l_op: Operand, r_op: Operand) -> (Operand, Operand) {
-    if matches!(op, BinOp::Eq | BinOp::Ne)
-        && l_op.kind() == Some(OperandKind::Constant)
-        && r_op.kind() == Some(OperandKind::Register)
-    {
-        (r_op, l_op)
-    } else {
-        (l_op, r_op)
-    }
-}
-
-fn binary_op_code(op: BinOp) -> u32 {
+pub(super) fn binary_op_code(op: BinOp) -> u32 {
     BINARY_OP_LAYOUTS
         .iter()
         .find(|&&(k, _)| k == op)
         .expect("short-circuit handled before binary_op_code")
         .1
-}
-
-fn comparison_op_code(op: BinOp) -> Option<u32> {
-    matches!(
-        op,
-        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
-    )
-    .then(|| binary_op_code(op))
 }

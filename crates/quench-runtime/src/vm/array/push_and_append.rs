@@ -71,6 +71,9 @@ impl Vm {
     /// held proof's links.
     #[inline(always)]
     pub(in crate::vm) fn link_chain_holds_no_index(&self, link: crate::heap::ProtoLink) -> bool {
+        if link.prototype().is_null() {
+            return true;
+        }
         self.heap
             .dependencies()
             .index_free_chain()
@@ -154,20 +157,57 @@ impl Vm {
             return false;
         };
         let one_based = array.is_one_based();
-        if !one_based && !array.is_inline_elements() && self.append_in_room(this, index, value) {
-            return true;
+        let inline = array.is_inline_elements();
+        if one_based && value.is_undefined() {
+            return false;
         }
         let Some(slot) = index.checked_sub(usize::from(one_based)) else {
             return false;
         };
-        if (one_based && value.is_undefined())
-            || self.dense_array_length(this) != Some(slot)
+        if self.try_fast_append_dense(this, one_based, inline, slot, index, value) {
+            return true;
+        }
+        if self.dense_array_length(this) != Some(slot)
             || index >= MAX_ARRAY_LENGTH
             || !self.inherited_index_unclaimed(this, index)
         {
             return false;
         }
         self.append_at_dense_slot(this, slot, value)
+    }
+
+    #[inline(always)]
+    fn try_fast_append_dense(
+        &mut self,
+        this: Value,
+        one_based: bool,
+        inline: bool,
+        slot: usize,
+        index: usize,
+        value: Value,
+    ) -> bool {
+        if inline {
+            one_based && self.append_inline_one_based(this, slot, value)
+        } else {
+            index < MAX_ARRAY_LENGTH && self.append_in_room(this, slot, value)
+        }
+    }
+
+    #[inline(always)]
+    fn append_inline_one_based(&mut self, this: Value, slot: usize, value: Value) -> bool {
+        let Some(array) = self.heap.array(this) else {
+            return false;
+        };
+        if slot >= crate::staged::object_encoding::INLINE_PROPERTY_COUNT
+            || slot != array.element_len()
+            || !array.holds_ordinary_elements()
+            || !array.proto().is_null()
+        {
+            return false;
+        }
+        self.heap
+            .array_store_mut(this, value)
+            .is_some_and(|object| object.try_store_inline(slot, value))
     }
 
     fn append_at_dense_slot(&mut self, this: Value, slot: usize, value: Value) -> bool {
@@ -191,13 +231,13 @@ impl Vm {
         true
     }
 
-    fn append_in_room(&mut self, this: Value, index: usize, value: Value) -> bool {
+    fn append_in_room(&mut self, this: Value, slot: usize, value: Value) -> bool {
         let Some(object) = self.heap.record_array(this) else {
             return false;
         };
         let room = object.elements().capacity();
-        object.elements().len() == index
-            && index < MAX_ARRAY_LENGTH
+        object.elements().len() == slot
+            && slot < MAX_ARRAY_LENGTH
             && object.holds_ordinary_elements()
             && self.link_chain_holds_no_index(object.proto_link())
             && self.push_in_room(this, value, room).is_some()

@@ -256,6 +256,9 @@ impl Vm {
     /// held proof (`IndexFreeChainProof`), which a change to any prototype it read retires.
     #[inline]
     pub(in crate::vm) fn chain_holds_no_index(&self, first: Value) -> bool {
+        if first.is_null() {
+            return true;
+        }
         self.heap
             .dependencies()
             .index_free_chain()

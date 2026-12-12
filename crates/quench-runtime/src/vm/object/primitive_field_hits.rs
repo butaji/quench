@@ -35,14 +35,14 @@ impl Vm {
     /// its site cache holds (`string_prototype_field_hit`). An index, or any other key, is
     /// left to the general path.
     pub fn cached_string_field_hit(
-        &self,
+        &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         site: u16,
     ) -> Option<Value> {
         if p.key_rule == crate::bytecode::KeyRule::TypedValue {
-            return self.cached_typed_string_field_hit(object, atom);
+            return self.cached_typed_string_field_hit(object, atom, site);
         }
         if atom == self.atom.length {
             return self.string_length_value(object);
@@ -71,26 +71,93 @@ impl Vm {
         }
     }
 
-    fn cached_typed_string_field_hit(&self, object: Value, atom: Atom) -> Option<Value> {
+    fn cached_typed_string_field_hit(
+        &mut self,
+        object: Value,
+        atom: Atom,
+        site: u16,
+    ) -> Option<Value> {
         self.heap.string(object)?;
         if self.atom.meta_hooks.index_mutated {
             return None;
         }
-        let idx_atom = self.meta_hook_atom(crate::vm::meta_hooks::MetaHook::Index)?;
-        let Some(Some(tbl)) =
-            self.plain_property_lookup(self.proto.string, PropertyKey::string(idx_atom))
-        else {
-            return None;
-        };
-        if !self
-            .object_data(tbl)
-            .is_some_and(|d| !d.has_meta_descriptor())
-            || self.call_target(tbl).is_ok()
-        {
+        let tbl = self.typed_string_index_table()?;
+        let tbl_data = self.object_data(tbl)?;
+        if tbl_data.has_meta_descriptor() {
             return None;
         }
+        let cache = self.field_cache_entry(site);
+        if cache.holder == NO_FIELD_HOLDER && cache.receiver == tbl_data.exact_shape() {
+            // SAFETY: exact shape and slot were recorded together for an own data property on tbl.
+            let value = unsafe { self.heap.property_get_flat(tbl_data, cache.slot as usize) };
+            if !value.is_deleted() {
+                return Some(value);
+            }
+        }
+        self.miss_typed_string_field(tbl, atom, site)
+    }
+
+    #[inline(always)]
+    fn typed_string_index_table(&mut self) -> Option<Value> {
+        let proto_data = self.object_data(self.proto.string)?;
+        if let Some((shape, slot)) = self.atom.meta_hooks.string_index_slot
+            && proto_data.exact_shape() == shape
+            && let Some(tbl) = self.heap.property_get(proto_data, usize::from(slot))
+            && (tbl.direct_object_index().is_some() || tbl.direct_array_index().is_some())
+        {
+            return Some(tbl);
+        }
+        self.slow_typed_string_index_table()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn slow_typed_string_index_table(&mut self) -> Option<Value> {
+        let idx_atom = self.meta_hook_atom(crate::vm::meta_hooks::MetaHook::Index)?;
+        let proto_data = self.object_data(self.proto.string)?;
+        let proto_shape = proto_data.exact_shape();
+        let tbl = if proto_data.exact_shape() == proto_data.shape()
+            && let Some(slot) = self.shape_slot(proto_data.shape(), idx_atom)
+            && !self
+                .property_attributes(self.proto.string, PropertyKey::string(idx_atom))
+                .is_some_and(|attributes| attributes.accessor)
+            && let Some(tbl) = self
+                .object_data(self.proto.string)
+                .and_then(|d| self.heap.property_get(d, slot))
+        {
+            if let Ok(slot) = u16::try_from(slot) {
+                self.atom.meta_hooks.string_index_slot = Some((proto_shape, slot));
+            }
+            tbl
+        } else {
+            self.plain_property_lookup(self.proto.string, PropertyKey::string(idx_atom))??
+        };
+        (self
+            .object_data(tbl)
+            .is_some_and(|d| !d.has_meta_descriptor())
+            && self.call_target(tbl).is_err())
+        .then_some(tbl)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn miss_typed_string_field(&mut self, tbl: Value, atom: Atom, site: u16) -> Option<Value> {
+        let tbl_data = self.object_data(tbl)?;
+        let tbl_shape = tbl_data.exact_shape();
+        if tbl_data.exact_shape() == tbl_data.shape()
+            && let Some(slot) = self.shape_slot(tbl_data.shape(), atom)
+            && slot < FIELD_CACHE_SLOT_CAPACITY
+            && !self
+                .property_attributes(tbl, PropertyKey::string(atom))
+                .is_some_and(|attributes| attributes.accessor)
+            && let Some(value) = self.object_data(tbl).and_then(|d| self.heap.property_get(d, slot))
+        {
+            let cache_site = self.field_cache_index(site);
+            self.record_field_cache(cache_site, FieldCache::own(tbl_shape, slot as u16));
+            return Some(value);
+        }
         match self.plain_property_lookup(tbl, PropertyKey::string(atom)) {
-            Some(Some(v)) => Some(v),
+            Some(Some(value)) => Some(value),
             Some(None) => Some(Value::UNDEFINED),
             None => None,
         }

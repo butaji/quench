@@ -3,6 +3,7 @@
 mod calls;
 mod capture_scan;
 mod expr;
+mod expr_cond;
 mod loops;
 mod loops_generic;
 mod loops_num;
