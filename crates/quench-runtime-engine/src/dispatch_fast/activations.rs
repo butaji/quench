@@ -31,16 +31,6 @@ impl Activation {
             .then(|| unsafe { pc_in_view(self.caller_base, self.call) })
     }
 
-    /// The program and noted record of a Wasm activation (`LaneStack::note_wasm_pc`); `None`
-    /// for any other kind.
-    pub(crate) fn wasm_site(&self) -> Option<(ProgramId, usize)> {
-        match self.kind {
-            ActivationKind::Wasm { program, pc, .. }
-            | ActivationKind::WasmEntry { program, pc, .. } => Some((program, pc as usize)),
-            ActivationKind::Native | ActivationKind::Script(_) => None,
-        }
-    }
-
     /// The memory view its caller runs with: a JavaScript activation's caller is JavaScript,
     /// whose view carries the context (`MemoryView::script`).
     fn caller_memory(&self, cx: *mut LaneContext) -> MemoryView {

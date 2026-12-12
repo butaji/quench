@@ -290,7 +290,4 @@ impl JitTierManager {
         matches!(self, Self::JavaScript(_))
     }
 
-    pub(super) fn is_wasm(&self) -> bool {
-        matches!(self, Self::Wasm(_))
-    }
 }

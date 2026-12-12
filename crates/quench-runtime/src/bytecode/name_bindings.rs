@@ -5,9 +5,7 @@
 //! scopes are shared by every function closing over them, so a function costs its own
 //! declarations rather than a copy of every outer name.
 
-#[cfg(any(test, feature = "test-support"))]
-use super::WideInstruction;
-use super::{Atom, EvalBinding, EvalBindingLocation, Function};
+use super::{Atom, EvalBinding, EvalBindingLocation};
 use super::{Op, Traits};
 use std::rc::Rc;
 
@@ -150,24 +148,6 @@ impl CapturedNames {
         self.bindings
             .iter()
             .map(move |binding| at_depth(*binding, depth))
-    }
-}
-
-impl Function {
-    /// The local slot a store of this function writes: a local store's own, or the slot named
-    /// as a by-name store's atom, which a script root keeps for the global var its functions
-    /// capture.
-    #[cfg(any(test, feature = "test-support"))]
-    #[quench_macros::test_visible]
-    pub(crate) fn stored_slot(&self, instruction: WideInstruction) -> Option<usize> {
-        match instruction.op() {
-            op if op.traits().has(Traits::LOCAL_SLOT_STORE) => Some(instruction.local_slot()),
-            op if op.stores_name() => self
-                .local_atoms
-                .iter()
-                .position(|atom| *atom == instruction.atom_index()),
-            _ => None,
-        }
     }
 }
 

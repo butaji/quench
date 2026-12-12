@@ -143,11 +143,6 @@ pub struct CompileMark(Option<(&'static str, &'static str, u32, u32, usize)>);
 /// with a compile, and measures the compile as much as its code (`LoopTier::weigh_time`).
 static COMPILES_BEGUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// The compiles begun so far (`COMPILES_BEGUN`).
-pub fn compiles_begun() -> u64 {
-    COMPILES_BEGUN.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 impl CompileMark {
     /// Begins the mark of a `tier` (`b-jit`, `u-jit`) compile of a `kind` (`region`, `body`,
     /// `plan`) unit of `function` at `pc` (a loop header, or 0 for a whole body), `bytecodes` long

@@ -63,16 +63,6 @@ const _: () = {
     assert!(tags[0] == FIRST_TAG && tags[tags.len() - 1] == LAST_TAG);
 };
 
-#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
-/// Whether a word's high 16 bits (`TAG_SHIFT` is 48) name a tag rather than a double's bits:
-/// `Value::is_tagged` from the tag field alone, for a reader that loads only that half-word.
-#[inline(always)]
-pub(crate) fn tag_field_is_tagged(field: u16) -> bool {
-    const { assert!(TAG_SHIFT == 48) };
-    u32::from(field).wrapping_sub((FIRST_TAG >> TAG_SHIFT) as u32)
-        <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
-}
-
 // The handle bits: the payload bits a heap reference's family code takes, above the record index.
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) const DIRECT_OBJECT_HANDLE_BIT: u64 = 1 << 47;

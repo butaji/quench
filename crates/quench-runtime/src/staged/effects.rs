@@ -133,13 +133,6 @@ impl<W, P> Operation<W, P> {
                 || effects.may_call_js)
     }
 
-    /// Whether the operation may create or replace the running activation's environment, which its environment storage word
-    /// names: a closure's allocation promotes the activation's captured locals into one (it allocates and writes
-    /// `Region::Frame`), and anything that may run any code is conservative. A guard, a read or a store does not.
-    pub fn makes_environment(&self) -> bool {
-        let effects = self.effects();
-        effects.may_alloc && effects.writes.contains(Region::Frame)
-    }
 }
 
 /// The effect-row table of `Operation`: one arm per variant and no wildcard, expanded into

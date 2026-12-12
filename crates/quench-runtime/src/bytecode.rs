@@ -342,7 +342,6 @@ pub(crate) use closure_reads::{ClosureReads, EnvironmentDemand, FunctionReadFact
 mod disassemble;
 mod flow_view;
 pub(crate) use flow_view::used_registers;
-pub use flow_view::{FlowFunction, FlowInstruction};
 mod operands;
 mod validate;
 pub use operands::{

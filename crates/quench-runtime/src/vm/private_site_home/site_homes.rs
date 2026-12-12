@@ -227,32 +227,6 @@ impl PrivateSiteHomes {
         }
     }
 
-    /// The shape a private field define at `site` under `home` leaves an object of `shape`
-    /// in (`record_define`).
-    #[inline(always)]
-    pub fn define_shape(&self, site: usize, home: Value, shape: u32) -> Option<u32> {
-        let entry = self.entries.get(Self::index(site))?;
-        (entry.site == site && entry.home == home && entry.shape == shape).then_some(entry.slot)
-    }
-
-    /// Records that a private field define at `site` under `home` takes an object of
-    /// `shape` to `next`, both shapes no dictionary edit changes.
-    pub fn record_define(&self, site: usize, home: Value, shape: u32, next: u32) {
-        // A define site reads no environment: the home stands in for it, a live value.
-        self.entries.set(
-            Self::index(site),
-            SiteHome {
-                site,
-                environment: home,
-                home,
-                element: None,
-                shape,
-                slot: next,
-                unique: false,
-            },
-        );
-    }
-
     #[inline]
     pub fn clear(&self) {
         self.entries.clear();

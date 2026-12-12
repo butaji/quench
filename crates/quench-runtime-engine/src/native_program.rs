@@ -70,32 +70,12 @@ impl NativeJsProgram {
         self.counts
     }
 
-    /// The whole-program globals the image folded (tests).
-    #[cfg(test)]
-    pub(crate) fn frozen_global_atoms_for_test(&self) -> &[quench_runtime::bytecode::Atom] {
-        self.frozen.as_ref().map_or(&[], |frozen| &frozen.globals)
-    }
-
-    /// Retire the image's stable facts, as a changed assumption would (tests).
-    #[cfg(test)]
-    pub(crate) fn invalidate_frozen(&self) {
-        if let Some(frozen) = &self.frozen {
-            frozen.watch.retire()
-        }
-    }
-
     /// How many constants the image materializes (tests).
     #[cfg(test)]
     pub(crate) fn materialized_constants(&self) -> usize {
         self.frozen
             .as_ref()
             .map_or(0, |frozen| frozen.constants.borrow().len())
-    }
-
-    /// The whole-program prototype values the image folded (tests).
-    #[cfg(test)]
-    pub(crate) fn frozen_field_atoms_for_test(&self) -> &[quench_runtime::bytecode::Atom] {
-        self.frozen.as_ref().map_or(&[], |frozen| &frozen.fields)
     }
 
     /// Whether a replayed assumption retired the image's stable facts.

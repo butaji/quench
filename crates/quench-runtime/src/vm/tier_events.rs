@@ -132,11 +132,6 @@ impl TierEvents {
         counter.set(counter.get() + 1);
     }
 
-    /// The misses of each reason, in `MISS_NAMES` order.
-    pub fn miss_counts(&self) -> impl Iterator<Item = u64> + '_ {
-        self.misses.iter().map(Cell::get)
-    }
-
     /// How many times `event` happened.
     pub fn count(&self, event: Event) -> u64 {
         self.events[event as usize].get()

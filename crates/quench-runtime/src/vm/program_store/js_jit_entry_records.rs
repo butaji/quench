@@ -86,13 +86,6 @@ impl ProgramStore {
         }
     }
 
-    /// Whether the whole compile of program `id` holds `function`, borrow-only.
-    pub fn has_compiled_function(&self, id: ProgramId, function: usize) -> bool {
-        self.entry(id)
-            .and_then(|entry| entry.compiled.as_ref()?.as_ref())
-            .is_some_and(|program| program.has_function(function))
-    }
-
     /// Memoize an unsupported bytecode shape separately from tier candidates.
     /// Cold bootstrap helpers therefore cannot consume the hot-function
     /// promotion table. Return its accumulated count only once diagnostic

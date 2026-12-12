@@ -8,15 +8,6 @@
 use crate::ext_traits::*;
 use quench_runtime::bytecode::{Function, LazyFlag, ResidualProgram, Traits};
 
-/// Native code and its result interpretation for a JavaScript function.
-pub(crate) struct JsJitArtifact {
-    /// Machine code of the lane body ABI.
-    pub(crate) code: Vec<u8>,
-    /// The number of formal parameters read from the argument array.
-    pub(crate) params: usize,
-    pub(crate) result: crate::compiled::NativeNumberResult,
-}
-
 use crate::compiled::tier_policy::{JS_COMPILED_MAX_INSTRUCTIONS, JS_COMPILED_MAX_REGISTERS};
 const MAX_PARAMETERS: usize = 8;
 

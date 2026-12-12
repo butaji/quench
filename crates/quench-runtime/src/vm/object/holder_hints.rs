@@ -179,26 +179,6 @@ impl Vm {
         )
     }
 
-    /// Makes `value`, which `Number.prototype` answered for a number primitive's read of `atom`, a
-    /// record's hint (`hold_prototype_hint`).
-    pub fn hold_number_hint(
-        &mut self,
-        owned: Option<u16>,
-        atom: Atom,
-        value: Value,
-        limit: u16,
-    ) -> Option<u16> {
-        // As `hold_string_hint`: no object's auxiliary word is `NO_FIELD_RECEIVER`.
-        self.hold_prototype_hint(
-            owned,
-            atom,
-            u64::from(NO_FIELD_RECEIVER) << u32::BITS,
-            self.proto.number,
-            value,
-            limit,
-        )
-    }
-
     /// Makes `value`, which `prototype` answered for a read of `atom` from a receiver of
     /// exact shape `receiver`, a record's hint: in place of `owned`, the hint the record
     /// holds, else as a new one; its index, `None` once the indices reach `limit`. The

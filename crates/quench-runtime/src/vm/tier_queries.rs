@@ -212,13 +212,6 @@ impl Vm {
         self.heap.property_add(object, value, shape)
     }
 
-    /// Stores `value` in property `slot` of `object` (`Heap::property_set`): the store's representation
-    /// and watch invalidation are the heap's.
-    #[inline(always)]
-    pub fn store_property_slot(&mut self, object: Value, slot: usize, value: Value) {
-        self.heap.property_set(object, slot, value)
-    }
-
     /// Marks `prototype` as some object's prototype (`Heap::mark_prototype`): its writes then invalidate
     /// the facts proved over it.
     #[inline(always)]

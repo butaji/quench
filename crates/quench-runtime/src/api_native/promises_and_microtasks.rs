@@ -67,41 +67,6 @@ impl<'a> NativeContext<'a> {
             .map_err(|error| self.error(error))
     }
 
-    /// Take handled notifications from the VM's existing rejection authority.
-    /// Returned event roots are scoped to this NativeContext frame. Retain a root
-    /// explicitly to carry it beyond this callback; do not release scoped roots.
-    pub fn take_promise_rejection_handled_events_rooted(
-        &mut self,
-    ) -> Vec<crate::PromiseRejectionEvent> {
-        let events = self.vm.take_promise_rejection_handled_events();
-        self.scope_rejection_event_roots(&events);
-        events
-    }
-
-    /// Snapshot pending unhandled notifications only after handled dispatch. Roots
-    /// have the same scoped ownership as other NativeContext rooted operations.
-    pub fn take_promise_rejection_unhandled_events_rooted(
-        &mut self,
-    ) -> Vec<crate::PromiseRejectionEvent> {
-        let events = self.vm.take_promise_rejection_unhandled_events();
-        self.scope_rejection_event_roots(&events);
-        events
-    }
-
-    pub(super) fn scope_rejection_event_roots(&mut self, events: &[crate::PromiseRejectionEvent]) {
-        for event in events {
-            match event {
-                crate::PromiseRejectionEvent::Handled { promise, .. } => self.roots.push(*promise),
-                crate::PromiseRejectionEvent::Unhandled {
-                    promise, reason, ..
-                } => {
-                    self.roots.push(*promise);
-                    self.roots.push(*reason);
-                }
-            }
-        }
-    }
-
     pub fn mark_promise_rejection_reported(&mut self, promise: RootId) -> Result<(), RootedError> {
         let promise = self
             .vm
@@ -116,27 +81,6 @@ impl<'a> NativeContext<'a> {
     /// reactions and rejection policy. Never run automatically on C reentry.
     pub fn clear_kept_objects(&mut self) {
         self.vm.clear_kept_objects();
-    }
-
-    /// Whether the VM is already executing/draining ECMAScript jobs. A native
-    /// embedder must defer its entire task checkpoint (including nextTick and
-    /// rejection policy) in this case, rather than only skipping microtasks.
-    /// This projects the same VM-wide guard used by run_microtask_checkpoint.
-    pub fn is_microtask_checkpoint_active(&self) -> bool {
-        self.vm.native_microtask_checkpoint_is_active()
-    }
-
-    /// Run currently queued ECMAScript jobs at a native MakeCallback boundary.
-    /// This does not run host agent tasks (for example ready waitAsync tasks).
-    /// Node owns nextTick-before-microtask ordering and callback depth. A native
-    /// checkpoint requested from an already running job is deferred to its drain.
-    pub fn run_microtask_checkpoint(&mut self) -> Result<(), RootedError> {
-        let program = self
-            .vm
-            .embedding_program()
-            .map_err(|error| self.error(error))?;
-        let result = self.vm.native_microtask_checkpoint(&program);
-        result.map(drop).map_err(|error| self.error(error))
     }
 
     /// Enqueue a callable in the realm's ECMAScript job queue.

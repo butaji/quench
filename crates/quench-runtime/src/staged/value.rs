@@ -5,14 +5,10 @@ use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::region::Region;
 use crate::value::ValueLayout;
 
-#[path = "value/tag_ops.rs"]
-mod tag_ops;
 #[path = "value/truth_words.rs"]
 mod truth_words;
 #[path = "value/typeof_kind.rs"]
 mod typeof_kind;
-use tag_ops::MachineTags;
-pub use tag_ops::TagOps;
 use truth_words::{immediate_truth, int32_truth, truth_state};
 pub use truth_words::{TruthRule, nullish_or_false_truthy};
 pub use typeof_kind::{TypeofKind, language_typeof_index};
@@ -42,11 +38,11 @@ pub fn direct_object_id<S: Stage>(stage: &mut S, bits: S::Word) -> S::Word {
 }
 
 /// Whether `bits` is an int32 (`Value::as_int`); an int32 has one tagged form, so two
-/// distinct int-tagged words are two distinct values. At a machine it is a flag word.
+/// distinct int-tagged words are two distinct values.
 #[inline(always)]
-pub fn is_int<T: TagOps>(ops: &mut T, bits: T::Word) -> T::Flag {
-    let tag = ops.and_imm(bits, ValueLayout::TAG_MASK);
-    ops.eq_imm(tag, ValueLayout::INT_TAG)
+pub fn is_int<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
+    let tag = stage.and_imm(bits, ValueLayout::TAG_MASK);
+    stage.eq_imm(tag, ValueLayout::INT_TAG)
 }
 
 /// Whether `bits` is a heap reference (`Value::is_heap`).
@@ -204,32 +200,31 @@ pub fn is_direct_function<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
     family_is(stage, bits, ValueLayout::DIRECT_FUNCTION_TAG)
 }
 
-/// Whether `bits` is a binary64 Number: past the span of the tag fields the immediates use. At a
-/// machine it is a flag word.
+/// Whether `bits` is a binary64 Number: past the span of the tag fields the immediates use.
 #[inline(always)]
-pub fn is_double<T: TagOps>(ops: &mut T, bits: T::Word) -> T::Flag {
-    past_tag_fields(ops, bits, ValueLayout::TAG_FIELD_SPAN + 1)
+pub fn is_double<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
+    past_tag_fields(stage, bits, ValueLayout::TAG_FIELD_SPAN + 1)
 }
 
 /// Whether `bits` lies past the first `fields` tag fields (from `FIRST_TAG_FIELD`): past all of
 /// them, a binary64 Number (`is_double`); past fewer, also the tags a narrower test admits (a
 /// tested store's `site_bits::STORE_ADMITS_*`). `fields` is at least one.
 #[inline(always)]
-pub fn past_tag_fields<T: TagOps>(ops: &mut T, bits: T::Word, fields: u64) -> T::Flag {
-    let field = ops.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
-    let offset = ops.add_imm(field, ValueLayout::FIRST_TAG_FIELD.wrapping_neg());
-    ops.ugt_imm(offset, fields - 1)
+pub fn past_tag_fields<S: Stage>(stage: &mut S, bits: S::Word, fields: u64) -> S::Cond {
+    let field = stage.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
+    let offset = stage.add_imm(field, ValueLayout::FIRST_TAG_FIELD.wrapping_neg());
+    stage.ugt_imm(offset, fields - 1)
 }
 
 /// Both Number classes of `bits` from one shifted tag field, as `Value::as_number` reads them:
 /// `(double, int)`. The int test compares the same field the double test offsets, so a stage
 /// shifts the word once for both.
 #[inline(always)]
-pub fn number_classes<T: TagOps>(ops: &mut T, bits: T::Word) -> (T::Flag, T::Flag) {
-    let field = ops.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
-    let offset = ops.add_imm(field, ValueLayout::FIRST_TAG_FIELD.wrapping_neg());
-    let double = ops.ugt_imm(offset, ValueLayout::TAG_FIELD_SPAN);
-    let int = ops.eq_imm(field, ValueLayout::INT_TAG >> ValueLayout::TAG_SHIFT);
+pub fn number_classes<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S::Cond) {
+    let field = stage.shr_imm(bits, u64::from(ValueLayout::TAG_SHIFT));
+    let offset = stage.add_imm(field, ValueLayout::FIRST_TAG_FIELD.wrapping_neg());
+    let double = stage.ugt_imm(offset, ValueLayout::TAG_FIELD_SPAN);
+    let int = stage.eq_imm(field, ValueLayout::INT_TAG >> ValueLayout::TAG_SHIFT);
     (double, int)
 }
 
@@ -269,18 +264,6 @@ pub fn tagged_truthiness<S: Stage>(stage: &mut S, bits: S::Word) -> (S::Cond, S:
         },
     );
     (stage.eq_imm(state, UNDECIDED), stage.eq_imm(state, TRUTHY))
-}
-
-/// ToBoolean of a Boolean's `bits`: `true` alone is truthy.
-#[inline(always)]
-pub fn boolean_truthy<S: Stage>(stage: &mut S, bits: S::Word) -> S::Cond {
-    stage.eq_imm(bits, crate::Value::TRUE.to_bits())
-}
-
-/// ToBoolean of an integer word (an int32 or a 64-bit integer, as held): nonzero.
-#[inline(always)]
-pub fn int_truthy<S: Stage>(stage: &mut S, word: S::Word) -> S::Cond {
-    stage.ne_imm(word, 0u32)
 }
 
 #[cfg(not(stencil_build))]
@@ -379,14 +362,6 @@ pub(crate) fn immediate_typeof_string<S: Stage>(
     Some(stage.load_table(Region::HeapMeta.readonly(), entry))
 }
 
-/// The binary64 value of the int32 whose tagged word is `bits`: its low half, sign-extended and
-/// converted (`Value::as_int` read as a Number). Both int32 unboxing rows share it.
-#[inline(always)]
-pub(crate) fn int32_as_f64<M: MachineScalar>(machine: &mut M, bits: M::Word) -> M::Word {
-    let low = machine.raw_unary(Unary::Narrow(Lane::I32), bits);
-    machine.raw_unary(Unary::FromSigned(Lane::F64), low)
-}
-
 /// The exact int32 projection of the binary64 `number` (`Value::number`'s integer test): its
 /// saturating truncation, and whether that truncation round-trips to the same bits, which rejects
 /// fractions, nonfinite values, saturation and -0. Returns `(integer, exact)`.
@@ -413,16 +388,6 @@ pub fn number_word<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Wor
     let is_nan = machine.raw_compare(Relation::FloatUnordered, number, number);
     let canonical_nan = machine.raw_const(Lane::I64, ValueLayout::CANONICAL_NAN as i64);
     machine.raw_select(is_nan, canonical_nan, encoded)
-}
-
-/// The binary64 value of a Number the caller proved numeric, whose tagged word is `bits`: an int32
-/// converts (`int32_as_f64`), any other word is its own double.
-#[inline(always)]
-pub fn known_number_f64<M: MachineScalar>(machine: &mut M, bits: M::Word) -> M::Word {
-    let integer = is_int(&mut MachineTags(&mut *machine), bits);
-    let int = int32_as_f64(machine, bits);
-    let double = machine.raw_unary(Unary::Bitcast(Lane::F64), bits);
-    machine.raw_select(integer, int, double)
 }
 
 /// The double bits of `number` and whether they are its cold encoding: a whole, signed-zero or NaN

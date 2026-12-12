@@ -456,15 +456,6 @@ impl Engine {
         ));
         requests
     }
-    /// Literal arguments through possible constructor bindings. Actual intrinsic
-    /// identity and exact source input are still guarded at invocation.
-    pub fn literal_function_constructor_sources(
-        program: &oxc_ast::ast::Program<'_>,
-        specialized: bool,
-    ) -> Vec<NativeSourceKey> {
-        let semantic = oxc_semantic::SemanticBuilder::new().build(program);
-        Self::function_constructor_sources(program, semantic.semantic.scoping(), specialized)
-    }
 
     /// Discover literal constructor obligations using the caller's authoritative
     /// OXC scopes, shared with its other source analyses.

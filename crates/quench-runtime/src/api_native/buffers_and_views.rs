@@ -35,15 +35,6 @@ impl<'a> NativeContext<'a> {
         }))
     }
 
-    /// Read floating-point view elements through their internal slots.
-    pub fn floating_view_values_rooted(
-        &mut self,
-        root: RootId,
-    ) -> Result<Option<Vec<f64>>, RootedError> {
-        let result = self.vm.embedding_floating_view_values(root);
-        result.map_err(|error| self.error(error))
-    }
-
     /// Copy native bytes into an intrinsic Uint8Array with its own fixed backing.
     /// No guest constructor, iterator, or indexed property hook is invoked.
     /// Compute the real byte offset needed to align an ArrayBuffer's backing

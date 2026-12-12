@@ -149,14 +149,6 @@ impl<'a> NativeContext<'a> {
         self.scoped_value(self.vm.realm.globals)
     }
 
-    /// Create a stateless builtin function backed by a runtime `Native` intrinsic.
-    pub fn builtin_native(&mut self, native: crate::heap::Native) -> RootId {
-        let value = self
-            .vm
-            .native_with_realm(native, Value::NULL, self.vm.realm.globals);
-        self.scoped_value(value)
-    }
-
     /// Creates an exact signed 64-bit integer value (inline `i32` when representable).
     pub fn exact_int64(&mut self, value: i64) -> RootId {
         let value = self.vm.exact_int64(value);

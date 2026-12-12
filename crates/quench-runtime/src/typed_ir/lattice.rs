@@ -208,11 +208,6 @@ impl Type {
         }
     }
 
-    /// Whether nothing narrower than a Number is known: what an int32 contract of a loop may narrow.
-    pub fn is_any_or_number(self) -> bool {
-        matches!(self, Self::ANY | Self::NUMBER)
-    }
-
     pub fn function_identity(self) -> Option<Value> {
         match self.0 {
             TypeKind::FunctionIdentity(identity) => Some(identity),

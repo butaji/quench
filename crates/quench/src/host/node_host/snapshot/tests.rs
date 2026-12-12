@@ -2,7 +2,6 @@
 //! incompatible bootstrap ABI is rejected before the host's state is read.
 
 use super::*;
-use crate::host::startup_snapshot::SnapshotKind;
 use quench_runtime::{Engine, ResidualProgram, Runtime};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -79,26 +78,19 @@ fn snapshot_worker_output(building: bool, home: Option<&str>, directory: &Path) 
     command.output().unwrap()
 }
 
-/// The worker: builds or restores the bootstrap and preloaded snapshots in `directory`, and runs
-/// the program on each.
+/// The worker: builds or restores the bootstrap snapshot in `directory`, and runs the program
+/// on it.
 fn run_snapshot_worker(directory: PathBuf) {
     let program = Engine::specialize(SOURCE, "restored-paths.js").unwrap();
     let building = std::env::var_os("QUENCH_TEST_BUILD_SNAPSHOT").is_some(); // AUDIT(TOD-2544 #17) open work order (do it, then delete this comment; never delete it unfixed): read this switch from crates/quench-runtime/src/vm/switches.rs under the one truthiness rule, not an is_some() env check
-    for (name, kind) in [
-        ("bootstrap", SnapshotKind::Bootstrap),
-        ("preloaded", SnapshotKind::Preloaded),
-    ] {
-        let file = directory.join(name);
-        let mut host = NodeHost::new(vec!["quench".into()]);
-        if building {
-            host.building_snapshot = Some(kind);
-        }
-        let mut runtime = Runtime::new(host);
-        if building {
-            write_worker_snapshot(&mut runtime, &program, &file);
-        } else {
-            restore_worker_snapshot(&mut runtime, &program, &file);
-        }
+    let file = directory.join("bootstrap");
+    let mut host = NodeHost::new(vec!["quench".into()]);
+    host.building_snapshot = building;
+    let mut runtime = Runtime::new(host);
+    if building {
+        write_worker_snapshot(&mut runtime, &program, &file);
+    } else {
+        restore_worker_snapshot(&mut runtime, &program, &file);
     }
 }
 
@@ -130,7 +122,7 @@ fn restore_worker_snapshot(
 fn incompatible_bootstrap_host_abi_is_rejected_before_host_state_is_read() {
     let program = Engine::specialize("", "host-abi.js").unwrap();
     let mut host = NodeHost::new(vec!["quench".into()]);
-    host.building_snapshot = Some(crate::host::startup_snapshot::SnapshotKind::Bootstrap);
+    host.building_snapshot = true;
     let mut builder = Runtime::new(host);
     let bytes = builder
         .build_snapshot(&program, |_, writer| {

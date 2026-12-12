@@ -224,7 +224,7 @@ fn build_bootstrap(program: &Path, output: &Path, builtins: Vec<String>) -> Resu
     }
     let program = quench_runtime::ResidualProgram::read_binary(program)?;
     let mut host = crate::NodeHost::new(vec!["quench".into()]).with_exec_argv(Vec::new())?;
-    host.building_snapshot = Some(crate::host::startup_snapshot::SnapshotKind::Bootstrap);
+    host.building_snapshot = true;
     host.snapshot_builtins = builtins;
     let mut runtime = quench_runtime::Runtime::new(host);
     let bytes =

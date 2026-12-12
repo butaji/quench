@@ -118,11 +118,6 @@ impl InheritedConstant {
 
 #[quench_macros::ext(NativeFieldLoadOps1)]
 impl NativeFieldLoad {
-    /// Whether a read of it proves its receiver a direct object of its shape: an own slot of
-    /// a shape no function record held. A guessed shape proves nothing (`guessed`).
-    pub(crate) fn own_direct(self) -> bool {
-        self.holder.is_none() && !self.function_shape && !self.guessed()
-    }
 
     /// Whether the shape is an ahead image's guess (`ic::SYMBOLIC_SHAPE`), never an observation:
     /// its miss asks the VM's caches and goes on, so no fact of the receiver follows from it, and

@@ -36,22 +36,6 @@ impl Vm {
         result
     }
 
-    /// The VM-wide admission fact shared with native embedder task checkpoints.
-    pub(crate) fn native_microtask_checkpoint_is_active(&self) -> bool {
-        self.native.microtask_running
-    }
-
-    /// A native microtask-only checkpoint, with no native agent-task polling.
-    pub(crate) fn native_microtask_checkpoint(
-        &mut self,
-        program: &ResidualProgram,
-    ) -> Result<Value, JsError> {
-        if self.native.microtask_running {
-            return Ok(Value::UNDEFINED);
-        }
-        self.drain_pending_microtasks(program)
-    }
-
     /// Advances the static module jobs a job left pending, in the queue's realm and program
     /// `home` and `home_program`, the agent checkpoint after the queue drains being the one
     /// that loads imports.

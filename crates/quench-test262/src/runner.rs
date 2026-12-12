@@ -119,20 +119,6 @@ impl<H: Test262Host> Test262Runner<H> {
         ))
     }
 
-    /// Compose a test with cached harness sources using pre-parsed metadata.
-    pub fn run_test_with_cache_and_metadata(
-        &mut self,
-        source: &str,
-        metadata: &TestMetadata,
-        cache: &mut HarnessCache,
-    ) -> Result<TestOutcome, String> {
-        let harness = runner_support::cached_harness(metadata, cache)?;
-        Ok(runner_support::negative(
-            self.dispatch_test(&harness, source, metadata),
-            metadata,
-        ))
-    }
-
     /// Compose a test with cached harness sources, pre-parsed metadata, and a
     /// source-file location so module tests can resolve their imports.
     pub fn run_test_with_cache_metadata_and_path(
@@ -247,19 +233,6 @@ impl<H: Test262Host> Test262Runner<H> {
             runner_support::record(&mut report, path, outcome);
         }
         Ok(report)
-    }
-
-    /// Run files in iterator order with one shared, zero-copy harness cache.
-    pub fn run_files_with_cache<I, P>(
-        &mut self,
-        paths: I,
-        cache: &mut HarnessCache,
-    ) -> Result<StageReport, String>
-    where
-        I: IntoIterator<Item = P>,
-        P: AsRef<Path>,
-    {
-        self.run_files_with_cache_impl(paths, cache, None)
     }
 
     /// Run files with a cached harness and cap collected failure samples.

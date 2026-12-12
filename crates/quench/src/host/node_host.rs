@@ -61,9 +61,9 @@ pub struct NodeHost {
     pub(crate) net_pending_writes: Vec<(u64, Vec<u8>, bool)>,
     pub(crate) net_pending_ends: Vec<(u64, bool)>,
     pub(crate) net_pending_destroys: Vec<(u64, bool)>,
-    /// The kind of startup snapshot this host builds, ending `initialize` at its point.
-    pub(crate) building_snapshot: Option<crate::host::startup_snapshot::SnapshotKind>,
-    /// Builtins a snapshot under construction loads beyond its kind's: an AOT image's
+    /// Whether this host builds a startup snapshot, ending `initialize` at its point.
+    pub(crate) building_snapshot: bool,
+    /// Builtins a snapshot under construction loads: an AOT image's
     /// snapshot keeps the builtins its program graph names, built at compile time.
     pub(crate) snapshot_builtins: Vec<String>,
     /// Each referrer's resolved import specifiers (`NodeHost::import_location`).
@@ -349,7 +349,7 @@ impl NodeHost {
             net_pending_writes: Vec::new(),
             net_pending_ends: Vec::new(),
             net_pending_destroys: Vec::new(),
-            building_snapshot: None,
+            building_snapshot: false,
             snapshot_builtins: Vec::new(),
         }
     }

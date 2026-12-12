@@ -28,16 +28,6 @@ impl LaneView {
         }
     }
 
-    /// A compile a lifecycle edge outran counts as a dropped body: no run
-    /// of it took place.
-    pub(crate) fn note_dropped_compile(&self) {
-        let history = self.tier().history.get();
-        self.tier().history.set(LaneBodyHistory {
-            lifetimes: history.lifetimes.saturating_add(1),
-            ..history
-        });
-    }
-
     /// The body a just published method makes of this view.
     pub(crate) fn specialized(
         &self,

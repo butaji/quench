@@ -109,16 +109,6 @@ pub(crate) fn trap(mut s: S, trap: WasmTrap) -> Out {
     Out::Exit(s)
 }
 
-/// The linear memory of the frame: its base in the second pin, its length in the third, as the
-/// load and store rows read them (`reload_memory` keeps them current after a call).
-#[inline(always)]
-pub(crate) fn memory_of(s: &S) -> StencilMemory {
-    StencilMemory {
-        base: s.p[1] as *mut u8,
-        length: s.p[MEMORY_LENGTH_SLOT] as u64,
-    }
-}
-
 /// The context's global area: the context plus hole FOURTH's offset of `globals` (`wasm_rows_global.rs`).
 #[inline(always)]
 pub(crate) fn global_area(s: &S) -> usize {

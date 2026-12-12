@@ -135,35 +135,6 @@ pub fn set_field_store<W, P>(
     }
 }
 
-/// The `Delete` row of the lane record's registers: `destination` takes `delete base[key]`, strict where `strict`.
-pub fn delete_row<W, P>(
-    destination: Register,
-    base: Register,
-    key: Register,
-    strict: bool,
-) -> Operation<W, P> {
-    Operation::Delete {
-        destination,
-        base,
-        key,
-        strict,
-    }
-}
-
-/// The `LoadCapture` row of `destination` from the capture `(depth, slot)`, the root's projected binding where `root`.
-pub fn load_capture_row<W, P>(
-    destination: Register,
-    (depth, slot): (u16, u16),
-    root: bool,
-) -> Operation<W, P> {
-    Operation::LoadCapture {
-        destination,
-        depth,
-        slot,
-        root,
-    }
-}
-
 /// Whether the decoded `operation` is a comparison jump whose comparison is the one `operator` names (`Comparison::of_operator`).
 pub fn is_compare_jump_of<W, P>(operation: Option<&Operation<W, P>>, operator: u32) -> bool {
     matches!(

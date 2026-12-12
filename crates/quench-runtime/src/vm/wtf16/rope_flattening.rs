@@ -110,15 +110,6 @@ impl JsString {
         (read.take().expect("read once"))(self.flat_unkept().view())
     }
 
-    /// Whether the string holds the flat form a string record reads in place (`native_string`): its
-    /// units held by the record, short or ASCII or wide, rather than a rope, a slice or parts.
-    pub fn holds_record_form(&self) -> bool {
-        matches!(
-            &self.repr,
-            Repr::Flat(FlatUnits::Short(_) | FlatUnits::Ascii(_) | FlatUnits::Wide(_))
-        )
-    }
-
     /// The flat units when the string already has them: never flattens a rope, so a
     /// reader needs no call on its way.
     #[inline]

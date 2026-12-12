@@ -465,17 +465,4 @@ impl Vm {
         self.original_debug_name(function)
     }
 
-    pub(crate) fn embedding_original_function_name(
-        &self,
-        root: RootId,
-    ) -> Result<Option<JsString>, JsError> {
-        let value = self.embedding_value(root)?;
-        if !matches!(self.heap.function(value), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
-        {
-            return Ok(None);
-        }
-        Ok(self
-            .original_function_name(value)
-            .map(|name| self.atom_value(name)))
-    }
 }

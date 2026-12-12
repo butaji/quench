@@ -46,18 +46,6 @@ impl<'a> NativeContext<'a> {
         Ok(roots)
     }
 
-    /// `Array.prototype.includes` as the intrinsic runs it (the `ArrayPrototypeIncludes`
-    /// primordial Node's loader calls): SameValueZero over the elements of `array`, read as
-    /// guest code reads them, with the dense walk where the array is dense.
-    pub fn array_includes_rooted(
-        &mut self,
-        array: RootId,
-        value: RootId,
-    ) -> Result<bool, RootedError> {
-        let result = self.vm.embedding_array_includes(array, value);
-        result.map_err(|error| self.error(error))
-    }
-
     /// Reflect all own keys through the object's internal method.
     pub fn own_keys_rooted(&mut self, root: RootId) -> Result<Vec<RootId>, RootedError> {
         let result = self.vm.embedding_own_keys(root);
@@ -191,46 +179,6 @@ impl<'a> NativeContext<'a> {
                 .map(|(key, value)| (key, self.scoped_value(value)))
                 .collect(),
         )
-    }
-
-    /// Capture an object template (`Vm::capture_object_template`) of `template`'s graph,
-    /// against `witness`, built by a second construction of the same call, with `probes`,
-    /// (holder, key) pairs naming each own data property the construction reads. `None` when
-    /// the graph cannot be templated.
-    pub fn capture_object_template_rooted(
-        &mut self,
-        template: RootId,
-        witness: RootId,
-        probes: &[(RootId, RootId)],
-        parameters: &[RootId],
-    ) -> Option<u32> {
-        let (template, witness) = (self.vm.root_value(template)?, self.vm.root_value(witness)?);
-        let probes = probes
-            .iter()
-            .map(|&(holder, key)| Some((self.vm.root_value(holder)?, self.vm.root_value(key)?)))
-            .collect::<Option<Vec<_>>>()?;
-        let parameters = parameters
-            .iter()
-            .map(|&key| self.vm.root_value(key))
-            .collect::<Option<Vec<_>>>()?;
-        self.vm
-            .capture_object_template(template, witness, &probes, &parameters)
-    }
-
-    /// A copy of object template `id` with `arguments` in its parameters
-    /// (`Vm::instantiate_object_template`), or `None` when its construction's reads no longer
-    /// hold and the caller must construct.
-    pub fn instantiate_object_template_rooted(
-        &mut self,
-        id: u32,
-        arguments: &[RootId],
-    ) -> Option<RootId> {
-        let arguments = arguments
-            .iter()
-            .map(|&argument| self.vm.root_value(argument))
-            .collect::<Option<smallvec::SmallVec<[_; 16]>>>()?;
-        let copy = self.vm.instantiate_object_template(id, &arguments)?;
-        Some(self.scoped_value(copy))
     }
 
     /// `object[name]` for a key given as Rust text; equivalent to `get_property_rooted` with

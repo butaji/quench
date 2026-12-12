@@ -310,12 +310,6 @@ impl LaneView {
         self.tier().retired.borrow_mut().push(method);
     }
 
-    /// Whether a loop region called it while it had no body (`note_native_caller`).
-    #[inline]
-    pub fn called_by_regions(&self) -> bool {
-        self.tier().history.get().region_called
-    }
-
     /// Whether a body compiled a call of this function (`note_caller`): native callers want its
     /// body whatever its length, which only the lane's own entries ask to amortize.
     #[inline]

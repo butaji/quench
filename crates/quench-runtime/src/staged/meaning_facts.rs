@@ -162,11 +162,6 @@ pub fn is_set_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool
     matches!(operation, Some(Operation::SetField { .. }))
 }
 
-/// Whether the decoded `operation` stores a named field into a register receiver, not `this`.
-pub fn is_register_set_field_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(operation, Some(Operation::SetField { base: Some(_), .. }))
-}
-
 /// Whether the decoded `operation` stores an element (`ElementWrite`).
 pub fn is_element_write_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::ElementWrite { .. }))
@@ -331,14 +326,6 @@ pub fn is_register_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
     frame_effect(operation) == FrameEffect::RegisterRow
 }
 
-/// Whether the general loop may run the decoded `operation` as its staged row before its arms.
-pub fn is_frame_row_operation<W, P>(operation: &Operation<W, P>) -> bool {
-    matches!(
-        frame_effect(operation),
-        FrameEffect::RegisterRow | FrameEffect::FrameRow
-    ) && !matches!(operation, Operation::Jump)
-}
-
 /// Whether the decoded `operation` is a named field store a loop region admits: every `SetField` but a strict
 /// one to `this`.
 pub fn is_admitted_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
@@ -372,19 +359,6 @@ pub fn is_capture_access_operation<W, P>(operation: Option<&Operation<W, P>>) ->
     matches!(
         operation,
         Some(Operation::LoadCapture { .. } | Operation::StoreCapture { .. })
-    )
-}
-
-/// Whether the decoded `operation` defines a property record of a literal (`LiteralStep::DefinePropertyRecord`).
-pub fn is_define_property_record_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Protocol {
-            step: Protocol::Literal(
-                super::protocol_literals::LiteralStep::DefinePropertyRecord { .. }
-            ),
-            ..
-        })
     )
 }
 

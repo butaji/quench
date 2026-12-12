@@ -3,46 +3,6 @@
 use super::*;
 
 impl Vm {
-    /// `cached_field_hit` for compiled code's probe (`compiled::field_get_in_lane`), which also
-    /// answers from a polymorphic site's prototype-held entries, keyed by both exact shapes.
-    /// The interpreter's reads leave that tier to their miss path, which also records the
-    /// site's entries: answering them here left postcss's `cloneNode` reading a stale
-    /// `constructor` (JetStream postcss-wtb), whose cause remains open (Linear TOD-121).
-    pub fn compiled_field_hit(
-        &mut self,
-        p: &ResidualProgram,
-        object: Value,
-        site: u16,
-    ) -> FieldCacheProbe {
-        let probe = self.cached_field_hit(p, object, site);
-        if !matches!(probe, FieldCacheProbe::OrdinaryMiss) {
-            return probe;
-        }
-        let Some(receiver) = self.heap.object(object) else {
-            return probe;
-        };
-        // The holder is an object record, as most prototypes are, or another cell, as
-        // `Array.prototype` of an array receiver (`ordinary_holder_entry_value`).
-        let holder = match receiver.proto_link().object_record_id() {
-            Some(record) => Some(self.heap.object_record_by_id(record)),
-            None => self.heap.object(receiver.proto()),
-        };
-        if let Some(holder) = holder
-            && let Some(cache) = self.megamorphic_field_cache(
-                self.field_cache_index(site),
-                receiver.exact_shape(),
-                holder.exact_shape(),
-            )
-        {
-            // SAFETY: as `ordinary_holder_entry_value`: the entry was recorded for an
-            // immediate-prototype data property of these exact shapes.
-            return FieldCacheProbe::Hit(unsafe {
-                self.heap
-                    .holder_property_get_flat(holder, cache.slot as usize)
-            });
-        }
-        probe
-    }
 
     /// Probe own and holder entries using the shape pinned by the receiver.
     #[inline(always)]

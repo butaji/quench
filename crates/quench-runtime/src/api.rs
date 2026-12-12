@@ -260,15 +260,6 @@ impl<H: Host> Runtime<H> {
         self.vm.execute_bare(program).map(drop)
     }
 
-    /// Execute `program` in a bare realm and retain the result under a generation-checked root.
-    pub fn execute_bare_rooted(&mut self, program: &ResidualProgram) -> Result<RootId, JsError> {
-        program
-            .validate_unless_proven()
-            .map_err(JsError::validation)?;
-        let value = self.vm.execute_bare(program)?;
-        Ok(self.root(value))
-    }
-
     /// Stage thread-local native artifacts without moving code ownership into
     /// the host. Missing keys defer to Host::kept_native_program; errors do not.
     #[cfg(feature = "native-execution")]

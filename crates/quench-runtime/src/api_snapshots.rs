@@ -64,12 +64,6 @@ impl<H: Host> Runtime<H> {
         )
     }
 
-    /// The opcodes the programs this runtime holds run, lowered: a saved runtime's image
-    /// links lane handlers for these alone (`LaneTables::kept`).
-    pub fn held_opcodes(&self) -> Vec<u16> {
-        self.vm.programs.lowered_ops()
-    }
-
     /// Makes this new runtime the one a `build_snapshot` wrote into `snapshot`, with `entry`
     /// as its main program and the host state `read_host` reads back. Returns the entry as the
     /// restored runtime runs it, for `execute_restored` and every later call naming it.
@@ -92,17 +86,6 @@ impl<H: Host> Runtime<H> {
         // this runtime was put in is the process's, so it is adopted again here.
         self.set_execution_mode(mode);
         Ok(restored)
-    }
-
-    /// Makes `entry` the main program of this runtime, one a `restore_snapshot` restored and
-    /// that a later process mapped back at rest instead of decoding it again (the CLI's startup
-    /// image). Returns the entry as the runtime runs it, as `restore_snapshot` does.
-    pub fn adopt_main(&mut self, entry: &ResidualProgram) -> Result<ResidualProgram, String> {
-        entry.validate_unless_proven()?;
-        let main = self.vm.rebased_entry(entry).map_err(|error| error.0)?;
-        self.vm
-            .install_restored_main(std::rc::Rc::new(main.clone()));
-        Ok(main)
     }
 
     /// Continues a runtime `restore_snapshot` restored from a run saved at rest

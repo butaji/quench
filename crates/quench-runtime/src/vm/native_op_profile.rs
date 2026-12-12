@@ -30,10 +30,6 @@ fn register_report() {
     });
 }
 
-pub(super) fn record_store(storage: StoreStorage, hit: bool) {
-    register_report();
-    STORES[storage as usize][usize::from(hit)].fetch_add(1, Ordering::Relaxed);
-}
 const SITE_SAMPLE_INTERVAL: u64 = 4096;
 const REPORTED_SITES: usize = 50;
 static SAMPLE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -45,32 +41,6 @@ pub(super) fn record(opcode: usize) {
         register_report();
         counter.fetch_add(1, Ordering::Relaxed);
     }
-}
-
-pub(super) fn record_site(
-    program: u32,
-    function: u32,
-    pc: usize,
-    instruction: WideInstruction,
-    name: Option<&str>,
-    classify: impl FnOnce() -> &'static str,
-) {
-    let sequence = SAMPLE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    // Rotate the sampled position between blocks to avoid aliasing a fixed loop period.
-    if (sequence ^ (sequence / SITE_SAMPLE_INTERVAL)) % SITE_SAMPLE_INTERVAL != 0 {
-        return;
-    }
-    let mut sites = SITES.lock().expect("native operation site census");
-    let site = sites
-        .get_or_insert_with(HashMap::new)
-        .entry((program, function, pc, instruction.op() as usize, classify()))
-        .or_insert_with(|| {
-            (
-                0,
-                format!("{} {instruction:?}", name.unwrap_or("<anonymous>")),
-            )
-        });
-    site.0 += 1;
 }
 
 extern "C" fn report() {

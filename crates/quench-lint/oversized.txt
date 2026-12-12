@@ -24,7 +24,6 @@ dod-bool-array crates/quench-runtime/src/compile/native_sources/constructors.rs 
 dod-bool-array crates/quench-runtime/src/snapshot.rs 1
 dod-bool-array crates/quench-runtime/src/vm/atomics.rs 1
 dod-bool-array crates/quench-runtime/src/vm/embedding/property_inspection.rs 1
-dod-bool-array crates/quench-runtime/src/vm/program_store/module_records.rs 1
 dod-bool-array crates/quench-runtime/src/vm/promise.rs 1
 dod-bool-array crates/quench-runtime/src/wasm/inline.rs 7
 dod-cache crates/quench-lint/src/data_layout.rs 1
@@ -87,7 +86,6 @@ magic crates/quench-intl/src/locale_data.rs::sanitize_datetime_locale 2
 magic crates/quench-intl/src/locale_data.rs::valid_unicode_type 2
 magic crates/quench-intl/src/supported_values.rs::currency_fraction_digits 3
 magic crates/quench/src/host/shared_vm/esm_wasm.rs::instantiate 4
-magic crates/quench/src/js_runtime_esm_imports.rs::transform_esm_module 1
 magic crates/quench/src/modules/assert_shared_vm.rs::Assertion::length 2
 magic crates/quench/src/modules/async_hooks_module_shared_vm.rs::resource_static_bind 1
 magic crates/quench/src/modules/async_hooks_module_shared_vm.rs::run_in_async_scope 1

@@ -13,16 +13,6 @@ impl LaneView {
         entries.saturating_add(self.tier().history.get().runs)
     }
 
-    /// The native runs of the function's loops that run in a region entered from the lane: each
-    /// crossed into native code, which the function's own body would run without a crossing.
-    pub(crate) fn region_runs(&self) -> u64 {
-        self.loops
-            .iter()
-            .filter(|site| site.runs_region())
-            .map(|site| site.tier.borrow().runs())
-            .sum()
-    }
-
     /// Whether a closed loop of the function runs in a region that has run natively and still
     /// enters it: its calls pay that region's entry, which the function's own body would not.
     /// A region that never ran (its compile was refused) makes none of the work native.

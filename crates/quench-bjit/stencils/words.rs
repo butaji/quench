@@ -264,18 +264,6 @@ pub(crate) fn canonical(f: f64) -> u64 {
     }
 }
 
-/// ToInt32 of `f` when its truncation is exact (`value::exact_uint32`'s test), else `None`.
-#[inline(always)]
-pub(crate) fn f64_to_i32(f: f64) -> Option<i32> {
-    crate::value::exact_uint32(f).map(|uint32| uint32 as i32)
-}
-
-/// Whether the tagged word's upper half is the int tag (an int word).
-#[inline(always)]
-pub(crate) fn has_int_high(x: u64) -> bool {
-    x >> HIGH_SHIFT == INT_HIGH
-}
-
 /// The machine word at `base + offset`, a layout offset of a live record or of the dispatch payload.
 #[inline(always)]
 pub(crate) fn word_at(base: usize, offset: usize) -> u64 {
