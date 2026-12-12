@@ -1,6 +1,7 @@
 //! promise job queue: aggregate combinators.
 
 use super::*;
+use crate::bitset::BitSet;
 
 /// Counts one element of `record`'s aggregate as settled, answering the collected values and
 /// keys once the last element has settled.
@@ -166,7 +167,7 @@ impl Vm {
                 reject: self.heap.root_value(capability.reject).unwrap(),
                 remaining: AGGREGATE_ITERATION_SENTINEL,
                 values: vec![],
-                called: vec![],
+                called: BitSet::default(),
                 keys: mode.is_keyed().then(Vec::new),
             },
         );
@@ -215,7 +216,7 @@ impl Vm {
             record.keys.as_mut().unwrap().push(key);
         }
         record.values.push(Value::UNDEFINED);
-        record.called.push(false);
+        record.called.grow(index + 1);
         record.remaining += 1;
         index
     }

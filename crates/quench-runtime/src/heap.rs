@@ -354,10 +354,6 @@ impl Heap {
     pub(crate) fn prototype_shape_mutations(&self) -> u64 {
         self.properties.prototype_shape_mutations()
     }
-
-    pub(crate) fn last_prototype_shape(&self) -> u32 {
-        self.properties.last_prototype_shape()
-    }
     for_each_record_space!(record_families_fns,);
     for_each_record_space!(reset_record_spaces,);
 }

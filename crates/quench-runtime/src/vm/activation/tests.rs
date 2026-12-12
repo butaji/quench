@@ -39,8 +39,10 @@ fn continuation_roots_include_frame_and_completion_values() {
         Some(1),
         Value::heap(7),
     );
+    let mut roots = Vec::new();
+    continuation.extend_roots(&mut roots);
     assert_eq!(
-        continuation.roots(),
+        roots,
         [
             Value::heap(9),
             Value::heap(10),
@@ -95,7 +97,8 @@ fn dead_registers_clear_on_resume_only_after_a_collection() {
         continuation
     };
     let mut quiet = suspended(4);
-    let roots = quiet.roots();
+    let mut roots = Vec::new();
+    quiet.extend_roots(&mut roots);
     assert!(
         roots.contains(&Value::heap(1))
             && roots.contains(&Value::heap(3))

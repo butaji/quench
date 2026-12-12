@@ -37,7 +37,6 @@ impl ValueArena {
             reservation_cycle: _,
             owner_epoch: _,
             prototype_shape_mutations: _,
-            last_prototype_shape: _,
         } = self;
         writer.values(&self.values);
         self.write_snapshot_free_runs(writer);
