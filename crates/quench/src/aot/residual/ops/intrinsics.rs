@@ -163,9 +163,30 @@ pub(in crate::aot::residual) fn intrinsic(name: &str) -> Option<Intrinsic> {
 pub(in crate::aot::residual) const FROZEN_NUMBERS: [(&str, f64); 2] =
     [("Infinity", f64::INFINITY), ("NaN", f64::NAN)];
 
-/// The value a global name of a Lua chunk reads: its front-end loads only the realm's global table.
-pub(in crate::aot::residual) fn lua_name(name: &str) -> Option<Val> {
-    (name == quench_lua::compiler::GLOBAL_ENV_NAME).then_some(Val::LuaGlobals)
+/// The realm a program's global names resolve in. A program of typed-value keys is a Lua chunk (the only front-end
+/// that compiles one): its front-end loads only the realm's global table, and a name the residual does not hold is
+/// one it declines, not one the Node realm proves unbound (`residual::unbound_atoms`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::aot::residual) enum Realm {
+    Node,
+    Lua,
+}
+
+impl Realm {
+    pub(in crate::aot::residual) fn of(program: &quench_runtime::ResidualProgram) -> Self {
+        match program.key_rule {
+            quench_runtime::bytecode::KeyRule::TypedValue => Self::Lua,
+            quench_runtime::bytecode::KeyRule::CoerceToString => Self::Node,
+        }
+    }
+
+    /// The value the global `name` reads in this realm, where the residual holds it.
+    pub(in crate::aot::residual) fn name(self, name: &str) -> Option<Val> {
+        match self {
+            Self::Node => host_name(name),
+            Self::Lua => (name == quench_lua::compiler::GLOBAL_ENV_NAME).then_some(Val::LuaGlobals),
+        }
+    }
 }
 
 /// The value the Lua global `name` holds: a field of the realm's global table the residual does not model yet.
