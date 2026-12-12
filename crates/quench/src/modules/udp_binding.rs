@@ -2,7 +2,9 @@
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{Context, define, functions, get, node_state};
+use crate::modules::js::{
+    Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, define, functions, get, node_state,
+};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use std::{
     cell::{Cell, RefCell},
@@ -109,7 +111,10 @@ fn bind(
     let Some(address) = address(c, args, ipv6)? else {
         return Ok(c.number(-f64::from(libc::EINVAL)));
     };
-    let input = args.get(2).copied().unwrap_or_else(|| c.undefined());
+    let input = args
+        .get(BIND_FLAGS_ARGUMENT)
+        .copied()
+        .unwrap_or_else(|| c.undefined());
     let flags = if c.rooted_value(input).is_some_and(|v| v.is_undefined()) {
         0
     } else {
@@ -132,13 +137,23 @@ pub(crate) fn bind4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<Root
 pub(crate) fn bind6(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     bind(c, r, a, true)
 }
+/// The flags argument of `bind(address, port, flags)`.
+const BIND_FLAGS_ARGUMENT: usize = THIRD_ARGUMENT;
 /// Argument count of a send with a destination, and the slots of its port, address and flag.
 const SEND_ARGUMENT_COUNT: usize = 6;
-const SEND_PORT_ARGUMENT: usize = 3;
-const SEND_ADDRESS_ARGUMENT: usize = 4;
+/// The slot of the byte count in a send's `(request, chunks, count, ...)` arguments.
+const SEND_COUNT_ARGUMENT: usize = THIRD_ARGUMENT;
+const SEND_PORT_ARGUMENT: usize = FOURTH_ARGUMENT;
+const SEND_ADDRESS_ARGUMENT: usize = FIFTH_ARGUMENT;
 const SEND_CALLBACK_ARGUMENT: usize = 5;
 /// The callback flag of a send without a destination sits where the port would.
-const SEND_WITHOUT_DESTINATION_FLAG_ARGUMENT: usize = 3;
+const SEND_WITHOUT_DESTINATION_FLAG_ARGUMENT: usize = FOURTH_ARGUMENT;
+/// The sender's address, port and family slots in a delivered message's arguments.
+const MESSAGE_ADDRESS_ARGUMENT: usize = THIRD_ARGUMENT;
+const MESSAGE_PORT_ARGUMENT: usize = FOURTH_ARGUMENT;
+const MESSAGE_FAMILY_ARGUMENT: usize = FIFTH_ARGUMENT;
+/// The context object of a buffer-size call, after its size and receive flag.
+const BUFFER_CONTEXT_ARGUMENT: usize = THIRD_ARGUMENT;
 
 /// Destination and callback flag of a send request; `None` when the address is invalid.
 fn send_target(
@@ -209,7 +224,10 @@ fn send(
         return Err(c.throw(error));
     };
     let chunks = args.get(1).copied().unwrap_or_else(|| c.undefined());
-    let count_input = args.get(2).copied().unwrap_or_else(|| c.undefined());
+    let count_input = args
+        .get(SEND_COUNT_ARGUMENT)
+        .copied()
+        .unwrap_or_else(|| c.undefined());
     let count = c.to_number(count_input)? as usize;
     let bytes = gather_chunks(c, chunks, count)?;
     let Some((destination, callback)) = send_target(c, args, ipv6)? else {
@@ -251,9 +269,9 @@ pub(crate) fn deliver_message(
         let bytes = units.iter().map(|x| *x as u8).collect::<Vec<_>>();
         let buffer = super::buffer_shared_vm::from_bytes(c, &bytes)?;
         let address = c.object_rooted()?;
-        define(c, address, "address", args[2])?;
-        define(c, address, "port", args[3])?;
-        define(c, address, "family", args[4])?;
+        define(c, address, "address", args[MESSAGE_ADDRESS_ARGUMENT])?;
+        define(c, address, "port", args[MESSAGE_PORT_ARGUMENT])?;
+        define(c, address, "family", args[MESSAGE_FAMILY_ARGUMENT])?;
         (buffer, address)
     };
     let callback = get(c, receiver, "onmessage")?;
@@ -432,7 +450,10 @@ pub(crate) fn buffer_size(
     match result {
         Ok(size) => Ok(c.number(size as f64)),
         Err(error) => {
-            let ctx = args.get(2).copied().unwrap_or(missing);
+            let ctx = args
+                .get(BUFFER_CONTEXT_ARGUMENT)
+                .copied()
+                .unwrap_or(missing);
             report_buffer_size_error(c, ctx, missing, error, recv)
         }
     }
