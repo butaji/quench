@@ -41,17 +41,6 @@ pub(super) const UNITS: IntRange = IntRange {
     max: u16::MAX as i64,
 };
 
-std::thread_local! {
-    /// Whether the build-time run proved standard input the sole pending source, set by `begin`.
-    static STDIN_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Starts the analysis of a program whose build-time run proved (`stdin_alone`) or did not prove standard input its
-/// sole pending source.
-pub(super) fn begin(stdin_alone: bool) {
-    STDIN_ALONE.with(|cell| cell.set(stdin_alone));
-}
-
 /// Binds the program's imports in the environment of its module body `entry`, as the linker does before the body
 /// runs: the local each import declares (the body's slot of that name) holds what the import names (`export`).
 pub(super) fn link(program: &ResidualProgram, entry: u32, facts: &mut super::heap::Facts) {
@@ -86,8 +75,8 @@ fn export(module: &str, imported: &ModuleImportName) -> Val {
 
 /// Whether async `function` runs as a plain one: the build-time run proved standard input the sole pending source,
 /// so each of its awaits, which `transfer` admits only of a step, resumes at once.
-pub(super) fn plain_async(function: &Function) -> bool {
-    function.is_async && STDIN_ALONE.with(std::cell::Cell::get)
+pub(super) fn plain_async(function: &Function, host: super::kinds::Host) -> bool {
+    function.is_async && host == super::kinds::Host::Image { stdin_alone: true }
 }
 
 /// Checks that no `finally` routing of `function` runs (`Handler::return_target`, which no row states): no state

@@ -19,7 +19,6 @@ struct Rounds {
 /// Sets the solve's run-wide state from `program` and `host` (the stdin, heap and unbound state, the thresholds, the
 /// work budget), and returns the program's instruction count.
 fn begin_solve(program: &mut ResidualProgram, host: Host) -> usize {
-    crate::aot::residual::stdin_lines::begin(matches!(host, Host::Image { stdin_alone: true }));
     crate::aot::residual::heap::begin(matches!(host, Host::Engine));
     set_thresholds(program);
     crate::aot::residual::kinds::HOLDERS.with(|holders| holders.borrow_mut().clear());
@@ -77,7 +76,7 @@ pub(super) fn analyze_copies(
     let first = loop {
         let mut splits = Vec::new();
         let (bodies, kept, count) = bodies_of_round(program, &mut rounds);
-        match analyze_bodies(program, bodies.overwriting(&rounds.overwrites), &mut splits) {
+        match analyze_bodies(program, bodies.overwriting(&rounds.overwrites), &mut splits, host) {
             Ok(analysis)
                 if crate::aot::residual::enumerate::unrolled_as_proved(
                     &analysis,

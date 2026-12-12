@@ -25,7 +25,16 @@ pub fn global_name_store(instruction: WideInstruction) -> Option<bool> {
 /// Whether `instruction` is a by-name read (`LoadName`, or a call's `LoadNameCall`) of a global name.
 #[cfg(not(stencil_build))]
 pub fn is_load_name(instruction: WideInstruction) -> bool {
-    Operation::<(), ()>::decode_load_name(instruction, ()).is_some()
+    loaded_name_atom(instruction).is_some()
+}
+
+/// The atom a by-name read of a global name reads, where `instruction` is one (`is_load_name`).
+#[cfg(not(stencil_build))]
+pub fn loaded_name_atom(instruction: WideInstruction) -> Option<u32> {
+    match Operation::<(), ()>::decode_load_name(instruction, ())? {
+        Operation::LoadName { atom, .. } => Some(atom),
+        _ => None,
+    }
 }
 
 /// Whether `instruction` is a by-name read (`LoadName`) that takes no receiver.

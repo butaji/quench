@@ -14,10 +14,10 @@ use quench_runtime::bytecode::{
     Register, ResidualProgram, WideInstruction, for_each_instruction_successor,
 };
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::copied_register;
+use quench_runtime::staged::meaning_facts::{copied_register, jump_destination};
 use quench_runtime::staged::meaning_residual::{
     is_define_field_opcode, is_for_in_next_opcode, is_for_in_start_opcode,
-    is_get_enumerated_opcode, is_jump_opcode, is_load_const_opcode, is_make_object_opcode,
+    is_get_enumerated_opcode, is_load_const_opcode, is_make_object_opcode,
     is_move_opcode, is_set_index_opcode, makes_call, reads_register,
 };
 use std::cell::RefCell;
@@ -261,7 +261,7 @@ fn shape(code: &[WideInstruction], start: usize) -> Option<(usize, usize)> {
     let latch = usize::try_from(next.jump_target()).ok()?.checked_sub(1)?;
     let back = code
         .get(latch)
-        .is_some_and(|jump| is_jump_opcode(*jump) && jump.jump_target() as usize == head);
+        .is_some_and(|jump| jump_destination(*jump) == Some(head));
     let mut entered = true;
     for (pc, instruction) in code
         .iter()
