@@ -97,7 +97,7 @@ impl Emitter<'_, '_> {
         };
         match keyed(self.module.program, &key)? {
             Keyed::Named(atom) => Ok(Some(atom)),
-            Keyed::Element => Ok(None),
+            Keyed::Element | Keyed::Valued => Ok(None),
             Keyed::Unsolved => Err("an indexed access at an unsolved key".into()),
         }
     }
@@ -255,7 +255,7 @@ impl Emitter<'_, '_> {
         }
         if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
             return Ok(ClosedPlans {
-                truth: kinds::register(state, instruction.register_a())?.truth(),
+                truth: kinds::branch_truth(state, instruction)?,
                 ..ClosedPlans::default()
             });
         }

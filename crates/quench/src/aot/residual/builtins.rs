@@ -3,6 +3,7 @@
 //! A call the kinds do not prove declines the compile: the residual has no fallback to the engine's conversion.
 
 use super::kinds::Val;
+use quench_runtime::HostIntrinsic;
 use quench_runtime::staged::call_native::MathCall;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::typed_ir::IntRange;
@@ -50,6 +51,48 @@ pub(super) fn date_method(name: &str) -> Option<Val> {
     holder_native(Holder::DatePrototype, name)
         .filter(|native| DATE_METHODS.contains(native))
         .map(Val::Builtin)
+}
+
+/// The host function of the Lua realm a global binds, where the residual answers its call (`host_call`): the return
+/// row (`HostIntrinsic::ReturnMulti`) and `tonumber`.
+pub(super) fn lua_function(global: &str) -> Option<Val> {
+    quench_lua::stdlib::global_function(global)
+        .filter(|function| {
+            *function == quench_lua::stdlib::TONUMBER_ID
+                || quench_lua::stdlib::function_intrinsic(*function)
+                    == Some(HostIntrinsic::ReturnMulti)
+        })
+        .map(|function| Val::HostFunction(function.0))
+}
+
+/// The answer of Lua host function `function` called with `arguments`, each the value of its one argument or
+/// `undefined` (`Emitter::called_host`), or a decline:
+/// - a return (`HostIntrinsic::ReturnMulti`) answers the primary value `Vm::set_return_values` answers. The count it
+///   leaves in the multi-return channel only the rows that take extra returns read, and the residual declines those,
+///   so a return of at most one value is a plain return; a return of more declines.
+/// - `tonumber` of a number is that number, of `nil` is `nil` (`base::host_tonumber`). Of a run-time string its answer
+///   is an integer, a float or `nil` by the text, a subtype no kind holds.
+pub(super) fn host_call(function: u32, arguments: &[Val]) -> Result<Val, String> {
+    let function = quench_runtime::HostFunctionId(function);
+    if function == quench_lua::stdlib::TONUMBER_ID {
+        return to_number(arguments);
+    }
+    match (quench_lua::stdlib::function_intrinsic(function), arguments) {
+        (Some(HostIntrinsic::ReturnMulti), []) => Ok(Val::Undefined),
+        (Some(HostIntrinsic::ReturnMulti), [value]) => Ok(*value),
+        (_, arguments) => Err(format!("a return of {} values", arguments.len())),
+    }
+}
+
+/// `tonumber` of one value whose subtype the kind holds (`host_call`).
+fn to_number(arguments: &[Val]) -> Result<Val, String> {
+    match arguments {
+        [Val::Unset] => Ok(Val::Unset),
+        [Val::Undefined | Val::Null] => Ok(Val::Undefined),
+        [value] if value.rank().is_some() => Ok(*value),
+        [Val::Argument] => Err("tonumber of a run-time string, whose subtype is its text's".into()),
+        arguments => Err(format!("tonumber of {arguments:?}")),
+    }
 }
 
 /// The row of a Math function the staged rows lower without an edge (`MathCall::Unary`, `MathCall::Extreme`,

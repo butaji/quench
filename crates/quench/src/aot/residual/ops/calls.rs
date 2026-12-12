@@ -321,7 +321,8 @@ fn substr(state: &[Val], instruction: WideInstruction, arguments: &[Val]) -> Res
     }
 }
 
-/// A call of a constructor, a builtin of the global object, or a Number method. `None` for any other callee.
+/// A call of a constructor, a builtin of the global object, a Number method, or a host row. `None` for any other
+/// callee.
 fn builtin_call(
     state: &[Val],
     (pc, instruction): At,
@@ -349,6 +350,9 @@ fn builtin_call(
             &register(state, instruction.register_c())?,
             arguments,
         )?,
+        Val::HostFunction(function) => {
+            crate::aot::residual::builtins::host_call(*function, arguments)?
+        }
         _ => return Ok(None),
     }))
 }

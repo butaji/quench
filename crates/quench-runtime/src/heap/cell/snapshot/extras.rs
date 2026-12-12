@@ -57,6 +57,8 @@ fn write_rare_extras(
         window_depth: _,
         value_keys: _,
         sparse,
+        // Derived from the metatable's slots, which a restored heap derives again.
+        descriptor_hooks: _,
     } = rare;
     writer.bool(arguments_map.is_some());
     if let Some(map) = arguments_map {
@@ -207,6 +209,7 @@ fn read_rare_extras(
         window_depth: None,
         value_keys: None,
         sparse,
+        descriptor_hooks: None,
     })
 }
 

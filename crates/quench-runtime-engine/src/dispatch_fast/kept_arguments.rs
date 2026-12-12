@@ -180,6 +180,10 @@ pub(super) fn script_target_in_in_lane(
     if vm.lane_stack.refuses_any() || vm.cross_call_entry(callee).is_some() {
         return None;
     }
+    // Resolving remembers the target first in its set, which moves (or, as the table grows,
+    // frees) the entry a running leaf names (`LeafCall::target`): the leaf becomes its
+    // activation first, as a getter's or a trap's activation makes it.
+    materialize_running_leaf_in_lane(cx);
     let active = vm.active.program;
     *resolved = vm
         .resolve_script_call_target(unsafe { &*(*cx).code }, callee)

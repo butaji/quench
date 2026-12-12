@@ -58,14 +58,18 @@ pub(super) fn local_offset_now() -> i32 {
     #[cfg(feature = "tzdb")]
     if let Some(offset) = local_timezone()
         .and_then(|zone| {
-            zone.timestamp_millis_opt(Utc::now().timestamp_millis())
+            zone.timestamp_millis_opt(crate::clock::unix_millis() as i64)
                 .single()
         })
         .map(|date| date.offset().fix().local_minus_utc())
     {
         return offset;
     }
-    Local::now().offset().fix().local_minus_utc()
+    chrono::DateTime::<Utc>::from(crate::clock::system_now())
+        .with_timezone(&Local)
+        .offset()
+        .fix()
+        .local_minus_utc()
 }
 
 #[cfg(feature = "tzdb")]
