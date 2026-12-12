@@ -5,7 +5,7 @@ use super::*;
 use quench_runtime::vm::program_store::JsTierState;
 
 /// The `Return` a function ends at: its last record's PC and instruction, where it is one.
-fn final_return(function: &Function) -> Option<(usize, WideInstruction)> {
+pub(super) fn final_return(function: &Function) -> Option<(usize, WideInstruction)> {
     let pc = function.code.len().checked_sub(1)?;
     let terminal = function.code.get(pc)?.as_wide();
     meaning_compiled::is_return(terminal).then_some((pc, terminal))

@@ -36,8 +36,7 @@ impl Shard {
             return key;
         }
         let ll = self.stem.with_extension("ll");
-        let args = unoptimized_args(&self.args);
-        let status = self.emit_ir(&args, &ll);
+        let status = self.emit_ir(shard, &ll);
         assert!(
             status.success(),
             "rustc failed on {SOURCE} (shard {shard}, {:?} rows): {status}",
@@ -54,27 +53,24 @@ impl Shard {
         key
     }
 
-    /// Runs rustc on the shard's source with `args` to write its unoptimized LLVM IR to `ll`, holding
-    /// `MEMORY` for reading, and returns its status.
-    fn emit_ir(&self, args: &[&str], ll: &Path) -> std::process::ExitStatus {
-        let _shared = MEMORY
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        shard_command()
-            .args(args)
-            .args([
-                "--emit=llvm-ir",
-                "-C",
-                "opt-level=0",
-                "-C",
-                "no-prepopulate-passes",
-                "-o",
-            ])
-            .arg(ll)
-            .arg(SOURCE)
-            .envs(self.envs.iter().map(|(name, path)| (*name, path)))
-            .status()
-            .expect("run rustc")
+    /// Runs rustc on the shard's source, its own arguments less the optimization (`unoptimized_args`), to write its
+    /// unoptimized LLVM IR to `ll`, and returns its status. It runs as every shard rustc does (`run_with_retries`,
+    /// `run_yielding`): on its last emit's peak memory (`ir.peak`), and again if the kernel killed it.
+    fn emit_ir(&self, shard: usize, ll: &Path) -> std::process::ExitStatus {
+        let peak_file = self.stem.with_extension("ir.peak");
+        let peak = AtomicU64::new(0);
+        let run = || {
+            let mut command = shard_command();
+            command
+                .args(unoptimized_args(&self.args))
+                .args(["--emit=llvm-ir", "-C", "opt-level=0", "-C", "no-prepopulate-passes", "-o"])
+                .arg(ll)
+                .arg(SOURCE);
+            run_yielding(self, command, &peak)
+        };
+        let output = run_with_retries(shard, shard_memory_need(&peak_file), &run, &peak);
+        let _ = fs::write(&peak_file, peak.load(Ordering::Relaxed).to_string());
+        output.status
     }
 
     /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.

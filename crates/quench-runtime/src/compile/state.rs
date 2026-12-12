@@ -321,8 +321,8 @@ pub(super) enum ConstantKey<'a> {
     StringUnits(&'a [u16]),
     BigInt(&'a num_bigint::BigInt),
     Boolean(bool),
-    Null,
-    Undefined,
+    /// `null` (true) or `undefined` (false).
+    Nullish(bool),
 }
 
 impl<'a> From<&'a Constant> for ConstantKey<'a> {
@@ -337,8 +337,7 @@ impl<'a> From<&'a Constant> for ConstantKey<'a> {
             Constant::StringUnits(value) => Self::StringUnits(value),
             Constant::BigInt(value) => Self::BigInt(value),
             Constant::Boolean(value) => Self::Boolean(*value),
-            Constant::Null => Self::Null,
-            Constant::Undefined => Self::Undefined,
+            Constant::Null | Constant::Undefined => Self::Nullish(matches!(value, Constant::Null)),
         }
     }
 }

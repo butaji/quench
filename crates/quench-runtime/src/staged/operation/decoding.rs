@@ -219,24 +219,8 @@ impl<W, P> Operation<W, P> {
                 constant: instruction.constant(context)?,
             },
             Op::Jump => Self::Jump,
-            Op::JumpFalse => Self::JumpIf {
-                register: instruction.register_a(),
-                taken: false,
-                truth: TruthRule::from_flag(u16::from(
-                    instruction
-                        .boolean_field(crate::bytecode::InstructionField::B)
-                        .unwrap_or(false),
-                )),
-            },
-            Op::JumpTrue => Self::JumpIf {
-                register: instruction.register_a(),
-                taken: true,
-                truth: TruthRule::from_flag(u16::from(
-                    instruction
-                        .boolean_field(crate::bytecode::InstructionField::B)
-                        .unwrap_or(false),
-                )),
-            },
+            Op::JumpFalse => Self::decode_conditional_jump(instruction, false),
+            Op::JumpTrue => Self::decode_conditional_jump(instruction, true),
             Op::Throw => Self::Throw {
                 source: instruction.register_a(),
             },
@@ -245,5 +229,19 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_a(),
             },
         })
+    }
+
+    /// A conditional jump on register A, of the polarity `taken` and the truth rule of field B.
+    #[inline(always)]
+    fn decode_conditional_jump<F: Fields>(instruction: F, taken: bool) -> Self {
+        Self::JumpIf {
+            register: instruction.register_a(),
+            taken,
+            truth: TruthRule::from_flag(u16::from(
+                instruction
+                    .boolean_field(crate::bytecode::InstructionField::B)
+                    .unwrap_or(false),
+            )),
+        }
     }
 }

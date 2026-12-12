@@ -51,30 +51,14 @@ impl Object {
     fn install_extras(&mut self) -> *mut ObjectExtras {
         // Inline-elements arrays pack elements inside `payload`; materialize before taking extras.
         self.materialize_inline_array_elements();
-        // The payload word moves into the extras: the inline values, or the storage
-        // position.
         // Extras hold a wide run's start only: a narrow run's owner widens first
         // (`access::widen_narrow_run`).
         assert!(
             !self.holds_narrow_run(),
             "a narrow run widens before its owner takes extras"
         );
-        let (inline, arena_start) = if self.meta() & OBJECT_INLINE_STORAGE != 0 {
-            (Self::unpack_inline(self.payload), 0)
-        } else {
-            (
-                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
-                self.payload_position(),
-            )
-        };
-        // An array's word is its backing, which moves into the extras with it.
-        let elements = if self.meta() & OBJECT_ARRAY != 0 {
-            // SAFETY: without extras, an array's payload word is the backing it owns,
-            // and the word is overwritten below.
-            unsafe { super::ArrayElements::from_raw(self.payload) }
-        } else {
-            super::ArrayElements::new()
-        };
+        let (inline, arena_start) = self.payload_inline_and_position();
+        let elements = self.payload_backing();
         self.payload = Self::tag_extras(Box::new(ObjectExtras {
             head: ObjectExtrasHead {
                 inline_properties: DisplacedInline(inline),
@@ -87,6 +71,31 @@ impl Object {
         // Extras are never dropped while the object lives, so the bit only sets.
         self.set_aux(self.aux() | crate::value_vec::EXTRAS_FORM);
         self.extras_pointer().expect("extras just installed")
+    }
+
+    /// The inline values and arena start the payload word moves into extras with: the inline
+    /// values of an inline-storage object, or else its storage position.
+    fn payload_inline_and_position(&self) -> ([Value; INLINE_PROPERTY_COUNT], u32) {
+        if self.meta() & OBJECT_INLINE_STORAGE != 0 {
+            (Self::unpack_inline(self.payload), 0)
+        } else {
+            (
+                [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+                self.payload_position(),
+            )
+        }
+    }
+
+    /// The backing an array's payload word holds, which moves into extras with it; an object that
+    /// is no array takes an empty backing.
+    fn payload_backing(&self) -> super::ArrayElements {
+        if self.meta() & OBJECT_ARRAY != 0 {
+            // SAFETY: without extras, an array's payload word is the backing it owns, and the
+            // caller overwrites the word.
+            unsafe { super::ArrayElements::from_raw(self.payload) }
+        } else {
+            super::ArrayElements::new()
+        }
     }
 
     #[inline]

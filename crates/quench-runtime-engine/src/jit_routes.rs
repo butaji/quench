@@ -66,7 +66,7 @@ fn quench_layer_enable_jit() {
         JIT.get_or_init(|| JitRoutes {
             lane: crate::dispatch_fast::jit_lane_body,
             body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLaneCompileVm>::compile_body_work,
-            region: crate::compiled::compile_osr_region,
+            region: crate::compiled::loop_pending,
             wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
             regexp: crate::regexp_native::enable_compiler,
         });

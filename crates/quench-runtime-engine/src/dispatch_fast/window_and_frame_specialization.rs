@@ -200,32 +200,51 @@ pub(super) fn specialize_frame_locals(
         let Some((load, env_row)) = local_record_kind(record, instruction) else {
             continue;
         };
-        if !env_row && function.parent.is_none() {
+        if keeps_generic_local_row(
+            function,
+            record.imm() as usize,
+            load,
+            env_row,
+            dynamic_scope,
+        ) {
             continue;
         }
-        let slot = record.imm() as usize;
-        if quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some()
-            || function.local_slot_uses_environment(slot)
-            || (!load && (function.is_self_binding_slot(slot) || (!env_row && dynamic_scope)))
-        {
-            continue;
-        }
-        let row: LaneRow = if load {
-            lane_row!(
-                generated_row;
-                quench_runtime::staged::LOCAL_LOAD_ROW,
-                ACC_NONE,
-                FLAG_UNREAD
-            )
-        } else {
-            lane_row!(
-                generated_row;
-                quench_runtime::staged::LOCAL_STORE_ROW,
-                ACC_NONE,
-                FLAG_UNREAD
-            )
-        };
-        record.set_row(row);
+        record.set_row(frame_local_row(load));
+    }
+}
+
+/// Whether a local record of `slot` keeps its generic row (`local_record_kind`'s `load` and `env_row`): a frame
+/// outside any function nests no binding, a mapped `arguments` or an environment binding claims the slot, and a
+/// store keeps its row where a self binding or a dynamic scope may read the slot.
+fn keeps_generic_local_row(
+    function: &Function,
+    slot: usize,
+    load: bool,
+    env_row: bool,
+    dynamic_scope: bool,
+) -> bool {
+    (!env_row && function.parent.is_none())
+        || quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some()
+        || function.local_slot_uses_environment(slot)
+        || (!load && (function.is_self_binding_slot(slot) || (!env_row && dynamic_scope)))
+}
+
+/// The generated frame row of a local access: a load of the slot (`LOCAL_LOAD_ROW`), else its store (`LOCAL_STORE_ROW`).
+fn frame_local_row(load: bool) -> LaneRow {
+    if load {
+        lane_row!(
+            generated_row;
+            quench_runtime::staged::LOCAL_LOAD_ROW,
+            ACC_NONE,
+            FLAG_UNREAD
+        )
+    } else {
+        lane_row!(
+            generated_row;
+            quench_runtime::staged::LOCAL_STORE_ROW,
+            ACC_NONE,
+            FLAG_UNREAD
+        )
     }
 }
 

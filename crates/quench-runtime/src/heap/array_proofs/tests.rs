@@ -1,7 +1,7 @@
 //! Tests of array storage proofs: copy-on-write, retirement and lane scopes.
 
 use super::*;
-use crate::heap::Object;
+use crate::heap::{ArrayObject, Object};
 
 fn array(heap: &mut Heap) -> Value {
     heap.alloc_array(ArrayObject::new(

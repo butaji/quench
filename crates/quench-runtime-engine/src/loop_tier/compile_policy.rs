@@ -165,23 +165,23 @@ fn start_region(
             ),
             facts: Default::default(),
         })
-        .compiled();
-    program.zip(admitted).and_then(|(program, admitted)| {
-        crate::compiled::start_osr_region(
-            region,
-            tier.views,
-            observation,
-            machine.programs.tiers(),
-            program,
-            function,
-            crate::compiled::process_lane_helpers(),
-            &mut |unit, table| machine.global_table(program, function, unit, table),
-            (&tier.widened, stores),
-            calls,
-            base,
-            admitted,
-            online_constants(cx, base),
-        )
+        .compiled()
+        .is_some();
+    let program = program.filter(|_| admitted)?;
+    crate::compiled::start_osr_region(crate::compiled::LoopCompile {
+        region,
+        views: tier.views,
+        observation,
+        tiers: machine.programs.tiers(),
+        program,
+        function_id: function,
+        helpers: crate::compiled::process_lane_helpers(),
+        global_reads: &mut |unit, table| machine.global_table(program, function, unit, table),
+        widened: &tier.widened,
+        stores,
+        calls,
+        base,
+        online: online_constants(cx, base),
     })
 }
 

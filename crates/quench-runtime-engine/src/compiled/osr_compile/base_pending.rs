@@ -4,7 +4,7 @@
 use super::*;
 
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
-pub(super) fn loop_pending(mut input: LoopCompile<'_>) -> Option<PendingOsrRegion> {
+pub(crate) fn loop_pending(mut input: LoopCompile<'_>) -> Option<PendingOsrRegion> {
     if !cfg!(feature = "jit") {
         return None; // no run-time compile without the JIT: only image bodies run natively
     }
@@ -26,13 +26,12 @@ struct LoopFacts {
 impl LoopFacts {
     /// The facts `input`'s region and program hold at the start of its compile.
     fn of(input: &mut LoopCompile<'_>) -> Self {
-        let globals = (input.base && input.region.inlining.is_none() && input.stores)
-            .then(|| {
-                (input.global_reads)(
-                    &loop_unit(input.program.function(input.function_id as usize)),
-                    GlobalTable::Base,
-                )
-            });
+        let globals = (input.base && input.region.inlining.is_none() && input.stores).then(|| {
+            (input.global_reads)(
+                &loop_unit(input.program.function(input.function_id as usize)),
+                GlobalTable::Base,
+            )
+        });
         let mut fields = loop_fields(input.region, input.observation);
         stored_after_reads(input.region.instructions(), &mut fields);
         Self {

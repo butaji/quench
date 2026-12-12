@@ -13,6 +13,9 @@ const MODE_POLICY: &[&str] = &[
     "crates/quench-runtime-engine/src/compiled/admission.rs",
 ];
 
+/// The opcode catalog: the `opcodes!` table every opcode's row is declared in.
+const OPCODE_TABLE: &str = "crates/quench-runtime/src/bytecode/opcode_rows.rs";
+
 const COMPILED: &str = "crates/quench-runtime-engine/src/compiled";
 const LOWERING_FRAGMENTS: &[&str] = &["lower", "region"];
 const RUNTIME: &str = "crates/quench-runtime/src";
@@ -64,22 +67,24 @@ pub(super) const METRICS: &[Metric] = &[
     Metric {
         name: "opcodes",
         direction: Direction::Informational,
-        sources: &[Source::File("crates/quench-runtime/src/bytecode.rs")],
+        sources: &[Source::File(OPCODE_TABLE)],
         extract: Extract::Syntax(extract::opcode_variants),
     },
     Metric {
         name: "opcodes_with_staged_operation",
         direction: Direction::Up,
-        sources: &[Source::File("crates/quench-runtime/src/bytecode.rs")],
+        sources: &[Source::File(OPCODE_TABLE)],
         extract: Extract::Syntax(extract::staged_opcodes),
     },
+    // The official purity debt: the summed counts of `staged/derivation_debt.txt` (its `# total`), not its lines,
+    // which a change of the file's granularity moves without any debt paid or added.
     Metric {
-        name: "derivation_debt_lines",
+        name: "derivation_debt",
         direction: Direction::Down,
         sources: &[Source::File(
             "crates/quench-runtime/src/staged/derivation_debt.txt",
         )],
-        extract: Extract::Text(extract::text_lines),
+        extract: Extract::Text(extract::debt_total),
     },
     Metric {
         name: "tier_opcode_arms",
@@ -115,7 +120,10 @@ pub(super) const METRICS: &[Metric] = &[
     Metric {
         name: "tier_policy_constants",
         direction: Direction::Down,
-        sources: &[Source::File("crates/quench-runtime/src/vm/tier_policy.rs")],
+        sources: &[
+            Source::File("crates/quench-runtime/src/vm/tier_policy.rs"),
+            Source::Tree("crates/quench-runtime/src/vm/tier_policy", &[]),
+        ],
         extract: Extract::Syntax(extract::tier_policy_literals),
     },
     Metric {
@@ -235,14 +243,16 @@ pub(super) const METRICS: &[Metric] = &[
         sources: &[Source::File(DEFAULT_INVERSIONS)],
         extract: Extract::Text(extract::text_lines),
     },
+    // The lane interpreter's code lines (`extract::code_lines`): imports, module declarations, attributes and
+    // comments are left out, so splitting a file to the size rules moves nothing.
     Metric {
-        name: "lane_dispatch_lines",
+        name: "lane_dispatch_code_lines",
         direction: Direction::Down,
         sources: &[
             Source::File("crates/quench-runtime-engine/src/dispatch_fast.rs"),
             Source::Tree(LANE_DISPATCH, &[]),
         ],
-        extract: Extract::Text(extract::text_lines),
+        extract: Extract::Text(extract::code_lines),
     },
     // The duplication guards' allowances (SSOT 2, TOD-2232), each shrink-only in its own test: the
     // hand copies of a JS meaning (`semantics_duplication.rs`), the opcode and family names of the
