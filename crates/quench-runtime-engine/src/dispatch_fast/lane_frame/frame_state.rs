@@ -158,6 +158,12 @@ impl<const ACC: u8> LaneFrame<ACC> {
         self.operands_int
     }
 
+    /// Whether the record's form already checked both register operands as doubles (`lane_arith_frame!`).
+    #[inline(always)]
+    pub(super) fn operands_float(&self) -> bool {
+        false
+    }
+
     /// `cached_read` of a read whose private name, if any, has the private-name site
     /// `private_site` (`private_slot`); `0` for none, which reads it uncached.
     #[inline(always)]

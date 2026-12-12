@@ -61,7 +61,10 @@ pub(super) fn number_arithmetic<S: NumericStage, F: ArithFrame<S>>(
     operation: NumberArithmetic,
     mode: ArithmeticMode,
 ) -> Option<S::Word> {
-    let Some(fact) = frame.tagged_number_fact().filter(|_| operation.integral()) else {
+    let Some(fact) = frame
+        .tagged_number_fact()
+        .filter(|_| operation.integral() && !frame.operands_float())
+    else {
         return float_into(stage, frame, destination, (left, right), operation, mode);
     };
     let Some((ints, tests)) = fast_int_pair(stage, frame, left, right) else {
@@ -200,12 +203,19 @@ fn float_into<S: NumericStage, F: ArithFrame<S>>(
 ) -> Option<S::Word> {
     let result = float_operation(stage, frame, (left, right), operation)?;
     frame.note_beyond_int32(stage, left, right);
-    let (word, fact) = match frame
-        .tagged_number_fact()
-        .filter(|_| mode == ArithmeticMode::Exact)
-    {
-        Some(fact) => (stage.box_float(Float64::of_row(result)), fact),
-        None => (result, frame.number_fact()),
+    let (word, fact) = match frame.tagged_number_fact() {
+        Some(fact) if mode == ArithmeticMode::Exact && frame.operands_float() => {
+            let double = super::super::value::is_double(stage, result);
+            stage.guard(double, frame.miss())?;
+            (result, fact)
+        }
+        Some(fact) if mode == ArithmeticMode::Exact => {
+            (stage.box_float(Float64::of_row(result)), fact)
+        }
+        Some(fact) if frame.operands_float() => {
+            (stage.box_number(Float64::of_row(result)), fact)
+        }
+        _ => (result, frame.number_fact()),
     };
     frame.write(stage, destination, word, fact);
     Some(word)

@@ -134,7 +134,6 @@ fn specialize_operator_record(
     kinds: Option<&int_kinds::IntKinds>,
     speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
 ) {
-    use lane_frame::OPERANDS_REGISTER_INT32;
     let Some(acc) = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(record.kind())
     else {
         return;
@@ -142,15 +141,16 @@ fn specialize_operator_record(
     if instruction.result_flags() != 0 || instruction.numeric_local_target().is_some() {
         return;
     }
+    let operator = instruction.binary_operator();
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
-    let form = operand_form(constants, left, right);
-    if form == OPERANDS_REGISTER_INT32 {
-        fold_int32_constant(constants, right, record);
-    }
-    if let Some(row) = arithmetic_row(acc, form, instruction.binary_operator()) {
+    let is_arith = lane_frame::binary_number_kind(operator)
+        == quench_runtime::staged::numeric::kind::ARITHMETIC;
+    let form = operand_form(constants, left, right, is_arith);
+    fold_constant_operand(constants, form, left, right, record);
+    if let Some(row) = arithmetic_row(acc, form, operator) {
         record.set_row(row);
         specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
-    } else if let Some(row) = equality_row_of(acc, instruction.binary_operator()) {
+    } else if let Some(row) = equality_row_of(acc, operator) {
         record.set_row(row);
     }
 }
@@ -178,43 +178,71 @@ fn plain_row_accumulator<const ROW: u16>(kind: RowKind) -> Option<usize> {
     plain.iter().position(|row| row.kind() == kind)
 }
 
-/// Folds the int32 constant that operand `right` names into `record.mode`, where the int32 form reads it.
-fn fold_int32_constant(
+/// The constant value an operand names, or `None` for any non-constant operand.
+fn constant_operand_value(
     constants: &[Value],
+    operand: quench_runtime::bytecode::Operand,
+) -> Option<Value> {
+    (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
+        .then(|| constants.get(usize::from(operand.payload())).copied())
+        .flatten()
+}
+
+/// Folds the int32 or float64 constant that `form` expects into `record.mode`.
+fn fold_constant_operand(
+    constants: &[Value],
+    form: u8,
+    left: quench_runtime::bytecode::Operand,
     right: quench_runtime::bytecode::Operand,
     record: &mut RecordDraft,
 ) {
-    if let Some(constant) = constants
-        .get(usize::from(right.payload()))
-        .and_then(|constant| constant.as_int())
-    {
-        record.mode = u64::from(constant as u32);
+    use lane_frame::{OPERANDS_FLOAT64_CONST_LEFT, OPERANDS_REGISTER_FLOAT64, OPERANDS_REGISTER_INT32};
+    match form {
+        OPERANDS_REGISTER_INT32 => {
+            if let Some(int) = constant_operand_value(constants, right).and_then(Value::as_int) {
+                record.mode = u64::from(int as u32);
+            }
+        }
+        OPERANDS_FLOAT64_CONST_LEFT => {
+            if let Some(value) = constant_operand_value(constants, left) {
+                record.mode = value.to_bits();
+            }
+        }
+        OPERANDS_REGISTER_FLOAT64 => {
+            if let Some(value) = constant_operand_value(constants, right) {
+                record.mode = value.to_bits();
+            }
+        }
+        _ => {}
     }
 }
 
-/// The operand form of a binary operator's `left` and `right` operands: the int32 forms name a
-/// constant among the operands (`operand_form`'s register or constant arms).
+/// The operand form of a binary operator's `left` and `right` operands.
 fn operand_form(
     constants: &[Value],
     left: quench_runtime::bytecode::Operand,
     right: quench_runtime::bytecode::Operand,
+    is_arith: bool,
 ) -> u8 {
     use lane_frame::{
-        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
-        OPERANDS_REGISTERS,
+        OPERANDS_ANY, OPERANDS_FLOAT64_CONST_LEFT, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT,
+        OPERANDS_REGISTER_FLOAT64, OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
     };
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    let int32_constant = |operand: quench_runtime::bytecode::Operand| {
-        operand.kind() == Some(Constant)
-            && constants
-                .get(usize::from(operand.payload()))
-                .is_some_and(|constant| constant.as_int().is_some())
-    };
+    let is_int32 = |op| constant_operand_value(constants, op).is_some_and(|v| v.as_int().is_some());
+    let is_double =
+        |op| constant_operand_value(constants, op).is_some_and(Value::is_double);
     match (left.kind(), right.kind()) {
         (Some(Register), Some(Register)) => OPERANDS_REGISTERS,
-        (Some(Register), Some(Constant)) if int32_constant(right) => OPERANDS_REGISTER_INT32,
+        (Some(Register), Some(Constant)) if is_int32(right) => OPERANDS_REGISTER_INT32,
+        (Some(Register), Some(Constant)) if is_arith && is_double(right) => {
+            OPERANDS_REGISTER_FLOAT64
+        }
         (Some(Register), Some(Constant)) => OPERANDS_REGISTER_CONSTANT,
-        _ if int32_constant(left) || int32_constant(right) => OPERANDS_INT32,
+        (Some(Constant), Some(Register)) if is_arith && is_double(left) => {
+            OPERANDS_FLOAT64_CONST_LEFT
+        }
+        _ if is_int32(left) || is_int32(right) => OPERANDS_INT32,
         _ => OPERANDS_ANY,
     }
 }
@@ -224,10 +252,10 @@ fn operand_form(
 fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
-            match acc {
-                0 => operator_form_row::<ACC_NONE, { $op as u8 }>(form),
-                1 => operator_form_row::<ACC_B, { $op as u8 }>(form),
-                _ => operator_form_row::<ACC_C, { $op as u8 }>(form),
+            if acc == 1 {
+                operator_form_row::<ACC_B, { $op as u8 }>(form)
+            } else {
+                operator_form_row::<ACC_NONE, { $op as u8 }>(form)
             }
         };
     }
@@ -238,25 +266,39 @@ fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<LaneRow> {
 /// (`OPERANDS_*`): the form is a runtime choice among the instances of one operator row.
 fn operator_form_row<const ACC: u8, const OPERATOR: u8>(form: u8) -> LaneRow {
     use lane_frame::{
-        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
-        OPERANDS_REGISTERS,
+        OPERANDS_ANY, OPERANDS_FLOAT64_CONST_LEFT, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT,
+        OPERANDS_REGISTER_FLOAT64, OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
     };
     match form {
-        OPERANDS_REGISTERS => binary_instance::<ACC, OPERATOR, OPERANDS_REGISTERS>(),
         OPERANDS_REGISTER_INT32 => binary_instance::<ACC, OPERATOR, OPERANDS_REGISTER_INT32>(),
-        OPERANDS_REGISTER_CONSTANT => {
-            binary_instance::<ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT>()
+        OPERANDS_FLOAT64_CONST_LEFT => {
+            binary_instance::<ACC, OPERATOR, OPERANDS_FLOAT64_CONST_LEFT>()
         }
-        OPERANDS_INT32 => binary_instance::<ACC, OPERATOR, OPERANDS_INT32>(),
-        _ => binary_instance::<ACC, OPERATOR, OPERANDS_ANY>(),
+        OPERANDS_REGISTER_FLOAT64 => binary_instance::<ACC, OPERATOR, OPERANDS_REGISTER_FLOAT64>(),
+        OPERANDS_REGISTERS => binary_full_instance::<ACC, OPERATOR, OPERANDS_REGISTERS>(),
+        OPERANDS_REGISTER_CONSTANT => {
+            binary_full_instance::<ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT>()
+        }
+        OPERANDS_INT32 => binary_full_instance::<ACC, OPERATOR, OPERANDS_INT32>(),
+        _ => binary_full_instance::<ACC, OPERATOR, OPERANDS_ANY>(),
     }
 }
 
-/// The instance of the `BINARY_ROW` operator row for accumulator `ACC`, operator `OPERATOR` and
-/// operand form `FORM` (`OPERANDS_*`).
+/// The steady zero-frame instance of the `BINARY_ROW` operator row (`operator_row`).
 const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
     lane_row!(
         operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC, OPERATOR, FORM>;
+        quench_runtime::bytecode::BINARY_ROW as u16,
+        ACC,
+        OPERATOR,
+        FORM
+    )
+}
+
+/// The full instance of the `BINARY_ROW` operator row (`operator_row_full`).
+const fn binary_full_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
+    lane_row!(
+        lane_frame::operator_row_full::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC, OPERATOR, FORM>;
         quench_runtime::bytecode::BINARY_ROW as u16,
         ACC,
         OPERATOR,
@@ -306,8 +348,8 @@ fn proven_operand_form(
     };
     let proven = |operand| proven_register(kinds, pc, operand);
     match form {
-        OPERANDS_REGISTERS if acc == 0 && proven(left) && proven(right) => Some(OPERANDS_PROVEN),
-        OPERANDS_REGISTER_INT32 if acc == 0 && proven(left) => Some(OPERANDS_PROVEN_INT32),
+        OPERANDS_REGISTERS if acc != 1 && proven(left) && proven(right) => Some(OPERANDS_PROVEN),
+        OPERANDS_REGISTER_INT32 if acc != 1 && proven(left) => Some(OPERANDS_PROVEN_INT32),
         _ => None,
     }
 }
@@ -355,37 +397,32 @@ fn proven_form_row<const OPERATOR: u8>(proven_form: u8) -> LaneRow {
     }
 }
 
-/// The guarded form of a register pair's operator record (`OPERANDS_GUARDED`): the same operator's
-/// instance that tests the tags once and runs the proven one. Not listed in `speculating`: its guard
-/// is the check, and its general form is the record's requicken target. A register and an int32
-/// constant keep their int32 form, which tests one tag already.
+fn guarded_row_for<const ACC: u8>(operator: u32) -> Option<LaneRow> {
+    macro_rules! guarded_at {
+        ($op:expr) => {
+            binary_instance::<ACC, { $op as u8 }, { lane_frame::OPERANDS_GUARDED }>()
+        };
+    }
+    arithmetic_operators!(operator, guarded_at)
+}
+
+/// The guarded form of a register pair's operator record (`OPERANDS_GUARDED`): tests int32 tags in
+/// place and transitions float64 pairs to `OPERANDS_FLOAT64` or mixed pairs to `OPERANDS_REGISTERS`.
 fn specialize_guarded_operator(
     instruction: WideInstruction,
     record: &mut RecordDraft,
     form: u8,
     acc: usize,
 ) {
-    use lane_frame::{OPERANDS_GUARDED, OPERANDS_REGISTERS};
-    macro_rules! guarded_at {
-        ($op:expr) => {
-            lane_row!(
-                operator_row::<
-                    { quench_runtime::bytecode::BINARY_ROW as u16 },
-                    ACC_NONE,
-                    { $op as u8 },
-                    OPERANDS_GUARDED
-                >;
-                quench_runtime::bytecode::BINARY_ROW as u16,
-                ACC_NONE,
-                $op as u8,
-                OPERANDS_GUARDED
-            )
-        };
+    if form != lane_frame::OPERANDS_REGISTERS {
+        return;
     }
-    if form == OPERANDS_REGISTERS
-        && acc == 0
-        && let Some(guarded_row) = arithmetic_operators!(instruction.binary_operator(), guarded_at)
-    {
+    let row = if acc == 1 {
+        guarded_row_for::<ACC_B>(instruction.binary_operator())
+    } else {
+        guarded_row_for::<ACC_NONE>(instruction.binary_operator())
+    };
+    if let Some(guarded_row) = row {
         record.set_row(guarded_row);
     }
 }

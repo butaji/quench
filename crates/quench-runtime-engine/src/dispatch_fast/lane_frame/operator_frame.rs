@@ -17,6 +17,8 @@ pub(super) struct OperatorFrame<const ACC: u8> {
     feedback: Option<(*mut LaneContext, super::super::Ip)>,
     /// Every register operand the record reads is an int32 its view proved (a proven comparison's form).
     pub(super) operands_int: bool,
+    /// Every register operand the record reads was guarded as a double (`OPERANDS_FLOAT64`).
+    pub(super) operands_float: bool,
     /// The lane's pure operators answer what the words refuse (`operators`); a steady form that widens to its
     /// next form on a refusal leaves them out.
     pub(super) general: bool,
@@ -60,6 +62,7 @@ pub(super) fn operator_frame<const OP: u16, const ACC: u8>(
         reads: operand_reads::<OP>(cx),
         feedback: notes.then_some((cx, ip)),
         operands_int: false,
+        operands_float: false,
         general: true,
         cx,
     }
@@ -113,7 +116,8 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     #[inline(always)]
     fn read_value(&self, register: Register) -> Value {
         if self.operands_int {
-            return Value::integer(self.registers.get(register).to_bits() as u32 as i32);
+            let value = carried_value::<ACC>(self.registers, self.view, self.accumulated, register);
+            return Value::integer(value.to_bits() as u32 as i32);
         }
         carried_value::<ACC>(self.registers, self.view, self.accumulated, register)
     }
@@ -133,6 +137,11 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     #[inline(always)]
     fn operands_int(&self) -> bool {
         self.operands_int
+    }
+
+    #[inline(always)]
+    fn operands_float(&self) -> bool {
+        self.operands_float
     }
 }
 

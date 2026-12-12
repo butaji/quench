@@ -157,7 +157,15 @@ macro_rules! lane_arith_frame {
                 _miss: (),
             ) -> Option<Float64<u64>> {
                 let word = self.operand_word(stage, operand)?;
+                if self.operands_float() {
+                    return Some(Float64::by_fact(word, quench_runtime::staged::NumberFact::float64_home()));
+                }
                 Float64::checked(Value::from_bits(word), &FactEdge::at(EdgeEvent::Miss))
+            }
+
+            #[inline(always)]
+            fn operands_float(&self) -> bool {
+                self.operands_float()
             }
 
             /// The constructor's live `prototype` link, where the VM proved its `instanceof` steady: the

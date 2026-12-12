@@ -102,6 +102,13 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
         word
     }
 
+    /// Whether the frame already proved its operands are doubles (`OPERANDS_FLOAT64`),
+    /// so `number_arithmetic` skips the int32 fast path and goes straight to `float_into`.
+    #[inline(always)]
+    fn operands_float(&self) -> bool {
+        false
+    }
+
     fn int_fact(&self) -> Self::Fact;
     fn number_fact(&self) -> Self::Fact;
 
