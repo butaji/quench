@@ -28,6 +28,10 @@ pub(super) fn parent_construction_check<'a>(
     copied: Option<(Register, Register)>,
 ) -> impl Fn(&WideInstruction, &WideInstruction, &WideInstruction, &WideInstruction) -> bool + 'a {
     move |active, base, receiver, call| {
+        // `active`'s result register is read once its opcode is proved a capture load.
+        if !active.op().traits().has(Traits::CAPTURE_LOAD) {
+            return false;
+        }
         let window = match copied {
             None => Some(active.result_register()),
             Some((source, window)) => (source == active.result_register()).then_some(window),

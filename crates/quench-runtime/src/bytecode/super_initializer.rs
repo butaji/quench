@@ -236,7 +236,6 @@ impl Function {
         let parent = super_base(&mut records, atoms, constants)?;
         let array = rest_spread(&mut records)?;
         let (construct, check, binds) = (records.next()?, records.next()?, records.next()?);
-        let spreads = matches!(construct.construct_arguments(), ConstructArguments::Array(spread) if spread == array);
         let mut temporaries = Temporaries {
             params: 0,
             constants,
@@ -244,8 +243,10 @@ impl Function {
         };
         let stores: SmallVec<[InitializerStore; 4]> = this_stores(&mut temporaries, &mut records)
             .filter(|_| {
-            spreads && binds_parent_construct(parent, [&construct, &check, &binds])
-        })?;
+                // The arguments are decoded once the record is proved the parent's construction.
+                binds_parent_construct(parent, [&construct, &check, &binds])
+                    && matches!(construct.construct_arguments(), ConstructArguments::Array(spread) if spread == array)
+            })?;
         stores
             .iter()
             .all(|store| matches!(store.value, InitializerValue::Constant(_)))
