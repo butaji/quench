@@ -58,7 +58,7 @@ impl Vm {
     /// `undefined` for a name `prototype`'s chain lacks, by a data walk. A prototype that is
     /// itself a metatable is left to the general path.
     fn absent_primitive_field(&self, prototype: Value, atom: Atom) -> Option<Value> {
-        if self.object_data(prototype)?.is_meta_descriptor() {
+        if self.is_metatable(self.object_data(prototype)?) {
             return None;
         }
         match self.plain_property_lookup(prototype, PropertyKey::string(atom))? {
@@ -76,7 +76,7 @@ impl Vm {
         let prototype = self
             .primitive_prototype(object)
             .filter(|_| !self.heap.is_string(object))?;
-        if self.object_data(prototype)?.is_meta_descriptor() {
+        if self.is_metatable(self.object_data(prototype)?) {
             return None;
         }
         match self.plain_property_lookup(prototype, PropertyKey::string(atom))? {

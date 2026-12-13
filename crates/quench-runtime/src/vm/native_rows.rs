@@ -80,23 +80,29 @@ pub enum Holder {
 }
 
 /// A function of `Math` (`Native::is_math_function`).
-pub(super) const MATH: u8 = 1 << 0;
+pub(super) const MATH: u16 = 1 << 0;
 /// A pure `String.prototype` method (`Native::is_pure_string_method`).
-pub(super) const PURE_STRING: u8 = 1 << 1;
+pub(super) const PURE_STRING: u16 = 1 << 1;
 /// A method a compiled lane runs inline by name (`lane_sites`): `charCodeAt`, `charAt`, `push`, `pop`, and the fixed-width DataView getters and setters.
-pub(super) const LANE_METHOD: u8 = 1 << 2;
+pub(super) const LANE_METHOD: u16 = 1 << 2;
 /// Adds its arguments to the receiver's elements and answers the new length, running no guest code
 /// (`Native::adds_elements`).
-pub(super) const ELEMENTS_IN: u8 = 1 << 3;
+pub(super) const ELEMENTS_IN: u16 = 1 << 3;
 /// Removes one of the receiver's elements and answers it, or `undefined`, running no guest code
 /// (`Native::takes_element`).
-pub(super) const ELEMENT_OUT: u8 = 1 << 4;
+pub(super) const ELEMENT_OUT: u16 = 1 << 4;
 /// Calls its receiver with its first argument as `this` and the rest as arguments
 /// (`Native::forwards`).
-pub(super) const FORWARDS: u8 = 1 << 5;
+pub(super) const FORWARDS: u16 = 1 << 5;
 /// Calls its receiver with its first argument as `this` and the elements of its second as
 /// arguments (`Native::forwards_list`).
-pub(super) const FORWARDS_LIST: u8 = 1 << 6;
+pub(super) const FORWARDS_LIST: u16 = 1 << 6;
+/// Answers its receiver's time value (a Date's), running no guest code
+/// (`Native::answers_time_value`).
+pub(super) const TIME_VALUE_OUT: u16 = 1 << 7;
+/// Answers a String of the receiver's elements joined by its separator argument, converting each
+/// to a string: only an object element or separator runs guest code (`Native::joins_elements`).
+pub(super) const JOINS: u16 = 1 << 8;
 
 /// A row's `length`: stated, or shared with an Array native. The `%TypedArray%.prototype` callbacks
 /// run the Array method of the same name, which the spec gives the same length: `SameAs` names it.
@@ -117,8 +123,8 @@ pub struct NativeRow {
     pub native: Native,
     /// The function's `length`.
     pub(super) length: Length,
-    /// `MATH`, `PURE_STRING`, `LANE_METHOD`.
-    pub(super) flags: u8,
+    /// `MATH`, `PURE_STRING`, `LANE_METHOD`, ...
+    pub(super) flags: u16,
 }
 
 /// A row's `length` as its macro token states it: a number or a `[ArrayNative]` shared length.
@@ -393,7 +399,7 @@ pub fn math_function_rows() -> impl Iterator<Item = (&'static str, Native, u8)> 
 }
 
 /// Each native's row flags by discriminant: the union of the flags of the rows that name it.
-const NATIVE_FLAGS: [u8; Native::COUNT as usize] = {
+const NATIVE_FLAGS: [u16; Native::COUNT as usize] = {
     let mut flags = [0; Native::COUNT as usize];
     let mut index = 0;
     while index < NATIVE_ROWS.len() {
@@ -436,6 +442,18 @@ impl Native {
     #[inline]
     pub const fn forwards_list(self) -> bool {
         NATIVE_FLAGS[self as usize] & FORWARDS_LIST != 0
+    }
+
+    /// `Array.prototype.join`: a String of the receiver's elements (`JOINS`).
+    #[inline]
+    pub const fn joins_elements(self) -> bool {
+        NATIVE_FLAGS[self as usize] & JOINS != 0
+    }
+
+    /// `Date.prototype.valueOf` and `getTime`: the receiver's time value (`TIME_VALUE_OUT`).
+    #[inline]
+    pub const fn answers_time_value(self) -> bool {
+        NATIVE_FLAGS[self as usize] & TIME_VALUE_OUT != 0
     }
 
     /// The functions of the `Math` object: the natives of `Math`'s rows (`MATH_FUNCTIONS`).

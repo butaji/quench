@@ -148,7 +148,12 @@ view_handler! {
         }
         if store {
             let script: *mut LaneContext = view.memory.bytes.cast();
-            if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
+            let general = if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                unsafe { typed_nil_store(script, r, i) && typed_key_store_misses(script, r, i, this_store, false) }
+            } else {
+                unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) }
+            };
+            if general { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
@@ -375,8 +380,7 @@ view_handler! {
         }
         // An arithmetic row completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it
         // notes its operand pair where the step left int32 (`note_unless_int32`), read before the step writes.
-        let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) }
-            && crate::dispatch_fast::operand_feedback::recorded(cx);
+        let notes = const { crate::dispatch_fast::operand_feedback::notes_number_operands(LaneFields::<OP, FLAG>::OPCODE) };
         // A `FLAG_REGISTERS` record's operands are two registers, read without the operand-kind decode.
         let operands = if notes && FLAG == FLAG_REGISTERS {
             (r.get(i.b & quench_runtime::bytecode::Operand::PAYLOAD_MASK), r.get(i.c & quench_runtime::bytecode::Operand::PAYLOAD_MASK))

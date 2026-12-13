@@ -14,19 +14,18 @@ pub use assets::{
 mod graph;
 mod host_operations;
 pub(crate) mod image;
-mod jones;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod builtin_families;
 mod compiler;
 mod image_link;
-mod replay_data;
-mod residual;
+mod jones;
+mod projection;
+pub(crate) use projection::run as run_image;
 mod variant;
 pub use compiler::{
     CompiledSource, CompiledSources, DeferredSourceSyntaxError, ImageHost, SourceManifest,
 };
 pub use quench_runtime::native_link::NativeImageInputs;
-pub(crate) use residual::run as run_residual;
 
 /// One compiler-owned source pool, shared by all embedding hosts.
 #[macro_export]
@@ -145,9 +144,6 @@ pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'stat
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
     let status = match crate::host::process_start::begin_main()
-        .inspect(|()| {
-            crate::host::process_start::map_start(crate::host::process_start::StartSpan::JavaScript)
-        })
         .and_then(|()| crate::shared_run::run_node_worker(run))
     {
         Ok(status) => status,

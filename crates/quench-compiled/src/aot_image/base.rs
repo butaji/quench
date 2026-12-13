@@ -37,7 +37,8 @@ pub fn lower(
     // The body is the target CPU's stencils, not the compiling CPU's.
     let built = quench_bjit::rustc::with_library(target.x86_64_v3_stencils(), || {
         crate::compiled::image_body(program, id)
-    })?;
+    })
+    .map_err(|refusal| refusal.to_string())?;
     let relocations = relocations_of(&built, symbols);
     let pc_offsets = entry_offsets(program, id, &built)?;
     let calls = built

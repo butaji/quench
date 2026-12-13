@@ -129,10 +129,10 @@ impl Vm {
         let Some(data) = self.object_data(object) else {
             return false;
         };
-        let metatabled = data.has_meta_descriptor();
+        let metatabled = self.has_metatable(data);
         p.key_rule == crate::bytecode::KeyRule::TypedValue
             && value.is_undefined()
-            && !data.is_meta_descriptor()
+            && !self.is_metatable(data)
             && (metatabled || data.proto().is_null())
             && self
                 .own_property(object, atom)
@@ -223,7 +223,7 @@ impl Vm {
             .shape_slot(data_shape, atom)
             .expect("property transition records the new shape slot");
         if (self.proto_mutated_after_nil() || self.meta_newindex_installed())
-            && data.has_meta_descriptor()
+            && self.has_metatable(data)
         {
             return;
         }

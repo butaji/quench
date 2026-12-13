@@ -1,5 +1,6 @@
 //! dispatch_fast: target fusion.
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 /// The record offset of a copy-carrying run's test, past its prefix and copy records (`target_run_holds`,
 /// `lone_target_handler`).
@@ -126,7 +127,7 @@ pub(super) fn prove_compare_jumps(
         if speculative(left) || speculative(right) {
             speculating.push((pc as u32, proven_handler, formed));
         }
-        record.set_row(proven_handler);
+        rewrite::draft(record, proven_handler);
     }
 }
 
@@ -349,7 +350,7 @@ fn fuse_lone_back_edge(
     };
     if let Some(handler) = handler {
         records[jump].mode = target_test_word(|k| draft_run(records, target + k));
-        records[jump].set_row(handler);
+        rewrite::draft(&mut records[jump], handler);
     }
 }
 
@@ -386,7 +387,7 @@ fn fuse_pair_back_edge(
         let handler = fixed_comparison(form, &records[target]);
         let word =
             target_word(&records[jump]) | target_test_word(|k| draft_run(records, target + k));
-        records[head].set_row(handler);
+        rewrite::draft(&mut records[head], handler);
         records[head].mode = word;
     }
 }

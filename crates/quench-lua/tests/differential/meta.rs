@@ -103,3 +103,30 @@ fn diff_48_metatable_hooks_rewritten_after_attach() {
     "#,
     );
 }
+
+#[test]
+fn diff_49_load_of_literal_texts() {
+    assert_matches_lua(
+        "load_literal_texts",
+        r#"
+        local band = assert(load'--[[band]] return function (a, b) return a & b end')()
+        local rshift = assert(load'return function (a, b) return a >> b end')()
+        print(band(0xff, 0x0f), rshift(256, 4), load'return 1' ~= load'return 1')
+        print(load'goto nowhere' == nil, load'return +' == nil, load'return load"return 7"'()())
+        local load = function(text) return function() return #text end end
+        print(load'return 1'())
+    "#,
+    );
+}
+
+#[test]
+fn diff_50_error_location_of_command_line_chunk() {
+    assert_matches_lua(
+        "error_location_command_line",
+        r#"
+        local ok, msg = pcall(function() error("x") end)
+        print(ok, msg)
+        print(pcall(function() error("lvl0", 0) end))
+    "#,
+    );
+}

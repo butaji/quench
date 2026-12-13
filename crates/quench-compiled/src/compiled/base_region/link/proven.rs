@@ -3,6 +3,7 @@
 //! guard rows. A Mem slot guard, or a MemInt check, writes nothing, so the entry skips it.
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// The proven entry's rows: each pinned guard's unboxing row and holes, and the first row past the guards (`past`).
 pub struct Proven {
@@ -43,14 +44,15 @@ impl Proven {
         rows: &mut Vec<Placed<'a>>,
         holes: &'a [[u64; HOLES]],
         at: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), Refusal> {
         let skip = numeric::stencil(numeric::Row {
             kind: Kind::Jump,
             dst: Place::Mem,
             a: Place::Mem,
             b: Place::Mem,
             speculate: true,
-        })?;
+        })
+        .map_err(|_| Refusal::Unlowered(None))?;
         rows.extend(
             self.unboxes
                 .iter()

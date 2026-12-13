@@ -2,6 +2,7 @@
 //! heap row with its slow arm behind it (`plan_fast`). Planning only, never the lane's execution.
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// The operands of a fast heap row: the read, the destination (the frame slot or the append's base) and
 /// the second operand, each with its hole.
@@ -56,7 +57,7 @@ pub(super) fn number_typeof_plan(
     pc: u32,
     read: Place,
     helpers: LaneHelpers,
-) -> Option<Result<Planned, String>> {
+) -> Option<Result<Planned, Refusal>> {
     let word = number_typeof(fast, decoded.hole).filter(|_| holds_number(read))?;
     Some(plan(
         &Decoded::number(
@@ -80,7 +81,7 @@ pub(super) fn fast_heap_run(
     holes: [u64; HOLES],
     pc: u32,
     slow: Option<Planned>,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let behind_parts = slow
         .as_ref()
         .map_or(0, |slow| 1 + slow.pre.len() + slow.post.len());

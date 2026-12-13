@@ -4,7 +4,8 @@
 /// The backward jumps a JavaScript activation takes in the general path before its function's
 /// lane view is derived and the lane runs its loop (`Vm::note_back_edge`). Deriving a view
 /// costs some hundreds of instructions per instruction of the function; a module body that
-/// loops a few times (over its exports, say) ran faster without one.
+/// loops a few times (over its exports, say) ran faster without one. It stays a literal, not a
+/// multiple of `WARMUP_RUNS`: it counts taken back edges, which nothing measured ties to the runs.
 pub(crate) const HOT_LOOP_BACK_EDGES: u16 = 16;
 
 /// The loop work, in instructions its back edges span per instruction of the function, after
@@ -30,12 +31,15 @@ pub const RECURRENT_TICKS: u32 = 256;
 /// The most times a dropped body doubles the warm-up of the next.
 pub const MAX_DOUBLINGS: u8 = 7;
 
-/// The runs a function makes on the general path before it derives its lane view, which costs
-/// about a thousand instructions per bytecode instruction, so a function that runs fewer times
-/// costs no view. Measured in instructions against deriving at the second run: four takes 3.3%
-/// from the jiti npm scenario (Babel's many functions that run a few times) and 0.1-0.6% from
-/// semver, ajv, Babel, color-convert and typescript-eslint; eight adds at most 0.3%.
-pub(crate) const LANE_VIEW_DEFERRED_RUNS: u8 = 4;
+/// The runs a function must make before the cost model prices it: the sample size it needs before
+/// it derives a lane view or lowers an unlowered function. A run count, not a separate threshold.
+/// A lane view costs about a thousand instructions per bytecode instruction, so a function that
+/// runs fewer times costs no view; lowering lands before the view derives. Measured in
+/// instructions against deriving at the second run: four takes 3.3% from the jiti npm scenario
+/// (Babel's many functions that run a few times) and 0.1-0.6% from semver, ajv, Babel,
+/// color-convert and typescript-eslint; eight adds at most 0.3%. Lowering at four rather than two:
+/// Octane code-load instructions -9.8% versus -8.2%; mobx-startup -0.5% at both.
+pub(crate) const WARMUP_RUNS: u8 = 4;
 
 // OSR loop regions: compile admission (compiled/osr_loop, osr_compile)
 /// The most instructions a region spans. Native code polls termination only at backward
@@ -160,32 +164,8 @@ pub const JS_COMPILED_MAX_INSTRUCTIONS: usize = 256;
 
 pub const JS_COMPILED_MAX_REGISTERS: usize = 256;
 
-/// The longest callee the residual compiler unfolds into its caller, in bytecodes (`aot::residual::inline`), apart from
-/// the b-jit stitcher's bound: an unfolded body's frame, moves and return fold away where a stitched one keeps its
-/// rows. Measured on V8-v7 (Dec 7 2026, 3 interleaved runs, default mode): 24 -> 40 moved deltablue 66.4K -> 77.7K,
-/// raytrace and crypto within noise, crypto's compile peak 17.4 -> 18.1 MB; 64 raised that peak to 20.1 MB.
-pub const RESIDUAL_INLINE_MAX_BYTECODES: usize = 40;
-
-/// The analysis work a residual compile may spend per bytecode instruction of the program before it declines
-/// (`aot::residual::kinds::analyze`): a unit is one value of a state the solve visits. A declined compile runs the
-/// engine, so the budget's only purpose is that a refusal costs time and memory linear in the program. Measured on
-/// the V8-v7 programs (Dec 5 2026), the costliest accepted analysis spends 15.7K per instruction (deltablue); this
-/// is twice that. earley-boyer spent 96.6K before declining, at 628 MB peak.
-pub const RESIDUAL_WORK_PER_INSTRUCTION: u64 = 32 * 1024;
-
-/// The work budget of the solve that boxes the kinds copies could not make agree (`aot::residual::dynamic`), per
-/// bytecode instruction: it solves the program again from no copies, and its copies split only what boxing cannot
-/// join. Measured on earley-boyer (Dec 7 2026), that solve needs more than the first's budget and settles within four.
-pub const RESIDUAL_BOXED_WORK_PER_INSTRUCTION: u64 = 4 * RESIDUAL_WORK_PER_INSTRUCTION;
-
-/// The state values one function's residual solve may hold, per bytecode instruction of the program: its states
-/// keep a whole state per checkpoint and each other pc's changes (`residual::states`), about the square root of its
-/// slots per pc. Past this the compile declines before it allocates them. Dense, earley-boyer's module body held 472
-/// per instruction (967 slots at 6,848 pcs, 212 MB); sparse, about 63 per pc of the body (Dec 7 2026).
-pub const RESIDUAL_STATE_VALUES_PER_INSTRUCTION: u64 = 128;
-
 // Loop body offers (dispatch_fast/loop_body/offer), lane lowering priors (compiled/lane_facts), OSR loop budgets
-// (compiled/osr_loop/loop_ops) and residual unrolling (aot::residual::unroll)
+// (compiled/osr_loop/loop_ops)
 /// The warm-ups of iterations per entry past which a loop no region runs runs long (`offer_body`).
 pub const LONG_TRIP_WARMUPS: u64 = 4;
 
@@ -195,12 +175,3 @@ pub const PRIOR_BYTECODES: u64 = 256;
 /// The backward edges one native run may take before it leaves to the interpreter, which re-enters the loop (a run's
 /// budget is the record's first word, primed here and debited by the stencils' `count_edge` and the lane's flush).
 pub const BACKEDGE_BUDGET: i64 = 1 << 20;
-
-/// The most iterations a loop unrolls.
-pub const RESIDUAL_UNROLL_TRIPS: usize = 16;
-
-/// The most instructions the copies of one loop take.
-pub const RESIDUAL_UNROLL_INSTRUCTIONS: usize = 256;
-
-/// The most loops one function unrolls.
-pub const RESIDUAL_UNROLL_LOOPS: usize = 8;

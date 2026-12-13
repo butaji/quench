@@ -61,6 +61,9 @@ pub struct Abstract {
     speculate: bool,
     /// Whether the running row assumed such a step (`Abstract::speculated`).
     speculated: bool,
+    /// The global names the host of a closed program binds, sorted (`Abstract::close_host`): a
+    /// read of a name neither the program nor the host binds raises.
+    pub(super) host_names: Option<Vec<Box<str>>>,
 }
 
 crate::projection!(Abstract => Emit);
@@ -69,6 +72,15 @@ impl Abstract {
     /// The stage of an open-world solve of one function, as the interpreter runs it: the heap and
     /// every callee are the rest of the program's, so every load and every call result is any
     /// word (`escape`). With `speculate`, counter steps are Stable int32 facts (`speculate`).
+    /// The stage of a closed program whose host binds exactly the global names `names` (its
+    /// global object's own names, the realm's included).
+    #[cold]
+    pub fn close_host(&mut self, names: impl IntoIterator<Item = String>) {
+        let mut names: Vec<Box<str>> = names.into_iter().map(String::into_boxed_str).collect();
+        names.sort_unstable();
+        self.host_names = Some(names);
+    }
+
     #[cold]
     pub fn open(speculate: bool) -> Self {
         let mut stage = Self {

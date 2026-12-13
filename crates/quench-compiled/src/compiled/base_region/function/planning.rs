@@ -5,7 +5,7 @@
 use super::*;
 
 /// Which rows control reaches from row 0; an error where one falls off the program's end.
-pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, String> {
+pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, Refusal> {
     let count = decoded.len();
     let (mut reached, mut pending) = (Bits::default(), vec![0]);
     while let Some(k) = pending.pop() {
@@ -16,7 +16,7 @@ pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, String> {
         for next in decoded[k].successors(k, count, span) {
             match next {
                 Next::Row(row) => pending.push(row),
-                Next::Leave(_) => return Err("a row falls off the function".to_string()),
+                Next::Leave(_) => return Err(Refusal::Control),
             }
         }
     }
@@ -33,7 +33,7 @@ fn guarded(planned: &Planned, pc: u32) -> bool {
 }
 
 /// A row that leaves at `pc` unless the frame slot at byte offset `slot` holds a Number.
-pub fn number_guard(pc: u32, slot: u64) -> Result<Planned, String> {
+pub fn number_guard(pc: u32, slot: u64) -> Result<Planned, Refusal> {
     Ok(Planned {
         stop: Some(Stop { pc, returns: None }),
         ..Planned::single(control(Kind::Guard)?, padded_holes([0, slot]), None, None)
@@ -42,7 +42,7 @@ pub fn number_guard(pc: u32, slot: u64) -> Result<Planned, String> {
 
 /// A row that leaves at `pc` once the invalidation word at `address` is set (`Heap::Live`): a Stable
 /// fact the code holds changed under a call, so the interpreter makes the instruction.
-pub fn live_guard(pc: u32, address: usize) -> Result<Planned, String> {
+pub fn live_guard(pc: u32, address: usize) -> Result<Planned, Refusal> {
     let row = HeapRow {
         heap: Heap::Live,
         dst: Place::Mem,
@@ -51,7 +51,7 @@ pub fn live_guard(pc: u32, address: usize) -> Result<Planned, String> {
         entry: false,
     };
     Ok(Planned::single(
-        base_rows::stencil(row)?,
+        base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
         padded_holes([0, address as u64]),
         None,
         Some(pc),
@@ -59,7 +59,7 @@ pub fn live_guard(pc: u32, address: usize) -> Result<Planned, String> {
 }
 
 /// A row that leaves at `pc` when an interrupt is requested, and continues.
-pub fn poll_row(pc: u32) -> Result<Planned, String> {
+pub fn poll_row(pc: u32) -> Result<Planned, Refusal> {
     let interrupt = std::mem::offset_of!(super::super::super::CallContext, head.interrupt) as u64;
     let attention = quench_runtime::execution_interrupt::attention_address();
     Ok(Planned::single(
@@ -76,7 +76,7 @@ pub fn poll_row(pc: u32) -> Result<Planned, String> {
 /// callee are not proved), and the poll a conditional branch back takes (an unconditional one is its
 /// own `JumpWatch`), so no loop a function runs goes unwatched; a region's own jumps count and poll
 /// (`JumpPoll`).
-pub fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Planned>, String> {
+pub fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Planned>, Refusal> {
     let (place, slot) = operand(&layout.homes, row.a);
     let body = layout.ending == Ending::Body;
     let mut before = Vec::new();
@@ -174,7 +174,7 @@ pub fn plan_row(
     pc: u32,
     row: &Decoded,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     if !reached {
         return Ok(skipped());
     }
@@ -204,25 +204,26 @@ pub fn plan_row(
     Ok(planned)
 }
 
-/// The loop heads of a body's `function` whose interpreter kernel (installed on the head record by
-/// `loop_kernel::install_loop_kernels`) runs the loop in fewer instructions than the rows (`LoopKernel::beats_rows`),
-/// dropped from the body's `entries`: a body is not entered at a kernel head, where the interpreter's head runs the
-/// kernel (`kernel_entries`). A region keeps them all.
+/// The loop heads of `function` whose interpreter kernel (installed on the head record by
+/// `loop_kernel::install_loop_kernels`) runs the loop in fewer instructions than the rows (`LoopKernel::beats_rows`):
+/// each such loop's entry edge runs the kernel (`kernel_entries`), in a body and in a region alike, so no tier
+/// runs a loop slower than the interpreter does. A body is not entered at a kernel head, where the interpreter's head
+/// runs the kernel, so those leave its `entries`; a region is entered at its own `header` only, whose loop it runs
+/// itself.
 pub fn kernel_heads(
-    ending: Ending,
+    (ending, header): (Ending, u32),
     function: &Function,
     constants: &[Value],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     entries: &mut Vec<(u32, u32)>,
 ) -> Vec<u32> {
-    if ending != Ending::Body {
-        return Vec::new();
+    let mut heads = body_kernel_heads(function, constants, live);
+    match ending {
+        Ending::Body => entries.retain(|(pc, _)| *pc == 0 || !heads.contains(pc)),
+        Ending::Region => heads.retain(|&head| head != header),
     }
-    let heads = body_kernel_heads(function, constants, live);
-    entries.retain(|(pc, _)| *pc == 0 || !heads.contains(pc));
     heads
 }
-
 fn body_kernel_heads(
     function: &Function,
     constants: &[Value],
@@ -264,10 +265,7 @@ pub fn kernel_entries(
     reached: &Bits,
     planned: &mut [Planned],
     helpers: LaneHelpers,
-) -> Result<(), String> {
-    if layout.ending != Ending::Body {
-        return Ok(());
-    }
+) -> Result<(), Refusal> {
     for &header in heads {
         let Some(row) = entered_row(layout, decoded.len(), header) else {
             continue;

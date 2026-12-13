@@ -12,8 +12,8 @@ use crate::vm::date::{
 row_table! {
     // `Date.prototype`, in installation order. Setters take the lengths `DateSetter` states.
     (DatePrototype, "toString", DateToString, 0),
-    (DatePrototype, "valueOf", DateValueOf, 0),
-    (DatePrototype, "getTime", DateGetTime, 0),
+    (DatePrototype, "valueOf", DateValueOf, 0, TIME_VALUE_OUT),
+    (DatePrototype, "getTime", DateGetTime, 0, TIME_VALUE_OUT),
     (DatePrototype, "getFullYear", DateGetFullYear, 0),
     (DatePrototype, "getMonth", DateGetMonth, 0),
     (DatePrototype, "getDate", DateGetDate, 0),

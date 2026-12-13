@@ -153,14 +153,22 @@ pub(crate) fn leave_at_exit(cx: *mut super::LaneContext, ip: Ip) -> Ip {
     leave(cx, r, ip).1
 }
 
+/// Whether a tier claimed the view's function (`LaneView::claim_for_tier`): its prologue holds a
+/// handler, which calls of the view enter first. An installed inlined view replaces the view as
+/// a call's target, which would skip that prologue.
+pub(crate) fn prologue_claimed(view: &LaneView) -> bool {
+    // SAFETY: the lane runs on the view's thread; nothing writes the prologue during a call.
+    !unsafe { (*view.prologue.get()).handler() }.is_null()
+}
+
 /// Makes and installs the inlined view of the function running the leaf call at `ip`, once the
 /// call's link is proved (`script_call_leaf_prove_miss`), with every site linked so far, once per
-/// function. The interpreter only (no compiled tier claims the view's PCs), and
-/// only from the function's own records.
+/// function. Only for a function no tier claimed (`prologue_claimed`), and only from the
+/// function's own records.
 #[cold]
 pub(crate) fn note_leaf_site(cx: *mut super::LaneContext, ip: Ip) {
     // SAFETY: the running lane's context.
-    if unsafe { (*cx).tiers_run } || may_be_inlined(ip) || !unsafe { (*cx).leaf.call }.is_null() {
+    if may_be_inlined(ip) || !unsafe { (*cx).leaf.call }.is_null() {
         return;
     }
     let function = super::running_function_in_lane(cx);
@@ -171,6 +179,9 @@ pub(crate) fn note_leaf_site(cx: *mut super::LaneContext, ip: Ip) {
     else {
         return;
     };
+    if prologue_claimed(original) {
+        return;
+    }
     let start = original.records().addr();
     let end = start
         + original.records.len() * size_of::<quench_runtime::vm::engine_types::LaneInstruction>();

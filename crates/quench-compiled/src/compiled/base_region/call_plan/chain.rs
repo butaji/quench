@@ -19,7 +19,7 @@ pub struct ChainRead {
 /// reached: for each pair, its read, then its direct row. The read's miss exits two parts on, to the next read, and the
 /// last read's to the helper row; the direct row's completion is `taken` to the continuation, and its refusal falls to the
 /// next read (or the helper), which is sound as the direct row compares the callee's identity. None where no entry pairs.
-pub fn chained_reads(plan: &CallPlan) -> Result<Option<CallChain>, String> {
+pub fn chained_reads(plan: &CallPlan) -> Result<Option<CallChain>, Refusal> {
     let pairs = paired_reads(plan);
     if pairs.is_empty() {
         return Ok(None);

@@ -4,6 +4,7 @@ use super::declared::EntryGuard;
 use super::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
+use crate::compiled::Refusal;
 use quench_bjit::{HOLES, call, padded_holes};
 
 pub mod entry;
@@ -46,7 +47,7 @@ fn jump_row() -> Vec<u8> {
 /// `jmp rel32` displacement counts from the end of its five bytes; an AArch64 `b` displacement
 /// counts from its own start.
 #[cfg(target_arch = "x86_64")]
-fn patch_jump(code: &mut [u8], at: usize, delta: i64) -> Result<(), String> {
+fn patch_jump(code: &mut [u8], at: usize, delta: i64) -> Result<(), Refusal> {
     let displacement = (delta - JUMP_LEN as i64) as i32;
     code[at + 1..at + JUMP_LEN].copy_from_slice(&displacement.to_le_bytes());
     Ok(())
@@ -55,13 +56,13 @@ fn patch_jump(code: &mut [u8], at: usize, delta: i64) -> Result<(), String> {
 /// Patches the jump at `at` of `code` to a row `delta` bytes from the jump's start (AArch64: the
 /// `b`'s displacement counts from its own start).
 #[cfg(target_arch = "aarch64")]
-fn patch_jump(code: &mut [u8], at: usize, delta: i64) -> Result<(), String> {
+fn patch_jump(code: &mut [u8], at: usize, delta: i64) -> Result<(), Refusal> {
     let insn = quench_bjit::patch::patch_branch(
         quench_bjit::stub::A64_B,
         quench_bjit::class::BRANCH26,
         delta,
     )
-    .map_err(|error| format!("resume jump: {error:?}"))?;
+    .map_err(|_| Refusal::Layout)?;
     code[at..at + JUMP_LEN].copy_from_slice(&insn.to_le_bytes());
     Ok(())
 }
@@ -120,7 +121,7 @@ pub use crate::compiled::stitcher::routine;
 /// The entry thunk, its calls to the first row (at `rows_at`) patched. A body's is followed by its row entry
 /// (`entry_rows`, at `rows_entry_offset`), which calls the same first row, and its proven-arguments entry (a second
 /// `entry_rows`, at `proven_entry_offset`), which calls the row at `proven_at`: the first row past the Number guards.
-pub fn thunk(ending: Ending, rows_at: usize, proven_at: usize) -> Result<Vec<u8>, String> {
+pub fn thunk(ending: Ending, rows_at: usize, proven_at: usize) -> Result<Vec<u8>, Refusal> {
     let mut code = Vec::new();
     let names: Vec<(&'static str, usize)> = match ending {
         Ending::Region => vec![("entry_thunk", rows_at)],
@@ -131,25 +132,28 @@ pub fn thunk(ending: Ending, rows_at: usize, proven_at: usize) -> Result<Vec<u8>
         ],
     };
     for (name, target) in names {
-        let stencil = routine(name)?;
+        let stencil = routine(name).map_err(|_| Refusal::Unlowered(None))?;
         let start = code.len();
         code.resize(start + stencil.code.len(), 0);
         crate::compiled::stitcher::place_routine(&mut code, start, stencil, &[0; HOLES], target)
-            .map_err(|error| format!("entry thunk: {error}"))?;
+            .map_err(|_| Refusal::Layout)?;
     }
     Ok(code)
 }
 
 /// The length of the entry thunk `thunk` builds for `ending`, without building it: the routines it copies
 /// (in the same order), whose lengths its patches never change. `place_rows` checks it against the built thunk.
-pub fn thunk_len(ending: Ending) -> Result<usize, String> {
+pub fn thunk_len(ending: Ending) -> Result<usize, Refusal> {
     let names: &[&str] = match ending {
         Ending::Region => &["entry_thunk"],
         Ending::Body => &["entry_body", "entry_rows", "entry_rows"],
     };
     names
         .iter()
-        .try_fold(0, |len, name| Ok(len + routine(name)?.code.len()))
+        .try_fold(0, |len, name| {
+            let stencil = routine(name).map_err(|_| Refusal::Unlowered(None))?;
+            Ok(len + stencil.code.len())
+        })
 }
 
 /// Where a body's row entry (`entry_rows`) lies in its code: past `entry_body`, which starts it.
@@ -185,10 +189,10 @@ pub fn leave_chain(
     copies: &[(Register, Register)],
     tail: &'static str,
     leave: [u64; HOLES],
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Refusal> {
     let mut chain = spill_chain(spills)?;
     chain.extend(copy_chain(copies)?);
-    chain.push((routine(tail)?, leave));
+    chain.push((routine(tail).map_err(|_| Refusal::Unlowered(None))?, leave));
     let rows: Vec<Placed> = chain
         .iter()
         .map(|(stencil, hole)| Placed {
@@ -209,7 +213,7 @@ pub fn leave_chain(
 /// The spill rows of a leave chain: each place's register written back to its frame slot.
 fn spill_chain(
     spills: &[(Place, Register)],
-) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, String> {
+) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, Refusal> {
     let mut chain = Vec::new();
     for (place, register) in spills {
         let row = numeric::Row {
@@ -220,7 +224,7 @@ fn spill_chain(
             speculate: false,
         };
         chain.push((
-            numeric::stencil(row)?,
+            numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
             padded_holes([u64::from(*register) * SLOT]),
         ));
     }
@@ -230,7 +234,7 @@ fn spill_chain(
 /// The copy rows of a leave chain: each copy's source word moved to its destination's frame slot.
 fn copy_chain(
     copies: &[(Register, Register)],
-) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, String> {
+) -> Result<Vec<(&'static Stencil, [u64; HOLES])>, Refusal> {
     let mut chain = Vec::new();
     for (dst, src) in copies {
         let row = numeric::Row {
@@ -241,7 +245,7 @@ fn copy_chain(
             speculate: false,
         };
         chain.push((
-            numeric::stencil(row)?,
+            numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
             padded_holes([u64::from(*dst) * SLOT, u64::from(*src) * SLOT]),
         ));
     }
@@ -294,7 +298,7 @@ fn branch_target(
     (row, run): Part,
     parts: usize,
     entry: usize,
-) -> Result<Option<usize>, String> {
+) -> Result<Option<usize>, Refusal> {
     let (header, backedge) = (layout.span.header, layout.span.backedge);
     let leave = match (row.stop, row.branch) {
         (Some(stop), _) => stop.leave(),
@@ -369,7 +373,7 @@ pub fn link(
     layout: &Layout,
     planned: &[Planned],
     labels: &[String],
-) -> Result<Linked, String> {
+) -> Result<Linked, Refusal> {
     let starts = row_starts(planned);
     let parts = body_parts(planned, &starts);
     let body: Vec<&Planned> = parts.iter().map(|(part, _)| *part).collect();
@@ -412,7 +416,7 @@ fn place_stubs_and_proven<'a>(
     (stubs, jump, holes): (&'a [Stub], &'a Stencil, &'a [[u64; HOLES]]),
     proven: &Option<Proven>,
     (proven_at, failed_row): (usize, usize),
-) -> Result<(Vec<Jump>, usize), String> {
+) -> Result<(Vec<Jump>, usize), Refusal> {
     let jumps = place_stubs(rows, stubs, jump, holes, failed_row);
     let proven_row = rows.len();
     place_proven(proven, rows, holes, proven_at)?;
@@ -461,7 +465,7 @@ fn certified_exits(
     body: &[&Planned],
     (g, n): (usize, usize),
     leaves: &mut Leaves,
-) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), String> {
+) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), Refusal> {
     let (body_exits, routines) = exit_targets(layout, body, (g, g + n), leaves)?;
     certify_exits(layout, &body_exits, n);
     Ok((body_exits, routines))

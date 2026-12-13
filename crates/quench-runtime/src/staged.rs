@@ -46,6 +46,7 @@ pub mod abstract_objects;
 #[cfg(not(stencil_build))]
 pub mod abstract_program;
 #[cfg(not(stencil_build))]
+pub mod abstract_host;
 pub mod abstract_realm;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
@@ -300,8 +301,6 @@ mod guard;
 #[cfg(not(stencil_build))]
 pub mod int32;
 pub mod poll;
-/// The residual image's dynamic word (`aot::residual`): boxing and tag rows.
-pub mod residual_word;
 mod steps;
 pub mod value;
 pub use apart::step_apart;

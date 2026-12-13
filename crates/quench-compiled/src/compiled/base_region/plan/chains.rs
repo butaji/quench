@@ -1,6 +1,7 @@
 //! The prototype-held chain reads of a method call (`chain_reads`) and its site read (`method_read`).
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// The prototype-held entries of a method site (`Known::reads`): each load that one holder value a `folded_read` takes,
 /// as a Held row over the receiver (`Heap::Held`: the receiver's exact shape and prototype link, then the value the holder
@@ -71,7 +72,7 @@ pub fn method_read(
     receiver: Register,
     cache: u16,
     scratch: Register,
-) -> Result<(&'static Stencil, [u64; HOLES]), String> {
+) -> Result<(&'static Stencil, [u64; HOLES]), Refusal> {
     let row = HeapRow {
         heap: Heap::Site,
         dst: Place::Mem,

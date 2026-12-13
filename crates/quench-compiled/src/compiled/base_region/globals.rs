@@ -21,6 +21,7 @@
 //! A name call's receiver, `undefined`, is a second definition of the row (`Decoded::also`).
 
 use super::*;
+use crate::compiled::Refusal;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::code_dependencies::SlotDependency;
 use quench_runtime::tier_surface::{GlobalFact, GlobalLayoutFact};
@@ -222,7 +223,7 @@ pub fn global_holes(
 }
 
 /// The row that defines a name call's receiver, `undefined`, in the frame slot of `register`.
-pub fn receiver_row(homes: &Homes, register: Register, pc: u32) -> Result<Planned, String> {
+pub fn receiver_row(homes: &Homes, register: Register, pc: u32) -> Result<Planned, Refusal> {
     let row = HeapRow {
         heap: Heap::Word,
         dst: Place::Mem,
@@ -232,7 +233,7 @@ pub fn receiver_row(homes: &Homes, register: Register, pc: u32) -> Result<Planne
     };
     let slot = u64::from(homes.orig[usize::from(register)]) * SLOT;
     Ok(Planned::single(
-        base_rows::stencil(row)?,
+        base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
         quench_bjit::padded_holes([slot, Value::UNDEFINED.to_bits()]),
         None,
         Some(pc),

@@ -2125,6 +2125,7 @@ dependencies = [
  "quench-layers",
  "quench-lua",
  "quench-regexp",
+ "quench-rows",
  "quench-runtime",
  "quench-stack",
  "quench-wasm",
@@ -2288,6 +2289,13 @@ dependencies = [
  "icu_properties",
  "memchr",
  "oxc",
+ "quench-stack",
+]
+
+[[package]]
+name = "quench-rows"
+version = "0.1.0"
+dependencies = [
  "quench-stack",
 ]
 

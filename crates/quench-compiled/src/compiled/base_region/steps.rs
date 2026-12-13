@@ -60,6 +60,7 @@ use quench_bjit::HOLES;
 use quench_bjit::call::{self, CallRow};
 use quench_runtime::bytecode::Traits;
 use quench_runtime::vm::pinned::Pinned;
+use crate::compiled::Refusal;
 
 pub mod lowering;
 pub use lowering::{STEP_WRITES, calls_in_place, decode_step, lowering};
@@ -131,7 +132,7 @@ pub fn covers(code: &[WideInstruction]) -> bool {
 }
 
 /// The stencil of a control row: it reads and writes no operand.
-pub fn control(kind: Kind) -> Result<&'static Stencil, String> {
+pub fn control(kind: Kind) -> Result<&'static Stencil, Refusal> {
     numeric::stencil(numeric::Row {
         kind,
         dst: Place::Mem,
@@ -139,6 +140,7 @@ pub fn control(kind: Kind) -> Result<&'static Stencil, String> {
         b: Place::Mem,
         speculate: true,
     })
+    .map_err(|_| Refusal::Unlowered(None))
 }
 
 impl Planned {
@@ -160,10 +162,10 @@ fn chained(
     parts: Vec<CallPart>,
     spills: usize,
     owned: Vec<Pinned<quench_bjit::call_record::CallRecord>>,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let mut parts = parts.into_iter().map(Planned::of_part);
     let before: Vec<Planned> = parts.by_ref().take(spills).collect();
-    let mut row = parts.next().ok_or("chain: no row")?;
+    let mut row = parts.next().ok_or(Refusal::NoPlan(None))?;
     row.pre = before;
     row.post = parts.collect();
     row.owned = owned;
@@ -177,8 +179,8 @@ pub fn plan_step(
     layout: &Layout,
     pc: u32,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
-    match decoded.step.ok_or("plan_step: no step")? {
+) -> Result<Planned, Refusal> {
+    match decoded.step.ok_or(Refusal::NoPlan(None))? {
         Step::Leave => leave(pc),
         step @ (Step::Helper | Step::CallOut | Step::Allocate) => plan_helper(
             layout,
@@ -188,7 +190,7 @@ pub fn plan_step(
         ),
         Step::Throw => plan_throw(layout, pc, helpers),
         Step::Catch => plan_catch(decoded, layout, pc, helpers),
-        Step::Switch => Err("switch: planned as a compare tree (plan_row)".into()),
+        Step::Switch => Err(Refusal::Unlowered(None)),
         Step::Fast(fast) => plan_guarded(
             decoded,
             fast,
@@ -219,10 +221,10 @@ fn helper_of_step(step: Step, decoded: &Decoded, helpers: LaneHelpers) -> LaneHe
 }
 
 /// The plan of a `Return` of the register `decoded.a` names: the completion of the activation with it (`completion`).
-fn plan_return(decoded: &Decoded, layout: &Layout, pc: u32) -> Result<Planned, String> {
+fn plan_return(decoded: &Decoded, layout: &Layout, pc: u32) -> Result<Planned, Refusal> {
     let register = match decoded.a {
         Some(Source::Register(register)) => register,
-        _ => return Err("return: no register".into()),
+        _ => return Err(Refusal::Operand(None)),
     };
     let mut parts = completion(layout, pc, register)?;
     let mut first = parts.remove(0);
@@ -250,7 +252,7 @@ fn plan_guarded(
     pc: u32,
     chain: Option<Planned>,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     match fast {
         Heap::Add { .. } => adds::plan(decoded, layout, pc, chain),
         Heap::Name { .. } => names::plan(decoded, layout, pc, chain),
@@ -259,9 +261,9 @@ fn plan_guarded(
 }
 
 /// The row that ends the region at row `pc`, where the interpreter runs the instruction.
-pub fn leave(pc: u32) -> Result<Planned, String> {
+pub fn leave(pc: u32) -> Result<Planned, Refusal> {
     Ok(Planned::single(
-        call::stencil(CallRow::Here)?,
+        call::stencil(CallRow::Here).map_err(|_| Refusal::Unlowered(None))?,
         [0; HOLES],
         None,
         Some(pc),
@@ -278,7 +280,7 @@ pub fn helper_chain(
     reloads: &[(Place, Register)],
     (helper, helpers): (LaneHelper, LaneHelpers),
     packed: Option<[u64; 2]>,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     // A step the planner decoded runs the packed helper (`LaneHelper::StepPacked`), which takes its instruction as is.
     let packed = packed
         .filter(|_| helper == LaneHelper::Step)
@@ -289,7 +291,7 @@ pub fn helper_chain(
     let (address, packed) = match packed {
         Some((address, words)) => (address, Some(words)),
         None => (
-            call_plan::helper_address(helpers, helper).ok_or("step: no helper address")?,
+            call_plan::helper_address(helpers, helper).ok_or(Refusal::NoHelper)?,
             None,
         ),
     };
@@ -318,7 +320,7 @@ pub fn plan_helper(
     pc: u32,
     decoded: &Decoded,
     helper: (LaneHelper, LaneHelpers),
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let row = helper_chain(
         layout,
         pc,
@@ -342,8 +344,8 @@ pub fn completing(
     layout: &Layout,
     pc: u32,
     result: Option<Register>,
-) -> Result<Planned, String> {
-    let web = result.ok_or("completion: the instruction writes no result")?;
+) -> Result<Planned, Refusal> {
+    let web = result.ok_or(Refusal::Operand(None))?;
     run.post.extend(completion(layout, pc, web)?);
     Ok(run)
 }
@@ -351,7 +353,7 @@ pub fn completing(
 /// The completion of the activation at `pc` with the value `web` holds: a pinned register is
 /// spilled to its frame slot first, as the stop returns the slot. Every completion (a returning
 /// instruction's, and a returning call's after its site) takes this one path.
-fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, String> {
+fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, Refusal> {
     let (place, slot) = operand(&layout.homes, Some(Source::Register(web)));
     let spill = matches!(place, Place::Pin(_) | Place::PinF(_))
         .then(|| {
@@ -371,7 +373,7 @@ fn completion(layout: &Layout, pc: u32, web: Register) -> Result<Vec<Planned>, S
 /// The chain of a `throw` at `pc`: the spills and the helper row, which raises, so nothing is live
 /// after it and no registers are reloaded; a helper that did not raise (it ran beside a native
 /// callee's frames, where it makes nothing) falls to the leave at the record, as every exit does.
-fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned, String> {
+fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned, Refusal> {
     // The typed raise where the table has it, else the general step's.
     let raise = if call_plan::helper_address(helpers, LaneHelper::ThrowStep).is_some() {
         LaneHelper::ThrowStep
@@ -381,7 +383,7 @@ fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned,
     let mut row = helper_chain(layout, pc, &[], (raise, helpers), None)?;
     row.post.push(Planned {
         exits: vec![Exit::At(layout.record(pc))],
-        ..Planned::single(call::stencil(CallRow::Here)?, [0; HOLES], None, None)
+        ..Planned::single(call::stencil(CallRow::Here).map_err(|_| Refusal::Unlowered(None))?, [0; HOLES], None, None)
     });
     Ok(row)
 }
@@ -393,8 +395,8 @@ fn plan_catch(
     layout: &Layout,
     pc: u32,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
-    let handler = decoded.target.ok_or("catch: no handler")?;
+) -> Result<Planned, Refusal> {
+    let handler = decoded.target.ok_or(Refusal::Control)?;
     let moved = Decoded::number(Kind::Move, decoded.dst, decoded.a, None, None);
     let mut row = plan(&moved, layout, pc, (true, Variant::Generic), helpers)?;
     row.post.push(jump_to(handler)?);
@@ -409,7 +411,7 @@ fn plan_call(
     shape: CallShape,
     pc: u32,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let helper = call_helper_address(layout, shape, helpers)?;
     let (spills, reloads) = (
         layout.spills(pc),

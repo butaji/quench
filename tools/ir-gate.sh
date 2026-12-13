@@ -22,6 +22,14 @@ if [ -n "$(git -C "$ROOT" diff --name-only --diff-filter=U)" ]; then echo "UNMER
 P=$ROOT/quench-bench/primitives; RN=${RN_JS:-$P/../richards-ir.js}
 FIXTURES="richards:$RN p3_mono_call:$P/p3_mono_call.js p4_poly_dispatch:$P/p4_poly_dispatch.js p5_fixed_array:$P/p5_fixed_array.js p1_int_loop:$P/p1_int_loop.js p2_struct_fields:$P/p2_struct_fields.js"
 OUT=$(mktemp)
+# The V8 v7 benches join the fixtures (tier order per bench, user rule 2026-12-13 "by design it must be
+# no-jit < b-jit < u-jit < aot"): each runs every benchmark of its suite 5 times per unit of the run count.
+VF=$(mktemp -d); V8_FIXTURES=""
+for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+  { cat "$ROOT/quench-bench/js-engine-benchmark/v8-v7/base.js" "$ROOT/quench-bench/js-engine-benchmark/v8-v7/$b.js"
+    echo 'var n = 5 * +process.argv[process.argv.length - 1]; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < n; i++) b.run(); b.TearDown(); }); });'; } > "$VF/$b.js"
+  V8_FIXTURES="$V8_FIXTURES v8-$b:$VF/$b.js"
+done
 # The primitives whose AOT build is a residual image also measure it (mode aot), so the residual compiler's code is
 # gated like every tier's. A fixture outside AOT_FIXTURES would be refused by the residual compiler (a pure residual image only).
 AOT_FIXTURES=" p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch "
@@ -29,7 +37,7 @@ measure() { # name js -> lines "name mode ir" (and "name mode:miss count", mispr
   modes="no-jit default b-jit u-jit"; case $AOT_FIXTURES in *" $1 "*) modes="$modes aot";; esac
   "$ROOT/tools/tier-ir.sh" "$Q" "$2" $modes 2>/dev/null | awk -v n="$1" '$1!="profiles:"{print n, $1, $2}'
 }
-for f in $FIXTURES; do
+for f in $FIXTURES $V8_FIXTURES; do
   name=${f%%:*}; js=${f#*:}
   a=$(measure "$name" "$js"); b=$(measure "$name" "$js")
   # tolerance: 0.01% of each mode's own count (allocator/page noise); anything above is non-determinism
@@ -77,12 +85,13 @@ if [ -n "$cwas" ] && [ "$cnow" -gt "$cwas" ]; then echo "CHECKS RATCHET: $cnow h
 xnow=$(awk '/^bjit-exits per-kilo-row/ {print $3}' "$OUT"); xwas=$(awk '/^bjit-exits per-kilo-row/ {print $3}' "$BASE")
 if [ -n "$xwas" ] && [ -z "$xnow" ]; then echo "BJIT-EXITS RATCHET: the binary reports no b-jit exits channel (baseline $xwas per 1000 rows)"; fail_jones=1; elif [ -n "$xwas" ] && [ "$xnow" -gt "$xwas" ]; then echo "BJIT-EXITS RATCHET: $xnow b-jit row exits per 1000 compiled rows > baseline $xwas"; fail_jones=1; else echo "bjit-exits ratchet ok: $xnow per 1000 rows <= ${xwas:-unrecorded}"; fi
 fail=${fail_jones:-0}
-# Tier order (user rule): interpreter > b-jit > u-jit in Ir, and default <= the best of them, per fixture. Each broken
+# Tier order (user rule): interpreter > b-jit > u-jit > aot in Ir, and default <= the best of them, per fixture. Each broken
 # link is an ORDER line; their count may only shrink against the baseline's (a ratchet until every link holds).
 order() { awk '$1!="jones" && $1!="checks" && $1!="bjit-exits" {v[$1" "$2]=$3; f[$1]=1} END {n=0; for (x in f) { nj=v[x" no-jit"]; b=v[x" b-jit"]; u=v[x" u-jit"]; d=v[x" default"];
   best=(b<u?b:u); if (nj<best) best=nj;
   if (b>nj) {print "ORDER " x ": b-jit " b " > no-jit " nj; n++} if (u>b) {print "ORDER " x ": u-jit " u " > b-jit " b; n++}
-  if (d>best) {print "ORDER " x ": default " d " > best " best; n++} } print "order-violations " n}' "$1"; }
+  if (d>best) {print "ORDER " x ": default " d " > best " best; n++}
+  a=v[x" aot"]; if (a != "" && a>u) {print "ORDER " x ": aot " a " > u-jit " u; n++} } print "order-violations " n}' "$1"; }
 order "$OUT" | tee "$OUT.order"
 now=$(awk '/^order-violations/ {print $2}' "$OUT.order"); was=$(order "$BASE" | awk '/^order-violations/ {print $2}')
 if [ "$now" -gt "$was" ]; then echo "ORDER RATCHET: $now tier-order violations > baseline $was"; fail=1; else echo "order ratchet ok: $now <= $was"; fi

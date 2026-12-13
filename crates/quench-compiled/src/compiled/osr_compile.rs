@@ -148,13 +148,13 @@ pub struct LoopCompile<'a> {
     pub online: Option<OsrOnline>,
 }
 
-/// Starts compiling a loop region's code over its entry's element views, or `None` where it lowers
-/// no code (a typed plan hoisting no view would leave at an access), or without the JIT's routes
-/// (`jit_routes`).
-pub fn start_osr_region(compile: LoopCompile<'_>) -> Option<PendingOsrRegion> {
-    (crate::compiled::jit_route_table::jit()?.region)(compile)
+/// Starts compiling a loop region's code over its entry's element views, or why it builds none
+/// (`Refusal`; `NoJit` without the JIT's routes, `jit_routes`).
+pub fn start_osr_region(compile: LoopCompile<'_>) -> Result<PendingOsrRegion, super::Refusal> {
+    let route = crate::compiled::jit_route_table::jit().ok_or(super::Refusal::NoJit)?;
+    (route.region)(compile)
 }
 
 /// `start_osr_region`'s route, which `jit_routes` installs.
-pub type RegionStart = for<'a> fn(LoopCompile<'a>) -> Option<PendingOsrRegion>;
+pub type RegionStart = for<'a> fn(LoopCompile<'a>) -> Result<PendingOsrRegion, super::Refusal>;
 

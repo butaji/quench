@@ -3,7 +3,8 @@
 use super::helpers as h;
 use quench_runtime::{HostFunction, HostFunctionId, HostIntrinsic, META_HOOK_COUNT};
 
-pub(super) const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
+/// The metatable field each `MetaHook` names, by the hook's index.
+pub const METAMETHOD_NAMES: [&str; META_HOOK_COUNT] = [
     "__index",
     "__newindex",
     "__call",
@@ -197,6 +198,25 @@ pub const TONUMBER_ID: HostFunctionId = HostFunctionId(12);
 const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[TONUMBER_ID.0 as usize].name.as_bytes(),
     b"tonumber"
+));
+/// `error`, whose raise of a text a projection builds as an error record (`base::host_error`).
+pub const ERROR_ID: HostFunctionId = HostFunctionId(15);
+
+const _: () = assert!(bytes_eq(LUA_HOST_FUNCTIONS[ERROR_ID.0 as usize].name.as_bytes(), b"error"));
+/// `print`, whose line of one value a projection writes as `console.log` does (`base::host_print`).
+pub const PRINT_ID: HostFunctionId = HostFunctionId(10);
+
+const _: () = assert!(bytes_eq(
+    LUA_HOST_FUNCTIONS[PRINT_ID.0 as usize].name.as_bytes(),
+    b"print"
+));
+/// `load`, whose call of a literal text a projection answers with the chunk compiled ahead of it
+/// (`compiler::literal_chunk`).
+pub const LOAD_ID: HostFunctionId = HostFunctionId(26);
+
+const _: () = assert!(bytes_eq(
+    LUA_HOST_FUNCTIONS[LOAD_ID.0 as usize].name.as_bytes(),
+    super::base_load::LOAD_GLOBAL.as_bytes()
 ));
 const _: () = assert!(bytes_eq(
     LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize].name.as_bytes(),

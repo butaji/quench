@@ -23,6 +23,7 @@ impl Compiler {
             self.compile_method_call(call, method_name, dst, tail);
             return;
         }
+        self.compile_literal_chunk(call);
         let saved = self.fn_mut().next_reg;
         let callee_reg = self.fn_mut().alloc_reg();
         let this_reg = self.fn_mut().alloc_reg();

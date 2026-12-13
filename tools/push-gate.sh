@@ -42,6 +42,7 @@ echo "staged_guards ok; $(grep '# total' crates/quench-runtime/src/staged/deriva
 tools/ir-gate.sh target/experiment/quench > "$LOG/ir.log" 2>&1; ir=$?
 cat "$LOG/ir.log"
 { [ $ir -eq 0 ] && ! grep -q "^RISE" "$LOG/ir.log"; } || fail "ir-gate (exit $ir)"
+python3 tools/purity.py --ir-log "$LOG/ir.log" || fail "purity rose (tools/purity.py)"
 
 V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7
 FOOT='var n=0; BenchmarkSuite.suites.forEach(function (s) { s.benchmarks.forEach(function (b) { b.Setup(); for (var i = 0; i < 20; i++) b.run(); b.TearDown(); n++; }); }); print("ok " + n);'

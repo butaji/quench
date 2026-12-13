@@ -11,9 +11,7 @@ mod limits;
 mod modes;
 mod tables;
 pub use limits::*;
-mod dispatch;
 mod speculation;
-pub use dispatch::ResidualDispatch;
 pub use speculation::{SPECULATION, Speculation};
 use tables::*;
 
@@ -40,14 +38,10 @@ pub struct Tiers {
 
 // The priors the model tests pin their arithmetic to.
 
-/// The runs a loop-free function makes unlowered before a later call lowers it
-/// (`bytecode::tier0`): the runs a lane view waits for (`LANE_VIEW_DEFERRED_RUNS`), so the
-/// lowering lands before its view derives. Octane-code-load instructions against lowering
-/// at the first read: -9.8% at four, -8.2% at two; mobx-startup -0.5% at both.
-pub(crate) const TIER0_RUNS: u8 = 4;
-
-/// The calls past `TIER0_RUNS` whose lowering a live frame of the function blocked, after
+/// The calls past `WARMUP_RUNS` whose lowering a live frame of the function blocked, after
 /// which its lane view derives from the unlowered record (`ResidualProgram::tier0_blocked`).
+/// It stays a literal, not a multiple of `WARMUP_RUNS`: nothing measured ties the blocked-frame
+/// wait to the warm-up, so the two move independently.
 pub(crate) const TIER0_BLOCKED_RUNS: u8 = 16;
 
 /// Stitch-inlining: the callee rows the b-jit stitcher splices in place of a direct-cell call row
@@ -66,34 +60,6 @@ pub struct Stitch {
     /// included.
     pub max_depth: usize,
 }
-
-/// The rounds a residual whole-program solve (`aot::residual::kinds`) runs past the last one that reached a new
-/// function before its integer joins stop only at the constants the program compares with, not at every constant
-/// (delayed widening with thresholds: Blanchet et al., "A static analyzer for large safety-critical software", PLDI
-/// 2003). A counter that steps one constant a round otherwise takes a round per constant of the program, each solving
-/// every function: navier-stokes' stock program took 141 rounds and 4.4 s. Two rounds already keep richards' fields
-/// bounded into their literals; four leave a margin.
-pub const RESIDUAL_THRESHOLD_ROUNDS: usize = 4;
-
-/// The rounds past the last one that reached a new function before a residual solve's integer joins stop at no
-/// constant, a bound doubling its bits a join (at most five steps to int32's end): a counter joined across many loops
-/// otherwise climbs the program's compared constants one a round, and regexp.js compares with more than its 64-round
-/// budget holds (`kinds::MOST_ROUNDS`). A comparison still narrows a counter where it is tested. Sixteen rounds keep
-/// every ladder the other V8-v7 programs climb.
-pub const RESIDUAL_WIDTH_ROUNDS: usize = 16;
-
-/// The IR instructions past which a residual image's function compiles at `CompileLevel::Large` (one-pass register
-/// allocation): the backtracking allocator's scratch grows with the body, and the bodies past this are straight-line
-/// setup that runs once (earley-boyer's entry, its rule lists' thousands of pair literals: 76K instructions). No
-/// V8-v7 image has another function past 3K.
-pub const RESIDUAL_LARGE_BODY_INSTRUCTIONS: usize = 1 << 14;
-
-/// The Ir-equivalent of one indirect-branch miss, in milli-Ir: the wall time a miss costs at the rate the core
-/// retires Ir. Calibrated on x86_64 (4 cores, Linux 6.18, `taskset -c 2`, 2026-12-05) with p4_poly_dispatch, whose
-/// four-class site rotates its receivers: 100 iterations of 500K calls took 42 ms with compares (21.5 Ir a call,
-/// 25.6 Ir/ns) and 72 ms through the table (20.5 Ir a call, one callgrind indirect miss a call), so a miss costs
-/// 0.6 ns, 15.4 Ir.
-pub const INDIRECT_MISS_MILLI_IR: u64 = 15_400;
 
 /// Parts per thousand, the unit of a prior's share.
 pub const PER_MILLE: u64 = 1000;
@@ -281,7 +247,6 @@ impl TierRows {
 }
 
 impl LaneBody {
-
     /// The entries before a function's body specializes in this process's mode.
     pub fn warmup(&self) -> u16 {
         self.base_entries

@@ -42,9 +42,9 @@ pub(super) fn direct_part(
     facts: &DirectFacts,
     arguments: [u8; PLACED_ARGUMENTS],
     proven_args: u64,
-) -> Result<(CallPart, Pinned<CallRecord>), String> {
+) -> Result<(CallPart, Pinned<CallRecord>), Refusal> {
     let record = direct_record(shape, facts, arguments, proven_args);
-    let argc = u8::try_from(shape.argc).map_err(|e| e.to_string())?;
+    let argc = u8::try_from(shape.argc).map_err(|_| Refusal::Layout)?;
     let this = if facts.lexical {
         ThisRow::Lexical
     } else if facts.global_this.is_some() {
@@ -58,7 +58,7 @@ pub(super) fn direct_part(
         this,
         checked: !facts.held,
         pinned,
-    })?;
+    }).map_err(|_| Refusal::Unlowered(None))?;
     let mut holes = [0; HOLES];
     holes[DirectHole::Record as usize] = std::ptr::from_ref(&*record).addr() as u64;
     holes[DirectHole::CallPc as usize] = u64::from(shape.call_pc);

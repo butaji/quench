@@ -95,7 +95,11 @@ impl ProgramStore {
     }
 
     /// `LaneView::rewrite_rows` on every lane view of every program.
-    pub fn rewrite_lane_rows(&self, map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>) {
+    pub fn rewrite_lane_rows(
+        &self,
+        map: &impl Fn(crate::vm::engine_types::RowKind) -> Option<crate::vm::engine_types::LaneRow>,
+        _: crate::vm::engine_types::RowAuthority,
+    ) {
         for entry in self.programs.iter().flatten() {
             for view in entry.views_in_lane.arena.borrow().iter().flatten() {
                 view.rewrite_rows(map);
@@ -125,7 +129,7 @@ impl ProgramStore {
 
     /// The lane view a general-loop entry of `function` runs with. A function that may loop
     /// gets it at its first entry; any other once its deferred runs are complete
-    /// (`LANE_VIEW_DEFERRED_RUNS`), so code that runs a few times without looping (a module
+    /// (`WARMUP_RUNS`), so code that runs a few times without looping (a module
     /// body) runs on the general path instead of first deriving a view of every instruction,
     /// which costs more than those runs. A function still unlowered derives from its unlowered
     /// record once a live frame of it blocked its lowering (`ResidualProgram::tier0_blocked`), as
@@ -165,7 +169,7 @@ impl ProgramStore {
     }
 
     /// Whether a lane call may derive `function`'s view now: it has one, or its earlier entries
-    /// and lane calls completed its deferred runs (`LANE_VIEW_DEFERRED_RUNS`), as
+    /// and lane calls completed its deferred runs (`WARMUP_RUNS`), as
     /// `entry_lane_view` defers its entries. A deferred call counts its run and takes the
     /// general path.
     /// An unlowered function derives only where `unlowered` (`Vm::call_may_derive_in_lane`); where

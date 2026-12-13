@@ -58,7 +58,7 @@ fn run_linker(entry: &Path, support: &Path, output: &Path) -> Result<(), String>
 /// content. Only a size step: an image that is not little-endian ELF64, or an I/O error, leaves
 /// the linked image as it is.
 fn strip_section_headers(output: &Path) {
-    if !super::residual::BARE || strip_flag().is_none() {
+    if !super::projection::BARE || strip_flag().is_none() {
         return;
     }
     let Ok(mut image) = fs::read(output) else {

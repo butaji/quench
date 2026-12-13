@@ -68,7 +68,7 @@ impl CodePublication {
 pub enum CompileLevel {
     Quick,
     /// A body too large for the optimizer's and the backtracking allocator's scratch memory: no
-    /// mid-end, one-pass register allocation (`tier_policy::RESIDUAL_LARGE_BODY_INSTRUCTIONS`).
+    /// mid-end, one-pass register allocation.
     Large,
     #[default]
     Optimized,

@@ -10,13 +10,14 @@ use super::link::Target;
 use super::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
+use crate::compiled::Refusal;
 use quench_bjit::HOLES;
 
 pub use quench_runtime::vm::engine_types::ResumeTable;
 
 /// A code offset as the table keeps it.
-fn offset_word(offset: usize) -> Result<u32, String> {
-    u32::try_from(offset).map_err(|_| format!("code offset {offset} past the table's reach"))
+fn offset_word(offset: usize) -> Result<u32, Refusal> {
+    u32::try_from(offset).map_err(|_| Refusal::Layout)
 }
 
 #[quench_macros::ext(ResumeTableOps1)]
@@ -27,13 +28,13 @@ impl ResumeTable {
         stubs: &[Stub],
         jumps: &[Jump],
         offsets: &[usize],
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Refusal> {
         let entries = stubs
             .iter()
             .zip(jumps)
             .map(|(stub, jump)| Ok((stub.pc, offset_word(offsets[jump.first])?)));
         let (pcs, offsets): (Vec<u32>, Vec<u32>) = entries
-            .collect::<Result<Vec<_>, String>>()?
+            .collect::<Result<Vec<_>, Refusal>>()?
             .into_iter()
             .unzip();
         debug_assert!(
@@ -114,7 +115,7 @@ pub fn resume_stubs(
     layout: &Layout,
     planned: &[Planned],
     (first, starts): (usize, &[usize]),
-) -> Result<Vec<Stub>, String> {
+) -> Result<Vec<Stub>, Refusal> {
     layout
         .entries
         .iter()

@@ -16,6 +16,14 @@ use std::process::ExitCode;
 /// through this front-end.
 pub const SOURCE_EXTENSION: &str = "lua";
 
+/// The marker that opens the chunk name of a chunk loaded from a file (lua5.4 `@path`).
+pub const FILE_CHUNK_PREFIX: &str = "@";
+
+/// The chunk name of the Lua file at `path`: its error locations show `path` as given.
+pub fn file_chunk_name(path: &str) -> String {
+    format!("{FILE_CHUNK_PREFIX}{path}")
+}
+
 const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
 
 struct CliOptions {
@@ -71,7 +79,7 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
     }
     if let Some(path) = opts.script {
         let bytes = read_source_bytes(&path)?;
-        let source_name = if path == "-" { "=stdin".to_owned() } else { format!("@{path}") };
+        let source_name = if path == "-" { "=stdin".to_owned() } else { file_chunk_name(&path) };
         execute_bytes(&bytes, &source_name, opts.script_args, opts.mode)?;
     } else if opts.evals.is_empty() {
         let bytes = read_source_bytes("-")?;

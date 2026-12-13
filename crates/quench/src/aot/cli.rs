@@ -351,7 +351,7 @@ fn engine_or_refuse(
     report: &mut Value,
 ) -> Result<(), String> {
     // The engine compiles dynamic code at run time, so it is linked only for a program that runs some.
-    let dynamic = super::residual::dynamic_code(images.graph.files.keys().map(PathBuf::as_path));
+    let dynamic = super::projection::dynamic_code(images.graph.files.keys().map(PathBuf::as_path));
     let Some(dynamic) = dynamic.as_ref().filter(|_| images.options.engine_for_dynamic_code) else {
         return refuse(reason, dynamic.as_deref(), images.report_path, report);
     };

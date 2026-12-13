@@ -1,5 +1,6 @@
 //! dispatch_fast: operator specialization.
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 #[path = "operator_specialization/proved_arrays.rs"]
 mod proved_arrays;
@@ -124,7 +125,7 @@ fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
         return;
     }
     if let Some(row) = fixed_unary_handler(instruction) {
-        record.set_row(row);
+        rewrite::draft(record, row);
     }
 }
 
@@ -152,10 +153,10 @@ fn specialize_operator_record(
         fold_int32_constant(constants, right, record);
     }
     if let Some(row) = arithmetic_row(acc, form, instruction.binary_operator()) {
-        record.set_row(row);
+        rewrite::draft(record, row);
         specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
     } else if let Some(row) = equality_row_of(acc, instruction.binary_operator()) {
-        record.set_row(row);
+        rewrite::draft(record, row);
     }
 }
 
@@ -291,7 +292,7 @@ fn specialize_proven_operator(
     if speculative_register(kinds, pc, left) || speculative_register(kinds, pc, right) {
         speculating.push((pc as u32, proven_handler, generic));
     }
-    record.set_row(proven_handler);
+    rewrite::draft(record, proven_handler);
 }
 
 /// The proven operand form of a record at `pc` (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`): the kinds
@@ -392,7 +393,7 @@ fn specialize_guarded_operator(
         && acc == 0
         && let Some(guarded_row) = arithmetic_operators!(instruction.binary_operator(), guarded_at)
     {
-        record.set_row(guarded_row);
+        rewrite::draft(record, guarded_row);
     }
 }
 
@@ -426,7 +427,7 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
             && records[pc + 1].a == records[pc].a
             && records[pc + 1].b != quench_runtime::bytecode::RETURN_NO_VALUES
         {
-            records[pc].set_row(constant_return);
+            rewrite::draft(&mut records[pc], constant_return);
         }
     }
 }

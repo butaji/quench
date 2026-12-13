@@ -10,6 +10,7 @@
 //! (`Add::chain`).
 
 use super::*;
+use crate::compiled::Refusal;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::staged::Form;
 use quench_runtime::staged::add_plan::AddSite;
@@ -118,8 +119,8 @@ pub fn plan(
     layout: &Layout,
     pc: u32,
     slow: Option<Planned>,
-) -> Result<Planned, String> {
-    let add = decoded.add.ok_or("add: no site")?;
+) -> Result<Planned, Refusal> {
+    let add = decoded.add.ok_or(Refusal::NoPlan(None))?;
     let (value, value_hole) = operand(&layout.homes, decoded.a);
     let (object, object_hole) = operand(&layout.homes, decoded.base.map(Source::Register));
     memory_row_run(pc, slow, value == Place::Mem && object == Place::Mem, || {
@@ -130,7 +131,8 @@ pub fn plan(
             b: Place::Mem,
             entry: add.site.link.is_some(),
         };
-        Ok((base_rows::stencil(row)?, add.holes(object_hole, value_hole)))
+        let stencil = base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
+        Ok((stencil, add.holes(object_hole, value_hole)))
     })
 }
 
@@ -142,8 +144,8 @@ pub(super) fn memory_row_run(
     pc: u32,
     slow: Option<Planned>,
     in_memory: bool,
-    row: impl FnOnce() -> Result<(&'static Stencil, [u64; HOLES]), String>,
-) -> Result<Planned, String> {
+    row: impl FnOnce() -> Result<(&'static Stencil, [u64; HOLES]), Refusal>,
+) -> Result<Planned, Refusal> {
     if !in_memory {
         return slow.map_or_else(|| steps::leave(pc), Ok);
     }

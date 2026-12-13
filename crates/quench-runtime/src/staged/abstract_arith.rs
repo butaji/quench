@@ -17,7 +17,14 @@ fn numeric() -> Type {
     Type::NUMBER.join(Type::language(ValueType::BigInt))
 }
 
-/// What the VM's binary `operator` answers.
+/// Whether no value of `ty` is a BigInt: its ToNumeric is a Number.
+fn no_bigint(ty: Type) -> bool {
+    ty.retain_languages(Type::language(ValueType::BigInt).language_bits().unwrap_or(0))
+        == Type::languages(0)
+}
+
+/// What the VM's binary `operator` answers on operands of the primitive types `left` and `right`
+/// (`Type::ANY` for an object whose conversion the solve does not see).
 fn binary_type(operator: u32, [left, right]: [Type; 2]) -> Type {
     let string = Type::language(ValueType::String);
     match operator {
@@ -27,8 +34,12 @@ fn binary_type(operator: u32, [left, right]: [Type; 2]) -> Type {
         op::Addition if left.is_subtype(Type::NUMBER) && right.is_subtype(Type::NUMBER) => {
             Type::NUMBER
         }
+        // A string operand makes `+` a concatenation, whatever the other converts to.
+        op::Addition if left.is_subtype(string) || right.is_subtype(string) => string,
         op::Addition => numeric().join(string),
         op::ShiftRightZeroFill => Type::NUMBER,
+        // ToNumeric of a primitive other than a BigInt is a Number.
+        _ if no_bigint(left) && no_bigint(right) => Type::NUMBER,
         _ => numeric(),
     }
 }
@@ -63,10 +74,26 @@ impl AbstractFrame {
             }
             _ => true,
         };
+        // A Date converts by its realm `valueOf` to its time value, unless `+` converts it by its
+        // `toString`.
+        let hinted = binary.operator != op::Addition;
+        let types = operands.map(|operand| match converts && hinted && stage.time_value(operand) {
+            true => Type::NUMBER,
+            false => operand.ty,
+        });
         if converts {
-            stage.converted(operands);
+            stage.converted(
+                operands
+                    .into_iter()
+                    .zip(types)
+                    .filter(|(operand, ty)| operand.ty == *ty)
+                    .map(|(operand, _)| operand),
+            );
         }
-        let types = operands.map(|operand| operand.ty);
+        let types = types.map(|ty| match ty.is_subtype(Type::IMMEDIATE.join(Type::language(ValueType::String))) {
+            true => ty,
+            false => Type::ANY,
+        });
         (AbstractValue::TOP, binary_type(binary.operator, types))
     }
 }
@@ -77,6 +104,37 @@ fn objects() -> Type {
 }
 
 impl Abstract {
+    /// Whether every value `slot` holds is a Date record whose conversion to a Number is the realm's
+    /// `valueOf`, reading its time value and running no guest code: its sites each hold a time value
+    /// (`TIME_VALUE`, a Number) and its `valueOf` reads a realm native that answers it.
+    #[cold]
+    pub(super) fn time_value(&mut self, slot: super::abstract_frame::Slot) -> bool {
+        if !slot.ty.is_subtype(Type::language(ValueType::Object)) || slot.value.word.is_bottom() {
+            return false;
+        }
+        let held = self.named_load(slot, super::abstract_objects::TIME_VALUE);
+        if !held.ty.is_subtype(Type::NUMBER) || held.ty == Type::NEVER {
+            return false;
+        }
+        let method = self.named_load(slot, self.objects.value_of);
+        self.natives(method)
+            .is_some_and(|natives| natives.iter().all(|native| native.answers_time_value()))
+    }
+
+    /// Whether every value `slot` holds is a Date record of the program that code the solve does
+    /// not see never held: a record holding only its time value (`TIME_VALUE`), which every
+    /// conversion of it to a Number reads (`time_value`), or the solve released it.
+    pub fn dates(&self, slot: super::abstract_frame::Slot) -> bool {
+        let sites = self.sites(slot.value);
+        slot.ty != Type::NEVER
+            && slot.ty.is_subtype(Type::language(ValueType::Object))
+            && !sites.is_empty()
+            && sites.iter().all(|&site| {
+                self.objects.definite.contains(&(site, super::abstract_objects::TIME_VALUE))
+                    && !self.objects.released.contains(&site)
+            })
+    }
+
     /// Values a conversion to a primitive reads: an object among them may run its `valueOf` or
     /// `toString`, code the solve does not see, so it is released.
     #[cold]

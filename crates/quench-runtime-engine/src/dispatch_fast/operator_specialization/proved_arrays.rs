@@ -2,6 +2,7 @@
 //! innermost loop proves reaches its array storage through the proof, not through a decode.
 use super::*;
 
+use crate::dispatch_fast::rewrite;
 /// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
 /// the array's storage (`proof_span`) and runs its own full check where that declines.
@@ -101,7 +102,7 @@ pub(crate) fn specialize_proved_arrays(decoded: &[WideInstruction], records: &mu
                 && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
         });
         if !shared {
-            records[pc].set_row(proved);
+            rewrite::draft(&mut records[pc], proved);
         }
     }
 }

@@ -3,6 +3,7 @@
 //! (`number_typeof`).
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// The word a `typeof` fast arm answers for any Number, which an operand held in a pinned register or an
 /// int slot always is: the fact is the operand's representation, proved once where it was defined.
@@ -40,7 +41,7 @@ pub(super) fn plan_fast(
     pc: u32,
     slow: Option<Planned>,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let operands = fast_operands(decoded, layout, fast);
     let ((read, _), (written, _), (second, _)) = operands;
     if written != Place::Mem {

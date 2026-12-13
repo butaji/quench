@@ -4,7 +4,7 @@ use super::*;
 
 /// What a built stitch adds to the trace's totals: a body's rows and exits, or a region's span and
 /// bytes with the time it took.
-pub(super) fn tally(built: &Result<Body, String>, ending: Ending, (span, nanos): (u64, u64)) {
+pub(super) fn tally(built: &Result<Body, Refusal>, ending: Ending, (span, nanos): (u64, u64)) {
     note(|totals, rejects| match (built, ending) {
         (Ok(body), Ending::Body) => {
             totals.bodies += 1;
@@ -17,17 +17,17 @@ pub(super) fn tally(built: &Result<Body, String>, ending: Ending, (span, nanos):
             totals.bytes += body.code.len() as u64;
             totals.nanos += nanos;
         }
-        (Err(name), Ending::Body) => *rejects.entry(format!("body: {name}")).or_default() += 1,
-        (Err(name), Ending::Region) => {
+        (Err(refusal), Ending::Body) => *rejects.entry(format!("body: {refusal}")).or_default() += 1,
+        (Err(refusal), Ending::Region) => {
             totals.rejected += 1;
-            *rejects.entry(name.clone()).or_default() += 1;
+            *rejects.entry(refusal.to_string()).or_default() += 1;
         }
     });
 }
 
 /// Tallies the build of `region` as `built`, which took `started` to make.
 pub(super) fn tally_built(
-    built: &Result<Body, String>,
+    built: &Result<Body, Refusal>,
     region: &LoopRegion,
     ending: Ending,
     started: std::time::Instant,

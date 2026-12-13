@@ -6,6 +6,7 @@
 //! takes the helper row, and an instruction with no row leaves the body at its PC.
 
 use super::admission::{Refusal, refuse};
+use crate::compiled::Refusal as BuildRefusal;
 use super::base_region::callees::{Callees, InlineBody};
 use super::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use super::base_region::{Known, RealmProof, SymbolSite};
@@ -49,8 +50,8 @@ fn indexes_typed_parameter(code: &[WideInstruction], is_typed: impl Fn(Register)
 /// record at `call_pc`, the loop's head, runs its kernel (`loop_kernel::enter_kernel`) over the running activation's
 /// registers, as the interpreter's head does, and the body's rows continue the loop from where it left them. A body
 /// running as a native callee runs it in its own frame, which the helper makes the context's
-/// (`native_frames::in_innermost_frame`), as every helper of a native callee does. A head the kernel stood down from,
-/// and a body running as a frameless leaf (whose records are its caller's), runs nothing here: the rows run the loop.
+/// (`native_frames::in_innermost_frame`), as every helper of a native callee does; a body entered as a leaf becomes its
+/// activation first (`kernel_ran`). A head the kernel stood down from runs nothing here: the rows run the loop.
 pub(super) unsafe extern "C" fn kernel_step_in_lane(
     _vm: u64,
     _residual: u64,
@@ -58,10 +59,6 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
     call_pc: u64,
 ) -> u64 {
     let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
-    // SAFETY: the payload holds the running lane context, live while the body runs.
-    if !unsafe { (*cx).leaf.call }.is_null() {
-        return super::LANE_CALL_COMPLETED;
-    }
     crate::compiled::lane_interface::in_innermost_frame(cx, || {
         // SAFETY: the context's records and registers are the running activation's (`in_innermost_frame`), and its
         // view holds `call_pc`.
@@ -345,26 +342,21 @@ pub struct ImageBody {
 }
 
 /// The base body of `function` for an AOT image, over the program and its closed-world `facts`.
-pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, String> {
+pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, BuildRefusal> {
     let _focus = quench_runtime::fallback::focus(program, function, 0);
     let body = program
         .function_get(function as usize)
-        .ok_or("no such function")?;
+        .ok_or(BuildRefusal::NoUnit)?;
     let code: Vec<WideInstruction> = body.instructions().collect();
-    reject_wasm_without_base_row(function, &code)?;
+    reject_wasm_without_base_row(&code)?;
     // The base body takes no proven call: its direct rows' image records are not wired (see
     // `image_calls`), and the lane body inlines the calls it proves itself. The base body is the
     // lane body's join target, which needs no call of its own.
     let callees = Callees::default();
-    let (length, live) = (code.len(), program.shared_register_root_masks(function));
-    let reason = if length == 0 {
-        "an empty function"
-    } else {
-        "no liveness masks"
-    };
-    let region = LoopRegion::of_whole_function(code, &[], live).ok_or_else(|| {
-        format!("function {function} ({length} instructions) has no base span: {reason}")
-    })?;
+    let live = program.shared_register_root_masks(function);
+    // No base span: an empty function, or one without liveness masks.
+    let region =
+        LoopRegion::of_whole_function(code, &[], live).ok_or(BuildRefusal::NoUnit)?;
     let constants = image_constants(program);
     let spec = image_spec(program, function, body.registers, &constants);
     // SAFETY: a proven callee names no entry cell (its record is the image's, `Callees::proven`).
@@ -382,16 +374,13 @@ pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody,
 
 /// Rejects a Wasm instruction the base body has no row for. A dense int `switch` lowers to a `WasmBranchTable`, which
 /// the base body plans as a compare tree (`Step::Switch`); every other Wasm opcode is the Wasm tiers'.
-fn reject_wasm_without_base_row(function: u32, code: &[WideInstruction]) -> Result<(), String> {
+fn reject_wasm_without_base_row(code: &[WideInstruction]) -> Result<(), BuildRefusal> {
     let planned = |instruction: &WideInstruction| {
         quench_runtime::staged::meaning_facts::denotes_branch_table(*instruction)
             || super::base_region::covers(std::slice::from_ref(instruction))
     };
     if let Some(wasm) = code.iter().find(|instruction| !planned(instruction)) {
-        return Err(format!(
-            "function {function}: the wasm instruction {:?} has no base row",
-            wasm.op()
-        ));
+        return Err(BuildRefusal::Unlowered(Some(wasm.op())));
     }
     Ok(())
 }
@@ -447,9 +436,10 @@ fn image_spec<'a>(
 /// the records in row order (`Body::records`; an image body has no builtin row, whose record names none).
 fn image_calls(
     built: &Body,
-) -> Result<Box<[(u32, u32, quench_bjit::call_record::CallRecord)]>, String> {
+) -> Result<Box<[(u32, u32, quench_bjit::call_record::CallRecord)]>, BuildRefusal> {
     if !built.records.is_empty() {
-        return Err("a base body planned a direct row".into());
+        // A base body planned a direct row, which an image body does not wire.
+        return Err(BuildRefusal::Unlowered(None));
     }
     Ok(Box::default())
 }

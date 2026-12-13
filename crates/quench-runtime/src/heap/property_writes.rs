@@ -3,13 +3,6 @@
 use super::*;
 
 impl Heap {
-    /// Lets promotion and compaction narrow plain objects' property runs: a run whose code
-    /// only the interpreter executes (`ExecutionMode::Interpreted`).
-    #[inline]
-    pub fn set_narrow_runs(&mut self, narrow: bool) {
-        self.flags.set(HeapFlags::NARROW_RUNS, narrow);
-    }
-
     /// Observes the value before writing the named object's slot.
     #[inline(always)]
     pub(super) fn note_value_slot(&mut self, object: Value, slot: usize, value: Value) {

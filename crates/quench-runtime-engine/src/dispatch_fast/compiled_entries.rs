@@ -11,8 +11,12 @@ use super::*;
 #[unsafe(export_name = "quench_lane_kernel_ran")]
 pub(crate) unsafe fn kernel_ran(cx: *mut LaneContext, ip: Ip) -> bool {
     // SAFETY: the caller's contract.
-    unsafe { loop_kernel::kernel_at((*cx).base, ip) }
-        .is_some_and(|kernel| unsafe { loop_kernel::enter_kernel(kernel, cx, (*cx).registers, ip) })
+    // A leaf's records and registers are its own, its environment the form's (`LeafForm`): the kernel reads the
+    // callee's captures, so the leaf becomes the activation its call would have pushed first, as a getter's does.
+    unsafe { loop_kernel::kernel_at((*cx).base, ip) }.is_some_and(|kernel| {
+        super::leaf_calls::materialize_running_leaf_in_lane(cx);
+        unsafe { loop_kernel::enter_kernel(kernel, cx, (*cx).registers, ip) }
+    })
 }
 const _: [unsafe fn(*mut LaneContext, Ip) -> bool; 2] = [kernel_ran, crate::compiled::lane_interface::kernel_ran];
 
