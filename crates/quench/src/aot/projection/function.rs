@@ -195,7 +195,7 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
 
 /// The first pc of each block: the function's start, every jump's target, and the pc after any instruction
 /// that does not only fall into it.
-fn leaders(code: &[WideInstruction]) -> Vec<bool> {
+pub(super) fn leaders(code: &[WideInstruction]) -> Vec<bool> {
     let mut leaders = vec![false; code.len() + 1];
     leaders[0] = true;
     for (pc, instruction) in code.iter().enumerate() {
