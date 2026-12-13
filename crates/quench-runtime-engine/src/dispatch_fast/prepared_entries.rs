@@ -27,7 +27,7 @@ pub(super) fn push_prepared_in_lane(
     args: &[Value],
 ) -> Option<Ip> {
     let window = match &shape.header {
-        Some(header) => admit_callback_header(cx, header, shape.room)?,
+        Some(header) => admit_header::<false>(cx, header, shape.room)?,
         None => admit_prepared_in_lane(cx, &shape.activation, shape.room)?,
     };
     // SAFETY: the admission pushed the activation over the window; `args` holds
@@ -69,17 +69,8 @@ pub(super) fn admit_prepared_in_lane(
     Some(at)
 }
 
-/// `admit_prepared_in_lane` of a callback's plain header (`LaneStack::push_callback_header`).
-#[inline(always)]
-pub(super) fn admit_callback_header(
-    cx: *mut LaneContext,
-    header: &CallbackHeader,
-    room: usize,
-) -> Option<*mut Value> {
-    admit_header::<false>(cx, header, room)
-}
-
-/// `admit_callback_header` and the array steps' `admit_step_header`, one body: admits the plain
+/// `admit_prepared_in_lane` of a callback's plain header (`LaneStack::push_callback_header`,
+/// `STEP` false) or an array step's (`LaneStack::push_step_header`, `STEP` true): admits the plain
 /// activation (`admits_callback`) and pushes its header over the window at the values' top, as a
 /// native's callback (`push_callback_header`) or, `STEP`, as an array step's whose entry is pushed
 /// (`push_step_header`).

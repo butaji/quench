@@ -59,11 +59,6 @@ pub fn is_make_object_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_make_object()
 }
 
-/// Whether `instruction` is a `DefineField` record (a literal's key defined on the object in `b`).
-pub fn is_define_field_opcode(instruction: WideInstruction) -> bool {
-    instruction.op().is_define_field()
-}
-
 /// Whether `instruction` makes a call or a construction, which runs code that may reach any object it holds.
 pub fn makes_call(instruction: WideInstruction) -> bool {
     let traits = instruction.op().traits();

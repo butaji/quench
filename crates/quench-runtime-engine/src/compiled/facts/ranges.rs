@@ -51,12 +51,11 @@ fn operation(
     lookup: Lookup<'_>,
     instruction: WideInstruction,
 ) -> Option<(NumberArithmetic, IntRange, IntRange)> {
-    if !super::super::meaning_compiled::is_numeric_binary(instruction) {
-        return None;
-    }
-    let operation =
-        NumberArithmetic::from_js_instruction(instruction.op(), instruction.binary_operator())?;
-    let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(lookup);
+    let (operation, _, left, right) =
+        quench_runtime::staged::meaning_facts::numeric_arithmetic_operands(
+            quench_runtime::staged::meaning::performed(instruction).as_ref(),
+        )?;
+    let [left, right] = [left, right].map(lookup);
     Some((operation, left?, right?))
 }
 
@@ -67,13 +66,13 @@ pub(crate) fn remainder_range(
     lookup: Lookup<'_>,
     instruction: WideInstruction,
 ) -> Option<IntRange> {
-    if instruction.result_flags() != 0
-        || instruction.binary_operator() != quench_runtime::vm::operations::REMAINDER
-        || !super::super::meaning_compiled::is_numeric_binary(instruction)
-    {
+    if instruction.result_flags() != 0 {
         return None;
     }
-    let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(lookup);
+    let (left, right) = quench_runtime::staged::meaning_facts::canonical_remainder_operands(
+        quench_runtime::staged::meaning::performed(instruction).as_ref(),
+    )?;
+    let [left, right] = [left, right].map(lookup);
     let (left, right) = (left?, right?);
     (left.min >= 0 && right.min > 0).then(|| IntRange {
         min: 0,

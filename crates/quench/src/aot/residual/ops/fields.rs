@@ -32,12 +32,10 @@ pub(in crate::aot::residual) fn fresh_method(
 pub(in crate::aot::residual) fn field(
     cx: &Context<'_>,
     pc: usize,
-    instruction: WideInstruction,
+    lookup: quench_runtime::bytecode::FieldLookup,
     state: &[Val],
 ) -> Result<Val, String> {
-    let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) =
-        instruction.field_lookup()
-    else {
+    let quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. } = lookup else {
         return Err("a field read by site".into());
     };
     let base = super::super::unread::read_base((cx.this, cx.registers), state, base)?;

@@ -269,8 +269,12 @@ fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Op
 /// Whether `instruction` reads the callee's `this`: a `LoadThis`, or a field read whose base is `this`.
 fn reads_receiver(instruction: WideInstruction) -> bool {
     crate::compiled::meaning_compiled::is_load_this(instruction)
-        || (crate::compiled::meaning_compiled::is_get_field(instruction)
-            && instruction.b() == FieldBase::THIS.0)
+        || matches!(
+            quench_runtime::staged::meaning_facts::read_field_lookup(
+                quench_runtime::staged::meaning::performed(instruction).as_ref()
+            ),
+            Some(FieldLookup::Atom { base, .. }) if base == FieldBase::THIS
+        )
 }
 
 /// Whether `instruction` is a plain element read of a register (`a[i]`), not returning: the emitter makes it the dense element
@@ -287,9 +291,13 @@ fn reads_plain_element(instruction: WideInstruction) -> bool {
 /// Whether `instruction` is a plain named field read of a register (`next.link`), not returning: the emitter makes it the
 /// site read with no facts (`Emitter::receiver_row`), which leaves where the cache entry does not answer.
 fn reads_plain_field(instruction: WideInstruction) -> bool {
-    crate::compiled::meaning_compiled::is_get_field(instruction)
-        && instruction.result_flags() == 0
-        && matches!(instruction.field_lookup(), Some(FieldLookup::Atom { .. }))
+    instruction.result_flags() == 0
+        && matches!(
+            quench_runtime::staged::meaning_facts::read_field_lookup(
+                crate::compiled::decoded(instruction).as_ref()
+            ),
+            Some(FieldLookup::Atom { .. })
+        )
 }
 
 /// Whether `instruction` is a named field store (`this.f = x`, `o.f = x`), not returning: the emitter makes it a site store on
