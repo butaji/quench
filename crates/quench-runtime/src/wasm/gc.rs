@@ -369,13 +369,9 @@ impl Lowering<'_> {
             Some(value) => (reference, value),
             None => (self.push()?, reference),
         };
-        // Subtype prefixes keep packed types, so the storage holds for every live object.
-        // A read carries the field's static offset in `c` (a write's `c` is unused, so 0).
-        let offset = if access == GcFieldAccess::Write {
-            0
-        } else {
-            self.static_field_offset(index, field)
-        };
+        // Subtype prefixes keep packed types, and keep each prefix field's offset, so the storage
+        // holds for every live object. A read and a write carry the field's static offset in `c`.
+        let offset = self.static_field_offset(index, field);
         let field = GcField::new(field, element_type)
             .ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
         self.emit(
