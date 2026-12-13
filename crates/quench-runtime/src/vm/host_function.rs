@@ -113,6 +113,9 @@ impl Vm {
         let name = name_override.unwrap_or(name);
         let environment = self.host_function_environment(id, data, constructible);
         let function = self.native_with_env(Native::HostFunction, environment);
+        if !constructible && name_override.is_none() && !self.host.exposes_function_properties() {
+            return Ok(function);
+        }
         // A fresh function holds neither key and no cache can name it yet, so its `length`
         // and `name` are plain shape additions.
         let length_key = PropertyKey::string(self.atom.length);

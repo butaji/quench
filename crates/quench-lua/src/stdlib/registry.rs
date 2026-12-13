@@ -187,23 +187,18 @@ pub(super) const fn runs_beside_activations(index: usize) -> bool {
     index < LUA_HOST_FUNCTIONS.len() && ((HOST_BESIDE_MASK >> index) & 1) != 0
 }
 
-/// Indices in `LUA_HOST_FUNCTIONS` used directly for stateful native closures.
-pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = HostFunctionId(56);
-pub(crate) const GMATCH_NEXT_ID: HostFunctionId = HostFunctionId(57);
+/// Resolve each static binding at compile time, including stateful closures.
+pub(super) const fn host_id(name: &str) -> HostFunctionId {
+    let mut index = 0;
+    while index < LUA_HOST_FUNCTIONS.len() {
+        if bytes_eq(LUA_HOST_FUNCTIONS[index].name.as_bytes(), name.as_bytes()) {
+            return HostFunctionId(index as u32);
+        }
+        index += 1;
+    }
+    panic!("unregistered Lua host function")
+}
 
-/// `tonumber`, whose answer for a value of a static subtype a projection derives (`base::host_tonumber`).
-pub const TONUMBER_ID: HostFunctionId = HostFunctionId(12);
-
-const _: () = assert!(bytes_eq(
-    LUA_HOST_FUNCTIONS[TONUMBER_ID.0 as usize].name.as_bytes(),
-    b"tonumber"
-));
-const _: () = assert!(bytes_eq(
-    LUA_HOST_FUNCTIONS[CO_WRAP_CALL_ID.0 as usize].name.as_bytes(),
-    b"co_wrap_call"
-));
-const _: () = assert!(bytes_eq(
-    LUA_HOST_FUNCTIONS[GMATCH_NEXT_ID.0 as usize].name.as_bytes(),
-    b"str_gmatch_next"
-));
-
+pub(crate) const CO_WRAP_CALL_ID: HostFunctionId = host_id("co_wrap_call");
+pub(crate) const GMATCH_NEXT_ID: HostFunctionId = host_id("str_gmatch_next");
+pub const TONUMBER_ID: HostFunctionId = host_id("tonumber");

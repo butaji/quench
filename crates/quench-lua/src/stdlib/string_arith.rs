@@ -14,29 +14,22 @@ enum StrArithOp {
     Pow,
 }
 
-const STRING_ARITH_HOOKS: &[(&str, &str)] = &[
-    ("__add", "\0host:qlua_str_mm_add"),
-    ("__sub", "\0host:qlua_str_mm_sub"),
-    ("__mul", "\0host:qlua_str_mm_mul"),
-    ("__div", "\0host:qlua_str_mm_div"),
-    ("__idiv", "\0host:qlua_str_mm_idiv"),
-    ("__mod", "\0host:qlua_str_mm_mod"),
-    ("__pow", "\0host:qlua_str_mm_pow"),
-    ("__unm", "\0host:qlua_str_mm_unm"),
-];
-
 pub(super) fn install_string_arith_mt(
     cx: &mut NativeContext<'_>,
-    globals: RootId,
     str_mt: RootId,
 ) -> Result<(), RootedError> {
-    for &(mm_name, host_name) in STRING_ARITH_HOOKS {
-        let kh = cx.string_rooted(host_name);
-        let fv = cx.raw_get(globals, kh);
-        let km = cx.string_rooted(mm_name);
-        cx.raw_set(str_mt, km, fv)?;
-    }
-    Ok(())
+    use super::registry::host_id;
+    const HOOKS: &[(&str, quench_runtime::HostFunctionId)] = &[
+        ("__add", host_id("str_add")),
+        ("__sub", host_id("str_sub_mm")),
+        ("__mul", host_id("str_mul")),
+        ("__div", host_id("str_div")),
+        ("__idiv", host_id("str_idiv")),
+        ("__mod", host_id("str_mod")),
+        ("__pow", host_id("str_pow")),
+        ("__unm", host_id("str_unm")),
+    ];
+    super::bind_members(cx, str_mt, HOOKS)
 }
 
 pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {

@@ -6,49 +6,34 @@ use super::helpers::{
 use quench_runtime::staged::TruthRule;
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
-pub(crate) fn install_table_and_coroutine(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
-    let tbl = cx.create_bare_object();
-    for &(pub_name, host_name) in &[
-        ("insert", "\0host:qlua_tbl_insert"),
-        ("remove", "\0host:qlua_tbl_remove"),
-        ("concat", "\0host:qlua_tbl_concat"),
-        ("sort", "\0host:qlua_tbl_sort"),
-        ("pack", "\0host:qlua_tbl_pack"),
-        ("unpack", "\0host:qlua_tbl_unpack"),
-        ("move", "\0host:qlua_tbl_move"),
-    ] {
-        bind_global_to_table(cx, globals, tbl, pub_name, host_name)?;
-    }
-    let tbl_k = cx.string_rooted("table");
-    cx.raw_set(globals, tbl_k, tbl)?;
-
-    let co = cx.create_bare_object();
-    for &(pub_name, host_name) in &[
-        ("create", "\0host:qlua_co_create"),
-        ("resume", "\0host:qlua_co_resume"),
-        ("yield", "\0host:qlua_co_yield"),
-        ("status", "\0host:qlua_co_status"),
-        ("running", "\0host:qlua_co_running"),
-        ("isyieldable", "\0host:qlua_co_isyieldable"),
-        ("wrap", "\0host:qlua_co_wrap"),
-    ] {
-        bind_global_to_table(cx, globals, co, pub_name, host_name)?;
-    }
-    let co_k = cx.string_rooted("coroutine");
-    cx.raw_set(globals, co_k, co)
-}
-
-fn bind_global_to_table(
+pub(crate) fn install_table_and_coroutine(
     cx: &mut NativeContext<'_>,
     globals: RootId,
-    tbl: RootId,
-    pub_name: &str,
-    host_name: &str,
 ) -> Result<(), RootedError> {
-    let kh = cx.string_rooted(host_name);
-    let f = cx.raw_get(globals, kh);
-    let kp = cx.string_rooted(pub_name);
-    cx.raw_set(tbl, kp, f)
+    super::library(
+        cx,
+        globals,
+        "table",
+        members!(
+            "tbl_", "insert", "remove", "concat", "sort", "pack", "unpack", "move"
+        ),
+    )?;
+    super::library(
+        cx,
+        globals,
+        "coroutine",
+        members!(
+            "co_",
+            "create",
+            "resume",
+            "yield",
+            "status",
+            "running",
+            "isyieldable",
+            "wrap"
+        ),
+    )?;
+    Ok(())
 }
 
 fn lua_len(cx: &mut NativeContext<'_>, t: RootId) -> Result<i64, RootedError> {

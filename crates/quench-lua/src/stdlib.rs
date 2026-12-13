@@ -1,5 +1,12 @@
 //! `LuaHost` runtime integration and Lua 5.4 standard library table registration.
 
+// Each member becomes a stable function ID before a realm is created.
+macro_rules! members {
+    ($prefix:literal, $($name:literal),+ $(,)?) => {
+        &[$(($name, const { super::registry::host_id(concat!($prefix, $name)) })),+]
+    };
+}
+
 pub(crate) mod base;
 pub(crate) mod base_load;
 pub(crate) mod base_pcall;
@@ -84,6 +91,10 @@ impl Host for LuaHost {
         true
     }
 
+    fn exposes_function_properties(&self) -> bool {
+        false
+    }
+
     fn functions(&self) -> &[HostFunction] {
         LUA_HOST_FUNCTIONS
     }
@@ -113,6 +124,34 @@ impl Host for LuaHost {
         package::install_package(cx, globals)?;
         Ok(())
     }
+}
+
+/// Bind functions in their owning table directly. Only public globals and
+/// helpers referenced by bytecode need a global property.
+fn bind_members(
+    cx: &mut NativeContext<'_>,
+    table: RootId,
+    members: &[(&str, quench_runtime::HostFunctionId)],
+) -> Result<(), RootedError> {
+    for &(name, id) in members {
+        let key = cx.string_rooted(name);
+        let method = cx.host_function(id)?;
+        cx.raw_set(table, key, method)?;
+    }
+    Ok(())
+}
+
+fn library(
+    cx: &mut NativeContext<'_>,
+    globals: RootId,
+    name: &str,
+    members: &[(&str, quench_runtime::HostFunctionId)],
+) -> Result<RootId, RootedError> {
+    let table = cx.create_bare_object();
+    bind_members(cx, table, members)?;
+    let key = cx.string_rooted(name);
+    cx.raw_set(globals, key, table)?;
+    Ok(table)
 }
 
 /// The global that holds the script's arguments: its name at index 0, its arguments from 1.

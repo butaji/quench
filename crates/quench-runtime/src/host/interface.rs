@@ -157,6 +157,12 @@ pub trait Host: core::any::Any {
         &[]
     }
 
+    /// Whether plain callbacks expose JavaScript's own `name` and `length`
+    /// properties. An opaque callable needs only its operation and environment.
+    fn exposes_function_properties(&self) -> bool {
+        true
+    }
+
     /// Metadata and callback projections share stable indices. Every index below
     /// this count must have a descriptor. Split catalogs may override these
     /// operations without constructing a combined address table.
