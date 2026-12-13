@@ -356,9 +356,7 @@ fn write_scalar_value(output: &mut String, instruction: WideInstruction) -> fmt:
 /// The operator and target immediates of `write_scalar_value`, falling back to the Wasm names.
 fn write_operator_scalar_value(output: &mut String, instruction: WideInstruction) -> fmt::Result {
     match instruction.op().immediate_role() {
-        ImmediateRole::BinaryOperator
-        | ImmediateRole::AdditionOperator
-        | ImmediateRole::MultiplicationOperator => {
+        role if role.is_binary_operator() => {
             write!(output, " operator={}", instruction.binary_operator())
         }
         ImmediateRole::UnaryOperator => {

@@ -31,12 +31,7 @@ pub(super) fn operator_immediate_in_bounds(
         R::BinaryOperator => {
             instruction.binary_operator() <= crate::vm::operations::LAST_BINARY_OPERATOR
         }
-        R::AdditionOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32
-        }
-        R::MultiplicationOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Multiplication as u32
-        }
+        role if let Some(code) = role.fixed_binary_operator() => instruction.binary_operator() == code,
         R::UnaryOperator => unary_operator_in_bounds(instruction.unary_operator()),
         R::FunctionNamePrefix => {
             instruction.function_name_prefix() <= super::super::super::FUNCTION_NAME_PREFIX_SETTER

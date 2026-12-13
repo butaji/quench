@@ -43,13 +43,9 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_b(),
             },
             Op::Binary => return Self::decode_binary(instruction),
-            #[cfg(not(stencil_build))]
-            Op::NumericAdd | Op::NumericMultiply => {
-                return Self::decode_numeric_arithmetic(instruction);
-            }
             Op::JumpBinaryFalse => Self::decode_compare(instruction),
             Op::IntCaseIndex => return Self::decode_int_case(instruction),
-            _ => return None,
+            op => return Self::decode_binary_of(instruction, op.immediate_role().fixed_binary_operator()?),
         })
     }
 
@@ -69,20 +65,6 @@ impl<W, P> Operation<W, P> {
             maximum,
             count,
         })))
-    }
-
-    /// `Binary` over two registers: equality as its own row, any other operator the VM's.
-    /// `NumericAdd` and `NumericMultiply`: the Number arithmetic of their own operator (`+` or `*`)
-    /// over their two operands, which `Binary` decodes to the same operation (`decode_binary`). The
-    /// opcode is its operator's (`specialized_numeric_op`), so the operator is the opcode's constant.
-    #[cfg(not(stencil_build))]
-    #[inline(always)]
-    fn decode_numeric_arithmetic(instruction: WideInstruction) -> Option<Self> {
-        let own = match instruction.op() {
-            Op::NumericAdd => oxc_ast::ast::BinaryOperator::Addition,
-            _ => oxc_ast::ast::BinaryOperator::Multiplication,
-        } as u32;
-        Self::decode_binary_of(instruction, own)
     }
 
     /// `Binary`: an arithmetic, bitwise or relation operator as its Number operation
