@@ -20,6 +20,10 @@ grep -E "^(warning|error)" "$LOG/build.log" | grep -vE "^warning: [a-z0-9_-]+@[0
 # by row family, which only shrinks (tools/build-cost.baseline).
 tools/build-cost.py report --profile experiment --log "$LOG/cost.log" --baseline tools/build-cost.baseline || fail "engine text rose"
 
+# Hot layout: the trained link order must still name the functions of this build (tools/link-order.sh retrains it),
+# or the linker lays the hot code out by chance and the binary's resident pages grow.
+tools/check-link-order.sh target/experiment/quench crates/quench/link/x86_64-linux.order || fail "link order stale"
+
 flock "$LOCK" cargo test --profile test-cycle -j3 -p quench-runtime --test staged_guards > "$LOG/guards.log" 2>&1
 grep -q "test result: ok" "$LOG/guards.log" || { cat "$LOG/guards.log"; fail "staged_guards"; }
 
