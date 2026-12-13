@@ -52,6 +52,19 @@ pub struct PendingOsrRegion {
     pub call_frame: (u16, Invalidation),
 }
 
+/// What a loop region's lowering and code generation came to: the plan it took (an index of
+/// `PendingOsrRegion::directs`), the Stable facts and roots its code folded, its CLIF text where
+/// dumps are on, and its code.
+pub struct LoopLowered {
+    plan: usize,
+    stable: StableFacts,
+    roots: quench_runtime::folded_roots::FoldedRoots,
+    clif: Option<String>,
+    /// The row table of the code (`link::row_map`), empty unless dumping.
+    rows: String,
+    code: Result<Vec<u8>, NativeCompileRejection>,
+}
+
 /// What a background loop-region compile came to.
 pub enum OsrCompile {
     Done(Box<CompiledOsrRegion>),
