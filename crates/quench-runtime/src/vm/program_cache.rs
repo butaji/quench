@@ -88,13 +88,8 @@ impl Vm {
             method_base: self.method.caches.len(),
             object_base: self.shape.object.len(),
         });
-        let fields = usize::from(sites.fields);
-        self.field.caches.extend_empty(fields);
+        self.field.extend_all(usize::from(sites.fields));
         self.field_caches_moved();
-        self.field.megamorphic_indices.extend_empty(fields);
-        self.field.add_indices.extend_empty(fields);
-        self.field.inherited_indices.extend_empty(fields);
-        self.field.accessor_indices.extend_empty(fields);
         self.method.caches.extend_empty(sites.methods);
         self.shape.object.extend_empty(sites.objects);
     }
@@ -108,15 +103,12 @@ impl Vm {
     /// at once, and again on reuse, where only the sites recorded since are written.
     pub(in crate::vm) fn empty_cache_ranges(&mut self, layout: ProgramCacheLayout) {
         let fields = layout.field_base..layout.field_base + usize::from(layout.sites.fields);
-        self.field.caches.empty_range(fields.clone());
-        self.field.add_indices.empty_range(fields.clone());
-        self.field.megamorphic_indices.empty_range(fields.clone());
-        self.field.inherited_indices.empty_range(fields.clone());
+        self.field.empty_range_all(fields.clone());
+        // The hint probes are a table of their own, which a program's range may not reach.
         let probes = &mut self.field.holder_hints.probes;
         if fields.end <= probes.len() {
-            probes.empty_range(fields.clone());
+            probes.empty_range(fields);
         }
-        self.field.accessor_indices.empty_range(fields);
         self.method
             .caches
             .empty_sites(layout.method_base..layout.method_base + layout.sites.methods);
@@ -374,10 +366,8 @@ impl Vm {
                 let atom = self.intern_atom(&program.atoms[index]);
                 debug_assert_eq!(atom as usize, index);
             }
-            program.atoms = crate::bytecode::AtomTable::shared(
-                self.atom.sequence.clone(),
-                program.atoms.len(),
-            );
+            program.atoms =
+                crate::bytecode::AtomTable::shared(self.atom.sequence.clone(), program.atoms.len());
             return program;
         }
         let map: Vec<Atom> = (0..program.atoms.len())

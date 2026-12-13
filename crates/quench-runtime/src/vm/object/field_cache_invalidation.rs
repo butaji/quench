@@ -44,26 +44,17 @@ impl Vm {
     /// Empties the per-site cache tables: the sites written since the last reset where they were
     /// tracked, else every site, which starts the tracking (`field_cache_writes`).
     fn reset_field_cache_tables(&mut self) {
-        match &mut self.field.cache_writes {
-            Some(sites) => {
-                for &site in sites.iter() {
-                    let site = site as usize;
-                    self.field.caches.set(site, EMPTY_CACHE);
-                    self.field.add_indices.set(site, NO_FIELD_ADD_SET);
-                    self.field
-                        .megamorphic_indices
-                        .set(site, NO_MEGAMORPHIC_FIELD);
-                    self.field.inherited_indices.set(site, NO_INHERITED_FIELD);
-                    self.field.accessor_indices.set(site, NO_ACCESSOR_FIELD);
+        // The written sites are taken out while they reset, so the tables can be borrowed whole.
+        match self.field.cache_writes.take() {
+            Some(mut sites) => {
+                for &site in &sites {
+                    self.field.reset_site(site as usize);
                 }
                 sites.clear();
+                self.field.cache_writes = Some(sites);
             }
             None => {
-                self.field.caches.reset();
-                self.field.add_indices.reset();
-                self.field.megamorphic_indices.reset();
-                self.field.inherited_indices.reset();
-                self.field.accessor_indices.reset();
+                self.field.reset_all();
                 self.field.cache_writes = Some(Vec::new());
             }
         }

@@ -178,23 +178,15 @@ impl Vm {
 
     /// Resets the property-access caches of `program`'s sites and the inherited, accessor and add tables.
     fn reset_field_caches(&mut self, program: &Rc<ResidualProgram>) {
-        self.field.caches =
-            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
+        self.field
+            .replace_all(usize::from(program.cache_sites.capacity()));
         self.field.cache_writes = Some(Vec::new());
         program.prime_loop_decoding();
         self.heap.dependencies_mut().clear_inherited();
-        self.field.inherited_indices =
-            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.field.accessor_indices =
-            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.field.accessors.clear();
-        self.field.add_indices =
-            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.field.add_sets.clear();
         self.field.keyed_adds.clear();
         self.field.add_chains.clear();
-        self.field.megamorphic_indices =
-            site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
         self.field.megamorphic.clear();
         self.field.stubs.clear();
         self.field.holder_hints.clear();
