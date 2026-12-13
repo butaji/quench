@@ -149,7 +149,7 @@ fn closure_set(
     for function in functions.iter().copied() {
         let this = receiver_this(cx, state, instruction, function)?;
         out.calls.push((function, arguments.to_vec(), this, None));
-        returns = returns.join(&returns_of(cx, function));
+        returns = returns.join(&returns_of(cx, function), &cx.facts.run.lattice);
     }
     Ok(returns)
 }
@@ -447,7 +447,7 @@ fn pop(
                     Some(RANK_INT32 | crate::aot::residual::kinds::RANK_OPTIONAL)
                 ) =>
         {
-            Ok(values.join(&Val::Undefined))
+            Ok(values.join(&Val::Undefined, &cx.facts.run.lattice))
         }
         Some(values) => Err(format!("a pop of values of {values:?}")),
     }

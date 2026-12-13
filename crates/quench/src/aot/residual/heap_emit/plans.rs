@@ -206,10 +206,12 @@ impl Emitter<'_, '_> {
                 store: Some(self.field_store(state, instruction)?),
                 ..ClosedPlans::default()
             }),
-            Decoder::Proved if kinds::raises_unbound(instruction) => Ok(ClosedPlans {
-                unbound: Some(self.reference_error(pc, instruction.atom_index())?),
-                ..ClosedPlans::default()
-            }),
+            Decoder::Proved if self.context().facts.run.raises_unbound(instruction) => {
+                Ok(ClosedPlans {
+                    unbound: Some(self.reference_error(pc, instruction.atom_index())?),
+                    ..ClosedPlans::default()
+                })
+            }
             Decoder::Names if instruction.op().loads_name() => Ok(ClosedPlans::default()),
             Decoder::Names
                 if instruction.defined_register().is_some()

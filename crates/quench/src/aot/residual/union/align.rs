@@ -134,9 +134,9 @@ pub(in crate::aot::residual) fn widen_shared(facts: &mut Facts, classes: &[u32])
             .filter_map(|class| facts.field(*class, atom))
             .map(|(_, kind)| *kind)
             .collect();
-        let joined = kinds
-            .iter()
-            .fold(Val::Unset, |joined, kind| joined.join(kind));
+        let joined = kinds.iter().fold(Val::Unset, |joined, kind| {
+            joined.join(kind, &facts.run.lattice)
+        });
         if alike(&kinds, &joined) || !widens(&kinds, &joined) {
             continue;
         }

@@ -46,7 +46,7 @@ pub(in crate::aot::residual) fn store_field(
     let atom = instruction.atom_index();
     if !matches!(value, Val::Method(_)) {
         if let Some(home) = this_home(cx, atom) {
-            if store_this_field(state, home, instruction, &value) {
+            if store_this_field(state, home, instruction, (&value, &cx.facts.run)) {
                 return Ok(());
             }
         }
@@ -78,7 +78,13 @@ pub(in crate::aot::residual) fn store_named_key(
         return Err("a store of a union's method".into());
     }
     let target = register(state, instruction.register_b())?;
-    store_into(cx, target, atom, &value.join(&Val::Undefined), facts)?;
+    store_into(
+        cx,
+        target,
+        atom,
+        &value.join(&Val::Undefined, &cx.facts.run.lattice),
+        facts,
+    )?;
     Ok(true)
 }
 
@@ -89,10 +95,10 @@ fn store_this_field(
     state: &mut [Val],
     home: usize,
     instruction: WideInstruction,
-    value: &Val,
+    (value, run): (&Val, &super::Run),
 ) -> bool {
     // The store ends the bounds that held to the field's last value.
-    super::super::kinds::unbind(state, home);
+    super::super::kinds::unbind(run, state, home);
     // A store through `this` is the field's value from here on, published where another can read it.
     if this_atom(instruction).is_some() {
         state[home] = *value;
@@ -100,7 +106,7 @@ fn store_this_field(
         return true;
     }
     // A store through another reference may be to `this`: the field holds either.
-    state[home] = state[home].join(value);
+    state[home] = state[home].join(value, &run.lattice);
     false
 }
 

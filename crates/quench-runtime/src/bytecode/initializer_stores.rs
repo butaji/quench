@@ -3,12 +3,14 @@ use super::{Constant, FieldLookup, OperandKind, Register, Traits, WideInstructio
 use smallvec::SmallVec;
 
 /// A store of an initializing body (`Function::initializer_stores`): the field `atom`, at
-/// cache site `site`, takes `value`.
+/// cache site `site`, takes `value`. A private field's store names its private name's home,
+/// the class home the body reads from its closure (a `LoadCapture` immediate), and has no site.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InitializerStore {
     pub atom: u32,
     pub site: u16,
     pub value: InitializerValue,
+    pub home: Option<u32>,
 }
 
 /// What an initializer store gives its field.
@@ -129,6 +131,11 @@ impl Temporaries {
         Some(length)
     }
 
+    /// Forgets what `register` held: a record the model does not take wrote it.
+    pub(super) fn forget(&mut self, register: Register) {
+        self.0.retain(|(written, _)| *written != register);
+    }
+
     /// What temporary `register` holds, if one of these wrote it last.
     pub(super) fn value(&self, register: Register) -> Option<InitializerValue> {
         self.0
@@ -245,6 +252,7 @@ fn nested_read_store(
             atom: set.imm(),
             site: set.c(),
             value: InitializerValue::Construct(read),
+            home: None,
         },
         pc + 1,
     ))
@@ -286,6 +294,7 @@ fn nested_construct_store(
             atom: set.imm(),
             site: set.c(),
             value: InitializerValue::Construct(construct),
+            home: None,
         },
         store + 1,
     ))

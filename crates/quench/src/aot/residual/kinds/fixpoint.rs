@@ -83,7 +83,13 @@ pub(super) fn propagate(
             continue;
         };
         let state = &*trails::narrowed(&bounded, rels);
-        enter(&mut points, (pc, next), state, rels, after, &mut held)?;
+        enter(
+            &mut points,
+            (pc, next),
+            (state, rels),
+            (after, &cx.facts.run.lattice),
+            &mut held,
+        )?;
     }
     Ok(held)
 }
@@ -93,9 +99,8 @@ pub(super) fn propagate(
 fn enter(
     points: &mut Points<'_>,
     (pc, next): (usize, usize),
-    state: &[Val],
-    rels: &LeTable,
-    after: &[Val],
+    (state, rels): (&[Val], &LeTable),
+    (after, lattice): (&[Val], &Lattice),
     held: &mut Option<usize>,
 ) -> Result<(), String> {
     let (work, states, tables, heads) = points;
@@ -108,7 +113,7 @@ fn enter(
         (pc, next),
         states.reached(next).then(|| &tables[next]),
     );
-    let (changed, exact) = join_edge(states, heads, (pc, next), state);
+    let (changed, exact) = join_edge(states, heads, (pc, next), state, lattice);
     if changed | table.is_some() {
         work.push(next);
         *held = (exact && std::ptr::eq(state, after)).then_some(next);
@@ -137,11 +142,12 @@ fn join_edge(
     heads: &crate::aot::residual::heads::Heads,
     (pc, next): (usize, usize),
     state: &[Val],
+    lattice: &Lattice,
 ) -> (bool, bool) {
-    let combine: fn(&Val, &Val) -> Val = if next <= pc {
-        Val::head_join
+    let combine = if next <= pc {
+        Widen::head(lattice)
     } else {
-        Val::hull
+        Widen::hull(lattice)
     };
     match heads.entered_once(next) {
         true => {

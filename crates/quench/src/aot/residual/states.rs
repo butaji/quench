@@ -196,7 +196,7 @@ impl States {
         &mut self,
         pc: usize,
         state: &[Val],
-        combine: fn(&Val, &Val) -> Val,
+        combine: crate::aot::residual::kinds::Widen<'_>,
     ) -> (bool, bool) {
         match &self.points[pc] {
             Point::Unreached => (self.set(pc, state), (true, true)).1,
@@ -211,7 +211,7 @@ impl States {
         &mut self,
         pc: usize,
         state: &[Val],
-        combine: fn(&Val, &Val) -> Val,
+        combine: crate::aot::residual::kinds::Widen<'_>,
     ) -> (bool, bool) {
         let checkpoint = self.spacing > 1 && self.checkpoint(pc) == pc;
         let Point::Whole(kept) = &mut self.points[pc] else {
@@ -223,7 +223,7 @@ impl States {
             if same(kept, incoming) {
                 continue;
             }
-            let joined = combine(kept, incoming);
+            let joined = combine.kinds(kept, incoming);
             exact &= same(&joined, incoming);
             if !same(&joined, kept) {
                 if checkpoint {
@@ -237,7 +237,12 @@ impl States {
     }
 
     /// `join` of a point kept as its changes, in one walk of its checkpoint's state beside them.
-    fn join_changed(&mut self, pc: usize, state: &[Val], combine: fn(&Val, &Val) -> Val) -> bool {
+    fn join_changed(
+        &mut self,
+        pc: usize,
+        state: &[Val],
+        combine: crate::aot::residual::kinds::Widen<'_>,
+    ) -> bool {
         let Point::Changed(old) = std::mem::take(&mut self.points[pc]) else {
             unreachable!("a changed point joins its changes");
         };
@@ -335,10 +340,10 @@ fn rebased(changed: &[(u32, Val)], moved: &[(u32, Val)], new: &[Val]) -> Box<[(u
 /// What a slot keeping `kept` holds once `incoming` joins it by `combine`; both joins are idempotent, so a slot that
 /// arrives as it is kept stays.
 #[inline(always)]
-fn joined(kept: &Val, incoming: &Val, combine: fn(&Val, &Val) -> Val) -> Val {
+fn joined(kept: &Val, incoming: &Val, combine: crate::aot::residual::kinds::Widen<'_>) -> Val {
     match same(kept, incoming) {
         true => *kept,
-        false => combine(kept, incoming),
+        false => combine.kinds(kept, incoming),
     }
 }
 

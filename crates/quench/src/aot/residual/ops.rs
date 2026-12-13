@@ -233,7 +233,7 @@ fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val
         Val::Unset => Ok(Val::Unset),
         Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) | Val::NumberOptional(_) => {
             let values = super::union::union_values(cx.facts, sites)?;
-            Ok(values.join(&Val::Undefined))
+            Ok(values.join(&Val::Undefined, &cx.facts.run.lattice))
         }
         other => Err(format!("an element of a union of arrays at {other:?}")),
     }
@@ -314,7 +314,7 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
         .ok()
         .filter(|slot| *slot != super::kinds::UNHELD)
         .unwrap_or(super::kinds::UNHELD);
-    super::kinds::note_holder(held);
+    cx.facts.run.note_holder(held);
     held
 }
 

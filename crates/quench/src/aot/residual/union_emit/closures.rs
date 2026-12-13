@@ -16,9 +16,7 @@ impl Emitter<'_, '_> {
             return Err("a closure set in no word".into());
         };
         let this = self.this_word(state, instruction.register_c())?;
-        let returns = functions.iter().fold(Val::Unset, |kind, function| {
-            kind.join(&self.returns_of(*function))
-        });
+        let returns = self.returns_of_each(functions);
         let (tag, record) = self.decoded(word, functions)?;
         let merge = self.merge(&returns);
         let (last, tested) = functions
@@ -41,6 +39,14 @@ impl Emitter<'_, '_> {
             self.join_arm(held, &self.returns_of(*function), &returns, merge)?;
         }
         Ok(self.merged(merge, &returns))
+    }
+
+    /// The join of what `functions` return.
+    fn returns_of_each(&self, functions: &[u32]) -> Val {
+        let lattice = &self.module.analysis.facts.run.lattice;
+        functions.iter().fold(Val::Unset, |kind, function| {
+            kind.join(&self.returns_of(*function), lattice)
+        })
     }
 
     /// The object word register `receiver` holds as a call's `this`, `None` where its kind is no object.
