@@ -35,7 +35,9 @@ pub(super) const BARE: bool = cfg!(all(
 ));
 
 /// The projection's object of a program, or why it refuses it.
-pub(super) type Built = Result<Vec<u8>, String>;
+pub(super) type Built = Result<Pending, String>;
+
+pub(super) use tier::Pending;
 
 /// The object of the script `entry` lowered for `target`.
 pub(super) fn program_object(
@@ -48,10 +50,11 @@ pub(super) fn program_object(
     }
     use quench_rows::Projection;
     let program = specialized(entry)?;
+    let contract = tier::ImageContract::of(&program)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
     let regions = tier::regions(&program);
     let mut aot = tier::Aot { program: &program, target, path: path.display().to_string() };
-    aot.project_program(&regions, &tier::ClosedWorld)
+    aot.project_program(&regions, &contract)
 }
 
 /// Links the projection's object `built` to an image at `output`: whether it did; `report` names why not.
@@ -142,7 +145,7 @@ impl Cached {
     }
 
     /// Links `object` to the cached image.
-    fn link(&self, object: &[u8]) -> Result<(), String> {
+    fn link(&self, object: &Pending) -> Result<(), String> {
         let work = self.directory.join(format!("work-{}", std::process::id()));
         std::fs::create_dir_all(&work).map_err(|error| error.to_string())?;
         let staged = work.join("image");
