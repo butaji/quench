@@ -79,8 +79,8 @@ export -f profile_one
 target/experiment/symbol-order "$binary" "$work/hashed.order" --sets "$profiles"/*.out
 fi
 
-# The start's block, first and between two marks (`start_text::populate` maps it
-# in one call): every function a warm start of a file entry executes once it maps its startup
+# The start's block, first and between two marks (`host::start_text`), packed so the start
+# touches few code pages: every function a warm start of a file entry executes once it maps its startup
 # image (`host::startup_image`), under --no-jit and in default mode. The image is built beside
 # the executable by the first eligible run.
 start="$work/start"
@@ -106,7 +106,7 @@ for entry in hello.cjs hello.mjs; do
 done
 target/experiment/symbol-order "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
 target/experiment/symbol-order "$start/bin/quench" "$work/interpreter.order" --sets "$start/profiles"/no-jit-*.out
-# The Lua start's code (`StartSpan::Lua`): every function a Lua start executes under --no-jit.
+# The Lua start's code (between the Lua marks): every function a Lua start executes under --no-jit.
 printf 'print(1)\n' >"$start/hello.lua"
 start_run hello.lua valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
     --cachegrind-out-file="$start/lua.out" "$start/bin/quench" --no-jit 2>/dev/null
@@ -123,7 +123,7 @@ target/experiment/symbol-order "$start/bin/quench" "$work/lua-run.order" --sets 
 # (tools/ordered-ld/ld.lld resolves them in each link).
 unhash() { sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$@" | { grep -v '^quench_[a-z_]*start_text_' || true; } | awk '!seen[$0]++'; }
 for set in start interpreter lua lua-run; do unhash "$work/$set.order" >"$work/$set.names"; done
-# Each start's span (`process_start::StartSpan`) is one run of the order: the block holds the code
+# Each start's span (its marks in `host::start_text`) is one run of the order: the block holds the code
 # only the JIT's JavaScript start runs, then what the interpreter's runs and no Lua start does, then
 # what both run; after the block, the code only a Lua start runs, then a Lua program's.
 only() { grep -vxFf "$2" "$1" || true; }
