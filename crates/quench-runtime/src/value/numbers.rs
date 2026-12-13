@@ -19,9 +19,10 @@ impl Value {
     pub(crate) fn number_inline(value: f64) -> Self {
         let integer = truncate_to_i32(value);
         let back = f64::from(integer);
-        // Ordered and unequal (`fcmp one`, one `ucomisd` and `jne`): a non-integral double,
-        // never NaN, stored as its bits with no further test. Equal or unordered is left.
-        if back != value {
+        // Ordered and unequal (`fcmp one`): a non-integral double, never NaN, stored as its bits
+        // with no further test. Equal or unordered is left. `!=` would be unordered-or-unequal
+        // (`fcmp une`) and store a NaN's own bits, which may be a tagged word.
+        if back < value || back > value {
             return Self(value.to_bits());
         }
         if value.is_nan() {

@@ -40,5 +40,6 @@ fn a_loop_reaches_its_header_with_both_definitions() {
     let reseeded = solve(4, 3, &[1], &transfer, &successors, true);
     assert_eq!(reseeded.row(3), &[1]);
     assert!(!reseeded.reached.contains(3));
-    assert_eq!(members(reseeded.row(0)).collect::<Vec<_>>(), [0, 2]);
+    // Row 3's own definition (bit 3) reaches row 0 through its edge.
+    assert_eq!(members(reseeded.row(0)).collect::<Vec<_>>(), [0, 2, 3]);
 }

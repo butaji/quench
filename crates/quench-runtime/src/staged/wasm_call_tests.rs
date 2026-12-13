@@ -113,14 +113,14 @@ fn an_indirect_target_checks_the_index_then_an_unequal_signature_for_null_then_r
     assert_eq!(
         probe.log,
         [
+            format!("constant I64 {}", expected.word()),
+            format!("constant I64 {}", CanonicalSignature::NULL.word()),
             "constant I64 1".to_owned(),
             "range".to_owned(),
             "trap UndefinedElement".to_owned(),
             "signature".to_owned(),
             "element".to_owned(),
-            format!("constant I64 {}", expected.word()),
             "unless equal".to_owned(),
-            format!("constant I64 {}", CanonicalSignature::NULL.word()),
             "Equal I64".to_owned(),
             "trap UninitializedElement".to_owned(),
             "accepts".to_owned(),

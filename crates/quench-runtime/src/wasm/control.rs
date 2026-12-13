@@ -364,7 +364,7 @@ impl Lowering<'_> {
     }
 
     fn else_arm(&mut self) -> Result<(), Diagnostic> {
-        // The wasmparser reader checks that `else` closes an `if` arm.
+        // The frontend's validator (quench-wasm `decode`) proved that `else` closes an `if` arm.
         let control = self.controls.last().expect("validated: else inside an if");
         let Kind::If(IfArm::Then { false_jump }) = control.kind else {
             unreachable!("validated: else closes an if arm")
