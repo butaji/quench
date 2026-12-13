@@ -6,6 +6,7 @@ use super::*;
 #[path = "../case_chain_derivation.rs"]
 mod derivation;
 pub(crate) use derivation::{CaseChain, install_case_chains, requicken_chain};
+use quench_runtime::staged::case_select::step_case_select_of;
 
 script_handler! {
     /// The first record of a case chain (`CaseChain`): continues at the selected case's body, or
@@ -14,10 +15,10 @@ script_handler! {
     fn case_chain_head<>(cx, r, ip, i, view) {
         // SAFETY: the record names its view's live chain (`install_case_chains`).
         let chain = unsafe { &*(i.mode as *const CaseChain) };
-        if let Some((case, distance)) = chain.select(unsafe { vm(cx) }, r.get(chain.disc)) {
-            chain.load_values(r, case);
-            // SAFETY: each distance names a record of the view (`CaseChain::at`).
-            next!(cx, r, unsafe { ip.offset(distance) }, Carried::script_in(cx, view))
+        let mut stage = derivation::ChainStage { chain, vm: unsafe { vm(cx) }, r };
+        if let Some(case) = step_case_select_of(&mut stage) {
+            // SAFETY: each target names a record of the view (`CaseChain::at`).
+            next!(cx, r, unsafe { ip.offset(chain.target(case)) }, Carried::script_in(cx, view))
         }
         chain.pending.set(chain.pending.get() + 1);
         if chain.pending.get() >= derivation::MAX_PENDING_RUNS {
