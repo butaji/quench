@@ -314,7 +314,7 @@ pub(super) fn holder(cx: &Context<'_>, pc: usize, register: u16) -> u16 {
         .ok()
         .filter(|slot| *slot != super::kinds::UNHELD)
         .unwrap_or(super::kinds::UNHELD);
-    super::kinds::note_holder(held);
+    cx.facts.run.note_holder(held);
     held
 }
 

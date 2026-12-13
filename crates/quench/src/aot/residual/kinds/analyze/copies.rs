@@ -26,8 +26,8 @@ type Retry = (
 
 impl Rounds {
     /// Adds the enumerations and overwrites the last solve proved (`proved`): whether it added one.
-    fn proved(&mut self) -> bool {
-        proved(&mut self.enumerations, &mut self.overwrites)
+    fn proved(&mut self, run: &crate::aot::residual::heap::Run) -> bool {
+        proved(run.take_proved(), &mut self.enumerations, &mut self.overwrites)
     }
 }
 
@@ -37,7 +37,6 @@ fn begin_solve(
     program: &mut ResidualProgram,
     host: Host,
 ) -> std::rc::Rc<crate::aot::residual::heap::Run> {
-    crate::aot::residual::kinds::HOLDERS.with(|holders| holders.borrow_mut().clear());
     let instructions: usize = (0..program.function_count())
         .map(|index| program.function(index).instructions().count())
         .sum();
@@ -50,6 +49,7 @@ fn begin_solve(
 fn bodies_of_round(
     program: &mut ResidualProgram,
     rounds: &mut Rounds,
+    run: &crate::aot::residual::heap::Run,
 ) -> (
     crate::aot::residual::bodies::Bodies,
     Vec<crate::aot::residual::enumerate::Enumeration>,
@@ -68,8 +68,7 @@ fn bodies_of_round(
     }
     let kept = crate::aot::residual::enumerate::carried(&bodies, &rounds.enumerations);
     let count = bodies.count();
-    crate::aot::residual::enumerate::take();
-    crate::aot::residual::overwritten::take();
+    run.take_proved();
     (bodies, kept, count)
 }
 
@@ -84,7 +83,7 @@ pub(super) fn analyze_copies(
     let mut rounds = Rounds::default();
     let first = loop {
         let mut splits = Vec::new();
-        let (bodies, kept, count) = bodies_of_round(program, &mut rounds);
+        let (bodies, kept, count) = bodies_of_round(program, &mut rounds, &run);
         match analyze_bodies(
             program,
             bodies.overwriting(&rounds.overwrites),
@@ -107,7 +106,7 @@ pub(super) fn analyze_copies(
             Err(reason) if run.exhausted() && run.lattice.boxes() => {
                 return Err(reason);
             }
-            Err(_) if !run.exhausted() && rounds.proved() => {}
+            Err(_) if !run.exhausted() && rounds.proved(&run) => {}
             Err(reason) => retry_solve(&mut rounds, (splits, kept, count), reason, &run)?,
         }
     };
@@ -169,7 +168,7 @@ fn finish(
     {
         return Err("a store adds a key to an object a for-in enumerated".into());
     }
-    let reproved = crate::aot::residual::overwritten::take();
+    let reproved = first.facts.run.take_proved().overwrites;
     if !rounds.overwrites.iter().all(|o| reproved.contains(o)) {
         return Err("a literal default the solve held dead no callee overwrote".into());
     }

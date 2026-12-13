@@ -6,7 +6,7 @@ use quench_runtime::staged::call_activation::step_activation_of;
 
 #[path = "field_activations/private_names.rs"]
 mod private_names;
-pub(crate) use private_names::{hint_private_field, private_brand_in_lane, private_site_in_lane};
+pub(crate) use private_names::{hint_private_field, hinting_private_field, private_brand_in_lane, private_site_in_lane};
 
 /// A lane `GetField` whose read meets the accessor its site cached
 /// (`Vm::cached_field_getter`): the getter runs as a frameless activation of the read's
@@ -258,20 +258,7 @@ pub(super) unsafe fn field_base_in_lane(
     }
 }
 
-/// One `GetField` step of `field_value_in_lane`: a private name's at its site, any other name's
-/// through the field caches (`LaneFrame::cached_read`).
-#[inline(always)]
-pub(super) fn private_field_slot_in_lane(
-    cx: *mut LaneContext,
-    ip: Ip,
-    code: &ResidualProgram,
-    object: Value,
-    atom: quench_runtime::bytecode::Atom,
-) -> Option<usize> {
-    private_field_slot_at_in_lane(cx, ip.addr(), code, object, atom)
-}
-
-/// `private_field_slot_in_lane` at site `site`: a record's address, or an address inside it for
+/// The slot of `object`'s private field `atom` at site `site`: a record's address, or an address inside it for
 /// a nested read's step (`lane_field_value`), which no other record's site can be. A site
 /// whose name belongs to a class evaluated once (`PrivateClasses::unique_name`) answers from
 /// the receiver's shape alone, before the running function's scope is found.

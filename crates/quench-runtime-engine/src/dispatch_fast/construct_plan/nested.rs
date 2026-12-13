@@ -21,7 +21,7 @@ pub(crate) fn nested_root_holds(vm: &mut Vm, nested: &NestedField) -> bool {
     capture_value(vm, nested.env, nested.capture) == Some(nested.root)
 }
 
-fn capture_value(vm: &mut Vm, env: Value, capture: u32) -> Option<Value> {
+pub(super) fn capture_value(vm: &mut Vm, env: Value, capture: u32) -> Option<Value> {
     let (slots, root) =
         vm.walked_capture_slots(env, false, ImmediateLayout::capture_depth(capture))?;
     // SAFETY: as `Vm::walked_capture_slots`; nothing below collects.
@@ -134,6 +134,7 @@ pub(crate) fn finish_forwarded_in_lane(
     let applied = add_initializer_fields_in_lane(
         vm,
         code,
+        env,
         this,
         function,
         argument,

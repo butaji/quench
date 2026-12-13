@@ -347,7 +347,7 @@ impl<'a, 'o> Solver<'a, 'o> {
             crate::aot::residual::heap::called_out(&self.cx, &mut caught, &mut self.out.facts);
         }
         if let Some(slot) = thrown_slot(handler, self.cx.registers) {
-            unbind(&mut caught, slot);
+            unbind(&self.cx.facts.run, &mut caught, slot);
             *caught
                 .get_mut(slot)
                 .ok_or("a thrown value past the frame")? = thrown;
