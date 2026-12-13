@@ -245,7 +245,7 @@ pub(super) fn json_escape_needed(byte: u8) -> bool {
 
 /// Whether a string's unescaped run ends at `unit`: its closing quote, an escape, or a
 /// control unit, which a JSON string may not hold unescaped.
-#[inline(always)]
+#[inline]
 pub(super) const fn ends_string_run(unit: u16) -> bool {
     unit == JSON_QUOTE || unit == JSON_ESCAPE || unit < JSON_UNESCAPED_START
 }

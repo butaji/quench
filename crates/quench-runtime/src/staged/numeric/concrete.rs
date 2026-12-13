@@ -3,7 +3,7 @@
 
 use super::*;
 
-#[inline(always)]
+#[inline]
 fn int32(word: u64) -> i32 {
     word as u32 as i32
 }
@@ -188,11 +188,11 @@ impl NumericStage for super::super::Concrete {
     fn i32_is_negative(&mut self, value: u64) -> bool {
         int32(value) < 0
     }
-    #[inline(always)]
+    #[inline]
     fn both(&mut self, a: bool, b: bool) -> bool {
         a && b
     }
-    #[inline(always)]
+    #[inline]
     fn either(&mut self, a: bool, b: bool) -> bool {
         a || b
     }

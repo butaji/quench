@@ -161,7 +161,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         };
         unsafe { vm(self.cx) }.wasm_export_result(value, result)
     }
-    #[inline(always)]
+    #[inline]
     fn caller_returns(call: &PendingGeneralCall) -> bool {
         call.returns
     }

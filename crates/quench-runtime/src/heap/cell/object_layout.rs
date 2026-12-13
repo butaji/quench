@@ -44,7 +44,7 @@ impl Object {
 
     /// The interned layout id (`heap::layouts`): equal ids mean equal prototype links, flags,
     /// shapes and storage forms, so one compare proves what comparing each would.
-    #[inline(always)]
+    #[inline]
     pub fn layout_id(&self) -> u32 {
         self.layout
     }

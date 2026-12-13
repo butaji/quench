@@ -461,7 +461,7 @@ impl Admission {
 
 impl std::ops::Index<usize> for ScriptTargets {
     type Output = ScriptCallTarget;
-    #[inline(always)]
+    #[inline]
     fn index(&self, index: usize) -> &ScriptCallTarget {
         &self.entries[index]
     }

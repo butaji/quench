@@ -51,7 +51,7 @@ impl Parts {
         usize::from(self.shape & COUNT_MASK)
     }
 
-    #[inline(always)]
+    #[inline]
     fn has_number(&self) -> bool {
         self.shape >> NUMBER_SHIFT != NO_NUMBER
     }

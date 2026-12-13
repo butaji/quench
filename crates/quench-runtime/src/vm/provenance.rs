@@ -357,7 +357,7 @@ impl Vm {
 
     /// Whether a named read of `atom` can enter prototype lookup mode: the function
     /// information keys `name` and `length`. Fixed per read site, so a site may decide it once.
-    #[inline(always)]
+    #[inline]
     pub fn reads_function_info(&self, atom: Atom) -> bool {
         atom == self.atom.runtime.name || atom == self.atom.length
     }

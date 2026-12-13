@@ -140,19 +140,19 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     /// The lane context of the row's pure operators, where it takes them (`lane_arith_frame!`).
-    #[inline(always)]
+    #[inline]
     pub(super) fn operators(&self) -> Option<*mut LaneContext> {
         self.operators
     }
 
     /// The steady decisions the row carries (`lane_arith_frame!`).
-    #[inline(always)]
+    #[inline]
     pub(super) fn decisions(&self) -> Option<Decisions> {
         self.decisions
     }
 
     /// Whether the record's form proved its register operands int32 (`lane_arith_frame!`).
-    #[inline(always)]
+    #[inline]
     pub(super) fn operands_int(&self) -> bool {
         self.operands_int
     }

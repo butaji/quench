@@ -31,17 +31,17 @@ impl ActivationView {
         }
     }
     /// The caller's call record, which its return completes.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn call(&self) -> Ip {
         self.call
     }
     /// The caller's records base.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn caller_base(&self) -> Ip {
         self.caller_base
     }
     /// What its completion carries (`SidePayload`).
-    #[inline(always)]
+    #[inline]
     pub(crate) fn payload(&self) -> SidePayload {
         self.payload
     }

@@ -195,7 +195,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     /// A method site's list (`Arguments::List`, `CallMethod`/`CallThisMethod` only): no lane
     /// handler runs those records (`other_handler` names neither), so no call row reaches here. A
     /// method call `o.m(x)` is a register `Call` whose receiver is `c`, which `call_entry` admits.
-    #[inline(always)]
+    #[inline]
     fn call_list(&self, _list: quench_runtime::staged::RegisterList) -> Option<&[Register]> {
         None
     }
@@ -208,7 +208,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     }
 
     /// A method site's load (`Callee::Method`): as `call_list`, no call row runs a method site.
-    #[inline(always)]
+    #[inline]
     fn call_method(
         &mut self,
         _stage: &mut Concrete,
@@ -222,7 +222,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
 
     /// A construction's receiver: no call row runs a construction (`CONSTRUCT` has no protocol row), and
     /// `call_entry` answers `Helper` for `Receiver::Allocated`.
-    #[inline(always)]
+    #[inline]
     fn call_receiver(&mut self, _stage: &mut Concrete, _constructor: u64) -> Option<u64> {
         None
     }

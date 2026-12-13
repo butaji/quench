@@ -44,7 +44,7 @@ mod machine {
     pub(super) fn abs(value: f64) -> f64 {
         value.abs()
     }
-    #[inline(always)]
+    #[inline]
     pub(super) fn constant(value: f64) -> f64 {
         value
     }
@@ -107,7 +107,7 @@ mod machine {
     pub(super) fn abs(value: f64) -> f64 {
         value.abs()
     }
-    #[inline(always)]
+    #[inline]
     pub(super) fn constant(value: f64) -> f64 {
         value
     }

@@ -249,15 +249,15 @@ impl NumberBitwise {
 impl NumberBitwiseStage<i32> for I32BitwiseStage {
     type Output = i32;
 
-    #[inline(always)]
+    #[inline]
     fn and(&mut self, left: i32, right: i32) -> Self::Output {
         left & right
     }
-    #[inline(always)]
+    #[inline]
     fn or(&mut self, left: i32, right: i32) -> Self::Output {
         left | right
     }
-    #[inline(always)]
+    #[inline]
     fn xor(&mut self, left: i32, right: i32) -> Self::Output {
         left ^ right
     }
@@ -278,7 +278,7 @@ impl NumberBitwiseStage<i32> for I32BitwiseStage {
 impl NumberBitwise {
     /// Whether the int32 `bits` an operation computed are its Number: all but a zero-fill
     /// shift above `i32::MAX`, whose Number is its unsigned bits.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn keeps_int32(self, bits: i32) -> bool {
         self != Self::ShiftRightUnsigned || bits >= 0
     }
@@ -307,12 +307,12 @@ crate::projection!(NumberF64Stage => Concrete);
 impl NumberUnaryStage<f64> for NumberF64Stage {
     type Output = f64;
 
-    #[inline(always)]
+    #[inline]
     fn plus(&mut self, value: f64) -> Self::Output {
         value
     }
 
-    #[inline(always)]
+    #[inline]
     fn negate(&mut self, value: f64) -> Self::Output {
         -value
     }
@@ -343,22 +343,22 @@ pub(crate) fn number_truthiness<T: Copy, S: NumberTruthinessStage<T>>(
 impl NumberTruthinessStage<f64> for NumberF64Stage {
     type Predicate = bool;
 
-    #[inline(always)]
+    #[inline]
     fn zero(&mut self) -> f64 {
         0.0
     }
 
-    #[inline(always)]
+    #[inline]
     fn equal(&mut self, left: f64, right: f64) -> Self::Predicate {
         left == right
     }
 
-    #[inline(always)]
+    #[inline]
     fn not_equal(&mut self, left: f64, right: f64) -> Self::Predicate {
         left != right
     }
 
-    #[inline(always)]
+    #[inline]
     fn and(&mut self, left: Self::Predicate, right: Self::Predicate) -> Self::Predicate {
         left && right
     }
@@ -371,27 +371,27 @@ crate::projection!(PartialOrderStage => Concrete);
 impl<T: PartialOrd> NumberRelationStage<T> for PartialOrderStage {
     type Output = bool;
 
-    #[inline(always)]
+    #[inline]
     fn equal(&mut self, left: T, right: T) -> Self::Output {
         left == right
     }
-    #[inline(always)]
+    #[inline]
     fn not_equal(&mut self, left: T, right: T) -> Self::Output {
         left != right
     }
-    #[inline(always)]
+    #[inline]
     fn less_than(&mut self, left: T, right: T) -> Self::Output {
         left < right
     }
-    #[inline(always)]
+    #[inline]
     fn less_equal(&mut self, left: T, right: T) -> Self::Output {
         left <= right
     }
-    #[inline(always)]
+    #[inline]
     fn greater_than(&mut self, left: T, right: T) -> Self::Output {
         left > right
     }
-    #[inline(always)]
+    #[inline]
     fn greater_equal(&mut self, left: T, right: T) -> Self::Output {
         left >= right
     }

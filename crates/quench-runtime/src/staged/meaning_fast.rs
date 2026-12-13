@@ -143,8 +143,10 @@ pub fn is_compare_jump_of<W, P>(operation: Option<&Operation<W, P>>, operator: u
     )
 }
 
-/// `operation` with the comparison and operands of a comparison jump rewritten by `rewrite`; any other operation,
-/// and no operation, passes unchanged.
+/// `operation` with the comparison and operands of a comparison jump rewritten by `rewrite`; any other operation
+/// is none. A caller holds a record proved a comparison jump of the rewritten comparison (its instance was taken
+/// for that), so no other operation can reach its step: answering none prunes every other row from the instance,
+/// which keeps only the rewritten comparison's arm.
 pub fn compare_jump_with<W, P>(
     operation: Option<Operation<W, P>>,
     rewrite: impl FnOnce(Comparison, Operand, Operand) -> (Comparison, Operand, Operand),
@@ -164,7 +166,7 @@ pub fn compare_jump_with<W, P>(
                 negate,
             })
         }
-        other => other,
+        _ => None,
     }
 }
 

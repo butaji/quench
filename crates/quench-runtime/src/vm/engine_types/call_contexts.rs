@@ -361,14 +361,14 @@ pub const NATIVE_ROOT_CAPACITY: usize = 65536;
 
 impl std::ops::Deref for CallContext {
     type Target = CallContextFields;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &CallContextFields {
         &self.head
     }
 }
 
 impl std::ops::DerefMut for CallContext {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut CallContextFields {
         &mut self.head
     }

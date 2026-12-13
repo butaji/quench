@@ -10,7 +10,7 @@ use crate::bytecode::Register;
 pub trait AllocationFrame<S: Stage>: Frame<S> {
     /// The heap value `allocation` makes, defined into `destination`; `None` where the frame
     /// has no allocator for it or the value is the general path's (a due collection).
-    #[inline(always)]
+    #[inline]
     fn allocate_value(
         &mut self,
         _stage: &mut S,
@@ -24,7 +24,7 @@ pub trait AllocationFrame<S: Stage>: Frame<S> {
     /// Define element `index` of the literal array `array` as `value` (`Operation::DefineElement`):
     /// the VM's definition into a fresh hole. `None` where the frame has no definer or the
     /// definition is the general path's.
-    #[inline(always)]
+    #[inline]
     fn define_element(
         &mut self,
         _stage: &mut S,

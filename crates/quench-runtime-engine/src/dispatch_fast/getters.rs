@@ -164,7 +164,7 @@ impl<'a> LaneGetter<'a> {
 impl<'a> GetterCall<Concrete> for LaneGetter<'a> {
     type Answer = LaneGetterAnswer<'a>;
     type Out = Result<(Registers, Ip), Ip>;
-    #[inline(always)]
+    #[inline]
     fn answers(&mut self) -> &mut LaneGetterAnswer<'a> {
         &mut self.answer
     }

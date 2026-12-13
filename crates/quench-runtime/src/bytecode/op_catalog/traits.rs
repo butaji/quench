@@ -353,7 +353,7 @@ impl Traits {
     /// the interpreter into native code. Tagged: `TierPrologue`, `BodyEntry`.
     pub(crate) const LANE_RECORD: Self = Self(0, 1 << 23);
 
-    #[inline(always)]
+    #[inline]
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0 || self.1 & other.1 != 0
     }

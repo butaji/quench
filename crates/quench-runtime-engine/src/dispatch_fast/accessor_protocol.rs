@@ -16,7 +16,7 @@ pub(crate) struct AccessorCall {
 }
 
 impl AccessorCall {
-    #[inline(always)]
+    #[inline]
     pub(crate) fn of(cx: *mut LaneContext) -> Self {
         Self { cx }
     }

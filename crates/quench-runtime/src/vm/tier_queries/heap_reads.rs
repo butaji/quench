@@ -11,7 +11,7 @@ pub struct HeapReads<'a>(pub(super) &'a Heap);
 
 impl<'a> HeapReads<'a> {
     /// The view of `heap`, for the runtime's own readers.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn of(heap: &'a Heap) -> Self {
         Self(heap)
     }

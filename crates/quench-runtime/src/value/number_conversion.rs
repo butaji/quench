@@ -24,7 +24,7 @@ pub(super) fn truncate_to_i32(value: f64) -> i32 {
 }
 
 #[cfg(not(target_arch = "x86_64"))]
-#[inline(always)]
+#[inline]
 pub(super) fn truncate_to_i32(value: f64) -> i32 {
     value as i32
 }
@@ -64,7 +64,7 @@ fn truncate_to_i64(value: f64) -> i64 {
 }
 
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-#[inline(always)]
+#[inline]
 fn truncate_to_i64(value: f64) -> i64 {
     value as i64
 }

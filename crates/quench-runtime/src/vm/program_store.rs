@@ -228,17 +228,17 @@ impl ProgramId {
         u32::try_from(index).ok().map(Self)
     }
 
-    #[inline(always)]
+    #[inline]
     fn index(self) -> usize {
         self.0 as usize
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn raw(self) -> u32 {
         self.0
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }

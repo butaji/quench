@@ -23,7 +23,7 @@ impl<const LEAF: u8> LaneScriptReturn<LEAF> {
 impl<const LEAF: u8> quench_runtime::staged::call_return::ScriptReturn for LaneScriptReturn<LEAF> {
     type Value = Value;
     type Returned = (Registers, Ip);
-    #[inline(always)]
+    #[inline]
     fn leaf(&self) -> bool {
         LEAF != NOT_LEAF
     }

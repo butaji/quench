@@ -15,11 +15,11 @@ macro_rules! word_stage_ops {
         fn add(&mut self, a: u64, b: u64) -> u64 {
             a.wrapping_add(b)
         }
-        #[inline(always)]
+        #[inline]
         fn or(&mut self, a: u64, b: u64) -> u64 {
             a | b
         }
-        #[inline(always)]
+        #[inline]
         fn and(&mut self, a: u64, b: u64) -> u64 {
             a & b
         }
@@ -27,7 +27,7 @@ macro_rules! word_stage_ops {
         fn shr(&mut self, a: u64, b: u64) -> u64 {
             a.wrapping_shr(b as u32)
         }
-        #[inline(always)]
+        #[inline]
         fn imm_word(&mut self, imm: u64) -> u64 {
             imm
         }
@@ -35,7 +35,7 @@ macro_rules! word_stage_ops {
         fn mul_imm(&mut self, a: u64, imm: impl Into<u64>) -> u64 {
             a.wrapping_mul(imm.into())
         }
-        #[inline(always)]
+        #[inline]
         fn eq(&mut self, a: u64, b: u64) -> bool {
             a == b
         }
@@ -43,7 +43,7 @@ macro_rules! word_stage_ops {
         fn sar32_imm(&mut self, a: u64, shift: u32) -> u64 {
             u64::from(((a as u32 as i32) >> shift) as u32)
         }
-        #[inline(always)]
+        #[inline]
         fn ult(&mut self, a: u64, b: u64) -> bool {
             a < b
         }
@@ -51,7 +51,7 @@ macro_rules! word_stage_ops {
         fn sub(&mut self, a: u64, b: u64) -> u64 {
             a.wrapping_sub(b)
         }
-        #[inline(always)]
+        #[inline]
         fn select(&mut self, cond: bool, then: u64, otherwise: u64) -> u64 {
             if cond { then } else { otherwise }
         }
@@ -59,11 +59,11 @@ macro_rules! word_stage_ops {
         fn not(&mut self, cond: bool) -> bool {
             !cond
         }
-        #[inline(always)]
+        #[inline]
         fn any(&mut self, a: bool, b: bool) -> bool {
             a | b
         }
-        #[inline(always)]
+        #[inline]
         fn pick(&mut self, cond: bool, then: bool, otherwise: bool) -> bool {
             if cond { then } else { otherwise }
         }
@@ -74,7 +74,7 @@ macro_rules! word_stage_ops {
                 f64::from_bits(bits),
             )
         }
-        #[inline(always)]
+        #[inline]
         fn constant(&mut self, bits: u64) -> u64 {
             bits
         }
@@ -102,7 +102,7 @@ macro_rules! word_stage_ops {
         fn load_f64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
             self.read::<u64>(base, offset)
         }
-        #[inline(always)]
+        #[inline]
         fn f64_from_bits(&mut self, bits: u64) -> u64 {
             bits
         }

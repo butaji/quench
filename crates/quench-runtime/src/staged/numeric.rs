@@ -138,7 +138,7 @@ pub use stage::NumericStage;
 mod concrete;
 
 #[cfg(stencil_build)]
-#[inline(always)]
+#[inline]
 fn constant_number(_value: crate::Value) -> Option<f64> {
     None
 }

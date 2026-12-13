@@ -32,7 +32,7 @@ impl<W: Copy> ArrayRecord<W> {
         )))
     }
     /// The proved record.
-    #[inline(always)]
+    #[inline]
     pub fn record(self) -> W {
         self.0
     }

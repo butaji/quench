@@ -100,27 +100,27 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
         Value::integer(word as u32 as i32).to_bits()
     }
 
-    #[inline(always)]
+    #[inline]
     fn miss(&self) {}
 
-    #[inline(always)]
+    #[inline]
     fn int_fact(&self) -> InterpreterFact {
         InterpreterFact::Value
     }
 
     /// The interpreter's registers hold tagged words, so a Number is defined as its boxed word.
-    #[inline(always)]
+    #[inline]
     fn tagged_number_fact(&self) -> Option<InterpreterFact> {
         Some(InterpreterFact::Value)
     }
 
-    #[inline(always)]
+    #[inline]
     fn number_fact(&self) -> InterpreterFact {
         InterpreterFact::Double
     }
 
     /// The interpreter takes the VM's general operator in place: a Number row its words leave is the VM's.
-    #[inline(always)]
+    #[inline]
     fn general_operators(&self) -> bool {
         true
     }
@@ -149,13 +149,13 @@ impl ArithFrame<Concrete> for InterpreterFrame<'_> {
 
 impl ElementFrame<Concrete> for InterpreterFrame<'_> {
     /// The interpreter takes the VM's named and keyed stores in place, where a store row's plan leaves them.
-    #[inline(always)]
+    #[inline]
     fn general_stores(&self) -> bool {
         true
     }
 
     /// The interpreter takes the VM's named and indexed reads in place, where a read row's plan leaves them.
-    #[inline(always)]
+    #[inline]
     fn general_loads(&self) -> bool {
         true
     }

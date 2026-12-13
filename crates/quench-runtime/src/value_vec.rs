@@ -262,7 +262,7 @@ impl ValueVec {
         (self.start, self.auxiliary)
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn from_parts(start: u32, auxiliary: u32) -> Self {
         Self { start, auxiliary }
     }
@@ -322,7 +322,7 @@ impl ValueVec {
     }
 
     /// Whether its values are a narrow run (`NARROW_FORM`).
-    #[inline(always)]
+    #[inline]
     pub(crate) fn is_narrow(self) -> bool {
         self.auxiliary & NARROW_FORM != 0
     }

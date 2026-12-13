@@ -125,12 +125,12 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     }
 
     /// An operator row always carries the lane's steady decisions.
-    #[inline(always)]
+    #[inline]
     fn decisions(&self) -> Option<Decisions> {
         Some(Decisions(self.cx))
     }
 
-    #[inline(always)]
+    #[inline]
     fn operands_int(&self) -> bool {
         self.operands_int
     }
@@ -194,7 +194,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for Operator
     }
 
     /// The host read is the row's miss sibling.
-    #[inline(always)]
+    #[inline]
     fn reads_index_host(&self) -> bool {
         false
     }
@@ -225,12 +225,12 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorF
         Some(unsafe { vm(self.cx) }.heap_reads().live_object_records() as u64)
     }
 
-    #[inline(always)]
+    #[inline]
     fn reads_any_backing(&self) -> bool {
         true
     }
 
-    #[inline(always)]
+    #[inline]
     fn typed_values(&self) -> bool {
         true
     }

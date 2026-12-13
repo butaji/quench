@@ -259,7 +259,7 @@ impl RegionAnalysisFailure {
 
 impl Records {
     /// The first record.
-    #[inline(always)]
+    #[inline]
     pub fn base(&self) -> Ip {
         self.first
     }

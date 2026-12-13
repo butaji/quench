@@ -95,13 +95,13 @@ impl Value {
 
     /// The value's encoding, which a snapshot writes as is: it restores every heap index the
     /// value names at the same index (`crate::snapshot`).
-    #[inline(always)]
+    #[inline]
     pub const fn to_bits(self) -> u64 {
         self.0
     }
 
     /// A value `to_bits` gave, read back from a snapshot of the same heap layout.
-    #[inline(always)]
+    #[inline]
     pub fn from_bits(bits: u64) -> Self {
         Self(bits)
     }
@@ -127,7 +127,7 @@ impl Value {
     /// whose result depends on a NaN operand only through being a NaN (float
     /// arithmetic and comparison). A boxed payload's bits are a quiet NaN, so
     /// such an operator sees a NaN exactly where the payload is one.
-    #[inline(always)]
+    #[inline]
     pub const fn float_bits64(self) -> u64 {
         self.0
     }
@@ -150,7 +150,7 @@ impl Value {
     }
 
     /// The 32-bit payload of a slot whose Wasm type is statically i32 or f32.
-    #[inline(always)]
+    #[inline]
     pub const fn wasm_bits32(self) -> u32 {
         self.0 as u32
     }
