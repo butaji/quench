@@ -200,6 +200,20 @@ pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
     (hasher.finish() >> shift) as usize
 }
 
+/// The entry a (shape id, atom or key) pair maps to in a direct-mapped table of `1 << bits`
+/// entries: the packed word `shape << 32 | key` times the 64-bit golden-ratio multiplier, its top
+/// `bits` bits (Fibonacci hashing: one multiply, every input bit reaches the top bits). Every
+/// table keyed by a shape and an atom shares this index, so each site chooses only its size.
+#[inline(always)]
+pub(crate) const fn shape_key_index(shape: u32, key: u32, bits: u32) -> usize {
+    debug_assert!(bits > 0 && bits < u64::BITS);
+    (((shape as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
+        >> (u64::BITS - bits)) as usize
+}
+
+/// `shape_key_index`'s odd multiplier: 2^64 over the golden ratio.
+const SHAPE_KEY_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+
 impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
     #[inline(always)]
     fn index(shape: u32, key: K) -> usize {

@@ -350,7 +350,7 @@ impl Vm {
         {
             return false;
         }
-        let index = keyed_add_index(shape, atom);
+        let index = shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS);
         let cache = self.field.keyed_adds[index];
         if cache.source_shape != shape || cache.atom != atom || self.is_global_object(object) {
             return false;
@@ -415,7 +415,7 @@ impl Vm {
             return;
         };
         let guarded = self.guarded_field_add(&guard);
-        self.field.keyed_adds[keyed_add_index(shape, atom)] = FieldAddCache {
+        self.field.keyed_adds[shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS)] = FieldAddCache {
             atom,
             source_shape: shape,
             target_shape,

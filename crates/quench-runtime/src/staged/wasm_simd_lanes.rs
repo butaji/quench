@@ -349,23 +349,20 @@ pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
     result
 }
 
-/// `left` and `right`'s bytes, `left` first, selected by `indices` (each taken modulo 32).
+/// `left` and `right`'s bytes, `left` first, selected by `indices` (each taken modulo 32): an index
+/// below 16 names a byte of `left`, the rest of `right`. The bytes are indexed, not shifted out of
+/// the 128-bit words, so each selected byte is one load.
 #[inline(always)]
-pub(crate) fn shuffle(left: u128, right: u128, indices: u128) -> u128 {
-    let mut result = 0;
+pub(crate) fn shuffle(left: u128, right: u128, indices: [u8; crate::wasm::V128_BYTES]) -> u128 {
+    let sources = [left.to_le_bytes(), right.to_le_bytes()];
+    let mut bytes = [0u8; crate::wasm::V128_BYTES];
     let mut index = 0;
-    while index < V128_BYTES {
-        let at = ((indices >> (u8::BITS * index)) as u8) & SHUFFLE_INDEX_MASK;
-        let source = if u32::from(at) < V128_BYTES {
-            left
-        } else {
-            right
-        };
-        let byte = (source >> (u8::BITS * u32::from(at & (V128_BYTES as u8 - 1)))) as u8;
-        result |= u128::from(byte) << (u8::BITS * index);
+    while index < crate::wasm::V128_BYTES {
+        let at = (indices[index] & SHUFFLE_INDEX_MASK) as usize;
+        bytes[index] = sources[at >> 4][at & 15];
         index += 1;
     }
-    result
+    u128::from_le_bytes(bytes)
 }
 
 /// Each source lane (`source` bits wide) converted by the scalar rule into a `result`-bit lane; the

@@ -2,16 +2,6 @@
 
 use super::*;
 
-/// The `Vm::keyed_adds` entry of an add of `atom` to a receiver of `shape`: the high bits of
-/// their Fx hash.
-#[inline]
-pub(super) fn keyed_add_index(shape: u32, atom: Atom) -> usize {
-    use std::hash::Hasher;
-    let mut hasher = rustc_hash::FxHasher::default();
-    hasher.write_u64(u64::from(shape) << u32::BITS | u64::from(atom));
-    (hasher.finish() >> (u64::BITS - crate::vm::field_entries::KEYED_ADD_INDEX_BITS)) as usize
-}
-
 /// Whether the prototype `holder` has the exact shape `shape` a field cache recorded for a
 /// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
 /// shape no other object shares, so a match is never a namespace and needs no test of it.

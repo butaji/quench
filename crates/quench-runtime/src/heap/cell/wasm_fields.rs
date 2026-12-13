@@ -71,6 +71,13 @@ impl WasmGcFields {
         Some(self.0.as_mut_ptr().wrapping_add(offset))
     }
 
+    /// The slot of the struct field at the static payload `offset` (`ObjectLayout::offset`), without the
+    /// layout lookup: the lowering's offset is the same in every subtype, which keeps its prefix. `None`
+    /// past the payload. Valid until the payload is dropped or replaced.
+    pub(crate) fn slot_at(&mut self, offset: usize) -> Option<*mut u8> {
+        (offset < self.0.len()).then(|| self.0.as_mut_ptr().wrapping_add(offset))
+    }
+
     /// Stores the bits `bits` (the stored form of the value, `GcField::raw_of`) at field or element
     /// `index` of `layout`, which the caller has checked against the layout.
     pub(crate) fn put(&mut self, layout: &ObjectLayout, index: usize, field: GcField, bits: u64) {
@@ -134,6 +141,11 @@ impl WasmGcFields {
         }
         let offset = layout.offset(index)?;
         Some(self.0.as_ptr().wrapping_add(offset))
+    }
+
+    /// The address of the struct field at the static payload `offset`, for a read (`slot_at`).
+    pub(crate) fn address_at(&self, offset: usize) -> Option<*const u8> {
+        (offset < self.0.len()).then(|| self.0.as_ptr().wrapping_add(offset))
     }
 
     pub(crate) fn allocated_bytes(&self) -> usize {

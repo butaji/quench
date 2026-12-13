@@ -155,7 +155,7 @@ pub struct FieldSites {
     pub(super) add_chains: crate::heap::InternedChains,
     /// Adds a keyed `[[Set]]` of a string naming an atom made (`Vm::keyed_add_hit`): a keyed
     /// site's keys vary, so the entries are shared, indexed by source shape and atom
-    /// (`keyed_add_index`); cleared with the field caches.
+    /// (`shape_key_index`); cleared with the field caches.
     pub(super) keyed_adds: lazy_table::LazyEntries<FieldAddCache, KEYED_ADD_ENTRIES>,
     pub(super) megamorphic_indices: site_table::CacheSiteTable<u32>,
     /// The cache sites whose per-site entries (`field_caches`, `megamorphic_field_indices`,
@@ -172,6 +172,55 @@ pub struct FieldSites {
     /// id, so a collection that sweeps that prototype drops the hint's value, and one that
     /// renumbers shapes every hint.
     pub(super) holder_hints: PrototypeHints,
+}
+
+/// Runs `$body` on each per-site table of `$sites` (a `FieldSites`), in layout order, with
+/// `$table` bound to the table and `$empty` to its empty entry (`_` where unused). This is the
+/// one list of the tables: the destructuring names every field, so a new field must be listed
+/// here, as a table or as `_`.
+macro_rules! each_field_site_table {
+    ($sites:expr, |$table:ident, $empty:pat_param| $body:expr) => {{
+        let FieldSites {
+            caches,
+            add_indices,
+            megamorphic_indices,
+            inherited_indices,
+            accessor_indices,
+            accessors: _,
+            add_sets: _,
+            add_chains: _,
+            keyed_adds: _,
+            cache_writes: _,
+            megamorphic: _,
+            stubs: _,
+            holder_hints: _,
+        } = $sites;
+        {
+            let $table = caches;
+            let $empty = EMPTY_CACHE;
+            $body
+        }
+        {
+            let $table = add_indices;
+            let $empty = NO_FIELD_ADD_SET;
+            $body
+        }
+        {
+            let $table = megamorphic_indices;
+            let $empty = NO_MEGAMORPHIC_FIELD;
+            $body
+        }
+        {
+            let $table = inherited_indices;
+            let $empty = NO_INHERITED_FIELD;
+            $body
+        }
+        {
+            let $table = accessor_indices;
+            let $empty = NO_ACCESSOR_FIELD;
+            $body
+        }
+    }};
 }
 
 impl FieldSites {
@@ -192,6 +241,37 @@ impl FieldSites {
             stubs: Default::default(),
             holder_hints: Default::default(),
         }
+    }
+
+    /// Empties the entry of `site` in every per-site table, to that table's empty entry.
+    pub(super) fn reset_site(&mut self, site: usize) {
+        each_field_site_table!(self, |table, empty| table.set(site, empty));
+    }
+
+    /// Empties every per-site table.
+    pub(super) fn reset_all(&mut self) {
+        each_field_site_table!(self, |table, _| table.reset());
+    }
+
+    /// Drops the entries and mapping of every per-site table.
+    pub(super) fn clear_all(&mut self) {
+        each_field_site_table!(self, |table, _| table.clear());
+    }
+
+    /// Replaces every per-site table with `len` empty entries.
+    pub(super) fn replace_all(&mut self, len: usize) {
+        each_field_site_table!(self, |table, _| *table =
+            site_table::CacheSiteTable::with_empty(len));
+    }
+
+    /// Appends `additional` empty entries to every per-site table.
+    pub(super) fn extend_all(&mut self, additional: usize) {
+        each_field_site_table!(self, |table, _| table.extend_empty(additional));
+    }
+
+    /// Empties the entries of `range` in every per-site table.
+    pub(super) fn empty_range_all(&mut self, range: std::ops::Range<usize>) {
+        each_field_site_table!(self, |table, _| table.empty_range(range.clone()));
     }
 }
 

@@ -10,6 +10,7 @@
 //! epoch. A key the shape holds keeps its symbol alive.
 
 use super::property_key::PropertyKey;
+use super::shape_memo::shape_key_index;
 use super::{Value, Vm};
 
 /// Direct-mapped entries: a power of two. Node's streams and Fastify's request and reply
@@ -88,10 +89,6 @@ const ANSWER_HOPS_SHIFT: u32 = 24;
 const ANSWER_FIELD_MASK: u64 = 0xf;
 /// A tag keeps the key above its layout.
 const TAG_KEY_SHIFT: u32 = 32;
-/// The index's hash: the layout xor the key rotated, times this odd multiplier, its high bits.
-const INDEX_TAG_ROTATE: u32 = 16;
-const INDEX_HASH_MULTIPLIER: u32 = 0x9E37_79B1;
-const INDEX_HASH_SHIFT: u32 = 20;
 
 impl FactEntry {
     #[inline(always)]
@@ -144,7 +141,7 @@ impl FactEntries {
     #[inline(always)]
     fn slot(&self, index: usize) -> Option<&std::cell::Cell<FactEntry>> {
         // SAFETY: the mapping holds `SYMBOL_LOAD_PROOF_ENTRIES` entries, zero bits empty ones,
-        // and `index` is masked to that range by `SymbolLoadProofs::index`.
+        // and `index` is masked to that range by `shape_key_index`.
         self.base
             .get()
             .map(|base| unsafe { &*base.as_ptr().add(index) })
@@ -215,17 +212,12 @@ struct SiteOwnRead {
 }
 
 impl SymbolLoadProofs {
-    #[inline(always)]
-    fn index(layout: u32, key32: u32) -> usize {
-        ((layout ^ key32.rotate_left(INDEX_TAG_ROTATE)).wrapping_mul(INDEX_HASH_MULTIPLIER)
-            >> INDEX_HASH_SHIFT) as usize
-    }
-
     /// The answer a proof for `key` on a receiver of `layout` holds.
     #[inline(always)]
     pub(super) fn answer(&self, layout: u32, key: PropertyKey) -> Option<SymbolLoadAnswer> {
         let key32 = key.key32()?;
-        let entry = self.entries.slot(Self::index(layout, key32))?.get();
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let entry = self.entries.slot(index)?.get();
         if entry.tag != FactEntry::tag(layout, key32) {
             return None;
         }
@@ -236,7 +228,8 @@ impl SymbolLoadProofs {
     /// generic load makes, an own slot answered from it at once.
     #[inline(always)]
     pub(super) fn word(&self, layout: u32, key32: u32) -> Option<FactWord> {
-        let entry = self.entries.slot(Self::index(layout, key32))?.get();
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let entry = self.entries.slot(index)?.get();
         (entry.tag == FactEntry::tag(layout, key32)).then_some(FactWord(entry.answer))
     }
 
@@ -245,7 +238,11 @@ impl SymbolLoadProofs {
     #[inline(always)]
     pub(super) fn holder(&self, layout: u32, key32: u32) -> Option<u32> {
         self.entries
-            .holder(Self::index(layout, key32))
+            .holder(shape_key_index(
+                layout,
+                key32,
+                SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros(),
+            ))
             .map(std::cell::Cell::get)
     }
 
@@ -290,7 +287,7 @@ impl SymbolLoadProofs {
             Some(base) => *base,
             None => self.entries.allocate(),
         };
-        let index = Self::index(layout, key32);
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
         // SAFETY: `index` is below the mapping's entry count.
         unsafe { &*base.as_ptr().add(index) }.set(FactEntry {
             tag: FactEntry::tag(layout, key32),
@@ -318,7 +315,7 @@ impl SymbolLoadProofs {
             Some(base) => *base,
             None => self.entries.allocate(),
         };
-        let index = Self::index(layout, key32);
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
         let tag = FactEntry::tag(layout, key32);
         // SAFETY: `index` is below the mapping's entry count.
         let entry = unsafe { &*base.as_ptr().add(index) };
