@@ -110,6 +110,7 @@ const INTRINSIC_NAMES: &[(&[u8], HostIntrinsic)] = &[
     (b"assert", HostIntrinsic::ReturnMultiIfFirstHolds),
     (b"__qlua_take_extra", HostIntrinsic::TakeExtraReturns),
     (b"__qlua_take_extra1", HostIntrinsic::TakeFirstExtraReturn),
+    (b"__qlua_pack_tail", HostIntrinsic::PackTrailingReturns),
     (b"next", HostIntrinsic::RawNext),
     (b"math_abs", HostIntrinsic::ExactAbs),
     (b"math_ceil", HostIntrinsic::ExactCeil),

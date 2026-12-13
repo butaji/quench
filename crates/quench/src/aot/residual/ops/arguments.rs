@@ -2,6 +2,7 @@
 //! argument by index, and a call that forwards them (`f.apply(t, arguments)`).
 
 use super::*;
+use quench_runtime::bytecode::Register;
 
 /// The argument count of the function `cx` is in (`Argc`): `None` where no call has reached it.
 fn argument_count(cx: &Context<'_>) -> Result<Option<usize>, String> {
@@ -92,12 +93,12 @@ pub(super) fn arguments_length(cx: &Context<'_>) -> Result<Val, String> {
 pub(super) fn argument_get(
     cx: &Context<'_>,
     state: &[Val],
-    instruction: WideInstruction,
+    index_register: Register,
 ) -> Result<Val, String> {
     let Some(count) = argument_count(cx)? else {
         return Ok(Val::Unset);
     };
-    let index = match register(state, instruction.register_b())? {
+    let index = match register(state, index_register)? {
         Val::Int(index) => index,
         Val::Unset => return Ok(Val::Unset),
         other => return Err(format!("an argument index of {other:?}")),

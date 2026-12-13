@@ -2,14 +2,14 @@
 //! registers, constants and lookups here, once, from the staged decode, never from its raw fields.
 
 use crate::bytecode::{FieldLookup, Operand, Register, Traits, WideInstruction};
-use crate::staged::meaning::{Meaning, means};
+use crate::staged::meaning::{Meaning, means, performed};
 use crate::staged::numeric::{
     ArithmeticMode, ArithmeticOperation, BitwiseOperation, IncDecOperation, IntCaseOperation,
     RemainderOperation, ToNumericOperation,
 };
 use crate::staged::protocol_classes::ClassStep;
 use crate::staged::{Comparison, NumberOperation, Operation, Protocol};
-use crate::vm::operations::{NumberArithmetic, NumberBitwise};
+use crate::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// The comparison and operands a decoded comparison jump (`CompareJump`) makes, where `operation` is one.
 pub fn compared_operands<W, P>(
@@ -24,6 +24,16 @@ pub fn compared_operands<W, P>(
         }) => Some((*comparison, *left, *right)),
         _ => None,
     }
+}
+
+/// The Number relation a comparison jump's operator names (`==` included) and its operands, where `instruction` is one.
+pub fn compared_relation_operands(
+    instruction: WideInstruction,
+) -> Option<(NumberRelation, Operand, Operand)> {
+    let (_, left, right) =
+        compared_operands(crate::staged::meaning::performed(instruction).as_ref())?;
+    let relation = NumberRelation::from_operator(instruction.binary_operator_field())?;
+    Some((relation, left, right))
 }
 
 /// The case slot a dense switch's `IntCase` writes, where `operation` is one.
@@ -163,6 +173,18 @@ pub fn awaited_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Reg
     }
 }
 
+/// The value and destination registers of a decoded plain `yield` (`Suspension::Yield`), where `operation` is one.
+pub fn yield_parts<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, Register)> {
+    match operation {
+        Some(Operation::Suspend {
+            kind: crate::staged::Suspension::Yield { .. },
+            value,
+            destination,
+        }) => Some((*value, *destination)),
+        _ => None,
+    }
+}
+
 /// The register a decoded `Return` returns, where `operation` is one.
 pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
     match operation {
@@ -175,6 +197,35 @@ pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Re
 /// needs the tier's pool (`Operation::LoadConst`), so an analysis without one reads the index.
 pub fn loaded_constant_index(instruction: WideInstruction) -> Option<usize> {
     means(instruction, Meaning::LoadConst).then(|| instruction.constant_index())
+}
+
+/// The register an `arguments[i]` read takes its index from (`ArgumentGet`), where `operation` is one.
+pub fn argument_index<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::ArgumentGet { index, .. }) => Some(*index),
+        _ => None,
+    }
+}
+
+/// The destination and local slot of a checked local read (`LoadLocalChecked`), where `operation` is one.
+pub fn loaded_local_slot<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, u16)> {
+    match operation {
+        Some(Operation::LoadLocalChecked {
+            destination, slot, ..
+        }) => Some((*destination, *slot)),
+        _ => None,
+    }
+}
+
+/// The operator and the two operand registers of a binary operator record (`Binary`), where `instruction` is one.
+pub fn binary_operator_operands(instruction: WideInstruction) -> Option<(u32, Operand, Operand)> {
+    means(instruction, Meaning::Binary).then(|| {
+        (
+            instruction.binary_operator(),
+            instruction.operand_b(),
+            instruction.operand_c(),
+        )
+    })
 }
 
 /// The atom and cache site of a by-name global read (`LoadName`, `LoadNameCall`), where `instruction` is one.
@@ -198,6 +249,20 @@ pub fn made_closure_function(instruction: WideInstruction) -> Option<u32> {
 pub fn read_field_lookup<W, P>(operation: Option<&Operation<W, P>>) -> Option<FieldLookup> {
     match operation {
         Some(Operation::GetField { lookup, .. }) => Some(*lookup),
+        _ => None,
+    }
+}
+
+/// The lookup and destination register a decoded `GetField` reads a named field with, where `operation` is one.
+pub fn read_field_parts<W, P>(
+    operation: Option<&Operation<W, P>>,
+) -> Option<(FieldLookup, Register)> {
+    match operation {
+        Some(Operation::GetField {
+            lookup,
+            destination,
+            ..
+        }) => Some((*lookup, *destination)),
         _ => None,
     }
 }
@@ -314,4 +379,39 @@ pub fn async_iterable_register<W, P>(operation: Option<&Operation<W, P>>) -> Opt
 
 fn jump_target_of(instruction: WideInstruction, meaning: Meaning) -> Option<usize> {
     means(instruction, meaning).then(|| instruction.jump_target() as usize)
+}
+
+/// The register and slot a plain local load reads (`LoadLocalPlain`), where `operation` is one.
+pub fn loaded_plain_local<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, u16)> {
+    match operation {
+        Some(Operation::LoadLocalPlain { destination, slot }) => Some((*destination, *slot)),
+        _ => None,
+    }
+}
+
+/// The source register and slot of a plain local store defining no register (`StoreLocalPlain`), where
+/// `operation` is one.
+pub fn stored_plain_local<W, P>(operation: Option<&Operation<W, P>>) -> Option<(Register, u16)> {
+    match operation {
+        Some(Operation::StoreLocalPlain {
+            source,
+            slot,
+            result: None,
+        }) => Some((*source, *slot)),
+        _ => None,
+    }
+}
+
+/// The register a decoded `RequireObjectCoercible` checks, where `operation` is one.
+pub fn coerced_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
+    match operation {
+        Some(Operation::RequireObjectCoercible { register }) => Some(*register),
+        _ => None,
+    }
+}
+
+/// The record a `ForInNext` continues at once no key is left, where `instruction` is one.
+pub fn for_in_exit_target(instruction: WideInstruction) -> Option<usize> {
+    matches!(performed(instruction), Some(Operation::ForInNext { .. }))
+        .then(|| instruction.jump_target() as usize)
 }
