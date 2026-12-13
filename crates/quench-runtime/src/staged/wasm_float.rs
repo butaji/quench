@@ -184,11 +184,13 @@ mod operation {
 
     /// Whether opcode `op` is a raw f64 operator (`staged::raw_representation`): the raw and boxed forms
     /// share every rule, and differ only in the f64 representation.
+    #[inline(always)]
     const fn raw_float(op: Op) -> bool {
         crate::staged::raw_representation(op)
     }
 
     /// The representation a scalar of type `ty` takes, raw where the operator is raw.
+    #[inline(always)]
     const fn rep_of(ty: WasmType, raw: bool) -> WasmRep {
         match ty {
             WasmType::I32 | WasmType::F32 => WasmRep::Int32,
@@ -200,6 +202,7 @@ mod operation {
     impl WasmFloatOperation {
         /// The float operation `instruction` denotes: its operator is the tag of `WasmOperation::of`,
         /// and `WasmSelect`'s condition is the first register of its immediate pair.
+        #[inline(always)]
         pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
             match instruction.op() {
                 Op::WasmSelect => {
@@ -216,6 +219,7 @@ mod operation {
         }
 
         /// The float or conversion record `op` denotes: its operator is `WasmOperation::of`'s.
+        #[inline(always)]
         fn decode_scalar(instruction: WideInstruction, op: Op) -> Option<Self> {
             let (destination, b, c) = (instruction.a(), instruction.b(), instruction.c());
             let raw = raw_float(op);

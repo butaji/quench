@@ -20,7 +20,7 @@ macro_rules! vm_field_guard {
                 #[cfg(feature = "native-execution")]
                 program_resolver: _,
                 intrinsics: _,
-                families: _,
+                routes: _,
                 default_collation: _,
                 // Each process draws its own sequence (`fresh_random_seed`).
                 random_state: _,
