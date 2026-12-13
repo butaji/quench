@@ -80,9 +80,15 @@ fn relations_decide_on_disjoint_intervals() {
 }
 
 #[test]
-fn widening_sends_a_moving_bound_to_its_infinity() {
+fn widening_moves_a_bound_through_its_thresholds_to_its_infinity() {
+    // A growing bound stops at the next threshold first (0, then the int32 bound), so a counter
+    // that a loop bounds by an int32 keeps an int32 range; past that it goes to its infinity.
     let widened = span(0.0, 2.0).widen(span(0.0, 1.0));
-    assert_eq!((widened.low, widened.high), (0.0, f64::INFINITY));
+    assert_eq!((widened.low, widened.high), (0.0, f64::from(i32::MAX)));
+    let past = span(0.0, 3.0e9).widen(span(0.0, f64::from(i32::MAX)));
+    assert_eq!((past.low, past.high), (0.0, f64::INFINITY));
+    let below = span(-2.0, 1.0).widen(span(-1.0, 1.0));
+    assert_eq!((below.low, below.high), (f64::from(i32::MIN), 1.0));
 }
 
 #[test]
