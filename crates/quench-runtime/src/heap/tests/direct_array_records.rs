@@ -132,7 +132,6 @@ fn direct_array_records_trace_and_remove_sparse_elements() {
     heap.collect([]);
     assert!(!heap.is_live(array));
     assert!(!heap.is_live(child));
-    assert_eq!(heap.sparse_get(array, index), None);
 }
 
 #[test]

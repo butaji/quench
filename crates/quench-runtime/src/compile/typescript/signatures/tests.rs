@@ -132,7 +132,7 @@ fn method_and_constructor_signatures_are_keyed_by_their_headers() {
 
 #[test]
 fn parameter_type_literals_and_classes_are_declared() {
-    let source = "class P { x: number }\nfunction f(p: {x: number, s: string, o?: boolean}) {}\nfunction g(p: P) {}\nfunction h<P>(p: P) {}\nclass Q {}\ninterface Q {}\nfunction k(q: Q) {}";
+    let source = "class P { x: number }\nfunction f(p: {x: number, s: string, o?: boolean}) {}\nfunction g(p: P) {}\nfunction h<T>(p: T) {}\nclass Q {}\ninterface Q {}\nfunction k(q: Q) {}";
     let declared = declared_of(source, "parameters.cts");
     let f = source.find("function f").unwrap() as u32;
     let g = source.find("function g").unwrap() as u32;
@@ -194,10 +194,13 @@ fn parameter_names_without_local_member_facts_record_nothing() {
             function fg(p: G<number>) {}\nfunction fp(p: P<number>) {}\nfunction fo(p: Open) {}\n\
             function fm(p: Missing) {}\nfunction ft(p: Twice) {}\nfunction fu(p: Missing<number>) {}";
     let declared = declared_of(source, "nothing.cts");
-    for function in ["fg", "fp", "fo", "fm", "fu"] {
+    for function in ["fg", "fp", "fm", "fu"] {
         let start = source.find(&format!("function {function}")).unwrap() as u32;
         assert_eq!(declared.declared_member(start, 0, "x"), None, "{function}");
     }
+    // A parent the program does not declare contributes nothing; the interface's own member stands.
+    let open = source.find("function fo").unwrap() as u32;
+    assert_eq!(declared.declared_member(open, 0, "x"), Some(bit(V::Number)));
     let twice = source.find("function ft").unwrap() as u32;
     assert_eq!(
         declared.declared_member(twice, 0, "x"),

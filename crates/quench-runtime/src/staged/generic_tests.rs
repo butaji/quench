@@ -68,7 +68,7 @@ fn equality_is_decided_for_the_same_word_and_for_two_int32s() {
 }
 
 #[test]
-fn loose_equality_of_null_and_undefined_is_true_and_strict_is_left_to_the_vm() {
+fn loose_equality_of_null_and_undefined_is_true_and_strict_is_false() {
     assert_eq!(
         equality(Value::NULL, Value::UNDEFINED, false, false),
         Some(true)
@@ -77,16 +77,20 @@ fn loose_equality_of_null_and_undefined_is_true_and_strict_is_left_to_the_vm() {
         equality(Value::UNDEFINED, Value::NULL, false, true),
         Some(false)
     );
-    assert_eq!(equality(Value::NULL, Value::UNDEFINED, true, false), None);
+    assert_eq!(
+        equality(Value::NULL, Value::UNDEFINED, true, false),
+        Some(false)
+    );
 }
 
 #[test]
 fn equality_leaves_pairs_the_words_do_not_decide_to_the_vm() {
-    // Zero and negative zero are distinct words and equal Numbers; a Number and a boolean
-    // convert; a string compares by its cell.
+    // Zero and negative zero are distinct words and equal Numbers, which the words decide
+    // (IsStrictlyEqual compares Numbers by value); a Number and a boolean convert; a string
+    // compares by its cell.
     assert_eq!(
         equality(Value::number(0.0), Value::number(-0.0), true, false),
-        None
+        Some(true)
     );
     assert_eq!(
         equality(Value::number(1.0), Value::TRUE, false, false),
