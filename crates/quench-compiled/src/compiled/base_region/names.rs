@@ -6,6 +6,7 @@
 //! string a kept program atom, so the row tests the function's shape, empty name, storage and gate.
 
 use super::*;
+use crate::compiled::Refusal;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::staged::add_plan::Transition;
 use quench_runtime::staged::naming::name_form;
@@ -66,8 +67,8 @@ pub fn plan(
     layout: &Layout,
     pc: u32,
     slow: Option<Planned>,
-) -> Result<Planned, String> {
-    let name = decoded.name.ok_or("name: no site")?;
+) -> Result<Planned, Refusal> {
+    let name = decoded.name.ok_or(Refusal::NoPlan(None))?;
     let (function, function_hole) = operand(&layout.homes, decoded.a);
     super::adds::memory_row_run(pc, slow, function == Place::Mem, || {
         let row = HeapRow {
@@ -77,7 +78,8 @@ pub fn plan(
             b: Place::Mem,
             entry: false,
         };
-        Ok((base_rows::stencil(row)?, name.holes(function_hole)))
+        let stencil = base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?;
+        Ok((stencil, name.holes(function_hole)))
     })
 }
 

@@ -2,9 +2,10 @@
 //! the registers its destination expects.
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// The jump to `pc`, a part of a run whose NEXT is not where the run goes on.
-pub fn jump_to(pc: u32) -> Result<Planned, String> {
+pub fn jump_to(pc: u32) -> Result<Planned, Refusal> {
     Ok(Planned::single(
         control(Kind::Jump)?,
         [0; HOLES],
@@ -15,7 +16,7 @@ pub fn jump_to(pc: u32) -> Result<Planned, String> {
 
 /// The reloads of the pinned registers live at `pc`, then the jump to `pc`: the branch of a run
 /// that restores the registers its destination expects.
-fn landing(layout: &Layout, pc: u32) -> Result<Vec<Planned>, String> {
+fn landing(layout: &Layout, pc: u32) -> Result<Vec<Planned>, Refusal> {
     let reloads = layout
         .spills(pc)
         .into_iter()
@@ -31,7 +32,7 @@ pub fn branching(
     mut row: Planned,
     layout: &Layout,
     (pc, target): (u32, u32),
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     row.post.push(jump_to(pc + 1)?);
     let taken = row.pre.len() + 1 + row.post.len();
     row.post.extend(landing(layout, target)?);

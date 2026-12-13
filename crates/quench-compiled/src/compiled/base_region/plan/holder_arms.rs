@@ -4,6 +4,7 @@
 //! The shapes and slots are the site's edge facts, laid out as the rows' holes: no cache entry is read at run time.
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// The parts of an arm: its `Heap::IcGetHolder` row and the jump past the read to the next instruction.
 const PARTS_PER_ARM: usize = 2;
@@ -15,7 +16,7 @@ pub(super) fn holder_run(
     stencil: &'static Stencil,
     pc: u32,
     object: u64,
-) -> Result<Option<Planned>, String> {
+) -> Result<Option<Planned>, Refusal> {
     let Some(arms) = decoded.holder_arms.as_ref().map(HolderArms::as_slice) else {
         return Ok(None);
     };
@@ -40,7 +41,7 @@ pub(super) fn holder_run(
         }
     }
     let mut parts = parts.into_iter();
-    let mut first = parts.next().ok_or("holder read: no arm")?;
+    let mut first = parts.next().ok_or(Refusal::NoPlan(None))?;
     first.post = parts.collect();
     Ok(Some(first))
 }

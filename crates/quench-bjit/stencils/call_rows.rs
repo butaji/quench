@@ -108,28 +108,6 @@ macro_rules! go {
     }};
 }
 
-#[inline(always)]
-unsafe fn invoke_helper<const PACKED: bool, const LINKED: bool>(vm: u64, residual: u64, context: u64) -> u64 {
-    let pc = hole64::<{ HelperHole::CallPc as u8 }>();
-    let (first, imm) = if PACKED {
-        (hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
-    } else {
-        (0, 0)
-    };
-    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-    if LINKED {
-        return helper_branch(vm, residual, context, pc, first, imm);
-    }
-    let address = hole64::<{ HelperHole::Helper as u8 }>() as usize;
-    if PACKED {
-        let helper: HelperPacked = transmute(address);
-        helper(vm, residual, context, pc, first, imm)
-    } else {
-        let helper: Helper = transmute(address);
-        helper(vm, residual, context, pc)
-    }
-}
-
 /// A packed step helper (`body_step_packed_in_lane`): (vm, residual, lane context, call pc, first word, immediate) -> status.
 type HelperPacked = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
 
@@ -142,7 +120,27 @@ macro_rules! helper_row {
             const PACKED: bool = $packed;
             let payload = payload(&s);
             let (vm, residual, context) = (word_at(payload, JS_STEP_VM), word_at(payload, JS_STEP_RESIDUAL), word_at(payload, JS_STEP_LANE_CONTEXT));
-            let status = invoke_helper::<PACKED, $linked>(vm, residual, context);
+            let pc = hole64::<{ HelperHole::CallPc as u8 }>();
+            let (first, imm) = if PACKED {
+                (hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
+            } else {
+                (0, 0)
+            };
+            #[allow(unused_labels)]
+            let status = 'call: {
+                #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+                if $linked {
+                    break 'call helper_branch(vm, residual, context, pc, first, imm);
+                }
+                let address = hole64::<{ HelperHole::Helper as u8 }>() as usize;
+                if PACKED {
+                    let helper: HelperPacked = transmute(address);
+                    helper(vm, residual, context, pc, first, imm)
+                } else {
+                    let helper: Helper = transmute(address);
+                    helper(vm, residual, context, pc)
+                }
+            };
             match helper_outcome(status) {
                 Outcome::Next => go!(HOLE_NEXT, dead(&s)),
                 Outcome::Taken => go!(HOLE_TAKEN, dead(&s)),

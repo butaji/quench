@@ -2,6 +2,7 @@
 //! object read delivers, and the receiver's word. Planning only (`plan::heap_plan`).
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// A site read's or store's run with its inline-cache row (`Decoded::ic`) ahead of it: the row's
 /// hit, the shape it holds, continues at the next instruction; a miss, or a destination that
@@ -15,7 +16,7 @@ pub(super) fn ic_plan(
     pc: u32,
     [(dst, dst_hole), (a, a_hole)]: [(Place, u64); 2],
     mut site: Planned,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let Some(_) = decoded
         .ic
         .filter(|_| matches!(heap, Heap::Site | Heap::SiteStore))
@@ -60,7 +61,7 @@ pub(super) fn typed_object_proof(
     heap: Heap,
     dst_hole: u64,
     pc: u32,
-) -> Result<Option<Planned>, String> {
+) -> Result<Option<Planned>, Refusal> {
     (heap == Heap::Site
         && decoded.typed.is_some_and(|dependency| {
             dependency.ty == quench_runtime::typed_ir::Type::DIRECT_OBJECT_FAMILY
@@ -76,7 +77,7 @@ pub(super) fn ic_fast_run(
     heap: Heap,
     pc: u32,
     [(dst, dst_hole), (a, a_hole)]: [(Place, u64); 2],
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let ic = ic_heap(decoded, heap);
     let row = HeapRow {
         heap: ic,

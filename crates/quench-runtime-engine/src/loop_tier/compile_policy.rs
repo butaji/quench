@@ -77,7 +77,7 @@ pub(crate) fn loop_compile_in_lane(
     machine.host.before_native_compilation();
     let observation = region_facts(cx, machine, r, region, site.function(), base);
     let started = start_region(cx, machine, site, region, tier, base, &observation);
-    if let Some(pending) = &started {
+    if let Ok(pending) = &started {
         let (watch, callees) = pending.native_calls();
         machine.programs.note_pending_native_calls(&watch, callees);
     }
@@ -153,7 +153,7 @@ fn start_region(
     tier: &LoopTier,
     base: bool,
     observation: &crate::compiled::Observation,
-) -> Option<crate::compiled::PendingOsrRegion> {
+) -> Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal> {
     let program = machine.programs.get(machine.active.program);
     let program = program.as_deref();
     let function = site.function();
@@ -167,7 +167,10 @@ fn start_region(
         })
         .compiled()
         .is_some();
-    let program = program.filter(|_| admitted)?;
+    let program = program.ok_or(crate::compiled::Refusal::NoUnit)?;
+    if !admitted {
+        return Err(crate::compiled::Refusal::NoTier);
+    }
     crate::compiled::start_osr_region(crate::compiled::LoopCompile {
         region,
         views: tier.views,

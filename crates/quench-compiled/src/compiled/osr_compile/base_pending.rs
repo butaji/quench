@@ -2,13 +2,14 @@
 //! field-site table its rows read (`loop_fields`).
 
 use super::*;
+use crate::compiled::Refusal;
 
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
-pub fn loop_pending(mut input: LoopCompile<'_>) -> Option<PendingOsrRegion> {
-    if !cfg!(feature = "jit") {
-        return None; // no run-time compile without the JIT: only image bodies run natively
+pub fn loop_pending(mut input: LoopCompile<'_>) -> Result<PendingOsrRegion, Refusal> {
+    // No run-time compile without the JIT: only image bodies run natively.
+    if !cfg!(feature = "jit") || quench_runtime::vm::jit_backend::target_isa().is_none() {
+        return Err(Refusal::NoJit);
     }
-    let _isa = quench_runtime::vm::jit_backend::target_isa()?;
     let facts = LoopFacts::of(&mut input);
     known_pending(input, facts)
 }
@@ -63,7 +64,7 @@ fn loop_constants(
 }
 
 /// Builds BaseJIT's `Known` facts over `facts` and runs `fast_pending` on them.
-fn known_pending(mut input: LoopCompile<'_>, facts: LoopFacts) -> Option<PendingOsrRegion> {
+fn known_pending(mut input: LoopCompile<'_>, facts: LoopFacts) -> Result<PendingOsrRegion, Refusal> {
     let reads = field_reads(&facts.fields);
     let filled = |site: u16| !reads(site).is_empty();
     let stored = input.stores;
@@ -97,7 +98,6 @@ fn known_pending(mut input: LoopCompile<'_>, facts: LoopFacts) -> Option<Pending
         (input.function_id, input.calls, facts.invalidation),
         input.base,
     )
-    .flatten()
 }
 
 /// The loads a field site's read holds, by site: the cached loads `fields` keeps, empty where it keeps none.
@@ -113,8 +113,8 @@ fn field_reads(
     }
 }
 
-/// The BaseJIT tier's answer for `region`: `Some(code)` where it builds or (under `--b-jit`) declines the
-/// region, `None` where Cranelift compiles it. A region BaseJIT builds skips Cranelift: every instruction has a lowering (`base_region::steps`).
+/// The BaseJIT tier's code for `region`, or why it builds none: only BaseJIT builds loop regions, so a u-jit or
+/// inlining region is refused (`Refusal::NoTier`).
 /// Its small monomorphic calls run as their callees' rows (`calls`, the function's and the realm's they were found in).
 fn fast_pending(
     region: &LoopRegion,
@@ -125,14 +125,12 @@ fn fast_pending(
     helpers: LaneHelpers,
     (function, calls, invalidation): (u32, RegionCalls, Invalidation),
     base: bool,
-) -> Option<Option<PendingOsrRegion>> {
-    // A u-jit region lowers in Cranelift. A b-jit region BaseJIT declines is declined here, in every mode: the default
-    // mode compiles the site again as a u-jit region, from the u-jit region's own inputs (`loop_compile_in_lane`).
+) -> Result<PendingOsrRegion, Refusal> {
     if !base || region.inlining.is_some() {
-        return Some(None);
+        return Err(Refusal::NoTier);
     }
     let registers = known.program.function(function as usize).registers;
-    let Some(body) = base_body(
+    let body = base_body(
         region,
         views,
         known,
@@ -141,20 +139,18 @@ fn fast_pending(
         helpers,
         (function, registers),
         &calls,
-    ) else {
-        return Some(None);
-    };
-    Some(Some(base_pending(
+    )?;
+    Ok(base_pending(
         region,
         observation,
         body,
         registers,
         calls,
         invalidation,
-    )))
+    ))
 }
 
-/// BaseJIT's body for `region` over `known` (`build_region`), or `None` where it declines the region.
+/// BaseJIT's body for `region` over `known` (`build_region`), or why it declines the region.
 #[allow(clippy::too_many_arguments)]
 fn base_body(
     region: &LoopRegion,
@@ -165,7 +161,7 @@ fn base_body(
     helpers: LaneHelpers,
     (function, registers): (u32, u16),
     calls: &RegionCalls,
-) -> Option<Body> {
+) -> Result<Body, Refusal> {
     let spec = BodySpec {
         function,
         registers,
@@ -177,7 +173,7 @@ fn base_body(
         typed: &observation.typed_rows,
     };
     // SAFETY: `calls` was made of the call sites' records this compile (`Vm::region_calls`), whose entry cells are live.
-    unsafe { build_region(region, &spec, views, &calls.callees, helpers) }.ok()
+    unsafe { build_region(region, &spec, views, &calls.callees, helpers) }
 }
 
 /// The pending region of BaseJIT's `body`: its code, its calls and its facts, all ready at once.

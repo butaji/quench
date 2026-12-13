@@ -3,6 +3,7 @@
 //! a loader fills.
 use super::*;
 use crate::aot_image::Symbol;
+use crate::compiled::Refusal;
 use crate::compiled::stitcher::{self, Exit};
 use quench_bjit::EXIT_STUB_LEN;
 
@@ -30,7 +31,7 @@ fn symbol_sites(
     rows: &[Placed],
     symbols: &[Symbolic],
     head: usize,
-) -> Result<Vec<SymbolSite>, String> {
+) -> Result<Vec<SymbolSite>, Refusal> {
     let named = |row: usize, hole: u32| {
         symbols
             .get(row)
@@ -40,13 +41,15 @@ fn symbol_sites(
             .find(|(index, _)| u32::from(*index) == hole)
             .map(|(_, symbol)| *symbol)
     };
-    quench_bjit::symbolic_fields(rows, |row, hole| named(row, hole).is_some()).into_iter().map(|field| -> Result<SymbolSite, String> {
+    quench_bjit::symbolic_fields(rows, |row, hole| named(row, hole).is_some())
+        .into_iter()
+        .map(|field| -> Result<SymbolSite, Refusal> {
         // A value hole is an absolute word, a 32-bit immediate where the value is one (a guard's shape,
         // `Symbol::GuardShape`), or a PC-relative 32-bit field (`REL32`, the symbol's address less the field's);
         // Apple AArch64 names a helper call as a branch hole (`Reloc::Arm64Call`), which the loader patches in place.
-        let symbol = named(field.row, field.hole).ok_or("a symbolic field has no symbol")?;
+        let symbol = named(field.row, field.hole).ok_or(Refusal::Link)?;
         if !matches!(field.class, quench_bjit::ABS64 | quench_bjit::ABS32 | quench_bjit::REL32 | quench_bjit::BRANCH26) {
-            return Err(format!("a symbolic hole of class {} ({symbol:?}) is no word, immediate, PC-relative field or branch", field.class));
+            return Err(Refusal::Link);
         }
         Ok(SymbolSite { offset: head + field.offset, symbol, class: field.class, addend: field.addend })
     }).collect()
@@ -64,7 +67,7 @@ fn patch_jumps(
     head: usize,
     starts: &[usize],
     jumps: &[Jump],
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     for jump in jumps {
         patch_jump(
             code,
@@ -78,12 +81,12 @@ fn patch_jumps(
 /// Clears the displacement field of each symbolic branch: it arrives carrying the stencil's placeholder displacement in its
 /// immediate, which ld64 reads as an addend (`ARM64_RELOC_ADDEND` is what it would need); the loader patches the branch, so
 /// its field starts at zero.
-fn clear_branch_addends(code: &mut [u8], sites: &[SymbolSite]) -> Result<(), String> {
+fn clear_branch_addends(code: &mut [u8], sites: &[SymbolSite]) -> Result<(), Refusal> {
     for site in sites {
         if site.class == quench_bjit::BRANCH26 {
             let field = code
                 .get_mut(site.offset..site.offset + BRANCH_INSTRUCTION_BYTES)
-                .ok_or("a symbolic branch is outside its code")?;
+                .ok_or(Refusal::Link)?;
             let word = u32::from_le_bytes(field.try_into().expect("four-byte instruction"));
             field.copy_from_slice(&(word & !BRANCH_IMMEDIATE_MASK).to_le_bytes());
         }
@@ -98,7 +101,7 @@ pub fn place_rows(
     jumps: &[Jump],
     proven_row: usize,
     symbols: &[Symbolic],
-) -> Result<(Vec<u8>, Vec<usize>, usize, Vec<SymbolSite>), String> {
+) -> Result<(Vec<u8>, Vec<usize>, usize, Vec<SymbolSite>), Refusal> {
     let head = thunk_len(ending)?;
     let resume = resume_code(ending)?;
     // The rows' length and starts, known before any copy: the stubs and routines lie after the copied code, and the
@@ -126,9 +129,9 @@ pub fn place_rows(
 }
 
 /// The entry-resume routine a region's thunk ends in, if its ending is a region's.
-fn resume_code(ending: Ending) -> Result<&'static [u8], String> {
+fn resume_code(ending: Ending) -> Result<&'static [u8], Refusal> {
     Ok(if ending == Ending::Region {
-        &routine("entry_resume")?.code
+        &routine("entry_resume").map_err(|_| Refusal::Unlowered(None))?.code
     } else {
         &[]
     })
@@ -152,7 +155,7 @@ fn route_exits(
     len: usize,
     (exits, routines): (&[Vec<Target>], &[Vec<u8>]),
     starts: &[usize],
-) -> Result<(Vec<Vec<usize>>, usize), String> {
+) -> Result<(Vec<Vec<usize>>, usize), Refusal> {
     let base = code.as_mut_ptr() as usize;
     let (routine_at, at) = append_routines(code, head + len, routines);
     exit_addresses(code, (base + head, starts), at, (exits, &routine_at))
@@ -183,7 +186,7 @@ fn write_thunk(
     ending: Ending,
     head: usize,
     proven_at: usize,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     let thunk_bytes = thunk(ending, head, proven_at)?;
     debug_assert_eq!(thunk_bytes.len(), head);
     code[..head].copy_from_slice(&thunk_bytes);

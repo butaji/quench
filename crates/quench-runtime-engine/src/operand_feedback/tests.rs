@@ -15,7 +15,7 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
         })
         .unwrap();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     let sites: Vec<usize> = program
         .function(function)

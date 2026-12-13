@@ -6,6 +6,7 @@
 //! takes the helper row, and an instruction with no row leaves the body at its PC.
 
 use super::admission::{Refusal, refuse};
+use crate::compiled::Refusal as BuildRefusal;
 use super::base_region::callees::{Callees, InlineBody};
 use super::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use super::base_region::{Known, RealmProof, SymbolSite};
@@ -345,26 +346,21 @@ pub struct ImageBody {
 }
 
 /// The base body of `function` for an AOT image, over the program and its closed-world `facts`.
-pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, String> {
+pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, BuildRefusal> {
     let _focus = quench_runtime::fallback::focus(program, function, 0);
     let body = program
         .function_get(function as usize)
-        .ok_or("no such function")?;
+        .ok_or(BuildRefusal::NoUnit)?;
     let code: Vec<WideInstruction> = body.instructions().collect();
-    reject_wasm_without_base_row(function, &code)?;
+    reject_wasm_without_base_row(&code)?;
     // The base body takes no proven call: its direct rows' image records are not wired (see
     // `image_calls`), and the lane body inlines the calls it proves itself. The base body is the
     // lane body's join target, which needs no call of its own.
     let callees = Callees::default();
-    let (length, live) = (code.len(), program.shared_register_root_masks(function));
-    let reason = if length == 0 {
-        "an empty function"
-    } else {
-        "no liveness masks"
-    };
-    let region = LoopRegion::of_whole_function(code, &[], live).ok_or_else(|| {
-        format!("function {function} ({length} instructions) has no base span: {reason}")
-    })?;
+    let live = program.shared_register_root_masks(function);
+    // No base span: an empty function, or one without liveness masks.
+    let region =
+        LoopRegion::of_whole_function(code, &[], live).ok_or(BuildRefusal::NoUnit)?;
     let constants = image_constants(program);
     let spec = image_spec(program, function, body.registers, &constants);
     // SAFETY: a proven callee names no entry cell (its record is the image's, `Callees::proven`).
@@ -382,16 +378,13 @@ pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody,
 
 /// Rejects a Wasm instruction the base body has no row for. A dense int `switch` lowers to a `WasmBranchTable`, which
 /// the base body plans as a compare tree (`Step::Switch`); every other Wasm opcode is the Wasm tiers'.
-fn reject_wasm_without_base_row(function: u32, code: &[WideInstruction]) -> Result<(), String> {
+fn reject_wasm_without_base_row(code: &[WideInstruction]) -> Result<(), BuildRefusal> {
     let planned = |instruction: &WideInstruction| {
         quench_runtime::staged::meaning_facts::denotes_branch_table(*instruction)
             || super::base_region::covers(std::slice::from_ref(instruction))
     };
     if let Some(wasm) = code.iter().find(|instruction| !planned(instruction)) {
-        return Err(format!(
-            "function {function}: the wasm instruction {:?} has no base row",
-            wasm.op()
-        ));
+        return Err(BuildRefusal::Unlowered(Some(wasm.op())));
     }
     Ok(())
 }
@@ -447,9 +440,10 @@ fn image_spec<'a>(
 /// the records in row order (`Body::records`; an image body has no builtin row, whose record names none).
 fn image_calls(
     built: &Body,
-) -> Result<Box<[(u32, u32, quench_bjit::call_record::CallRecord)]>, String> {
+) -> Result<Box<[(u32, u32, quench_bjit::call_record::CallRecord)]>, BuildRefusal> {
     if !built.records.is_empty() {
-        return Err("a base body planned a direct row".into());
+        // A base body planned a direct row, which an image body does not wire.
+        return Err(BuildRefusal::Unlowered(None));
     }
     Ok(Box::default())
 }

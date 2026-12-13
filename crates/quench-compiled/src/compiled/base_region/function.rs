@@ -18,6 +18,7 @@ use super::call_plan::inline::Context;
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::callees::{Callees, chains};
 use super::*;
+use crate::compiled::Refusal;
 use quench_bjit::call_record::CallRecord;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::bitset::BitSet;
@@ -180,7 +181,7 @@ pub unsafe fn build_body(
     spec: &BodySpec,
     callees: &Callees,
     helpers: LaneHelpers,
-) -> Result<Body, String> {
+) -> Result<Body, Refusal> {
     // SAFETY: the caller's contract.
     unsafe { build(region, spec, (Ending::Body, Views::Frame), callees, helpers) }
 }
@@ -197,7 +198,7 @@ pub unsafe fn build_region(
     views: ElementViews,
     callees: &Callees,
     helpers: LaneHelpers,
-) -> Result<Body, String> {
+) -> Result<Body, Refusal> {
     // SAFETY: the caller's contract.
     unsafe {
         build(
@@ -220,7 +221,7 @@ unsafe fn build(
     (ending, views): (Ending, Views),
     callees: &Callees,
     helpers: LaneHelpers,
-) -> Result<Body, String> {
+) -> Result<Body, Refusal> {
     let started = quench_runtime::clock::host_instant();
     // SAFETY: the caller's contract.
     let targets = unsafe { callees.targets() };

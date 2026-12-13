@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled::Refusal;
 use quench_runtime::staged::property::StoreArm;
 use quench_runtime::staged::{BinaryClass, Constant, DecodeContext, Operation};
 use quench_runtime::vm::global_facts::LexicalSlot;
@@ -47,20 +48,20 @@ pub type Numbers<'a> = &'a dyn Fn(usize) -> Option<f64>;
 pub fn source(
     numbers: Numbers,
     operand: quench_runtime::bytecode::Operand,
-) -> Result<Source, String> {
+) -> Result<Source, Refusal> {
     match operand.kind() {
         Some(OperandKind::Register) => Ok(Source::Register(operand.payload())),
         Some(OperandKind::Constant) => numbers(usize::from(operand.payload()))
             .map(|number| Source::Constant(Value::number(number).to_bits()))
-            .ok_or_else(|| "operand: constant that is no Number".to_string()),
-        other => Err(format!("operand: {other:?}")),
+            .ok_or(Refusal::Operand(None)),
+        _ => Err(Refusal::Operand(None)),
     }
 }
 
-pub fn binary(numbers: Numbers, instruction: WideInstruction) -> Result<Decoded, String> {
+pub fn binary(numbers: Numbers, instruction: WideInstruction) -> Result<Decoded, Refusal> {
     let operator = instruction.binary_operator();
     let kind = kind_of(BinaryClass::of_operator(operator))
-        .ok_or_else(|| format!("{:?}:{operator}", instruction.op()))?;
+        .ok_or_else(|| Refusal::Type(Some(instruction.op())))?;
     Ok(Decoded::number(
         kind,
         Some(instruction.result_register()),
@@ -80,13 +81,13 @@ pub fn relation_jump(
         quench_runtime::bytecode::Operand,
         quench_runtime::bytecode::Operand,
     ),
-) -> Result<Decoded, String> {
+) -> Result<Decoded, Refusal> {
     use quench_runtime::staged::compare::Comparison;
     let kind = match comparison {
         Comparison::Relation { relation, .. } => relation.row_kind(),
         Comparison::Equality { negated: false, .. } => Kind::Eq,
         Comparison::Equality { negated: true, .. } => Kind::Ne,
-        _ => return Err("comparison: not a Number relation".to_string()),
+        _ => return Err(Refusal::Type(Some(instruction.op()))),
     };
     Ok(Decoded::number(
         kind,
@@ -199,8 +200,8 @@ pub fn load_const(
     numbers: Numbers,
     destination: Register,
     index: usize,
-) -> Result<Decoded, String> {
-    let number = numbers(index).ok_or_else(|| "LoadConst: not a Number".to_string())?;
+) -> Result<Decoded, Refusal> {
+    let number = numbers(index).ok_or(Refusal::Operand(None))?;
     let word = Source::Constant(Value::number(number).to_bits());
     Ok(Decoded::number(
         Kind::Move,

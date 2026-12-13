@@ -86,6 +86,9 @@ pub mod lane_interface;
 pub mod meaning_compiled;
 #[path = "compiled/slow_paths.rs"]
 pub mod slow_paths;
+#[path = "compiled/refusal.rs"]
+pub mod refusal;
+pub use refusal::Refusal;
 
 pub mod call_signature;
 pub mod entry_protocol;

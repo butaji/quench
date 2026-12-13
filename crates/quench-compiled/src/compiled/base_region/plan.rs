@@ -1,6 +1,7 @@
 use super::super::LaneHelper;
 use super::call_plan::ChainRead;
 use super::*;
+use crate::compiled::Refusal;
 use quench_bjit::numeric::supernodes::Node;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::vm::pinned::Pinned;
@@ -163,7 +164,7 @@ fn heap_plan(
     heap: Heap,
     pc: u32,
     [(dst, dst_hole), (a, a_hole), (b, b_hole)]: [(Place, u64); 3],
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let stores = matches!(heap, Heap::GlobalStore | Heap::SiteStore | Heap::ThisStore);
     let entry = heap_entry(decoded, heap, a, stores);
     // A store row's `entry` is its gate (`Decoded::gated`), not the entry variant whose base hole is the site's entry
@@ -211,7 +212,7 @@ fn holder_heap_run(
     pc: u32,
     dst_hole: u64,
     a_hole: u64,
-) -> Result<Option<Planned>, String> {
+) -> Result<Option<Planned>, Refusal> {
     holder_arms::holder_run(
         decoded,
         base_rows::stencil(row)?,
@@ -236,7 +237,7 @@ fn planned_heap_row(
     row: HeapRow,
     holes: [u64; HOLES],
     pc: u32,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let mut planned = Planned {
         node: Some(Node::Heap(row.code())),
         ..Planned::single(
@@ -254,7 +255,7 @@ fn planned_heap_row(
 
 /// The row that leaves at the next instruction unless the object register at frame offset `receiver` is
 /// a direct object (`Heap::IcProof`).
-fn proof_row(receiver: u64, pc: u32) -> Result<Planned, String> {
+fn proof_row(receiver: u64, pc: u32) -> Result<Planned, Refusal> {
     let row = HeapRow {
         heap: Heap::IcProof,
         dst: Place::Mem,
@@ -287,7 +288,7 @@ fn chosen_row(
     [dst, a, b]: [Place; 3],
     variant: Variant,
     general: bool,
-) -> Result<(numeric::Row, &'static Stencil), String> {
+) -> Result<(numeric::Row, &'static Stencil), Refusal> {
     let row = |speculate| {
         let row = numeric::Row {
             kind,
@@ -313,6 +314,7 @@ fn chosen_row(
     row(speculates(variant, general))
         .or_else(|_| row(!general))
         .or_else(|_| checked(speculates(variant, general)))
+        .map_err(|_| Refusal::Unlowered(None))
 }
 
 /// The row of `decoded` at `pc`, which takes general semantics where `general` and the speculation of
@@ -323,7 +325,7 @@ pub fn plan(
     pc: u32,
     (general, variant): (bool, Variant),
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     planned_row(decoded, layout, pc, (general, variant), helpers)
 }
 
@@ -334,7 +336,7 @@ fn planned_row(
     pc: u32,
     (general, variant): (bool, Variant),
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     if decoded.step.is_some() {
         return plan_step(decoded, layout, pc, helpers);
     }
@@ -407,7 +409,7 @@ fn heap_row(
     helpers: LaneHelpers,
     heap: Heap,
     [(dst, dst_hole), (a, a_hole), (b, b_hole)]: [(Place, u64); 3],
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     // A store whose operand's type its slot's observation does not admit is the VM's own.
     if let Some(step) = decoded.declines(a) {
         return plan_step(&Decoded::step(step, None), layout, pc, helpers);
@@ -428,7 +430,7 @@ fn heap_row(
 
 /// The run's stores test before a store the proofs re-admit (`Decoded::recheck`), a mid-body guard: a miss leaves at the
 /// store's PC with nothing written, as a failed store guard does (`Exit::Spilling`), and a hit falls into the store.
-fn stores_guard(pc: u32) -> Result<Planned, String> {
+fn stores_guard(pc: u32) -> Result<Planned, Refusal> {
     let row = HeapRow {
         heap: Heap::Stores,
         dst: Place::Mem,

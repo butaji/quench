@@ -3,19 +3,20 @@
 
 use super::*;
 use quench_runtime::vm::pinned::Pinned;
+use crate::compiled::Refusal;
 
 /// The helper address a call's row runs: the ending's call helper for a plain call, the form's own otherwise.
 pub(super) fn call_helper_address(
     layout: &Layout,
     shape: CallShape,
     helpers: LaneHelpers,
-) -> Result<call_plan::HelperPlace, String> {
+) -> Result<call_plan::HelperPlace, Refusal> {
     let helper = if shape.form == CallForm::Plain {
         layout.ending.call_helper()
     } else {
         shape.form.helper()
     };
-    let address = call_plan::helper_address(helpers, helper).ok_or("call: no helper address")?;
+    let address = call_plan::helper_address(helpers, helper).ok_or(Refusal::NoHelper)?;
     Ok(address)
 }
 
@@ -38,7 +39,7 @@ pub(super) fn method_reads(
         Option<(&'static Stencil, [u64; HOLES])>,
         Vec<call_plan::ChainRead>,
     ),
-    String,
+    Refusal,
 > {
     let read = shape
         .method

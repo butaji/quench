@@ -47,7 +47,7 @@ pub(super) fn assemble(
     spec: &BodySpec,
     mut sites: Sites,
     helpers: LaneHelpers,
-) -> Result<Body, String> {
+) -> Result<Body, Refusal> {
     let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
     let layout = Layout {
         id: spec.function,
@@ -85,7 +85,7 @@ fn prepare<'a, 'b: 'a>(
     spec: &BodySpec<'a>,
     sites: &mut Sites<'b>,
     helpers: LaneHelpers,
-) -> Result<(Stitched, Rows, Inputs<'a>), String> {
+) -> Result<(Stitched, Rows, Inputs<'a>), Refusal> {
     let (mut stitched, heads) = stitch_sites(region, spec, sites, helpers);
     let scratch = scratch(&stitched.rows, spec.registers);
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
@@ -196,7 +196,7 @@ fn place_rows(
     layout: &Layout,
     rows: &Rows,
     helpers: LaneHelpers,
-) -> Result<Placed, String> {
+) -> Result<Placed, Refusal> {
     let mut planned = plan_rows(layout, rows, helpers)?;
     let decoded = &rows.decoded[..];
     let labels = row_labels(decoded);
@@ -223,7 +223,7 @@ fn plan_rows(
     layout: &Layout,
     rows: &Rows,
     helpers: LaneHelpers,
-) -> Result<Vec<Planned>, String> {
+) -> Result<Vec<Planned>, Refusal> {
     let decoded = &rows.decoded[..];
     let mut singles = plan_singles(
         layout,
@@ -302,7 +302,7 @@ pub(super) fn plan_singles(
     (decoded, reprs, kinds): (&[Decoded], &Reprs, &[Option<OperandKinds>]),
     reached: &Bits,
     helpers: LaneHelpers,
-) -> Result<Vec<Planned>, String> {
+) -> Result<Vec<Planned>, Refusal> {
     decoded
         .iter()
         .enumerate()
