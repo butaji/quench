@@ -18,7 +18,7 @@ use super::base_rows::{self, Heap, HeapRow};
 use super::lane_unit::{InlinedCall, Origin};
 use super::osr_loop::LoopRegion;
 use super::{ElementViews, NativeFieldLoad};
-use crate::dispatch_fast::operand_feedback::OperandKinds;
+use crate::compiled::lane_interface::OperandKinds;
 use crate::ext_traits::*;
 use oxc_ast::ast::{BinaryOperator, UnaryOperator};
 use quench_bjit::numeric::{self, Kind, Place};

@@ -1,7 +1,7 @@
 //! A loop body's tier-up leaves and resumes: the poll's unconditional backward jump and the
 //! header that dispatches the body a tier-up published.
 
-use crate::dispatch_fast::{LaneView, LoopSite, vm};
+use crate::compiled::lane_interface::{LaneView, LoopSite, vm};
 use crate::ext_traits::*;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::engine_types::{LaneContext, LoopBody, RowKind};
@@ -78,7 +78,7 @@ pub(crate) fn header_for_tier_up(cx: *mut LaneContext, own: &LaneView, pc: usize
         site.backedge,
         pc,
         site.header_row.get().kind() != RowKind::NONE
-            && site.header_row.get().kind() != crate::dispatch_fast::RETIRED_HEADER.kind(),
+            && site.header_row.get().kind() != crate::compiled::lane_interface::RETIRED_HEADER.kind(),
         ready,
     )
     .map(|header| header as usize)

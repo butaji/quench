@@ -274,7 +274,7 @@ fn zero_registers(emitter: &mut Emitter<'_, '_>, code: &ResidualProgram, functio
     // Registers start at i32 zero, as an activation's register file does, where an entry may
     // read them before writing (`entry_fill`), and the locals. Any other register is written
     // before a read on every path, so it needs no zero.
-    let zeroed = crate::dispatch_fast::entry_fill(code, function);
+    let zeroed = crate::compiled::lane_interface::entry_fill(code, function);
     for register in
         (0..zeroed).chain(function.registers..function.registers.saturating_add(function.locals))
     {

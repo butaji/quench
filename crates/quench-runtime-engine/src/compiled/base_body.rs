@@ -62,14 +62,14 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
     if !unsafe { (*cx).leaf.call }.is_null() {
         return super::LANE_CALL_COMPLETED;
     }
-    crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
+    crate::compiled::lane_interface::in_innermost_frame(cx, || {
         // SAFETY: the context's records and registers are the running activation's (`in_innermost_frame`), and its
         // view holds `call_pc`.
         let ip = unsafe { (*cx).base.add(call_pc as usize) };
         // SAFETY: the kernel runs over the frame's registers, which the chain spilled the pinned ones to.
-        let ran = unsafe { crate::dispatch_fast::loop_kernel::kernel_at((*cx).base, ip) }.is_some_and(
+        let ran = unsafe { crate::compiled::lane_interface::kernel_at((*cx).base, ip) }.is_some_and(
             |kernel| unsafe {
-                crate::dispatch_fast::loop_kernel::enter_kernel(kernel, cx, (*cx).registers, ip)
+                crate::compiled::lane_interface::enter_kernel(kernel, cx, (*cx).registers, ip)
             },
         );
         // A run wrote the registers the loop writes, whose values the body's pins and int proofs did not see: the
@@ -93,10 +93,10 @@ pub(super) unsafe extern "C" fn constant_step(
     call_pc: u64,
 ) -> u64 {
     let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
-    crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
+    crate::compiled::lane_interface::in_innermost_frame(cx, || {
         // SAFETY: the context's program, records and registers are the running activation's (`in_innermost_frame`).
         let (program, registers) = unsafe { ((*cx).program, (*cx).registers) };
-        let body = crate::dispatch_fast::running_body_in_lane(cx);
+        let body = crate::compiled::lane_interface::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]);
         let loaded = quench_runtime::staged::meaning_facts::loaded_constant_index(instruction)
             .filter(|_| instruction.result_flags() == 0);
@@ -123,9 +123,9 @@ pub(super) unsafe extern "C" fn throw_step(
 ) -> u64 {
     use quench_runtime::vm::engine_types::LaneContext;
     let cx = context as usize as *mut LaneContext;
-    crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
+    crate::compiled::lane_interface::in_innermost_frame(cx, || {
         // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = crate::dispatch_fast::running_body_in_lane(cx);
+        let body = crate::compiled::lane_interface::running_body_in_lane(cx);
         let instruction = body.widened(body.code[call_pc as usize]).without_return();
         if let Some(source) = quench_runtime::staged::meaning_facts::thrown_register(
             super::decoded(instruction).as_ref(),
@@ -133,10 +133,10 @@ pub(super) unsafe extern "C" fn throw_step(
             // SAFETY: the running lane's context and a record of its body.
             let (registers, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
             let value = registers.get(source);
-            crate::dispatch_fast::in_place_in_lane(cx, ip, |vm, _| {
+            crate::compiled::lane_interface::in_place_in_lane(cx, ip, |vm, _| {
                 Err::<(), _>(vm.thrown_error(value))
             });
-            return crate::dispatch_fast::vm_steps::raised_step_status(cx, registers, ip);
+            return crate::compiled::lane_interface::raised_step_status(cx, registers, ip);
         }
         super::LANE_CALL_MISSED
     })
@@ -152,14 +152,14 @@ pub(super) unsafe extern "C" fn define_element_step(
     call_pc: u64,
 ) -> u64 {
     let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
-    let defined = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
+    let defined = crate::compiled::lane_interface::in_innermost_frame(cx, || {
         define_element_in_frame(cx, call_pc)
     });
     if defined == super::LANE_CALL_COMPLETED {
         return defined;
     }
     // SAFETY: the caller's contract, which the general step shares.
-    unsafe { crate::dispatch_fast::body_general_step(vm, residual, context, call_pc) }
+    unsafe { crate::compiled::lane_interface::body_general_step(vm, residual, context, call_pc) }
 }
 
 /// The element define at `call_pc` of the running body, made in its innermost frame: `LANE_CALL_COMPLETED` where the
@@ -169,7 +169,7 @@ fn define_element_in_frame(
     call_pc: u64,
 ) -> u64 {
     // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-    let body = crate::dispatch_fast::running_body_in_lane(cx);
+    let body = crate::compiled::lane_interface::running_body_in_lane(cx);
     let Some((array, index, value)) = quench_runtime::staged::meaning_facts::define_element_parts(
         quench_runtime::staged::Operation::<(), ()>::decode_literal(
             body.widened(body.code[call_pc as usize]).without_return(),
@@ -201,9 +201,9 @@ pub(super) unsafe extern "C" fn call_out_step(
     // SAFETY: the running lane's context; the caller's contract, which both steps share.
     unsafe {
         if (*(*cx).vm).lane_stack.has_frames() {
-            crate::dispatch_fast::body_general_step(vm, residual, context, call_pc)
+            crate::compiled::lane_interface::body_general_step(vm, residual, context, call_pc)
         } else {
-            crate::dispatch_fast::vm_operation_step(vm, residual, context, call_pc)
+            crate::compiled::lane_interface::vm_operation_step(vm, residual, context, call_pc)
         }
     }
 }
@@ -218,9 +218,9 @@ pub(super) unsafe extern "C" fn allocation_step(
     call_pc: u64,
 ) -> u64 {
     // SAFETY: the caller's contract, which both steps share.
-    match unsafe { crate::dispatch_fast::allocate_step_in_lane(vm, residual, context, call_pc) } {
+    match unsafe { crate::compiled::lane_interface::allocate_step_in_lane(vm, residual, context, call_pc) } {
         super::LANE_CALL_MISSED => unsafe {
-            crate::dispatch_fast::body_general_step(vm, residual, context, call_pc)
+            crate::compiled::lane_interface::body_general_step(vm, residual, context, call_pc)
         },
         status => status,
     }
@@ -242,15 +242,15 @@ pub(super) unsafe extern "C" fn closure_step(
     // SAFETY: the running lane's context.
     if unsafe { &*(*cx).vm }.lane_stack.has_frames() {
         return unsafe {
-            crate::dispatch_fast::vm_steps::body_general_step(vm, residual, context, call_pc)
+            crate::compiled::lane_interface::body_general_step(vm, residual, context, call_pc)
         };
     }
-    let status = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
+    let status = crate::compiled::lane_interface::in_innermost_frame(cx, || {
         make_closure_in_frame(cx, call_pc)
     });
     unsafe {
-        crate::dispatch_fast::refresh_body_bases(context);
-        crate::dispatch_fast::refresh_region_bases_of(context)
+        crate::compiled::lane_interface::refresh_body_bases(context);
+        crate::compiled::lane_interface::refresh_region_bases_of(context)
     };
     status
 }
@@ -262,7 +262,7 @@ fn make_closure_in_frame(
     call_pc: u64,
 ) -> u64 {
     // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-    let body = crate::dispatch_fast::running_body_in_lane(cx);
+    let body = crate::compiled::lane_interface::running_body_in_lane(cx);
     let instruction = body.widened(body.code[call_pc as usize]).without_return();
     let Some((destination, quench_runtime::staged::Allocation::Closure { function })) =
         quench_runtime::staged::Allocation::decode(instruction, &[])
@@ -271,7 +271,7 @@ fn make_closure_in_frame(
     };
     // SAFETY: the running lane's context and a record of its body.
     let (ip, frame) = unsafe { ((*cx).base.add(call_pc as usize), (*cx).frame()) };
-    let made = crate::dispatch_fast::in_place_in_lane(cx, ip, |vm, code| {
+    let made = crate::compiled::lane_interface::in_place_in_lane(cx, ip, |vm, code| {
         vm.owner_closure(
             code,
             quench_runtime::vm::var_owner::VarOwner::Frame(frame),
@@ -283,7 +283,7 @@ fn make_closure_in_frame(
         return super::LANE_CALL_MISSED;
     };
     // The owner's captured locals moved into its environment: the capture caches that named the old slots go.
-    crate::dispatch_fast::handler_edges::drop_environment_caches(cx);
+    crate::compiled::lane_interface::drop_environment_caches(cx);
     // SAFETY: no guest code ran, so the lane's register file is the activation's still.
     unsafe { (*cx).registers }.set(destination, closure);
     super::LANE_CALL_COMPLETED
@@ -302,22 +302,22 @@ pub(super) unsafe extern "C" fn value_step(
     // A comparison jump a pure decision settles runs no guest code and moves nothing, as the general step's first test.
     // SAFETY: the running lane's context.
     if let Some(status) =
-        unsafe { crate::dispatch_fast::vm_steps::decided_compare_jump(cx, call_pc) }
+        unsafe { crate::compiled::lane_interface::decided_compare_jump(cx, call_pc) }
     {
         return status;
     }
-    let status = crate::dispatch_fast::native_frames::in_innermost_frame(cx, || {
+    let status = crate::compiled::lane_interface::in_innermost_frame(cx, || {
         // SAFETY: the context's records are the running activation's (`in_innermost_frame`).
-        let body = crate::dispatch_fast::running_body_in_lane(cx);
+        let body = crate::compiled::lane_interface::running_body_in_lane(cx);
         let record = body.widened(body.code[call_pc as usize]);
         // SAFETY: the running lane's context, and `record` the record at `call_pc`.
-        unsafe { crate::dispatch_fast::value_steps::activation_value_step(cx, call_pc, record) }
+        unsafe { crate::compiled::lane_interface::activation_value_step(cx, call_pc, record) }
             .unwrap_or(super::LANE_CALL_MISSED)
     });
     // SAFETY: the running lane's; the operator may have run guest code, which allocates.
     unsafe {
-        crate::dispatch_fast::refresh_body_bases(context);
-        crate::dispatch_fast::refresh_region_bases_of(context)
+        crate::compiled::lane_interface::refresh_body_bases(context);
+        crate::compiled::lane_interface::refresh_region_bases_of(context)
     };
     status
 }

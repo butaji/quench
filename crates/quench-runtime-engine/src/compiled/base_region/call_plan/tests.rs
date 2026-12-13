@@ -321,7 +321,7 @@ fn call_protocol_matches_the_runtime() {
         mirror::FRAME_CONTEXT_WORDS,
         quench_runtime::vm::register_file::FRAME_CONTEXT
     );
-    use crate::dispatch_fast::LaneRecoverySpace;
+    use crate::compiled::lane_interface::LaneRecoverySpace;
     assert_eq!(
         [
             std::mem::offset_of!(EntryCell, entry),
