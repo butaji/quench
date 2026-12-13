@@ -79,14 +79,19 @@ impl FieldHit {
     }
 }
 
-/// Classifies `target`'s `view` records into `LeafReadClass` (`LeafReadClass::None` when unquickened).
-pub(super) fn classify_target_leaf(entry: CallEntry, view: *const LaneView) -> LeafReadClass {
-    if view.is_null() {
-        return LeafReadClass::None;
-    }
-    // SAFETY: the program store keeps a derived view alive with its program.
-    let records = unsafe { (*view).records() };
-    let first = unsafe { record_kind(records, records) };
+/// The read form belongs to the view. A receiver miss alone cannot change it.
+#[inline]
+unsafe fn leaf_class(target: &ScriptCallTarget) -> LeafReadClass {
+    // SAFETY: a read target holds its program's live view.
+    let view = unsafe { &*target.view };
+    view.records
+        .leaf_class(|| classify_target_leaf(target.entry, view))
+}
+
+#[cold]
+#[inline(never)]
+fn classify_target_leaf(entry: CallEntry, view: &LaneView) -> LeafReadClass {
+    let first = view.records.kind(0);
     match entry {
         CallEntry::Reads => classify_returning_record(first),
         CallEntry::ReadsElement => match FieldHit::classify(first) {
@@ -94,9 +99,7 @@ pub(super) fn classify_target_leaf(entry: CallEntry, view: *const LaneView) -> L
             Some(FieldOrigin::Holder) => LeafReadClass::ElementHolder,
             None => LeafReadClass::None,
         },
-        CallEntry::ForwardsRead => {
-            classify_forward_records(first, unsafe { record_kind(records, records.add(1)) })
-        }
+        CallEntry::ForwardsRead => classify_forward_records(first, view.records.kind(1)),
         _ => LeafReadClass::None,
     }
 }
@@ -106,33 +109,11 @@ fn classify_forward_records(field: RowKind, method: RowKind) -> LeafReadClass {
         (Some(FieldOrigin::Own), Some(FieldOrigin::Own)) => LeafReadClass::ForwardOwnOwn,
         (Some(FieldOrigin::Own), Some(FieldOrigin::Holder)) => LeafReadClass::ForwardOwnHolder,
         (Some(FieldOrigin::Holder), Some(FieldOrigin::Own)) => LeafReadClass::ForwardHolderOwn,
-        (Some(FieldOrigin::Holder), Some(FieldOrigin::Holder)) => LeafReadClass::ForwardHolderHolder,
+        (Some(FieldOrigin::Holder), Some(FieldOrigin::Holder)) => {
+            LeafReadClass::ForwardHolderHolder
+        }
         _ => LeafReadClass::None,
     }
-}
-
-/// Refreshes `target`'s cached `LeafReadClass` in `vm.lane_stack` once after its callee record quickens.
-#[cold]
-#[inline(never)]
-pub(super) fn refresh_leaf_class(vm: &mut Vm, target: &ScriptCallTarget) -> LeafReadClass {
-    let class = classify_target_leaf(target.entry, target.view);
-    if class != LeafReadClass::None {
-        vm.lane_stack
-            .resolved
-            .script_targets
-            .set_leaf_class(target.callee, vm.lane_stack.admission, class);
-    }
-    class
-}
-
-/// Clears `callee`'s cached `LeafReadClass` so the next call re-classifies once after requickening.
-#[cold]
-#[inline(never)]
-pub(super) fn clear_leaf_class(vm: &mut Vm, callee: Value) {
-    vm.lane_stack
-        .resolved
-        .script_targets
-        .set_leaf_class(callee, vm.lane_stack.admission, LeafReadClass::None);
 }
 
 impl LeafRead {
@@ -142,16 +123,8 @@ impl LeafRead {
     /// `target` is a `CallEntry::reads` target of the running program, whose view holds its
     /// returning record first and, for an element read, its `GetIndex` record after it.
     #[inline(always)]
-    pub(super) unsafe fn of(vm: &mut Vm, target: &ScriptCallTarget) -> Option<Self> {
-        let class = match target.leaf_class() {
-            LeafReadClass::None => refresh_leaf_class(vm, target),
-            cached => cached,
-        };
-        unsafe { Self::of_class(target, class) }
-    }
-
-    #[inline(always)]
-    unsafe fn of_class(target: &ScriptCallTarget, class: LeafReadClass) -> Option<Self> {
+    pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
+        let class = unsafe { leaf_class(target) };
         // SAFETY: the program store keeps a derived view alive with its program.
         let records = unsafe { (*target.view).records() };
         let entry = unsafe { &*records };
@@ -172,20 +145,25 @@ impl LeafRead {
                 function: target.function,
             }),
             LeafReadClass::ElementOwn | LeafReadClass::ElementHolder => {
-                // SAFETY: `ReadsElement` views hold their `GetIndex` record immediately after entry.
-                let element = unsafe { &*records.add(1) };
-                let field = if class == LeafReadClass::ElementOwn {
-                    FieldHit::Own(entry.c)
-                } else {
-                    FieldHit::Holder(entry.c)
-                };
-                Some(Self::Element {
-                    base: entry.b,
-                    field,
-                    index: element.c,
-                })
+                // SAFETY: an element read's index record immediately follows the field.
+                let index = unsafe { (*records.add(1)).c };
+                Some(Self::element(entry, class, index))
             }
             _ => None,
+        }
+    }
+
+    #[inline]
+    fn element(entry: &LaneInstruction, class: LeafReadClass, index: u16) -> Self {
+        let field = if class == LeafReadClass::ElementOwn {
+            FieldHit::Own(entry.c)
+        } else {
+            FieldHit::Holder(entry.c)
+        };
+        Self::Element {
+            base: entry.b,
+            field,
+            index,
         }
     }
 
@@ -333,22 +311,15 @@ impl ForwardRead {
     /// `target` is a `CallEntry::ForwardsRead` target of the running program, whose view
     /// holds its method read after its field read.
     #[inline(always)]
-    pub(super) unsafe fn of(vm: &mut Vm, target: &ScriptCallTarget) -> Option<Self> {
-        let class = match target.leaf_class() {
-            LeafReadClass::None => refresh_leaf_class(vm, target),
-            cached => cached,
-        };
+    pub(super) unsafe fn of(target: &ScriptCallTarget) -> Option<Self> {
+        let class = unsafe { leaf_class(target) };
         // SAFETY: the program store keeps a derived view alive with its program.
         let records = unsafe { (*target.view).records() };
         let (field, method) = unsafe { (&*records, &*records.add(1)) };
         let (field_hit, method_hit) = match class {
             LeafReadClass::ForwardOwnOwn => (FieldHit::Own(field.c), FieldHit::Own(method.c)),
-            LeafReadClass::ForwardOwnHolder => {
-                (FieldHit::Own(field.c), FieldHit::Holder(method.c))
-            }
-            LeafReadClass::ForwardHolderOwn => {
-                (FieldHit::Holder(field.c), FieldHit::Own(method.c))
-            }
+            LeafReadClass::ForwardOwnHolder => (FieldHit::Own(field.c), FieldHit::Holder(method.c)),
+            LeafReadClass::ForwardHolderOwn => (FieldHit::Holder(field.c), FieldHit::Own(method.c)),
             LeafReadClass::ForwardHolderHolder => {
                 (FieldHit::Holder(field.c), FieldHit::Holder(method.c))
             }

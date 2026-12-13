@@ -340,21 +340,14 @@ impl NumericStage for Emit<'_, '_> {
         cond
     }
     fn guard_false(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {
-        // A condition the stage knows false leaves nowhere: no branch.
-        #[cfg(not(test))]
-        if self.known(cond) == Some(false) {
+        // A condition the stage knows false leaves nowhere: no branch (where the forced-deopt
+        // switch counts guards, every guard keeps its branch).
+        if !crate::compiled::forced_miss::ENABLED && self.known(cond) == Some(false) {
             return Some(());
         }
         let passed = self.builder.create_block();
         // The forced-deopt switch counts this guard too: both successors leave.
-        #[cfg(test)]
-        let passed_or_miss = if crate::compiled::forced_miss::next() {
-            miss
-        } else {
-            passed
-        };
-        #[cfg(not(test))]
-        let passed_or_miss = passed;
+        let passed_or_miss = if crate::compiled::forced_miss::next() { miss } else { passed };
         self.branch_if(cond, (miss, &[]), (passed_or_miss, &[]));
         self.builder.switch_to_block(passed);
         Some(())

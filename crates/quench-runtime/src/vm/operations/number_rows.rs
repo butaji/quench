@@ -414,6 +414,10 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
     unsafe { core::arch::x86_64::_mm_cvttsd_si64(core::arch::x86_64::_mm_set_sd(value)) }
 }
 
+/// The magnitude from which the portable truncation returns `i64::MIN`: just under 2^63, the i64 range's edge.
+#[cfg(not(target_arch = "x86_64"))]
+const PORTABLE_TRUNCATION_BOUND: f64 = 9.2e18;
+
 /// The truncation of a binary64 word to an i64, `i64::MIN` where it is out of range or NaN (the portable form).
 #[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]
@@ -459,10 +463,8 @@ pub fn integral_remainder(left: f64, right: f64) -> Option<f64> {
 
 /// Number remainder after operand conversion, the slow path compiled code calls
 /// (`RuntimeSlowPath::NumberRemainder`): no VM state, allocation, collection, guest effects, or
-/// integer traps. Never inlined, so it is one symbol, and its address is the same wherever it is
-/// taken: an image names a slow path by matching that address against the lane helpers'
-/// (`compiled::slow_path_symbol`), which an inlined function's per-unit copies defeat. Rust
-/// callers take `remainder`, which inlines.
+/// integer traps. Never inlined, so it is one symbol whose address is the same wherever it is
+/// taken. Rust callers take `remainder`, which inlines.
 #[inline(never)]
 pub extern "C" fn number_remainder(left: f64, right: f64) -> f64 {
     remainder(left, right)

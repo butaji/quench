@@ -179,17 +179,17 @@ unsafe fn activation_field_read(
     call_pc: u64,
     instruction: WideInstruction,
 ) -> Option<u64> {
-    if !crate::compiled::meaning_compiled::is_get_field(instruction)
-        || instruction.result_flags() != 0
-        || instruction.writes_current_this()
-    {
-        return None;
-    }
-    let Some(quench_runtime::bytecode::FieldLookup::Atom {
-        atom,
-        base,
-        cache_site,
-    }) = instruction.field_lookup()
+    // A decode declines a record with result flags, so a flagged record (a return or a `this` write) reads as none.
+    let Some((
+        quench_runtime::bytecode::FieldLookup::Atom {
+            atom,
+            base,
+            cache_site,
+        },
+        destination,
+    )) = quench_runtime::staged::meaning_facts::read_field_parts(
+        quench_runtime::staged::meaning::decoded(instruction).as_ref(),
+    )
     else {
         return None;
     };
@@ -201,7 +201,7 @@ unsafe fn activation_field_read(
     }) else {
         return Some(raised_step_status(cx, r, ip));
     };
-    unsafe { (*cx).registers }.set(instruction.result_register(), value);
+    unsafe { (*cx).registers }.set(destination, value);
     Some(unsafe { settle_step(cx, ip, r, value) })
 }
 

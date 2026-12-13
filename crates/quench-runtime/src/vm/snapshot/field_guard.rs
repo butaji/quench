@@ -20,7 +20,7 @@ macro_rules! vm_field_guard {
                 #[cfg(feature = "native-execution")]
                 program_resolver: _,
                 intrinsics: _,
-                families: _,
+                routes: _,
                 default_collation: _,
                 // Each process draws its own sequence (`clock::random_seed`).
                 random_state: _,
@@ -42,7 +42,6 @@ macro_rules! vm_field_guard {
                 capture_walks: _,
                 targets: _,
                 construct_targets: _,
-                frameless: _,
                 // A proof of the running heap's methods; a restored heap proves its own.
                 constructed_shapes: _,
                 // Names constructors and shapes of the running heap; a restored heap derives its own.

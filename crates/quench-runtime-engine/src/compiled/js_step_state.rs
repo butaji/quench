@@ -19,7 +19,6 @@ impl JsStepDispatch {
             fixed_this_slot: std::ptr::null(),
             layout_seen: u64::MAX,
             bases_vm: 0,
-            frameless: 0,
             call_targets: 0,
             proper_tail_calls: 0,
             element_get: 0,
@@ -41,7 +40,6 @@ impl JsStepDispatch {
     pub(super) unsafe fn bind_native_storage(&mut self, vm: *mut Vm) {
         let offset = Vm::PROPERTY_BUFFER_OFFSET;
         self.property_buffer = vm.cast::<u8>().wrapping_add(offset) as usize;
-        self.frameless = frameless::general_frameless_admit as *const () as usize;
         // SAFETY: the VM outlives this entry; the eval flags hold through it (`function_matches_in_lane`).
         let vm_ref = unsafe { &*vm };
         self.bind_run_storage(vm_ref);

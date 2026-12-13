@@ -11,7 +11,7 @@ impl Vm {
     /// Converts a non-string key into a 1-based dense slot index when applicable.
     #[inline]
     pub(in crate::vm) fn value_to_one_based_slot(&self, key: Value) -> Option<usize> {
-        let one_based = self.as_exact_int64_direct(key).or_else(|| {
+        let one_based = self.as_exact_int64(key).or_else(|| {
             let number = key.as_number()?;
             (number >= 1.0 && number.fract() == 0.0 && number <= i64::MAX as f64)
                 .then_some(number as i64)
@@ -20,19 +20,8 @@ impl Vm {
     }
 
     #[inline]
-    pub(in crate::vm) fn as_exact_int64_direct(&self, value: Value) -> Option<i64> {
-        if let Some(small) = value.as_int() {
-            return Some(i64::from(small));
-        }
-        match self.heap.get(value) {
-            Some(Cell::ExactInt64(n)) => Some(*n),
-            _ => None,
-        }
-    }
-
-    #[inline]
     pub(in crate::vm) fn normalize_table_key(&self, key: Value) -> Option<NormalizedKey> {
-        normalize_value_key(key, self.as_exact_int64_direct(key))
+        normalize_value_key(key, self.as_exact_int64(key))
     }
 
     /// The type of a table key (`KeyType`): `nil` or a deleted hole, a string, or any other value.

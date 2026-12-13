@@ -87,7 +87,7 @@ fn a_retired_loop_site_fuses_its_update_as_the_interpreter_does() {
 #[test]
 fn an_update_fuses_with_the_jump_after_it() {
     let record = |row: LaneRow, a: u16| RecordDraft::new(row, a, 0, 0, LaneOperand { jump: 0 }, 0);
-    let records = Records::new(
+    let records = SpecializedRegion::new(
         Box::new([
             record(lane_row!(generated_row; opc::IncDec, ACC_NONE, FLAG_UNREAD), 0),
             record(jump_row::<{ opc::Jump }>(true), 0),

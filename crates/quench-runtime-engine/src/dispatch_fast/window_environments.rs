@@ -214,7 +214,7 @@ pub(super) fn initialize_fields_in_lane(
         .same_realm_user_target(callee)
         .map_or(Value::UNDEFINED, |(_, _, env)| env);
     initialize_stores_in_lane(vm, callee, constructor, env, |vm, this, nested, each| {
-        add_stores_in_lane(vm, code, this, stores, argument, nested, each)
+        add_stores_in_lane(vm, code, env, this, stores, argument, nested, each)
     })
 }
 

@@ -28,7 +28,7 @@ pub(super) fn transfer(
     }
     // A comparison jump: a nullish test of it folds to its edge (`nullish_comparison`).
     let compares = quench_runtime::staged::meaning_facts::is_compare_jump_operation(operation);
-    if let Some(flow) = value_flow(types, instruction, constants, operation) {
+    if let Some(flow) = value_flow(types, instruction, operation) {
         return flow;
     }
     match operation {
@@ -53,21 +53,13 @@ fn register_type(types: &[Type], register: impl Into<usize>) -> Type {
     types.get(register.into()).copied().unwrap_or(Type::ANY)
 }
 
-/// The flow of an instruction that loads a constant, copies a register or steps an integer, or
-/// `None` for any other.
+/// The flow of an instruction that copies a register or steps an integer, or `None` for any
+/// other (a constant load is `constant_load_flow`'s).
 pub(super) fn value_flow(
     types: &mut [Type],
     instruction: WideInstruction,
-    constants: &[Constant],
     operation: Option<&Operation<u64, ()>>,
 ) -> Option<Flow> {
-    if quench_runtime::staged::meaning_facts::is_load_const_operation(operation) {
-        let ty = constants
-            .get(instruction.constant_index())
-            .map_or(Type::ANY, constant_type);
-        set(types, instruction.result_register(), ty);
-        return Some(Flow::Next);
-    }
     if quench_runtime::staged::meaning_facts::is_move_operation(operation) {
         let source = types
             .get(usize::from(instruction.register_b()))

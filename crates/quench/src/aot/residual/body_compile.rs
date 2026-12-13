@@ -43,7 +43,7 @@ pub(super) fn compiled(
             ))
         },
     )
-    .map_err(|_| "a function Cranelift rejects")?;
+    .map_err(|rejection| format!("a function Cranelift rejects: {}", rejection.reason()))?;
     Ok(Compiled {
         index,
         name,

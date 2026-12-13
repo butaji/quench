@@ -14,13 +14,15 @@ use quench_runtime::bytecode::{
     Register, ResidualProgram, WideInstruction, for_each_instruction_successor,
 };
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::{copied_register, jump_destination};
-use quench_runtime::staged::meaning_residual::{
-    is_define_field_opcode, is_for_in_next_opcode, is_for_in_start_opcode,
-    is_get_enumerated_opcode, is_load_const_opcode, is_make_object_opcode,
-    is_move_opcode, is_set_index_opcode, makes_call, reads_register,
+use quench_runtime::staged::meaning_facts::{
+    copied_register, defined_field, enumerated_read_registers, for_in_exit_target,
+    for_in_started_register, jump_destination,
 };
-use std::cell::RefCell;
+use quench_runtime::staged::meaning_residual::{
+    is_get_enumerated_opcode,
+    is_load_const_opcode, is_make_object_opcode, is_move_opcode, is_set_index_opcode,
+    makes_call, reads_register,
+};
 
 /// A `for-in` the solve proved enumerates the keys of one literal's class: the function and pc of its `ForInStart`,
 /// the program site the unrolled block keeps of it and the register of its object, the class, and the keys in order.
@@ -34,27 +36,17 @@ pub(super) struct Enumeration {
     pub(super) atoms: Vec<u32>,
 }
 
-thread_local! {
-    /// The enumerations a solve proved since the driver last took them (`take`).
-    static REQUESTED: RefCell<Vec<Enumeration>> = const { RefCell::new(Vec::new()) };
-}
-
-/// The enumerations solves proved since the last take.
-pub(super) fn take() -> Vec<Enumeration> {
-    REQUESTED.with(|requested| std::mem::take(&mut *requested.borrow_mut()))
-}
-
 /// A `ForInStart` the solve reaches, which declines: where its object is a literal whose keys it proves, the
-/// enumeration is noted for the driver to unroll (`take`).
+/// enumeration is noted for the driver to unroll (`Run::take_proved`).
 pub(super) fn request(
     cx: &Context<'_>,
     pc: usize,
     state: &[Val],
-    instruction: WideInstruction,
+    source: Register,
 ) -> Result<Val, String> {
-    let object = super::kinds::register(state, instruction.register_b())?;
-    if let Some(enumeration) = enumeration(cx, pc, &object, instruction.register_b()) {
-        REQUESTED.with(|requested| requested.borrow_mut().push(enumeration));
+    let object = super::kinds::register(state, source)?;
+    if let Some(enumeration) = enumeration(cx, pc, &object, source) {
+        cx.facts.run.prove(|proved| proved.enumerations.push(enumeration));
     }
     Err(format!("a for-in over {object:?}"))
 }
@@ -111,17 +103,18 @@ fn literal_keys(cx: &Context<'_>, code: &[WideInstruction], at: usize) -> Option
     let mut atoms = Vec::new();
     for (pc, instruction) in code.iter().enumerate().skip(at + 1) {
         match *instruction {
-            i if is_define_field_opcode(i)
-                && i.register_b() == object
-                && i.register_a() != object =>
-            {
-                atoms.push(i.atom_index())
-            }
+            i if let Some(atom) = defined_key(i, object) => atoms.push(atom),
             i if apart(pc, i, object) => {}
             _ => break,
         }
     }
     Some(atoms)
+}
+
+/// The atom `instruction` defines on `object` from another register, where it is a field definition of `object`.
+fn defined_key(instruction: WideInstruction, object: Register) -> Option<u32> {
+    let (holder, value, atom) = defined_field(performed(instruction).as_ref())?;
+    (holder == object && value != object).then_some(atom)
 }
 
 /// Whether `instruction` at `pc` runs on, with `object` held nowhere else: it falls through, calls nothing, and
@@ -255,10 +248,8 @@ fn unrolled(
 fn shape(code: &[WideInstruction], start: usize) -> Option<(usize, usize)> {
     let head = start + 1;
     let (begin, next) = (*code.get(start)?, *code.get(head)?);
-    if !is_for_in_start_opcode(begin) || !is_for_in_next_opcode(next) {
-        return None;
-    }
-    let latch = usize::try_from(next.jump_target()).ok()?.checked_sub(1)?;
+    let object = for_in_started_register(performed(begin).as_ref())?;
+    let latch = for_in_exit_target(next)?.checked_sub(1)?;
     let back = code
         .get(latch)
         .is_some_and(|jump| jump_destination(*jump) == Some(head));
@@ -272,7 +263,6 @@ fn shape(code: &[WideInstruction], start: usize) -> Option<(usize, usize)> {
             entered &= !(head..=latch).contains(&target)
         });
     }
-    let object = begin.register_b();
     let kept = code[head + 1..latch]
         .iter()
         .all(|instruction| instruction.written_registers().all(|r| r != object));
@@ -306,8 +296,8 @@ fn named(
 ) -> Option<WideInstruction> {
     let keyed = |register: Register| holders.contains(usize::from(register));
     Some(match instruction {
-        i if is_get_enumerated_opcode(i) && i.register_b() == object && keyed(i.register_c()) => {
-            named_read(i.result_register(), object, atom)
+        i if let Some(destination) = keyed_read_destination(i, object, holders) => {
+            named_read(destination, object, atom)
         }
         i if is_set_index_opcode(i) && keyed(i.register_c()) => {
             named_store(i.register_a(), i.register_b(), atom)
@@ -315,6 +305,16 @@ fn named(
         i if is_move_opcode(i) || is_load_const_opcode(i) => i,
         _ => return None,
     })
+}
+
+/// The result register of `instruction` where it reads `object` (`GetEnumerated`) by a key `holders` holds.
+fn keyed_read_destination(
+    instruction: WideInstruction,
+    object: Register,
+    holders: &BitSet,
+) -> Option<Register> {
+    let (destination, base, key) = enumerated_read_registers(performed(instruction).as_ref())?;
+    (base == object && holders.contains(usize::from(key))).then_some(destination)
 }
 
 /// The key registers past `instruction`: a copy of one holds the key, any other register it defines does not.

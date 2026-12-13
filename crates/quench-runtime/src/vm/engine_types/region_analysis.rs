@@ -18,10 +18,10 @@ pub enum RegionRejection {
     ArrayRedefined,
 }
 
-/// A view's records, with the header of their kinds just in front of them and the feedback bytes
-/// of its sites in front of that: one byte per record, counted back from the header
-/// (`Records::new`).
-pub struct Records {
+/// The executable residual of a function's staged rows. A row retains its original PC
+/// when quickened, so the interpreter and native tiers share the same sites and exits.
+/// The header holds the entry's read plan and the optional operand facts precede it.
+pub struct SpecializedRegion {
     pub(super) cells: Box<[std::cell::UnsafeCell<LaneInstruction>]>,
     /// The records of `cells` before the first record, which hold the header and feedback bytes.
     pub(super) front: usize,
@@ -257,7 +257,7 @@ impl RegionAnalysisFailure {
     }
 }
 
-impl Records {
+impl SpecializedRegion {
     /// The first record.
     #[inline]
     pub fn base(&self) -> Ip {
@@ -265,7 +265,7 @@ impl Records {
     }
 }
 
-impl std::ops::Deref for Records {
+impl std::ops::Deref for SpecializedRegion {
     type Target = [std::cell::UnsafeCell<LaneInstruction>];
 
     #[inline]

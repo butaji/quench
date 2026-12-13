@@ -1,6 +1,8 @@
-//! The arguments a residual function reads: its count, `arguments.length`, an argument, and `f.apply(t, arguments)`.
+//! The caller's arguments a residual function reads: their count, `arguments.length`, an
+//! argument by index, and a call that forwards them (`f.apply(t, arguments)`).
+
 use super::*;
-use crate::aot::residual::kinds::Argc;
+use quench_runtime::bytecode::Register;
 
 /// The argument count of the function `cx` is in (`Argc`): `None` where no call has reached it.
 fn argument_count(cx: &Context<'_>) -> Result<Option<usize>, String> {
@@ -25,7 +27,7 @@ pub(in crate::aot::residual) fn forwarding_call(
     state: &[Val],
     pc: usize,
     instruction: WideInstruction,
-    out: &mut crate::aot::residual::kinds::Out,
+    out: &mut super::super::kinds::Out,
 ) -> Result<Val, String> {
     let function = match register(state, instruction.register_b())? {
         Val::Apply(function) => cx.bodies.callee(cx.function, pc, function),
@@ -91,12 +93,12 @@ pub(super) fn arguments_length(cx: &Context<'_>) -> Result<Val, String> {
 pub(super) fn argument_get(
     cx: &Context<'_>,
     state: &[Val],
-    instruction: WideInstruction,
+    index_register: Register,
 ) -> Result<Val, String> {
     let Some(count) = argument_count(cx)? else {
         return Ok(Val::Unset);
     };
-    let index = match register(state, instruction.register_b())? {
+    let index = match register(state, index_register)? {
         Val::Int(index) => index,
         Val::Unset => return Ok(Val::Unset),
         other => return Err(format!("an argument index of {other:?}")),
@@ -112,6 +114,6 @@ pub(super) fn argument_get(
         let param = params
             .get(at as usize)
             .ok_or("an argument past the parameters")?;
-        Ok(joined.join(param))
+        Ok(joined.join(param, &cx.facts.run.lattice))
     })
 }

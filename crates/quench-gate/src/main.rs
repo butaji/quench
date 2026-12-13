@@ -18,6 +18,7 @@ mod cost_law;
 mod conformance;
 mod cparity;
 mod debug;
+mod differential;
 mod fallbacks;
 mod ir_budget;
 mod ir_floor;
@@ -49,7 +50,7 @@ use step::{Outcome, Step};
 /// The exit status of a run that was asked for something it cannot do.
 const USAGE_ERROR: u8 = 2;
 
-const STEPS: [Step; 18] = [
+const STEPS: [Step; 19] = [
     Step {
         name: "build",
         quick: false,
@@ -145,6 +146,12 @@ const STEPS: [Step; 18] = [
         quick: false,
         blocking: false,
         run: conformance::run,
+    },
+    Step {
+        name: "differential",
+        quick: false,
+        blocking: false,
+        run: differential::run,
     },
     Step {
         name: "aot",

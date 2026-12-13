@@ -20,7 +20,7 @@ impl Facts {
             }
         };
         let field = (class, atom);
-        *joined = match joined.join(value) {
+        *joined = match joined.join(value, &self.run.lattice) {
             Val::Integer(range)
                 if held_integer(&self.run, range, self.checked.contains(&field)) =>
             {
@@ -39,7 +39,7 @@ impl Facts {
             return;
         };
         match fields.iter_mut().find(|(field, _)| *field == atom) {
-            Some((_, kind)) => *kind = kind.join(value),
+            Some((_, kind)) => *kind = kind.join(value, &self.run.lattice),
             None => fields.push((atom, *value)),
         }
     }
@@ -81,7 +81,7 @@ impl Facts {
             return;
         };
         match methods.iter_mut().find(|(method, _)| *method == atom) {
-            Some((_, kind)) => *kind = kind.join(value),
+            Some((_, kind)) => *kind = kind.join(value, &self.run.lattice),
             None => methods.push((atom, *value)),
         }
     }
@@ -207,7 +207,7 @@ impl Facts {
         let Some(proto) = self.protos.get_mut(class as usize) else {
             return Err("a prototype of no class".into());
         };
-        let joined = proto.join(value);
+        let joined = proto.join(value, &self.run.lattice);
         match joined {
             Val::Unset | Val::Object(_) | Val::Prototype(_) => {
                 *proto = joined;
@@ -231,7 +231,7 @@ impl Facts {
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
             .map(|(at, (_, kind))| (at, kind));
-        super::super::reuse::note(|reads| {
+        self.run.note(|reads| {
             reads.class((
                 class,
                 found.map_or(super::super::reuse::LAYOUT, |(at, _)| at as u32 + 1),
@@ -242,7 +242,7 @@ impl Facts {
 
     /// The bytes of an object of `class`.
     pub(in crate::aot::residual) fn size(&self, class: u32) -> usize {
-        super::super::reuse::note(|reads| reads.class((class, super::super::reuse::LAYOUT)));
+        self.run.note(|reads| reads.class((class, super::super::reuse::LAYOUT)));
         self.classes.get(class as usize).map_or(0, Vec::len).max(1) * FIELD_BYTES
     }
 }

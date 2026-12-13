@@ -169,7 +169,7 @@ layer_hooks! {
 }
 
 intl_hooks! {
-    /// The Intl and Temporal natives of `call_native_table`.
+    /// The Intl and Temporal natives of `TABLE_ROUTES`.
     fn intl_temporal_call => quench_layer_intl_temporal_call(vm: &mut Vm, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError>;
     /// The Intl and Temporal constructors of `construct_native_with_new_target`.
     fn intl_temporal_construct => quench_layer_intl_temporal_construct(vm: &mut Vm, p: &ResidualProgram, native: Native, args: &[Value], new_target: Value) -> Result<Value, JsError>;

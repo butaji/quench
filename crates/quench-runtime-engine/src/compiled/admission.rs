@@ -6,43 +6,22 @@ mod refusals;
 pub(crate) use refusals::*;
 
 use super::lane_unit::CalleeBinding;
-use crate::dispatch_fast::lane_body_stats::{Miss, miss};
+use crate::compiled::lane_interface::{Miss, miss};
 use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::vm::Vm;
 
-/// Why a compile or a callee's admission is refused. Each variant is one refusal site, counted
-/// by `record` and named by `describe`. The OSR region reasons (`RegionRejection`) share
-/// this enum through `From`.
+/// Why a compile or a callee's admission is refused. Each variant is one refusal site, recorded
+/// by `record` and named by `describe`; an OSR region's reason is its `RegionRejection`, held whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     /// The compile does not repay its entries (`PlanNotAmortized`).
     NotAmortized,
-    /// The callee may not run inline (`CalleeUse::Inlined`) or frameless (`CalleeUse::Frameless`).
+    /// The callee may not run inline (`admit_callee`).
     CalleeNotEligible,
-    // OSR region refusals (`osr_loop::RegionRejection`, converted by `From`).
-    RegionTooLarge,
-    UnsupportedInstruction(u16),
-    RegisterLimit,
-    CaptureLimit,
-    ArrayLimit,
-    FieldLimit,
-    FieldStoreLimit,
-    FieldMutation,
-    ArrayRedefined,
+    /// The loop region is excluded before code generation (`osr_loop::RegionRejection`).
+    Region(super::osr_loop::RegionRejection),
 }
 
-/// The counter slots of the refusals, in `Refusal::NAMES` order.
-const SLOT_NOT_AMORTIZED: usize = 0;
-const SLOT_CALLEE_NOT_ELIGIBLE: usize = 1;
-const SLOT_REGION_TOO_LARGE: usize = 2;
-const SLOT_UNSUPPORTED_INSTRUCTION: usize = 3;
-const SLOT_REGISTER_LIMIT: usize = 4;
-const SLOT_CAPTURE_LIMIT: usize = 5;
-const SLOT_ARRAY_LIMIT: usize = 6;
-const SLOT_FIELD_LIMIT: usize = 7;
-const SLOT_FIELD_STORE_LIMIT: usize = 8;
-const SLOT_FIELD_MUTATION: usize = 9;
-const SLOT_ARRAY_REDEFINED: usize = 10;
 /// The kinds of unit whose tier gate `may_compile` decides.
 #[derive(Clone, Copy)]
 pub(crate) enum UnitKind {
@@ -243,7 +222,7 @@ pub(crate) struct RecordPlan {
 pub(crate) fn record_plan(tiers_run: bool) -> RecordPlan {
     RecordPlan {
         loop_sites: tiers_run,
-        speculates: crate::dispatch_fast::int_kinds::speculation_allowed(),
+        speculates: crate::compiled::lane_interface::speculation_allowed(),
     }
 }
 
@@ -253,39 +232,21 @@ pub(crate) fn record_plan(tiers_run: bool) -> RecordPlan {
 /// retirement (a widened stencil row, a Cranelift float increment), so the records reading it take their checked forms first.
 #[inline(always)]
 pub(crate) fn retire_after_native(vm: &quench_runtime::vm::Vm, handed: impl FnOnce() -> bool) {
-    if crate::dispatch_fast::int_kinds::speculation_allowed() && handed() {
+    if crate::compiled::lane_interface::speculation_allowed() && handed() {
         vm.retire_int_speculation();
     }
 }
 
-/// How a callee would run: inlined into a lane unit under the call's `CalleeBinding`, or called
-/// frameless.
-#[derive(Clone, Copy)]
-pub(crate) enum CalleeUse {
-    Inlined(CalleeBinding),
-    Frameless,
-}
-
-/// Whether `callee` may run as `how`. An inlined callee bound by identity is admitted by its
-/// call's guard; a function-bound one must be a plain activation the compiled tier takes. A
-/// frameless callee runs in a loop with registers only, and takes no rest parameters. A refusal
-/// is counted.
+/// Whether `callee` may run inlined into a lane unit under the call's `binding`. A callee bound
+/// by identity is admitted by its call's guard; a function-bound one must be a plain activation
+/// the compiled tier takes. A refusal is counted.
 pub(crate) fn admit_callee(
     program: &ResidualProgram,
     callee: &Function,
-    how: CalleeUse,
+    binding: CalleeBinding,
 ) -> Result<(), Refusal> {
-    let admitted = match how {
-        CalleeUse::Inlined(binding) => {
-            binding != CalleeBinding::Function
-                || (callee.plain_activation(program)
-                    && crate::js_compiled::eligible(callee, program))
-        }
-        CalleeUse::Frameless => {
-            let plan = callee.call_plan(program);
-            plan.in_loop && plan.registers_only && !callee.rest
-        }
-    };
+    let admitted = binding != CalleeBinding::Function
+        || (callee.plain_activation(program) && crate::js_compiled::eligible(callee, program));
     if admitted {
         Ok(())
     } else {
@@ -296,18 +257,7 @@ pub(crate) fn admit_callee(
 
 impl From<super::osr_loop::RegionRejection> for Refusal {
     fn from(reason: super::osr_loop::RegionRejection) -> Self {
-        use super::osr_loop::RegionRejection as R;
-        match reason {
-            R::RegionTooLarge => Self::RegionTooLarge,
-            R::UnsupportedInstruction(op) => Self::UnsupportedInstruction(op),
-            R::RegisterLimit => Self::RegisterLimit,
-            R::CaptureLimit => Self::CaptureLimit,
-            R::ArrayLimit => Self::ArrayLimit,
-            R::FieldLimit => Self::FieldLimit,
-            R::FieldStoreLimit => Self::FieldStoreLimit,
-            R::FieldMutation => Self::FieldMutation,
-            R::ArrayRedefined => Self::ArrayRedefined,
-        }
+        Self::Region(reason)
     }
 }
 

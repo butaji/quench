@@ -224,6 +224,7 @@ pub struct PreparedLaneCallback {
 
 /// The kinds of operand a site met where its quickened int32 handler declined, as a set of bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
 pub struct OperandKinds(pub u8);
 
 impl CallbackTrampoline {

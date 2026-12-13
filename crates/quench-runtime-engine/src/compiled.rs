@@ -23,10 +23,10 @@
 //! interpreter's `WasmTrap`, and an imported call is a callout through which
 //! the VM makes the call exactly as the interpreter would (`import_callout`).
 
-use crate::dispatch_fast::{frame_word, set_frame_word};
-use crate::engine_prelude::*;
+use crate::compiled::lane_interface::{frame_word, set_frame_word};
+use crate::compiled_prelude::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
 use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
 #[cfg(test)]
@@ -68,6 +68,9 @@ pub(crate) fn decoded_completed(
     .map(|(operation, _)| operation)
 }
 
+/// Everything the compiled tiers take from the lane, named once (the boundary of the two contexts).
+#[path = "compiled/lane_interface.rs"]
+pub(crate) mod lane_interface;
 /// What an instruction means to the compiled tiers, classified from the shared decode (`staged/meaning_compiled.rs`).
 #[path = "compiled/meaning_compiled.rs"]
 pub(crate) mod meaning_compiled;
@@ -190,18 +193,14 @@ pub(crate) use lane_unit::{CallTarget, CalleeBinding, InlinedCall};
 /// protocol is no speculation (`forced_miss::exempt`).
 #[inline(always)]
 fn unforced<T>(emit: impl FnOnce() -> T) -> T {
-    #[cfg(test)]
-    return forced_miss::exempt(emit);
-    #[cfg(not(test))]
-    emit()
+    forced_miss::exempt(emit)
 }
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
 pub mod closed_code;
 pub mod closed_math;
-/// The forced-deopt switch (R26): a test arms the Nth guard `emit_js_guard` emits on this
-/// thread, which then always leaves through its exit; tests compile on the running thread.
-#[cfg(test)]
+/// The forced-deopt switch (R26): a test, or `QUENCH_DEV=force-guard=N` in a `tier-stress`
+/// process, arms the Nth guard `emit_js_guard` emits on a thread, which then always leaves.
 #[path = "compiled/forced_miss.rs"]
 pub(crate) mod forced_miss;
 pub(crate) mod object_slots;
@@ -220,8 +219,6 @@ pub(crate) mod lane_storage;
 pub(crate) use lane_body_run::{BodyRun, CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
 #[path = "compiled/constructions.rs"]
 pub(crate) mod constructions;
-#[path = "compiled/frameless.rs"]
-pub(crate) mod frameless;
 pub(crate) mod function_binding;
 #[path = "compiled/general_elements.rs"]
 pub(crate) mod general_elements;

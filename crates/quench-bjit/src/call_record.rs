@@ -26,7 +26,7 @@ pub const MAX_DIRECT_ARGC: usize = 6;
 /// window slot (`CallRecord::argument_places`); the rest are always read from the window.
 pub const PLACED_ARGUMENTS: usize = 2;
 
-/// The value holes of a helper call row (`CallRow::Helper`, `CallRow::HelperPacked`), by position. The planner
+/// The value holes of a helper call row (`CallRow::Helper`), by position. The planner
 /// (`helper_part` in `call_plan.rs`) fills each at its index; `stencils/call_rows.rs` reads it by the same index.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

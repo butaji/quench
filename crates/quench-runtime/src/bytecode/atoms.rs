@@ -109,7 +109,7 @@ impl AtomTable {
     }
 
     // Every atom lookup compares an id against this count, so keep it in the caller.
-    #[inline]
+    #[inline(always)]
     pub fn len(&self) -> usize {
         match &self.names {
             AtomNames::Packed { ends, .. } => ends.len(),
@@ -123,10 +123,12 @@ impl AtomTable {
     }
 
     /// The atom's text, or `None` for an id outside the table.
+    #[inline]
     pub fn get(&self, atom: usize) -> Option<&str> {
         (atom < self.len()).then(|| &self[atom])
     }
 
+    #[inline]
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &str> {
         (0..self.len()).map(|index| &self[index])
     }
@@ -135,6 +137,7 @@ impl AtomTable {
 impl Index<usize> for AtomTable {
     type Output = str;
 
+    #[inline]
     fn index(&self, index: usize) -> &Self::Output {
         match &self.names {
             AtomNames::Packed { text, ends } => {
@@ -243,6 +246,7 @@ impl AtomSequence {
     }
 
     /// The `offset`th name after the base.
+    #[inline]
     pub(crate) fn appended(&self, offset: usize) -> &JsString {
         // SAFETY: as in `appended_len`. The name is never removed and never moves (`append`),
         // so the reference lives as long as `self`.
@@ -252,6 +256,7 @@ impl AtomSequence {
         unsafe { &*name }
     }
 
+    #[inline]
     pub(crate) fn name(&self, index: usize) -> &str {
         match index.checked_sub(self.base.len()) {
             None => &self.base[index],

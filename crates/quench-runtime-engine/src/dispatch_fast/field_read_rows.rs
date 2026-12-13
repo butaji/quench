@@ -57,8 +57,7 @@ script_handler! {
     #[inline(never)]
     #[cold]
     pub(super) fn refuse_own_constant_row<>(cx, r, ip, i, view) {
-        let _ = i;
-        unsafe { vm(cx) }.refuse_own_constant(ip.addr());
+        unsafe { vm(cx) }.refuse_own_constant(i.c);
         requicken(cx, ip, own_formed_handler::<false>(None));
         resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }

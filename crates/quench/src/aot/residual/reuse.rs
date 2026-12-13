@@ -45,7 +45,7 @@ pub(super) type ClassPart = (u32, u32);
 pub(super) const LAYOUT: u32 = 0;
 
 /// What the solve under way read of the facts that change part by part (`Solved`), noted by their readers.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct Reads {
     classes: Log<ClassPart>,
     arrays: Log<(u32, u32)>,
@@ -82,19 +82,18 @@ fn noted<K: Eq + std::hash::Hash>(log: &mut Log<K>, key: K) {
     log.insert(key);
 }
 
-std::thread_local! {
-    /// What the solve under way read (`note`, `take_reads`).
-    static READS: std::cell::RefCell<Reads> = std::cell::RefCell::new(Reads::default());
-}
+impl super::heap::Run {
+    /// Notes a read of the solve under way.
+    pub(super) fn note(&self, read: impl FnOnce(&mut Reads)) {
+        read(&mut self.reads.borrow_mut());
+    }
 
-/// Notes a read of the solve under way.
-pub(super) fn note(read: impl FnOnce(&mut Reads)) {
-    READS.with(|reads| read(&mut reads.borrow_mut()));
-}
-
-/// What was read since the last call, which starts a new log.
-pub(super) fn take_reads() -> Reads {
-    READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
+    /// What was read since the last call, which starts a new log.
+    pub(super) fn take_reads(&self) -> Reads {
+        let mut reads = std::mem::take(&mut *self.reads.borrow_mut());
+        reads.widened |= self.lattice.take_widened();
+        reads
+    }
 }
 
 /// An environment a solve reads: a function's, whole (`None`), or one slot of it.

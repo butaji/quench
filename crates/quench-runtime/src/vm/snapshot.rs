@@ -383,6 +383,7 @@ impl Vm {
         self.program.cache_layouts.clear();
         self.program.free_cache_layouts.clear();
         self.field.caches.clear();
+        self.field.holder_hints.probes.clear();
         self.field.megamorphic_indices.clear();
         self.field.add_indices.clear();
         self.field.inherited_indices.clear();

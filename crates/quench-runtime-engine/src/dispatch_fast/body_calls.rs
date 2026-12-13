@@ -8,7 +8,7 @@ use super::lane_body_stats::{Miss, miss};
 use super::*;
 use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_LEFT};
 use quench_runtime::staged::Arguments;
-use quench_runtime::staged::call_body::concrete_admits_target_program;
+use quench_runtime::staged::call_body::{CallActivation, concrete_admits_target_program};
 
 #[path = "body_calls/activation.rs"]
 mod activation;
@@ -184,7 +184,7 @@ fn body_call(cx: *mut LaneContext, call: &BodyCall) -> (u64, bool) {
     let Some(callee) = call.callee(vm, receiver) else {
         return (miss(vm, Miss::Callee), false);
     };
-    if let Err(refused) = call_admitted(cx, vm, call, callee) {
+    if let Err(refused) = call_admitted(cx, vm, call) {
         return (refused, false);
     }
     let Some(target) = body_call_target_in_lane(cx, vm, callee, call.link()) else {
@@ -206,13 +206,8 @@ fn body_call(cx: *mut LaneContext, call: &BodyCall) -> (u64, bool) {
 }
 
 /// Whether the lane admits a body's call of `callee` at all: it may activate script calls, the
-/// callee is not being constructed, and a returning call may complete.
-fn call_admitted(
-    cx: *mut LaneContext,
-    vm: &Vm,
-    call: &BodyCall,
-    _callee: Value,
-) -> Result<(), u64> {
+/// callee is not being constructed, no `with` scope is open, and a returning call may complete.
+fn call_admitted(cx: *mut LaneContext, vm: &Vm, call: &BodyCall) -> Result<(), u64> {
     // One compare of the admission word; the miss names which condition refused.
     if !vm.lane_stack.admits_program(vm.active.program) {
         let reason = if !vm.lane_stack.script_calls_allowed() {
@@ -221,6 +216,9 @@ fn call_admitted(
             Miss::CallConstructing
         };
         return Err(miss(vm, reason));
+    }
+    if vm.scope.with_entered {
+        return Err(miss(vm, Miss::WithScope));
     }
     if call.site.returns && !returning_call_admitted(cx) {
         return Err(miss(vm, Miss::CallReturningNotAdmitted));
@@ -276,8 +274,21 @@ fn body_script_call(
     let Some(how) = activation_form(target, call.argc()) else {
         return miss(vm, Miss::EntryNotActivation);
     };
-    if how.plain && !activation_room_in_lane(vm, target) {
-        return miss(vm, Miss::NoActivationRoom);
+    enter_if_admitted(cx, call, target, this, how)
+}
+
+/// Enters `target` as `how` where the lane admits it (`body_activate_in_lane` makes the
+/// activation): a plain activation needs room on the lane stack, and a callee whose body is
+/// declined leaves at the call (`declined_callee_miss`).
+fn enter_if_admitted(
+    cx: *mut LaneContext,
+    call: &BodyCall,
+    target: &ScriptCallTarget,
+    this: Value,
+    how: CallActivation<bool>,
+) -> u64 {
+    if how.plain && !activation_room_in_lane(unsafe { vm(cx) }, target) {
+        return miss(unsafe { vm(cx) }, Miss::NoActivationRoom);
     }
     if let Some(missed) = declined_callee_miss(cx, target) {
         return missed;
@@ -310,13 +321,7 @@ fn body_read_call(
     if !how.plain {
         return miss(vm, Miss::CallReadAnswer);
     }
-    if !activation_room_in_lane(vm, target) {
-        return miss(vm, Miss::NoActivationRoom);
-    }
-    if let Some(missed) = declined_callee_miss(cx, target) {
-        return missed;
-    }
-    body_activate_in_lane(cx, call, target, this, false, how)
+    enter_if_admitted(cx, call, target, this, how)
 }
 
 /// The value `target`'s read answers `call` with: memoized at the record where its layout has a

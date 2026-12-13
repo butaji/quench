@@ -1,7 +1,8 @@
 //! What an operation reads, writes and may do, as data (Stage v2): the alias regions a native
-//! load or store belongs to, the effect row of an `Operation`. A
-//! specializer reads them to keep facts across operations (a fact about a region survives
-//! until an operation that writes the region), and the interpreter ignores them.
+//! load or store belongs to, and one effect type, `Effects`, which every opcode row declares
+//! (`bytecode::opcode_rows`) and every `Operation` has. A specializer reads them to keep facts
+//! across operations (a fact about a region survives until an operation that writes the region);
+//! the bytecode rewrites read whether an instruction writes the heap, throws or leaves its line.
 
 pub use super::region::Region;
 use super::{Allocation, CallOperation, Operation};
@@ -24,10 +25,23 @@ impl RegionSet {
     pub(crate) const fn contains(self, region: Region) -> bool {
         self.0 & 1 << region as u16 != 0
     }
+
+    /// Every region but the frame: the memory an opcode row's heap read or write names.
+    const HEAP: Self = Self(!Self::of(Region::Frame).0);
+
+    const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    const fn includes(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
 }
 
 /// An operation's effect row. `may_collect` is separate from `may_alloc`: an allocation whose
-/// fast path is inline does not collect; only a slow helper and a safepoint do.
+/// fast path is inline does not collect; only a slow helper and a safepoint do. `control` is a
+/// transfer of control the instruction makes (a jump, a return, a throw), which the bytecode
+/// rewrites never move an instruction across.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Effects {
     pub(crate) reads: RegionSet,
@@ -36,6 +50,7 @@ pub struct Effects {
     pub(crate) may_collect: bool,
     pub(crate) may_call_js: bool,
     pub(crate) may_throw: bool,
+    pub(crate) control: bool,
 }
 
 impl Effects {
@@ -46,7 +61,64 @@ impl Effects {
         may_collect: false,
         may_call_js: false,
         may_throw: false,
+        control: false,
     };
+
+    /// An opcode row that reads the heap.
+    pub(crate) const HEAP_READ: Self = Self {
+        reads: RegionSet::HEAP,
+        ..Self::NONE
+    };
+
+    /// An opcode row that writes the heap.
+    pub(crate) const HEAP_WRITE: Self = Self {
+        writes: RegionSet::HEAP,
+        ..Self::NONE
+    };
+
+    /// An opcode row whose step may allocate a heap value or call guest code, so it may make a
+    /// collection due (`note_allocation`). Conservative: every row has it unless its step only moves
+    /// registers, jumps or reads and writes a frame local, or is a Wasm op that is pure or control
+    /// alone.
+    pub(crate) const MAY_ALLOC: Self = Self {
+        may_alloc: true,
+        ..Self::NONE
+    };
+
+    /// A transfer of control: a jump, a return, a throw.
+    pub(crate) const CONTROL: Self = Self {
+        control: true,
+        ..Self::NONE
+    };
+
+    /// Everything either row may do.
+    pub(crate) const fn union(self, other: Self) -> Self {
+        Self {
+            reads: self.reads.union(other.reads),
+            writes: self.writes.union(other.writes),
+            may_alloc: self.may_alloc | other.may_alloc,
+            may_collect: self.may_collect | other.may_collect,
+            may_call_js: self.may_call_js | other.may_call_js,
+            may_throw: self.may_throw | other.may_throw,
+            control: self.control | other.control,
+        }
+    }
+
+    /// Whether this row allows everything `other` may do.
+    pub(crate) const fn includes(self, other: Self) -> bool {
+        self.reads.includes(other.reads)
+            && self.writes.includes(other.writes)
+            && (self.may_alloc | !other.may_alloc)
+            && (self.may_collect | !other.may_collect)
+            && (self.may_call_js | !other.may_call_js)
+            && (self.may_throw | !other.may_throw)
+            && (self.control | !other.control)
+    }
+
+    /// Whether the row may write memory other than the frame.
+    pub(crate) const fn writes_heap(self) -> bool {
+        self.writes.0 & RegionSet::HEAP.0 != 0
+    }
 
     pub(super) const fn reads(region: Region) -> Self {
         Self {
@@ -63,7 +135,7 @@ impl Effects {
     }
 
     /// A check that may throw and touches nothing.
-    pub(super) const THROWS: Self = Self {
+    pub(crate) const THROWS: Self = Self {
         may_throw: true,
         ..Self::NONE
     };
@@ -93,7 +165,8 @@ impl Effects {
         ..Self::NONE
     };
 
-    /// An operation that may run guest code or collect: it reads and writes every region.
+    /// An operation that may run guest code or collect: it reads and writes every region, and may
+    /// leave its line.
     pub(super) const ANY: Self = Self {
         reads: RegionSet(!0),
         writes: RegionSet(!0),
@@ -101,6 +174,7 @@ impl Effects {
         may_collect: true,
         may_call_js: true,
         may_throw: true,
+        control: true,
     };
 }
 
@@ -154,13 +228,13 @@ macro_rules! effect_table {
 
 effect_table! {
     Self::Move { .. } | Self::LoadConst { .. } | Self::LoadThis { .. } => Effects::NONE,
-    Self::Jump { .. } | Self::JumpIf { .. } | Self::LogicalNot { .. } => Effects::NONE,
-    Self::Number { .. } | Self::Return { .. } | Self::Nop { .. } => Effects::NONE,
+    Self::Jump { .. } | Self::JumpIf { .. } | Self::Return { .. } => Effects::CONTROL,
+    Self::Number { .. } | Self::LogicalNot { .. } | Self::Nop { .. } => Effects::NONE,
     Self::LoadLocalPlain { .. } | Self::LoadLocalChecked { .. } => Effects::reads(Region::Frame),
     Self::StoreLocalPlain { .. } | Self::StoreLocalChecked { .. } => Effects::writes(Region::Frame),
     Self::InitializeLocal { .. } => Effects::writes(Region::Frame),
     Self::CompareJump { comparison, .. } => {
-        if comparison.runs_guest_code() { Effects::ANY } else { Effects::NONE }
+        if comparison.runs_guest_code() { Effects::ANY } else { Effects::CONTROL }
     },
     Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } => Effects::THROWS,
     Self::Safepoint { .. } => Effects::COLLECTS,

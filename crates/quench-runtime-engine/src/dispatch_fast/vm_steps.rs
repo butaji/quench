@@ -168,13 +168,12 @@ unsafe fn outer_capture_read(cx: *mut LaneContext, call_pc: u64) -> Option<u64> 
     Some(crate::compiled::LANE_CALL_COMPLETED)
 }
 
-/// `body_step_packed_in_lane` for a row the planner packed (`LaneHelper::StepPacked`,
-/// `CallRow::HelperPacked`): its family runs the instruction the planner decoded, `first` and `imm`
-/// (`family_helpers::direct`), where it can; else the general step, which decodes the record at
-/// `call_pc`.
+/// `lane_body_step` for a row the planner packed (`LaneHelper::StepPacked`, packed `CallRow::Helper`): its family
+/// runs the instruction the planner decoded, `first` and `imm` (`family_helpers::direct`), where it can; else the
+/// general step, which decodes the record at `call_pc` as `lane_body_step` does.
 ///
 /// # Safety
-/// `first` and `imm` are the packed words of the record at `call_pc`.
+/// As `lane_body_step`, and `first` and `imm` are the packed words of the record at `call_pc`.
 pub(crate) unsafe extern "C" fn body_step_packed_in_lane(
     vm: u64,
     residual: u64,
@@ -209,7 +208,7 @@ fn publish_bound_this(vm: &mut Vm, frame: usize) {
 /// callee, a lane callee) the steps that have no frame to run in take the value step's form, which
 /// reads the operands from the activation's registers, the local, capture and name steps the owner step's, which
 /// runs over the activation's window (`owner_step_in`), and the steps that need a frame the frames step's, which
-/// makes the activations frames (`frames_step_in`).
+/// makes the activations frames (`lane_body_value_step_in`, `frames_step_in`).
 ///
 /// # Safety
 /// As `body_general_step`.

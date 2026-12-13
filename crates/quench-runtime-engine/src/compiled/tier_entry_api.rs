@@ -21,11 +21,14 @@ pub(crate) fn body_may_amortize(
     body: &quench_runtime::bytecode::Function,
     tier: crate::compiled::admission::Tier,
 ) -> bool {
-    body.loops()
-        || body.code.len() >= tiers.amortizing_instructions(tier)
-        || body.code.iter().any(|packed| {
+    super::lane_facts::EntryWork {
+        loops: body.loops(),
+        calls: body.code.iter().any(|packed| {
             quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed))
-        })
+        }),
+        length: body.code.len(),
+    }
+    .amortizes(tiers, tier)
 }
 
 /// Whether native entries of `body` can pay: a loop-free body shorter than an entry's

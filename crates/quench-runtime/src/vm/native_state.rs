@@ -27,8 +27,9 @@ pub struct NativeState {
     /// indexed by atom and recorded by its first read (`load_name_resolve_miss`); it lives as long
     /// as the atoms.
     pub intrinsics: Vec<Option<Native>>,
-    /// Each native's family, by discriminant, derived on its first call (`Vm::native_family_of`).
-    pub(super) families: Vec<operations::NativeFamily>,
+    /// Each native's route, by discriminant: `Vm::resolve_native_route` until its first call
+    /// records the route that lists it.
+    pub(super) routes: Box<[operations::Route; Native::COUNT as usize]>,
     /// The collation `String.prototype.localeCompare` resolves without locales or options
     /// (`Vm::locale_compare_collation`); the host's default locale fixes it.
     pub default_collation: Option<std::rc::Rc<intl_core::Collation>>,
@@ -50,7 +51,7 @@ impl NativeState {
             #[cfg(feature = "native-execution")]
             program_resolver: None,
             intrinsics: Vec::new(),
-            families: Vec::new(),
+            routes: Box::new([Vm::resolve_native_route as operations::Route; Native::COUNT as usize]),
             default_collation: None,
             random_state: crate::clock::random_seed(),
         }

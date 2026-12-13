@@ -1,5 +1,6 @@
 //! The transfer of one instruction over a kinds state: what each opcode's operands and results are.
 use super::*;
+use quench_runtime::staged::meaning_facts::made_closure_function;
 #[path = "transfer/state.rs"]
 mod state;
 pub(in crate::aot::residual) use state::*;
@@ -111,7 +112,7 @@ pub(in crate::aot::residual) fn transfer(
     match apply_effect(cx, site, returning, state, rels, out)? {
         Flow::Stop(value) => Ok(value),
         Flow::Write(value) => {
-            unbind(state, usize::from(instruction.result_register()));
+            unbind(&cx.facts.run, state, usize::from(instruction.result_register()));
             write_result(state, instruction, value)?;
             Ok(returning.then_some(value))
         }
@@ -407,7 +408,9 @@ fn produce_value(
             crate::aot::residual::ops::call(cx, state, pc, instruction, out)
         }
         _ if is_construct_opcode(instruction) => construct_value(cx, (pc, instruction), state, out),
-        _ if is_make_closure_opcode(instruction) => Ok(closure_value(cx, instruction, out)),
+        _ if let Some(function) = made_closure_function(instruction) => {
+            Ok(closure_value(cx, function, out))
+        }
         _ if crate::aot::residual::heap::object_literal(instruction).is_some() => {
             crate::aot::residual::heap::define_literal(cx, pc, state, instruction, &mut out.facts)
         }
@@ -433,11 +436,11 @@ fn construct_value(
 }
 
 /// A closure of a function whose maker keeps a record holds the record's address (`Facts::bound`).
-fn closure_value(cx: &Context<'_>, instruction: WideInstruction, out: &mut Out) -> Val {
-    out.facts.parents[instruction.imm() as usize] = Some(cx.function);
+fn closure_value(cx: &Context<'_>, function: u32, out: &mut Out) -> Val {
+    out.facts.parents[function as usize] = Some(cx.function);
     match cx.facts.records(cx.function) {
-        true => Val::Bound(instruction.imm()),
-        false => Val::Closure(instruction.imm()),
+        true => Val::Bound(function),
+        false => Val::Closure(function),
     }
 }
 

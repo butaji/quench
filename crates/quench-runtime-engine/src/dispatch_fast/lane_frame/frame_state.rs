@@ -304,25 +304,10 @@ impl<const ACC: u8> LaneFrame<ACC> {
         }
     }
 
-    /// The private-name slot of `object`'s field `atom` at the record address `site`: the
-    /// record's last shape and slot under the home its environment finds
-    /// (`PrivateSiteHomes::field_slot`). `None` for an object without the field, a private
-    /// method's or accessor's brand included.
-    #[inline(always)]
-    pub(crate) fn private_slot(
-        cx: *mut LaneContext,
-        site: usize,
-        code: &ResidualProgram,
-        object: Value,
-        atom: quench_runtime::bytecode::Atom,
-    ) -> Option<usize> {
-        let scope = private_site_in_lane(cx)?;
-        (unsafe { vm(cx) }).site_private_field_slot(code, site, scope, object, atom)
-    }
-
-    /// A `GetField` record's private field value at the record address `site` (`private_slot`):
-    /// `None` for an object without the field, which the general path throws for, or a private
-    /// method's or accessor's name, which it reads.
+    /// A `GetField` record's private field value at the record address `site`
+    /// (`private_field_slot_at_in_lane`, which answers a class evaluated once from the shape
+    /// before it finds the running function's scope): `None` for an object without the field,
+    /// which the general path throws for, or a private method's or accessor's name, which it reads.
     #[inline(always)]
     pub(crate) fn private_value(
         cx: *mut LaneContext,
@@ -331,7 +316,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
         object: Value,
         atom: quench_runtime::bytecode::Atom,
     ) -> Option<Value> {
-        let slot = Self::private_slot(cx, site, code, object, atom)?;
+        let slot = crate::dispatch_fast::field_activations::private_field_slot_at_in_lane(cx, site, code, object, atom)?;
         let vm = unsafe { vm(cx) };
         vm.heap_reads().property_get(vm.object_data(object)?, slot)
     }

@@ -2,17 +2,6 @@
 
 use super::*;
 
-/// The per-VM storage of the callee admission cache.
-#[derive(Default)]
-pub struct CalleeAdmissions {
-    /// The cache, made by its first admission (`cache_mut`): a VM that runs no native body keeps
-    /// none, and one that does commits only the pages its admissions reach (`zeroed_boxed_slice`).
-    pub cache: std::sync::OnceLock<Box<[FramelessCallEntry]>>,
-    /// Each function's last admission, by function index, with its program and closure
-    /// environment: a fresh closure of it shares all but its callee and captures (`admit`).
-    pub functions: Vec<(u32, Value, FramelessCallEntry)>,
-}
-
 /// A compiled body a frameless activation runs directly (`Vm::direct_tier_entry`): the
 /// artifact, held weakly so that the tier retiring it ends the direct run,
 /// and the `Return` its result completes. The artifact owns the input signature.
@@ -78,82 +67,19 @@ pub struct ReadMemo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum LeafReadClass {
-    None = 0,
-    FieldOwn = 1,
-    FieldPolymorphic = 2,
-    FieldHolder = 3,
-    FieldInherited = 4,
-    FieldNested = 5,
-    FieldPrivate = 6,
-    ElementOwn = 7,
-    ElementHolder = 8,
-    ForwardOwnOwn = 9,
-    ForwardOwnHolder = 10,
-    ForwardHolderOwn = 11,
-    ForwardHolderHolder = 12,
-}
-
-const THIS_BINDING_MASK: u8 = 0b11;
-const LEAF_CLASS_SHIFT: u8 = 2;
-const LEAF_CLASS_MASK: u8 = 0x0f;
-const THIS_BINDINGS: [ThisBinding; 4] = [
-    ThisBinding::Sloppy,
-    ThisBinding::Strict,
-    ThisBinding::Lexical,
-    ThisBinding::CallerReceiver,
-];
-const LEAF_READ_CLASSES: [LeafReadClass; 16] = [
-    LeafReadClass::None,
-    LeafReadClass::FieldOwn,
-    LeafReadClass::FieldPolymorphic,
-    LeafReadClass::FieldHolder,
-    LeafReadClass::FieldInherited,
-    LeafReadClass::FieldNested,
-    LeafReadClass::FieldPrivate,
-    LeafReadClass::ElementOwn,
-    LeafReadClass::ElementHolder,
-    LeafReadClass::ForwardOwnOwn,
-    LeafReadClass::ForwardOwnHolder,
-    LeafReadClass::ForwardHolderOwn,
-    LeafReadClass::ForwardHolderHolder,
-    LeafReadClass::None,
-    LeafReadClass::None,
-    LeafReadClass::None,
-];
-const _: () = assert!(ThisBinding::CallerReceiver as u8 <= THIS_BINDING_MASK);
-const _: () = assert!(LeafReadClass::ForwardHolderHolder as u8 <= LEAF_CLASS_MASK);
-
-/// Packed `ThisBinding` (bits 0..2) and `LeafReadClass` (bits 2..6) in one byte so
-/// `ScriptCallTarget` stays 64 bytes exact.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct TargetBinding(pub u8);
-
-impl TargetBinding {
-    #[inline]
-    pub const fn new(this_binding: ThisBinding, leaf: LeafReadClass) -> Self {
-        Self((this_binding as u8) | ((leaf as u8) << LEAF_CLASS_SHIFT))
-    }
-
-    #[inline]
-    pub const fn this_binding(self) -> ThisBinding {
-        THIS_BINDINGS[(self.0 & THIS_BINDING_MASK) as usize]
-    }
-
-    #[inline]
-    pub const fn leaf_class(self) -> LeafReadClass {
-        LEAF_READ_CLASSES[((self.0 >> LEAF_CLASS_SHIFT) & LEAF_CLASS_MASK) as usize]
-    }
-
-    #[inline]
-    pub const fn with_this_binding(self, this_binding: ThisBinding) -> Self {
-        Self((self.0 & !THIS_BINDING_MASK) | (this_binding as u8))
-    }
-
-    #[inline]
-    pub const fn with_leaf_class(self, leaf: LeafReadClass) -> Self {
-        Self((self.0 & !(LEAF_CLASS_MASK << LEAF_CLASS_SHIFT)) | ((leaf as u8) << LEAF_CLASS_SHIFT))
-    }
+    None,
+    FieldOwn,
+    FieldPolymorphic,
+    FieldHolder,
+    FieldInherited,
+    FieldNested,
+    FieldPrivate,
+    ElementOwn,
+    ElementHolder,
+    ForwardOwnOwn,
+    ForwardOwnHolder,
+    ForwardHolderOwn,
+    ForwardHolderHolder,
 }
 
 /// A user function a lane `Call` may activate without a frame, valid as the general loop's
@@ -174,8 +100,7 @@ pub struct ScriptCallTarget {
     /// `registers`), derived once.
     pub room: u16,
     pub params: u16,
-    /// Packed `ThisBinding` and classified `LeafReadClass`.
-    pub binding: TargetBinding,
+    pub this_binding: ThisBinding,
     /// The `this` a plain call (an `undefined` receiver) binds: an arrow's own
     /// (`ThisBinding::Lexical`), found in its environment when it was resolved, the realm's
     /// global object for a sloppy function, `undefined` for any other binding. A plain call
@@ -308,7 +233,7 @@ pub const EMPTY_SCRIPT_CALL_TARGET: ScriptCallTarget = ScriptCallTarget {
     registers: 0,
     room: 0,
     params: 0,
-    binding: TargetBinding::new(ThisBinding::Sloppy, LeafReadClass::None),
+    this_binding: ThisBinding::Sloppy,
     lexical_this: Value::UNDEFINED,
     forms: 0,
     fill: 0,
@@ -378,17 +303,6 @@ impl Admission {
     /// (`script_call_prove_miss`) also tests the proof; every other test of an entry ignores it
     /// (`Admission::admits`).
     pub const UNPROVEN: u64 = 1 << 61;
-}
-
-impl CalleeAdmissions {
-    /// Forgets every admission (`Vm::clear_call_targets`).
-    #[inline]
-    pub fn clear(&mut self) {
-        if let Some(cache) = self.cache.get_mut() {
-            cache.fill(FramelessCallEntry::default());
-        }
-        self.functions.clear();
-    }
 }
 
 impl Admission {

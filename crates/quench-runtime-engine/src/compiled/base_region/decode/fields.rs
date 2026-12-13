@@ -316,14 +316,15 @@ fn ic_hole(load: crate::compiled::object_slots::NativeFieldLoad) -> u64 {
 
 /// The receivers of a polymorphic read at cache `site` that every load answers from the receiver's prototype
 /// (`HolderArms`): each load's receiver shape, holder shape and slot. A receiver whose prototype is not of the holder's
-/// shape (a holder further up the chain) fails its arm's compare and the read leaves, so no chain depth is assumed.
+/// shape (a holder further up the chain) fails its arm's compare and the read leaves, so no chain depth is assumed. A
+/// load the chain answers absent has no slot to read, so a site with one gets no arms.
 fn holder_arms(known: Known, site: u16) -> Option<HolderArms> {
     let loads = known.reads?(site);
     let size = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64;
     let arms = loads
         .iter()
         .map(|load| {
-            let holder = load.holder.filter(|_| !load.function_shape)?;
+            let holder = load.holder.filter(|_| !load.function_shape && !load.absent)?;
             Some(HolderArm {
                 shape: load.shape,
                 holder,

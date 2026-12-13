@@ -40,13 +40,26 @@ pub(crate) fn private_site_in_lane(cx: *mut LaneContext) -> Option<(Value, u32, 
     })
 }
 
-/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`private_field_slot_in_lane`) the
-/// hint of its `GetField` or `SetField` record, where its private name `atom` belongs to a class
-/// evaluated once: the entry recorded it under that class's home (`SiteHome::unique`), the site's for
-/// good while the name stays unique, in a shape no edit in place changes, and a shape compaction clears
-/// both. A record of a site that recorded none keeps its hint. A hit compares the receiver's shape and
-/// reads the name's word (`PrivateClasses::unique_name`): a second evaluation of the class, or eval code
-/// that sees the name, clears it, which disables the hints of that name's sites alone.
+/// The private field `atom` of `object` at the record `ip` (`private_field_slot_at_in_lane`), whose
+/// slot becomes the record's hint (`hint_private_field`), which the row reads next.
+#[inline(always)]
+pub(crate) fn hinting_private_field(cx: *mut LaneContext, ip: Ip, code: &ResidualProgram, object: Value, atom: quench_runtime::bytecode::Atom) -> Option<Value> {
+    let slot = super::private_field_slot_at_in_lane(cx, ip.addr(), code, object, atom)?;
+    let vm = unsafe { vm(cx) };
+    let data = vm.object_data(object)?;
+    hint_private_field(vm, ip, atom, data.shape(), slot);
+    vm.heap_reads().property_get(data, slot)
+}
+
+/// Makes the slot site `ip`'s entry recorded for an object of `shape` (`private_field_slot_at_in_lane`)
+/// the hint of its `GetField` or `SetField` record (`lane_get_private_field`,
+/// `lane_private_field_store`), where its private name `atom` belongs to a class evaluated
+/// once: the entry recorded it under that class's home (`SiteHome::unique`), the site's for
+/// good while the name stays unique, in a shape no edit in place changes, and a shape
+/// compaction clears both. A record of a site that recorded none keeps its hint. A hit
+/// compares the receiver's shape and reads the name's word (`PrivateClasses::unique_name`):
+/// a second evaluation of the class, or eval code that sees the name, clears it, which
+/// disables the hints of that name's sites alone.
 #[inline(never)]
 pub(crate) fn hint_private_field(
     vm: &Vm,

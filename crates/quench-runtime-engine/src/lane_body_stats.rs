@@ -135,4 +135,3 @@ pub(crate) fn take_decline() -> &'static str {
     DECLINE.with(|cell| cell.replace(""))
 }
 
-thread_local! { static LOWERING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }

@@ -8,6 +8,8 @@ use smallvec::SmallVec;
 
 impl Vm {
     /// Attaches or clears `meta` on `target`, unifying prototype lookup when `Index` is an object.
+    /// A metatable that becomes the prototype (`C` of `C.__index = C`) is named by the layout
+    /// (`Object::set_prototype_metatable`); any other is kept in the target's extras.
     pub(crate) fn set_meta_descriptor(
         &mut self,
         target: Value,
@@ -19,14 +21,27 @@ impl Vm {
         let next_meta = (!meta.is_undefined() && !meta.is_null()).then_some(meta);
         self.object_data_mut(target)
             .expect("target checked as object")
-            .set_meta_descriptor(next_meta);
+            .set_meta_descriptor(None);
         if let Some(descriptor) = next_meta {
+            // A metatable made for one table (`setmetatable(o, {__index = C})`) is attached once:
+            // its hooks are derived, not kept, so it carries no rare extras. One attached again
+            // keeps them from its second attachment on.
+            let attached_before = self
+                .object_data(descriptor)
+                .is_some_and(Object::is_meta_descriptor);
             self.mark_descriptor_object(descriptor);
-            let hooks = self.descriptor_hooks(descriptor);
+            let hooks = self.descriptor_hooks(descriptor, attached_before);
             if hooks.has_newindex {
                 self.record_meta_newindex_installed();
             }
-            self.unify_descriptor_prototype(target, hooks.index_table);
+            let proto = self.descriptor_prototype(target, hooks.index_table);
+            self.sync_meta_prototype(target, proto);
+            let data = self
+                .object_data_mut(target)
+                .expect("target checked as object");
+            if !(proto.to_bits() == descriptor.to_bits() && data.set_prototype_metatable()) {
+                data.set_meta_descriptor(Some(descriptor));
+            }
             if self
                 .object_data(target)
                 .is_some_and(|data| data.was_used_as_prototype() && data.proto().is_null())
@@ -106,10 +121,10 @@ impl Vm {
         }
     }
 
-    /// `descriptor`'s hooks, derived at its first attachment after its marking, from which on
-    /// every write of a hook drops them (`note_meta_descriptor_write`); derived each time before
-    /// the hook names exist, when no such write is observed.
-    fn descriptor_hooks(&mut self, descriptor: Value) -> DescriptorHooks {
+    /// `descriptor`'s hooks, derived and kept (`keep`, an attachment after the first) until a
+    /// write of a hook drops them (`note_meta_descriptor_write`); derived each time before the
+    /// hook names exist, when no such write is observed, and at a first attachment.
+    fn descriptor_hooks(&mut self, descriptor: Value, keep: bool) -> DescriptorHooks {
         if let Some(hooks) = self
             .object_data(descriptor)
             .and_then(Object::descriptor_hooks)
@@ -127,7 +142,7 @@ impl Vm {
                 })
                 .is_some_and(|v| !v.is_undefined()),
         };
-        if self.atom.meta_hooks.atoms.is_some() {
+        if keep && self.atom.meta_hooks.atoms.is_some() {
             self.object_data_mut(descriptor)
                 .expect("descriptor checked as object")
                 .set_descriptor_hooks(hooks);
@@ -135,20 +150,20 @@ impl Vm {
         hooks
     }
 
-    fn unify_descriptor_prototype(&mut self, target: Value, index_table: Option<Value>) {
-        let index_hook = index_table
+    /// The prototype a metatable whose `__index` table is `index_table` gives `target`: that
+    /// table, unless `__index` writes were seen or the table's chain reaches `target`; else null.
+    fn descriptor_prototype(&self, target: Value, index_table: Option<Value>) -> Value {
+        index_table
             .filter(|value| {
                 !self.atom.meta_hooks.index_mutated && !self.prototype_chain_reaches(*value, target)
             })
-            .unwrap_or(Value::NULL);
-        self.sync_meta_prototype(target, index_hook);
+            .unwrap_or(Value::NULL)
     }
 
     fn sync_meta_prototype(&mut self, target: Value, proto: Value) {
-        let current = self
-            .object_data(target)
-            .map_or(Value::NULL, Object::proto);
-        if self.same_value(current, proto) {
+        let current = self.object_data(target).map_or(Value::NULL, Object::proto);
+        // A prototype is an object or null, whose identity is its bits.
+        if current.to_bits() == proto.to_bits() {
             return;
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);
@@ -252,10 +267,7 @@ impl Vm {
 
     /// Removes a typed-value named property, preserving cursor identity for `next_entry`.
     pub(in crate::vm) fn delete_typed_named_property(&mut self, object: Value, atom: Atom) {
-        let Some(slot) = self
-            .object_data(object)
-            .and_then(|data| self.property_shape_slot(data.shape(), PropertyKey::string(atom)))
-        else {
+        let Some(slot) = self.own_shape_slot(object, atom) else {
             return;
         };
         let key = PropertyKey::string(atom);
@@ -284,6 +296,22 @@ impl Vm {
     }
 
     /// Handles `NewIndex` interception and `undefined` retention/deletion on named writes under `KeyRule::TypedValue`.
+    /// Whether a typed store of `value` to `atom` on `receiver` (`handle_typed_named_write`)
+    /// writes nothing: `nil` to a table's absent key that no `__newindex` hook sees and that
+    /// names no metatable field.
+    pub fn typed_nil_store_writes_nothing(
+        &self,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> bool {
+        value.is_undefined()
+            && !self.is_meta_hook_write_atom(atom)
+            && self.object_data(receiver).is_some()
+            && self.own_shape_slot(receiver, atom).is_none()
+            && self.raw_meta_hook(receiver, MetaHook::NewIndex).is_none()
+    }
+
     pub(in crate::vm) fn handle_typed_named_write(
         &mut self,
         p: &ResidualProgram,
@@ -292,9 +320,7 @@ impl Vm {
         value: Value,
     ) -> Result<bool, JsError> {
         let key = PropertyKey::string(atom);
-        let own_slot = self
-            .object_data(receiver)
-            .and_then(|data| self.property_shape_slot(data.shape(), key));
+        let own_slot = self.own_shape_slot(receiver, atom);
         let own_live = own_slot.is_some_and(|slot| {
             self.object_data(receiver)
                 .and_then(|data| self.slot_data_value(data, slot))

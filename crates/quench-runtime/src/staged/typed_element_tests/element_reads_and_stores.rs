@@ -43,28 +43,62 @@ fn a_read_leaves_past_the_elements_at_a_negative_index_and_for_a_kind_without_a_
     ));
 }
 
+const STORE_CASES: [f64; 16] = [
+    0.0,
+    -0.0,
+    1.5,
+    -1.5,
+    127.5,
+    255.5,
+    256.0,
+    300.7,
+    65537.0,
+    4294967297.0,
+    -2147483649.0,
+    0.1,
+    1e300,
+    f32::MAX as f64 * 2.0,
+    f64::INFINITY,
+    f64::NAN,
+];
+
+#[test]
+fn a_proved_run_matches_single_elements_in_both_directions() {
+    for kind in KINDS {
+        let native = NativeKind::new(kind).unwrap();
+        let mut bytes = vec![0; kind.width() * STORE_CASES.len()];
+        let last = STORE_CASES.len() - 1;
+        let mut out = [0.0; STORE_CASES.len()];
+        // SAFETY: both runs visit each element of the exclusive buffer once.
+        unsafe {
+            native.store_run(
+                bytes.as_mut_ptr(),
+                last as isize,
+                -1,
+                STORE_CASES.into_iter(),
+            );
+            native.load_run(bytes.as_ptr(), 0, 1, &mut out);
+        }
+        for (k, actual) in out.iter().enumerate() {
+            let field = &bytes[k * kind.width()..][..kind.width()];
+            assert_eq!(
+                field,
+                written(kind, STORE_CASES[last - k]),
+                "{kind:?} at {k}"
+            );
+            assert_eq!(
+                actual.to_bits(),
+                read(kind, field).to_bits(),
+                "{kind:?} at {k}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_store_converts_the_number_to_each_kinds_element_and_leaves_its_neighbours() {
-    let numbers = [
-        0.0,
-        -0.0,
-        1.5,
-        -1.5,
-        127.5,
-        255.5,
-        256.0,
-        300.7,
-        65537.0,
-        4294967297.0,
-        -2147483649.0,
-        0.1,
-        1e300,
-        f64::from(f32::MAX) * 2.0,
-        f64::INFINITY,
-        f64::NAN,
-    ];
     for kind in KINDS {
-        for number in numbers {
+        for number in STORE_CASES {
             let mut bytes = pattern(kind);
             let (before, width) = (bytes.clone(), kind.width());
             assert_eq!(

@@ -112,6 +112,7 @@ pub(crate) mod protocol_values;
 /// Native code for a regexp program, over the shared machine traits.
 #[cfg(not(stencil_build))]
 pub mod regexp;
+mod composition;
 mod superinstructions;
 #[cfg(not(stencil_build))]
 pub use protocol_values::strict_reference_step;
@@ -279,6 +280,7 @@ mod allocation;
 pub use allocation::{Allocation, InlineEmpty};
 pub mod plan_fields;
 pub mod property;
+pub mod case_select;
 mod property_write;
 pub use property::{NoPlans, PropertyFrame};
 mod apart;

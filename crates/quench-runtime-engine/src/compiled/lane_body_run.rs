@@ -1,7 +1,7 @@
 //! One run of a lane body: the words an entry binds in the thread's lane frame, and the call
 //! through the body's entry word.
 
-use super::dispatch_fast::{LaneStackEntry, LaneStackStorage, LaneStackWords};
+use crate::compiled::lane_interface::{LaneStackEntry, LaneStackStorage, LaneStackWords};
 use super::entry_protocol::{self, EntryDescriptor, EntryKind};
 use super::*;
 use quench_runtime::vm::tier_events::Event;
@@ -34,7 +34,7 @@ pub(crate) struct BodyRun<'a> {
     /// The locals the entry already knows its function reads, bound as they are: a lane call's
     /// cell entry knows its callee's (`enter_cell_body_in_lane`). `None`: the binding resolves them
     /// from the lane context (`dispatch_fast::body_locals`).
-    pub(crate) locals: Option<crate::dispatch_fast::BodyLocals>,
+    pub(crate) locals: Option<crate::compiled::lane_interface::BodyLocals>,
 }
 
 impl LaneStackEntry {
@@ -122,10 +122,10 @@ fn shadow_frames(run: &BodyRun) -> usize {
 unsafe fn bind_body_locals(dispatch: *mut JsStepDispatch, run: &BodyRun) {
     // SAFETY: as the caller promises; the body's registers are the frame's own.
     let locals = run.locals.unwrap_or_else(|| unsafe {
-        crate::dispatch_fast::body_locals(
+        crate::compiled::lane_interface::body_locals(
             run.lane_context,
             run.registers,
-            crate::dispatch_fast::LocalsOf::Body,
+            crate::compiled::lane_interface::LocalsOf::Body,
         )
     });
     // SAFETY: as the caller promises.
@@ -145,7 +145,7 @@ impl Vm {
         let frame = frame_in_lane();
         self.programs.tier_events().record(Event::Entered);
         // SAFETY: the activation's capture slots outlive its body's run, which collects nothing.
-        let (view, stores) = unsafe { crate::dispatch_fast::capture_view(run.captures) };
+        let (view, stores) = unsafe { crate::compiled::lane_interface::capture_view(run.captures) };
         let (capture_values, capture_len) = view.unwrap_or((std::ptr::null(), 0));
         // SAFETY: the frame lives for the thread and is never moved once made; no reference
         // into it is held across the body's run, which may enter it again
@@ -217,7 +217,7 @@ impl Vm {
             (*frame).admits_frames = run.direct_calls && names_direct_callees(run);
             // A b-jit body's direct call rows push whether or not the run names direct calls (`run.direct_calls` sizes
             // only the shadow frames), so in a leaf's window they refuse to the helper row.
-            crate::dispatch_fast::refuse_direct_calls_in_leaf(run.lane_context, run.registers);
+            crate::compiled::lane_interface::refuse_direct_calls_in_leaf(run.lane_context, run.registers);
             entry.bind(&mut *dispatch);
             &raw mut (*frame).context
         }

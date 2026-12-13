@@ -49,9 +49,10 @@ mod core_tests;
 #[cfg(test)]
 pub(crate) mod test_oracle;
 
-/// What every layer module sees: the VM core, the layer's modules and its extension traits.
+/// What the compiled tiers see: the VM core, the layer modules other than the lane, and their
+/// extension traits. `engine_prelude` adds the lane (`dispatch_fast`) on top for the lane's own modules.
 #[allow(unused_imports)]
-pub(crate) mod engine_prelude {
+pub(crate) mod compiled_prelude {
     pub use crate::lifted::*;
     pub use quench_runtime::vm::*;
     // The names the VM core's modules import (`quench-runtime/src/vm.rs`), which its submodules saw.
@@ -75,27 +76,6 @@ pub(crate) mod engine_prelude {
     pub use crate::compiled::osr_compile::calls::CompiledOsrCompileCallsVm;
     pub use crate::compiled::wasm_table_ops_stage::CompiledWasmTableOpsStageVm;
     pub use crate::compiled::{WasmCompileVm, WasmDriverVm, WasmOffersVm};
-    pub use crate::dispatch_fast;
-    pub use crate::dispatch_fast::DispatchFastVm;
-    pub use crate::dispatch_fast::DispatchFastVm2;
-    pub use crate::dispatch_fast::DispatchFastVm3;
-    pub use crate::dispatch_fast::DispatchFastVm4;
-    pub use crate::dispatch_fast::DispatchFastVm6;
-    pub use crate::dispatch_fast::DispatchFastVm7;
-    pub use crate::dispatch_fast::closure_targets::DispatchFastClosureTargetsVm;
-    pub use crate::dispatch_fast::generator_yields::DispatchFastGeneratorYieldsVm;
-    pub use crate::dispatch_fast::in_place_natives::DispatchFastInPlaceNativesVm;
-    pub use crate::dispatch_fast::lane_roots::DispatchFastLaneRootsVm;
-    pub use crate::dispatch_fast::lane_stack_trace::DispatchFastLaneStackTraceVm;
-    pub use crate::dispatch_fast::mapped_windows::DispatchFastMappedWindowsVm;
-    pub use crate::dispatch_fast::native_frames::DispatchFastNativeFramesVm;
-    pub use crate::dispatch_fast::on_demand_metadata::DispatchFastOnDemandMetadataVm;
-    pub use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm;
-    pub use crate::dispatch_fast::proxy_traps::DispatchFastProxyTrapsVm;
-    pub use crate::dispatch_fast::scoped_names::DispatchFastScopedNamesVm;
-    pub use crate::dispatch_fast::setters::DispatchFastSettersVm;
-    pub use crate::dispatch_fast::window_owner::DispatchFastWindowOwnerVm;
-    pub use crate::dispatch_fast::with_scopes::DispatchFastWithScopesVm;
     pub use crate::js_compiled;
     pub use crate::native_object;
     pub use crate::native_program;
@@ -174,10 +154,38 @@ pub(crate) mod engine_prelude {
     pub use std::rc::Rc;
 }
 
-/// Every extension trait of the engine, which each engine module imports: the methods the
-/// engine adds to the core's types read as inherent ones.
+/// What every layer module sees: the VM core, the layer's modules and its extension traits.
 #[allow(unused_imports)]
-pub(crate) mod ext_traits {
+pub(crate) mod engine_prelude {
+    pub use crate::compiled_prelude::*;
+    pub use crate::dispatch_fast;
+    pub use crate::dispatch_fast::DispatchFastVm;
+    pub use crate::dispatch_fast::DispatchFastVm2;
+    pub use crate::dispatch_fast::DispatchFastVm3;
+    pub use crate::dispatch_fast::DispatchFastVm4;
+    pub use crate::dispatch_fast::DispatchFastVm6;
+    pub use crate::dispatch_fast::DispatchFastVm7;
+    pub use crate::dispatch_fast::closure_targets::DispatchFastClosureTargetsVm;
+    pub use crate::dispatch_fast::generator_yields::DispatchFastGeneratorYieldsVm;
+    pub use crate::dispatch_fast::in_place_natives::DispatchFastInPlaceNativesVm;
+    pub use crate::dispatch_fast::lane_roots::DispatchFastLaneRootsVm;
+    pub use crate::dispatch_fast::lane_stack_trace::DispatchFastLaneStackTraceVm;
+    pub use crate::dispatch_fast::mapped_windows::DispatchFastMappedWindowsVm;
+    pub use crate::dispatch_fast::native_frames::DispatchFastNativeFramesVm;
+    pub use crate::dispatch_fast::on_demand_metadata::DispatchFastOnDemandMetadataVm;
+    pub use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm;
+    pub use crate::dispatch_fast::proxy_traps::DispatchFastProxyTrapsVm;
+    pub use crate::dispatch_fast::scoped_names::DispatchFastScopedNamesVm;
+    pub use crate::dispatch_fast::setters::DispatchFastSettersVm;
+    pub use crate::dispatch_fast::window_owner::DispatchFastWindowOwnerVm;
+    pub use crate::dispatch_fast::with_scopes::DispatchFastWithScopesVm;
+}
+
+/// The extension traits outside the lane, which the compiled tiers import; the lane's traits
+/// they use come through their boundary (`compiled::lane_interface::traits`).
+#[allow(unused_imports)]
+pub(crate) mod compiled_ext_traits {
+    pub use crate::compiled::lane_interface::traits::*;
     pub use crate::aot_image::AotImageOps1 as _;
     pub use crate::aot_image::base::BaseImageOps1 as _;
     pub use crate::aot_image::bound::BoundCallsOps1 as _;
@@ -224,7 +232,6 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::exit_protocol::LaneExitOps2 as _;
     pub use crate::compiled::exit_protocol::LoopRegionOps3 as _;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1 as _;
-    pub use crate::compiled::frameless::CalleeAdmissionsOps1 as _;
     pub use crate::compiled::indirect_profile::CompiledProgramOps2 as _;
     pub use crate::compiled::indirect_profile::SiteHitsOps1 as _;
     pub use crate::compiled::instance_context::CallContextOps2 as _;
@@ -260,6 +267,17 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::region_facts::ElementViewsOps1 as _;
     pub use crate::compiled::wasm_table_ops_stage::CompiledWasmTableOpsStageVm as _;
     pub use crate::compiled::{WasmCompileVm as _, WasmDriverVm as _, WasmOffersVm as _};
+    pub use crate::lifted::AheadImagesLifted160 as _;
+    pub use crate::lifted::LaneViewLifted648 as _;
+    pub use crate::native_program::NativeJsProgramOps1 as _;
+    pub use crate::native_program::NativeProgramVm as _;
+}
+
+/// Every extension trait of the engine, which each engine module imports: the methods the
+/// engine adds to the core's types read as inherent ones.
+#[allow(unused_imports)]
+pub(crate) mod ext_traits {
+    pub use crate::compiled_ext_traits::*;
     pub use crate::dispatch_fast::ActivationOps1 as _;
     pub use crate::dispatch_fast::ActivationOps2 as _;
     pub use crate::dispatch_fast::ActivationOps3 as _;
@@ -346,7 +364,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::native_frames::DispatchFastNativeFramesVm as _;
     pub use crate::dispatch_fast::native_frames::LaneStackOps6 as _;
     pub use crate::dispatch_fast::on_demand_metadata::DispatchFastOnDemandMetadataVm as _;
-    pub use crate::dispatch_fast::operand_feedback::LaneViewOpsX2 as _;
     pub use crate::dispatch_fast::operand_feedback::OperandFeedbackVm as _;
     pub use crate::dispatch_fast::operand_feedback::OperandKindsOps1 as _;
     pub use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm as _;
@@ -360,10 +377,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::window_owner::DispatchFastWindowOwnerVm as _;
     pub use crate::dispatch_fast::with_scopes::DispatchFastWithScopesVm as _;
     pub use crate::dispatch_fast::with_scopes::LaneStackOps7 as _;
-    pub use crate::lifted::AheadImagesLifted160 as _;
-    pub use crate::lifted::LaneViewLifted648 as _;
-    pub use crate::native_program::NativeJsProgramOps1 as _;
-    pub use crate::native_program::NativeProgramVm as _;
 }
 
 /// What the executable and tools call: native object emission for AOT images, the image bundle,

@@ -1,4 +1,4 @@
-//! The Intl and Temporal natives `call_native_table` routes to the layer hook, as a
+//! The Intl and Temporal natives `TABLE_ROUTES` routes to the layer hook, as a
 //! constant bitset over `Native` discriminants.
 
 use super::*;

@@ -27,17 +27,6 @@ pub(crate) fn lookup<'a>(
     }
 }
 
-/// The exact range of an int32 `operation` over operands of ranges `left` and `right`: it may
-/// leave int32 (`IntRange::fits_int32`), which is where the operation overflows.
-fn arithmetic(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
-    match operation {
-        NumberArithmetic::Add => left.checked_add(right),
-        NumberArithmetic::Subtract => left.subtract(right),
-        NumberArithmetic::Multiply => left.multiply(right),
-        _ => None,
-    }
-}
-
 /// Whether a product of operands in these ranges may be negative zero, which no integer type
 /// holds: zero is a product of an operand that may be zero, and negative where the other may be.
 fn negative_zero(operation: NumberArithmetic, left: IntRange, right: IntRange) -> bool {
@@ -51,12 +40,11 @@ fn operation(
     lookup: Lookup<'_>,
     instruction: WideInstruction,
 ) -> Option<(NumberArithmetic, IntRange, IntRange)> {
-    if !super::super::meaning_compiled::is_numeric_binary(instruction) {
-        return None;
-    }
-    let operation =
-        NumberArithmetic::from_js_instruction(instruction.op(), instruction.binary_operator())?;
-    let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(lookup);
+    let (operation, _, left, right) =
+        quench_runtime::staged::meaning_facts::numeric_arithmetic_operands(
+            quench_runtime::staged::meaning::performed(instruction).as_ref(),
+        )?;
+    let [left, right] = [left, right].map(lookup);
     Some((operation, left?, right?))
 }
 
@@ -67,13 +55,13 @@ pub(crate) fn remainder_range(
     lookup: Lookup<'_>,
     instruction: WideInstruction,
 ) -> Option<IntRange> {
-    if instruction.result_flags() != 0
-        || instruction.binary_operator() != quench_runtime::vm::operations::REMAINDER
-        || !super::super::meaning_compiled::is_numeric_binary(instruction)
-    {
+    if instruction.result_flags() != 0 {
         return None;
     }
-    let [left, right] = [instruction.operand_b(), instruction.operand_c()].map(lookup);
+    let (left, right) = quench_runtime::staged::meaning_facts::canonical_remainder_operands(
+        quench_runtime::staged::meaning::performed(instruction).as_ref(),
+    )?;
+    let [left, right] = [left, right].map(lookup);
     let (left, right) = (left?, right?);
     (left.min >= 0 && right.min > 0).then(|| IntRange {
         min: 0,
@@ -108,13 +96,14 @@ pub(crate) fn exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<
         return stepped(lookup, instruction);
     }
     let (operation, left, right) = operation(lookup, instruction)?;
-    arithmetic(operation, left, right)
+    // The exact range of the int32 operation (`IntRange::arithmetic`): it may leave int32.
+    IntRange::arithmetic(operation, left, right)
 }
 
 /// The range of the binary64 Numbers an add, subtract or multiply of integers in ranges `left`
 /// and `right` makes (`IntRange::rounded`), where it stays within `IntRange::WORD`.
 fn word_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
-    arithmetic(operation, left, right)
+    IntRange::arithmetic(operation, left, right)
         .map(IntRange::rounded)
         .filter(|range| IntRange::WORD.contains(*range))
 }

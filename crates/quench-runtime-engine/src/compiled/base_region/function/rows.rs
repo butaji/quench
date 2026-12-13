@@ -34,17 +34,9 @@ pub(crate) fn lowered(
         return caught;
     }
     if let Some(form) = CallForm::of(instruction) {
-        let shape = method_call(sites, pc, instruction, returning).unwrap_or_else(|| CallShape {
-            returning,
-            ..CallShape::of(pc, instruction, form)
-        });
-        return Decoded::step(Step::Call(shape), Some(shape.result));
+        return called(sites, pc, (instruction, form), returning);
     }
-    if let Some(source) = quench_runtime::staged::meaning_facts::returned_register(
-        quench_runtime::staged::meaning::performed(instruction).as_ref(),
-    ) && instruction.result_flags() == 0
-        && source < sites.registers
-    {
+    if let Some(source) = returned_source(sites, instruction) {
         return returned(source);
     }
     Decoded {
@@ -52,6 +44,28 @@ pub(crate) fn lowered(
         ..locals::fast_row(sites.function, sites.id, instruction, sites.ending)
             .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
     }
+}
+
+/// The row of a call of `form`: the method chain a window of consecutive registers makes
+/// (`method_call`), else the call's own shape.
+fn called(
+    sites: &Sites,
+    pc: u32,
+    (instruction, form): (WideInstruction, CallForm),
+    returning: bool,
+) -> Decoded {
+    let shape = method_call(sites, pc, instruction, returning).unwrap_or(CallShape {
+        returning,
+        ..CallShape::of(pc, instruction, form)
+    });
+    Decoded::step(Step::Call(shape), Some(shape.result))
+}
+
+/// The register a `Return` without result flags returns, where it is one of the function's own.
+fn returned_source(sites: &Sites, instruction: WideInstruction) -> Option<Register> {
+    let performed = quench_runtime::staged::meaning::performed(instruction);
+    quench_runtime::staged::meaning_facts::returned_register(performed.as_ref())
+        .filter(|&source| instruction.result_flags() == 0 && source < sites.registers)
 }
 
 /// Whether the row is a fast arm of its instruction: a fast step, a constant written as it is, the value a Stable

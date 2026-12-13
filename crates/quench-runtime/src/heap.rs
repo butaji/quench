@@ -154,7 +154,7 @@ use typed_view::TypedViewTable;
 pub use typed_view::{NATIVE_TYPED_ARRAY_LAYOUT, NO_KIND, NativeView};
 
 // Widened as its source is: under the feature only.
-pub(crate) use crate::staged::object_encoding::DENSE_ORIGIN_ONE_SHIFT;
+pub(crate) use crate::staged::object_encoding::{DENSE_ORIGIN_ONE_SHIFT, PROTO_METATABLE};
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;

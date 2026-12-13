@@ -123,20 +123,14 @@ pub(crate) enum Refused {
     Depth,
     Size,
     Budget,
-    /// The registers of the window pass the policy's window or do not fit an instruction.
-    Registers,
-    /// A parameter takes an argument the call does not pass: it would read `undefined`.
-    Arguments,
-    /// A register that is no parameter is read before the callee writes it: the window holds
-    /// no initial value for it.
-    Uninitialized,
+    /// The callee's code does not unfold into the caller's window (`unfold::Refused`); `Registers` also
+    /// names a window past the inline policy's limit.
+    Unfold(unfold::Refused),
     /// The callee reads `this` where the call does not bind it to the call's receiver: an arrow (its
     /// lexical `this`), or a sloppy callee (an `undefined` receiver is the global object).
     Receiver,
     /// An opcode class outside the stitch's set.
     Opcode(Class),
-    /// The instruction at this callee pc takes no row.
-    Row(u32),
 }
 
 /// What proves a call runs the function its site was stitched for.
@@ -228,7 +222,10 @@ fn site_refusal(
         (context.chain.len() > policy.max_depth, Refused::Depth),
         (callee.code.len() > policy.max_instructions, Refused::Size),
         (callee.code.len() > context.budget, Refused::Budget),
-        (window > context.limit, Refused::Registers),
+        (
+            window > context.limit,
+            Refused::Unfold(unfold::Refused::Registers),
+        ),
     ]
     .into_iter()
     .find(|(refused, _)| *refused)
@@ -243,14 +240,14 @@ fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Op
                 .homes
                 .iter()
                 .any(|(argument, _)| *argument >= shape.argc),
-            Refused::Arguments,
+            Refused::Unfold(unfold::Refused::Arguments),
         ),
         (
             (0..callee.registers).any(|register| {
                 callee.live.is_live(0, register)
                     && callee.homes.iter().all(|(_, home)| *home != register)
             }),
-            Refused::Uninitialized,
+            Refused::Unfold(unfold::Refused::Uninitialized),
         ),
         (
             (facts.lexical || facts.global_this.is_some())
@@ -269,8 +266,12 @@ fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Op
 /// Whether `instruction` reads the callee's `this`: a `LoadThis`, or a field read whose base is `this`.
 fn reads_receiver(instruction: WideInstruction) -> bool {
     crate::compiled::meaning_compiled::is_load_this(instruction)
-        || (crate::compiled::meaning_compiled::is_get_field(instruction)
-            && instruction.b() == FieldBase::THIS.0)
+        || matches!(
+            quench_runtime::staged::meaning_facts::read_field_lookup(
+                quench_runtime::staged::meaning::performed(instruction).as_ref()
+            ),
+            Some(FieldLookup::Atom { base, .. }) if base == FieldBase::THIS
+        )
 }
 
 /// Whether `instruction` is a plain element read of a register (`a[i]`), not returning: the emitter makes it the dense element
@@ -287,9 +288,13 @@ fn reads_plain_element(instruction: WideInstruction) -> bool {
 /// Whether `instruction` is a plain named field read of a register (`next.link`), not returning: the emitter makes it the
 /// site read with no facts (`Emitter::receiver_row`), which leaves where the cache entry does not answer.
 fn reads_plain_field(instruction: WideInstruction) -> bool {
-    crate::compiled::meaning_compiled::is_get_field(instruction)
-        && instruction.result_flags() == 0
-        && matches!(instruction.field_lookup(), Some(FieldLookup::Atom { .. }))
+    instruction.result_flags() == 0
+        && matches!(
+            quench_runtime::staged::meaning_facts::read_field_lookup(
+                crate::compiled::decoded(instruction).as_ref()
+            ),
+            Some(FieldLookup::Atom { .. })
+        )
 }
 
 /// Whether `instruction` is a named field store (`this.f = x`, `o.f = x`), not returning: the emitter makes it a site store on
@@ -364,7 +369,8 @@ impl InlineSite {
         context: &mut Context,
     ) -> Result<Self, Refused> {
         admit(shape, facts, callee, context)?;
-        let base = Register::try_from(context.top).map_err(|_| Refused::Registers)?;
+        let base = Register::try_from(context.top)
+            .map_err(|_| Refused::Unfold(unfold::Refused::Registers))?;
         let unfolded = unfold_at(callee, shape, base)?;
         let mut emitter = Emitter {
             callee,
@@ -415,18 +421,7 @@ fn unfold_at(
         },
         site,
     )
-    .map_err(Refused::from)
-}
-
-impl From<unfold::Refused> for Refused {
-    fn from(refused: unfold::Refused) -> Self {
-        match refused {
-            unfold::Refused::Arguments => Refused::Arguments,
-            unfold::Refused::Uninitialized => Refused::Uninitialized,
-            unfold::Refused::Registers => Refused::Registers,
-            unfold::Refused::Row(pc) => Refused::Row(pc),
-        }
-    }
+    .map_err(Refused::Unfold)
 }
 
 #[cfg(test)]

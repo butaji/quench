@@ -198,7 +198,6 @@ pub struct JsStepDispatch {
     /// The VM whose bases the last reread read (`refresh_object_bases`), apart from `vm`, the VM whose storage the
     /// dispatch is bound to (`bind_lane_storage`): a region's dispatch refreshes its bases without that binding.
     pub bases_vm: usize,
-    pub frameless: usize,
     /// The VM's in-loop call targets (`Vm::in_loop_call_target`), which an inlined body's
     /// binding probes before its helper; an empty table where an eval binds no callee.
     pub call_targets: usize,

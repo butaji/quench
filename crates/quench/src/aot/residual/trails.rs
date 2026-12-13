@@ -246,21 +246,24 @@ pub(super) fn named_writes(cx: &Context<'_>, instruction: WideInstruction) -> Ve
 
 /// The `(dst, src)` an instruction copies: a store of a register into a local, or a load of a local into a register.
 pub(super) fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u16, u16)> {
+    let operation = meaning::performed(instruction);
     let (dst, src) = if instruction.op().traits().has(Traits::STORES_LOCAL_SLOT) {
         (
             local_register(cx, instruction),
             usize::from(instruction.register_a()),
         )
-    } else if meaning::is_load_local(instruction) {
-        (
-            usize::from(instruction.result_register()),
-            local_register(cx, instruction),
-        )
-    } else if meaning::is_move(instruction) || meaning::is_to_numeric(instruction) {
+    } else if let Some((destination, slot)) =
+        meaning_facts::loaded_local_slot(operation.as_ref())
+    {
+        // The local's register, as `local_register` names it from the slot.
+        (usize::from(destination), cx.registers + usize::from(slot))
+    } else if let Some(source) = meaning_facts::copied_register(operation.as_ref())
+        .or_else(|| meaning_facts::to_numeric_source(operation.as_ref()))
+    {
         // A number's ToNumeric is the number itself: an int's copy, as its `Move` (the key of `a[i++]` is one).
         (
             usize::from(instruction.result_register()),
-            usize::from(instruction.register_b()),
+            usize::from(source),
         )
     } else {
         return None;
@@ -385,8 +388,10 @@ pub(super) fn indexed_keys(cx: &Context<'_>, code: &[WideInstruction]) -> Vec<us
         .filter_map(|(pc, instruction)| {
             let key = if instruction.op().stores_element() {
                 instruction.register_c()
-            } else if meaning::is_get_index(*instruction) {
-                instruction.operand_c().register_index()?
+            } else if let Some((_, key)) =
+                meaning_facts::element_read_operands(meaning::performed(*instruction).as_ref())
+            {
+                key.register_index()?
             } else {
                 return None;
             };
