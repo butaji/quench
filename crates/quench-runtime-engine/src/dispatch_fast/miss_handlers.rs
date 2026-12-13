@@ -236,7 +236,6 @@ script_handler! {
         // step (receivers of one shape under two prototypes alternate layouts at one site).
         set_field_hint(ip, hint);
         requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)));
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+        resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
     }
 }
