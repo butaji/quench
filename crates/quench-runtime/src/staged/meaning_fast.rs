@@ -143,8 +143,11 @@ pub fn is_compare_jump_of<W, P>(operation: Option<&Operation<W, P>>, operator: u
     )
 }
 
-/// `operation` with the comparison and operands of a comparison jump rewritten by `rewrite`; any other operation,
-/// and no operation, passes unchanged.
+/// The comparison jump `operation` decodes to, its comparison and operands rewritten by `rewrite`; `None` for any
+/// other operation. A caller is a row instance that fixes the comparison (a static fact of its record), so the
+/// operation it steps is a `CompareJump` by its type: the step folds to that comparison alone instead of every
+/// operation's arm (each lane comparison-jump instance held the whole operator step, ~40 KB), and a record that
+/// decodes to anything else takes the general step.
 pub fn compare_jump_with<W, P>(
     operation: Option<Operation<W, P>>,
     rewrite: impl FnOnce(Comparison, Operand, Operand) -> (Comparison, Operand, Operand),
@@ -164,7 +167,7 @@ pub fn compare_jump_with<W, P>(
                 negate,
             })
         }
-        other => other,
+        _ => None,
     }
 }
 
