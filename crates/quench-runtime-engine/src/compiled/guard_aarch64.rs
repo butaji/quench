@@ -254,12 +254,8 @@ mod tests {
                 std::array::from_fn::<_, 10, _>(|i| 0x1234_5678_9abc_0000_u64 + i as u64);
             let mut vectors = std::array::from_fn::<_, 8, _>(|i| 1.25_f64 + i as f64);
             let (expected_integers, expected_vectors) = (integers, vectors);
-            let status = probe_callee_saved_registers(
-                &mut context,
-                page as u64,
-                &mut integers,
-                &mut vectors,
-            );
+            let status =
+                probe_callee_saved_registers(&mut context, page, &mut integers, &mut vectors);
             ACTIVE_CONTEXT.with(|active| active.set(outer));
             assert_eq!(
                 status,
@@ -278,7 +274,7 @@ mod tests {
     /// probe's inputs, returning its status; the words are left as the trampoline returns them.
     fn probe_callee_saved_registers(
         context: &mut CallContext,
-        page: u64,
+        page: usize,
         integers: &mut [u64; 10],
         vectors: &mut [f64; 8],
     ) -> u64 {
