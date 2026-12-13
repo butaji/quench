@@ -14,8 +14,7 @@
 use std::{collections::BTreeMap, fs};
 
 use crate::config::Config;
-use crate::ir_budget::SAME_COUNT;
-use crate::ir_budget::SAME_FRACTION;
+use crate::ir_budget::{SAME_COUNT, above};
 
 pub const FLOORS: &str = "crates/quench-tier-corpus/ir_floor.txt";
 /// A records count within this of its recorded value is the same count.
@@ -25,10 +24,6 @@ const TENTHS: f64 = 10.0;
 /// The columns of a floor row after the op's name: its records, then the b-jit and default ceilings.
 const B_JIT_COLUMN: usize = 2;
 const DEFAULT_JIT_COLUMN: usize = 3;
-
-fn tolerance(ceiling: f64) -> f64 {
-    SAME_COUNT.max(ceiling * SAME_FRACTION)
-}
 
 /// One op's row in the floor file.
 #[derive(Clone, Copy, Default)]
@@ -299,7 +294,7 @@ pub fn jit(
         let row = floors.entry(name.clone()).or_default();
         let top = split.first().map_or("-", |(handler, _)| handler.as_str());
         match row.jit[index] {
-            Some(ceiling) if *count > ceiling + tolerance(ceiling) => grown.push(format!("{name}: {mode} {count:.1} Ir/iter, ceiling {ceiling:.1} (budget {budget:.1}) -> {}", owner(top))),
+            Some(ceiling) if above(ceiling, *count) => grown.push(format!("{name}: {mode} {count:.1} Ir/iter, ceiling {ceiling:.1} (budget {budget:.1}) -> {}", owner(top))),
             Some(ceiling) if *count + SAME_COUNT < ceiling && every_op => row.jit[index] = Some(floor.max(budget.min(ceiling))),
             Some(_) => {}
             None => row.jit[index] = Some(floor.max(budget)),

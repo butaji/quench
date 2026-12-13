@@ -7,6 +7,7 @@
 //! report the same digest.
 
 mod features;
+pub mod ladder;
 pub mod paths;
 mod rng;
 

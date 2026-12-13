@@ -20,7 +20,7 @@ use std::{collections::BTreeMap, fs};
 use crate::{
     cost_law::row_bound,
     config::Config,
-    ir_budget::{SAME_COUNT, tolerance},
+    ir_budget::{SAME_COUNT, above, tolerance},
 };
 
 /// Every staged row and its twin, generated from the code.
@@ -233,7 +233,7 @@ impl Judgement {
                 if !write { keep(allowance) }
                 self.shrinks.push(format!("shrink {row}: {count:.1} Ir/iter, within 3C+6 = {bound:.1}; remove it from {ALLOWANCE}"));
             }
-            Some(allowance) if *count > allowance + tolerance(allowance) => {
+            Some(allowance) if above(allowance, *count) => {
                 keep(allowance);
                 self.failures.push(format!("{row}: {count:.1} Ir/iter default, past its allowance {allowance:.1} (3C+6 = {bound:.1}, {kernel})"));
             }

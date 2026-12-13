@@ -133,16 +133,7 @@ const TOP_HANDLERS: usize = 3;
 /// The tiers an op is measured under: no-jit, b-jit, default.
 const TIER_COUNT: usize = 3;
 const LINE_PREFIX: &str = "IRBUDGET ";
-/// A count within this many instructions per iteration of its ceiling is the same count...
-pub(crate) const SAME_COUNT: f64 = 0.5;
-/// ...or within this fraction of it: ops that run library code (`parseInt`, string builders)
-/// drift by an instruction or so with code layout, which is not a regression.
-pub(crate) const SAME_FRACTION: f64 = 0.001;
-
-/// The count difference that still counts as the same at `ceiling`.
-pub(crate) fn tolerance(ceiling: f64) -> f64 {
-    SAME_COUNT.max(ceiling * SAME_FRACTION)
-}
+pub(crate) use quench_tier_corpus::ladder::{SAME_COUNT, above, tolerance};
 
 /// One op's row in the budget file.
 #[derive(Clone, Copy)]
@@ -217,7 +208,7 @@ fn ratchet(
         };
         let floor = (count * CEILING_SCALE).ceil() / CEILING_SCALE;
         match row.ceiling {
-            Some(ceiling) if *count > ceiling + tolerance(ceiling) => grown.push(format!(
+            Some(ceiling) if above(ceiling, *count) => grown.push(format!(
                 "{name}: {count:.1} Ir/iter, ceiling {ceiling}; {} -> {}",
                 grown_handlers(split, recorded.get(name)),
                 ir_floor::owner(&most_grown(split, recorded.get(name)))
