@@ -201,11 +201,10 @@ impl Heap {
     }
 
     /// Whether the vector of `object`, the property owner `owner`, takes a narrow run when compacted:
-    /// a plain object's, while narrow runs are on (`compact_property_arena`).
+    /// a plain object's (`compact_property_arena`).
     #[inline]
-    pub(super) fn compacts_narrow(narrow_runs: bool, owner: Value, object: &Object) -> bool {
-        narrow_runs
-            && owner.direct_object_index().is_some()
+    pub(super) fn compacts_narrow(owner: Value, object: &Object) -> bool {
+        owner.direct_object_index().is_some()
             && !object.has_extras()
             && !object.is_array()
     }

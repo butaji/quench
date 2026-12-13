@@ -9,14 +9,7 @@ impl ArrayElements {
         self.header().owners == 0 && self.capacity() != 0
     }
 
-    #[inline]
-    pub(crate) fn leave_nursery(&mut self) {
-        if self.is_young() {
-            self.detach();
-        }
-    }
-
-    /// `leave_nursery` of the backing of an array a collection keeps: a narrow copy where it
+    /// Detaches the young backing of an array a collection keeps: a narrow copy where it
     /// has one (`narrowed`), as unwritten young literals mostly stay unwritten.
     #[inline]
     pub(crate) fn survive_nursery(&mut self) {

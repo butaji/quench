@@ -236,14 +236,6 @@ impl ArrayObject {
             && (self.object.extras_pointer().is_some() || self.elements().owner_count() != 0)
     }
 
-    /// Copies a young run of elements to an allocation of the array's own
-    /// (`ArrayElements::leave_nursery`): the same values, so no proof or dependent retires.
-    pub(crate) fn leave_nursery(&mut self) {
-        if !self.is_inline_elements() {
-            self.elements_raw_mut().leave_nursery();
-        }
-    }
-
     /// `ArrayElements::survive_nursery`: the same values, so no proof or dependent retires.
     pub(crate) fn survive_nursery(&mut self) {
         if !self.is_inline_elements() {

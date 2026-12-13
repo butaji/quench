@@ -2292,6 +2292,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-rows"
+version = "0.1.0"
+dependencies = [
+ "quench-stack",
+]
+
+[[package]]
 name = "quench-runtime"
 version = "0.1.0"
 dependencies = [

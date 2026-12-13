@@ -70,14 +70,11 @@ impl Vm {
         self.relink_closure(callee, linked)
     }
 
-    /// The site record of `link` notes entry `index`'s callee (`Vm::note_site_callee`) where a tier may
-    /// run. A polymorphic site's steady state re-notes the callees it alternates between: one compare of
+    /// The site record of `link` notes entry `index`'s callee (`Vm::note_site_callee`) in every mode.
+    /// A polymorphic site's steady state re-notes the callees it alternates between: one compare of
     /// `LaneStack::linked` finds them noted, as the interpreter's own link test costs.
     #[inline(always)]
     fn note_linked_callee(&self, link: &std::cell::Cell<u16>, index: usize) {
-        if !self.execution.mode.compiles() {
-            return;
-        }
         let address = std::ptr::from_ref(link).addr();
         // SAFETY: the caller resolved `index` within the cache.
         let callee = unsafe {
@@ -97,16 +94,13 @@ impl Vm {
     #[inline(never)]
     fn note_linked_callee_slow(&self, address: usize, link: &std::cell::Cell<u16>, index: usize) {
         let current = &self.lane_stack.resolved.script_targets.entries[index];
-        // Where no tier runs, no region reads the record: the pair is marked only.
-        if self.tier_may_run(crate::compiled::admission::Tier::ANY) {
-            self.note_site_callee(
-                link,
-                crate::compiled::CallTarget {
-                    callee: crate::compiled::CalleeBinding::Identity(current.callee),
-                    function: current.function,
-                },
-            );
-        }
+        self.note_site_callee(
+            link,
+            crate::compiled::CallTarget {
+                callee: crate::compiled::CalleeBinding::Identity(current.callee),
+                function: current.function,
+            },
+        );
         self.lane_stack.linked[noted_slot(address, index as u32)].set((address, current.callee));
     }
 

@@ -75,7 +75,6 @@ fn unrolled_loop_module() -> quench_runtime::WasmModule {
     };
     let locals = vec![wasmparser::ValType::I32, wasmparser::ValType::I32];
     quench_runtime::Engine::lower_wasm_module_for(
-        quench_runtime::ExecutionMode::Compiled,
         "compiled-wasm-unrolled-loop",
         [embedded_body(signature, locals, unrolled_loop_operators())],
         &quench_runtime::WasmTypes::default(),
@@ -131,7 +130,6 @@ fn compiled_wasm_fallback_caller_keeps_native_callee_entries() {
 /// must still leave the fast lane.
 fn fallback_caller_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_for(
-        quench_runtime::ExecutionMode::Compiled,
         "compiled-wasm-fallback-caller",
         fallback_caller_bodies(),
         &quench_runtime::WasmTypes::default(),
@@ -295,7 +293,6 @@ fn known_fallback_owner() -> quench_runtime::WasmI32Function {
 /// native leaf through absolute indices (the import occupies index zero).
 fn known_fallback_module() -> quench_runtime::WasmModule {
     quench_runtime::Engine::lower_wasm_module_for(
-        quench_runtime::ExecutionMode::Compiled,
         "compiled-wasm-known-fallback-index",
         known_fallback_bodies(),
         &quench_runtime::WasmTypes::default(),

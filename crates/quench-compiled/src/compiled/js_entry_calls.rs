@@ -101,19 +101,6 @@ impl Vm {
 
 #[quench_macros::ext(CompiledJsTierInline)]
 impl Vm {
-    /// Whether any compiled tier may run (`tier_may_run` of every tier), decided once per execution
-    /// mode and memory policy rather than at every lane entry.
-    #[inline]
-    pub fn tiers_run_in_lanes(&mut self) -> bool {
-        match self.lane.tiers_run {
-            Some(run) => run,
-            None => *self
-                .lane
-                .tiers_run
-                .insert(self.tier_may_run(crate::compiled::admission::Tier::ANY)),
-        }
-    }
-
     /// Whether any of `tiers` runs: compiled execution under a memory policy
     /// that compiles them (`PolicyTiers::js_function_tiers`) and a JIT mode that allows one, in a build whose profiles do not count
     /// interpreted work exactly.

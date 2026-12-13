@@ -137,9 +137,7 @@ fn linked_callee_in_lane<'w>(
     if !linked {
         return None;
     }
-    if unsafe { (*cx).tiers_run } {
-        note_forwarded_in_lane(vm, i, r.get(i.b), r.get(i.c));
-    }
+    note_forwarded_in_lane(vm, i, r.get(i.b), r.get(i.c));
     let (receiver, args) = window
         .split_first()
         .map_or((Value::UNDEFINED, &[][..]), |(first, rest)| (*first, rest));
@@ -147,7 +145,7 @@ fn linked_callee_in_lane<'w>(
 }
 
 /// The bound function the lane last called (`LaneStack::callees.bound_call`), its words read once:
-/// with bound arguments, their call; without, and with tiers off, its target where the site linked it.
+/// with bound arguments, their call; without, its target where the site linked it.
 fn remembered_callee_in_lane<'w>(
     cx: *mut LaneContext,
     r: Registers,
@@ -164,8 +162,7 @@ fn remembered_callee_in_lane<'w>(
     if !list.is_undefined() {
         return Some(Err(bound_arguments_call_in_lane(cx, r, ip, i)));
     }
-    (vm.script_call_holds(link, target) && !unsafe { (*cx).tiers_run })
-        .then_some(Ok((target, this, window)))
+    vm.script_call_holds(link, target).then_some(Ok((target, this, window)))
 }
 
 /// `Vm::forwarded_call`'s walk of the callee: a native it reaches is called in place, a bound
@@ -188,7 +185,7 @@ fn walked_callee_in_lane<'w>(
     else {
         return Err(bound_arguments_call_in_lane(cx, r, ip, i));
     };
-    if through_call && unsafe { (*cx).tiers_run } {
+    if through_call {
         note_forwarded_in_lane(vm, i, r.get(i.b), callee);
     }
     if let Some(FunctionKind::Native(native)) = kind {

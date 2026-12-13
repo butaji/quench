@@ -8,8 +8,9 @@
 //! only where a step left int32: a quickened handler's miss and the out-of-line handlers that run
 //! past it (`note_operands`), and a Number row that completed a double, an int32 overflow or a
 //! `% 0` itself (`note_unless_int32`, whose int32 path is one tag test). It only ever gains bits,
-//! and a site that stayed int32 holds `OperandKinds::NONE`: all int32, or never run. Readers
-//! combine it with what they sampled (`Vm::site_operand_kinds`).
+//! and a site that stayed int32 holds `OperandKinds::NONE`: all int32, or never run. The interpreter
+//! records it in every mode, JIT tiers or not. Readers combine it with what they sampled
+//! (`Vm::site_operand_kinds`).
 
 use super::*;
 use oxc_ast::ast::BinaryOperator;
@@ -19,15 +20,6 @@ mod kinds;
 pub(crate) use kinds::OperandClass;
 pub use kinds::OperandKindsOps1;
 pub(crate) use quench_runtime::vm::engine_types::OperandKinds;
-
-/// Whether the running lane records operand feedback: only the native tiers read it
-/// (`Vm::site_operand_kinds`), so a run in which no tier runs (`--no-jit`) records none and its rows
-/// read no operands for it.
-#[inline(always)]
-pub(crate) fn recorded(cx: *mut LaneContext) -> bool {
-    // SAFETY: the running lane's context.
-    unsafe { (*cx).tiers_run }
-}
 
 /// Whether an instruction's record has a feedback byte: the arithmetic and comparison
 /// instructions whose lane handlers quicken on int32 operands.
