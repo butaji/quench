@@ -7,7 +7,7 @@ use super::super::lower::Key;
 use quench_layers::engine::closed::{self, SlotAt};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Traits, WideInstruction};
-use quench_runtime::staged::residual_rules as rules;
+use quench_runtime::staged::machine::{Binary, MachineScalar};
 use quench_runtime::staged::sealed;
 
 /// Whether a store of a value held at rank `stored` into an environment slot of `kind` widens it: an int32 widens to
@@ -55,7 +55,9 @@ impl Emitter<'_, '_> {
         let bumped = self.arena_object(bytes + ALIGN - super::super::heap::FIELD_BYTES, |word| {
             word == 0
         });
-        rules::tag_aligned(code::scalar_machine(self.b), bumped, code::CLOSURE_TAG_MASK)
+        let machine = code::scalar_machine(self.b);
+        let raised = machine.raw_binary_imm(Binary::Add, bumped, code::CLOSURE_TAG_MASK);
+        machine.raw_binary_imm(Binary::And, raised, !code::CLOSURE_TAG_MASK)
     }
 
     /// The function's environment record, where it keeps one (`Facts::records`): its words (the maker's record,

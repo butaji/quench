@@ -10,7 +10,7 @@ use super::place;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::Constant;
-use quench_runtime::staged::residual_rules as rules;
+use quench_runtime::staged::machine::{MachineScalar, Relation};
 use quench_runtime::staged::sealed;
 
 /// The most holes of `new Array(n)` written by one store each; past it a loop writes them (`Emitter::holes`), so code
@@ -264,7 +264,7 @@ impl Emitter<'_, '_> {
         self.b.switch_to_block(body);
         closed::element_write(self.b, at, slot, value);
         let next = code::offset(self.b, at, FIELD_BYTES as i64);
-        let more = rules::unsigned_less(code::scalar_machine(self.b), next, end);
+        let more = code::scalar_machine(self.b).raw_compare(Relation::UnsignedLess, next, end);
         code::branch_with(self.b, more, (body, &[next]), done);
         self.b.switch_to_block(done);
     }

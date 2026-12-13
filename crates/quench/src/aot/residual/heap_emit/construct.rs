@@ -7,7 +7,7 @@ use super::super::lower::Edge;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Handler, Register, RegisterWindow};
-use quench_runtime::staged::residual_rules as rules;
+use quench_runtime::staged::machine::{MachineScalar, Relation};
 use quench_runtime::staged::sealed;
 
 impl Emitter<'_, '_> {
@@ -118,7 +118,8 @@ impl Emitter<'_, '_> {
             _ => return Err(format!("an array length of {kind:?}")),
         };
         if kind.range().is_none_or(|range| range.min < 0) {
-            let sized = rules::signed_at_least(code::scalar_machine(self.b), length, 0);
+            let machine = code::scalar_machine(self.b);
+            let sized = machine.raw_compare_imm(Relation::SignedGreaterEqual, length, 0);
             self.restart_unless(|b, on, restart| code::branch(b, sized, on, restart));
         }
         Ok(Held::Number(length, kinds::RANK_INT32))

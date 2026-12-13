@@ -8,7 +8,7 @@ use super::lower::Edge;
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, WideInstruction};
-use quench_runtime::staged::residual_rules as rules;
+use quench_runtime::staged::machine::{Binary, MachineScalar as _};
 use quench_runtime::staged::sealed;
 
 #[path = "object_emit/alloc.rs"]
@@ -36,7 +36,7 @@ impl Emitter<'_, '_> {
             index
         } else {
             let offset = code::number(self.b, offset);
-            rules::float_add(code::scalar_machine(self.b), index, offset)
+            code::scalar_machine(self.b).raw_binary(Binary::FloatAdd, index, offset)
         };
         let pointer = self.module.pointer;
         let length_at = self.length_slot();

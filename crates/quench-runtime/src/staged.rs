@@ -26,7 +26,6 @@ pub mod abstract_frame;
 pub mod closed_access;
 pub mod closed_numbers;
 pub mod emitted_words;
-pub mod residual_rules;
 #[cfg(not(stencil_build))]
 pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
