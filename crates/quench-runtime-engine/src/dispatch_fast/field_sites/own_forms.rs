@@ -24,6 +24,10 @@ pub(crate) const fn own_site_form(site: u8) -> u32 {
         0
     } else if index == STORE_INLINE {
         quench_runtime::value_vec::INLINE_FORM
+    } else if index == STORE_EXTRAS {
+        quench_runtime::value_vec::EXTRAS_FORM
+    } else if index == STORE_EXTRAS_INLINE {
+        quench_runtime::value_vec::EXTRAS_FORM | quench_runtime::value_vec::INLINE_FORM
     } else {
         HINTED_FORM
     }

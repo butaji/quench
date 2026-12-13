@@ -148,7 +148,8 @@ impl Vm {
         let current = self
             .object_data(target)
             .map_or(Value::NULL, Object::proto);
-        if self.same_value(current, proto) {
+        // A prototype is an object or null, whose identity is its bits.
+        if current.to_bits() == proto.to_bits() {
             return;
         }
         let keeps_shape = self.prototype_change_keeps_shape(target);

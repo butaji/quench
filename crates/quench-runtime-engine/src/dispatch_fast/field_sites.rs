@@ -138,11 +138,15 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
         || site == own_site(true, STORE_FLAT)
         || site == own_site(false, STORE_INLINE)
         || site == own_site(true, STORE_INLINE)
+        || site == own_site(false, STORE_EXTRAS)
+        || site == own_site(true, STORE_EXTRAS)
+        || site == own_site(false, STORE_EXTRAS_INLINE)
+        || site == own_site(true, STORE_EXTRAS_INLINE)
 }
 
 /// The store row of opcode `OP` at the instance of the storage form `form` (`own_form_index`): the flat run's
-/// (`1` untagged, `6` tagged, one instance since a store writes the same word either way) or packed inline
-/// values'. Extras and narrow runs have none: their stores stay plain.
+/// (`1` untagged, `6` tagged, one instance since a store writes the same word either way), packed inline
+/// values' or the run behind extras (`7`). Narrow runs have none: their stores stay plain.
 pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow> {
     match form {
         PLAIN_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
@@ -155,22 +159,39 @@ pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<LaneRow
         } else {
             lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_INLINE))
         }),
+        EXTRAS_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
+            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_EXTRAS))
+        } else {
+            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_EXTRAS))
+        }),
+        HINTED_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } {
+            lane_row!(generated_row; OP, ACC_NONE, own_site(true, STORE_EXTRAS_INLINE))
+        } else {
+            lane_row!(generated_row; OP, ACC_NONE, own_site(false, STORE_EXTRAS_INLINE))
+        }),
         _ => None,
     }
 }
 
 /// Requickens the plain own-field store of `script`'s record at `ip` to the instance of its hint's storage
-/// form (`store_formed_handler`), the hint `layout` the store just matched or a VM store set. The arena that
+/// form (`store_formed_handler`), the hint `layout` the store just matched (`in_row`) or a VM store set. The arena that
 /// keeps slot representations (`tracks_slot_representations`) leaves a store plain: its tracked site owns it.
 #[inline(never)]
-pub(crate) fn requicken_store_form<const OP: u16>(script: *mut LaneContext, ip: Ip, layout: u32) {
+pub(crate) fn requicken_store_form<const OP: u16>(script: *mut LaneContext, ip: Ip, layout: u32, in_row: bool) {
     if unsafe { vm(script) }
         .heap_reads()
         .tracks_slot_representations()
     {
         return;
     }
-    if let Some(handler) = store_formed_handler::<OP>(own_form_index(Some(layout))) {
+    let form = own_form_index(Some(layout));
+    // Values behind extras are an object record's (a Lua object with a metatable) or a cell's (a
+    // table with named keys): only a store the row itself made proves the record's, whose instance
+    // then holds; a cell's store the VM made keeps the plain row.
+    if !in_row && (form == EXTRAS_TAGGED_FORM_INDEX || form == HINTED_TAGGED_FORM_INDEX) {
+        return;
+    }
+    if let Some(handler) = store_formed_handler::<OP>(form) {
         requicken(script, ip, handler);
     }
 }
