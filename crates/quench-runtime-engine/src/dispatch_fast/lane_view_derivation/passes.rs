@@ -226,21 +226,14 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.facts.function.handlers.is_empty(),
             )
         });
-        self.spec.proven_counters = self
-            .spec
-            .int_kinds
-            .as_ref()
-            .map(|kinds| {
-                int_steps::prove_loop_steps(
-                    &self.facts.decoded,
-                    self.facts.constants,
-                    &mut self.scanned.records,
-                    kinds,
-                    &mut self.spec.int_speculating,
-                )
-            })
-            .unwrap_or_default();
         if let Some(kinds) = self.spec.int_kinds.as_ref() {
+            self.spec.proven_counters = int_steps::prove_loop_steps(
+                &self.facts.decoded,
+                self.facts.constants,
+                &mut self.scanned.records,
+                kinds,
+                &mut self.spec.int_speculating,
+            );
             prove_compare_jumps(
                 self.facts.constants,
                 &mut self.scanned.records,
