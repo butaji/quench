@@ -155,7 +155,7 @@ pub(crate) use decode::binary64_value;
 pub use decode::{binary_operation, binary64_operator, int32_binary_operation};
 use int_arithmetic::{int_arithmetic_result, negative_zero};
 use intrinsic::{extreme, imul, math};
-pub(super) use operands::{bitwise_word, exact_bitwise_word};
+pub(super) use operands::{bitwise_word, int32_word};
 use operands::{both_tests, define_int, define_number, fast_int, operands};
 use remainder::remainder;
 use switch::int_case;
