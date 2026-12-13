@@ -13,11 +13,14 @@ use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::{copied_register, loaded_constant_index};
+use quench_runtime::staged::meaning_facts::{
+    async_iterable_register, copied_register, element_read_operands, for_in_started_register,
+    loaded_constant_index, read_field_lookup,
+};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode, is_get_index_opcode,
-    is_inc_dec_opcode, is_load_this_opcode, is_unary_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_get_index_opcode, is_inc_dec_opcode,
+    is_load_this_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
@@ -376,24 +379,29 @@ fn host_value(
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
-        _ if is_get_field_opcode(instruction) => {
-            field(cx, pc, instruction, state).map(|value| held(cx, pc, instruction, value))
+        _ if let Some(lookup) = read_field_lookup(performed(instruction).as_ref()) => {
+            field(cx, pc, lookup, state).map(|value| held(cx, pc, lookup, value))
         }
         _ if is_get_index_opcode(instruction) => element(cx, pc, state, rels, instruction),
-        _ if quench_runtime::staged::meaning_residual::is_for_in_start_opcode(instruction) => {
-            super::enumerate::request(cx, pc, state, instruction)
+        _ if let Some(object) = for_in_started_register(performed(instruction).as_ref()) => {
+            super::enumerate::request(cx, pc, state, object)
         }
-        _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
-            super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
+        _ if let Some(source) = async_iterable_register(performed(instruction).as_ref()) => {
+            super::stdin_lines::async_iterator(&register(state, source)?)
         }
         op => Err(format!("the instruction {op:?}")),
     }
 }
 
 /// A field read's `value`, a `Length` holding to the frame slot its base came from (`holder`).
-fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -> Val {
-    let base = match instruction.field_lookup() {
-        Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
+fn held(
+    cx: &Context<'_>,
+    pc: usize,
+    lookup: quench_runtime::bytecode::FieldLookup,
+    value: Val,
+) -> Val {
+    let base = match lookup {
+        quench_runtime::bytecode::FieldLookup::Atom { base, .. } => base.register_index(),
         _ => None,
     };
     match (value, base) {
@@ -430,13 +438,14 @@ pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
     if !cx.facts.run.fallback() {
         return false;
     }
-    let element = is_get_index_opcode(instruction)
-        && operand(cx, state, instruction.operand_b()).is_ok_and(|base| {
+    let element = element_read_operands(performed(instruction).as_ref()).is_some_and(|(base, _)| {
+        operand(cx, state, base).is_ok_and(|base| {
             matches!(
                 base,
                 Val::Str | Val::Object(_) | Val::Ref(_) | Val::Union(..) | Val::Nullish(Some(_))
             )
-        });
+        })
+    });
     let thrown = || {
         quench_runtime::staged::Operation::is_throw(instruction)
             && !matches!(
@@ -454,7 +463,7 @@ pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
 /// Whether `instruction` reads a field of a union whose classes disagree on it (`union::load_field` declines).
 fn mixed_union_read(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
     let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) =
-        super::heap::field_lookup_if_role(instruction)
+        read_field_lookup(performed(instruction).as_ref())
     else {
         return false;
     };
@@ -466,8 +475,7 @@ fn mixed_union_read(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
         _ => return false,
     };
     let name = cx.program.atoms.get(atom as usize);
-    is_get_field_opcode(instruction)
-        && super::union::load_field(cx.facts, &classes, atom, name).is_err()
+    super::union::load_field(cx.facts, &classes, atom, name).is_err()
 }
 
 /// Whether `instruction` stores a field of a dynamic word that holds no object: a primitive's, which no later read
@@ -482,15 +490,13 @@ fn primitive_store(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
 /// arm, whose read of word 0 faults): it raises its TypeError there, and nothing runs past it.
 pub(super) fn faults(state: &[Val], instruction: WideInstruction) -> bool {
     let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
-        super::heap::field_lookup_if_role(instruction)
+        read_field_lookup(performed(instruction).as_ref())
     else {
         return false;
     };
-    is_get_field_opcode(instruction)
-        && base
-            .register_index()
-            .and_then(|register| state.get(usize::from(register)))
-            .is_some_and(|base| matches!(base, Val::Null | Val::Undefined))
+    base.register_index()
+        .and_then(|register| state.get(usize::from(register)))
+        .is_some_and(|base| matches!(base, Val::Null | Val::Undefined))
 }
 
 /// Whether `function` reads its `this`: the engine's one fact of it (`bytecode::activation_reads_this`).

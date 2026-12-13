@@ -288,23 +288,26 @@ impl Relations {
         lookup: &dyn Fn(Operand) -> Option<IntRange>,
         instruction: WideInstruction,
     ) {
-        if instruction.result_flags() != 0
-            || !is_numeric_binary(instruction)
-            || NumberBitwise::from_js_instruction(instruction.op(), instruction.binary_operator())
-                != Some(NumberBitwise::ShiftRightUnsigned)
-        {
+        if instruction.result_flags() != 0 {
             return;
         }
-        let count = lookup(instruction.operand_c()).filter(|count| count.min == count.max);
+        let Some((NumberBitwise::ShiftRightUnsigned, result, left, right)) =
+            quench_runtime::staged::meaning_facts::numeric_bitwise_operands(
+                quench_runtime::staged::meaning::performed(instruction).as_ref(),
+            )
+        else {
+            return;
+        };
+        let count = lookup(right).filter(|count| count.min == count.max);
         if !count
             .is_some_and(|count| (count.min as u32) & quench_runtime::value::WORD32_SHIFT_MASK != 0)
         {
             return;
         }
-        let Some(source) = instruction.operand_b().register_index() else {
+        let Some(source) = left.register_index() else {
             return;
         };
-        self.relate_shift_of(instruction.result_register(), source);
+        self.relate_shift_of(result, source);
     }
 
     /// `result` is the zero-fill shift of `source` by a nonzero count, where `source` is below twice
@@ -335,21 +338,20 @@ impl Relations {
         lookup: &dyn Fn(Operand) -> Option<IntRange>,
         instruction: WideInstruction,
     ) {
-        if instruction.result_flags() != 0
-            || !is_numeric_binary(instruction)
-            || NumberArithmetic::from_js_instruction(
-                instruction.op(),
-                instruction.binary_operator(),
-            ) != Some(NumberArithmetic::Subtract)
-        {
+        if instruction.result_flags() != 0 {
             return;
         }
-        let Some(first) = instruction.operand_b().register_index() else {
+        let Some((NumberArithmetic::Subtract, result, left, right)) =
+            quench_runtime::staged::meaning_facts::numeric_arithmetic_operands(
+                quench_runtime::staged::meaning::performed(instruction).as_ref(),
+            )
+        else {
             return;
         };
-        let result = instruction.result_register();
-        let step =
-            lookup(instruction.operand_c()).filter(|step| step.min == step.max && step.min >= 1);
+        let Some(first) = left.register_index() else {
+            return;
+        };
+        let step = lookup(right).filter(|step| step.min == step.max && step.min >= 1);
         if step.is_none() || first == result {
             return;
         }

@@ -240,17 +240,18 @@ pub(crate) fn class_member_read(
 /// entry test admits no other word, and no instruction writes the register, so the test is that Boolean,
 /// written to the destination as a constant. `None` for any other row.
 pub(crate) fn typeof_fold(function: &Function, instruction: WideInstruction) -> Option<Decoded> {
-    if !quench_runtime::staged::meaning_residual::is_unary_opcode(instruction)
-        || instruction.result_flags() != 0
-    {
+    if instruction.result_flags() != 0 {
         return None;
     }
-    let (index, negated) = quench_runtime::bytecode::typeof_test(instruction.unary_operator())?;
-    let name = language_typeof_index(guard_languages(function, instruction.register_b())?)?;
-    let holds = (index as u64 == name) != negated;
+    let (destination, source, index, negated) =
+        quench_runtime::staged::meaning_facts::typeof_test_parts(
+            crate::compiled::decoded(instruction).as_ref(),
+        )?;
+    let name = language_typeof_index(guard_languages(function, source)?)?;
+    let holds = (index == name) != negated;
     Some(Decoded::number(
         Kind::Move,
-        Some(instruction.result_register()),
+        Some(destination),
         Some(Source::Value(Value::boolean(holds).to_bits())),
         None,
         None,

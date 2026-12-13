@@ -6,8 +6,7 @@ use crate::bytecode::{Op, Register, Traits, WideInstruction};
 use crate::staged::numeric::{
     ArithmeticOperation, BitwiseNotOperation, IncDecOperation, ToNumericOperation,
 };
-use crate::staged::protocol_values::ValueStep;
-use crate::staged::{NumberOperation, Operation, Protocol, Suspension};
+use crate::staged::{NumberOperation, Operation, Suspension};
 use crate::vm::operations::NumberArithmetic;
 
 // The family queries of the compiled tiers: each asks the operation the record performs, so a
@@ -234,15 +233,6 @@ pub fn is_call_record(instruction: WideInstruction) -> bool {
     traits.has(Traits::PLAIN_CALL) || traits.has(Traits::CONSTRUCTION)
 }
 
-/// An element read `base[key]` (`GetIndex`), over a register base or a frame-local base.
-#[inline]
-pub fn is_get_index(instruction: WideInstruction) -> bool {
-    matches!(
-        performed(instruction),
-        Some(Operation::ElementRead { .. } | Operation::ElementReadOperand { .. })
-    )
-}
-
 /// A read of a local binding whole, checked for initialization (`LoadLocal`).
 #[inline]
 pub fn is_load_local(instruction: WideInstruction) -> bool {
@@ -258,18 +248,6 @@ pub fn is_require_object_coercible(instruction: WideInstruction) -> bool {
     matches!(
         performed(instruction),
         Some(Operation::RequireObjectCoercible { .. })
-    )
-}
-
-/// The async iterator of a value (`GetAsyncIterator`).
-#[inline]
-pub fn is_get_async_iterator(instruction: WideInstruction) -> bool {
-    matches!(
-        performed(instruction),
-        Some(Operation::Protocol {
-            step: Protocol::Value(ValueStep::GetAsyncIterator),
-            ..
-        })
     )
 }
 
