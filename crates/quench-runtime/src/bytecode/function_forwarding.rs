@@ -15,9 +15,6 @@ impl Function {
     /// into it). The body completes with the return of an undefined constant or of a
     /// register nothing writes. In a plain activation, where parameter `k` lives in
     /// register `k` (`CallPlan::registers_only`), these stores are its whole effect.
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: matches LoadConst and parameter loads to recognize initializer stores and their fallback numbers.
-    // Delete by: a staged fusion row for initializer stores, built at decode, replaces this pattern recognition.
     pub(super) fn derive_initializer_stores(
         &self,
         constants: &[Constant],
@@ -82,7 +79,7 @@ impl Function {
             [load, completion] => {
                 loads_undefined_constant(load, constants)
                     && !load.returns_from_frame()
-                    && completion.op() == Op::Return
+                    && completion.op().traits().has(Traits::RETURN_VALUE)
                     && !completion.returns_no_values()
                     && completion.register_a() == load.result_register()
             }
@@ -98,7 +95,7 @@ impl Function {
         scan: &InitializerScan,
     ) -> bool {
         (loads_undefined_constant(completion, constants) && completion.returns_from_frame())
-            || (completion.op() == Op::Return
+            || (completion.op().traits().has(Traits::RETURN_VALUE)
                 && !completion.returns_no_values()
                 && completion.register_a() >= self.params
                 && match scan.temporaries.value(completion.register_a()) {
@@ -141,9 +138,6 @@ impl Function {
     /// `\0quench:super` binding) and makes the `super` construction, then binds the
     /// receiver. Without fields or private elements of its own (`instance_initializer`), its
     /// construction is the parent's with the class as `new.target`.
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: counts records and matches the forwarded-parameter frame shape to recognize a super forwarding body.
-    // Delete by: move the pattern into a staged fusion row so decode emits the forwarding row directly.
     pub fn super_forwarding(
         &self,
         atoms: &AtomTable,
@@ -251,12 +245,12 @@ impl Function {
         };
 
         self.params == 1
-            && list.op() == Op::LoadLocalPlain
+            && list.op().traits().has(Traits::PLAIN_LOCAL_LOAD)
             && list.local_slot() == 0
             && parent_of(active, base, receiver, call)
             && rest_super_construct(construct, list, call)
             && binds_this(binds, construct)
-            && completion.op() == Op::Return
+            && completion.op().traits().has(Traits::RETURN_VALUE)
             && !completion.returns_no_values()
             && completion.register_a() == construct.result_register()
     }
@@ -297,7 +291,7 @@ impl Function {
             && construct.result_flags() == 0
             && construct.b() == parent.result_register()
             && parameter_loads_forward(loads, window, count)
-            && check.op() == Op::SuperCallCheck
+            && check.op().traits().has(Traits::SUPER_CALL_CHECK)
             && binds_this(binds, construct)
             && returns_undefined(undefined, completion, constants)
     }

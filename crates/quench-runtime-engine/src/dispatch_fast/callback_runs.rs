@@ -11,7 +11,7 @@ impl Vm {
         callee: Value,
         receiver: Value,
     ) -> Option<PreparedLaneCallback> {
-        if !self.execution.mode.allows_dynamic_execution() || self.lane.deferred.is_some() {
+        if !self.execution.interprets() || self.lane.deferred.is_some() {
             return None;
         }
         let site = self.lane.native?;

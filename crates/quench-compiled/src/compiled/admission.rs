@@ -210,18 +210,15 @@ pub fn tier_runs(tiers: &[Tier]) -> bool {
 /// interpreter's own projection of the function, decided here as every compiled unit is.
 #[derive(Clone, Copy)]
 pub struct RecordPlan {
-    /// Loop records keep tier sites (`install_loop_sites`) and their jumps stay visible to them.
-    pub loop_sites: bool,
     /// The int32 kinds may speculate: the interpreter retires a speculation whose `IncDec`
     /// overflows, and the lane retires them once native code, whose updates retire nothing,
     /// hands it an activation (`retire_after_native`).
     pub speculates: bool,
 }
 
-/// The record plan of a function whose tiers may run (`tiers_run`: `Vm::tier_may_run`, any tier).
-pub fn record_plan(tiers_run: bool) -> RecordPlan {
+/// The record plan of every function, whatever the execution mode: the records never differ by mode.
+pub fn record_plan() -> RecordPlan {
     RecordPlan {
-        loop_sites: tiers_run,
         speculates: crate::compiled::lane_words::speculation_allowed(),
     }
 }

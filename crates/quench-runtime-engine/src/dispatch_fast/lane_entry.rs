@@ -115,14 +115,14 @@ impl Vm {
 
     /// Whether the lane may run program `id`: every program in a dynamic build, else one with a loaded AOT image.
     pub(crate) fn may_run_in_lane(&self, id: ProgramId, code: &ResidualProgram) -> bool {
-        self.execution.mode.allows_dynamic_execution()
+        self.execution.interprets()
             || self.programs.ahead_images(id, code).is_some()
     }
 
     /// Whether an AOT image's bodies run where the lane enters them: with lane bodies, or as the only code.
     pub(crate) fn images_run_in_lane(&self) -> bool {
         self.programs.js_jit_lane_methods_enabled()
-            || !self.execution.mode.allows_dynamic_execution()
+            || !self.execution.interprets()
     }
 
     pub(crate) fn admits_in_lane(&self, id: ProgramId, code: &ResidualProgram) -> bool {

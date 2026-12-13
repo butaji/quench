@@ -118,7 +118,7 @@ fn store_inlined_view(
                     kind,
                     &|| masks.as_ref(),
                     sites,
-                    crate::compiled::admission::record_plan(false),
+                    crate::compiled::admission::record_plan(),
                     false,
                     proper_tail_calls,
                     tiers,

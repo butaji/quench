@@ -24,10 +24,10 @@ pub enum ExecutionMode {
 }
 
 impl ExecutionMode {
-    // Expose the build capability to callers in host crates, so unavailable
-    // fallback branches cannot retain an interpreter or source compiler.
+    // Read only through `ExecutionState::interprets`, so unavailable fallback branches
+    // cannot retain an interpreter or source compiler.
     #[inline(always)]
-    pub fn allows_dynamic_execution(self) -> bool {
+    pub(crate) fn allows_dynamic_execution(self) -> bool {
         crate::DYNAMIC_EXECUTION_ENABLED
             && match self {
                 Self::Interpreted | Self::Compiled => true,

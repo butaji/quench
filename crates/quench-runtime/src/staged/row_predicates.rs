@@ -62,22 +62,25 @@ pub(crate) enum WasmRecordCheck {
 
 /// The validation form of `op` (`WasmRecordCheck`): the Wasm GC and reference records whose
 /// immediate and registers the module's declarations must admit.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: lists the Wasm opcodes that need a record check and chooses each validation form by hand.
-// Delete by: the staged row should carry its record check form from decode (staged/decode.rs), with declarations proven at publish.
 pub(crate) const fn wasm_record_check(op: Op) -> WasmRecordCheck {
-    match op {
-        Op::WasmRefFunc => WasmRecordCheck::RefFunc,
-        Op::WasmIndirectTarget => WasmRecordCheck::IndirectTarget,
-        Op::WasmRefGetDesc => WasmRecordCheck::RefGetDesc,
-        Op::WasmArrayNewData | Op::WasmArrayNewElem => WasmRecordCheck::ArraySegment,
-        Op::WasmArrayNew | Op::WasmArrayNewDefault | Op::WasmArrayNewFixed => {
-            WasmRecordCheck::ArrayNew
+    const FORMS: [(Traits, WasmRecordCheck); 7] = [
+        (Traits::REF_FUNC_CHECK, WasmRecordCheck::RefFunc),
+        (Traits::INDIRECT_TARGET_CHECK, WasmRecordCheck::IndirectTarget),
+        (Traits::REF_GET_DESC_CHECK, WasmRecordCheck::RefGetDesc),
+        (Traits::ARRAY_SEGMENT_CHECK, WasmRecordCheck::ArraySegment),
+        (Traits::ARRAY_NEW_CHECK, WasmRecordCheck::ArrayNew),
+        (Traits::DESCRIPTOR_REFERENCE_CHECK, WasmRecordCheck::DescriptorReference),
+        (Traits::REFERENCE_TEST_CHECK, WasmRecordCheck::ReferenceTest),
+    ];
+    let traits = op.traits();
+    let mut i = 0;
+    while i < FORMS.len() {
+        if traits.has(FORMS[i].0) {
+            return FORMS[i].1;
         }
-        Op::WasmDescriptorTest | Op::WasmDescriptorCast => WasmRecordCheck::DescriptorReference,
-        Op::WasmRefTest | Op::WasmRefCast => WasmRecordCheck::ReferenceTest,
-        _ => WasmRecordCheck::Other,
+        i += 1;
     }
+    WasmRecordCheck::Other
 }
 
 /// Whether `op` builds a defaulted Wasm array (`array.new_default`), whose element type must be

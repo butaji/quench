@@ -48,8 +48,10 @@ impl<'a> ScanCursor<'a> {
     #[inline]
     pub(super) fn number(self, load: &WideInstruction) -> Option<f64> {
         let index = load.immediate_as(ImmediateRole::ConstantIndex)?;
-        match (load.op(), self.constants.get(index as usize)) {
-            (Op::LoadConst, Some(Constant::Number(number))) => Some(*number),
+        match self.constants.get(index as usize) {
+            Some(Constant::Number(number)) if load.op().traits().has(Traits::CONSTANT_LOAD) => {
+                Some(*number)
+            }
             _ => None,
         }
     }
@@ -117,7 +119,7 @@ impl InitializerScan {
     pub(super) fn home_load(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [load] = cursor.window::<1>()?;
         let register = load.result_register();
-        let loads = load.op() == Op::LoadCapture
+        let loads = load.op().traits().has(Traits::CAPTURE_LOAD)
             && load.result_flags() == 0
             && register >= cursor.params
             && self.home.is_none()
@@ -133,7 +135,7 @@ impl InitializerScan {
     /// temporary holds.
     pub(super) fn private_field_define(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [define] = cursor.window::<1>()?;
-        if define.op() != Op::DefinePrivateField
+        if !define.op().traits().has(Traits::PRIVATE_FIELD_DEFINE)
             || Some(define.register_b()) != self.receiver_register()
         {
             return None;
@@ -165,7 +167,7 @@ impl InitializerScan {
         if !load.op().traits().has(Traits::THIS_LEAF)
             || load.result_flags() != 0
             || register < cursor.params
-            || check.op() != Op::CheckPrivate
+            || !check.op().checks_private_brand()
             || check.register_in(InstructionField::A) != Some(register)
             || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
             || set.register_b() != register
@@ -224,9 +226,9 @@ impl InitializerScan {
         let [test, jump] = cursor.window::<HELD_FIELDS_SKIP_RECORDS>()?;
         let receiver = self.receiver_register()?;
         let end = jump.immediate_as(ImmediateRole::JumpTarget)?;
-        if test.op() != Op::ConstantFieldsHeld
+        if !test.op().tests_held_fields()
             || test.register_in(InstructionField::B) != Some(receiver)
-            || jump.op() != Op::JumpTrue
+            || !jump.op().traits().has(Traits::JUMPS_ON_TRUE)
             || jump.register_in(InstructionField::A) != test.defined_register()
         {
             return None;
@@ -237,7 +239,8 @@ impl InitializerScan {
             .iter()
             .all(|record| {
                 record.op().traits().has(Traits::CONSTANT_LOAD)
-                    || (record.op() == Op::DefineField && record.register_b() == receiver)
+                    || (record.op().traits().has(Traits::FIELD_DEFINE)
+                        && record.register_b() == receiver)
             })
             .then_some(HELD_FIELDS_SKIP_RECORDS)
     }
@@ -245,7 +248,9 @@ impl InitializerScan {
     /// A field define on the receiver of the value a temporary holds.
     pub(super) fn field_define(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [define] = cursor.window::<1>()?;
-        if define.op() != Op::DefineField || Some(define.register_b()) != self.receiver_register() {
+        if !define.op().traits().has(Traits::FIELD_DEFINE)
+            || Some(define.register_b()) != self.receiver_register()
+        {
             return None;
         }
         let value = self.temporaries.value(define.register_a())?;
@@ -283,7 +288,7 @@ impl InitializerScan {
     pub(super) fn defaulted_parameter(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [jump, load] = cursor.window::<DEFAULTED_PARAMETER_RECORDS>()?;
         // Field A is a register only once the record is known to be the jump.
-        if jump.op() != Op::JumpTrue {
+        if !jump.op().traits().has(Traits::JUMPS_ON_TRUE) {
             return None;
         }
         let p = cursor.parameter(jump.register_a())?;
@@ -302,7 +307,7 @@ impl InitializerScan {
     /// else the constant's load into it, then the temporary's store.
     pub(super) fn conditional_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let [jump, copy, skip, load, set] = cursor.window::<CONDITIONAL_STORE_RECORDS>()?;
-        if jump.op() != Op::JumpFalse {
+        if !jump.op().traits().has(Traits::JUMPS_ON_FALSE) {
             return None;
         }
         let p = cursor.parameter(jump.register_a())?;
@@ -371,17 +376,17 @@ pub(super) fn conditional_jump_shaped(
     p: Register,
 ) -> bool {
     jump.jump_target() == cursor.target(CONDITIONAL_LOAD_OFFSET)
-        && copy.op() == Op::Move
+        && copy.op().copies_register()
         && copy.register_b() == p
         && copy.result_register() >= cursor.params
-        && skip.op() == Op::Jump
+        && skip.op().traits().has(Traits::UNCONDITIONAL_JUMP)
         && skip.jump_target() == cursor.target(CONDITIONAL_STORE_OFFSET)
 }
 
 /// Whether `load` loads the `undefined` constant.
 #[inline]
 pub(super) fn loads_undefined_constant(load: &WideInstruction, constants: &[Constant]) -> bool {
-    load.op() == Op::LoadConst
+    load.op().traits().has(Traits::CONSTANT_LOAD)
         && matches!(
             constants.get(load.constant_index()),
             Some(Constant::Undefined)

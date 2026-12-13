@@ -152,7 +152,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         Box<[LoopSite]>,
         Vec<(crate::compiled::RegionRejection, usize)>,
     ) {
-        if !self.facts.loop_tier || self.facts.wasm {
+        if self.facts.wasm {
             return Default::default();
         }
         install_loop_sites(
@@ -232,7 +232,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 &self.facts.decoded,
                 self.facts.constants,
                 live_masks(self.facts.live),
-                self.facts.loop_tier,
+                !self.facts.wasm,
                 self.facts.function.handlers.is_empty(),
             )
         });

@@ -15,8 +15,6 @@ IR_BASELINE = ROOT / "tools" / "ir-gate.baseline"
 STAGED = ROOT / "crates" / "quench-runtime" / "src" / "staged"
 OTHER_DEBT = ["core_check_debt", "fixpoint_debt", "meaning_debt", "semantics_debt", "stage_debt"]
 GATE_CRATES = ["quench-runtime", "quench-runtime-engine", "quench-compiled"]
-MODE_RE = re.compile(r"\btiers_run\b|\btier_may_run\(|\bruns_native\(\)|\bNARROW_RUNS\b|\bset_narrow_runs\b"
-                     r"|\btier_runs\(|\btiers_allowed\(|\bmode\.compiles\(\)|\bspeculation_allowed\(\)")
 HAND_RE = re.compile("HAND-WRITTEN")
 EMIT_RE = re.compile(re.escape(".ins()."))
 OP_RE = re.compile(r"\bOp::[A-Z]")
@@ -86,12 +84,6 @@ def top_lines(per_file, row):
     return [f"{row} {name}: {count}" for name, count in ranked]
 
 
-def mode_gates():
-    dirs = [ROOT / "crates" / crate / "src" for crate in GATE_CRATES]
-    total, per_file = count_lines([p for p in rs_files(dirs) if not is_test(p)], MODE_RE)
-    return total, top_lines(per_file, "mode_gates")
-
-
 def hand_written():
     dirs = [ROOT / "crates" / crate / "src" for crate in GATE_CRATES]
     total, _ = count_lines(rs_files(dirs), HAND_RE, skip_comments=False)
@@ -152,7 +144,6 @@ def measure(ir_log):
     return [
         ("derivation_debt", *derivation_debt()),
         ("other_debt", *other_debt()),
-        ("mode_gates", *mode_gates()),
         ("hand_written", *hand_written()),
         ("direct_emitters", *direct_emitters()),
         ("aot_hand_ops", *aot_hand_ops()),

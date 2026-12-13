@@ -19,7 +19,7 @@ impl Vm {
                 .unwrap_or(Value::UNDEFINED);
             return Err(JsError::thrown(error, message.into()));
         }
-        if self.execution.mode.allows_dynamic_execution() {
+        if self.execution.interprets() {
             Ok(())
         } else {
             self.record_native_execution_rejection();
