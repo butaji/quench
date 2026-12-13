@@ -38,7 +38,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     }
 
     /// The plain local a `GetField` of a local slot reads (`row_frame`'s `local_object`).
-    #[inline(always)]
+    #[inline]
     fn local_base(&mut self, _stage: &mut Concrete, _slot: u16, _miss: ()) -> Option<u64> {
         self.local_object
     }
@@ -84,7 +84,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
     }
 
     /// Element rows keep no host step on `LaneFrame`: both reads and writes miss to their miss siblings.
-    #[inline(always)]
+    #[inline]
     fn reads_index_host(&self) -> bool {
         false
     }
@@ -167,6 +167,21 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
             }
             _ => None,
         }
+    }
+
+    /// The array's barrier for a store into its own fields (`StorePlan::Cell`): the array records'
+    /// log, as an element store's (`array_store_gate`).
+    #[inline(always)]
+    fn cell_store_gate(
+        &mut self,
+        _stage: &mut Concrete,
+        object: u64,
+        value: u64,
+        _miss: (),
+    ) -> Option<()> {
+        let heap = unsafe { &*self.plan?.other? }.heap_reads();
+        heap.array_store_unlogged(Value::from_bits(object), Value::from_bits(value))
+            .then_some(())
     }
 
     /// The store through the record's hint, tracked or narrow (`StorePlan::Hinted`).
@@ -333,13 +348,13 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for LaneFrame
     }
 
     /// The lane keeps no views: a read takes the element of any backing in place.
-    #[inline(always)]
+    #[inline]
     fn reads_any_backing(&self) -> bool {
         true
     }
 
     /// The lane's registers hold values: a typed element reads as `Value::number` encodes it.
-    #[inline(always)]
+    #[inline]
     fn typed_values(&self) -> bool {
         true
     }

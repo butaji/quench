@@ -139,6 +139,7 @@ fn store_planned<S: Stage, F: PropertyFrame<S>>(
         StorePlan::Polymorphic { id, slot } => {
             polymorphic_store_answer(stage, frame, ctx, (id, slot))
         }
+        StorePlan::Cell { id, slot } => cell_store_answer(stage, frame, ctx, (id, slot)),
         StorePlan::Add => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Add), stored),
         StorePlan::Host => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Host), stored),
         StorePlan::Bound => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Bound), stored),
@@ -220,6 +221,29 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
     let at = receiver_at(stage, frame, base, miss)?;
     let tagged = source;
     frame.field_store_polymorphic(stage, at.1, atom, site, tagged, (id, slot))?;
+    Some(source)
+}
+
+/// The store of a cell site (`StorePlan::Cell`): the receiver's object part, which the frame
+/// reaches, takes the store in place past its layout guard and the receiver's own barrier.
+#[inline(always)]
+fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    (base, _, source, miss): Operands<S::Word, S::Miss>,
+    (id, slot): (u32, u16),
+) -> Option<S::Word> {
+    let (owner, object) = receiver_at(stage, frame, base, miss)?;
+    let reached = frame.receiver_record(stage, owner, object, false, miss)?;
+    super::store::cell_own_store(
+        stage,
+        reached.record,
+        (id, slot),
+        source,
+        miss,
+        #[inline(always)]
+        |stage, miss| frame.cell_store_gate(stage, object, source, miss),
+    )?;
     Some(source)
 }
 

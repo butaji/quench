@@ -48,7 +48,7 @@ pub(super) trait JsonUnit: Copy {
     }
     /// `units` as ASCII bytes borrowed in place, when the form already holds one byte per unit;
     /// `None` where a unit is wider than a byte and the caller narrows it.
-    #[inline(always)]
+    #[inline]
     fn ascii_bytes(_units: &[Self]) -> Option<&[u8]> {
         None
     }
@@ -63,7 +63,7 @@ impl JsonUnit for u8 {
     fn unit(self) -> u16 {
         u16::from(self)
     }
-    #[inline(always)]
+    #[inline]
     fn ascii_bytes(units: &[Self]) -> Option<&[u8]> {
         Some(units)
     }
@@ -111,7 +111,7 @@ impl JsonUnit for u8 {
     fn starts_key(units: &[u8], key: &[u8]) -> bool {
         units.get(key.len()) == Some(&b'"') && same_ascii(&units[..key.len()], key)
     }
-    #[inline(always)]
+    #[inline]
     fn run(units: &[u8]) -> JsonStringUnits<'_> {
         JsonStringUnits::Run(Units::Ascii(units))
     }
@@ -121,7 +121,7 @@ impl JsonUnit for u8 {
 }
 
 impl JsonUnit for u16 {
-    #[inline(always)]
+    #[inline]
     fn unit(self) -> u16 {
         self
     }
@@ -143,7 +143,7 @@ impl JsonUnit for u16 {
             units.iter().position(|unit| unit.ends_string_run())
         }
     }
-    #[inline(always)]
+    #[inline]
     fn run(units: &[u16]) -> JsonStringUnits<'_> {
         JsonStringUnits::Run(Units::Wide(units))
     }

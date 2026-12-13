@@ -80,7 +80,7 @@ pub(crate) fn body_native_call_in_lane(
     // running function, which the native reads before anything can move them. A RegExp method takes the interpreter's steady call (`steady_regexp_in_lane`).
     let (code, args) = unsafe { (&*(*cx).code, call.values()) };
     if quench_runtime::fallback::on() {
-        crate::compiled::fallback_sites::opaque_native(cx, call, code, native);
+        crate::dispatch_fast::fallback_sites::opaque_native(cx, call, code, native);
     }
     let Some(value) = native_value_in_place(cx, call, vm, code, native, (callee, receiver), &args)
     else {

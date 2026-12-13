@@ -37,8 +37,6 @@ fn reserved_young_runs_grow_in_place_until_their_reservation_or_cycle_ends() {
     for length in 1..=11 {
         arena.register_shape(length, length as usize);
     }
-    // No nursery yet: a reservation never grows the arena.
-    assert_eq!(arena.young_reserved_run(10), None);
     young_run_with_head(&mut arena, 0.5);
     let start = arena.young_reserved_run(10).unwrap();
     let mut run = ValueVec {

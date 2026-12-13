@@ -208,8 +208,8 @@ impl Vm {
         }
     }
 
-    /// `hinted_primary_field_store_hit` of a site whose objects keep narrow runs
-    /// (`lane_set_field_narrow`): the value's narrow form in place (`concrete_narrow_store`).
+    /// `hinted_primary_field_store_hit` of a site whose objects keep narrow runs: the value's narrow
+    /// form in place (`concrete_narrow_store`).
     #[inline(always)]
     pub fn hinted_narrow_field_store_hit(
         &mut self,

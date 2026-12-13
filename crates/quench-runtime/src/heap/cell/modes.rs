@@ -59,7 +59,7 @@ impl ElementFacts {
     pub(crate) const ALL: u8 =
         Self::NOT_ORDINARY | Self::SIDE_DESCRIPTORS | Self::PROTOTYPE | Self::OBSERVED_VALUES;
 
-    #[inline(always)]
+    #[inline]
     pub(crate) fn has(self, bit: u8) -> bool {
         self.0 & bit != 0
     }
@@ -94,7 +94,7 @@ impl ViewLength {
         (self != Self::TRACKING).then_some(self.0)
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) fn is_tracking(self) -> bool {
         self == Self::TRACKING
     }

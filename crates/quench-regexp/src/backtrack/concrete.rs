@@ -43,22 +43,22 @@ impl<T: Text + ?Sized> MatchStage for Concrete<'_, T> {
 }
 
 impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
-    #[inline(always)]
+    #[inline]
     fn constant(&mut self, value: usize) -> usize {
         value
     }
 
-    #[inline(always)]
+    #[inline]
     fn unset(&mut self) -> usize {
         UNSET
     }
 
-    #[inline(always)]
+    #[inline]
     fn load(&mut self, register: u32) -> usize {
         self.registers[register as usize]
     }
 
-    #[inline(always)]
+    #[inline]
     fn store(&mut self, register: u32, value: usize) {
         self.registers[register as usize] = value;
     }
@@ -142,7 +142,7 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
         });
     }
 
-    #[inline(always)]
+    #[inline]
     fn listed(&mut self, index: u32) -> u32 {
         self.program.lists[index as usize]
     }
@@ -155,7 +155,7 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     fn guard(&mut self, guard: u32) -> Admission<UnitTest> {
         self.program.guards[guard as usize]
     }
@@ -171,7 +171,7 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
     }
 
     /// The nested run ends where its body matched.
-    #[inline(always)]
+    #[inline]
     fn look_succeed(&mut self, _: Cursor) -> Step {
         Step::Accept
     }
@@ -215,12 +215,12 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     fn plus(&mut self, left: usize, right: usize) -> usize {
         left + right
     }
 
-    #[inline(always)]
+    #[inline]
     fn minus(&mut self, left: usize, right: usize) -> usize {
         left - right
     }
@@ -291,7 +291,7 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
         });
     }
 
-    #[inline(always)]
+    #[inline]
     fn require(&mut self, flag: bool) -> bool {
         flag
     }
@@ -320,7 +320,7 @@ impl<T: Text + ?Sized> Machine for Concrete<'_, T> {
 
 /// The interpreter's frame stack and register writes, which `replay` runs.
 impl<T: Text + ?Sized> Concrete<'_, T> {
-    #[inline(always)]
+    #[inline]
     pub(in crate::backtrack) fn assign(&mut self, register: u32, value: usize) {
         self.registers[register as usize] = value;
     }

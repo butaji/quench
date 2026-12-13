@@ -46,7 +46,7 @@ impl CaptureStores {
     /// tagged in the register file `r` at the run's first store (`admit_own_capture_stores`);
     /// an outer slot by the VM's direct store (`outer_capture_store`); any other store is the
     /// row's miss (`row_miss`: the general step).
-    #[inline(always)]
+    #[inline]
     pub(super) fn own(registers: Registers) -> Self {
         Self { registers }
     }
@@ -134,7 +134,7 @@ pub(super) struct MathCalls {
 
 impl MathCalls {
     /// The Math calls of the running lane's `cx`.
-    #[inline(always)]
+    #[inline]
     pub(super) fn of(cx: *mut LaneContext) -> Self {
         Self { context: cx }
     }
@@ -155,7 +155,7 @@ impl MathCalls {
 
 impl FieldStores {
     /// The stores and adds of the running lane's `cx`.
-    #[inline(always)]
+    #[inline]
     pub(super) fn of(cx: *mut LaneContext) -> Self {
         Self { context: cx }
     }
@@ -229,8 +229,9 @@ pub(super) fn field_primary_store(
     added
 }
 
-/// The VM's store through the record's hint (`FieldStores`).
-#[inline]
+/// The VM's store through the record's hint (`FieldStores`), in the row: the narrow and tracked
+/// stores are a few loads and tests, which a call doubled (save, restore and the hint spilled).
+#[inline(always)]
 pub(super) fn field_hinted_store(
     cx: *mut LaneContext,
     object: Value,

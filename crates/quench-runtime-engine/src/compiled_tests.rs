@@ -1,6 +1,11 @@
 //! Compiled-tier regressions, by domain.
+use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
+use crate::compiled::CallContext;
 
-use super::*;
+use crate::compiled::*;
+use crate::compiled::native_js_operation_entry;
+use crate::compiled_ext_traits::*;
+use crate::compiled_prelude::*;
 
 #[path = "compiled_tests/entries.rs"]
 pub(crate) mod entries;

@@ -88,7 +88,7 @@ pub fn takes_accumulator(kind: Kind) -> bool {
 
 /// Whether a step of the kind applies its callback's result at all. A `forEach` step applies
 /// nothing, so it neither reads the result nor allocates for it.
-#[inline(always)]
+#[inline]
 pub fn applies_results(kind: Kind) -> bool {
     kind != Kind::ForEach
 }
@@ -110,7 +110,7 @@ pub(crate) fn next_index(kind: Kind, visited: usize, length: usize) -> Option<(u
 }
 
 /// Whether an iteration that has visited `visited` of `length` elements has none left.
-#[inline(always)]
+#[inline]
 pub fn exhausted(visited: usize, length: usize) -> bool {
     visited == length
 }

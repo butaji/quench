@@ -13,7 +13,6 @@ pub(super) const fn record_handler(opcode: Op) -> Option<LaneRow> {
         _ if quench_runtime::staged::field_read_family(opcode) => {
             Some(lane_row!(row_get_field_first))
         }
-        // merge: theirs' `lane_set_object_field_own` / `lane_set_this_field_own` are undefined; HEAD's `field_store_row` serves both receivers.
         _ if opcode.field_store().is_some() => match opcode.field_store() {
             Some(store) => Some(field_store_row(store)),
             None => None,

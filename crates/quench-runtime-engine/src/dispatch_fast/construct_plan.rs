@@ -289,32 +289,9 @@ pub(crate) fn initializer_store_value(
     }
 }
 
-/// The construct plan cache entry `callee` owns, when it names a heap cell.
-#[inline]
-pub(crate) fn construct_plan_index(callee: Value) -> Option<usize> {
-    callee
-        .heap_index()
-        .map(|index| index as usize & (CONSTRUCT_PLANS - 1))
-}
-
-/// `callee`'s construct plan while it holds: the entry names `callee`, the prototype
-/// layout keeps the plan's epoch and `callee`'s own layout still yields the planned
-/// `prototype`, from which the receiver's template is derived.
-#[inline(always)]
-pub(crate) fn holding_construct_plan(vm: &Vm, callee: Value) -> Option<ConstructPlan> {
-    holding_construct_plan_index(vm, callee).map(|index| vm.lane_stack.construct_plans[index])
-}
-
-/// The construct plan cache index of `callee`'s plan while it holds (`holding_construct_plan`).
-#[inline(always)]
-pub(crate) fn holding_construct_plan_index(vm: &Vm, callee: Value) -> Option<usize> {
-    let index = construct_plan_index(callee)?;
-    (vm.lane_stack.construct_plans[index].callee == callee
-        && vm.lane_stack.construct_watches[index]
-            .as_ref()
-            .is_some_and(|watch| watch.is_published()))
-    .then_some(index)
-}
+pub(crate) use crate::compiled::lane_words::{
+    construct_plan_index, holding_construct_plan, holding_construct_plan_index,
+};
 
 /// `initialize_fields_in_lane` of the stores `adds` makes to the receiver it is given, each passed
 /// to its `each` as a cached add runs, a nested construction's value (`InitializerValue::Construct`)

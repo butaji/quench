@@ -1,5 +1,6 @@
 //! dispatch_fast: local rows.
 #![allow(unused_imports)]
+pub(crate) use crate::compiled::lane_words::memory_register;
 use super::*;
 
 /// Whether the iteration step at `pc` (`iteration_step_in_lane`) is a destructuring step as
@@ -108,36 +109,6 @@ pub(super) fn sinks_field_in_lane(instruction: WideInstruction) -> bool {
 /// Whether the instruction's only result flag, if any, returns the result from the frame.
 pub(super) fn returns_in_lane(instruction: WideInstruction) -> bool {
     instruction.result_flags() & !quench_runtime::bytecode::RETURN_REGISTER == 0
-}
-
-/// The register every compiled linear-memory access of `function` goes
-/// through, when there is exactly one: the direct accesses', or in a body with none, its
-/// vector accesses' (`WasmMemoryAddress`) when the prologue binds it, as lowering binds a
-/// memory32 memory once per call.
-pub(crate) fn memory_register(function: &Function) -> Option<u16> {
-    let instructions = || function.code.iter().map(|packed| function.widened(*packed));
-    let direct =
-        instructions().filter_map(quench_runtime::staged::wasm_memory::bound_memory_register);
-    single_register(direct).or_else(|| {
-        let vector = single_register(
-            instructions()
-                .filter(|instruction| quench_runtime::staged::wasm_memory_address(instruction.op()))
-                .map(|instruction| instruction.c()),
-        )?;
-        instructions()
-            .take_while(|instruction| quench_runtime::staged::wasm_setup_family(instruction.op()))
-            .any(|instruction| {
-                quench_runtime::staged::wasm_instance_binding(instruction.op())
-                    && instruction.a() == vector
-            })
-            .then_some(vector)
-    })
-}
-
-/// The one register `registers` names, when they name exactly one.
-pub(super) fn single_register(mut registers: impl Iterator<Item = u16>) -> Option<u16> {
-    let first = registers.next()?;
-    registers.all(|register| register == first).then_some(first)
 }
 
 /// Whether a lane run of `instruction` could write `register`.

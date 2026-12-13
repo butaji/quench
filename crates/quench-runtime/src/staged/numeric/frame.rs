@@ -27,18 +27,18 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     ) -> Option<NumberOf<S>>;
     /// Notes that an arithmetic of `left` and `right` left int32 (`number_arithmetic`'s binary64 path),
     /// where the frame keeps operand feedback for its record; a frame that keeps none notes nothing.
-    #[inline(always)]
+    #[inline]
     fn note_beyond_int32(&mut self, _stage: &mut S, _left: Operand, _right: Operand) {}
     /// The int32 `operand` holds where the frame already proved it one, read with no test; `None`
     /// where it did not (a frame that keeps no facts never has).
-    #[inline(always)]
+    #[inline]
     fn held_int(&mut self, _stage: &mut S, _operand: Operand) -> Option<IntOf<S>> {
         None
     }
     /// The program constant `operand` names, where it names one: the value a numeric operation folds into
     /// its stage (`int32_word`, `float_word`: `i32_constant`, `f64_constant`) in place of reading it, in every
     /// tier. `None` for a register or a local, and where the frame holds no constant table.
-    #[inline(always)]
+    #[inline]
     fn constant_operand(&mut self, _operand: Operand) -> Option<crate::Value> {
         None
     }
@@ -75,14 +75,14 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// and its plain, unbound call: a dependency on both retires the code that relied on them
     /// where one changes, so an `instanceof` of `constructor` walks the value's chain by words.
     /// `None` where the frame holds no such fact, which leaves `instanceof` to the VM.
-    #[inline(always)]
+    #[inline]
     fn stable_prototype(&mut self, _stage: &mut S, _constructor: Register) -> Option<S::Word> {
         None
     }
 
     /// Whether an IsHTMLDDA object can exist (the host provides one): a heap cell other than an
     /// object or array record may then be it, which no word decides.
-    #[inline(always)]
+    #[inline]
     fn html_dda_possible(&self) -> bool {
         true
     }
@@ -97,7 +97,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
 
     /// The word `write` takes for the int32 `word` this frame defines with `int_fact`: the
     /// int32 word itself, unless the frame keeps its registers tagged.
-    #[inline(always)]
+    #[inline]
     fn int_result(&mut self, _stage: &mut S, word: S::Word) -> S::Word {
         word
     }
@@ -108,7 +108,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The fact a Number takes where the frame keeps Numbers tagged: an int32 boxed in place and a binary64
     /// canonicalized (`box_number`), defined once by `number_arithmetic`. `None` where the frame keeps every
     /// Number unboxed, and a row defines its binary64 result with `number_fact` alone.
-    #[inline(always)]
+    #[inline]
     fn tagged_number_fact(&self) -> Option<Self::Fact> {
         None
     }
@@ -116,7 +116,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// An operand the frame's facts hold as an int32, or as an int32 or absent (`undefined`, `null`): its int32,
     /// and for the latter the test that it is present (an absent one reads as NaN, in the binary64 arm). `None`
     /// where the frame holds it otherwise.
-    #[inline(always)]
+    #[inline]
     fn optional_int(
         &mut self,
         _stage: &mut S,
@@ -127,7 +127,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
 
     /// Write `word`, of `fact`, to frame local slot `local` (a numeric local target); `false` where this
     /// frame keeps no locals of its own.
-    #[inline(always)]
+    #[inline]
     fn store_numeric_local(
         &mut self,
         _stage: &mut S,
@@ -140,7 +140,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
 
     /// Whether a Number row its words leave takes the VM's general operator in place (`general_binary`,
     /// `general_unary`, `general_update`). A frame that keeps declining answers `false`, and the row stays unresolved.
-    #[inline(always)]
+    #[inline]
     fn general_operators(&self) -> bool {
         false
     }
@@ -148,7 +148,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The VM's unary operator `operator` (an oxc `UnaryOperator`) of the register `source`, run in place
     /// where a row's words do not decide it: the word it defines with the fact the frame keeps of it.
     /// `None` where the frame has no host, or the operator raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn general_unary(
         &mut self,
         _stage: &mut S,
@@ -161,7 +161,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The VM's binary operator `binary` (`Vm::binary`), run in place where a row's words do not decide it: the
     /// word it defines with the fact the frame keeps of it. `None` where the frame has no host, or the operator
     /// raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn general_binary(&mut self, _stage: &mut S, _binary: GeneralBinary) -> Option<(S::Word, Self::Fact)> {
         None
     }
@@ -169,7 +169,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The truth of the VM's binary operator `binary` (ToBoolean of `Vm::binary`, `Vm::binary_truthy`), run in
     /// place where a comparison's words do not decide it: the canonical boolean with the fact the frame keeps of
     /// it. `None` where the frame has no host, or the operator raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn general_decision(&mut self, _stage: &mut S, _binary: GeneralBinary) -> Option<(S::Word, Self::Fact)> {
         None
     }
@@ -177,7 +177,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The VM's numeric update `update` of the register `source` (ToNumeric, or a `++`/`--` step), run in
     /// place where a row's words do not decide it: the word it defines with the fact the frame keeps of it.
     /// `None` where the frame has no host, or the conversion raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn general_update(
         &mut self,
         _stage: &mut S,
@@ -189,7 +189,7 @@ pub trait ArithFrame<S: Stage>: Frame<S> {
     /// The decoded Number operation `decoded` as the operands' Static facts specialize it (the domain,
     /// overflow and `-0` handling they decide, rule 1); `decoded` itself where the frame holds no such facts.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[inline]
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
         decoded
     }
@@ -244,7 +244,7 @@ pub trait NumericFrame<S: Stage>:
     /// read of its base through the cache, a getter running in place where the frame takes it. The word it defines
     /// with the fact the frame keeps of it; `None` where the frame has no host, or the read raised or pushed its
     /// getter, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn field_load(
         &mut self,
         _stage: &mut S,
@@ -256,7 +256,7 @@ pub trait NumericFrame<S: Stage>:
 
     /// The VM's named store `store`: a placeholder word where it stored. `None` where the frame has no host, or the
     /// store raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn field_store(&mut self, _stage: &mut S, _store: NamedStore) -> Option<S::Word> {
         None
     }

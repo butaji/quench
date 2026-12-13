@@ -49,7 +49,9 @@ mod property_set_entry;
 #[path = "object/set_field_paths.rs"]
 mod set_field_paths;
 mod shape_edits;
-use field_census::{cached_holder_matches, declared_field_type, holder_layout_id, keyed_add_index};
+use super::field_entries::KEYED_ADD_INDEX_BITS;
+use super::shape_memo::shape_key_index;
+use field_census::{cached_holder_matches, declared_field_type, holder_layout_id};
 #[path = "object/shape_storage.rs"]
 mod shape_storage;
 #[path = "object/this_binding.rs"]
@@ -85,12 +87,12 @@ impl AtomClass {
         | Self::RESTRICTED_FUNCTION_PROPERTY
         | Self::VIRTUAL_FIELD;
 
-    #[inline(always)]
+    #[inline]
     pub fn contains(self, bits: u8) -> bool {
         self.0 & bits == bits
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) fn intersects(self, bits: u8) -> bool {
         self.0 & bits != 0
     }

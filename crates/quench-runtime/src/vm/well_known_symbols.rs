@@ -73,7 +73,7 @@ impl WellKnownSymbol {
 pub struct WellKnownSymbols(pub(super) [Option<Value>; WellKnownSymbol::ALL.len()]);
 
 impl WellKnownSymbols {
-    #[inline(always)]
+    #[inline]
     pub fn get(&self, symbol: WellKnownSymbol) -> Option<Value> {
         self.0[symbol as usize]
     }

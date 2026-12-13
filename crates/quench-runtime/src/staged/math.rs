@@ -6,9 +6,6 @@ use super::numeric::{Domain, NumericStage};
 use crate::float_layout::{BINARY16, BINARY64, power_of_two};
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 
-/// The mask that clears a float's sign bit (`abs`).
-#[cfg(stencil_build)]
-const ABS_SIGN_CLEAR_MASK: u64 = !(1 << 63);
 // The fdlibm and libm bodies of `atan`, `atan2` and `cbrt`; the stencil build has no libm.
 #[cfg(not(stencil_build))]
 #[path = "fdlibm.rs"]
@@ -47,7 +44,7 @@ mod machine {
     pub(super) fn abs(value: f64) -> f64 {
         value.abs()
     }
-    #[inline(always)]
+    #[inline]
     pub(super) fn constant(value: f64) -> f64 {
         value
     }
@@ -110,14 +107,14 @@ mod machine {
     pub(super) fn abs(value: f64) -> f64 {
         value.abs()
     }
-    #[inline(always)]
+    #[inline]
     pub(super) fn constant(value: f64) -> f64 {
         value
     }
 }
 #[cfg(stencil_build)]
 mod machine {
-    use super::ABS_SIGN_CLEAR_MASK;
+    use crate::float_layout::BINARY64;
     #[inline(always)]
     pub(super) fn floor(value: f64) -> f64 {
         core::f64::math::floor(value)
@@ -138,7 +135,7 @@ mod machine {
     /// from a constant pool a stencil cannot reach.
     #[inline(always)]
     pub(super) fn abs(value: f64) -> f64 {
-        f64::from_bits(value.to_bits() & constant_bits(ABS_SIGN_CLEAR_MASK))
+        f64::from_bits(value.to_bits() & constant_bits(BINARY64.magnitude_mask()))
     }
     /// `value` materialized as an immediate (`movabs`): a stencil holds no constant pool.
     #[inline(always)]
@@ -219,7 +216,8 @@ pub fn sign<S: NumericStage>(stage: &mut S, number: S::Word) -> S::Word {
 
 /// `2^52`, the binary64 whose unit in the last place is one: adding it to a binary64 in `[0, 2^52)` leaves no
 /// fraction bits, so the addition itself rounds the value to an integer, ties to even.
-const ROUNDING_BIAS: f64 = 4_503_599_627_370_496.0;
+const ROUNDING_BIAS: f64 =
+    crate::float_layout::power_of_two(crate::float_layout::BINARY64.fraction_bits as i32);
 
 /// ToUint8Clamp of the binary64 `number`, the one body the interpreter (`Concrete::clamp_u8`), the b-jit stencil
 /// (`units::clamp_u8`) and `number_to_uint8_clamp` share: NaN and anything at or below zero give 0, `u8::MAX` and

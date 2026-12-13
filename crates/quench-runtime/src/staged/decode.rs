@@ -92,7 +92,7 @@ impl Fields for WideInstruction {
     fn constant(self, context: DecodeContext<'_>) -> Option<Constant> {
         context.constant(self.constant_index())
     }
-    #[inline(always)]
+    #[inline]
     fn wide(self) -> WideInstruction {
         self
     }

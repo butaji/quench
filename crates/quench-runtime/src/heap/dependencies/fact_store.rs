@@ -1,5 +1,5 @@
 //! The fact table a retirement clears: `FactStore` names its entries by tag, which a subject's
-//! reader list holds (`Table::fact_readers`).
+//! reader list holds (`SubjectReaders::facts`).
 
 use std::ptr::NonNull;
 

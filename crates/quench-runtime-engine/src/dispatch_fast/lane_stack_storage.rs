@@ -2,6 +2,7 @@
 
 use super::*;
 
+pub(crate) use crate::compiled::lane_types::{LaneStackEntry, LaneStackStorage, LaneStackWords};
 pub(crate) const PLAIN_DEPTH_OFFSET: usize = std::mem::offset_of!(PlainFrames, depth);
 
 pub(crate) const PLAIN_REGISTERS_OFFSET: usize = std::mem::offset_of!(PlainFrames, registers);
@@ -15,40 +16,8 @@ const _: () = {
     assert!(std::mem::offset_of!(PlainFrames, program) == frame::PLAIN_PROGRAM_AT);
 };
 
-/// The words of a lane run's direct calls that change per entry (`Vm::stack_entry_in_lane`): the end of
-/// the frames the run may nest above the activations' top, and the end of the values' capacity, which
-/// a reallocation of the values moves (`LaneStack::reserve_values`) during a run.
-#[derive(Clone, Copy)]
-pub(crate) struct LaneStackEntry {
-    pub(crate) frames_end: usize,
-    pub(crate) values_end: usize,
-}
 
-/// The addresses a lane run's direct calls push through (`Vm::stack_storage_in_lane`), bound once per run
-/// (`BodyRunContext::bind_run`). Each names a field of the `LaneStack` the `Vm` owns, or a table mapped
-/// once for the stack, so none moves while the run's `LaneStack` stands: a reallocation changes the
-/// values' or the records' buffer, never their top words.
-#[derive(Clone, Copy)]
-pub(crate) struct LaneStackStorage {
-    pub(crate) values_top: usize,
-    pub(crate) activations_top: usize,
-    /// The plain frames' words (`PlainFrames`), and the cells of the native header bound, the frames
-    /// below the plain headers, and the body top (`LaneStack::plain_depth_limit` and the rest). Their
-    /// values change per entry; these addresses do not.
-    pub(crate) plain_depth: usize,
-    pub(crate) plain_depth_limit: usize,
-    pub(crate) activation_count: usize,
-    pub(crate) body_table: usize,
-    pub(crate) body_top: usize,
-    pub(crate) native_table: usize,
-}
 
-/// The words a lane run's direct calls push onto, bound together (`Vm::stack_words_in_lane`).
-#[derive(Clone, Copy)]
-pub(crate) struct LaneStackWords {
-    pub(crate) entry: LaneStackEntry,
-    pub(crate) storage: LaneStackStorage,
-}
 
 #[quench_macros::ext(LaneStackOps1)]
 impl LaneStack {

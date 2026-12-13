@@ -10,7 +10,9 @@
 //! epoch. A key the shape holds keeps its symbol alive.
 
 use super::property_key::PropertyKey;
+use super::shape_memo::{ZeroedEntries, shape_key_index};
 use super::{Value, Vm};
+use std::cell::{Cell, OnceCell};
 
 /// Direct-mapped entries: a power of two. Node's streams and Fastify's request and reply
 /// objects read a few dozen symbol keys per request, and host natives read named keys on
@@ -88,10 +90,6 @@ const ANSWER_HOPS_SHIFT: u32 = 24;
 const ANSWER_FIELD_MASK: u64 = 0xf;
 /// A tag keeps the key above its layout.
 const TAG_KEY_SHIFT: u32 = 32;
-/// The index's hash: the layout xor the key rotated, times this odd multiplier, its high bits.
-const INDEX_TAG_ROTATE: u32 = 16;
-const INDEX_HASH_MULTIPLIER: u32 = 0x9E37_79B1;
-const INDEX_HASH_SHIFT: u32 = 20;
 
 impl FactEntry {
     #[inline(always)]
@@ -129,64 +127,45 @@ impl FactEntry {
 }
 
 /// The fact entries, in a zeroed mapping made at the first record, so a program that never
-/// records keeps none of its 64 KiB resident.
+/// records keeps none of its 64 KiB resident. Each entry has a holder word beside it: the record
+/// id of an inherited or getter answer's holder (`SymbolLoadProofs::holder`), so a hit names its
+/// holder without walking `hops` links. The subjects that keep the answer keep its holder, as
+/// they keep its hops.
 #[derive(Default)]
 struct FactEntries {
-    base: std::cell::OnceCell<std::ptr::NonNull<std::cell::Cell<FactEntry>>>,
+    base: OnceCell<FactTable>,
 }
 
-/// The entries, then one `u32` per entry: the record id of an inherited or getter answer's
-/// holder (`SymbolLoadProofs::holder`), so a hit names its holder without walking `hops`
-/// links. The subjects that keep the answer keep its holder, as they keep its hops.
-const FACT_BYTES: usize = SYMBOL_LOAD_PROOF_ENTRIES * (size_of::<FactEntry>() + size_of::<u32>());
+type FactTable = ZeroedEntries<Cell<FactEntry>, Cell<u32>>;
 
 impl FactEntries {
     #[inline(always)]
-    fn slot(&self, index: usize) -> Option<&std::cell::Cell<FactEntry>> {
-        // SAFETY: the mapping holds `SYMBOL_LOAD_PROOF_ENTRIES` entries, zero bits empty ones,
-        // and `index` is masked to that range by `SymbolLoadProofs::index`.
-        self.base
-            .get()
-            .map(|base| unsafe { &*base.as_ptr().add(index) })
+    fn slot(&self, index: usize) -> Option<&Cell<FactEntry>> {
+        self.base.get().map(|entries| entries.at(index))
     }
 
     /// The holder word of entry `index`, beside the entries in the same mapping.
     #[inline(always)]
-    fn holder(&self, index: usize) -> Option<&std::cell::Cell<u32>> {
-        // SAFETY: the holder words follow the `SYMBOL_LOAD_PROOF_ENTRIES` entries in the mapping.
-        self.base.get().map(|base| unsafe {
-            &*base
-                .as_ptr()
-                .add(SYMBOL_LOAD_PROOF_ENTRIES)
-                .cast::<std::cell::Cell<u32>>()
-                .add(index)
-        })
+    fn holder(&self, index: usize) -> Option<&Cell<u32>> {
+        self.base
+            .get()
+            .map(|entries| entries.word_of::<SYMBOL_LOAD_PROOF_ENTRIES>(index))
+    }
+
+    /// The entries, mapped at the first record.
+    #[inline(always)]
+    fn table(&self) -> &FactTable {
+        match self.base.get() {
+            Some(entries) => entries,
+            None => self.allocate(),
+        }
     }
 
     #[cold]
     #[inline(never)]
-    fn allocate(&self) -> std::ptr::NonNull<std::cell::Cell<FactEntry>> {
-        const { assert!(align_of::<FactEntry>() <= super::site_table::MAPPING_GRANULE_BYTES) };
-        *self.base.get_or_init(|| {
-            super::site_table::storage::map_zeroed(
-                FACT_BYTES.next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES),
-            )
-            .cast()
-        })
-    }
-}
-
-impl Drop for FactEntries {
-    fn drop(&mut self) {
-        if let Some(base) = self.base.get() {
-            // SAFETY: the mapping is this table's, and nothing reads it after the drop.
-            unsafe {
-                super::site_table::storage::unmap(
-                    base.cast(),
-                    FACT_BYTES.next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES),
-                )
-            };
-        }
+    fn allocate(&self) -> &FactTable {
+        self.base
+            .get_or_init(|| ZeroedEntries::new(SYMBOL_LOAD_PROOF_ENTRIES))
     }
 }
 
@@ -215,17 +194,12 @@ struct SiteOwnRead {
 }
 
 impl SymbolLoadProofs {
-    #[inline(always)]
-    fn index(layout: u32, key32: u32) -> usize {
-        ((layout ^ key32.rotate_left(INDEX_TAG_ROTATE)).wrapping_mul(INDEX_HASH_MULTIPLIER)
-            >> INDEX_HASH_SHIFT) as usize
-    }
-
     /// The answer a proof for `key` on a receiver of `layout` holds.
     #[inline(always)]
     pub(super) fn answer(&self, layout: u32, key: PropertyKey) -> Option<SymbolLoadAnswer> {
         let key32 = key.key32()?;
-        let entry = self.entries.slot(Self::index(layout, key32))?.get();
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let entry = self.entries.slot(index)?.get();
         if entry.tag != FactEntry::tag(layout, key32) {
             return None;
         }
@@ -236,7 +210,8 @@ impl SymbolLoadProofs {
     /// generic load makes, an own slot answered from it at once.
     #[inline(always)]
     pub(super) fn word(&self, layout: u32, key32: u32) -> Option<FactWord> {
-        let entry = self.entries.slot(Self::index(layout, key32))?.get();
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        let entry = self.entries.slot(index)?.get();
         (entry.tag == FactEntry::tag(layout, key32)).then_some(FactWord(entry.answer))
     }
 
@@ -245,7 +220,11 @@ impl SymbolLoadProofs {
     #[inline(always)]
     pub(super) fn holder(&self, layout: u32, key32: u32) -> Option<u32> {
         self.entries
-            .holder(Self::index(layout, key32))
+            .holder(shape_key_index(
+                layout,
+                key32,
+                SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros(),
+            ))
             .map(std::cell::Cell::get)
     }
 
@@ -286,42 +265,32 @@ impl SymbolLoadProofs {
     }
 
     fn store(&self, layout: u32, key32: u32, word: u64, holder: u32) -> u32 {
-        let base = match self.entries.base.get() {
-            Some(base) => *base,
-            None => self.entries.allocate(),
-        };
-        let index = Self::index(layout, key32);
-        // SAFETY: `index` is below the mapping's entry count.
-        unsafe { &*base.as_ptr().add(index) }.set(FactEntry {
+        let entries = self.entries.table();
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
+        entries.at(index).set(FactEntry {
             tag: FactEntry::tag(layout, key32),
             answer: word,
         });
-        if let Some(cell) = self.entries.holder(index) {
-            cell.set(holder);
-        }
+        entries
+            .word_of::<SYMBOL_LOAD_PROOF_ENTRIES>(index)
+            .set(holder);
         index as u32
     }
 
     /// The entries as the heap's dependency table clears them, once a record mapped them.
     pub(super) fn store_handle(&self) -> Option<crate::heap::FactStore> {
-        const { assert!(size_of::<FactEntry>() == size_of::<[std::cell::Cell<u64>; 2]>()) };
-        self.entries
-            .base
-            .get()
-            .map(|base| crate::heap::FactStore::new(base.cast(), SYMBOL_LOAD_PROOF_ENTRIES as u32))
+        const { assert!(size_of::<FactEntry>() == size_of::<[Cell<u64>; 2]>()) };
+        self.entries.base.get().map(|entries| {
+            crate::heap::FactStore::new(entries.base().cast(), SYMBOL_LOAD_PROOF_ENTRIES as u32)
+        })
     }
 
     /// Records that a receiver of `layout` lacks `key32` among its own names, where no entry
     /// for the pair says more (any other answer implies it).
     pub(super) fn record_absent_own(&self, layout: u32, key32: u32) {
-        let base = match self.entries.base.get() {
-            Some(base) => *base,
-            None => self.entries.allocate(),
-        };
-        let index = Self::index(layout, key32);
+        let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
         let tag = FactEntry::tag(layout, key32);
-        // SAFETY: `index` is below the mapping's entry count.
-        let entry = unsafe { &*base.as_ptr().add(index) };
+        let entry = self.entries.table().at(index);
         if entry.get().tag != tag {
             entry.set(FactEntry {
                 tag,
@@ -362,10 +331,9 @@ impl SymbolLoadProofs {
     }
 
     fn clear_entries(&self) {
-        if let Some(base) = self.entries.base.get() {
-            for index in 0..SYMBOL_LOAD_PROOF_ENTRIES {
-                // SAFETY: `index` is below the mapping's entry count.
-                unsafe { &*base.as_ptr().add(index) }.set(FactEntry { tag: 0, answer: 0 });
+        if let Some(entries) = self.entries.base.get() {
+            for entry in entries.entries() {
+                entry.set(FactEntry { tag: 0, answer: 0 });
             }
         }
     }

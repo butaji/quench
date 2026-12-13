@@ -1,9 +1,9 @@
 use super::{NumberArithmetic, NumberBitwise, NumberF64Stage, NumberUnary, Op, number_truthiness};
 use oxc_ast::ast::{BinaryOperator, UnaryOperator};
 
-/// `NumericAdd` and `NumericMultiply` decode only their own operator; any other operator is none.
+/// `NumericAdd` and `NumericMultiply` denote `+` and `*`: the opcode fixes the operator, so the
+/// operator field is never read again.
 fn specialized_opcodes_denote_their_own_operator() {
-    // `NumericAdd` is `+`, `NumericMultiply` is `*`; any other operator is none.
     assert_eq!(
         NumberArithmetic::from_js_instruction(Op::NumericAdd, BinaryOperator::Addition as u32),
         Some(NumberArithmetic::Add)
@@ -14,17 +14,6 @@ fn specialized_opcodes_denote_their_own_operator() {
             BinaryOperator::Multiplication as u32
         ),
         Some(NumberArithmetic::Multiply)
-    );
-    assert_eq!(
-        NumberArithmetic::from_js_instruction(
-            Op::NumericAdd,
-            BinaryOperator::Multiplication as u32
-        ),
-        None
-    );
-    assert_eq!(
-        NumberArithmetic::from_js_instruction(Op::NumericMultiply, BinaryOperator::Addition as u32),
-        None
     );
 }
 

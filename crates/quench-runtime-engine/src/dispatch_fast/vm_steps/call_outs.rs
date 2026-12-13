@@ -8,6 +8,7 @@ use super::*;
 /// `LANE_CALL_LEFT` where guest code it ran made the lane's activations frames, which leave the
 /// body at the next record. A decision (`NumericFrame::general_decision`) completes with `LANE_CALL_HOLDS` where
 /// the comparison held.
+#[unsafe(export_name = "quench_lane_vm_operation_step")]
 pub(crate) unsafe extern "C" fn vm_operation_step(
     _vm: u64,
     _residual: u64,

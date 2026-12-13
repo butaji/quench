@@ -94,7 +94,8 @@ pub(crate) struct DeclaredAtomSets {
     pub(super) global_var: crate::bitset::BitSet,
     pub(super) global_immutable: crate::bitset::BitSet,
     pub(super) environment: crate::bitset::BitSet,
-    /// Per local slot: whether its name is a global var or global lexical declaration.
+    /// Per local slot: whether its name is a global var, global lexical or immutable global
+    /// declaration.
     pub(super) slots: Box<[SlotDeclaration]>,
     /// Each local name's first slot, for a function with more than `LOCAL_SLOT_SCAN` locals
     /// (a script root declaring thousands of globals); a smaller one scans its names.
@@ -124,6 +125,17 @@ pub enum RootSlotRule {
 pub(crate) struct SlotDeclaration {
     pub(crate) global_var: bool,
     pub(crate) global_lexical: bool,
+    /// Whether its name is an immutable global (`global_immutable_atoms`).
+    pub(crate) global_immutable: bool,
+}
+
+impl SlotDeclaration {
+    /// Whether no global declaration of its name reads past the slot: a Script root's slot
+    /// that holds its binding alone (`ResidualProgram::root_slot_is_own_binding`).
+    #[inline(always)]
+    pub(crate) const fn binds_alone(self) -> bool {
+        !(self.global_var || self.global_lexical || self.global_immutable)
+    }
 }
 
 /// The names a Script's or eval's GlobalDeclarationInstantiation (EvalDeclarationInstantiation)

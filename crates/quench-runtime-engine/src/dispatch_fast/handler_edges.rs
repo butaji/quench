@@ -10,6 +10,7 @@ use quench_runtime::vm::handler_entry::{HandlerHome, WindowHome};
 
 /// Drops what the lane caches of the running frame's environment, which a copy of it replaced
 /// (`Vm::clone_frame_environment`): its captures, its outer walk and its storage.
+#[unsafe(export_name = "quench_lane_drop_environment_caches")]
 pub(crate) fn drop_environment_caches(cx: *mut LaneContext) {
     // SAFETY: the running lane's context.
     unsafe {
@@ -18,6 +19,7 @@ pub(crate) fn drop_environment_caches(cx: *mut LaneContext) {
         (*cx).walks.frame_storage = NO_FRAME_STORAGE;
     }
 }
+const _: [fn(*mut LaneContext); 2] = [drop_environment_caches, crate::compiled::lane_interface::drop_environment_caches];
 
 /// The running function, the home a handler's scopes and binding live in, and whether the running
 /// function keeps its locals in its record: the innermost activation's, else the frame's.

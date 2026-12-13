@@ -1,4 +1,5 @@
 //! Immutable creation names share the shape's lifetime and property transitions.
+use super::shape_memo::shape_key_index;
 use super::*;
 
 #[path = "provenance/constructed_names.rs"]
@@ -21,21 +22,22 @@ pub(super) struct FunctionNameShapes {
 }
 
 impl FunctionNameShapes {
-    fn index(shape: u32, name: Atom) -> usize {
-        (name ^ shape.rotate_left(FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros())) as usize
-            & (FUNCTION_NAME_SHAPE_ENTRIES - 1)
-    }
-
     fn get(&self, shape: u32, name: Atom) -> Option<u32> {
         self.entries
-            .get(Self::index(shape, name))
+            .get(shape_key_index(
+                shape,
+                name,
+                FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros(),
+            ))
             .filter(|&(base, atom, _)| base == shape && atom == name)
             .map(|(_, _, named)| named)
     }
 
     fn record(&self, shape: u32, name: Atom, named: u32) {
-        self.entries
-            .set(Self::index(shape, name), (shape, name, named));
+        self.entries.set(
+            shape_key_index(shape, name, FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros()),
+            (shape, name, named),
+        );
     }
 
     pub(super) fn clear(&self) {
@@ -357,7 +359,7 @@ impl Vm {
 
     /// Whether a named read of `atom` can enter prototype lookup mode: the function
     /// information keys `name` and `length`. Fixed per read site, so a site may decide it once.
-    #[inline(always)]
+    #[inline]
     pub fn reads_function_info(&self, atom: Atom) -> bool {
         atom == self.atom.runtime.name || atom == self.atom.length
     }
@@ -464,5 +466,4 @@ impl Vm {
         }
         self.original_debug_name(function)
     }
-
 }

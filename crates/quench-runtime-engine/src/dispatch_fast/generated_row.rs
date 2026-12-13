@@ -148,7 +148,12 @@ view_handler! {
         }
         if store {
             let script: *mut LaneContext = view.memory.bytes.cast();
-            if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
+            let general = if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                unsafe { typed_nil_store(script, r, i) && typed_key_store_misses(script, r, i, this_store, false) }
+            } else {
+                unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) }
+            };
+            if general { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;
@@ -170,6 +175,9 @@ view_handler! {
             } else if const { FLAG == crate::dispatch_fast::POLY_SITE } {
                 let hint = i.field_hint();
                 RecordPlan::own_polymorphic(hint.receiver, hint.slot, records)
+            } else if const { FLAG == crate::dispatch_fast::CELL_STORE_SITE } {
+                let hint = i.field_hint();
+                RecordPlan::cell_store(hint.receiver, hint.slot, records, std::ptr::from_ref::<Vm>(unsafe { vm(script) }))
             } else if const { FLAG == crate::dispatch_fast::TRACKED_SITE || FLAG == crate::dispatch_fast::NARROW_SITE } {
                 let hint = i.field_hint();
                 RecordPlan::own_hinted(hint.receiver, hint.slot, records, const { FLAG == crate::dispatch_fast::NARROW_SITE })
@@ -416,7 +424,19 @@ view_handler! {
                 // leaves a tracked or narrow record to its own site). An instance whose hint a VM store moved retires.
                 if const { FLAG == FLAG_UNREAD } {
                     let layout = frame.stored.map_or_else(|| i.field_hint().receiver, |hint| hint.receiver);
-                    crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout, frame.stored.is_none());
+                    // An array's own field the VM stored (a Lua table with named keys): the cell store row
+                    // makes it from now on (`CELL_STORE_SITE`), which no in-row store of the plain row proves.
+                    // Its hint is the array's layout id (`cell_own_hint`), as the cell read's is.
+                    let cell = (frame.stored.is_some() && !this_store && !holds_loop_site(ip)
+                        && unsafe { vm(script) }.heap_reads().record_array(r.get(i.b)).is_some()
+                        && !unsafe { vm(script) }.heap_reads().tracks_slot_representations())
+                        .then(|| unsafe { vm(script) }.cell_own_hint(r.get(i.b), i.c)).flatten();
+                    if let Some((layout, slot)) = cell {
+                        set_record_hint(ip, layout, slot);
+                        requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE));
+                    } else {
+                        crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout, frame.stored.is_none());
+                    }
                 }
                 if const { crate::dispatch_fast::store_formed_site(FLAG) } && frame.stored.is_some() {
                     requicken(cx, ip, lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD));

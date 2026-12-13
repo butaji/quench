@@ -116,6 +116,7 @@ pub(super) fn read_capture_value<const PLAIN: bool>(
 ///
 /// # Safety
 /// `context` is the running lane's context.
+#[unsafe(export_name = "quench_lane_context_captures")]
 pub(crate) unsafe fn context_captures(
     context: usize,
     stores: bool,
@@ -134,6 +135,7 @@ pub(crate) unsafe fn context_captures(
         Some((view?, admits))
     }
 }
+const _: [unsafe fn(usize, bool) -> Option<((*const Value, usize), bool)>; 2] = [context_captures, crate::compiled::lane_interface::context_captures];
 
 /// The running lane activation's receiver (`this_in_lane`), which a loop region it runs reads as a
 /// lane body does: a frameless activation's own, not the VM frame's beneath it; `DELETED` where
@@ -141,10 +143,12 @@ pub(crate) unsafe fn context_captures(
 ///
 /// # Safety
 /// `context` is the running lane's context.
+#[unsafe(export_name = "quench_lane_context_this_in_lane")]
 pub(crate) unsafe fn context_this_in_lane(context: usize) -> Value {
     let cx = context as *mut LaneContext;
     unsafe { this_in_lane(cx, (*cx).registers) }.unwrap_or(Value::DELETED)
 }
+const _: [unsafe fn(usize) -> Value; 2] = [context_this_in_lane, crate::compiled::lane_interface::context_this_in_lane];
 
 /// The object a callee-argument regexp literal record of literal `site`, whose call's callee
 /// is `callee`, makes in a frame's own lane run: the general loop's

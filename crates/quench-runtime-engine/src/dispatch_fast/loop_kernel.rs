@@ -189,7 +189,7 @@ impl LoopKernel {
         span: (usize, usize),
         live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     ) -> bool {
-        Self::shaped(decoded, constants, function, span, live).is_some_and(|(shape, recurrence)| recurrence.beats_rows() && !(recurrence.word_fold() && shape.scalars.iter().any(|scalar| matches!(scalar, shape::Scalar::Const(constant) if constant.fract() != 0.0))))
+        Self::shaped(decoded, constants, function, span, live).is_some_and(|(shape, recurrence)| recurrence.beats_rows(&shape) && !(recurrence.word_fold() && shape.scalars.iter().any(|scalar| matches!(scalar, shape::Scalar::Const(constant) if constant.fract() != 0.0))))
     }
 
     /// The registered kernel of the loop `header..=backedge`, if it has one.

@@ -188,14 +188,6 @@ impl LoopTier {
             .is_some_and(|code| code.can_run_from(region, pc))
     }
 
-    /// Makes the compile under way stale where its code names shape ids, which a shape
-    /// compaction renumbers.
-    pub(crate) fn retire_named_shapes(&self) {
-        if let Some(pending) = &self.pending {
-            crate::compiled::pending_osr_ref(&**pending).retire_named_shapes();
-        }
-    }
-
     /// Counts a run of the code that left at `pc`. An operation or element read left `widen_after_leaves`
     /// times joins the widened ones and the code goes, where a compilation remains: the next
     /// entry compiles the loop holding that operation's result as a double.
@@ -354,11 +346,12 @@ impl LoopTier {
     /// code at once.
     fn start(
         &mut self,
-        started: Option<crate::compiled::PendingOsrRegion>,
+        started: Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal>,
         vm: &mut Vm,
         site: &LoopSite,
     ) {
         self.pending = started
+            .ok()
             .filter(|pending| {
                 let (mut facts, programs) = vm.fact_watch();
                 pending.watch(&mut facts, programs)

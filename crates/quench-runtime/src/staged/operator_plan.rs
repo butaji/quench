@@ -39,10 +39,10 @@ pub enum RelationProbe {
 
 use RelationProbe::*;
 
-/// `strict_equal` decides Numbers too, so no Numbers probe runs ahead of it.
+/// `strict_equal` and `value_equal` decide Numbers too, so no Numbers probe runs ahead of them.
 const STRICT: &[RelationProbe] = &[StrictEqual];
 const LOOSE: &[RelationProbe] = &[Numbers, LooseUnconverted, Identity];
-const VALUE_EQUAL: &[RelationProbe] = &[Numbers, ValueEqual];
+const VALUE_EQUAL: &[RelationProbe] = &[ValueEqual];
 const ORDERING: &[RelationProbe] = &[Numbers, Strings, BigInts, Primitives];
 const INSTANCE: &[RelationProbe] = &[InstanceOf];
 const MEMBERSHIP: &[RelationProbe] = &[PlainIn];

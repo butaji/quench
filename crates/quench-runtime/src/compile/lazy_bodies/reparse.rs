@@ -328,6 +328,9 @@ fn finish_reparse<'a>(
         &mut parsed.program,
     );
     declared.shift(delta);
+    if let Some(body_start) = Reparsed::own_body_start(&parsed.program) {
+        declared.drop_head(body_start);
+    }
     Ok(Reparsed {
         program: parsed.program,
         declared,

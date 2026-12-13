@@ -73,8 +73,9 @@ pub(crate) unsafe fn unary<const OP: u32>(s: S) -> Out {
 pub(crate) unsafe fn shuffle(s: S) -> Out {
     unsafe {
         let (left, right) = (vector_read::<HOLE_A>(&s), vector_read::<HOLE_B>(&s));
-        let indices =
-            u128::from(hole64::<HOLE_FOURTH>()) | (u128::from(hole64::<LAST_HOLE>()) << u64::BITS);
+        let indices = (u128::from(hole64::<HOLE_FOURTH>())
+            | (u128::from(hole64::<LAST_HOLE>()) << u64::BITS))
+            .to_le_bytes();
         vector_write::<0>(&s, shuffle_bytes(left, right, indices));
     }
     Out::Next(s)

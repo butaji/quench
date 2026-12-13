@@ -192,10 +192,12 @@ fn a_large_dynamic_functions_nested_declarations_compile_on_first_call() {
 /// syntax error, not a frame whose count wrapped to none.
 #[test]
 fn a_function_past_the_local_slot_limit_is_rejected() {
-    let classes: String = (0..16_384)
-        .map(|index| format!("class C{index} {{}} "))
+    let locals: String = (0..=u32::from(u16::MAX))
+        .map(|index| format!("let v{index}; "))
         .collect();
-    assert!(Engine::specialize(&classes, "many-classes.js").is_err());
+    let errors = Engine::specialize(&format!("function f() {{ {locals} }}"), "many-locals.js")
+        .expect_err("one local past the 16-bit count");
+    assert!(format!("{errors:?}").contains("local-slot limit"), "{errors:?}");
     let fewer: String = (0..16_000)
         .map(|index| format!("class C{index} {{}} "))
         .collect();

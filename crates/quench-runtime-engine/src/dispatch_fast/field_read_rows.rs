@@ -16,7 +16,7 @@ script_handler! {
 }
 
 script_handler! {
-    /// `lane_get_field_holder` past its hint: the site's primary holder entry
+    /// The holder read past its hint: the site's primary holder entry
     /// (`Vm::primary_record_holder_field_hit`), whose answer becomes the hint. Any other read
     /// takes the holder row (`HOLDER_SITE`).
     #[inline(never)]
@@ -163,10 +163,9 @@ script_handler! {
 }
 
 script_handler! {
-    /// A miss of a single-entry read (the own-field row, `lane_get_field_holder`, `_inherited`): a nested record moves to
-    /// `lane_get_field`, one whose site went polymorphic to `POLYMORPHIC_SITE`,
-    /// one whose primary entry names a prototype holder to `lane_get_field_holder`, one with
-    /// an inherited entry to the generated inherited read; the read itself takes
+    /// A miss of a single-entry read (the own-field row): a nested record moves to `lane_get_field`, one
+    /// whose site went polymorphic to `POLYMORPHIC_SITE`, one whose primary entry names a prototype
+    /// holder, one with an inherited entry to the generated inherited read; the read itself takes
     /// `lane_get_field`.
     #[inline(never)]
     pub(super) fn row_get_field_miss<>(cx, r, ip, i, view) {

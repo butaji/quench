@@ -44,10 +44,11 @@ impl RootSlotWrites {
     }
 }
 
-/// Whether `instruction` may run guest code (a call, a getter, a resumption): any op that can
-/// throw but `MakeClosure`, which only allocates.
+/// Whether `instruction` may run guest code (a call, a getter, a resumption), or a throw that
+/// enters a handler placed past a store, whose code may run guest code before that store runs.
 fn runs_guest_code(instruction: WideInstruction) -> bool {
-    instruction.op() != Op::MakeClosure && instruction.op().effect().may_throw
+    let effect = instruction.op().effect();
+    effect.may_call_js || (effect.may_throw && effect.control)
 }
 
 /// Whether `op`, which addresses a local slot, only reads it.

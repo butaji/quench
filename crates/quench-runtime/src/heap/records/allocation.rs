@@ -138,8 +138,14 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         count
     }
 
+    /// The records `for_each_live` visits: the live count without the unallocated rest of the
+    /// cursor's run, which `cursor_refill` counts live and occupies before any record is made.
+    pub(in crate::heap) fn initialized_count(&self) -> usize {
+        self.live - self.cursor.limit.saturating_sub(self.cursor.next) as usize
+    }
+
     /// Whether `id` lies in the cursor's run and is not yet allocated (occupied, unallocated).
-    #[inline(always)]
+    #[inline]
     pub(super) fn in_unallocated_run(cursor: RecordCursor, id: RecordId) -> bool {
         cursor.next <= id && id < cursor.limit
     }

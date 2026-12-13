@@ -90,7 +90,7 @@ impl Vm {
     }
 
     /// Reports whether any descriptor with `MetaHook::NewIndex` has been attached or written.
-    #[inline(always)]
+    #[inline]
     pub fn meta_newindex_installed(&self) -> bool {
         self.atom.meta_hooks.newindex_installed
     }

@@ -225,6 +225,11 @@ pub enum StorePlan<'a> {
     /// A store the record's own hint, the site's polymorphic entries or the proved add completes
     /// (`PropertyFrame::field_store_polymorphic`); a refusal leaves at the miss edge.
     Polymorphic { id: u32, slot: u16 },
+    /// The own field `slot` of a receiver outside the object records (an array's, as a Lua table
+    /// with named keys keeps them) whose layout id is `id`: the layout guard, the receiver's own
+    /// barrier (`PropertyFrame::cell_store_gate`), the store by the id's form
+    /// (`store::cell_own_store`); a refusal leaves at the miss edge.
+    Cell { id: u32, slot: u16 },
     /// A field of a sealed record (`staged::sealed`): one store at its Static place, in the
     /// representation the place names.
     Sealed(Place),
@@ -257,7 +262,7 @@ pub trait PlanSource {
     /// lane record's hint and its site's second entry): the guard an exact shape's compare
     /// (`IcOp::GuardShape`), or a layout id's that proves the form too (`IcOp::GuardFormed`); each form
     /// the storage form its site fixed (`Form::Either` where it fixed none); `None` where it holds none.
-    #[inline(always)]
+    #[inline]
     fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> {
         None
     }

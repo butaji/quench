@@ -46,16 +46,16 @@ const CATALOG: &str = "bytecode/op_catalog.rs";
 const TABLE: &str = "quench-runtime/src/bytecode/opcode_rows.rs";
 /// The native lowering driver: the staged decoder families its admission names (`Decoder::X`)
 /// are lowered by running the staged operation on the `Emit` stage.
-const LANE_LOWERING: &str = "quench-runtime-engine/src/compiled/closed/step.rs";
+const LANE_LOWERING: &str = "quench-compiled/src/compiled/closed/step.rs";
 /// Where a tier builds native code: the JIT's directory and the file beside it.
 const JIT_DIRECTORIES: &[&str] = &[
-    "quench-runtime-engine/src/compiled/",
+    "quench-compiled/src/compiled/",
 ];
 const JIT_ROOTS: &[&str] = &[
-    "quench-runtime-engine/src/compiled.rs",
+    "quench-compiled/src/compiled.rs",
 ];
 /// The Machine primitive backend, the sanctioned home of the instruction builder.
-const MACHINE_HOME: &str = "quench-runtime-engine/src/compiled/emit_machine/";
+const MACHINE_HOME: &str = "quench-compiled/src/compiled/emit_machine/";
 /// The decoder of the allocation rows the lane lowers (`lane_region/allocations.rs`).
 const ALLOCATION: &str = "staged/allocation.rs";
 const REFUSALS: &str = "quench-runtime/src/vm/engine_types/lane_instructions.rs";

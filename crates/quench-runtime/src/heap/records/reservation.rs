@@ -104,7 +104,7 @@ const MIN_RESERVED_RECORDS: usize = crate::staged::object_encoding::PROTO_RECORD
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// Whether `base` names its address range.
-    #[inline(always)]
+    #[inline]
     pub(super) fn is_reserved(&self) -> bool {
         self.reservation == Reservation::Reserved
     }

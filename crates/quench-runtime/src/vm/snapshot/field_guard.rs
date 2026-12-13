@@ -22,7 +22,7 @@ macro_rules! vm_field_guard {
                 intrinsics: _,
                 routes: _,
                 default_collation: _,
-                // Each process draws its own sequence (`fresh_random_seed`).
+                // Each process draws its own sequence (`clock::random_seed`).
                 random_state: _,
             },
             job: JobState {
@@ -242,21 +242,8 @@ macro_rules! vm_field_guard {
                 symbol_layouts: _,
             },
             well_known_symbols: _,
-            field: FieldSites {
-                caches: _,
-                inherited_indices: _,
-                accessor_indices: _,
-                accessors: _,
-                add_indices: _,
-                add_sets: _,
-                add_chains: _,
-                keyed_adds: _,
-                megamorphic_indices: _,
-                cache_writes: _,
-                megamorphic: _,
-                stubs: _,
-                holder_hints: _,
-            },
+            // `FieldSites` is listed field by field in `each_field_site_table`.
+            field: _,
             method: MethodSites {
                 caches: _,
                 megamorphic: _,

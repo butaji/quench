@@ -440,7 +440,7 @@ pub(super) fn compare_bigint_values(
 }
 
 /// The `Vm::instanceof_constructor_layouts` entry a constructor of `shape` takes.
-#[inline(always)]
+#[inline]
 pub(super) fn instanceof_layout_index(shape: u32) -> usize {
     shape as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS
 }

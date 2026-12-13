@@ -29,9 +29,8 @@ mod chain_cell;
 #[quench_macros::test_visible]
 pub(crate) use chain_cell::ChainCell;
 
-/// The length past which a subject's cell list drops the cells already retired, at each power
-/// of two, amortized over the pushes that grew it (`Dependencies::chain_cell`).
-const CELL_READERS_PRUNE: usize = 8;
+mod subject_readers;
+use subject_readers::{SubjectReaders, retire_each};
 
 mod fact_store;
 pub(crate) use fact_store::FactStore;
@@ -52,7 +51,7 @@ pub enum InheritedFieldAnswer {
     Absent,
 }
 
-/// A kind of cached proof, by its bit in a subject's `readers`.
+/// A kind of cached proof, by its bit in a subject's `SubjectReaders::proofs`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum ProofKind {
@@ -103,25 +102,20 @@ const PROOF_KINDS: [ProofKind; 1] = [ProofKind::IndexFreeChain];
 #[derive(Default)]
 struct Table {
     proofs: Proofs,
-    /// Per subject, the kinds of the proofs that read it, as bits.
-    readers: Vec<u32>,
-    /// Per subject, the inherited field cache entries whose chain proof read it.
-    inherited_readers: Vec<Vec<u32>>,
+    /// Per subject, what read it (`SubjectReaders`): the proofs, inherited entries, fact entries
+    /// and chain cells a change to it retires.
+    subjects: Vec<SubjectReaders>,
     /// The inherited field cache's entries (`Vm::inherited_field_indices`), each of whose
     /// chain proofs the table retires.
     inherited: Vec<InheritedFieldCache>,
     /// The prototype-shape chains inherited entries name (`InheritedFieldCache::chain`).
     inherited_chains: InternedChains,
-    /// Per subject, the fact-table entries (`FactStore`) whose answer read it.
-    fact_readers: Vec<Vec<u32>>,
     /// The fact table whose entries a retirement clears.
     fact_store: Option<FactStore>,
     /// Subjects a dead prototype released, for reuse.
     free: Vec<u32>,
     /// The intrinsic-builtin fuses, which watched prototypes hold.
     fuses: crate::code_dependencies::Fuses,
-    /// Per subject, the chain cells whose chain holds it (`ChainCell`).
-    cell_readers: Vec<Vec<ChainCell>>,
     /// Per subject, the dependencies held on its layout (`Dependencies::hold_layouts`): data
     /// dependencies and compiled code. A retirement takes them out (`Retired`) and retires
     /// them once it holds the table no longer, so code dropped then never finds it borrowed.
@@ -157,72 +151,20 @@ impl Table {
     /// Retires what read `subject`; what held its layout is given back to retire (`Retired`).
     fn retire(&mut self, subject: u32) -> Retired {
         let held = Retired(self.layout_readers.take(subject));
-        self.retire_proofs(subject);
-        held
-    }
-
-    fn retire_proofs(&mut self, subject: u32) {
         self.fuses.note_layout_change(subject);
-        if let Some(cells) = self.cell_readers.get_mut(subject as usize) {
-            for cell in std::mem::take(cells) {
-                cell.retire();
-            }
-        }
-        if let (Some(store), Some(entries)) =
-            (self.fact_store, self.fact_readers.get_mut(subject as usize))
-        {
-            for entry in std::mem::take(entries) {
-                store.clear(entry);
-            }
-        }
-        self.retire_inherited_readers(subject);
-        let Some(readers) = self.readers.get_mut(subject as usize) else {
-            return;
-        };
-        let kinds = std::mem::take(readers);
-        if kinds == 0 {
-            return;
-        }
-        for kind in PROOF_KINDS {
-            if kinds & 1 << kind as u32 != 0 {
-                self.retire_kind(kind);
-            }
-        }
-    }
-
-    /// Drops the inherited proofs that read `subject`: each reader's proof is no longer proved.
-    fn retire_inherited_readers(&mut self, subject: u32) {
-        if let Some(entries) = self.inherited_readers.get_mut(subject as usize) {
-            for entry in std::mem::take(entries) {
-                if let Some(cache) = self.inherited.get_mut(entry as usize) {
-                    cache.proved = false;
-                }
-            }
-        }
-    }
-
-    /// Lists `cell` as reading `subject`, first dropping the list's retired cells where it
-    /// reaches a power of two past `CELL_READERS_PRUNE`, amortized over the pushes that grew it.
-    fn push_cell_reader(&mut self, subject: u32, cell: ChainCell) {
-        let cells = &mut self.cell_readers[subject as usize];
-        if cells.len() >= CELL_READERS_PRUNE && cells.len().is_power_of_two() {
-            cells.retain(|cell| cell.holds());
-        }
-        cells.push(cell);
+        self.drain(subject);
+        held
     }
 
     /// Retires every chain cell and gives every layout holder to retire: an event no subject
     /// names (a collection that may reuse a dead prototype's record, a shape compaction, a restore).
     fn retire_cells(&mut self) -> Retired {
-        self.chain_cells.drain().for_each(|(_, cell)| {
-            cell.retire();
-        });
-        self.cell_readers
-            .iter_mut()
-            .flat_map(std::mem::take)
-            .for_each(|cell| {
-                cell.retire();
-            });
+        retire_each(self.chain_cells.drain().map(|(_, cell)| cell));
+        retire_each(
+            self.subjects
+                .iter_mut()
+                .flat_map(|record| std::mem::take(&mut record.cells)),
+        );
         Retired(self.layout_readers.take_all())
     }
 
@@ -288,11 +230,8 @@ impl Dependencies {
         let subject = match table.free.pop() {
             Some(subject) => subject,
             None => {
-                table.readers.push(0);
-                table.inherited_readers.push(Vec::new());
-                table.fact_readers.push(Vec::new());
-                table.cell_readers.push(Vec::new());
-                (table.readers.len() - 1) as u32
+                table.subjects.push(SubjectReaders::default());
+                (table.subjects.len() - 1) as u32
             }
         };
         Watch(Some((NonNull::from(&*self.0).cast(), subject)))
@@ -305,7 +244,7 @@ impl Dependencies {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
         for subject in subjects {
-            table.readers[*subject as usize] |= 1 << kind as u32;
+            table.subjects[*subject as usize].proofs |= 1 << kind as u32;
         }
         proof(&mut table.proofs);
     }
@@ -326,19 +265,13 @@ impl Dependencies {
         for kind in PROOF_KINDS {
             table.retire_kind(kind);
         }
-        table.readers.iter_mut().for_each(|readers| *readers = 0);
-        table.inherited_readers.iter_mut().for_each(Vec::clear);
+        for subject in 0..table.subjects.len() {
+            table.drain(subject as u32);
+        }
         table
             .inherited
             .iter_mut()
             .for_each(|cache| cache.proved = false);
-        if let Some(store) = table.fact_store {
-            table
-                .fact_readers
-                .iter_mut()
-                .flat_map(std::mem::take)
-                .for_each(|entry| store.clear(entry));
-        }
         table.fuses.forget_all();
         table.retire_cells().retire();
     }

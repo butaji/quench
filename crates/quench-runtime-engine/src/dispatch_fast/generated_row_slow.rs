@@ -32,6 +32,18 @@ view_handler! {
     }
 }
 
+/// Whether a store instance's (`store_formed_site`) `KeyRule::TypedValue` store stores `undefined`, the
+/// one value whose store the VM decides (`typed_key_store_misses`: it may delete the key or retain the
+/// nil). Every other store needs no question: the rest of `typed_key_store_misses` is a fact of the
+/// instance: the plain row that formed it proved its atom no meta-hook atom (fixed per site) and no
+/// `__newindex` installed, and an install clears every field record's hint (`Vm::clear_meta_assumptions`),
+/// which the instance's layout guard reads, so the instance retires (`store_miss!`) before it could store.
+#[inline(always)]
+unsafe fn typed_nil_store(script: *mut LaneContext, r: Registers, i: &LaneInstruction) -> bool {
+    r.get(i.a).is_undefined()
+        && unsafe { (*(*script).code).key_rule } == quench_runtime::bytecode::KeyRule::TypedValue
+}
+
 /// Whether a `KeyRule::TypedValue` field store must fall back to the general step
 /// (storing `undefined` deletes a key, or storing a meta-index atom updates metatable state).
 #[inline(always)]

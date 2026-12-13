@@ -245,7 +245,7 @@ fn by_vm<S: NumericStage, F: ArithFrame<S>>(
 
 /// No stencil frame takes the VM's general operators, and the stencil build has no parser's operator codes.
 #[cfg(stencil_build)]
-#[inline(always)]
+#[inline]
 fn by_vm_operator<S: NumericStage, F: ArithFrame<S>>(
     _stage: &mut S,
     _frame: &mut F,

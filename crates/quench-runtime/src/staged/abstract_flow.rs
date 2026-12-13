@@ -7,6 +7,7 @@
 
 use super::abstract_calls::realize;
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot, TableEntries};
+use super::int32_facts::Int32Facts;
 use super::abstract_program::Calls;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
@@ -25,8 +26,12 @@ use std::cell::RefCell;
 #[derive(Clone)]
 pub struct Solved {
     pub entries: Vec<Option<AbstractFrame>>,
-    /// The frame before each instruction, at the fixpoint (`None` where no path reaches it): what
-    /// the projection's homes read there.
+    /// Which registers hold an int32 before each instruction at the fixpoint, and which
+    /// instructions a path reaches. Bits, not frames: a frame per instruction is the solve's
+    /// largest allocation by far and its readers want only these.
+    pub int32: Int32Facts,
+    /// The frame before each instruction at the fixpoint (`None` where no path reaches it), which the closed
+    /// projection reads (`solve`, with a program); the open solve keeps none, since its readers want only `int32`.
     pub before: Vec<Option<AbstractFrame>>,
     pub returned: Slot,
     /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
@@ -90,6 +95,9 @@ fn solve_code<'a>(
         ..entry
     };
     let mut flow = Flow::new(code, context, blocks, stage, entry);
+    if program.is_some() {
+        flow.before = vec![None; code.len()];
+    }
     flow.program = program;
     let entries = dataflow::solve(&mut flow);
     let mut speculated = flow.speculated;
@@ -97,6 +105,7 @@ fn solve_code<'a>(
     speculated.dedup();
     Solved {
         entries,
+        int32: flow.int32,
         before: flow.before,
         returned: flow.returned,
         speculated,
@@ -133,8 +142,11 @@ struct Flow<'a> {
     edges: Vec<Vec<usize>>,
     sent: Vec<Vec<AbstractFrame>>,
     returned: Slot,
-    /// The frame before each instruction at the block's last transfer, which at the fixpoint ran
-    /// from the block's final entry.
+    /// The int32 facts before each instruction at the block's last transfer, which at the
+    /// fixpoint ran from the block's final entry.
+    int32: Int32Facts,
+    /// The frame before each instruction at the block's last transfer, kept for a closed solve alone
+    /// (`Solved::before`).
     before: Vec<Option<AbstractFrame>>,
     /// The program, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
@@ -156,6 +168,7 @@ impl<'a> Flow<'a> {
             block_of[range.clone()].fill(block);
         }
         let count = blocks.ranges.len();
+        let int32 = Int32Facts::new(code.len(), entry.slots.len());
         Self {
             code,
             context,
@@ -166,7 +179,8 @@ impl<'a> Flow<'a> {
             edges: vec![Vec::new(); count],
             sent: vec![Vec::new(); count],
             returned: Slot::UNSET,
-            before: vec![None; code.len()],
+            int32,
+            before: Vec::new(),
             program: None,
             speculated: Vec::new(),
         }
@@ -184,7 +198,10 @@ impl<'a> Flow<'a> {
             self.stage.get_mut().take_pending();
             self.stage.get_mut().missed();
             frame.at.1 = pc as u32;
-            self.before[pc] = Some(frame.clone());
+            self.int32.record(pc, frame);
+            if let Some(before) = self.before.get_mut(pc) {
+                *before = Some(frame.clone());
+            }
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
             // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
             // row that may miss defines what the VM's general operation does there.
@@ -488,11 +505,13 @@ impl Dataflow for Flow<'_> {
         into: &mut AbstractFrame,
     ) -> bool {
         let back = self.edges(from)[index] <= from;
-        let before = back.then(|| into.clone());
+        // Only a growth past `WIDENING_ROUNDS` widens, so only then is the frame before it kept.
+        let widens = back && into.rounds >= u32::from(WIDENING_ROUNDS);
+        let before = widens.then(|| into.slots.clone());
         let grew = self.join(into, &self.sent[from][index]);
-        if let (true, Some(before)) = (grew, before) {
+        if grew {
             into.rounds += 1;
-            if into.rounds > u32::from(WIDENING_ROUNDS) {
+            if let Some(before) = before {
                 into.widen(&before);
             }
         }

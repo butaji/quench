@@ -112,7 +112,7 @@ impl PrefixUnit {
         1u128 << low | 1u128 << (low | ASCII_CASE_BIT)
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) fn admits(self, unit: u8) -> bool {
         unit | self.case_bit == self.folded
     }

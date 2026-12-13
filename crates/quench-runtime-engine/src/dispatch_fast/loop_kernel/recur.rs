@@ -33,6 +33,28 @@ mod analysis;
 pub(crate) use analysis::read_later;
 use analysis::{feeds_none, read_as_column, recurrent, temp_read};
 
+/// Instructions an iteration of an arithmetic chain costs per link and per element access, the
+/// kernel's against a tier's rows (callgrind, navier-stokes `lin_solve`'s 6-link chain over four
+/// loads and a store: the kernel 250 Ir an iteration, the b-jit body's rows 545). A row's link is
+/// a boxed arithmetic stencil (12 Ir on int32 operands, 32 on binary64), its load an element
+/// read (46), its store an element write (96); the kernel's link is one `Code::apply` (23), its
+/// load a word of a run (12), its store a word written back (30). The rows' link is counted at
+/// its int32 cost, the least it takes.
+struct ChainCost {
+    link: usize,
+    load: usize,
+    store: usize,
+}
+
+impl ChainCost {
+    const KERNEL: Self = Self { link: 23, load: 12, store: 30 };
+    const ROWS: Self = Self { link: 12, load: 46, store: 96 };
+
+    fn of(&self, links: usize, (loads, stores): (usize, usize)) -> usize {
+        self.link * links + self.load * loads + self.store * stores
+    }
+}
+
 /// The inductions of a chunk: each affine slot's value at iteration 0 and its step, and the
 /// chunk's first iteration.
 #[derive(Clone, Copy)]
@@ -204,7 +226,12 @@ impl Recurrence {
     pub(crate) fn interprets(&self) -> bool {
         matches!(self.pass, Pass::Machine(_))
     }
-    pub(crate) fn beats_rows(&self) -> bool {
+    /// Whether the kernel runs the loop in fewer instructions than a tier's rows: no recurrence, a
+    /// fold of a loop-invariant operand, of int32 induction words or exact on integers, an integer
+    /// chain of at most `MAX_CHEAP_LINKS` links (v_obj_literal's 7-link chain: 90 Ir an iteration
+    /// against the rows' 64), or an arithmetic chain whose element accesses outweigh its links
+    /// (`ChainCost`).
+    pub(crate) fn beats_rows(&self, shape: &Shape) -> bool {
         const MAX_CHEAP_LINKS: usize = 3;
         match &self.pass {
             Pass::None => true,
@@ -213,12 +240,17 @@ impl Recurrence {
                     || fold.words.is_some()
                     || fold.exact.is_some()
             }
+            Pass::Chain(chain) if chain.int32 || chain.masks || chain.wrap => {
+                chain.links.len() <= MAX_CHEAP_LINKS
+            }
             Pass::Chain(chain) => {
-                (chain.int32 || chain.masks || chain.wrap) && chain.links.len() <= MAX_CHEAP_LINKS
+                let accesses = (shape.loads.len(), shape.stores.len());
+                ChainCost::KERNEL.of(chain.links.len(), accesses)
+                    < ChainCost::ROWS.of(chain.links.len(), accesses)
             }
             Pass::Machine(_) => false,
         }
-    } // fewer instructions than a tier's rows: no recurrence, a fold of a loop-invariant operand, of int32 induction words or exact on integers, or an integer chain of at most `MAX_CHEAP_LINKS` links; a float fold or chain over a per-iteration column, or a longer chain, costs more (v_int_to_double 224 against the stencil rows' 22, v_obj_literal's 7-link chain 61 against 16)
+    }
     pub(crate) fn word_fold(&self) -> bool {
         matches!(&self.pass, Pass::Fold(fold) if fold.exact.is_some())
     } // the exact fold sums integer words

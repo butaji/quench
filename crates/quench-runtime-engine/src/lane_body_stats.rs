@@ -112,11 +112,13 @@ pub(crate) use quench_runtime::vm::engine_types::{MISS_NAMES, Miss};
 
 /// Counts a miss for `reason` in the VM's tier events and answers the helper's miss.
 #[cold]
+#[unsafe(export_name = "quench_lane_miss")]
 pub(crate) fn miss(vm: &quench_runtime::vm::Vm, reason: Miss) -> u64 {
     vm.programs.tier_events().record_miss(reason);
     decline(MISS_NAMES[reason as usize]);
     crate::compiled::LANE_CALL_MISSED
 }
+const _: [fn(&quench_runtime::vm::Vm, Miss) -> u64; 2] = [miss, crate::compiled::lane_interface::miss];
 
 thread_local! { static DECLINE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") }; }
 

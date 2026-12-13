@@ -144,15 +144,15 @@ impl ResidualProgram {
 
     /// Whether root `slot` of a Script is its binding alone (`RootSlotRule::Binding`) that a store
     /// also writes plainly: no global var or lexical, import, or immutable global of its name, so the
-    /// root frame's environment slot answers it as a function's does.
+    /// root frame's environment slot answers it as a function's does. A Static fact of the slot's
+    /// declaration (`SlotDeclaration::binds_alone`), looked up, never derived per read.
+    #[inline]
     pub fn root_slot_is_own_binding(&self, slot: usize) -> bool {
         self.kind == ProgramKind::Script
-            && matches!(self.root_slot_rule(slot), RootSlotRule::Binding)
-            && self.functions.first().is_some_and(|root| {
-                root.local_atoms
-                    .get(slot)
-                    .is_none_or(|atom| !root.declares_global_immutable(*atom))
-            })
+            && self
+                .functions
+                .first()
+                .is_some_and(|root| root.slot_declaration(slot).binds_alone())
     }
 
     /// What root `slot` of this program holds (`RootSlotRule`), from its declaration.

@@ -9,7 +9,7 @@
 //! object the constructor's own slot holds, which only a write to the slot or a change of the
 //! constructor's layout (a redefined, deleted or accessor `prototype`) can change: marked a
 //! prototype, the constructor retires the watch on its exact shape at either
-//! (`hold_prototype_values`). Its name's shape is a fact of the constructor. Only a constructor
+//! (`subscribe_prototype_values`). Its name's shape is a fact of the constructor. Only a constructor
 //! without a constant layout (`PreshapedReceiver::len` zero) has an edge, so no field is given
 //! at the allocation. A collection forgets every edge, as it may renumber the shapes, free the
 //! prototypes the headers name and free the constructor itself; the entry learns it again.
@@ -68,7 +68,7 @@ impl Vm {
             && self
                 .heap
                 .object(constructor)
-                .is_some_and(|data| crate::heap::hold_prototype_values(data.exact_shape(), &code));
+                .is_some_and(|data| crate::heap::subscribe_prototype_values(data.exact_shape(), &code));
         match headers.filter(|_| held) {
             Some((template, header)) => {
                 let entry = &mut self.call.learned_receivers[index];

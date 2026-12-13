@@ -1,5 +1,6 @@
 //! The inherited field caches: a field load answered by a prototype above its receiver, and the
 //! interned prototype-shape chains they name (`Dependencies::push_inherited`).
+use super::subject_readers::push_reader;
 use super::*;
 use crate::heap::ProtoLink;
 
@@ -181,35 +182,26 @@ impl Dependencies {
     /// Holds inherited field cache entry `entry`'s chain proof, as read from `subjects`.
     pub(crate) fn prove_inherited(&mut self, entry: u32, subjects: &[u32]) {
         let table = self.table_mut();
+        // An entry recached and proved again without its subjects changing is listed again:
+        // past twice the entries, the list is deduplicated.
         let entries = table.inherited.len();
+        let bound = INHERITED_READERS_SLACK * entries + INHERITED_READERS_SLACK;
         for subject in subjects {
-            let readers = &mut table.inherited_readers[*subject as usize];
-            readers.push(entry);
-            // An entry recached and proved again without its subjects changing is listed
-            // again: past twice the entries, the list is deduplicated, amortized over the
-            // pushes that grew it.
-            if readers.len() > INHERITED_READERS_SLACK * entries + INHERITED_READERS_SLACK {
-                readers.sort_unstable();
-                readers.dedup();
-            }
+            push_reader(&mut table.subjects[*subject as usize].inherited, entry, bound);
         }
         table.inherited[entry as usize].proved = true;
     }
 
     /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of
     /// them clears it (`Table::retire`). A list past twice the store's entries is
-    /// deduplicated, amortized over the pushes that grew it.
+    /// deduplicated.
     pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
         // SAFETY: as `table`: no reference to the table is live across this call.
         let table = unsafe { &mut *self.0.get() };
         table.fact_store = Some(store);
+        let bound = INHERITED_READERS_SLACK * store.count as usize;
         for subject in subjects {
-            let readers = &mut table.fact_readers[*subject as usize];
-            readers.push(entry);
-            if readers.len() > INHERITED_READERS_SLACK * store.count as usize {
-                readers.sort_unstable();
-                readers.dedup();
-            }
+            push_reader(&mut table.subjects[*subject as usize].facts, entry, bound);
         }
     }
 
@@ -218,6 +210,9 @@ impl Dependencies {
         let table = self.table_mut();
         table.inherited.clear();
         table.inherited_chains.clear();
-        table.inherited_readers.iter_mut().for_each(Vec::clear);
+        table
+            .subjects
+            .iter_mut()
+            .for_each(|record| record.inherited.clear());
     }
 }

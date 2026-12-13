@@ -75,6 +75,8 @@ impl Vm {
                 let negated = equality_operator(operator)?.1;
                 Some(self.strict_equal(left, right) != negated)
             }
+            // In line: the lane leaves here every value-equality pair its words did not decide.
+            RelationProbe::ValueEqual => self.value_equal_without_guest(operator, left, right),
             _ => self.relation_probe_unnumbered(probe, operator, left, right),
         }
     }
@@ -113,11 +115,11 @@ impl Vm {
             RelationProbe::Strings => self.string_relation(operator, left, right),
             RelationProbe::BigInts => self.bigint_relation(operator, left, right),
             RelationProbe::Primitives => self.primitive_comparison(operator, left, right),
-            RelationProbe::ValueEqual => self.value_equal_without_guest(operator, left, right),
             RelationProbe::NumberTruth => self.number_truth(operator, left, right),
             RelationProbe::Numbers
             | RelationProbe::LooseUnconverted
             | RelationProbe::StrictEqual
+            | RelationProbe::ValueEqual
             | RelationProbe::Identity => None,
         }
     }

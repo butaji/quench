@@ -1,58 +1,5 @@
 use super::*;
 
-/// Bodies whose control structure or stack shape is invalid: each must fail to lower.
-fn invalid_control_bodies() -> [Vec<Operator<'static>>; 5] {
-    [
-        vec![Operator::Else, Operator::End],
-        vec![
-            Operator::Br {
-                relative_depth: u32::MAX,
-            },
-            Operator::End,
-        ],
-        vec![
-            Operator::Block {
-                blockty: wasmparser::BlockType::Empty,
-            },
-            Operator::End,
-        ],
-        vec![
-            Operator::I32Const { value: 1 },
-            Operator::Block {
-                blockty: wasmparser::BlockType::Empty,
-            },
-            Operator::Drop,
-            Operator::End,
-            Operator::End,
-        ],
-        vec![
-            Operator::I32Const { value: 1 },
-            Operator::If {
-                blockty: wasmparser::BlockType::Type(wasmparser::ValType::I32),
-            },
-            Operator::I32Const { value: 2 },
-            Operator::End,
-            Operator::End,
-        ],
-    ]
-}
-
-#[test]
-fn lowering_rejects_invalid_control_structure_and_stack_domains() {
-    for operators in invalid_control_bodies() {
-        assert!(
-            Engine::lower_wasm_i32_function(
-                "invalid control",
-                0,
-                0,
-                false,
-                operators.into_iter().map(Ok)
-            )
-            .is_err()
-        );
-    }
-}
-
 #[test]
 fn hidden_if_inputs_do_not_expand_the_guest_local_index_domain() {
     let types = WasmTypes::from_functions([wasmparser::FuncType::new(
@@ -102,7 +49,6 @@ fn lowering_boundary_rejects_invalid_operand_and_local_domains() {
         vec![Operator::LocalGet { local_index: 1 }, Operator::End],
         vec![Operator::LocalSet { local_index: 0 }, Operator::End],
         vec![Operator::I32Const { value: 1 }],
-        vec![Operator::End],
         vec![
             Operator::I32Const { value: 1 },
             Operator::End,

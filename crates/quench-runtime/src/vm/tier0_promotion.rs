@@ -10,7 +10,7 @@ impl Vm {
     /// Programs may share `code` (`ProgramStore::insert_shared`): a frame of any of them counts.
     #[inline(always)]
     pub(super) fn promote_tier0_if_due(&self, code: &ResidualProgram, id: u32) {
-        if code.tier0_due(id as usize, crate::vm::tier_policy::TIER0_RUNS) {
+        if code.tier0_due(id as usize, crate::vm::tier_policy::WARMUP_RUNS) {
             self.promote_tier0_unless_running(code, id);
         }
     }

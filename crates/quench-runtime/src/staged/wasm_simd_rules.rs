@@ -205,7 +205,7 @@ const fn native_rows_by_operator() -> [Option<Native>; SimdOperator::ALL.len()] 
 }
 
 /// The native row of `operator`, or none where its kernel runs.
-#[inline(always)]
+#[inline]
 pub fn native(operator: SimdOperator) -> Option<Native> {
     NATIVE_BY_OPERATOR[operator as usize]
 }
@@ -249,17 +249,26 @@ pub trait WasmSimd {
     ) -> Self::Value;
 }
 
-/// The operator `selector` names on its operands: the machine's own instruction where it has
-/// one with exactly the operator's semantics, else the kernel. The one place that is decided.
+/// The native row of the operator `selector` names, where a machine has one. Decided once where a
+/// row is lowered, so the row holds it instead of decoding its selector at each step.
+#[inline(always)]
+pub fn native_of(selector: u32) -> Option<Native> {
+    let (operator, _) = SimdOperator::from_selector(selector)?;
+    native(operator)
+}
+
+/// The operator `selector` names on its operands, `native` being `native_of(selector)`: the
+/// machine's own instruction where it has one with exactly the operator's semantics, else the
+/// kernel. The one place that is decided.
 #[inline(always)]
 pub fn simd<S: WasmSimd>(
     stage: &mut S,
     selector: u32,
+    native: Option<Native>,
     left: S::Value,
     right: Option<S::Value>,
 ) -> S::Value {
-    let (operator, _) = SimdOperator::from_selector(selector).expect("an admitted selector");
-    match native(operator) {
+    match native {
         Some(native) => stage.vector_native(native, left, right),
         None => stage.vector_kernel(selector, left, right),
     }
@@ -285,7 +294,7 @@ pub fn vector_constant<S: WasmSimd>(stage: &mut S, bits: u128) -> S::Value {
 
 /// A vector moved from one bank to another: the value itself, so the move is the copy of the
 /// stage's word and nothing else.
-#[inline(always)]
+#[inline]
 pub fn vector_move<S: WasmSimd>(_: &mut S, source: S::Value) -> S::Value {
     source
 }
@@ -310,18 +319,28 @@ fn signed(width: u32, value: u64, operation: impl Fn(i64) -> i64) -> u64 {
     operation(((value << unused) as i64) >> unused) as u64
 }
 
-/// A lane-wise `native` on its lanes; its shift count is the low bits of `right`.
+/// A lane-wise `native` on its lanes; its shift count is the low bits of `right`. Each lane is
+/// `operate` on the lane of `left` and that of `right` (a shift reads only the count).
 fn lane_wise(native: Native, left: u128, right: u128) -> u128 {
     let width = native.lanes.width();
     let count = (right as u32) % width;
-    let other = |index: u8| lane(right, width, index);
-    each_lane(width, left, |index, value| match native.op {
-        NativeOp::Add => value.wrapping_add(other(index)),
-        NativeOp::Subtract => value.wrapping_sub(other(index)),
+    let operate = |value: u64, other: u64| match native.op {
+        NativeOp::Add => value.wrapping_add(other),
+        NativeOp::Subtract => value.wrapping_sub(other),
         NativeOp::ShiftLeft => value << count,
         NativeOp::ShiftRightUnsigned => value >> count,
         NativeOp::ShiftRightSigned => signed(width, value, |extended| extended >> count),
         _ => unreachable!("a whole-vector or widening row"),
+    };
+    if width == u64::BITS {
+        // Two 64-bit lanes: the words of the operands, lane 0 low.
+        let words = |bits: u128| [bits as u64, (bits >> u64::BITS) as u64];
+        let (value, other) = (words(left), words(right));
+        return u128::from(operate(value[0], other[0]))
+            | u128::from(operate(value[1], other[1])) << u64::BITS;
+    }
+    each_lane(width, left, |index, value| {
+        operate(value, lane(right, width, index))
     })
 }
 
@@ -401,5 +420,5 @@ pub fn simd_operand(
 /// The byte shuffle of `left` and `right` (the operands' bytes, `left` first) by `lanes`.
 #[inline(always)]
 pub fn shuffle_bits(left: u128, right: u128, lanes: [u8; V128_BYTES]) -> u128 {
-    super::wasm_simd_lanes::shuffle(left, right, u128::from_le_bytes(lanes))
+    super::wasm_simd_lanes::shuffle(left, right, lanes)
 }

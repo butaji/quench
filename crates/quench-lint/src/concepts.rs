@@ -80,7 +80,7 @@ const CONCEPTS: &[Concept] = &[
             "quench-runtime/src/lib.rs",
             // The numeric stage: its module root and the files it splits into.
             "quench-runtime/src/staged/numeric",
-            "quench-runtime-engine/src/compiled/object_slots/emit.rs",
+            "quench-compiled/src/compiled/object_slots/emit.rs",
             STENCILS,
         ],
         marks: &[
@@ -96,7 +96,7 @@ const CONCEPTS: &[Concept] = &[
         homes: &[
             "quench-runtime/src/value/number_conversion.rs",
             "quench-runtime/src/staged/",
-            "quench-runtime-engine/src/compiled/object_slots/emit/stage.rs",
+            "quench-compiled/src/compiled/object_slots/emit/stage.rs",
             STENCILS,
         ],
         marks: &[
@@ -195,7 +195,7 @@ const CONCEPTS: &[Concept] = &[
         name: "specializer",
         homes: &[
             "quench-runtime/src/vm/specializer.rs",
-            "quench-runtime-engine/src/compiled/admission.rs",
+            "quench-compiled/src/compiled/admission.rs",
         ],
         marks: &[Mark::Named(&["specialize"])],
     },
@@ -204,7 +204,7 @@ const CONCEPTS: &[Concept] = &[
         // (`admission::tier_runs`, `stencil_only`); a tier that reads the mode itself decides again.
         name: "mode-read",
         homes: &[
-            "quench-runtime-engine/src/compiled/admission.rs",
+            "quench-compiled/src/compiled/admission.rs",
             "quench-runtime/src/jit_mode.rs",
         ],
         marks: &[Mark::Spelled("jit_mode::")],
@@ -232,7 +232,7 @@ const CONCEPTS: &[Concept] = &[
         // and patches stencils itself places them a second way.
         name: "stitch",
         homes: &[
-            "quench-runtime-engine/src/compiled/stitcher.rs",
+            "quench-compiled/src/compiled/stitcher.rs",
             "quench-bjit/src/",
         ],
         marks: &[

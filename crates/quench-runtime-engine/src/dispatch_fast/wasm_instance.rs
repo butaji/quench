@@ -89,7 +89,7 @@ pub(crate) unsafe fn wasm_vector_alloc(cx: *mut LaneContext, bytes: [u8; 16]) ->
     Some(value)
 }
 
-/// `lane_instance_binding`'s first read of `env` this run (or of a slot its storage does not
+/// The first read of `env` this run (or of a slot its storage does not
 /// hold as a plain value): the heap's read, after which the run keeps `env`'s dense storage.
 #[cold]
 #[inline(never)]
