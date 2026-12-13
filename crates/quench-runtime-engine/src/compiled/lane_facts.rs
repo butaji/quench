@@ -12,23 +12,39 @@ pub(crate) fn closes_loop(code: &[quench_runtime::bytecode::WideInstruction]) ->
     })
 }
 
-/// Whether one entry of `unit` repays the body's entry cost (`Priors::body_entry_ns`): the one
-/// such predicate, shared by every compile gate and by the published method. A body has work
-/// that amortizes an entry, which costs a few hundred instructions the lane's own run of a short
-/// leaf never pays: a loop, an inlined call, a call of itself (its recursion runs natively inside
-/// the entry), or length (`Tiers::amortizing_instructions`, which counts the inlined callees'
-/// instructions too, as they are in `unit.instructions`).
+/// The work one entry of a body runs, which repays the entry's cost (`Priors::body_entry_ns`), a few
+/// hundred instructions the lane's own run of a short leaf never pays: a loop, a call its code makes
+/// natively, or length. Each tier reads it off what it has of the body (the bytecode before a plan,
+/// the planned unit, the placed body); `amortizes` is the one rule over it.
+#[derive(Clone, Copy)]
+pub(crate) struct EntryWork {
+    pub(crate) loops: bool,
+    pub(crate) calls: bool,
+    pub(crate) length: usize,
+}
+
+impl EntryWork {
+    /// Whether the work repays an entry of `tier`'s body (`Tiers::amortizing_instructions`).
+    pub(crate) fn amortizes(self, tiers: &Tiers, tier: crate::compiled::admission::Tier) -> bool {
+        self.loops || self.calls || self.length >= tiers.amortizing_instructions(tier)
+    }
+}
+
+/// Whether one entry of `unit` repays the body's entry cost (`EntryWork`): a loop, an inlined
+/// call, a call of itself (its recursion runs natively inside the entry), or length, which counts
+/// the inlined callees' instructions too, as they are in `unit.instructions`.
 pub(crate) fn amortizes_entry(
     tiers: &Tiers,
     unit: &lane_unit::Unit,
     function: u32,
     direct: &[DirectCallee],
 ) -> bool {
-    closes_loop(&unit.instructions)
-        || !unit.frames.is_empty()
-        || calls_itself(direct, function)
-        || unit.instructions.len()
-            >= tiers.amortizing_instructions(tier_policy::body_tier_in_lane())
+    EntryWork {
+        loops: closes_loop(&unit.instructions),
+        calls: !unit.frames.is_empty() || calls_itself(direct, function),
+        length: unit.instructions.len(),
+    }
+    .amortizes(tiers, tier_policy::body_tier_in_lane())
 }
 
 /// Whether a body of `function` calls itself directly: one entry then runs a native call tree

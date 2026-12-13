@@ -31,8 +31,9 @@ pub const STORAGE_FORM: u32 = INLINE_FORM | EXTRAS_FORM | NARROW_FORM;
 pub(crate) const CONSTANT_FORM: u32 = 1 << 25;
 const SHAPE_MASK: u32 =
     !(DICTIONARY_STORAGE | EXOTIC_ACCESS | STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS);
-/// The auxiliary bits above `CONSTANT_FORM` no storage form uses (26): no shape reaches them.
-const SHAPE_LIMIT_BITS: u32 = 1 << 26;
+/// The auxiliary bit above `CONSTANT_FORM` no storage form uses (26): no shape reaches it. A
+/// plain object's is `PROTO_METATABLE`, an array's `DENSE_ORIGIN_ONE`.
+const SHAPE_LIMIT_BITS: u32 = crate::staged::object_encoding::PROTO_METATABLE;
 /// Shapes are numbered below `CONSTANT_FORM`.
 const SHAPE_LIMIT: u32 = CONSTANT_FORM - 1;
 const _: () = assert!(
@@ -288,12 +289,13 @@ impl ValueVec {
         self.auxiliary & SHAPE_MASK
     }
 
-    /// The auxiliary word with its dictionary and exotic bits, without its storage form: equal
+    /// The auxiliary word with its dictionary and exotic bits, without its storage form (nor the
+    /// bit above the shapes, `SHAPE_LIMIT_BITS`): equal
     /// to `auxiliary` exactly when the vector is neither in dictionary storage nor an exotic
     /// object's, so one comparison with a recorded shape proves all three.
     #[inline(always)]
     pub(crate) const fn exact_auxiliary(self) -> u32 {
-        self.auxiliary & !(STORAGE_FORM | CONSTANT_FORM)
+        self.auxiliary & !(STORAGE_FORM | CONSTANT_FORM | SHAPE_LIMIT_BITS)
     }
 
     #[inline]

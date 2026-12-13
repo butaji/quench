@@ -4,8 +4,9 @@
 
 /// A release and the refaults of the code a run touches again after it cost about 1.2 ms
 /// (about 730 pages at 1.7 µs, the lodash npm scenario, x86_64 VM, 2026-10-19). Releases after
-/// library loads (`release_read_only_pages_after_load`) and at compilations' phase boundaries
-/// (`at_compile_phase`) each come at most once per this interval,
+/// library loads (`release_read_only_pages_after_load`) and at code generation's compile
+/// boundary (`at_compile_phase`) each come at most once per this interval; the encoding
+/// boundary releases at every compile,
 /// which bounds that cost to about 1% of a run's time: loads that follow each other faster run
 /// the same loader and compiler code, which a release would only refault (semver scenario
 /// 926 -> 741 ms). Collections release them only under memory-first
@@ -97,11 +98,11 @@ pub const ADOPTED_HOLD_WORK: u64 = 0;
 /// 44.6, richards 4.5 -> 4.4), scores within this host's noise.
 const RUN_CODE_RELEASE_WORK: u64 = 100_000_000;
 
-/// The compile-phase releases timed apart from each other (`at_compile_phase`).
+/// The compile-phase releases paced by `LOAD_RELEASE_INTERVAL` (`at_compile_phase`). Only code
+/// generation's is paced; the encoding boundary releases at every compile.
 #[derive(Clone, Copy)]
 pub(super) enum CompileRelease {
     CodeGeneration,
-    Encoding,
 }
 
 impl CompileRelease {
@@ -109,7 +110,7 @@ impl CompileRelease {
         not(all(target_os = "linux", target_arch = "x86_64")),
         allow(dead_code)
     )]
-    const COUNT: usize = 2;
+    const COUNT: usize = 1;
 }
 
 /// When each compile-phase release last ran, indexed by `CompileRelease`.

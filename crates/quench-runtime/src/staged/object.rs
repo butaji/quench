@@ -177,10 +177,7 @@ pub(crate) fn aux_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// `exact_shape` of an auxiliary word already loaded.
 #[inline(always)]
 pub(crate) fn recorded_shape<S: Stage>(stage: &mut S, word: S::Word) -> S::Word {
-    stage.and_imm(
-        word,
-        u64::from(!(OBJECT.inline_form | OBJECT.extras_form | OBJECT.narrow_form)),
-    )
+    stage.and_imm(word, u64::from(!super::ic_read::UNSHAPED_BITS))
 }
 
 /// Whether the storage-form bit `bit` (`OBJECT.inline_form`, `OBJECT.extras_form`) is set in
