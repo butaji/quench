@@ -6,9 +6,9 @@ use super::{Emitter, Held, conformed};
 use quench_layers::engine::closed;
 use quench_layers::engine::closed_code::ir::types;
 use quench_layers::engine::closed_code::{self as code, ir};
-use quench_runtime::bytecode::{ControlFlowLayout, WideInstruction};
-use quench_runtime::staged::meaning;
+use quench_runtime::bytecode::{ControlFlowLayout, Register, WideInstruction};
 use quench_runtime::staged::sealed::{Held::Word, Place};
+use quench_runtime::staged::{meaning, meaning_facts};
 
 impl<'a, 'f> Emitter<'a, 'f> {
     /// Returns `held`, of kind `kind`, from the function: `main` returns the exit status 0.
@@ -365,21 +365,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
         pc: usize,
         instruction: WideInstruction,
     ) -> Option<usize> {
-        if meaning::is_require_object_coercible(instruction) {
-            return self.present_guard(pc, instruction);
+        let operation = meaning::performed(instruction);
+        if let Some(register) = meaning_facts::coerced_register(operation.as_ref()) {
+            return self.present_guard(pc, register);
         }
         if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
             return None;
         }
         // A comparison the kinds decide takes the edge it names: the jump is taken where it is false. Reachability
         // cannot tell, since a target the body also reaches is reached whichever edge the comparison takes.
-        if meaning::is_jump_binary_false(instruction) {
+        if let Some(target) = meaning_facts::compare_jump_target(instruction) {
             if let Some(holds) = self.decided_comparison(pc, instruction) {
-                return Some(if holds {
-                    pc + 1
-                } else {
-                    instruction.jump_target() as usize
-                });
+                return Some(if holds { pc + 1 } else { target });
             }
         }
         let reached = |to: usize| self.kinds.states.reached(to);
@@ -393,11 +390,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// The guard of a value proved present, which never fails: it folds to nothing, its one successor being the next
     /// instruction (`kinds::transfer` declines any other).
-    fn present_guard(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
-        let operand = self
-            .kinds
-            .states
-            .slot(pc, usize::from(instruction.register_b()));
+    fn present_guard(&self, pc: usize, register: Register) -> Option<usize> {
+        let operand = self.kinds.states.slot(pc, usize::from(register));
         operand
             .filter(|kind| super::super::kinds::present(kind))
             .map(|_| pc + 1)

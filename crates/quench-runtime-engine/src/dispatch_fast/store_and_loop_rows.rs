@@ -80,6 +80,11 @@ script_handler! {
     #[inline(never)]
     pub(super) fn row_set_field_classify<OP: u16, THIS: bool>(cx, r, ip, i, view) {
         let vm = unsafe { vm(cx) };
+        // A table's `nil` store to a key it lacks writes nothing; the site stays as it is.
+        let receiver = if THIS { r.this() } else { r.get(i.b) };
+        if typed_keys(cx) && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(i.a)) {
+            next!(cx, r, following(ip), Carried::script_in(cx, view))
+        }
         let polymorphic = vm.field_site_polymorphic(i.c);
         let adds = vm.field_site_adds(i.c);
         // A receiver outside the object records (a RegExp's or a function's cell) hits the own

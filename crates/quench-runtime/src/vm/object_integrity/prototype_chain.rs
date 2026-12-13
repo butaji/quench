@@ -108,7 +108,8 @@ impl Vm {
     pub(in crate::vm) fn prototype_chain_reaches(&self, start: Value, target: Value) -> bool {
         let mut cursor = start;
         while !cursor.is_null() {
-            if self.same_value(cursor, target) {
+            // A chain's links are objects, whose identity is their bits.
+            if cursor.to_bits() == target.to_bits() {
                 return true;
             }
             if matches!(self.heap.get(cursor), Some(Cell::Proxy { .. })) {

@@ -223,7 +223,7 @@ script_handler! {
 }
 
 /// Whether the running program keys its tables by value (`KeyRule::TypedValue`, as Lua does).
-fn typed_keys(cx: *mut LaneContext) -> bool {
+pub(super) fn typed_keys(cx: *mut LaneContext) -> bool {
     // SAFETY: the context's program outlives the lane run.
     unsafe { (*(*cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
 }

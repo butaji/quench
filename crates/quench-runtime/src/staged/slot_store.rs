@@ -35,9 +35,10 @@ fn admitted_word<S: Stage>(
             stage.eq_imm(id, shape)
         };
         stage.guard(same, miss)?;
-        // A hint of extras or a narrow run admits no store here: the form is the id's fact,
-        // read once the id matched (a cleared hint names no layout).
-        if super::ic::layout_form(shape) & (OBJECT.extras_form | OBJECT.narrow_form) != 0 {
+        // A hint of a narrow run admits no store here: the form is the id's fact, read once the
+        // id matched (a cleared hint names no layout). Values behind extras are a flat run the
+        // caller addresses through the extras (`store::own_store`, `proved_own_layout`).
+        if super::ic::layout_form(shape) & OBJECT.narrow_form != 0 {
             let never = stage.constant(0);
             let refused = stage.ne_imm(never, 0u32);
             stage.guard(refused, miss)?;

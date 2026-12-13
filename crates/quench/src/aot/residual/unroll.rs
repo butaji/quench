@@ -18,7 +18,7 @@ use quench_runtime::staged::meaning::performed;
 use quench_runtime::staged::meaning_facts::{
     compare_jump_target, copied_register, inc_dec_source, jump_destination, loaded_constant_index,
 };
-use quench_runtime::staged::meaning_facts::is_binary_instruction;
+use quench_runtime::staged::meaning_facts::binary_operator_operands;
 use quench_runtime::staged::meaning_residual::{
     is_arguments_length_opcode, is_make_closure_opcode,
 };
@@ -338,8 +338,8 @@ fn evaluate(
         shape.argc.map(i64::from)
     } else if let Some(source) = copied_register(performed(instruction).as_ref()) {
         operand_value(program, regs, Operand::register(source))
-    } else if is_binary_instruction(instruction) {
-        binary_value(program, regs, instruction)
+    } else if let Some(operands) = binary_operator_operands(instruction) {
+        binary_value(program, regs, operands)
     } else {
         None
     };
@@ -360,11 +360,10 @@ fn evaluate(
 fn binary_value(
     program: &ResidualProgram,
     regs: &[Option<i64>],
-    instruction: WideInstruction,
+    (operator, left, right): (u32, Operand, Operand),
 ) -> Option<i64> {
-    let left = operand_value(program, regs, instruction.operand_b())?;
-    let right = operand_value(program, regs, instruction.operand_c())?;
-    let operator = instruction.binary_operator();
+    let left = operand_value(program, regs, left)?;
+    let right = operand_value(program, regs, right)?;
     let value = if operator == B::Addition as u32 {
         left + right
     } else if operator == B::Subtraction as u32 {

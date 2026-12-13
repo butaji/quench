@@ -139,10 +139,6 @@ pub extern "C" fn quench_compile_mark() {
 #[must_use = "the mark ends where it drops"]
 pub struct CompileMark(Option<(&'static str, &'static str, u32, u32, usize)>);
 
-/// The compiles begun in the process (`CompileMark::begin`): a timed run across which it moved shared the machine
-/// with a compile, and measures the compile as much as its code (`LoopTier::weigh_time`).
-static COMPILES_BEGUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 impl CompileMark {
     /// Begins the mark of a `tier` (`b-jit`, `u-jit`) compile of a `kind` (`region`, `body`,
     /// `plan`) unit of `function` at `pc` (a loop header, or 0 for a whole body), `bytecodes` long
@@ -154,7 +150,6 @@ impl CompileMark {
         pc: u32,
         bytecodes: impl FnOnce() -> usize,
     ) -> Self {
-        COMPILES_BEGUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !Dev::IrMark.on() {
             return Self(None);
         }

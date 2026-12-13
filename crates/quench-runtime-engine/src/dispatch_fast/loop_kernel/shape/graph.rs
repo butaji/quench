@@ -404,10 +404,8 @@ impl<'a> Graph<'a> {
         if facts::is_jump_operation(crate::compiled::decoded(instruction).as_ref()) {
             return self.join(&mut paths[target], (path, share));
         }
-        if !facts::is_compare_jump(instruction) {
-            return None;
-        }
-        let (holds, fails) = self.holds_and_fails(instruction, file)?;
+        let (relation, left, right) = facts::compared_relation_operands(instruction)?;
+        let (holds, fails) = self.holds_and_fails(relation, left, right, file)?;
         let (through, jumped) = (self.and(path, holds)?, self.and(path, fails)?);
         self.join(&mut paths[k + 1], (through, share / BRANCH_SPLIT))?;
         self.join(&mut paths[target], (jumped, share / BRANCH_SPLIT))
@@ -416,12 +414,13 @@ impl<'a> Graph<'a> {
     /// The comparison of a compare-and-jump as two 1-or-0 values: its relation holds, or it fails.
     fn holds_and_fails(
         &mut self,
-        instruction: WideInstruction,
+        relation: NumberRelation,
+        left: quench_runtime::bytecode::Operand,
+        right: quench_runtime::bytecode::Operand,
         file: &[Sym],
     ) -> Option<(Sym, Sym)> {
-        let relation = NumberRelation::from_operator(instruction.binary_operator_field())?;
-        let a = self.operand(file, instruction.operand_b())?;
-        let b = self.operand(file, instruction.operand_c())?;
+        let a = self.operand(file, left)?;
+        let b = self.operand(file, right)?;
         let (a, b) = (self.arith_operand(a)?, self.arith_operand(b)?);
         let holds = self.node(
             SymOp::Number(quench_runtime::staged::BinaryClass::Relation(relation)),
