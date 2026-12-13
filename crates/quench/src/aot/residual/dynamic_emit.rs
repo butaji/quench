@@ -6,7 +6,7 @@ use super::kinds::{RANK_NUMBER, RANK_OPTIONAL, Val};
 use super::lower::Edge;
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Unary};
+use quench_runtime::staged::residual_rules as rules;
 use quench_runtime::staged::residual_word as word;
 
 impl Emitter<'_, '_> {
@@ -60,14 +60,13 @@ impl Emitter<'_, '_> {
     /// for `closed_code::ABSENT_INT32`, `null`'s for `closed_code::NULL_INT32`.
     fn boxed_optional(&mut self, optional: ir::Value) -> ir::Value {
         let present = code::optional_present(self.b, optional);
-        let machine = code::scalar_machine(self.b);
-        let number = machine.raw_unary(Unary::FromSigned(Lane::F64), optional);
-        let boxed = word::boxed_number(machine, number);
-        let null = machine.raw_compare_imm(Relation::Equal, optional, code::NULL_INT32);
-        let null_word = machine.raw_const(Lane::I64, word::NULL_WORD);
-        let undefined_word = machine.raw_const(Lane::I64, code::UNDEFINED_WORD);
-        let absent = machine.raw_select(null, null_word, undefined_word);
-        machine.raw_select(present, boxed, absent)
+        rules::boxed_optional(
+            code::scalar_machine(self.b),
+            optional,
+            present,
+            code::NULL_INT32,
+            code::UNDEFINED_WORD,
+        )
     }
 
     /// The value in `slot`, of the boxable kind `have`, as a dynamic word holds it.
@@ -135,30 +134,15 @@ impl Emitter<'_, '_> {
         other_kind: &Val,
     ) -> Result<ir::Value, String> {
         let string = super::print::string(self, other, other_kind)?;
-        let machine = code::scalar_machine(self.b);
-        let is = word::is_tagged(machine, boxed, word::STRING_TAG);
-        // A word that holds no string compares the string with itself, which the tag test then answers.
-        let untagged = machine.raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
-        let compared = machine.raw_select(is, untagged, string);
+        let (is, compared) = rules::string_units(code::scalar_machine(self.b), boxed, string);
         let equal = self.edge_call(Edge::StringsEqual, &[compared, string])[0];
-        let machine = code::scalar_machine(self.b);
-        let equal = machine.raw_compare_imm(Relation::NotEqual, equal, 0);
-        Ok(machine.raw_binary(Binary::And, is, equal))
+        Ok(rules::string_equal(code::scalar_machine(self.b), is, equal))
     }
 
     /// Whether two dynamic words hold strictly equal values: equal words are (but NaN's), two Numbers are where their
     /// binary64s are, and two strings of other words where their units are, which only they call the edge to compare.
     fn words_identical(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
-        let machine = code::scalar_machine(self.b);
-        let same = word::same(machine, left, right);
-        let right_number_word = word::is_number(machine, right);
-        let right_number = word::unboxed_number(machine, right);
-        let numbers_equal = word::number_equal(machine, left, right_number);
-        let quick = machine.raw_select(right_number_word, numbers_equal, same);
-        let strings = [left, right].map(|held| word::is_tagged(machine, held, word::STRING_TAG));
-        let both_strings = machine.raw_binary(Binary::And, strings[0], strings[1]);
-        let apart = machine.raw_compare(Relation::NotEqual, left, right);
-        let compared = machine.raw_binary(Binary::And, both_strings, apart);
+        let (quick, compared) = rules::identical_words(code::scalar_machine(self.b), left, right);
         let (call, skip, done) = (
             self.b.create_block(),
             self.b.create_block(),
@@ -169,11 +153,10 @@ impl Emitter<'_, '_> {
         self.b.switch_to_block(skip);
         code::jump(self.b, done, &[quick]);
         self.b.switch_to_block(call);
-        let units = [left, right].map(|held| {
-            code::scalar_machine(self.b).raw_binary_imm(Binary::Sub, held, word::STRING_TAG)
-        });
+        let units = [left, right]
+            .map(|held| rules::untag(code::scalar_machine(self.b), held, word::STRING_TAG));
         let compared = self.edge_call(Edge::StringsEqual, &units)[0];
-        let flag = code::scalar_machine(self.b).raw_compare_imm(Relation::NotEqual, compared, 0);
+        let flag = rules::is_nonzero(code::scalar_machine(self.b), compared);
         code::jump(self.b, done, &[flag]);
         self.b.switch_to_block(done);
         equal
@@ -207,8 +190,7 @@ impl Emitter<'_, '_> {
     /// The string the dynamic word in `slot` holds, as a test proved it does (`Val::StringProbe`): its address.
     pub(super) fn unboxed_string(&mut self, slot: usize, have: &Val) {
         if let Held::Pointer(boxed) = self.read(slot, have) {
-            let address =
-                code::scalar_machine(self.b).raw_binary_imm(Binary::Sub, boxed, word::STRING_TAG);
+            let address = rules::untag(code::scalar_machine(self.b), boxed, word::STRING_TAG);
             self.write(slot, &Val::Str, Held::Pointer(address));
         }
     }
@@ -233,7 +215,7 @@ impl Emitter<'_, '_> {
                 ),
                 ref kind => {
                     let tag = super::dynamic::tag(kind);
-                    let address = machine.raw_binary_imm(Binary::Sub, boxed, tag);
+                    let address = rules::untag(machine, boxed, tag);
                     (word::is_tagged(machine, boxed, tag), Held::Pointer(address))
                 }
             };
