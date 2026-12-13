@@ -4,7 +4,7 @@
 //! target ISA from this cache and publish code through the same W^X memory
 //! implementation in `compiled.rs`.
 
-use cranelift_codegen::settings::{self, Configurable};
+use cranelift_codegen::settings::{self, Configurable, OptLevel};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
@@ -24,8 +24,6 @@ pub use worker::{OffThread, run_in_background};
 
 type TargetIsa = dyn cranelift_codegen::isa::TargetIsa;
 
-/// Reuse immutable host target configuration across JS function tiers and
-/// Wasm module compilation, one per optimization level.
 /// Whether Cranelift verifies the IR of every compile, and regalloc2 checks every allocation
 /// it makes: in debug builds, where tests check each lowering, and in the tier-stress build,
 /// which compiles everything it can (the ISA is shared by every VM of the process); not in release, where the verifier cost about a quarter
@@ -60,46 +58,38 @@ impl CodePublication {
     }
 }
 
-/// How much effort one compile spends. `Optimized` is the shipping configuration; `Quick`
-/// compiles a body at a fraction of the cost (no mid-end optimization, one-pass register
-/// allocation) for code that has not proven itself hot. A caller chooses per compile; every
-/// compile uses `Optimized` until a tier policy asks otherwise.
+/// The effective Cranelift pipeline shared by all language frontends.
+/// Quick skips mid-end optimization. Only Large also changes register allocation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CompileLevel {
     Quick,
     /// A body too large for the optimizer's and the backtracking allocator's scratch memory: no
     /// mid-end, one-pass register allocation.
     Large,
+    SpeedAndSize,
     #[default]
     Optimized,
 }
 
 impl CompileLevel {
-    /// The level a compile uses unless its caller chooses.
-    pub fn run_default() -> Self {
-        Self::Optimized
-    }
-
-    /// The Cranelift settings a level fixes, applied after the publication's.
-    fn settings(self) -> &'static [(&'static str, &'static str)] {
+    pub const fn opt_level(self) -> OptLevel {
         match self {
-            Self::Quick => &[("opt_level", "none")],
-            Self::Large => &[("opt_level", "none"), ("regalloc_algorithm", "single_pass")],
-            Self::Optimized => &[],
+            Self::Quick | Self::Large => OptLevel::None,
+            Self::SpeedAndSize => OptLevel::SpeedAndSize,
+            Self::Optimized => OptLevel::Speed,
         }
     }
 }
 
-/// The Cranelift opt level of JavaScript JIT code. Measured on JetStream 3 `--jit` (2 interleaved
-/// rounds, TOD-1467, 2026-11-07): while lane bodies compiled on the main thread, `none` won
-/// +4.5% over the JavaScript tests; once they compiled on the code-generator thread, `none` for
-/// main-thread compiles measured +1.2% and for every compile -0.1%, both within noise, and the
-/// Wasm tests lost 5-6%. The single-pass register allocator lost 2.7% (Wasm -25%) for all JIT
-/// code, and left 46% of lane-body machine code as stack spill traffic (richards bodies,
-/// 2026-11-10: 91981 instructions against 69653 with the backtracking allocator; richards +34%,
-/// delta-blue +12% in lane mode, other six V8-v7 tests within noise; peak RSS +30% on the two
-/// largest bodies' tests). `unwind_info=false` measured nothing.
-const JS_JIT_OPT_LEVEL: &str = "speed";
+impl From<OptLevel> for CompileLevel {
+    fn from(level: OptLevel) -> Self {
+        match level {
+            OptLevel::None => Self::Quick,
+            OptLevel::Speed => Self::Optimized,
+            OptLevel::SpeedAndSize => Self::SpeedAndSize,
+        }
+    }
+}
 
 /// Declares the symbol `(namespace, key)` in `function`, a relocation the loader patches: the
 /// one form every position-independent constant takes (stencil holes, `lane_region::relocs`).
@@ -138,39 +128,25 @@ pub fn signature_ref(
 
 /// The executable-memory ISA of every JavaScript JIT tier.
 pub fn target_isa() -> Option<Arc<TargetIsa>> {
-    #[cfg(feature = "jit")]
-    {
-        target_isa_level(CompileLevel::run_default())
-    }
-    #[cfg(not(feature = "jit"))]
-    {
-        None
-    }
+    target_isa_level(CompileLevel::default())
 }
 
-/// The executable-memory ISA at `opt_level`: the Wasm tier's, which picks its own level.
-pub fn target_isa_at(_opt_level: &'static str) -> Option<Arc<TargetIsa>> {
-    #[cfg(feature = "jit")]
-    {
-        target_isa_for(_opt_level, CodePublication::ExecutableMemory)
-    }
-    #[cfg(not(feature = "jit"))]
-    {
-        None
-    }
+/// Parse a Cranelift option only at the text boundary.
+pub fn target_isa_at(opt_level: &'static str) -> Option<Arc<TargetIsa>> {
+    target_isa_level(opt_level.parse::<OptLevel>().ok()?.into())
 }
 
 pub fn target_isa_for(
     opt_level: &'static str,
     publication: CodePublication,
 ) -> Option<Arc<TargetIsa>> {
-    target_isa_with(opt_level, publication, CompileLevel::Optimized)
+    target_isa_with(publication, opt_level.parse::<OptLevel>().ok()?.into())
 }
 
-/// The executable-memory ISA of JavaScript JIT code compiled at `level`.
+/// The executable-memory ISA of JS and Wasm code compiled at `level`.
 #[cfg(feature = "jit")]
 pub fn target_isa_level(level: CompileLevel) -> Option<Arc<TargetIsa>> {
-    target_isa_with(JS_JIT_OPT_LEVEL, CodePublication::ExecutableMemory, level)
+    target_isa_with(CodePublication::ExecutableMemory, level)
 }
 
 /// Without the JIT no code is published to executable memory.
@@ -179,16 +155,11 @@ pub fn target_isa_level(_level: CompileLevel) -> Option<Arc<TargetIsa>> {
     None
 }
 
-fn target_isa_with(
-    opt_level: &'static str,
-    publication: CodePublication,
-    level: CompileLevel,
-) -> Option<Arc<TargetIsa>> {
-    // Keyed by the level's static name: every compile asks, and an owned key allocated a string each time.
-    type IsaCache = HashMap<(&'static str, CodePublication, CompileLevel), Arc<TargetIsa>>;
+fn target_isa_with(publication: CodePublication, level: CompileLevel) -> Option<Arc<TargetIsa>> {
+    type IsaCache = HashMap<(CodePublication, CompileLevel), Arc<TargetIsa>>;
     static CACHE: OnceLock<Mutex<IsaCache>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let key = (opt_level, publication, level);
+    let key = (publication, level);
     let mut entries = cache.lock().ok()?;
     if let Some(isa) = entries.get(&key) {
         return Some(Arc::clone(isa));
@@ -199,47 +170,32 @@ fn target_isa_with(
         #[cfg(feature = "jit")]
         _ => NativeTarget::host(),
     };
-    let isa = build_isa(opt_level, publication, level, &target).ok()?;
+    let isa = build_isa(publication, level, &target).ok()?;
     entries.insert(key, Arc::clone(&isa));
     Some(isa)
 }
 
 /// The relocatable ISA of AOT code on `target`: its CPU baseline and triple, never the host's CPU.
 pub fn relocatable_isa(target: &NativeTarget) -> Result<Arc<TargetIsa>, String> {
-    build_isa(
-        "speed",
-        CodePublication::RelocatableObject,
-        CompileLevel::Optimized,
-        target,
-    )
+    build_isa(CodePublication::RelocatableObject, CompileLevel::Optimized, target)
 }
 
-/// The ISA of `publication` at `opt_level` and `level` on `target`, with the flags every
-/// publication and level fixes.
 fn build_isa(
-    opt_level: &str,
     publication: CodePublication,
     level: CompileLevel,
     target: &NativeTarget,
-) -> Result<Arc<TargetIsa>, String> {
-    build_isa_verified(opt_level, publication, level, target, verify_ir())
-}
-
-/// `build_isa`, with the IR verifier and register-allocation checker on where `verify` says.
-fn build_isa_verified(
-    opt_level: &str,
-    publication: CodePublication,
-    level: CompileLevel,
-    target: &NativeTarget,
-    verify: bool,
 ) -> Result<Arc<TargetIsa>, String> {
     let mut flags = settings::builder();
     flags
-        .set("opt_level", opt_level)
+        .set("opt_level", &level.opt_level().to_string())
         .map_err(|error| error.to_string())?;
-    for (name, value) in publication.settings().iter().chain(level.settings()) {
+    if level == CompileLevel::Large {
+        flags.set("regalloc_algorithm", "single_pass").map_err(|error| error.to_string())?;
+    }
+    for (name, value) in publication.settings() {
         flags.set(name, value).map_err(|error| error.to_string())?;
     }
+    let verify = verify_ir();
     for check in ["enable_verifier", "regalloc_checker"] {
         let value = if verify { "true" } else { "false" };
         flags.set(check, value).map_err(|error| error.to_string())?;

@@ -101,12 +101,15 @@ pub fn with_wasm_jit_mode_for_test<R>(
     run()
 }
 
-/// The Cranelift opt level of a `wasm-root` compile: `none` for a root-only compile, else `speed`.
-pub(super) fn jit_root_opt_level(root: Option<usize>, root_only: bool) -> &'static str {
+pub(super) fn jit_root_opt_level(
+    root: Option<usize>,
+    root_only: bool,
+) -> quench_runtime::vm::jit_backend::CompileLevel {
+    use quench_runtime::vm::jit_backend::CompileLevel;
     if root.is_some() && root_only {
-        "none"
+        CompileLevel::Quick
     } else {
-        "speed"
+        CompileLevel::Optimized
     }
 }
 
