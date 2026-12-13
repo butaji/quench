@@ -278,32 +278,3 @@ impl LaneView {
         self.tier().retired.borrow_mut().push(method);
     }
 }
-
-/// Every callee the call at `pc` of `view` reached (`site_targets_in_lane`), by its target, the
-/// latest first.
-pub(crate) fn site_targets<'a>(
-    vm: &'a super::Vm,
-    view: &LaneView,
-    pc: usize,
-) -> impl Iterator<Item = super::ScriptCallTarget> + 'a {
-    super::site_targets_in_lane(vm, view, pc as u32)
-        .into_iter()
-        .filter(|site| site.through().is_none())
-        .filter_map(|site| {
-            // SAFETY: as `Vm::script_call_entry`; the entry is copied before anything resolves a target.
-            vm.script_call_entry(site.identity()?)
-                .map(|target| unsafe { *target })
-        })
-}
-
-/// `site_targets`, collected: the compiled tiers take the callees by symbol, which returns no iterator.
-#[unsafe(export_name = "quench_lane_body_tier_site_targets")]
-pub(crate) fn body_tier_site_targets(
-    vm: &super::Vm,
-    view: &LaneView,
-    pc: usize,
-) -> Vec<super::ScriptCallTarget> {
-    site_targets(vm, view, pc).collect()
-}
-const _: [fn(&super::Vm, &LaneView, usize) -> Vec<super::ScriptCallTarget>; 2] =
-    [body_tier_site_targets, crate::compiled::lane_interface::body_tier_site_targets];

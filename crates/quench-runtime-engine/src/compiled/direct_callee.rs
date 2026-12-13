@@ -141,8 +141,7 @@ fn callees_at(
         return callees;
     };
     callees.extend(
-        crate::compiled::lane_interface::body_tier_site_targets(vm, view, pc)
-            .into_iter()
+        crate::compiled::lane_interface::site_targets(vm, view, pc)
             .filter(|_| direct)
             .filter_map(|target| direct_callee_in_lane(vm, view, function, pc, argc, target)),
     );
@@ -196,8 +195,8 @@ fn construct_callee_in_lane(
             continue;
         };
         // SAFETY: as `Vm::script_call_entry`; both targets are copied before anything resolves one.
-        let constructor = unsafe { *crate::compiled::lane_interface::script_call_entry(vm, through)? };
-        let initializer = unsafe { *crate::compiled::lane_interface::script_call_entry(vm, callee)? };
+        let constructor = unsafe { *vm.script_call_entry(through)? };
+        let initializer = unsafe { *vm.script_call_entry(callee)? };
         let method = *vm
             .lane_stack
             .forwarded_methods

@@ -67,14 +67,6 @@ pub(crate) fn in_place_value_in_lane(
 const _: [fn(*mut LaneContext, Ip, &mut dyn FnMut(&mut Vm, &ResidualProgram) -> Result<Value, JsError>) -> Option<Value>; 2] =
     [in_place_value_in_lane, crate::compiled::lane_interface::in_place_value_in_lane];
 
-/// `Vm::script_call_entry`: the cached target of `callee`, in place.
-#[unsafe(export_name = "quench_lane_script_call_entry")]
-pub(crate) fn script_call_entry(vm: &Vm, callee: Value) -> Option<*const ScriptCallTarget> {
-    vm.script_call_entry(callee)
-}
-const _: [fn(&Vm, Value) -> Option<*const ScriptCallTarget>; 2] =
-    [script_call_entry, crate::compiled::lane_interface::script_call_entry];
-
 /// `Vm::resolve_script_call_target`: resolve and cache `callee` as a lane call target.
 #[unsafe(export_name = "quench_lane_resolve_script_call_target")]
 pub(crate) fn resolve_script_call_target(vm: &mut Vm, code: &ResidualProgram, callee: Value) -> Option<ScriptCallTarget> {

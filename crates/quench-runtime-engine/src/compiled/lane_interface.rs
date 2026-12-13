@@ -91,8 +91,6 @@ unsafe extern "Rust" {
     pub(crate) safe fn retire_this_trust(vm: &Vm);
     #[link_name = "quench_lane_site_targets_in_lane"]
     pub(crate) safe fn site_targets_in_lane(vm: &Vm, view: &LaneView, pc: u32) -> Vec<crate::compiled::CallTarget>;
-    #[link_name = "quench_lane_body_tier_site_targets"]
-    pub(crate) safe fn body_tier_site_targets(vm: &Vm, view: &LaneView, pc: usize) -> Vec<ScriptCallTarget>;
     #[link_name = "quench_lane_typed_element_kind"]
     pub(crate) safe fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArrayKind>;
     #[link_name = "quench_lane_in_place_in_loop"]
@@ -101,8 +99,6 @@ unsafe extern "Rust" {
     pub(crate) safe fn miss(vm: &Vm, reason: Miss) -> u64;
     #[link_name = "quench_lane_family_admits"]
     pub(crate) safe fn family_admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option<&dyn Fn(u16) -> bool>) -> bool;
-    #[link_name = "quench_lane_script_call_entry"]
-    pub(crate) safe fn script_call_entry(vm: &Vm, callee: Value) -> Option<*const ScriptCallTarget>;
     #[link_name = "quench_lane_resolve_script_call_target"]
     pub(crate) safe fn resolve_script_call_target(vm: &mut Vm, code: &ResidualProgram, callee: Value) -> Option<ScriptCallTarget>;
     #[link_name = "quench_lane_stack_words_in_lane"]
@@ -189,4 +185,22 @@ pub(crate) fn in_place_in_lane(
     in_place_value_in_lane(cx, ip, &mut |vm, code| {
         operation.take().map_or(Ok(Value::UNDEFINED), |operation| operation(vm, code))
     })
+}
+
+/// Every callee the call at `pc` of `view` reached (`site_targets_in_lane`), by its target, the
+/// latest first.
+pub(crate) fn site_targets<'a>(
+    vm: &'a Vm,
+    view: &LaneView,
+    pc: usize,
+) -> impl Iterator<Item = ScriptCallTarget> + 'a {
+    use crate::compiled_ext_traits::*;
+    site_targets_in_lane(vm, view, pc as u32)
+        .into_iter()
+        .filter(|site| site.through().is_none())
+        .filter_map(|site| {
+            // SAFETY: as `Vm::script_call_entry`; the entry is copied before anything resolves a target.
+            vm.script_call_entry(site.identity()?)
+                .map(|target| unsafe { *target })
+        })
 }

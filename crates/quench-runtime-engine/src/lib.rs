@@ -183,6 +183,8 @@ pub(crate) mod compiled_ext_traits {
     pub use crate::compiled::lane_methods::AdmissionOps1 as _;
     pub use crate::compiled::lane_methods::CallEntryOps1 as _;
     pub use crate::compiled::lane_methods::OperandKindsOps1 as _;
+    pub use crate::compiled::lane_methods::ScriptCallEntryOps as _;
+    pub use crate::compiled::lane_methods::ScriptTargetSetOps as _;
     pub use crate::aot_image::AotImageOps1 as _;
     pub use crate::aot_image::base::BaseImageOps1 as _;
     pub use crate::aot_image::bound::BoundCallsOps1 as _;

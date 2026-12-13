@@ -154,20 +154,6 @@ const _: () = assert!(SCRIPT_TARGET_WAYS == 2);
 
 #[quench_macros::ext(ScriptTargetsOps1)]
 impl ScriptTargets {
-    /// The first entry of `callee`'s set, when it names a heap cell; the set's other entry
-    /// follows it (`| 1`). The set is the shared direct-mapped index of the heap index
-    /// (`shape_memo::direct_mapped_index`): a family's closures take indices at a fixed
-    /// stride, which a multiplicative hash of the index alone crowds into a few sets.
-    #[inline(always)]
-    fn set(&self, callee: Value) -> Option<usize> {
-        Some(
-            quench_runtime::vm::shape_memo::direct_mapped_index_by_shift(
-                callee.heap_index()?,
-                self.set_shift,
-            ) * SCRIPT_TARGET_WAYS,
-        )
-    }
-
     /// Record `target` first in its set, the entry it displaces moving second; a cache that
     /// has displaced more live targets than it holds grows, empty, before recording it, up to
     /// `most` entries.

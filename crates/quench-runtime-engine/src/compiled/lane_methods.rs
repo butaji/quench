@@ -3,7 +3,8 @@
 //! (`compiled_ext_traits`).
 use quench_runtime::Value;
 use quench_runtime::staged::call_leaf::{CAPTURE_LEAF, CONTEXT_LEAF, NOT_LEAF, PLAIN_LEAF, THIS_LEAF};
-use quench_runtime::vm::engine_types::{Admission, CallEntry, LeafForm, OperandKinds, ScriptGeneration};
+use quench_runtime::vm::Vm;
+use quench_runtime::vm::engine_types::{Admission, CallEntry, LeafForm, OperandKinds, ScriptCallTarget, ScriptGeneration};
 
 use crate::compiled::lane_types::OperandClass;
 
@@ -205,5 +206,64 @@ impl CallEntry {
             Self::ThisLeaf => THIS_LEAF,
             _ => NOT_LEAF,
         }
+    }
+}
+
+#[quench_macros::ext(ScriptCallEntryOps)]
+impl Vm {
+    /// The cached frameless target of a lane call to `callee`, if resolved, in place: its
+    /// cache entry, which a call reads field by field
+    /// where it uses them rather than holding a copy in registers. The cache is boxed, so
+    /// the entry stays put; it holds this target until the next resolution or collection
+    /// replaces it, which no activation makes.
+    #[inline(always)] // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express the script_call_* misses as staged miss plans generated with generated_row!; this lookup should feed those plans.
+    fn script_call_entry(&self, callee: Value) -> Option<*const ScriptCallTarget> {
+        self.script_call_index(callee)
+            .map(|index| &self.lane_stack.resolved.script_targets[index] as *const ScriptCallTarget)
+    }
+
+    /// The index of `script_call_entry`'s entry in `LaneStack::resolved.script_targets`.
+    #[inline(always)]
+    fn script_call_index(&self, callee: Value) -> Option<usize> {
+        let set = self.lane_stack.resolved.script_targets.set(callee)?;
+        // The set's two ways, tested in turn: an array iterator here compiled to an
+        // out-of-line search on every call.
+        let other = set | 1;
+        if self.script_call_holds(set, callee) {
+            Some(set)
+        } else {
+            self.script_call_holds(other, callee).then_some(other)
+        }
+    }
+
+    /// Whether `LaneStack::resolved.script_targets` entry `index` holds `callee`'s target for this
+    /// generation and the running program.
+    #[inline(always)]
+    fn script_call_holds(&self, index: usize, callee: Value) -> bool {
+        self.lane_stack
+            .resolved
+            .script_targets
+            .entries
+            .get(index)
+            .is_some_and(|cached| {
+                cached.callee == callee && cached.admission.admits(self.lane_stack.admission)
+            })
+    }
+}
+
+#[quench_macros::ext(ScriptTargetSetOps)]
+impl quench_runtime::vm::engine_types::ScriptTargets {
+    /// The first entry of `callee`'s set, when it names a heap cell; the set's other entry
+    /// follows it (`| 1`). The set is the shared direct-mapped index of the heap index
+    /// (`shape_memo::direct_mapped_index`): a family's closures take indices at a fixed
+    /// stride, which a multiplicative hash of the index alone crowds into a few sets.
+    #[inline(always)]
+    fn set(&self, callee: Value) -> Option<usize> {
+        Some(
+            quench_runtime::vm::shape_memo::direct_mapped_index_by_shift(
+                callee.heap_index()?,
+                self.set_shift,
+            ) * quench_runtime::vm::engine_types::SCRIPT_TARGET_WAYS,
+        )
     }
 }
