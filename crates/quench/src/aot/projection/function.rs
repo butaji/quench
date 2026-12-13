@@ -40,27 +40,14 @@ pub(super) struct Signature {
     reps: Vec<Reps>,
     /// The representation each parameter of `homes` is passed in.
     passed: Vec<Rep>,
-    /// Each pc's wrapped register (`wraps::wraps`): an int32 sum the pc before defined for this pc's ToInt32 alone.
-    wraps: Vec<Option<Register>>,
-    /// Whether the function takes its `this`, a record's address, as its first parameter.
-    this: bool,
-}
-
-/// The solve of reached function `index`.
-fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> {
-    module.solved[index as usize]
-        .as_ref()
-        .ok_or_else(|| format!("function {index} is not reached"))
-}
-
-/// Each register's representation over function `index`: the join of what every definition of it leaves in it
-/// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Register>>), String> {
-    let function = module.program.function(index as usize);
-    let solved = solved(module, index)?;
-    let mut reps = vec![Reps::default(); usize::from(function.registers)];
-    let code: Vec<WideInstruction> = function.instructions().collect();
-    let hosts = host_paths(module.program, &code);
+    /// Reserve the storage needed by every reached definition, including a fused return's temporary.
+fn plan_definitions(
+    module: &Module<'_>,
+    solved: &Solved,
+    code: &[WideInstruction],
+    reps: &mut [Reps],
+) -> Result<(), String> {
+    let hosts = host_paths(module.program, code);
     for (pc, instruction) in code.iter().enumerate() {
         if solved.before.get(pc).is_none_or(Option::is_none) {
             continue;
@@ -87,6 +74,30 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Regist
             reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
         }
     }
+    Ok(())
+}
+
+/// Each pc's wrapped register (`wraps::wraps`): an int32 sum the pc before defined for this pc's ToInt32 alone.
+    wraps: Vec<Option<Register>>,
+    /// Whether the function takes its `this`, a record's address, as its first parameter.
+    this: bool,
+}
+
+/// The solve of reached function `index`.
+fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> {
+    module.solved[index as usize]
+        .as_ref()
+        .ok_or_else(|| format!("function {index} is not reached"))
+}
+
+/// Each register's representation over function `index`: the join of what every definition of it leaves in it
+/// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
+fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Register>>), String> {
+    let function = module.program.function(index as usize);
+    let solved = solved(module, index)?;
+    let mut reps = vec![Reps::default(); usize::from(function.registers)];
+    let code: Vec<WideInstruction> = function.instructions().collect();
+    plan_definitions(module, solved, &code, &mut reps)?;
     let wraps = match function.handlers.is_empty() {
         true => wrapped(module, (&code, &solved), &reps),
         false => vec![None; code.len() + 1],

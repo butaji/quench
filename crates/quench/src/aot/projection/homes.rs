@@ -5,7 +5,7 @@
 use quench_layers::engine::closed::{Homes, Rep, rep_slot};
 use quench_layers::engine::closed_code::frontend::{FunctionBuilder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::ResidualProgram;
+use quench_runtime::{ResidualProgram, ValueType};
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::Abstract;
@@ -20,47 +20,33 @@ pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String
     if closure(stage, slot).is_some() || host(stage, slot).is_some() || stage.realm_held(slot) {
         return Ok(Some(Rep::Static));
     }
-    let integral = slot.ty.is_subtype(Type::NUMBER) && slot.value.reals().int32().is_some();
-    if slot.ty.int_range().is_some() || integral {
-        return Ok(Some(Rep::Int32));
+    if let Some(rep) = scalar_rep(slot) {
+        return Ok(Some(rep));
     }
-    if slot.ty.is_subtype(Type::NUMBER) {
-        return Ok(Some(Rep::Float64));
-    }
-    if slot
-        .ty
-        .is_subtype(Type::language(quench_runtime::ValueType::Boolean))
-    {
-        return Ok(Some(Rep::Byte));
-    }
-    if slot.value.word.as_constant().is_some() || slot.ty.body_index().is_some() {
-        return Ok(Some(Rep::Static));
-    }
-    // An object of the program's sites is its record's address; `null` and `undefined` are words below every one.
-    let objects = [
-        quench_runtime::ValueType::Object,
-        quench_runtime::ValueType::Undefined,
-        quench_runtime::ValueType::Null,
-    ]
-    .map(Type::language)
-    .into_iter()
-    .fold(Type::NEVER, Type::join);
-    if slot.ty != Type::NEVER && slot.ty.is_subtype(objects) && !stage.sites(slot.value).is_empty() {
-        return Ok(Some(Rep::Word));
-    }
-    // A string is its string value's word (`replay_support::text`), as `undefined` and `null` are words too.
-    let texts = [
-        quench_runtime::ValueType::String,
-        quench_runtime::ValueType::Undefined,
-        quench_runtime::ValueType::Null,
-    ]
-    .map(Type::language)
-    .into_iter()
-    .fold(Type::NEVER, Type::join);
-    if slot.ty != Type::NEVER && slot.ty.is_subtype(texts) {
+    let nullable = Type::language(ValueType::Undefined).join(Type::language(ValueType::Null));
+    let accepts = |ty| slot.ty != Type::NEVER && slot.ty.is_subtype(nullable.join(Type::language(ty)));
+    // A record needs a known allocation site. Strings already have a word in the support object.
+    if accepts(ValueType::String) || (accepts(ValueType::Object) && !stage.sites(slot.value).is_empty()) {
         return Ok(Some(Rep::Word));
     }
     Err(format!("a value of type {:?} no one word holds", slot.ty))
+}
+
+fn scalar_rep(slot: Slot) -> Option<Rep> {
+    let integral = slot.ty.is_subtype(Type::NUMBER) && slot.value.reals().int32().is_some();
+    if slot.ty.int_range().is_some() || integral {
+        return Some(Rep::Int32);
+    }
+    if slot.ty.is_subtype(Type::NUMBER) {
+        return Some(Rep::Float64);
+    }
+    if slot.ty.is_subtype(Type::language(ValueType::Boolean)) {
+        return Some(Rep::Byte);
+    }
+    if slot.value.word.as_constant().is_some() || slot.ty.body_index().is_some() {
+        return Some(Rep::Static);
+    }
+    None
 }
 
 /// The one host object a value names where the solve proves it one (`abstract_host`): the host holds it, so no word
@@ -149,7 +135,7 @@ fn class_of_slot(slot: Slot) -> usize {
         INT32
     } else if number {
         FLOAT64
-    } else if slot.ty == Type::language(quench_runtime::ValueType::Boolean) {
+    } else if slot.ty == Type::language(ValueType::Boolean) {
         BYTE
     } else {
         WORD
@@ -316,15 +302,15 @@ impl Registers<'_> {
         let slot = *self.before.slots.get(usize::from(register))?;
         let constant = slot.value.word.as_constant().is_some();
         let words = |ty: quench_runtime::ValueType| slot.ty == Type::language(ty);
-        let objects = Type::language(quench_runtime::ValueType::Object)
-            .join(Type::language(quench_runtime::ValueType::Function));
+        let objects = Type::language(ValueType::Object)
+            .join(Type::language(ValueType::Function));
         let mut absent =
             |word: i64| Some(Some((code::constant(builder, types::I64, word), Rep::Word)));
         match () {
-            _ if constant && words(quench_runtime::ValueType::Undefined) => {
+            _ if constant && words(ValueType::Undefined) => {
                 absent(code::UNDEFINED_WORD as i64)
             }
-            _ if constant && words(quench_runtime::ValueType::Null) => absent(0),
+            _ if constant && words(ValueType::Null) => absent(0),
             _ if home != Rep::Word && slot.ty != Type::NEVER && slot.ty.is_subtype(objects) => {
                 Some(None)
             }
