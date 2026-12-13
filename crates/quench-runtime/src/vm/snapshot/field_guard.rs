@@ -42,7 +42,6 @@ macro_rules! vm_field_guard {
                 capture_walks: _,
                 targets: _,
                 construct_targets: _,
-                frameless: _,
                 // A proof of the running heap's methods; a restored heap proves its own.
                 constructed_shapes: _,
                 // Names constructors and shapes of the running heap; a restored heap derives its own.
