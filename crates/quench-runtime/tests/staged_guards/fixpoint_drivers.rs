@@ -23,6 +23,7 @@ const DRIVER_DIRECTORIES: &[&str] = &[
     "quench/src",
     "quench-runtime/src",
     "quench-runtime-engine/src",
+    "quench-compiled/src",
     "quench-bjit/src",
     "quench-bjit/stencils",
 ];

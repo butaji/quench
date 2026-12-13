@@ -7,22 +7,22 @@
 const LAYOUT_DECODES: &[(&str, &str, usize)] = &[
     (
         "compiled.rs",
-        include_str!("../../../../quench-runtime-engine/src/compiled.rs"),
+        include_str!("../../../../quench-compiled/src/compiled.rs"),
         0,
     ),
     (
         "compiled/osr_loop.rs",
-        include_str!("../../../../quench-runtime-engine/src/compiled/osr_loop.rs"),
+        include_str!("../../../../quench-compiled/src/compiled/osr_loop.rs"),
         0,
     ),
     (
         "compiled/object_slots.rs",
-        include_str!("../../../../quench-runtime-engine/src/compiled/object_slots.rs"),
+        include_str!("../../../../quench-compiled/src/compiled/object_slots.rs"),
         0,
     ),
     (
         "js_compiled.rs",
-        include_str!("../../../../quench-runtime-engine/src/js_compiled.rs"),
+        include_str!("../../../../quench-compiled/src/js_compiled.rs"),
         0,
     ),
     (

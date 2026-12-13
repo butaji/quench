@@ -25,6 +25,7 @@ struct Fingerprint {
 const TIER_DIRECTORIES: &[&str] = &[
     "quench-runtime/src/vm",
     "quench-runtime-engine/src",
+    "quench-compiled/src",
     "quench-bjit/src",
     "quench-bjit/stencils",
 ];

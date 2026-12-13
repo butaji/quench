@@ -1,7 +1,7 @@
 // The rows, operand states, synthetic Concrete frame and ECMAScript references of the tier
 // homomorphism tests (TOD-2177, S1.14). Two tests mount this file: the Concrete-against-reference
 // test (`quench-runtime/tests/tier_homomorphism.rs`) and the Emit-against-Concrete test
-// (`quench-runtime-engine/src/compiled/object_slots/emit/tier_homomorphism_tests.rs`, which reaches
+// (`quench-compiled/src/compiled/object_slots/emit/tier_homomorphism_tests.rs`, which reaches
 // the crate-private `Emit`). Both crates mount it with `include!`, so it holds no inner attributes or
 // inner doc comments. Design: `/mnt/project-files/v2-merged/s114/design.md`.
 
