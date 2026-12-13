@@ -161,6 +161,9 @@ pub fn patch_successor(
 /// Patches the 64-bit value hole of `class` at `offset` of `code`: a whole word, or one 16-bit
 /// group of the `movz`/`movk` at `offset`.
 pub fn patch_value(code: &mut [u8], offset: usize, class: u8, value: u64) {
+    if class == crate::class::CALL26 {
+        return; // The image linker resolves this symbolic call.
+    }
     if class == ABS64 {
         code[offset..offset + size_of::<u64>()].copy_from_slice(&value.to_le_bytes());
         return;

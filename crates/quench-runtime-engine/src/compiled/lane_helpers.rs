@@ -107,7 +107,7 @@ lane_helper_inventory! {
     /// An instruction whose general step runs in place (`dispatch_fast::body_general_step`), which the b-jit's
     /// helper steps and stepped calls make (`base_region::steps`).
     Step => crate::dispatch_fast::body_general_step,
-    /// `Step` for an instruction the planner decoded (`CallRow::HelperPacked`): a covered family runs it directly
+    /// `Step` for an instruction the planner decoded (packed `CallRow::Helper`): a covered family runs it directly
     /// (`dispatch_fast::body_step_packed_in_lane`).
     StepPacked => crate::dispatch_fast::body_step_packed_in_lane,
     /// A loop's interpreter kernel on the loop's entry edge, which the b-jit plans before its head (`base_region::kernel_entries`).

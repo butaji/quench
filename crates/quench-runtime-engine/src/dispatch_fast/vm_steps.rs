@@ -168,7 +168,7 @@ unsafe fn outer_capture_read(cx: *mut LaneContext, call_pc: u64) -> Option<u64> 
     Some(crate::compiled::LANE_CALL_COMPLETED)
 }
 
-/// `lane_body_step` for a row the planner packed (`LaneHelper::StepPacked`, `CallRow::HelperPacked`): its family
+/// `lane_body_step` for a row the planner packed (`LaneHelper::StepPacked`, packed `CallRow::Helper`): its family
 /// runs the instruction the planner decoded, `first` and `imm` (`family_helpers::direct`), where it can; else the
 /// general step, which decodes the record at `call_pc` as `lane_body_step` does.
 ///
