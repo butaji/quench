@@ -11,9 +11,10 @@
 //! compaction and every descriptor change run, and a program reset), so no entry outlives a
 //! shape id or the slot facts it was copied under.
 use super::object::PolymorphicHit;
+use super::shape_memo::shape_key_index;
 use super::*;
 
-/// Bits of an entry's index (`stub_index`).
+/// Bits of an entry's index (`shape_key_index`).
 const FIELD_STUB_BITS: u32 = 12;
 /// Entries of the table once its first entry is recorded: 4096 of 20 bytes, 80 KiB for the VM,
 /// none before a read reaches it.
@@ -44,22 +45,14 @@ pub(super) struct FieldStubs {
     written: bool,
 }
 
-/// The entry of a read of `atom` from a receiver of exact shape `shape`: the high bits of the
-/// pair's Fx hash, below `FIELD_STUB_ENTRIES`.
-#[inline(always)]
-fn stub_index(shape: u32, atom: Atom) -> usize {
-    use std::hash::Hasher;
-    let mut hasher = rustc_hash::FxHasher::default();
-    hasher.write_u64(u64::from(shape) << u32::BITS | u64::from(atom));
-    (hasher.finish() >> (u64::BITS - FIELD_STUB_BITS)) as usize
-}
-
 impl FieldStubs {
     /// The entry recorded for a read of `atom` from a receiver of exact shape `shape`, if any.
     #[inline(always)]
     fn get(&self, shape: u32, atom: Atom) -> Option<FieldCache> {
         // An empty table has no entry at any index, so the probe needs no test of its own.
-        let stub = self.entries.get(stub_index(shape, atom))?;
+        let stub = self
+            .entries
+            .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
         (stub.entry.receiver == shape && stub.atom == atom).then_some(stub.entry)
     }
 
@@ -70,7 +63,10 @@ impl FieldStubs {
         if self.entries.is_empty() {
             self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
         }
-        if let Some(stub) = self.entries.get_mut(stub_index(entry.receiver, atom)) {
+        if let Some(stub) =
+            self.entries
+                .get_mut(shape_key_index(entry.receiver, atom, FIELD_STUB_BITS))
+        {
             *stub = FieldStub { atom, entry };
             self.written = true;
         }
