@@ -28,6 +28,8 @@ pub(super) struct Signature {
     reps: Vec<Reps>,
     /// The representation each parameter of `homes` is passed in.
     passed: Vec<Rep>,
+    /// Each pc's wrapped register (`wraps::wraps`): an int32 sum the pc before defined for this pc's ToInt32 alone.
+    wraps: Vec<Option<Register>>,
     /// Whether the function takes its `this`, a record's address, as its first parameter.
     this: bool,
 }
@@ -41,7 +43,7 @@ fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> 
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Reps>, String> {
+fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Register>>), String> {
     let function = module.program.function(index as usize);
     let solved = solved(module, index)?;
     let mut reps = vec![Reps::default(); usize::from(function.registers)];
@@ -71,6 +73,14 @@ fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Reps>, String> {
             reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
         }
     }
+    let wraps = match function.handlers.is_empty() {
+        true => wrapped(module, (&code, &solved), &reps),
+        false => vec![None; code.len() + 1],
+    };
+    for register in wraps.iter().flatten() {
+        let at = usize::from(*register);
+        reps[at] = reps[at].with(Some(Rep::Int32))?;
+    }
     if index != module.entry {
         if let Some(Some(entry)) = solved.before.first() {
             for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
@@ -80,12 +90,46 @@ fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Reps>, String> {
             }
         }
     }
-    Ok(reps)
+    Ok((reps, wraps))
+}
+
+/// Each pc's wrapped register (`wraps::wraps`) over the function's `code`, whose operands are int32 where the solve
+/// proves them so and their homes keep them so. A function with handlers wraps none: a handler may read any register.
+fn wrapped(module: &Module<'_>, (code, solved): (&[WideInstruction], &Solved), reps: &[Reps]) -> Vec<Option<Register>> {
+    let leaders = leaders(code);
+    let int32 = |pc: usize, operand: Operand| match (operand.register_index(), solved.before.get(pc)) {
+        (Some(register), Some(Some(before))) => {
+            let slot = before.slots[usize::from(register)];
+            homes::int32_slot(slot) && reps[usize::from(register)].at(slot) == Some(Rep::Int32)
+        }
+        (Some(_), _) => false,
+        (None, _) => homes::constant_is_int32(module.program, operand),
+    };
+    let sums = |pc: usize| {
+        let operands = super::wraps::sum(int32_operation(module, code[pc]));
+        operands.is_some_and(|operands| operands.iter().all(|&operand| int32(pc, operand)))
+    };
+    super::wraps::wraps(code, (reps.len(), &leaders), sums)
+}
+
+/// `instruction`'s Number operation over int32 operands, where it is one.
+fn int32_operation(module: &Module<'_>, instruction: WideInstruction) -> Option<staged::NumberOperation> {
+    use quench_runtime::bytecode::ImmediateRole;
+    if let Some(staged::Operation::Number(operation)) = staged::Operation::<(), ()>::decode(instruction, module.context) {
+        if matches!(operation, staged::NumberOperation::IncDec(_)) {
+            return Some(operation);
+        }
+    }
+    if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {
+        return None;
+    }
+    let (left, right) = (instruction.operand_b(), instruction.operand_c());
+    staged::numeric::int32_binary_operation(instruction.binary_operator(), instruction.result_register(), left, right)
 }
 
 /// The signature of reached function `index`: the entry is `main`, which returns the process's status.
 pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, String> {
-    let reps = reps(module, index)?;
+    let (reps, wraps) = reps(module, index)?;
     if index == module.entry {
         return Ok(Signature {
             params: Vec::new(),
@@ -94,6 +138,7 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
             returned: None,
             reps,
             passed: Vec::new(),
+            wraps,
             this: false,
         });
     }
@@ -132,6 +177,7 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
         returned,
         reps,
         passed,
+        wraps,
         this,
     })
 }
@@ -226,9 +272,8 @@ impl Definer<'_, '_, '_> {
             self.this = Some(params.remove(0));
         }
         for ((&(_, home), &rep), value) in self.signature.homes.iter().zip(&self.signature.passed).zip(params) {
-            if let Some((variable, _)) = homes::var_for(&self.vars[usize::from(home)], rep) {
-                self.builder.def_var(variable, value);
-            }
+            // A passed value is of its home's class, so no other class's home refuses it.
+            let _ = homes::define(self.builder, &self.vars[usize::from(home)], value, rep);
         }
         if let Some(first) = self.blocks[0] {
             code::jump(self.builder, first, &[]);
@@ -324,7 +369,7 @@ impl Definer<'_, '_, '_> {
             slot,
             generic: true,
             call: true,
-            number: self.number_plan(instruction),
+            number: self.number_plan(pc, instruction),
             host,
             field,
             store,
@@ -338,6 +383,7 @@ impl Definer<'_, '_, '_> {
             before,
             refused: None,
             this: self.this,
+            wrapped: self.signature.wraps[pc],
         };
         let stepped = closed::step(
             self.builder,
@@ -604,6 +650,7 @@ impl Definer<'_, '_, '_> {
             before,
             refused: None,
             this: self.this,
+            wrapped: None,
         };
         homes.write(self.builder, register, value, rep);
         homes.refused.map_or(Ok(()), Err)
@@ -614,11 +661,26 @@ impl Definer<'_, '_, '_> {
     /// binary64 row its decode names.
     fn number_plan(
         &self,
+        pc: usize,
         instruction: WideInstruction,
     ) -> Option<quench_runtime::staged::NumberOperation> {
         use quench_runtime::bytecode::ImmediateRole;
         use quench_runtime::staged::numeric::{binary_operation, int32_binary_operation};
         use quench_runtime::staged::{NumberOperation, Operation, numeric::Overflow};
+        // A wrapping int32 sum (`wraps`) keeps the low 32 bits its one ToInt32 reader reads.
+        if self.signature.wraps[pc + 1].is_some() {
+            return match int32_operation(self.module, instruction) {
+                Some(NumberOperation::Arithmetic(mut sum)) => {
+                    sum.overflow = Overflow::Wrap;
+                    Some(NumberOperation::Arithmetic(sum))
+                }
+                Some(NumberOperation::IncDec(mut step)) => {
+                    step.overflow = Overflow::Wrap;
+                    Some(NumberOperation::IncDec(step))
+                }
+                other => other,
+            };
+        }
         let int32_home = |register: Register| {
             self.signature.reps.get(usize::from(register)).and_then(Reps::one) == Some(Rep::Int32)
         };
@@ -770,6 +832,7 @@ impl Definer<'_, '_, '_> {
             before,
             refused: None,
             this: self.this,
+            wrapped: None,
         };
         let (value, held) = homes
             .read(self.builder, operand)
@@ -860,6 +923,7 @@ impl Definer<'_, '_, '_> {
                 before,
                 refused: None,
                 this: self.this,
+                wrapped: None,
             };
             homes.write(self.builder, site.result, value, rep);
             if let Some(why) = homes.refused {

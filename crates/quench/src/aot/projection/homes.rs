@@ -108,26 +108,41 @@ pub(super) fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String
     })
 }
 
-/// The classes of representation one register may need a home in: a Number (int32 or binary64), a word, a byte.
-const CLASSES: usize = 3;
+/// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte. A register
+/// the bytecode reuses for an int32 here and a binary64 there keeps both Number homes, so each read takes the one its
+/// slot proves and an int32 never travels through a binary64 it must convert back.
+const CLASSES: usize = 4;
+/// The classes of the two Number homes, each written beside the other (`Registers::write`).
+const INT32: usize = 0;
+const FLOAT64: usize = 1;
 
 fn class(rep: Rep) -> Option<usize> {
     match rep {
-        Rep::Int32 | Rep::Float64 => Some(0),
-        Rep::Word | Rep::Optional => Some(1),
-        Rep::Byte => Some(2),
+        Rep::Int32 => Some(INT32),
+        Rep::Float64 => Some(FLOAT64),
+        Rep::Word | Rep::Optional => Some(2),
+        Rep::Byte => Some(3),
         Rep::Static => None,
     }
 }
 
-/// The class of the value the solve holds in `slot`.
+/// Whether the solve proves the value it holds in `slot` an int32, the proof `rep_of` takes.
+pub(super) fn int32_slot(slot: Slot) -> bool {
+    let number = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::NUMBER);
+    number && (slot.ty.int_range().is_some() || slot.value.reals().int32().is_some())
+}
+
+/// The class of the value the solve holds in `slot`: a Number's by the proof `rep_of` takes for an int32.
 fn class_of_slot(slot: Slot) -> usize {
-    if slot.ty != Type::NEVER && slot.ty.is_subtype(Type::NUMBER) {
-        0
+    let number = slot.ty != Type::NEVER && slot.ty.is_subtype(Type::NUMBER);
+    if int32_slot(slot) {
+        INT32
+    } else if number {
+        FLOAT64
     } else if slot.ty == Type::language(quench_runtime::ValueType::Boolean) {
-        2
+        3
     } else {
-        1
+        2
     }
 }
 
@@ -161,9 +176,22 @@ impl Reps {
         }
     }
 
-    /// The representation of the home holding the value the solve holds in `slot`.
+    /// The representation of the home holding the value the solve holds in `slot`: a Number a register keeps no
+    /// home of its own class for is in its other Number home, which every Number definition writes too.
     pub(super) fn at(&self, slot: Slot) -> Option<Rep> {
-        self.one().or_else(|| self.classes[class_of_slot(slot)])
+        let at = class_of_slot(slot);
+        let other = match at {
+            INT32 => self.classes[FLOAT64],
+            FLOAT64 => self.classes[INT32],
+            _ => None,
+        };
+        self.one().or_else(|| self.classes[at].or(other)).or_else(|| self.number())
+    }
+
+    /// The binary64 home of a register that keeps only Number homes, which holds every value it is defined with.
+    fn number(&self) -> Option<Rep> {
+        let numbers = self.classes[2..].iter().all(Option::is_none) && !self.held;
+        numbers.then_some(self.classes[FLOAT64]).flatten()
     }
 
     /// Whether some home of the register keeps `rep`.
@@ -183,15 +211,49 @@ pub(super) fn declare(builder: &mut FunctionBuilder<'_>, reps: Reps) -> Vars {
     })
 }
 
-/// The variable of `vars` that keeps a value of representation `rep`: its class's, or the register's only one.
+/// The variable of `vars` that keeps a value of representation `rep`: its class's, a Number's other Number home, or
+/// the register's only one.
 pub(super) fn var_for(vars: &Vars, rep: Rep) -> Option<(Variable, Rep)> {
-    class(rep).and_then(|at| vars[at]).or_else(|| {
+    let other = match rep {
+        Rep::Int32 => vars[FLOAT64],
+        Rep::Float64 => vars[INT32],
+        _ => None,
+    };
+    class(rep).and_then(|at| vars[at]).or(other).or_else(|| {
         let mut kept = vars.iter().flatten();
         match (kept.next(), kept.next()) {
             (Some(&only), None) => Some(only),
             _ => None,
         }
     })
+}
+
+/// Defines a register's homes `vars` with `value` of representation `rep`: its class's home, and the other Number
+/// home beside it (an int32 widened, a binary64 narrowed), so whichever home a later read's slot names holds the value.
+/// A narrowed binary64 is read only where the solve proves the value an int32, so the truncation is exact; a copy no
+/// read takes is dead code. `Err` names the home a value of another class reaches.
+pub(super) fn define(builder: &mut FunctionBuilder<'_>, vars: &Vars, value: ir::Value, rep: Rep) -> Result<(), Rep> {
+    let Some((variable, home)) = var_for(vars, rep) else {
+        return Ok(());
+    };
+    let converted = |builder: &mut FunctionBuilder<'_>, home: Rep| match (rep, home) {
+        (rep, home) if rep == home => Ok(value),
+        (Rep::Int32, Rep::Float64) => Ok(code::widen(builder, value)),
+        (Rep::Float64, Rep::Int32) => Ok(code::narrow(builder, value)),
+        (_, home) => Err(home),
+    };
+    let first = converted(builder, home)?;
+    builder.def_var(variable, first);
+    let beside = match home {
+        Rep::Int32 => vars[FLOAT64],
+        Rep::Float64 => vars[INT32],
+        _ => None,
+    };
+    if let Some((variable, home)) = beside {
+        let second = converted(builder, home)?;
+        builder.def_var(variable, second);
+    }
+    Ok(())
 }
 
 /// The machine type of a register of representation `rep` (`None`: no word).
@@ -230,12 +292,17 @@ pub(super) struct Registers<'a> {
     pub(super) refused: Option<String>,
     /// The function's `this`, a record's address, where it takes one.
     pub(super) this: Option<ir::Value>,
+    /// The register holding a wrapping int32 sum for this step, its one ToInt32 reader (`wraps`).
+    pub(super) wrapped: Option<Register>,
 }
 
 impl Registers<'_> {
     /// The home holding `register`'s value before the step: the one its slot's class names.
     fn home(&self, register: Register) -> Option<(Variable, Rep)> {
         let at = usize::from(register);
+        if self.wrapped == Some(register) {
+            return var_for(self.vars.get(at)?, Rep::Int32);
+        }
         let rep = self.reps.get(at)?.at(*self.before.slots.get(at)?)?;
         var_for(self.vars.get(at)?, rep)
     }
@@ -314,6 +381,10 @@ impl Homes for Registers<'_> {
     }
 
     fn slot(&self, register: Register) -> Slot {
+        // A wrapped sum is the int32 of the exact sum's low 32 bits, which its ToInt32 reader alone reads.
+        if self.wrapped == Some(register) {
+            return Slot::of_ints(quench_runtime::typed_ir::IntRange::FULL);
+        }
         let rep = self.fact(register);
         match self.before.slots.get(usize::from(register)) {
             Some(&slot) if slot != Slot::UNSET => fitted(slot, rep),
@@ -333,7 +404,7 @@ impl Homes for Registers<'_> {
                     return held;
                 }
                 let (variable, rep) = self.home(register)?;
-                Some((builder.use_var(variable), rep))
+                            Some((builder.use_var(variable), rep))
             }
             OperandKind::Constant => self.constant(builder, usize::from(operand.payload())),
             _ => None,
@@ -348,32 +419,22 @@ impl Homes for Registers<'_> {
         rep: Rep,
     ) {
         let at = usize::from(register);
-        // A definition of a value the build holds whole (`undefined` beside int32 definitions) keeps no word where no
+            // A definition of a value the build holds whole (`undefined` beside int32 definitions) keeps no word where no
         // home of its class exists: its readers fold it by fact (`held`).
-        let homeless = class(rep).is_some_and(|class| self.vars.get(at).is_some_and(|vars| vars[class].is_none()));
+        let homeless = class(rep).is_some() && self.vars.get(at).is_some_and(|vars| var_for(vars, rep).is_none());
         if homeless && self.reps.get(at).is_some_and(|reps| reps.held) {
             return;
         }
-        let Some((variable, home)) = self.vars.get(at).and_then(|vars| var_for(vars, rep)) else {
+        let Some(vars) = self.vars.get(at).filter(|vars| var_for(vars, rep).is_some()) else {
             let held = self.reps.get(at).is_some_and(|reps| reps.one() == Some(Rep::Static));
             if rep != Rep::Static && !held {
                 self.refused = Some(format!("register {register} has no home for a {rep:?}"));
             }
             return;
         };
-        let value = match (rep, home) {
-            (rep, home) if rep == home => value,
-            (Rep::Int32, Rep::Float64) => code::widen(builder, value),
-            // The home is Int32 only where every value the solve reaches it with is an int32: this one too.
-            (Rep::Float64, Rep::Int32) => code::narrow(builder, value),
-            (rep, home) => {
-                self.refused = Some(format!(
-                    "register {register} holds {home:?}, written {rep:?}"
-                ));
-                return;
-            }
-        };
-        builder.def_var(variable, value);
+        if let Err(home) = define(builder, vars, value, rep) {
+            self.refused = Some(format!("register {register} holds {home:?}, written {rep:?}"));
+        }
     }
 
     fn copy(
