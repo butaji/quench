@@ -148,6 +148,7 @@ fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Ro
                 left: Operand::register(0),
                 right: Operand::register(1),
                 operation,
+                mode: quench_runtime::staged::numeric::ArithmeticMode::Canonical,
             }),
         });
     }

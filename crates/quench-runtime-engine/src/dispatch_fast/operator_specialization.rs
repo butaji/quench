@@ -334,7 +334,10 @@ fn speculative_register(
     operand: quench_runtime::bytecode::Operand,
 ) -> bool {
     operand.register_index().is_some_and(|register| {
-        kinds.is_some_and(|kinds| kinds.of(pc, register) == int_kinds::Kind::Speculative)
+        kinds.is_some_and(|kinds| {
+            kinds.of(pc, register)
+                == quench_runtime::staged::specialized_region::BindingTime::Stable
+        })
     })
 }
 

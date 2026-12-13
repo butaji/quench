@@ -113,9 +113,10 @@ pub(super) fn prove_compare_jumps(
                 .is_some_and(|register| kinds.proven(pc, register))
         };
         let speculative = |operand: Operand| {
-            operand
-                .register_index()
-                .is_some_and(|register| kinds.of(pc, register) == int_kinds::Kind::Speculative)
+            operand.register_index().is_some_and(|register| {
+                kinds.of(pc, register)
+                    == quench_runtime::staged::specialized_region::BindingTime::Stable
+            })
         };
         let (left, right) = (Operand(record.b), Operand(record.c));
         let Some((proven_handler, formed)) =

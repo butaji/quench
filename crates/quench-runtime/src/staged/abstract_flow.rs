@@ -28,6 +28,23 @@ pub struct Solved {
     /// the projection's homes read there.
     pub before: Vec<Option<AbstractFrame>>,
     pub returned: Slot,
+    /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
+    /// solve derived through them holds until the interpreter retires the speculation.
+    pub speculated: Vec<u32>,
+}
+
+/// The open-world solve of `function` (index `index` of its program), as the interpreter runs it:
+/// entered with `entry`, on `stage` (`Abstract::open`), every call's result any word. One fact
+/// engine serves the interpreter's views and the closed projection (`solve`).
+#[cold]
+pub fn solve_open(
+    stage: &mut Abstract,
+    function: &crate::bytecode::Function,
+    context: DecodeContext<'_>,
+    (index, entry): (u32, AbstractFrame),
+) -> Solved {
+    let code: Vec<WideInstruction> = function.instructions().collect();
+    solve_code(stage, function, &code, context, (index, entry), None)
 }
 
 /// The solve runs once per compilation, off the per-operation path (`#[cold]` here and on the
@@ -44,19 +61,44 @@ pub(super) fn solve(
 ) -> Solved {
     let function = program.function(index as usize);
     let code: Vec<WideInstruction> = function.instructions().collect();
+    solve_code(
+        stage,
+        function,
+        &code,
+        context,
+        (index, entry),
+        Some((program, index, calls)),
+    )
+}
+
+/// The solve of `function`'s `code` from `entry`, its calls realized against `program` where
+/// given, else any word.
+#[cold]
+fn solve_code<'a>(
+    stage: &'a mut Abstract,
+    function: &crate::bytecode::Function,
+    code: &'a [WideInstruction],
+    context: DecodeContext<'a>,
+    (index, entry): (u32, AbstractFrame),
+    program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
+) -> Solved {
     let blocks = Blocks::of(&Successors::of_code(function), code.len());
     let entry = AbstractFrame {
-        constants: constants(&code, context),
+        constants: constants(code, context),
         at: (index, 0),
         ..entry
     };
-    let mut flow = Flow::new(&code, context, blocks, stage, entry);
-    flow.program = Some((program, index, calls));
+    let mut flow = Flow::new(code, context, blocks, stage, entry);
+    flow.program = program;
     let entries = dataflow::solve(&mut flow);
+    let mut speculated = flow.speculated;
+    speculated.sort_unstable();
+    speculated.dedup();
     Solved {
         entries,
         before: flow.before,
         returned: flow.returned,
+        speculated,
     }
 }
 
@@ -95,6 +137,8 @@ struct Flow<'a> {
     before: Vec<Option<AbstractFrame>>,
     /// The program, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
+    /// The instructions whose rows took a Stable fact (`Solved::speculated`).
+    speculated: Vec<u32>,
 }
 
 impl<'a> Flow<'a> {
@@ -123,6 +167,7 @@ impl<'a> Flow<'a> {
             returned: Slot::UNSET,
             before: vec![None; code.len()],
             program: None,
+            speculated: Vec::new(),
         }
     }
 
@@ -139,15 +184,26 @@ impl<'a> Flow<'a> {
             frame.at.1 = pc as u32;
             self.before[pc] = Some(frame.clone());
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
-            if let (Some(site), Some((program, caller, calls))) =
-                (frame.called.take(), self.program.as_mut())
-            {
-                realize(
+            if self.stage.get_mut().speculated() {
+                self.speculated.push(pc as u32);
+            }
+            match (frame.called.take(), self.program.as_mut()) {
+                (Some(site), Some((program, caller, calls))) => realize(
                     (self.stage.get_mut(), calls),
                     program,
                     (*caller, frame),
                     site,
-                );
+                ),
+                // An open world's callee is the rest of the program's: it returns any word.
+                (Some(site), None) => {
+                    frame.write(
+                        self.stage.get_mut(),
+                        site.result,
+                        AbstractValue::TOP,
+                        crate::typed_ir::Type::ANY,
+                    );
+                }
+                (None, _) => {}
             }
         }
         control
