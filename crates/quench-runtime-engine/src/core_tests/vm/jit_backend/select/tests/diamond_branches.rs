@@ -1,5 +1,6 @@
 //! Branch select lowering tests: diamond branches.
 
+use cranelift_frontend::FunctionBuilder;
 use super::*;
 use crate::ext_traits::*;
 
@@ -36,7 +37,7 @@ fn check_diamond(isa: &dyn cranelift_codegen::isa::TargetIsa, operation: &Operat
     let mut function = typed_fixture_function(isa, &[ir::types::I32], ir::types::I32);
     let mut alias = None;
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut function, &mut context);
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let entry = builder.create_block();
     let left = builder.create_block();
     let right = builder.create_block();
@@ -74,7 +75,7 @@ fn diamond_conversions(operation: &Operation) -> usize {
 }
 
 /// The represented bitwise row: the bitwise result round-trips through a float32.
-fn represented_bitwise_value(builder: &mut Builder, input: ir::Value) -> ir::Value {
+fn represented_bitwise_value(builder: &mut FunctionBuilder, input: ir::Value) -> ir::Value {
     let bits = builder.ins().bxor_imm_u(input, 1);
     let float = builder
         .ins()
@@ -87,7 +88,7 @@ fn represented_bitwise_value(builder: &mut Builder, input: ir::Value) -> ir::Val
 }
 
 /// The load row: an i32 load from the zero address.
-fn load_value(builder: &mut Builder) -> ir::Value {
+fn load_value(builder: &mut FunctionBuilder) -> ir::Value {
     let address = builder.ins().iconst(ir::types::I64, 0);
     builder
         .ins()
@@ -104,7 +105,7 @@ fn apply_alias(function: &mut ir::Function, alias: Option<(ir::Inst, ir::Inst)>)
 
 /// The value the right arm of a diamond computes from `input`.
 fn right_arm_value(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     operation: &Operation,
     input: ir::Value,
@@ -143,7 +144,7 @@ fn right_arm_value(
 /// The compare-and-select rows. An alias-live row also records the copy it makes of the select,
 /// so the function can later drop the select in favour of the copy.
 fn compare_select_value(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     operation: &Operation,
     input: ir::Value,
     alias: &mut Option<(ir::Inst, ir::Inst)>,
@@ -169,7 +170,7 @@ fn compare_select_value(
 
 /// The select of `input` against zero, or of `input` plus one for the live rows.
 fn compared_select(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     operation: &Operation,
     input: ir::Value,
 ) -> ir::Value {
@@ -191,7 +192,7 @@ fn compared_select(
 
 /// The rows whose result is dead: only their effects reach the function.
 fn dead_operation_effect(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     operation: &Operation,
     input: ir::Value,
@@ -221,7 +222,7 @@ fn dead_operation_effect(
 }
 
 /// A call to an imported function that returns one i32 and whose result is dropped.
-fn dead_call(builder: &mut Builder, isa: &dyn cranelift_codegen::isa::TargetIsa) {
+fn dead_call(builder: &mut FunctionBuilder, isa: &dyn cranelift_codegen::isa::TargetIsa) {
     let mut signature = ir::Signature::new(isa.default_call_conv());
     signature.returns.push(ir::AbiParam::new(ir::types::I32));
     let signature = builder.import_signature(signature);
@@ -249,7 +250,7 @@ fn a_branch_whose_edges_share_one_arm_keeps_its_blocks() {
     signature.returns.push(ir::AbiParam::new(ir::types::I32));
     let mut function = ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut function, &mut context);
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let [entry, arm, join] = [(); 3].map(|_| builder.create_block());
     builder.append_block_params_for_function_params(entry);
     builder.append_block_param(join, ir::types::I32);
@@ -298,7 +299,7 @@ fn integer_compare_width_is_checked_even_when_its_result_is_i8() {
 /// The select's predicate: for vectors, the sign of the i64 condition; for scalars, the signed
 /// comparison of the two operands.
 fn width_checked_predicate(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     vector: bool,
     args: &[ir::Value],
 ) -> ir::Value {
@@ -323,7 +324,7 @@ fn width_checked_function(
     let result_type = if vector { ty } else { ir::types::I64 };
     let mut function = typed_fixture_function(isa, &[ir::types::I64, ty, ty], result_type);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut function, &mut context);
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let [entry, left, right, join] = [(); 4].map(|_| builder.create_block());
     builder.append_block_params_for_function_params(entry);
     builder.append_block_param(join, result_type);
@@ -420,7 +421,7 @@ fn predicated_comparison_function(
         ir::types::I64,
     );
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut function, &mut context);
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let [entry, left, right, join] = [(); 4].map(|_| builder.create_block());
     builder.append_block_params_for_function_params(entry);
     builder.append_block_param(join, ir::types::I64);
@@ -449,7 +450,7 @@ fn predicated_comparison_function(
 /// The right arm of a predicated comparison: `yes` or `no` by the integer comparison `cc` of the
 /// two i32 operands.
 fn predicated_selection(
-    builder: &mut Builder,
+    builder: &mut FunctionBuilder,
     args: &[ir::Value],
     cc: ir::condcodes::IntCC,
     yes: ir::Value,

@@ -8,7 +8,8 @@ use crate::compiled::guard_setup::poll_address;
 
 use crate::compiled_ext_traits::*;
 
-use cranelift_codegen::ir::InstBuilder;
+use crate::compiled::object_slots::emit::Emit;
+use quench_runtime::staged::flow::FlowStage as _;
 use super::*;
 
 #[path = "loop_induction/rotated_countdown.rs"]
@@ -30,6 +31,16 @@ fn assert_polls_stay_separate(native: &ir::Function, header: ir::Block, owners: 
     }
 }
 
+fn jump(core: &mut RegionCore<'_>, target: ir::Block) {
+    let mut stage = Emit {
+        builder: &mut *core,
+        property_values: None,
+        gate: None,
+        payload: None,
+    };
+    stage.jump(target, &[]);
+}
+
 #[test]
 fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
     let isa = quench_emit::jit_backend::target_isa().unwrap();
@@ -49,11 +60,11 @@ fn scalar_core_binds_poll_pointer_before_loop_but_keeps_atomic_reads() {
         return;
     };
     let mut core = RegionCore::new(builder, activation, Some(address));
-    core.ins().jump(header, &[]);
+    jump(&mut core, header);
     core.switch_to_block(header);
     core.interrupt_safepoint();
     core.interrupt_safepoint();
-    core.ins().jump(header, &[]);
+    jump(&mut core, header);
     core.seal_all_blocks();
     core.into_builder().finalize(isa.frontend_config());
     cranelift_codegen::verify_function(&native, &*isa).unwrap();

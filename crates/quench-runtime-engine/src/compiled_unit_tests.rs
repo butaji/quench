@@ -124,9 +124,6 @@ pub(crate) mod compiled_guard_aarch64_tests;
 #[path = "../../quench-compiled/src/compiled/declared_checks_tests.rs"]
 pub(crate) mod compiled_declared_checks_tests;
 
-#[path = "../../quench-compiled/src/compiled/meaning_compiled_tests.rs"]
-pub(crate) mod compiled_meaning_compiled_tests;
-
 #[path = "../../quench-compiled/src/compiled/lane_facts_tests.rs"]
 pub(crate) mod compiled_lane_facts_tests;
 

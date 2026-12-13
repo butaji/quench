@@ -19,6 +19,7 @@ use std::rc::Rc;
 use crate::compiled::object_slots::*;
 use quench_emit::regions;
 use quench_runtime::staged::flow::FlowStage;
+use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::machine::{
     Binary, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Unary,
 };
@@ -247,14 +248,9 @@ impl staged::Frame<Emit<'_, '_>> for EmitNumberFrame {
     /// The tagged Boolean of `condition`, read by the static predictor's `RelationValue` row
     /// (`ir_predict_tests.rs`); the agreement test runs no such row.
     fn boolean(&mut self, stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Domain) {
-        let builder = &mut *stage.builder;
-        let yes = builder
-            .ins()
-            .iconst(types::I64, quench_runtime::Value::TRUE.to_bits() as i64);
-        let no = builder
-            .ins()
-            .iconst(types::I64, quench_runtime::Value::FALSE.to_bits() as i64);
-        (builder.ins().select(condition, yes, no), Domain::Int32)
+        let yes = stage.constant(quench_runtime::Value::TRUE.to_bits());
+        let no = stage.constant(quench_runtime::Value::FALSE.to_bits());
+        (stage.select(condition, yes, no), Domain::Int32)
     }
 }
 
@@ -332,17 +328,6 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
 
 impl staged::NumericFrame<Emit<'_, '_>> for EmitNumberFrame {}
 
-/// `value` as the 64-bit word the result pointer receives: an integer zero-extended, a binary64's bits.
-fn result_bits(builder: &mut Builder<'_>, value: ir::Value) -> ir::Value {
-    match builder.func.dfg.value_type(value) {
-        types::I64 => value,
-        types::F64 => builder
-            .ins()
-            .bitcast(types::I64, MemFlagsData::new(), value),
-        _ => builder.ins().uextend(types::I64, value),
-    }
-}
-
 fn return_defined(
     builder: &mut Builder<'_>,
     defined: Option<(ir::Value, Domain)>,
@@ -351,20 +336,18 @@ fn return_defined(
 ) {
     match defined {
         Some((word, fact)) => {
-            let bits = result_bits(builder, word);
-            builder
-                .ins()
-                .store(MemFlagsData::trusted(), bits, result, 0);
+            // The result pointer receives the word as 64 bits: an integer zero-extended, a binary64's bits.
+            let widen = builder.func().dfg.value_type(word) == types::I32;
+            emitted_words::store_result(builder, MemFlagsData::trusted(), result, word, widen);
             let status = if fact == Domain::Int32 {
                 DEFINED_INT32
             } else {
                 DEFINED_FLOAT64
             };
-            let status = builder.ins().iconst(types::I64, status as i64);
-            builder.ins().return_(&[status]);
+            emitted_words::exit_with_status(builder, status as i64, None);
         }
         None => {
-            builder.ins().jump(miss, &[]);
+            emitted_words::goto(builder, miss, &[]);
         }
     }
 }
@@ -411,8 +394,7 @@ fn compiled_row(
     let defined = defined_word(&mut stage, &mut frame, operation);
     return_defined(&mut builder, defined, result, miss);
     builder.switch_to_block(miss);
-    let left = builder.ins().iconst(types::I64, LEFT as i64);
-    builder.ins().return_(&[left]);
+    emitted_words::exit_with_status(&mut builder, LEFT as i64, None);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
     compile_row(isa, native)

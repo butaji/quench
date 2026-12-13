@@ -1,6 +1,7 @@
+use cranelift_frontend::FunctionBuilder;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::native_object::leaves::LeafSplicer;
 use crate::native_object::module::define_code;
@@ -31,7 +32,7 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
         signature(),
     );
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut function, &mut context);
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
     let entry = builder.create_block();
     builder.switch_to_block(entry);
     builder.seal_block(entry);
@@ -49,10 +50,10 @@ fn function(name: &str, target: Option<u32>) -> NativeFunction {
     }
 }
 
-fn call_target_result(builder: &mut Builder, target: u32) -> ir::Value {
+fn call_target_result(builder: &mut FunctionBuilder, target: u32) -> ir::Value {
     let signature = builder.import_signature(signature());
     let name = builder
-        .func()
+        .func
         .declare_imported_user_function(ir::UserExternalName::new(
             NATIVE_FUNCTION_NAMESPACE,
             target,
@@ -63,12 +64,8 @@ fn call_target_result(builder: &mut Builder, target: u32) -> ir::Value {
         colocated: false,
         patchable: false,
     });
-    // The program's entry, a direct call the machine makes (`MachineAccess::call_function`).
-    quench_runtime::staged::scalar_stage_rules::call_direct(
-        builder,
-        target,
-        &[],
-    )[0]
+    let call = builder.ins().call(target, &[]);
+    builder.inst_results(call)[0]
 }
 
 #[test]
@@ -139,12 +136,12 @@ fn program_loading_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::
         signature(),
     );
     let mut context = FunctionBuilderContext::new();
-    let mut builder = Builder::new(&mut main, &mut context);
+    let mut builder = FunctionBuilder::new(&mut main, &mut context);
     let entry = builder.create_block();
     builder.switch_to_block(entry);
     builder.seal_block(entry);
     let name = builder
-        .func()
+        .func
         .declare_imported_user_function(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, 0));
     let constant = builder.create_global_value(ir::GlobalValueData::Symbol {
         name: ir::ExternalName::user(name),
