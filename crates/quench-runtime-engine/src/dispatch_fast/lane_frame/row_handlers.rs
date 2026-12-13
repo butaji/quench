@@ -205,12 +205,11 @@ fn jumps_by_row_at(op: u16) -> bool {
 }
 
 /// Whether `kind` is opcode `op`'s plain row in any direction, read from its image (`RowKind::leaf`): its jump
-/// row with no target run, where `op` jumps by row; else its value row with no accumulator field at an unread,
-/// clear or set flag.
+/// row, where `op` jumps by row; else its value row with no accumulator field at an unread, clear or set flag.
 pub(crate) fn plain_row(kind: RowKind, op: u16) -> bool {
     use quench_runtime::vm::engine_types::LeafRow;
     match kind.leaf() {
-        Some(LeafRow::Jump { op: row, flag: FLAG_UNREAD, plain: true, .. }) => row == op && jumps_by_row_at(op),
+        Some(LeafRow::Jump { op: row, flag: FLAG_UNREAD, .. }) => row == op && jumps_by_row_at(op),
         Some(LeafRow::Generated { op: row, acc: ACC_NONE, flag: FLAG_UNREAD | FLAG_CLEAR | FLAG_SET }) => {
             row == op && !jumps_by_row_at(op)
         }
@@ -221,7 +220,7 @@ pub(crate) fn plain_row(kind: RowKind, op: u16) -> bool {
 /// Whether `kind` is a plain backward jump row (`plain_row` of its opcode, taken backward).
 pub(super) fn jump_row_backward(kind: RowKind) -> bool {
     use quench_runtime::vm::engine_types::LeafRow;
-    matches!(kind.leaf(), Some(LeafRow::Jump { backward: true, flag: FLAG_UNREAD, plain: true, .. }))
+    matches!(kind.leaf(), Some(LeafRow::Jump { backward: true, flag: FLAG_UNREAD, .. }))
 }
 
 /// Opcode `OP`'s steady row for a register pair no accumulator stands for (`specialize_register_operands`):

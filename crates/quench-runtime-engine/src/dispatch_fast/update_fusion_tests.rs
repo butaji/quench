@@ -97,7 +97,7 @@ fn an_update_fuses_with_the_jump_after_it() {
     let base = records.base();
     // SAFETY: `base` and the record after it are the two records of the view `records`.
     let (update, jump) = unsafe { (&*base, &*base.add(1)) };
-    let fused = update_fusion(base, update, jump, None).map(|(row, mode)| (row.kind(), mode));
+    let fused = update_fusion(base, update, jump).map(|(row, mode)| (row.kind(), mode));
     assert_eq!(
         fused,
         Some((
@@ -111,7 +111,7 @@ fn an_update_fuses_with_the_jump_after_it() {
         ))
     );
     assert!(
-        update_fusion(base, jump, jump, None).is_none(),
+        update_fusion(base, jump, jump).is_none(),
         "only an `IncDec` fuses with the jump after it"
     );
 }

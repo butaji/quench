@@ -47,8 +47,6 @@ pub struct LaneView {
     /// those records read them.
     #[cfg_attr(not(test), allow(dead_code))]
     pub vector_regions: Box<[VectorRegion]>,
-    /// The case chains whose head records name them (`case_chain`).
-    pub _case_chains: Box<[Box<dyn std::any::Any>]>,
     /// The record an activation starts at (`LaneView::start`): its first, or `prologue`
     /// while the JavaScript tier may claim the function (`LaneView::claim_for_tier`).
     pub start: std::cell::Cell<Ip>,
@@ -79,8 +77,6 @@ pub struct LaneView {
     /// The operator records whose proven form reads a register whose int32 fact is Stable (`BindingTime::Stable`), each with that proven handler and its
     /// checked form: what `retire_int_speculation` restores once an update overflowed one.
     pub int_speculating: Box<[(u32, LaneRow, LaneRow)]>,
-    /// The held back edges' `IncDec` records whose counter the kinds prove, with it and whether it is speculative (`int_steps`).
-    pub proven_counters: Box<[(u32, u16, bool)]>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub speculative_registers: Box<[u16]>,
 }

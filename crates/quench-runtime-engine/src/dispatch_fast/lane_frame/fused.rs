@@ -5,7 +5,6 @@
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use quench_runtime::staged::numeric::RelationValueOperation;
 
 /// The word a row's double result publishes where it may stay raw (`raw_result`): its raw bits, except a
 /// NaN, which keeps the canonical form `LaneFrame::write` gives it (its raw bits could fall in the boxed
@@ -30,30 +29,18 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
     /// `BACKWARD` is read only where `B` is a branch table (its entry edges, which no distance gives);
     /// any other jump `B` reads its direction from the record's `mode` (`MODE_BACKWARD`, which the
     /// installer set from the jump's distance), so `fused_row` names one record for both directions.
-    /// `FAMILY` is the pair's step family (`FUSED_PLAIN`, `FUSED_WINDOW` or `FUSED_TARGET`); its settings
+    /// `FAMILY` is the pair's step family (`FUSED_PLAIN` or `FUSED_WINDOW`); its settings
     /// are bits of the record's `mode` word, read at run time: `MODE_DEAD_FIRST` skips `A`'s register
     /// write (installed only where liveness proves `A`'s register dead and `B` does not name it);
     /// `raw_bit(0)` keeps `A`'s double result as its bits (`LaneFrame::raw_result`), which `B`, a Number
     /// operator, reads as its operand; `MODE_RAW_OUT` keeps `B`'s own double result raw for the next record.
-    /// `FUSED_TARGET` (a backward `B` whose target run holds: `PREFIX` (or none) then the test `TEST`):
-    /// the back edge's fuel check and the target run in this record (`target_run`), which continues at
-    /// the test's taken or fall-through edge. Any other family ignores `PREFIX` and `TEST`. `CMP`, where
-    /// not 0, fixes the test's comparison and operand form at install (`ComparisonCode::target`), so the
-    /// back edge runs that one test with no switch on the record's operator. A `FUSED_PLAIN` pair's
-    /// `CMP` may instead fix a `Binary` equality (`plain_equality`, `equality_fusion`): its operator and
-    /// operand form are the record's, so `A` runs its Number relation with no decode.
     #[inline(never)]
-    pub(crate) fn fused_rows<A: u16, B: u16, BACKWARD: bool, FAMILY: u8, TEST: u16, PREFIX: u16, CMP: u8>(cx, r, ip, i, view) {
+    pub(crate) fn fused_rows<A: u16, B: u16, BACKWARD: bool, FAMILY: u8>(cx, r, ip, i, view) {
         // Both rows of the pair come from one program: `A`'s opcode names the view its records
         // are dispatched from (`row_context`).
         let cx: *mut LaneContext = row_context::<A>(cx);
         // The settings word of this record (the pair's head), read before `B`'s record is named.
         let mode = i.mode;
-        // A proven loop step (`PROVEN_STEP` of `CMP`, `prove_loop_steps`): `A` is `i++` of a register the
-        // view's int32 kinds prove (`int_kinds`), read with no tag test, and the test's left operand is
-        // that register, whose new value this record holds. Its decrement flag is clear.
-        let proven = const { FAMILY == quench_runtime::staged::FUSED_TARGET && CMP & PROVEN_STEP != 0 };
-        #[allow(unused_assignments)] let mut held: u64 = 0;
         // Row `A` at flag `$flag`: a flagged row (`LaneFields::FLAG_ROLE`) reads its flag here,
         // from the record, rather than requickening (`generated_row`).
         macro_rules! step_a { ($flag:expr) => {{
@@ -64,50 +51,10 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
             let mut frame = row_frame::<A, ACC_NONE, { $flag }>(cx, r, ip, i, view);
             let raw_result = mode & quench_runtime::staged::raw_bit(0) != 0;
             frame.raw_result = raw_result;
-            if proven { frame.operands_int = true; }
-            // A fixed equality (`plain_equality`) is the Number relation its operator denotes (`binary_operation`), over the
-            // record's own operands: the operator and form are constants, so nothing is decoded. An int32 right constant
-            // is answered by the record's `mode` (`EQUALITY_IMMEDIATE_SHIFT`), as the formed compare jumps answer theirs.
-            let fixed = if const { plain_equality(FAMILY, CMP).is_some() } {
-                if const { matches!(fixed_equality(FAMILY, CMP).form, RightForm::Int32) } {
-                    frame.reads = frame.reads.with_immediate(Value::integer((mode >> EQUALITY_IMMEDIATE_SHIFT) as u32 as i32));
-                }
-                // The operand form is fixed too (`equality_fusion`): a register left, and a register, the record's int32
-                // constant (`mode`) or a pool constant right, stated so the step decodes no operand kind.
-                let left = Operand::register(i.b & Operand::PAYLOAD_MASK);
-                let right = match const { fixed_equality(FAMILY, CMP).form } {
-                    RightForm::Register => Operand::register(i.c & Operand::PAYLOAD_MASK),
-                    RightForm::Int32 => Operand::constant(0).expect("constant index 0 fits an operand"),
-                    RightForm::Constant => Operand(i.c),
-                };
-                let Some(number) = quench_runtime::staged::numeric::binary_operation(const { fixed_equality(FAMILY, CMP).operator }, i.a, left, right)
-                    else { unreachable!("a fixed equality is a Number relation") };
-                // An int32 constant compares int32s: any other left operand leaves at the miss.
-                let number = match number {
-                    quench_runtime::staged::NumberOperation::RelationValue(relation)
-                        if const { matches!(fixed_equality(FAMILY, CMP).form, RightForm::Int32) } =>
-                        quench_runtime::staged::NumberOperation::RelationValue(RelationValueOperation {
-                            domain: quench_runtime::staged::Domain::Int32, ..relation }),
-                    other => other,
-                };
-                quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::RELATION_VALUE }, _, _>(&mut stage, &mut frame, number)
-            } else {
-                Step::Unresolved
-            };
-            // A pair the fixed Number relation leaves (`x !== undefined`, a string) is `A`'s own row's, which decides
-            // any equality by its words (`generic::equality`); a leave made no effect.
-            let step = match fixed {
-                Step::Unresolved => {
-                    let fields = LaneFields::<A, { $flag }>(i);
-                    let Some(operation) = row_step!(decode A, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
-                    if const { plain_equality(FAMILY, CMP).is_some() } { frame.reads = Reads::of_jump(cx, None); }
-                    row_step!(LaneFields::<A>::OPCODE, &mut stage, &mut frame, operation)
-                }
-                step => step,
-            };
-            match step {
+            let fields = LaneFields::<A, { $flag }>(i);
+            let Some(operation) = row_step!(decode A, { $flag }, fields) else { sibling!(general_step_in_lane, r, ip, view) };
+            match row_step!(LaneFields::<A>::OPCODE, &mut stage, &mut frame, operation) {
                 Step::Value(value) => {
-                    held = value;
                     if const { !quench_runtime::staged::row_writes_result(LaneFields::<A>::OPCODE) } && mode & quench_runtime::staged::MODE_DEAD_FIRST == 0 {
                         r.set(i.a, raw_word(raw_result, value));
                     }
@@ -115,9 +62,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 Step::Control(_) | Step::Unresolved => sibling!(const { row_miss::<{ $flag }>(LaneFields::<A>::OPCODE) }.dispatch(), r, ip, view),
             }
         }}; }
-        if proven && LaneFields::<A>::FLAG_ROLE {
-            step_a!(FLAG_CLEAR)
-        } else if LaneFields::<A>::FLAG_ROLE {
+        if LaneFields::<A>::FLAG_ROLE {
             if i.imm() != 0 { step_a!(FLAG_SET) } else { step_a!(FLAG_CLEAR) }
         } else if const { FAMILY == quench_runtime::staged::FUSED_WINDOW } {
             step_a!(FLAG_WINDOW)
@@ -138,19 +83,7 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
             let mut frame = row_frame::<B, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             match row_step!(LaneFields::<B>::OPCODE, &mut stage, &mut frame, operation) {
                 Step::Control(LaneControl::Edge(Edge::Target)) => {
-                    if const { FAMILY == quench_runtime::staged::FUSED_TARGET } {
-                        if proven {
-                            // A register-constant test's int32 constant rides above the counter (`proven_step_word`).
-                            let held = if const { ComparisonCode::from_target_code(CMP & !PROVEN_STEP).is_constant() } {
-                                (held & u64::from(u32::MAX)) | (mode & !u64::from(u32::MAX))
-                            } else { held };
-                            target_run!(cx, r, ip, carried, PREFIX, NO_COPY, TEST, CMP & !PROVEN_STEP, held)
-                        } else {
-                            target_run!(cx, r, ip, carried, PREFIX, NO_COPY, TEST, { CMP & !PROVEN_STEP })
-                        }
-                    } else {
-                        resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, backward, carried, None))
-                    }
+                    resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, backward, carried, None))
                 }
                 Step::Control(LaneControl::Edge(Edge::Entry(k))) => resume!(cx, crate::dispatch_fast::take_jump(cx, r, unsafe { ip.add(1 + k as usize) }, backward, carried, None)),
                 Step::Control(LaneControl::Edge(Edge::Leave)) => unreachable!("a jump leaves no lane run"),
@@ -342,57 +275,14 @@ pub(crate) fn is_window_row(kind: RowKind, op: u16) -> bool {
 pub(crate) fn fused_row<const A: u16, const B: u16, const FAMILY: u8>(backward: bool) -> LaneRow {
     if const { quench_runtime::staged::wasm_branch_table(LaneFields::<B>::OPCODE) } {
         if backward {
-            lane_row!(fused_rows; A, B, true, FAMILY, B, quench_runtime::staged::NO_LINK, 0)
+            lane_row!(fused_rows; A, B, true, FAMILY)
         } else {
-            lane_row!(fused_rows; A, B, false, FAMILY, B, quench_runtime::staged::NO_LINK, 0)
+            lane_row!(fused_rows; A, B, false, FAMILY)
         }
     } else {
-        lane_row!(fused_rows; A, B, false, FAMILY, B, quench_runtime::staged::NO_LINK, 0)
+        lane_row!(fused_rows; A, B, false, FAMILY)
     }
 }
-
-/// The fixed equality `CMP` names in family `FAMILY` (`ComparisonCode::from_equality_code`): only a `FUSED_PLAIN` pair's `CMP` is one;
-/// a target run's `CMP` is its comparison (`ComparisonCode::target`).
-const fn plain_equality(family: u8, cmp: u8) -> Option<ComparisonCode> {
-    if family == quench_runtime::staged::FUSED_PLAIN {
-        ComparisonCode::from_equality_code(cmp)
-    } else {
-        None
-    }
-}
-
-/// `plain_equality` where it names one, read in the arm that only such an instance runs: every instance
-/// evaluates the arm's constants, so any other gives a placeholder no run reads.
-const fn fixed_equality(family: u8, cmp: u8) -> ComparisonCode {
-    match plain_equality(family, cmp) {
-        Some(fixed) => fixed,
-        None => ComparisonCode {
-            operator: 0,
-            form: RightForm::Register,
-        },
-    }
-}
-
-/// `Binary` then the truth jump `B` as one `FUSED_PLAIN` record, its equality fixed by `CMP` (`equality_fusion`).
-const fn equality_fused<const B: u16, const CMP: u8>() -> LaneRow {
-    lane_row!(
-        fused_rows;
-        quench_runtime::staged::BINARY_ROW,
-        B,
-        false,
-        quench_runtime::staged::FUSED_PLAIN,
-        B,
-        quench_runtime::staged::NO_LINK,
-        CMP
-    )
-}
-
-macro_rules! equality_table { ($jump:expr; $($code:literal)*) => { [$(equality_fused::<{ $jump as u16 }, $code>()),*] }; }
-/// The fused records of `Binary` then each truth jump (`EQUALITY_JUMP_ROWS`), indexed by `CMP` - 1.
-const EQUALITY_JUMPS: [[LaneRow; 12]; 2] = [
-    equality_table!(quench_runtime::staged::EQUALITY_JUMP_ROWS[0]; 1 2 3 4 5 6 7 8 9 10 11 12),
-    equality_table!(quench_runtime::staged::EQUALITY_JUMP_ROWS[1]; 1 2 3 4 5 6 7 8 9 10 11 12),
-];
 
 #[path = "fused/passes.rs"]
 mod passes;

@@ -33,9 +33,6 @@ pub(super) fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<
                 quench_runtime::staged::COMPARE_JUMP_ROW,
                 BACKWARD,
                 $flag,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK
             )
         };
     }
@@ -135,9 +132,6 @@ fn compare_instance<const BACKWARD: bool, const FLAG: u8>() -> LaneRow {
         quench_runtime::staged::COMPARE_JUMP_ROW,
         BACKWARD,
         FLAG,
-        quench_runtime::staged::NO_LINK,
-        quench_runtime::staged::NO_LINK,
-        quench_runtime::staged::NO_LINK
     )
 }
 
@@ -217,9 +211,6 @@ fn compare_jump_instances<const BACKWARD: bool>() -> [LaneRow;
                 quench_runtime::staged::COMPARE_JUMP_ROW,
                 BACKWARD,
                 $flag,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK,
-                quench_runtime::staged::NO_LINK
             )
         };
     }

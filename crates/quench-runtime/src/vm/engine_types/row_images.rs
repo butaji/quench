@@ -1,6 +1,6 @@
 //! Row kinds as combinator images (`quench_rows::RowImage`): a row's kind word packs what it composes. A row of an
-//! opcode's family is a `Leaf` of its opcode and form, a fused pair a `Pair`, a fused run a `Chain`, a kernel's
-//! head a `Kernel`, a row that proves a guard's fact an `Edge`; any other row is `Named` by a digest of its
+//! opcode's family is a `Leaf` of its opcode and form, a fused pair a `Pair`, a fused run a `Chain`, a row that
+//! proves a guard's fact an `Edge`; any other row is `Named` by a digest of its
 //! definition. The families are the engine's row macros (`lane_row!`), named here once.
 
 use crate::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
@@ -20,26 +20,16 @@ const LEAF_FAMILIES: [&[u8]; 4] = [
 const PAIR_FAMILY: &[u8] = b"fused_rows";
 /// The family of a fused run (`chain_rows`): its links, then its settings.
 const CHAIN_FAMILY: &[u8] = b"chain_rows";
-/// The heads of the kernel-shaped rows: a case chain's.
-const KERNEL_ROWS: [&[u8]; 1] = [b"case_chain_head"];
 /// The suffixes of a guard's edge rows: a miss, a first run, a refresh.
 const EDGE_SUFFIXES: [&[u8]; 3] = [b"_miss", b"_refresh", b"_first"];
 /// The family whose form is its accumulator field and site flag, packed exactly (`ACC`, `FLAG`: one byte each).
 const GENERATED_FAMILY: u8 = 0;
-/// The jump family (`row_jump`): its form is its direction, its flag, then a digest of its target-run links.
+/// The jump family (`row_jump`): its form is its direction, then its flag.
 const JUMP_FAMILY: u8 = 3;
 const FLAG_BITS: u32 = u8::BITS;
 const FLAG_MASK: u64 = u8::MAX as u64;
 /// Where a jump's flag sits in its form: past its direction bit.
 const JUMP_FLAG_SHIFT: u32 = 1;
-/// Where a jump's link digest starts in its form: past its direction bit and its flag.
-const JUMP_LINKS_SHIFT: u32 = JUMP_FLAG_SHIFT + FLAG_BITS;
-/// The bits of a jump's link digest: the rest of its form.
-const JUMP_LINK_BITS: u32 = LEAF_FORM_BITS - JUMP_LINKS_SHIFT;
-/// The parameters of a jump before its links: `BACKWARD`, `FLAG`.
-const JUMP_HEAD: usize = 2;
-/// The digest of a jump with no target run (`PREFIX`, `COPY` and `TEST` all `NO_LINK`).
-const PLAIN_JUMP_LINKS: u64 = jump_links(&[NO_LINK, NO_LINK, NO_LINK]);
 /// A chain link that is absent (`staged::NO_LINK`).
 const NO_LINK: u64 = crate::staged::NO_LINK as u64;
 
@@ -110,16 +100,10 @@ const fn leaf_form(family: u8, rest: &[u64]) -> u64 {
     if family == GENERATED_FAMILY {
         rest[0] << FLAG_BITS | rest[1]
     } else if family == JUMP_FAMILY {
-        rest[0]
-            | rest[1] << JUMP_FLAG_SHIFT
-            | jump_links(rest.split_at(JUMP_HEAD).1) << JUMP_LINKS_SHIFT
+        rest[0] | rest[1] << JUMP_FLAG_SHIFT
     } else {
         fit(digest(FNV_OFFSET_BASIS, rest), LEAF_FORM_BITS)
     }
-}
-
-const fn jump_links(links: &[u64]) -> u64 {
-    fit(digest(FNV_OFFSET_BASIS, links), JUMP_LINK_BITS)
 }
 
 const fn chain_image(params: &[u64]) -> RowImage {
@@ -153,9 +137,7 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
         return chain_image(params);
     }
     let named = digest(fnv_bytes(FNV_OFFSET_BASIS, name), params);
-    let shape = if position(&KERNEL_ROWS, name).is_some() {
-        Shape::Kernel
-    } else if is_edge(name) {
+    let shape = if is_edge(name) {
         Shape::Edge
     } else {
         Shape::Named
@@ -168,13 +150,8 @@ pub(super) const fn image_of(name: &[u8], params: &[u64]) -> RowImage {
 pub enum LeafRow {
     /// Opcode `op`'s generated row at accumulator field `acc` and site flag `flag`.
     Generated { op: u16, acc: u8, flag: u8 },
-    /// Opcode `op`'s jump row: its direction, its flag, and whether it runs no target links.
-    Jump {
-        op: u16,
-        backward: bool,
-        flag: u8,
-        plain: bool,
-    },
+    /// Opcode `op`'s jump row: its direction and its flag.
+    Jump { op: u16, backward: bool, flag: u8 },
     /// Opcode `op`'s row of another family (a protocol or returning row).
     Other { op: u16 },
 }
@@ -195,7 +172,6 @@ impl super::RowKind {
                 op,
                 backward: form & 1 != 0,
                 flag: ((form >> JUMP_FLAG_SHIFT) & FLAG_MASK) as u8,
-                plain: form >> JUMP_LINKS_SHIFT == PLAIN_JUMP_LINKS,
             },
             _ => LeafRow::Other { op },
         })

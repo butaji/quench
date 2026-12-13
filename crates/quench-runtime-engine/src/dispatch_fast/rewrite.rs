@@ -5,7 +5,6 @@
 //! crate does not compile.
 
 use super::*;
-use super::case_chain::requicken_chain;
 use quench_runtime::vm::engine_types::RowAuthority;
 
 /// The engine's claim, the crate's one (`RowAuthority::claim`).
@@ -78,9 +77,6 @@ pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow) {
         if current.kind() == lane_row!(loop_header_miss).kind() {
             let site = header_site_in_lane(ip);
             (*site).header_row.set(row);
-            return;
-        }
-        if requicken_chain(current, ip, row) {
             return;
         }
         // A record whose result carries flags keeps its edge's general step (`derive_lane_view`).

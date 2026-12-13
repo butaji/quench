@@ -292,7 +292,6 @@ mod allocation;
 pub use allocation::{Allocation, InlineEmpty};
 pub mod plan_fields;
 pub mod property;
-pub mod case_select;
 mod property_write;
 pub use property::{NoPlans, PropertyFrame};
 mod apart;

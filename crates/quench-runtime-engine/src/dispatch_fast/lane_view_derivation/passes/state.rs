@@ -27,7 +27,6 @@ pub(super) struct Specialized {
     pub(super) osr_rejections: Vec<(crate::compiled::RegionRejection, usize)>,
     pub(super) int_kinds: Option<int_kinds::IntKinds>,
     pub(super) int_speculating: Vec<(u32, LaneRow, LaneRow)>,
-    pub(super) proven_counters: Vec<(u32, u16, bool)>,
     pub(super) entries: Box<[u64]>,
     pub(super) returns_from_entry: bool,
 }
