@@ -64,6 +64,7 @@ use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
 use smallvec::SmallVec;
 pub(crate) mod closure_targets;
 pub(crate) mod rewrite;
+use rewrite::{requicken, requicken_at};
 use closure_targets::target_entry;
 pub(crate) mod window_records;
 use window_records::{WindowRecord, window_local_handler, window_record};
