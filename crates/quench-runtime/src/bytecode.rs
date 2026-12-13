@@ -207,7 +207,7 @@ macro_rules! opcodes {
                     $(Self::$name => crate::native_js_operation_entry::<{ Self::$name as usize }>),+
                 }
             }
-            const EFFECTS: [Effect; Self::COUNT] = [$($effect),+];
+            const EFFECTS: [Effects; Self::COUNT] = [$($effect),+];
             const RESULT_LAYOUTS: [ResultLayout; Self::COUNT] = [$(
                 opcodes!(@result $result)),+
             ];
@@ -228,13 +228,13 @@ macro_rules! opcodes {
                 opcodes!(@js $($js_denotation)?)),+
             ];
 
-            #[inline(always)] pub(crate) const fn effect(self) -> Effect {
+            #[inline(always)] pub(crate) const fn effect(self) -> Effects {
                 Self::EFFECTS[self as usize]
             }
 
             /// Whether the opcode's row may write a record of the heap (its effect class).
             #[inline(always)] pub const fn writes_heap(self) -> bool {
-                self.effect().contains(Effect::WRITES_HEAP)
+                self.effect().writes_heap()
             }
 
             #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {
@@ -353,6 +353,7 @@ pub mod unfold;
 pub use this_reads::activation_reads_this;
 mod written_once;
 
+pub(crate) use crate::staged::effects::Effects;
 #[path = "bytecode/layouts.rs"]
 mod layouts;
 pub use layouts::*;
