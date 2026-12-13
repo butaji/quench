@@ -37,7 +37,7 @@ pub fn execute_bytes(
         input,
         source_name,
         script_args,
-        mode.activate(),
+        mode.install_process_mode(),
         Teardown::Free,
     )
 }
@@ -63,7 +63,7 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
         println!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     };
-    let mode = mode.activate();
+    let mode = mode.install_process_mode();
     let entry = remaining.split_first();
     let script_args = entry.map_or(&[][..], |(_, tail)| tail);
     for (index, code) in evals.iter().enumerate() {

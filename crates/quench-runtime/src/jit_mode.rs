@@ -109,7 +109,7 @@ impl JitMode {
     }
 
     /// Install the process tier policy and derive the engine mode from the same selection.
-    pub fn activate(self) -> ExecutionMode {
+    pub fn install_process_mode(self) -> ExecutionMode {
         self.set_process_mode();
         self.execution_mode()
     }
