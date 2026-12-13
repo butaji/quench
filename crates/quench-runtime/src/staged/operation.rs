@@ -120,7 +120,7 @@ impl<W, P> Operation<W, P> {
 
     /// Whether an opcode index is the plain call `encode_call` writes: the stop the inliner takes
     /// over once the call site is hot.
-    #[inline(always)]
+    #[inline]
     pub const fn is_call_index(opcode: u16) -> bool {
         opcode == super::CALL_ROW
     }

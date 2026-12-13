@@ -70,7 +70,7 @@ pub struct Access {
 
 impl Access {
     /// This access, of the word that holds `property` (`Access::property`).
-    #[inline(always)]
+    #[inline]
     pub const fn holding(self, property: Option<u32>) -> Access {
         Access { property, ..self }
     }

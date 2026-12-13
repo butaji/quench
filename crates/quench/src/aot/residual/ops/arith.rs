@@ -178,7 +178,8 @@ pub(in crate::aot::residual) fn numeric(operator: u32, kind: &Val) -> Val {
         // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`); a
         // binary64 Number-or-absent holds `null` apart (`closed_code::NULL_NUMBER`), which the row reads as 0
         // (`absence`).
-        Val::Optional(..) | Val::NumberOptional(_)
+        // `undefined` itself, read by such an operator, is its NaN.
+        Val::Optional(..) | Val::NumberOptional(_) | Val::Undefined
             if !by_identity.iter().any(|op| *op as u32 == operator) =>
         {
             Val::Number
@@ -248,11 +249,13 @@ fn as_number(operator: u32, kind: Val, other: &Val) -> Val {
     }
 }
 
-/// Whether `+` with `other` adds `kind` as a Number: `kind` may be absent and `other` is a Number.
+/// Whether `+` with `other` adds `kind` as a Number: `kind` may be absent (or is `undefined`) and `other` is a Number,
+/// not a string (whose StringToNumber `numeric` reads for the other operators).
 fn adds_to_number(operator: u32, kind: &Val, other: &Val) -> bool {
     operator == B::Addition as u32
-        && kind.may_be_absent()
+        && (kind.may_be_absent() || *kind == Val::Undefined)
         && !matches!(other, Val::Date)
+        && !other.string()
         && numeric(B::Subtraction as u32, other).rank().is_some()
 }
 

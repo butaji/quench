@@ -39,7 +39,7 @@ impl Vm {
     }
 
     /// The heap as a tier reads it: queries only, no writer.
-    #[inline(always)]
+    #[inline]
     pub fn heap_reads(&self) -> HeapReads<'_> {
         HeapReads(&self.heap)
     }
@@ -367,7 +367,7 @@ impl<'a> FactWatch<'a> {
         code.hold_roots(roots, self.heap)
     }
     /// A watch over `heap`, for the runtime's own publications.
-    #[inline(always)]
+    #[inline]
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn of(heap: &'a mut Heap) -> Self {

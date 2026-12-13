@@ -201,7 +201,7 @@ pub struct LoopTier {
     /// Entries the guards declined: each paid for the entry's guards and ran no iteration.
     pub declined: u32,
     /// Each operation the code left at, with its leaves so far; and those whose int32
-    /// speculation the next compilation drops (`lane_region`'s `generic`), sorted.
+    /// speculation the next compilation drops, sorted.
     pub leaves: Vec<(usize, u16)>,
     pub widened: Vec<usize>,
     /// The element reads among them that left again as Numbers, which the next compilation reads untyped.

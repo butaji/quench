@@ -4,7 +4,7 @@ use super::*;
 
 impl Heap {
     /// Counts collections; a slot index names the same cell for as long as this is unchanged.
-    #[inline(always)]
+    #[inline]
     pub fn collection_epoch(&self) -> u64 {
         self.collections
     }
@@ -56,7 +56,7 @@ impl Heap {
             .set(self.collect_at.get().min(self.allocated));
     }
     /// The weight charged since the heap began: unchanged across a call that allocated nothing.
-    #[inline(always)]
+    #[inline]
     pub fn allocated_weight(&self) -> usize {
         self.allocated
     }

@@ -77,7 +77,7 @@ fn body_construct(cx: *mut LaneContext, call: &BodyCall, moved: &mut bool) -> u6
 }
 
 /// Whether the lane admits a body's construction: it activates script calls and constructs in
-/// place, no construction or `with` scope is open, and no collection is due.
+/// place, no construction is open, and no collection is due.
 fn construct_admitted(cx: *mut LaneContext, vm: &Vm) -> Result<(), u64> {
     if !quench_runtime::staged::call_construct::concrete_admits_construct_run(
         unsafe { (*cx).script_calls },
@@ -89,9 +89,6 @@ fn construct_admitted(cx: *mut LaneContext, vm: &Vm) -> Result<(), u64> {
         vm.call.construct_target.is_some(),
     ) {
         return Err(miss(vm, Miss::Busy));
-    }
-    if vm.scope.with_entered {
-        return Err(miss(vm, Miss::WithScope));
     }
     if vm.collection_due() {
         return Err(miss(vm, Miss::Busy));

@@ -39,13 +39,13 @@ pub const CONTEXT_LEAF: LeafForm = 3;
 pub const THIS_LEAF: LeafForm = 4;
 
 /// Whether a leaf of `form` runs with its receiver bound (`THIS_LEAF`, `CONTEXT_LEAF`).
-#[inline(always)]
+#[inline]
 pub const fn binds_this(form: LeafForm) -> bool {
     form == CONTEXT_LEAF || form == THIS_LEAF
 }
 
 /// Whether a leaf of `form` runs in its own environment (`CAPTURE_LEAF`, `CONTEXT_LEAF`).
-#[inline(always)]
+#[inline]
 pub(crate) const fn swaps_env(form: LeafForm) -> bool {
     form == CONTEXT_LEAF || form == CAPTURE_LEAF
 }

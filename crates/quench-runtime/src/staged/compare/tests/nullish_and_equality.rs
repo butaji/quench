@@ -41,7 +41,7 @@ fn an_equality_the_words_decide_jumps_without_the_vm() {
 /// frame with no VM leaves the row to the interpreter.
 #[test]
 fn an_equality_the_words_leave_is_the_vms_decision() {
-    let pair = [Value::number(1.5), Value::number(2.5)];
+    let pair = [Value::number(1.5), Value::TRUE];
     let comparison = Comparison::Equality {
         strict: false,
         negated: true,

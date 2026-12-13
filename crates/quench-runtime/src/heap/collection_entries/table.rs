@@ -44,7 +44,7 @@ impl<T> Table<T> {
         (wanted * per_slot).next_multiple_of(ALLOCATOR_GRANULE) / per_slot
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) fn len(&self) -> usize {
         self.len as usize
     }

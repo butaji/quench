@@ -229,7 +229,7 @@ impl ShapeFacts {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub(in crate::vm) fn is_dictionary(self) -> bool {
         self.0 & Self::DICTIONARY_MASK != 0
     }

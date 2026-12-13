@@ -51,17 +51,17 @@ pub trait MatchStage: crate::projection::Sealed {
 /// body is compiled into that stage and stays `#[inline(always)]`; the bodies read only their arguments.
 macro_rules! scalar_match_ops {
     () => {
-        #[inline(always)]
+        #[inline]
         fn at_start(&mut self, position: usize) -> bool {
             position == 0
         }
 
-        #[inline(always)]
+        #[inline]
         fn equal(&mut self, left: usize, right: usize) -> bool {
             left == right
         }
 
-        #[inline(always)]
+        #[inline]
         fn before(&mut self, left: usize, right: usize) -> bool {
             left < right
         }
@@ -76,7 +76,7 @@ macro_rules! scalar_match_ops {
             !flag
         }
 
-        #[inline(always)]
+        #[inline]
         fn differ(&mut self, left: bool, right: bool) -> bool {
             left != right
         }

@@ -257,7 +257,7 @@ pub trait PlanSource {
     /// lane record's hint and its site's second entry): the guard an exact shape's compare
     /// (`IcOp::GuardShape`), or a layout id's that proves the form too (`IcOp::GuardFormed`); each form
     /// the storage form its site fixed (`Form::Either` where it fixed none); `None` where it holds none.
-    #[inline(always)]
+    #[inline]
     fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> {
         None
     }

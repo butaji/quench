@@ -405,7 +405,7 @@ pub(super) struct IndexStore {
 
 impl IndexStore {
     /// Whether storing `value` changes the slot (`exec_finish` decides that a store is made).
-    #[inline(always)]
+    #[inline]
     fn changes(self, value: usize) -> bool {
         self.held != Some(value)
     }

@@ -32,17 +32,17 @@ impl Languages {
     pub const EMPTY: Self = Self(0);
 
     /// The set holding only `kind`.
-    #[inline(always)]
+    #[inline]
     pub const fn of(kind: ValueType) -> Self {
         Self(1 << kind as u16)
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn bits(self) -> u16 {
         self.0
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn from_bits(bits: u16) -> Self {
         Self(bits)
     }
@@ -52,7 +52,7 @@ impl Languages {
         self.0 & Self::of(kind).0 != 0
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
@@ -118,7 +118,7 @@ impl Type {
 
     /// The set of language types `bits` names (`language` bits, joined): a declared type
     /// (`Function::declared_parameters`).
-    #[inline(always)]
+    #[inline]
     pub const fn languages(bits: u16) -> Self {
         Self(TypeKind::Language(bits))
     }
@@ -147,7 +147,7 @@ impl Type {
     /// proved on every incoming edge.
     /// This fact lasts only within a layout-preserving, no-safepoint region;
     /// feedback alone and canonical tagged bits cannot establish it.
-    #[inline(always)]
+    #[inline]
     pub const fn direct_object(shape: u32) -> Self {
         Self(TypeKind::DirectObjectShape { shape, nullish: 0 })
     }
@@ -218,7 +218,7 @@ impl Type {
     /// A closure admitted against this region's program, function index and realm.
     /// Unlike identity, this admits distinct environments of the same body. It is
     /// local to the active program/realm and cannot cross a safepoint or reentry.
-    #[inline(always)]
+    #[inline]
     pub const fn function_body(function: u32) -> Self {
         Self(TypeKind::FunctionBody(function))
     }

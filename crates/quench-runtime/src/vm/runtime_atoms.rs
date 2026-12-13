@@ -1,17 +1,6 @@
-//! The runtime's atom table (`RuntimeAtoms`) and the seed of each VM's random state.
+//! The runtime's atom table (`RuntimeAtoms`).
 
 use super::*;
-
-/// A fresh seed for `Math.random`'s xorshift state, from the process's random hash keys (which
-/// the standard library draws from the OS): each VM, like each Node process, has its own
-/// sequence. The state must not be zero, which xorshift never leaves.
-pub(in crate::vm) fn fresh_random_seed() -> u64 {
-    use std::hash::BuildHasher as _;
-    if let Some(seed) = crate::clock::fixed_random_seed() {
-        return seed;
-    }
-    std::collections::hash_map::RandomState::new().hash_one(crate::clock::system_now()) | 1
-}
 
 pub const ROOT_FUNCTION_ID: u32 = 0;
 

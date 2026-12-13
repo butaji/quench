@@ -290,7 +290,7 @@ fn write_records<T, const CAPACITY: usize, const HOLE: usize>(
     space: &records::RecordSpace<T, CAPACITY, HOLE>,
     mut write: impl FnMut(&mut Writer, &T) -> SnapshotResult<()>,
 ) -> SnapshotResult<()> {
-    writer.len(space.live_count());
+    writer.len(space.initialized_count());
     let mut result = Ok(());
     space.for_each_live(|id, record| {
         if result.is_ok() {

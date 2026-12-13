@@ -295,7 +295,7 @@ impl LaneStack {
     /// activation, reads the call record and caller registers its trampoline holds, as
     /// `PreparedShape::of`'s record names them. An in-lane array step's callback
     /// (`steps_return`), whose caller base word is its step's index, reads as the
-    /// `Completion::ArrayStep` record `lane_begin_array_iteration` pushed before, with the call
+    /// `Completion::ArrayStep` record pushed before, with the call
     /// record, caller registers and base its step holds. Its caller registers are the next
     /// plain activation's window where one remains below. The one definition the walk, the
     /// innermost's read, the pop and the spill share.

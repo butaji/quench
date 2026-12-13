@@ -87,7 +87,7 @@ impl Activation {
             kind,
         }
     }
-    #[inline(always)]
+    #[inline]
     fn kind_mut(&mut self) -> &mut ActivationKind {
         &mut self.kind
     }
@@ -115,7 +115,7 @@ impl Activation {
 
     /// The prefix's WINDOW word as it stands, which a return hands the lane stack's values to
     /// free the window if the stack holds it (`LaneValues::release_window`).
-    #[inline(always)]
+    #[inline]
     pub(crate) fn window_word(&self) -> usize {
         self.window
     }

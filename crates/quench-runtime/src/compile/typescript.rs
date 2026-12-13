@@ -448,6 +448,11 @@ pub(super) fn element_languages(ty: &TSType<'_>, names: &TypeNames<'_>) -> u16 {
                 set | tuple_element_languages(element, names)
             })
         }
+        // A labelled rest element, `...tail: T[]`, is the rest of a named member.
+        TSType::TSNamedTupleMember(member) => member
+            .element_type
+            .as_ts_type()
+            .map_or(DECLARED_ANY, |element| element_languages(element, names)),
         TSType::TSTypeReference(reference) => {
             match (&reference.type_name, reference.type_arguments.as_deref()) {
                 (TSTypeName::IdentifierReference(name), Some(arguments))

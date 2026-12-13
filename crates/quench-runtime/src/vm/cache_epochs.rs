@@ -38,13 +38,13 @@ pub struct CacheEpochs {
 
 impl CacheEpochs {
     /// A collection finished: every cache keyed on `gc` retires.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn bump_gc(&mut self) {
         self.gc += 1;
     }
 
     /// The field cache table moved: every pointer into it is stale.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn bump_field_entries(&mut self) {
         self.field_entries += 1;
     }

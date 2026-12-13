@@ -2,18 +2,19 @@ use crate::{Engine, ExecutionMode, Runtime, bytecode::Op, test_host::TestHost};
 
 #[test]
 fn a_rejected_construct_in_a_lazily_parsed_body_fails_at_load() {
-    // A decorator inside a function's body is released with that body; its check finds it,
-    // so the program's load reports it rather than the first call.
+    // A decorator admission leaves (an anonymous class's, a private key's) inside a function's
+    // body is released with that body; its check finds it, so the program's load reports it
+    // rather than the first call. A named class's decorators lower (`admit::decorated_class`).
     assert!(
         Engine::specialize_typescript(
-            "function f() { @dec class C {} return C; }\nf();",
+            "function f() { const C = @dec class {}; return C; }\nf();",
             "lazy-decorator.cts"
         )
         .is_err()
     );
     assert!(
         Engine::specialize_typescript(
-            "function f() { const g = () => { @dec class D {} }; }",
+            "function f() { const g = () => { class Box { @log #hidden() {} } }; }",
             "lazy-arrow.cts"
         )
         .is_err()

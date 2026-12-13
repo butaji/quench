@@ -255,7 +255,7 @@ pub type Ip = *const LaneInstruction;
 
 impl LaneInstruction {
     /// The handler the lane dispatches the record to.
-    #[inline(always)]
+    #[inline]
     pub fn handler(&self) -> *const () {
         self.handler
     }
@@ -400,14 +400,14 @@ impl Miss {
 /// Reads and writes of the head's fields go through the head (`JsStepDispatch::head`).
 impl Deref for JsStepDispatch {
     type Target = JsStepHead<Value>;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &JsStepHead<Value> {
         &self.head
     }
 }
 
 impl DerefMut for JsStepDispatch {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut JsStepHead<Value> {
         &mut self.head
     }

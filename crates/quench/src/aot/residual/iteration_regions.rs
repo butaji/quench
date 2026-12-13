@@ -223,14 +223,6 @@ fn all_stores(
     }
 }
 
-/// Whether every path from `pc` writes `slot` before reading it.
-fn dead_at(program: &ResidualProgram, code: &[WideInstruction], pc: usize, slot: Register) -> bool {
-    match pc.checked_sub(1) {
-        Some(before) => super::split_fold::dead_after(program, code, before, slot),
-        None => false,
-    }
-}
-
 /// The frame slots an instruction of `span` writes, of the `slots` a state holds: every local where one stores a local.
 fn written_slots(
     code: &[WideInstruction],
@@ -262,7 +254,7 @@ fn owns_iterations(
     };
     let written = written_slots(code, (head, latch), at_head.len(), registers);
     let live = |slot: usize| match Register::try_from(slot) {
-        Ok(register) if slot < registers => !dead_at(program, code, head, register),
+        Ok(register) if slot < registers => !super::split_fold::dead_at(program, code, head, register),
         _ => true,
     };
     let carried = at_head

@@ -130,7 +130,7 @@ pub(super) unsafe fn read_exact_slot(
 
 /// Whether a store that `widened` its slot's owner is left to the caller: a native-preserving
 /// store declines it.
-#[inline(always)]
+#[inline]
 pub(super) fn declines_widening(widened: bool, layout: PropertyStoreLayout) -> bool {
     widened && layout == PropertyStoreLayout::PreserveNative
 }

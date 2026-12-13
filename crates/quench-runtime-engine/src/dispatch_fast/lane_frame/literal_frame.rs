@@ -11,7 +11,7 @@ macro_rules! value_frame_steps {
         type Fact = Boxing;
         type Control = LaneControl;
 
-        #[inline(always)]
+        #[inline]
         fn fact(&self, _register: Register) -> Boxing {
             Boxing::Value
         }
@@ -42,7 +42,7 @@ macro_rules! value_frame_steps {
             LaneControl::branch(condition)
         }
 
-        #[inline(always)]
+        #[inline]
         fn jump(&mut self, _stage: &mut Concrete) -> LaneControl {
             LaneControl::Edge(Edge::Target)
         }
