@@ -360,3 +360,6 @@ fn library_members_are_stable_and_have_no_private_global_aliases() {
         print(abs(-8), math.abs(-8), type(coroutine.wrap), type(utf8.codes))
     "#);
 }
+
+#[path = "differential/prelude.rs"]
+mod prelude;

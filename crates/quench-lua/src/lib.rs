@@ -16,6 +16,14 @@ use std::process::ExitCode;
 /// through this front-end.
 pub const SOURCE_EXTENSION: &str = "lua";
 
+/// The marker that opens the chunk name of a chunk loaded from a file (lua5.4 `@path`).
+pub const FILE_CHUNK_PREFIX: &str = "@";
+
+/// The chunk name of the Lua file at `path`: its error locations show `path` as given.
+pub fn file_chunk_name(path: &str) -> String {
+    format!("{FILE_CHUNK_PREFIX}{path}")
+}
+
 const USAGE: &str = "usage: quench-lua [--no-jit|--b-jit|--u-jit] [-e CODE] [SCRIPT [ARGS...]]";
 
 /// A Lua run's heap pacing: memory-first, which collects young objects every sixty-fourth of a
@@ -92,7 +100,7 @@ fn execute_file(path: &str, script_args: Vec<String>, mode: ExecutionMode) -> Re
     let source_name = if path == "-" {
         "=stdin".to_owned()
     } else {
-        format!("@{path}")
+        file_chunk_name(path)
     };
     execute_chunk(
         &bytes,

@@ -26,6 +26,7 @@
 //! element an earlier iteration of the same chunk stores shortens the chunk below that
 //! distance. Chunks also end at the run's safepoint (`script_below_floor`).
 use super::*;
+use crate::dispatch_fast::rewrite;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::staged::meaning_facts as facts;
 
@@ -225,7 +226,7 @@ impl LoopKernel {
     /// site, if it has one: the tiers take the loop from here on.
     fn stand_down(&self, base: Ip, ip: Ip) {
         // SAFETY: as `requicken_at`; the record holds this kernel, in the view `base` starts.
-        unsafe { set_record_row(base, ip, self.original.get()) };
+        unsafe { rewrite::live(base, ip, self.original.get()) };
         let site = self.parked.replace(std::ptr::null());
         if !site.is_null() {
             // SAFETY: the site is its view's (`install_loop_kernels`), which outlives the kernel, and
@@ -280,7 +281,7 @@ pub(crate) fn install_loop_kernels(
         ) else {
             continue;
         };
-        records[header].set_row(lane_row!(loop_kernel_head));
+        rewrite::draft(&mut records[header], lane_row!(loop_kernel_head));
         records[header].call_link.set(kernel.slot);
         kernel.parked.set(parked_site(loops, backedge));
         kernels.push(kernel);

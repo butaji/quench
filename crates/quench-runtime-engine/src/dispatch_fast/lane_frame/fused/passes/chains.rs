@@ -5,6 +5,7 @@ use super::*;
 
 use super::pairs::table_bits;
 use super::raw::{chain_link_raw, jump_targets, raw_out_link};
+use crate::dispatch_fast::rewrite;
 
 macro_rules! link {
     ($chain:expr, $k:literal) => {
@@ -153,7 +154,7 @@ pub(crate) fn fuse_chains(
             pc,
             chain,
         );
-        records[pc].set_row(row);
+        rewrite::draft(&mut records[pc], row);
         records[pc].mode = mode;
         fused_records.push((pc, pc + length - 1));
     }

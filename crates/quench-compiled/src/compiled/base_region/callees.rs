@@ -92,11 +92,10 @@ fn immediate(value: quench_runtime::value::Value) -> Option<quench_runtime::valu
 
 /// The constant-pool indexes `instruction` may name: a loaded constant and its constant operands.
 fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
-    use quench_runtime::bytecode::OperandKind;
     let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
         .map(|(_, index)| index);
     let operand = |operand: quench_runtime::bytecode::Operand| {
-        (operand.kind() == Some(OperandKind::Constant)).then(|| usize::from(operand.payload()))
+        operand.constant_index().map(usize::from)
     };
     let binary = super::super::meaning_compiled::is_binary_arithmetic(instruction)
         || quench_runtime::staged::meaning_facts::is_compare_jump_operation(

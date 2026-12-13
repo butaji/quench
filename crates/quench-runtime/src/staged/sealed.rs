@@ -6,6 +6,7 @@
 //! must be told apart (a union of classes) holds its class in its first word, read and written as a
 //! field. Every tier that keeps an object in this layout lowers through these rows.
 
+use super::machine::Staged;
 use super::Stage;
 use super::machine::{Lane, MachineScalar, Unary};
 use super::region::Region;
@@ -99,7 +100,7 @@ pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     base: <S as Stage>::Word,
     index: <S as Stage>::Word,
 ) -> <S as Stage>::Word {
-    let wide = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
+    let wide = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }
 
@@ -111,7 +112,7 @@ pub fn element_signed<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     base: <S as Stage>::Word,
     index: <S as Stage>::Word,
 ) -> <S as Stage>::Word {
-    let wide = stage.raw_unary(Unary::SignExtend(Lane::I64), index);
+    let wide = stage.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }
 

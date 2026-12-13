@@ -113,19 +113,9 @@ pub(super) fn returns_in_lane(instruction: WideInstruction) -> bool {
 
 /// Whether a lane run of `instruction` could write `register`.
 pub(super) fn writes_in_lane(instruction: WideInstruction, register: u16) -> bool {
-    let op = instruction.op();
-    let result = matches!(
-        op.field_layout(InstructionField::A),
-        FieldLayout::ResultRegister | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister
-    ) && instruction.a() == register;
-    let optional = op.field_layout(InstructionField::B) == FieldLayout::OptionalRegister
-        && instruction
-            .b()
-            .checked_sub(quench_runtime::bytecode::OPTIONAL_REGISTER_BIAS)
-            == Some(register);
-    let filled = quench_runtime::staged::wasm_fill_registers(op)
-        && (instruction.b()..instruction.b().saturating_add(instruction.c())).contains(&register);
-    result || optional || filled
+    instruction
+        .written_registers()
+        .any(|written| written == register)
 }
 
 /// The row of a returning record of `kind` (`returning_kind`) in a view that has no leaf form:

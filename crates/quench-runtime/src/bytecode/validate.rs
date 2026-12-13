@@ -1,6 +1,7 @@
 #[path = "activation_layout.rs"]
 mod activation_layout;
 use super::control_flow::instruction_at;
+use crate::bytecode::OperandRef;
 use super::{
     FieldBase, FieldLayout, ImmediateLayout, InstructionField, Operand, OperandKind, REGISTER_MASK,
     Register, ResidualProgram, Traits,
@@ -32,11 +33,11 @@ fn operand_in_bounds(
     fields: usize,
 ) -> bool {
     let operand = Operand(operand);
-    match operand.kind() {
-        Some(OperandKind::Register) => register_in_bounds(operand.payload(), registers, 0),
-        Some(OperandKind::Constant) => usize::from(operand.payload()) < constants,
-        Some(OperandKind::Field) => usize::from(operand.payload()) < fields,
-        Some(OperandKind::Local) => operand.payload() < locals,
+    match operand.decode() {
+        Some(OperandRef::Register(register)) => register_in_bounds(register, registers, 0),
+        Some(OperandRef::Constant(index)) => usize::from(index) < constants,
+        Some(OperandRef::Field(index)) => usize::from(index) < fields,
+        Some(OperandRef::Local(slot)) => slot < locals,
         None => false,
     }
 }

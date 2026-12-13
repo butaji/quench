@@ -133,6 +133,7 @@ pub use control_flow::{
 };
 pub use instruction::Instr;
 pub use instruction::WideInstruction;
+pub use instruction::WrittenRegisters;
 pub(crate) use numeric_ops::specialized_numeric_op;
 pub use register_list::{ARRAY_LITERAL_WINDOW, RegisterList};
 pub const RETURN_REGISTER: Register = 1 << 15;
@@ -350,7 +351,7 @@ pub(crate) use flow_view::used_registers;
 mod operands;
 mod validate;
 pub use operands::{
-    ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
+    ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, OperandRef, REGISTER_MASK,
     RegisterWindow, SET_THIS_REGISTER,
 };
 mod this_reads;

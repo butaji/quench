@@ -4,8 +4,9 @@
 //! text or name decides it.
 
 use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
+use crate::bytecode::OperandRef;
 use super::*;
-use crate::bytecode::{Atom, FieldBase, Operand, OperandKind, RETURN_REGISTER, Register};
+use crate::bytecode::{Atom, FieldBase, Operand, RETURN_REGISTER, Register};
 use crate::staged::meaning_facts::{ValueStep, value_step};
 use crate::staged::{Arguments, Callee, DecodeContext, Invocation, Operation, Receiver};
 
@@ -82,9 +83,9 @@ impl CopyWithinBody {
     }
 
     fn operand(&self, operand: Operand) -> BodyValue {
-        match operand.kind() {
-            Some(OperandKind::Register) => self.value(operand.payload()),
-            Some(OperandKind::Local) => self.local(operand.payload()),
+        match operand.decode() {
+            Some(OperandRef::Register(register)) => self.value(register),
+            Some(OperandRef::Local(slot)) => self.local(slot),
             _ => BodyValue::Other,
         }
     }

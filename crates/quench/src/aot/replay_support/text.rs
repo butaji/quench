@@ -177,7 +177,33 @@ fn is_ascii(bytes: &[u8]) -> bool {
 }
 
 /// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
-const UNDEFINED_WORD: usize = 1;
+pub(crate) const UNDEFINED_WORD: usize = 1;
+
+/// The text of the string value word `string`: its bytes, or what `undefined` and `null` read as.
+///
+/// # Safety
+/// A word above `UNDEFINED_WORD` must address a string value: its length word, then that many bytes.
+pub(crate) unsafe fn string_text<'a>(string: *const u8) -> &'a [u8] {
+    match string as usize {
+        0 => b"null",
+        UNDEFINED_WORD => b"undefined",
+        // SAFETY: the caller's contract.
+        _ => unsafe {
+            let count = string.cast::<usize>().read_unaligned() & !STRING_NON_ASCII;
+            core::slice::from_raw_parts(string.add(STRING_LENGTH_BYTES), count)
+        },
+    }
+}
+
+/// Appends the text of the string value word `string` (`String(value)` of a string, `undefined` or `null`).
+///
+/// # Safety
+/// `string_text`'s contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_text_string_value(string: *const u8) {
+    // SAFETY: the caller's contract.
+    text_append(unsafe { string_text(string) });
+}
 
 /// The order of the string values at `left` and `right` by their UTF-16 units (ECMA-262 IsLessThan of two strings):
 /// -1, 0 or 1. Their UTF-8 bytes order as their code points do, so the order is the first differing code point's, by

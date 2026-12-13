@@ -23,6 +23,14 @@ use crate::typed_ir::Type;
 /// The analysis half of the Emit projection: every row run on abstract words (`abstract_stage`).
 #[cfg(not(stencil_build))]
 pub mod abstract_frame;
+pub mod closed_access;
+pub mod closed_numbers;
+pub mod emitted_words;
+pub mod emit_stage_rules;
+pub mod scalar_stage_rules;
+pub mod wasm_instance_rules;
+pub mod wasm_gc_rules;
+pub mod wasm_table_rules;
 #[cfg(not(stencil_build))]
 pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
@@ -38,6 +46,7 @@ pub mod abstract_objects;
 #[cfg(not(stencil_build))]
 pub mod abstract_program;
 #[cfg(not(stencil_build))]
+pub mod abstract_host;
 pub mod abstract_realm;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
@@ -292,8 +301,6 @@ mod guard;
 #[cfg(not(stencil_build))]
 pub mod int32;
 pub mod poll;
-/// The residual image's dynamic word (`aot::residual`): boxing and tag rows.
-pub mod residual_word;
 mod steps;
 pub mod value;
 pub use apart::step_apart;
@@ -301,8 +308,8 @@ mod control;
 mod generic;
 #[allow(unused_imports)]
 pub use steps::{
-    RowStep, row_step, step, step_arith, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
-    step_literal, step_local, step_names, step_number, step_of, step_out_of_line, step_property,
+    RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
+    step_literal, step_local, step_names, step_number, step_number_of, step_of, step_out_of_line, step_property,
     step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,

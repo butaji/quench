@@ -47,7 +47,7 @@ pub struct Abstract {
     /// The program's objects (`abstract_objects`).
     pub(super) objects: super::abstract_objects::Objects,
     /// How many times each cell grew: past `WIDENING_ROUNDS` a growing cell holds any word.
-    rounds: HashMap<Cell, u8>,
+    rounds: crate::dataflow::Widening<Cell>,
     /// The program's bindings (`abstract_bindings`).
     bindings: super::abstract_bindings::Bindings,
     /// The relation the running row compared and did not decide, for its jump (`refine`).
@@ -61,6 +61,9 @@ pub struct Abstract {
     speculate: bool,
     /// Whether the running row assumed such a step (`Abstract::speculated`).
     speculated: bool,
+    /// The global names the host of a closed program binds, sorted (`Abstract::close_host`): a
+    /// read of a name neither the program nor the host binds raises.
+    pub(super) host_names: Option<Vec<Box<str>>>,
 }
 
 crate::projection!(Abstract => Emit);
@@ -69,6 +72,15 @@ impl Abstract {
     /// The stage of an open-world solve of one function, as the interpreter runs it: the heap and
     /// every callee are the rest of the program's, so every load and every call result is any
     /// word (`escape`). With `speculate`, counter steps are Stable int32 facts (`speculate`).
+    /// The stage of a closed program whose host binds exactly the global names `names` (its
+    /// global object's own names, the realm's included).
+    #[cold]
+    pub fn close_host(&mut self, names: impl IntoIterator<Item = String>) {
+        let mut names: Vec<Box<str>> = names.into_iter().map(String::into_boxed_str).collect();
+        names.sort_unstable();
+        self.host_names = Some(names);
+    }
+
     #[cold]
     pub fn open(speculate: bool) -> Self {
         let mut stage = Self {
@@ -495,7 +507,7 @@ impl Stage for Abstract {
             let mut joined = state;
             for (index, slot) in joined.iter_mut().enumerate() {
                 *slot = self.join(state[index], next[index]);
-                if round >= u32::from(crate::typed_ir::WIDENING_ROUNDS) && *slot != state[index] {
+                if crate::dataflow::widens_at(round + 1) && *slot != state[index] {
                     slot.word = AbstractWord::TOP;
                 }
             }

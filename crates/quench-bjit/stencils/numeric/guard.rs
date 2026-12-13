@@ -37,7 +37,7 @@ pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
 #[inline(always)]
 pub(super) fn unbox_row(mut frame: Places) -> Out {
     let word = read_place::<MEM, { LEFT as u8 }>(&frame.s);
-    let value = if is_int(word) { widen(word) } else { word };
+    let value = if is_int_bits(word) { widen(word) } else { word };
     frame.write(
         &mut Concrete::from_hole(0),
         DEST,

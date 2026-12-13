@@ -2,7 +2,8 @@
 //! capture slots a jump record or a capture row names; the frame answers each from the running lane.
 
 use super::*;
-use quench_runtime::bytecode::{Operand, OperandKind};
+use quench_runtime::bytecode::OperandRef;
+use quench_runtime::bytecode::Operand;
 
 /// The reads a staged frame makes outside its registers, erased of the lane's host so the frame
 /// names no `H`.
@@ -72,18 +73,18 @@ impl Reads {
     /// every handler that builds one would initialize it in full before its fast path.
     #[inline(always)]
     pub(crate) fn word(&self, operand: Operand) -> Option<Value> {
-        match operand.kind()? {
+        match operand.decode()? {
             // SAFETY: the run's program keeps its constants (`LaneContext::constants`).
-            OperandKind::Constant => self.immediate.or_else(|| {
+            OperandRef::Constant(index) => self.immediate.or_else(|| {
                 unsafe { &*self.constants }
-                    .get(usize::from(operand.payload()))
+                    .get(usize::from(index))
                     .copied()
             }),
-            OperandKind::Local => {
+            OperandRef::Local(slot) => {
                 let LocalReads { context } = self.locals?;
-                plain_local_operand(context, operand.payload())
+                plain_local_operand(context, slot)
             }
-            OperandKind::Register | OperandKind::Field => None,
+            OperandRef::Register(_) | OperandRef::Field(_) => None,
         }
     }
 

@@ -19,9 +19,10 @@ pub(super) fn emit_js_property_values(
     builder: &mut FunctionBuilder<'_>,
     payload: ir::Value,
 ) -> (ir::Value, ir::Value) {
-    use quench_runtime::staged::{machine::Lane, region::Region};
+    use quench_runtime::staged::{emitted_words, machine::Lane, region::Region};
     let mut stage = object_slots::emit(builder);
-    let header = stage.raw_load(
+    let header = emitted_words::load(
+        &mut stage,
         Lane::I64,
         invariant(),
         payload,

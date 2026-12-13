@@ -136,18 +136,15 @@ pub(super) fn live_out(
         })
 }
 
-/// The transfer of an op whose field layout alone decides it: each of A, B and C a register
-/// it reads, writes or both, or a field naming no register; no register window or pair,
-/// operand, field base, optional register, numeric local target, method site or
-/// superinstruction (`uses`, `definitions`). Most instructions are of such ops.
+/// The uses of an op whose field layout alone decides them: each of A, B and C a register it
+/// reads, or a field naming no register; no register window or pair, operand, field base,
+/// optional register, numeric local target, method site or superinstruction. Most instructions
+/// are of such ops. Definitions are `written_registers` for every op.
 #[derive(Clone, Copy)]
 struct FixedTransfer {
     /// The fields, by their index in `InstructionField::ALL`, whose register the op reads.
     reads: FieldSet,
-    /// The fields, by that index, whose register the op writes.
-    writes: FieldSet,
     reads_result: bool,
-    has_result: bool,
 }
 
 /// One bit per instruction field, in `InstructionField::ALL` order.
@@ -166,7 +163,6 @@ impl FixedTransfer {
             return None;
         }
         let mut reads = FieldSet::empty();
-        let mut writes = FieldSet::empty();
         let mut index = 0;
         while index < InstructionField::ALL.len() {
             let layout = op.field_layout(InstructionField::ALL[index]);
@@ -184,16 +180,11 @@ impl FixedTransfer {
             if layout.reads_register() {
                 reads.insert(index);
             }
-            if layout.writes_register() {
-                writes.insert(index);
-            }
             index += 1;
         }
         Some(Self {
             reads,
-            writes,
             reads_result: op.result_layout().reads_result_register(),
-            has_result: op.has_result_register(),
         })
     }
 
@@ -219,19 +210,6 @@ impl FixedTransfer {
             RegisterSet::default()
         };
         Self::registers(instruction, self.reads) | result
-    }
-
-    #[inline(always)]
-    fn definitions(self, instruction: WideInstruction) -> RegisterSet {
-        let result = if self.has_result
-            && !instruction.returns_from_frame()
-            && !instruction.writes_numeric_local()
-        {
-            register_bit(instruction.result_register())
-        } else {
-            RegisterSet::default()
-        };
-        Self::registers(instruction, self.writes) | result
     }
 }
 
@@ -356,67 +334,31 @@ fn field_uses(
     }
 }
 
+/// The registers `instruction` writes (`written_registers`), and those of the nested
+/// instructions of a superinstruction.
 pub fn definitions(
     instruction: WideInstruction,
     superinstructions: &[Superinstruction],
 ) -> RegisterSet {
-    if let Some(fixed) = FIXED_TRANSFERS[instruction.op() as usize] {
-        return fixed.definitions(instruction);
-    }
-    general_definitions(instruction, superinstructions)
-}
-
-/// `definitions` of an instruction whose op has no `FixedTransfer`.
-fn general_definitions(
-    instruction: WideInstruction,
-    superinstructions: &[Superinstruction],
-) -> RegisterSet {
-    let result = if instruction.op().has_result_register()
-        && !instruction.returns_from_frame()
-        && !instruction.writes_numeric_local()
-    {
-        register_bit(instruction.result_register())
-    } else {
-        RegisterSet::default()
-    };
-    let field_writes = InstructionField::ALL
-        .iter()
-        .copied()
-        .fold(RegisterSet::default(), |mask, field| {
-            mask | field_definitions(instruction, field)
-        });
-    let packed_definitions = match instruction.op().immediate_layout() {
-        ImmediateLayout::RegisterPair => {
-            let (first, second) = instruction.register_pair();
-            register_bit(first) | register_bit(second)
-        }
-        _ => RegisterSet::default(),
-    };
-    let indexed_definitions = match instruction.op().immediate_role() {
+    let own = register_set(instruction.written_registers());
+    let nested = match instruction.op().immediate_role() {
         ImmediateRole::SuperinstructionIndex => superinstructions
             [instruction.superinstruction_index()]
         .wide
         .iter()
-        .fold(RegisterSet::default(), |mask, &nested| {
-            mask | definitions(nested, superinstructions)
+        .fold(RegisterSet::default(), |mask, nested| {
+            mask | register_set(nested.written_registers())
         }),
         _ => RegisterSet::default(),
     };
-    result | field_writes | packed_definitions | indexed_definitions
+    own | nested
 }
 
-fn field_definitions(instruction: WideInstruction, field: InstructionField) -> RegisterSet {
-    let layout = instruction.op().field_layout(field);
-    match layout {
-        layout if layout.writes_register() => register_bit(field_register(instruction, field)),
-        FieldLayout::OptionalRegister => instruction
-            .optional_register_b()
-            .map_or_else(RegisterSet::default, register_bit),
-        FieldLayout::NumericLocalTarget => instruction
-            .numeric_local_store_target()
-            .map_or_else(RegisterSet::default, |target| register_bit(target.register)),
-        _ => RegisterSet::default(),
-    }
+/// The set of `registers`.
+fn register_set(registers: impl Iterator<Item = Register>) -> RegisterSet {
+    registers.fold(RegisterSet::default(), |set, register| {
+        set | register_bit(register)
+    })
 }
 
 fn field_register(instruction: WideInstruction, field: InstructionField) -> Register {
@@ -441,9 +383,9 @@ fn operand(value: u16, fields: &[FieldSite]) -> RegisterSet {
     if let Some(register) = operand.register_index() {
         return register_bit(register);
     }
-    if operand.kind() == Some(crate::bytecode::OperandKind::Field) {
+    if let Some(index) = operand.field_index() {
         return fields
-            .get(operand.payload() as usize)
+            .get(usize::from(index))
             .and_then(|site| site.base.register_index())
             .map_or_else(RegisterSet::default, register_bit);
     }

@@ -39,35 +39,29 @@ impl Value {
     }
     /// The runtime's `Value::integer`: the int32 tag and the payload's low 32 bits.
     pub(crate) const fn integer(value: i32) -> Self {
-        Self(words::INT_TAG | value as u32 as u64)
+        Self(crate::layout::value_encoding::int_bits(value))
     }
     /// The runtime's `Value::as_int`.
     pub(crate) const fn as_int(self) -> Option<i32> {
-        if self.0 & words::TAG_MASK == words::INT_TAG {
+        if crate::layout::value_encoding::is_int_bits(self.0) {
             Some(self.0 as u32 as i32)
         } else {
             None
         }
     }
-    /// Whether the word is a tag, not a double: its tag field lies in the tag range, as the
-    /// runtime's `Value::is_tagged`.
-    const fn is_tagged(self) -> bool {
-        ((self.0 >> words::TAG_SHIFT) as u32).wrapping_sub(words::FIRST_TAG_FIELD as u32)
-            <= words::TAG_FIELD_SPAN as u32
-    }
     /// The runtime's `Value::as_number`: a double's bits, or an int32 payload.
     pub(crate) fn as_number(self) -> Option<f64> {
-        if !self.is_tagged() {
+        if crate::layout::value_encoding::is_double_bits(self.0) {
             Some(f64::from_bits(self.0))
-        } else if self.0 & words::TAG_MASK == words::INT_TAG {
+        } else if crate::layout::value_encoding::is_int_bits(self.0) {
             Some(self.0 as u32 as i32 as f64)
         } else {
             None
         }
     }
     /// The runtime's `Value::number`: an integral value within int32 (but not -0) as an
-    /// int32, NaN as the canonical NaN, any other double as its bits. The one copy is
-    /// `words::canonical`, which the stencil rows also call.
+    /// int32, NaN as the canonical NaN, any other double as its bits: `value_encoding::number_bits`,
+    /// through `words::canonical`, which the stencil rows also call.
     #[inline(always)]
     pub(crate) fn number(value: f64) -> Self {
         Self(crate::words::canonical(value))
@@ -152,7 +146,7 @@ pub(crate) mod heap {
         DENSE_ORIGIN_ONE_SHIFT, DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, LENGTH_FROM_VALUES,
         NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
         NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT, NATIVE_TYPED_ARRAY_LAYOUT,
-        ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT, OTHERS_FROM_VALUES, OTHERS_UNKNOWN, PROTO_METATABLE,
+        ORIGIN_ONE_LEN, ORIGIN_ONE_SHIFT, OTHERS_FROM_VALUES, OTHERS_UNKNOWN,
         SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TypedArrayKind,
     };
     #[derive(Clone, Copy)]

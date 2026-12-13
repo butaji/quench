@@ -18,6 +18,24 @@ mod js_imports;
 use callee_frames::{fill_callee_window, running_instance_address};
 use js_imports::{js_import_entry, js_import_of};
 
+/// Whether a tier claims the function `callee` resolves to (`prologue_claimed`): its view's calls
+/// enter the tier prologue, which a lane activation would bypass. `false` where `callee` does not
+/// resolve, which activates nothing.
+fn callee_claimed_by_tier(vm: &mut Vm, cx: *mut super::LaneContext, callee: Value) -> bool {
+    // SAFETY: the running lane's context; its code is the caller's program.
+    let code = unsafe { &*(*cx).code };
+    let target = match vm.cross_call_entry(callee) {
+        // SAFETY: as `Vm::script_call_entry`; the entry is copied before anything resolves.
+        Some(entry) => unsafe { *entry },
+        None => match vm.resolve_script_call_target(code, callee) {
+            Some(target) => target,
+            None => return false,
+        },
+    };
+    // SAFETY: the program store keeps a resolved target's view alive with its program.
+    super::inlined_views::prologue_claimed(unsafe { &*target.view })
+}
+
 /// The known call's handler, for the shared handler table.
 pub(crate) const fn known_call_handler() -> LaneRow {
     lane_row!(lane_call_known)
@@ -385,15 +403,11 @@ impl WasmActivation for LaneCall<'_> {
         // SAFETY: called only from the call handler of the record at `ip`, while the lane runs.
         let i = unsafe { &*ip };
         let vm = unsafe { vm(cx) };
-        // A tier that may run the callee enters it natively from the general call, which a
-        // lane activation would bypass.
-        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
-            || vm.tier_may_run(crate::compiled::admission::Tier::ANY)
-        {
+        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
             return None;
         }
         let plan = js_import_of(vm, r.get(i.b))?;
-        if plan.realm != vm.realm.globals {
+        if plan.realm != vm.realm.globals || callee_claimed_by_tier(vm, cx, plan.callee) {
             return None;
         }
         // SAFETY: the window is the caller's registers.

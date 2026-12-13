@@ -19,6 +19,9 @@ fn call_result(dst: Register, tail: bool) -> CallResult {
 
 impl Compiler {
     pub(super) fn compile_call_expr(&mut self, call: &CallExpr, dst: Register, tail: bool) {
+        if call.method.is_none() {
+            self.compile_literal_chunk(call);
+        }
         let saved = self.fn_mut().next_reg;
         let spread = has_trailing_multival(&call.args);
         let count = call.args.len() as u16 + u16::from(call.method.is_some());

@@ -42,7 +42,7 @@ use crate::codes::{
 };
 use crate::heap_rows::{payload, word_at};
 use crate::layout::JS_STEP_OBJECT_RECORD_BASE;
-use crate::numeric::{HOLE_A, Out, S, deliver, is_int, number_word};
+use crate::numeric::{HOLE_A, Out, S, deliver, is_int_bits, number_word};
 use crate::places::deliver_number;
 use crate::places::{DEST, LEFT, Places, finish_chained, operand_object, site_object};
 use crate::places_property::{Callout, planned_frame};
@@ -190,7 +190,7 @@ fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: b
     s: &S,
     payload: usize,
 ) -> Option<u64> {
-    let word = number_word::<A, HOLE_A>(s).filter(|word| !INT || is_int(*word))?;
+    let word = number_word::<A, HOLE_A>(s).filter(|word| !INT || is_int_bits(*word))?;
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     // An admitted store's run-level test is the region's entry row (`STORES_ROW`), which held with no call since.
     let specialized = (!ADMITTED).then(|| stage.stores_specialized(payload as u64));

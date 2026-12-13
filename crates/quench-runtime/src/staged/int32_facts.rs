@@ -8,6 +8,7 @@ use crate::typed_ir::Type;
 
 /// Which registers a solve proved an int32 before each instruction (`Type::INT32`, a defined
 /// register), one row of bits per instruction, and which instructions a path reaches.
+#[derive(Clone)]
 pub struct Int32Facts {
     registers: usize,
     reached: BitSet,

@@ -25,7 +25,7 @@ pub enum Stepped {
 pub fn step(
     builder: &mut FunctionBuilder<'_>,
     homes: &mut impl Homes,
-    plans: ClosedPlans,
+    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
     instruction: WideInstruction,
     context: DecodeContext<'_>,
 ) -> Result<Option<Stepped>, Residue> {
@@ -39,7 +39,7 @@ pub fn step(
     let Some(operation) = decoded_operation(plans, instruction, context) else {
         return Ok(None);
     };
-    let (step, called) = run_row(builder, &mut *homes, plans, miss, context, operation)?;
+    let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
     settle(builder, homes, plans, instruction, step, called)
 }
 
@@ -48,12 +48,12 @@ pub fn step(
 fn run_row(
     builder: &mut FunctionBuilder<'_>,
     homes: &mut impl Homes,
-    plans: ClosedPlans,
+    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
-    let (step, called, residue) = execute(builder, homes, plans, miss.0, context, operation);
+    let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation);
     if residue || has_predecessor(builder, miss) {
         return Err(Residue);
     }
@@ -65,7 +65,7 @@ fn run_row(
 fn execute(
     builder: &mut FunctionBuilder<'_>,
     homes: &mut impl Homes,
-    plans: ClosedPlans,
+    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
     miss: ir::Block,
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
@@ -95,7 +95,7 @@ fn execute(
             .collect(),
         inner: &mut frame,
     };
-    let step = Guided::run(&mut stage, &RefCell::new(Abstract::default()), |stage| {
+    let step = Guided::run(&mut stage, facts, |stage| {
         staged::step(stage, &mut guided, operation)
     });
     (word_step(step), frame.called, frame.residue)

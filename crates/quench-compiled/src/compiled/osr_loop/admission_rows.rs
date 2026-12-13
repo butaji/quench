@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 
 /// A loaded value's role: boxed where its register is tagged, else the number it defines.
 pub fn admit_loaded(
@@ -409,17 +410,13 @@ pub fn tagged_constant_compare(
     tagged: &std::collections::BTreeSet<Register>,
 ) -> Option<(Register, usize)> {
     match (
-        instruction.operand_b().kind(),
-        instruction.operand_c().kind(),
+        instruction.operand_b().decode(),
+        instruction.operand_c().decode(),
     ) {
-        (Some(OperandKind::Register), Some(OperandKind::Constant)) => Some((
-            instruction.operand_b().payload(),
-            usize::from(instruction.operand_c().payload()),
-        )),
-        (Some(OperandKind::Constant), Some(OperandKind::Register)) => Some((
-            instruction.operand_c().payload(),
-            usize::from(instruction.operand_b().payload()),
-        )),
+        (Some(OperandRef::Register(register)), Some(OperandRef::Constant(index)))
+        | (Some(OperandRef::Constant(index)), Some(OperandRef::Register(register))) => {
+            Some((register, usize::from(index)))
+        }
         _ => None,
     }
     .filter(|(register, constant)| {

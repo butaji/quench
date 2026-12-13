@@ -142,27 +142,11 @@ pub(super) struct Thread {
     pub(super) end: ThreadEnd,
 }
 
-/// Whether `instruction` may write `register`; windows and other register
-/// groups count as writing every register.
+/// Whether `instruction` may write `register`.
 fn writes_register(instruction: WideInstruction, register: u16) -> bool {
-    use quench_runtime::bytecode::{FieldLayout, InstructionField};
-    InstructionField::ALL.iter().any(|field| {
-        let operand = match field {
-            InstructionField::A => instruction.a(),
-            InstructionField::B => instruction.b(),
-            InstructionField::C => instruction.c(),
-        };
-        match instruction.op().field_layout(*field) {
-            FieldLayout::ResultRegister
-            | FieldLayout::WriteRegister
-            | FieldLayout::ReadWriteRegister => operand == register,
-            FieldLayout::RegisterWindowBase
-            | FieldLayout::RegisterCount
-            | FieldLayout::ConstructArguments
-            | FieldLayout::NumericLocalTarget => true,
-            _ => false,
-        }
-    })
+    instruction
+        .written_registers()
+        .any(|written| written == register)
 }
 
 /// Whether conditional jump `instruction` is taken when `register` holds

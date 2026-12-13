@@ -18,7 +18,7 @@ impl Vm {
         let Some(receiver) = self.heap.object(object) else {
             return FieldCacheProbe::Ineligible;
         };
-        if self.proto_mutated_after_nil() && receiver.has_meta_descriptor() {
+        if self.proto_mutated_after_nil() && self.has_metatable(receiver) {
             return FieldCacheProbe::OrdinaryMiss;
         }
         let index = self.field_cache_index(site);
@@ -181,7 +181,7 @@ impl Vm {
         cache: FieldCache,
         receiver: &crate::heap::Object,
     ) -> Option<Value> {
-        if self.proto_mutated_after_nil() && receiver.has_meta_descriptor() {
+        if self.proto_mutated_after_nil() && self.has_metatable(receiver) {
             return None;
         }
         if cache.holder == NO_FIELD_HOLDER {
@@ -213,7 +213,7 @@ impl Vm {
         // An exotic object's exact shape, or dictionary storage's, is no shape (`Object::exact_shape`).
         let shape = receiver.exact_shape();
         if shape != receiver.shape()
-            || (self.proto_mutated_after_nil() && receiver.has_meta_descriptor())
+            || (self.proto_mutated_after_nil() && self.has_metatable(receiver))
             || self.owned_shape_edits_in_place(shape)
             || self.atom_class(atom).contains(AtomClass::PRIVATE)
         {

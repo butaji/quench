@@ -5,5 +5,3 @@
 quench-compiled/src/compiled/base_region/proofs.rs 1
 quench-runtime/src/bytecode/unfold.rs 1
 quench-runtime/src/webs.rs 1
-quench/src/aot/residual/kinds/fixpoint/solve.rs 1
-quench/src/aot/residual/stored_first.rs 1

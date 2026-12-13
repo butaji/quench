@@ -13,7 +13,7 @@ impl Vm {
         site: usize,
     ) -> Option<Value> {
         let receiver = self.shape_property_lookup(object, atom)?;
-        if self.proto_mutated_after_nil() && receiver.has_meta_descriptor() {
+        if self.proto_mutated_after_nil() && self.has_metatable(receiver) {
             return None;
         }
         let function_receiver =

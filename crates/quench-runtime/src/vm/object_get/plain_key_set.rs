@@ -55,8 +55,8 @@ impl Vm {
         !data.is_extensible()
             || data.is_module_namespace()
             || data.deferred_module().is_some()
-            || (self.atom.meta_hooks.newindex_installed && data.has_meta_descriptor())
-            || matches!(key, PropertyKey::String(atom) if data.is_meta_descriptor() && self.is_meta_hook_write_atom(atom))
+            || (self.atom.meta_hooks.newindex_installed && self.has_metatable(data))
+            || matches!(key, PropertyKey::String(atom) if self.is_meta_hook_write_atom(atom) && self.is_metatable(data))
             || (data.has_side_descriptors() && self.descriptors.contains_key(&(object, key)))
     }
 

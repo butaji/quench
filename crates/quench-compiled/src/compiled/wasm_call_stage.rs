@@ -21,10 +21,11 @@ use cranelift_codegen::ir;
 use quench_runtime::WasmSignature;
 use quench_runtime::bytecode::Register;
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineTail};
+use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::plan::{CallEntry, CalleeKind, DirectPlan, Identity};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_call::Call;
+use quench_runtime::staged::wasm_instance_rules as rules;
 use quench_runtime::staged::wasm_invoke::step_known_call_of;
 use quench_runtime::staged::wasm_step::Step;
 use quench_runtime::staged::{
@@ -419,7 +420,7 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         if !self.replaces {
             return None;
         }
-        stage.tail_call(self.target, &self.arguments);
+        rules::tail_call(stage, self.target, &self.arguments);
         Some(())
     }
 
@@ -430,7 +431,7 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         _this: ir::Value,
         _room: Room<ir::Value>,
     ) -> Option<Entered<ir::Value, ir::Block>> {
-        let results = stage.call_function(self.target, &self.arguments);
+        let results = rules::call_function(stage, self.target, &self.arguments);
         let unfinished = stage.builder.create_block();
         stage.builder.set_cold_block(unfinished);
         Some(Entered {

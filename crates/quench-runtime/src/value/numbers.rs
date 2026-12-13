@@ -12,28 +12,11 @@ impl Value {
         Self::number_inline(value)
     }
 
-    /// `number`, inlined where it is the hot path's own boxing (a typed or double element read). Its int32
-    /// rule is `exact_int32`'s (truncation that converts back to the same bits), ordered for the boxing's
-    /// branches: a fraction leaves first, then NaN, then `-0`.
+    /// `number`, inlined where it is the hot path's own boxing (a typed or double element read): the encoding's
+    /// one rule (`number_bits`) over this build's truncation.
     #[inline(always)]
     pub(crate) fn number_inline(value: f64) -> Self {
-        let integer = truncate_to_i32(value);
-        let back = f64::from(integer);
-        // Ordered and unequal (`fcmp one`): a non-integral double, never NaN, stored as its bits
-        // with no further test. Equal or unordered is left. `!=` would be unordered-or-unequal
-        // (`fcmp une`) and store a NaN's own bits, which may be a tagged word.
-        if back < value || back > value {
-            return Self(value.to_bits());
-        }
-        if value.is_nan() {
-            std::hint::cold_path();
-            return Self(CANONICAL_NAN);
-        }
-        // Integral; -0 (which equals +0) keeps its sign as a double.
-        if integer != 0 || value.to_bits() == 0 {
-            return Self::integer(integer);
-        }
-        Self(value.to_bits())
+        Self(number_bits(value, truncate_to_i32(value)))
     }
 
     /// `number` without branches, for loops over many values: the same encoding, chosen by
@@ -115,12 +98,20 @@ impl Value {
     /// Whether the value is a Number stored as a double: no tag claims its bits.
     #[inline(always)]
     pub fn is_double(self) -> bool {
-        !self.is_tagged()
+        is_double_bits(self.0)
     }
 
     #[inline(always)]
     pub fn as_int(self) -> Option<i32> {
-        ((self.0 & TAG_MASK) == TAG_INT).then_some(self.0 as u32 as i32)
+        is_int_bits(self.0).then_some(self.0 as u32 as i32)
+    }
+
+    /// The int32 a Number value denotes, other than -0: `exact_int32` of its number. It reads a double-encoded
+    /// integral value too (a `Float64` constant's, which the loader keeps as a double), where `as_int` reads only
+    /// the int32 encoding. The one classification every tier's constant word asks.
+    #[inline(always)]
+    pub fn number_int32(self) -> Option<i32> {
+        exact_int32(self.as_number()?)
     }
 
     /// The bits of a slot whose Wasm type is statically f64, for an operator

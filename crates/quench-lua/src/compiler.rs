@@ -2,6 +2,7 @@
 
 mod calls;
 mod capture_scan;
+mod chunks;
 mod expr;
 mod loops;
 mod loops_generic;
@@ -13,13 +14,15 @@ mod stmt_assign;
 mod stmt_control;
 mod tables;
 
-use crate::ast::{FuncBody, Span};
+use crate::ast::{Block, FuncBody, Span};
 use crate::parser::parse_chunk;
 use capture_scan::FnScan;
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 use quench_runtime::bytecode::{
-    KeyRule, LocalRegister, ProgramBuilder, RETURN_ONE_VALUE, Register, ResidualProgram,
+    Atom, FunctionDraft, KeyRule, LocalRegister, ProgramBuilder, RETURN_ONE_VALUE, Register,
+    ResidualProgram,
 };
+pub use chunks::literal_chunk;
 pub(crate) use scope::INTERNAL_HELPER_PREFIX;
 use scope::{FnState, LabelDef, PendingGoto, VarStorage};
 
@@ -32,34 +35,21 @@ pub(crate) struct Compiler {
     prog: ProgramBuilder,
     fn_stack: Vec<FnState>,
     error: Option<String>,
+    /// The names of the literal chunks compiled into the program (`chunks`), each its text.
+    literal_chunks: Vec<Atom>,
 }
 
 /// Compiles Lua source bytes into a validated runtime `ResidualProgram`.
 pub fn compile_chunk(input: &[u8], source_name: &str) -> Result<ResidualProgram, String> {
-    let block = parse_chunk(input)?;
-    let scan = capture_scan::scan_block(&block);
+    compile_block(&parse_chunk(input)?, input, source_name)
+}
+
+/// The program of chunk `block`, parsed from `input`: its main function, then what it encloses.
+fn compile_block(block: &Block, input: &[u8], source_name: &str) -> Result<ResidualProgram, String> {
     let mut compiler = Compiler::new(source_name);
     compiler.prog.set_source_text(lossless_line_text(input));
-    let main_id = compiler.prog.reserve_function();
-    let rest = scan.reads_varargs;
-    let mut main_fn = FnState::new(main_id, None, u16::from(rest), rest, scan);
-    let env_slot = main_fn.declare_slot_var(ENV_NAME.to_owned(), false);
-    let tmp = main_fn.alloc_reg();
-    let g_atom = compiler.prog.intern(GLOBAL_ENV_NAME);
-    let g_site = compiler.prog.next_cache_site();
-    main_fn.code.emit_load_name(tmp, g_site, g_atom);
-    main_fn
-        .code
-        .emit_store_local(tmp, 0, 0, u32::from(env_slot));
-    main_fn.next_reg = tmp;
-    compiler.fn_stack.push(main_fn);
-
-    let terminated = compiler.compile_block_stmts(&block.stmts);
-    compiler.finish_body_and_return(terminated);
-    if let Some(err) = compiler.error.take() {
-        return Err(err);
-    }
-    compiler.finish_current_function(None)?;
+    let (main_id, draft) = compiler.compile_main(block)?;
+    compiler.prog.define_function(main_id, draft);
     compiler.prog.build_validated()
 }
 
@@ -116,6 +106,7 @@ impl Compiler {
             prog: ProgramBuilder::new(KeyRule::TypedValue, source_name),
             fn_stack: Vec::new(),
             error: None,
+            literal_chunks: Vec::new(),
         }
     }
 
@@ -179,12 +170,17 @@ impl Compiler {
     }
 
     fn finish_current_function(&mut self, parent_fn_id: Option<u32>) -> Result<(), String> {
-        // Always restore the parent, including when resolving a child goto fails.
+        let (id, draft) = self.take_draft(parent_fn_id)?;
+        self.prog.define_function(id, draft);
+        Ok(())
+    }
+
+    /// Always restore the parent, including when resolving a child goto fails.
+    fn take_draft(&mut self, parent: Option<u32>) -> Result<(u32, FunctionDraft), String> {
         let resolved = self.resolve_gotos_in_current_fn();
         let state = self.fn_stack.pop().expect("active Lua function");
         resolved?;
-        self.prog.define_function(state.id, state.into_draft(parent_fn_id));
-        Ok(())
+        Ok((state.id, state.into_draft(parent)))
     }
 
     fn resolve_gotos_in_current_fn(&mut self) -> Result<(), String> {

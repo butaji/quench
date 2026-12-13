@@ -1,6 +1,7 @@
 //! Lane instruction, loop-site, indirect-slot and lane-view operations: the fields a record packs.
 
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 pub(super) const NOT_LEAF: LeafForm = quench_runtime::staged::call_leaf::NOT_LEAF;
 
@@ -212,7 +213,7 @@ impl LaneView {
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
                 if let Some((_, leaf)) = forms.iter().find(|(plain, _)| plain.kind() == kind) {
-                    self.records.set_row(pc, *leaf);
+                    rewrite::region(&self.records, pc, *leaf);
                 }
             }
         }

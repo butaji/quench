@@ -17,7 +17,8 @@ impl Emitter<'_, '_> {
 
     /// The word `offset` words from `address`.
     pub(super) fn load_word_at(&mut self, address: ir::Value, offset: usize) -> ir::Value {
-        self.load_word(
+        wasm_table_rules::load_word(
+            self,
             Width::I64,
             MemFlagsData::trusted(),
             address,
@@ -41,12 +42,17 @@ impl Emitter<'_, '_> {
                 Kind::I32 => self.convert(Conversion::ExtendI32Unsigned, value),
                 Kind::I64 | Kind::Reference => value,
             };
-            let address = self.slot_address(slot, (offset * WORD) as i32);
-            self.store_word(MemFlagsData::trusted(), value, address, 0);
+            wasm_table_rules::spill_word(
+                self,
+                MemFlagsData::trusted(),
+                slot,
+                (offset * WORD) as i32,
+                value,
+            );
         }
         let result = (signature.params.len() * WORD) as i32;
-        let args = self.slot_address(slot, 0);
-        let out = self.slot_address(slot, result);
+        let args = wasm_table_rules::slot_address(self, slot, 0);
+        let out = wasm_table_rules::slot_address(self, slot, result);
         (args, out)
     }
 
@@ -72,7 +78,8 @@ impl Emitter<'_, '_> {
             CONTEXT_CALL_REFERENCE
         };
         let context = self.body.core.context;
-        let target = self.entry_target(
+        let target = wasm_table_rules::entry_target(
+            self,
             crate::compiled::slow_paths::EngineEntry::WasmTableCallOut,
             invariant(),
             context,
@@ -82,7 +89,8 @@ impl Emitter<'_, '_> {
         let signature_index = self.constant(Width::I64, i64::from(signature_index));
         let site = self.constant(Width::I64, site as i64);
         let roots = self.root();
-        let status = self.call_words(
+        let status = wasm_table_rules::call_words(
+            self,
             target,
             &[context, table, row, signature_index, site, args, out],
         );

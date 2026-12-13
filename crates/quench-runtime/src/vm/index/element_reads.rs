@@ -148,7 +148,7 @@ impl Vm {
             || data.boxed_primitive().is_some()
             || data.deferred_module().is_some()
             || data.has_value_keys()
-            || data.has_meta_descriptor()
+            || self.has_metatable(data)
             || (self.heap.array(holder).is_none() && self.heap.ordinary_object(holder).is_none())
     }
 

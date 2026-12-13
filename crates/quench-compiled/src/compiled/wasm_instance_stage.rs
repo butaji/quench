@@ -4,11 +4,12 @@
 use super::{Analysis, AnalysisState, Emitter, Kind, Region, Slot};
 use cranelift_codegen::ir;
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineVector};
+use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance::{
     Instance, Storage, WasmInstance, global_get, global_set, local_register,
 };
+use quench_runtime::staged::wasm_instance_rules as rules;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 
 /// The width of a word held as `storage`.
@@ -25,7 +26,7 @@ impl WasmInstance for Emitter<'_, '_> {
     fn global_load(&mut self, slot: u32, storage: Storage) -> ir::Value {
         let address = self.global_address(slot);
         let flags = self.flags(Region::Globals);
-        self.load_word(storage_width(storage), flags, address, 0)
+        rules::load_word(self, storage_width(storage), flags, address, 0)
     }
 
     /// A 32-bit payload is stored zero-extended, as the slot holds it (`Storage::narrow`).
@@ -37,7 +38,7 @@ impl WasmInstance for Emitter<'_, '_> {
         };
         let address = self.global_address(slot);
         let flags = self.flags(Region::Globals);
-        self.store_word(flags, word, address, 0);
+        rules::store_word(self, flags, word, address, 0);
     }
 }
 
@@ -119,7 +120,7 @@ impl Emitter<'_, '_> {
             .expect("planned");
         if let Some(bits) = self.analysis.constant_vector(constant) {
             for register in registers {
-                let value = self.vector_immediate(bits);
+                let value = rules::vector_constant(self, bits);
                 self.write_vector(register, value);
             }
             return;

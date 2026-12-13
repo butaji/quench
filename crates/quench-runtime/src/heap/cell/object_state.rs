@@ -78,9 +78,6 @@ impl Object {
         let Some(extras) = self.extras() else {
             return;
         };
-        if let Some(descriptor) = extras.meta_descriptor {
-            visit(descriptor);
-        }
         let Some(extras) = extras.rare() else {
             return;
         };
@@ -120,81 +117,6 @@ impl Object {
             .and_then(ObjectExtras::rare)
             .and_then(|rare| rare.value_keys.as_deref())
             .is_some_and(|map| !map.is_empty())
-    }
-
-    /// Whether the layout names this object's metatable as its prototype (`PROTO_METATABLE`).
-    #[inline(always)]
-    fn prototype_is_metatable(&self) -> bool {
-        self.meta() & OBJECT_ARRAY == 0 && self.aux() & PROTO_METATABLE != 0
-    }
-
-    #[inline]
-    pub(crate) fn has_meta_descriptor(&self) -> bool {
-        self.prototype_is_metatable()
-            || self
-                .extras()
-                .is_some_and(|extras| extras.meta_descriptor.is_some())
-    }
-
-    #[inline]
-    pub(crate) fn meta_descriptor(&self) -> Option<Value> {
-        if self.prototype_is_metatable() {
-            return Some(self.proto());
-        }
-        self.extras()?.meta_descriptor
-    }
-
-    /// Makes `descriptor` the metatable this object keeps of its own (in its extras), or clears
-    /// it. A clear allocates no extras.
-    pub(crate) fn set_meta_descriptor(&mut self, descriptor: Option<Value>) {
-        self.clear_prototype_metatable();
-        if descriptor.is_none() && self.extras_pointer().is_none() {
-            return;
-        }
-        self.extras_mut().meta_descriptor = descriptor;
-    }
-
-    /// Makes the prototype, which the caller has set to the metatable, this object's metatable:
-    /// a fact of its layout, kept in no extras. Arrays keep theirs in extras
-    /// (`set_meta_descriptor`), since their auxiliary bit is `DENSE_ORIGIN_ONE`.
-    pub(crate) fn set_prototype_metatable(&mut self) -> bool {
-        if self.meta() & OBJECT_ARRAY != 0 {
-            return false;
-        }
-        if let Some(extras) = self.extras_pointer() {
-            // SAFETY: owned by this object, and `&mut self` makes the borrow unique.
-            unsafe { (*extras).meta_descriptor = None };
-        }
-        self.set_aux(self.aux() | PROTO_METATABLE);
-        true
-    }
-
-    /// Moves a metatable the layout names into the extras, before the prototype that named it
-    /// changes (`set_proto`).
-    #[inline(always)]
-    pub(super) fn keep_metatable_apart_from_prototype(&mut self) {
-        if self.prototype_is_metatable() {
-            let descriptor = self.proto();
-            self.clear_prototype_metatable();
-            self.extras_mut().meta_descriptor = Some(descriptor);
-        }
-    }
-
-    #[inline(always)]
-    fn clear_prototype_metatable(&mut self) {
-        if self.prototype_is_metatable() {
-            self.set_aux(self.aux() & !PROTO_METATABLE);
-        }
-    }
-
-    #[inline]
-    pub(crate) fn is_meta_descriptor(&self) -> bool {
-        self.extras()
-            .is_some_and(|extras| extras.is_meta_descriptor)
-    }
-
-    pub(crate) fn mark_as_meta_descriptor(&mut self) {
-        self.extras_mut().is_meta_descriptor = true;
     }
 
     #[inline]

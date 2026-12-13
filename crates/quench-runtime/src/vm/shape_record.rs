@@ -136,6 +136,9 @@ impl ShapeFacts {
     /// A transition added a property under a non-string key: a symbol or a private name (any
     /// `PropertyKey` but `String`). Read by `Vm::shape_may_have_symbol_keys`.
     pub(in crate::vm) const HAS_SYMBOL_KEY: u16 = 1 << 9;
+    /// The chain added a metatable slot (`meta_hooks::METATABLE_HOME`): the object's metatable
+    /// is a fact of its layout. Bit 12, between the child count and the dictionary trigger.
+    pub(in crate::vm) const METATABLE: u16 = 1 << 12;
 
     pub(in crate::vm) fn extended_by(self, transition: ShapeTransition) -> Self {
         Self(self.0 | Self::slot_facts(transition) | Self::function_facts(transition))
@@ -163,6 +166,11 @@ impl ShapeFacts {
                 Self::ACCESSOR_PAIRS,
             )
             | introduced(transition.is_deletion(), Self::DELETIONS)
+            | introduced(
+                matches!(transition, ShapeTransition::Add { key: property_key::PropertyKey::Private(home, _), .. }
+                    if home.to_bits() == super::meta_hooks::METATABLE_HOME.to_bits()),
+                Self::METATABLE,
+            )
     }
 
     /// The facts a transition introduces about the function's own `name` and `length`, and
@@ -232,6 +240,11 @@ impl ShapeFacts {
     #[inline]
     pub(in crate::vm) fn is_dictionary(self) -> bool {
         self.0 & Self::DICTIONARY_MASK != 0
+    }
+
+    #[inline(always)]
+    pub(in crate::vm) fn metatable(self) -> bool {
+        self.0 & Self::METATABLE != 0
     }
 
     pub(in crate::vm) fn accessor_pairs(self) -> bool {

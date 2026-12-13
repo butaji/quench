@@ -26,8 +26,9 @@ pub(crate) mod table_co;
 
 use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
 pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
-use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
-pub use registry::{TONUMBER_ID, function_intrinsic, global_function};
+use registry::LUA_HOST_FUNCTIONS;
+pub use base::error_location;
+pub use registry::{ERROR_ID, PRINT_ID, LOAD_ID, METAMETHOD_NAMES, TONUMBER_ID, function_intrinsic, global_function};
 use std::time::Instant;
 
 const PRNG_INIT_SEED_0: u64 = 0x853C_49E6_748F_EA9B;
@@ -112,8 +113,8 @@ impl Host for LuaHost {
         let globals = cx.global_object();
         let g_key = cx.string_rooted("_G");
         cx.raw_set(globals, g_key, globals)?;
-        let ver_key = cx.string_rooted("_VERSION");
-        let ver_val = cx.string_rooted("Lua 5.4");
+        let ver_key = cx.string_rooted(VERSION_NAME);
+        let ver_val = cx.string_rooted(VERSION);
         cx.raw_set(globals, ver_key, ver_val)?;
         install_arg_table(cx, globals)?;
         base_pcall::install_yieldable_pcall_xpcall(cx, globals)?;
@@ -156,6 +157,11 @@ fn library(
 
 /// The global that holds the script's arguments: its name at index 0, its arguments from 1.
 pub const ARG_TABLE_NAME: &str = "arg";
+
+/// The global that names the language version, and its value: the one home of both, which the realm installs and a
+/// residual image reads as a constant (`builtins::lua_value`).
+pub const VERSION_NAME: &str = "_VERSION";
+pub const VERSION: &str = "Lua 5.4";
 
 fn install_arg_table(cx: &mut NativeContext<'_>, globals: RootId) -> Result<(), RootedError> {
     let arg_len = cx.host_as::<LuaHost>().script_args.len();

@@ -86,6 +86,37 @@ fn nullish<S: NumericStage, F: ArithFrame<S>>(
     Some(equal)
 }
 
+/// Refines the register an equality (`p != null`, `x === undefined`) compares with a nullish constant, as a nullish
+/// test refines it, on the edges of a comparison jump that `negate`s its outcome. Only a frame that keeps types
+/// (`register_type`) reads the operands: in one that keeps none this folds away.
+#[inline(always)]
+pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
+    frame: &mut F,
+    [left, right]: [Operand; 2],
+    (strict, negated): (bool, bool),
+    negate: bool,
+) {
+    for (tested, constant) in [(left, right), (right, left)] {
+        let Some(register) = tested.register_index() else {
+            continue;
+        };
+        let Some(known) = frame.register_type(register) else {
+            return;
+        };
+        let Some(expected) = frame.constant_operand(constant).and_then(nullish_of) else {
+            continue;
+        };
+        let equal_edge = if negated == negate {
+            Edge::Target
+        } else {
+            Edge::Following
+        };
+        let nullable_object = known.is_subtype(Type::NULLABLE_DIRECT_OBJECT);
+        refine_nullish::<S, F>(frame, register, (expected, strict, nullable_object), equal_edge);
+        return;
+    }
+}
+
 /// Refines the tested `register` on its equal edge to the nullish type the test makes it, and where it is a direct
 /// object (`nullable_object`) on the other edge to the direct object family: that edge's reads of it test no tag.
 #[inline(always)]
@@ -103,13 +134,16 @@ fn refine_nullish<S: NumericStage, F: ArithFrame<S>>(
         Type::NULLISH
     };
     frame.refine(register, refined, equal_edge);
+    let other = if matches!(equal_edge, Edge::Target) {
+        Edge::Following
+    } else {
+        Edge::Target
+    };
     if nullable_object {
-        let other = if matches!(equal_edge, Edge::Target) {
-            Edge::Following
-        } else {
-            Edge::Target
-        };
         frame.refine(register, Type::DIRECT_OBJECT_FAMILY, other);
+    } else {
+        // The other edge's value is none of the types the test matched.
+        frame.refine(register, refined.complement_languages(), other);
     }
 }
 

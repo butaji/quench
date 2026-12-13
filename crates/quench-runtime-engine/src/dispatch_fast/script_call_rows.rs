@@ -1,6 +1,7 @@
 //! dispatch_fast: script call rows.
 #![allow(unused_imports)]
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 /// The argument copies the cross-plain handlers assume (`FIXED_ARGUMENT_COPIES`).
 const COPY_COUNT_ASSERTED: u16 = 4;
@@ -267,7 +268,7 @@ pub(super) fn specialize_script_calls(
         let returns = admits_returns && record.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
-        record.set_row(script_call_row(argc, plain, returns));
+        rewrite::draft(record, script_call_row(argc, plain, returns));
     }
 }
 

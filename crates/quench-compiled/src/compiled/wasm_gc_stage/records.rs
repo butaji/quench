@@ -1,4 +1,5 @@
 use super::*;
+use quench_runtime::staged::emitted_words;
 
 impl Emitter<'_, '_> {
     /// The address of a field of `reference`, a Wasm GC record: `address` gives it from the record's
@@ -13,29 +14,30 @@ impl Emitter<'_, '_> {
         let context = self.body.core.context;
         let base = self.gc_record_base();
         let (checked, inline, callout, join) = (
-            self.new_block(),
-            self.new_block(),
-            self.new_block(),
-            self.new_block(),
+            emitted_words::new_block(self),
+            emitted_words::new_block(self),
+            emitted_words::new_block(self),
+            emitted_words::new_block(self),
         );
-        let slot = self.block_parameter(join, Lane::I64);
+        let slot = emitted_words::block_parameter(self, join, Lane::I64);
         let is_record = self.is_wasm_gc_record(reference);
         self.body.core.builder.set_cold_block(callout);
-        self.branch_if(is_record, (checked, &[]), (callout, &[]));
-        self.enter(checked);
-        let made = self.raw_compare_imm(Relation::NotEqual, base, 0);
-        self.branch_if(made, (inline, &[]), (callout, &[]));
-        self.enter(inline);
+        emitted_words::branch_if(self, is_record, (checked, &[]), (callout, &[]));
+        emitted_words::enter(self, checked);
+        let made = emitted_words::compare_imm(self, Relation::NotEqual, base, 0);
+        emitted_words::branch_if(self, made, (inline, &[]), (callout, &[]));
+        emitted_words::enter(self, inline);
         let payload = self.record_payload(base, reference);
         let address = address(self, payload);
-        self.goto(join, &[address]);
-        self.enter(callout);
-        let address = self.call_leaf(
+        emitted_words::goto(self, join, &[address]);
+        emitted_words::enter(self, callout);
+        let address = emitted_words::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot,
             &[context, reference, index],
         );
-        self.goto(join, &[address]);
-        self.enter(join);
+        emitted_words::goto(self, join, &[address]);
+        emitted_words::enter(self, join);
         slot
     }
 }

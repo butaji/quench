@@ -33,7 +33,7 @@ pub(super) const CORE_HOST_FUNCTIONS: &[HostFunction] = &[
     hf!("pairs", 1, Some("pairs"), b::host_pairs),
     hf!("ipairs", 1, Some("ipairs"), b::host_ipairs),
     hf!("select", 1, Some("select"), bl::host_select),
-    hf!("load", 1, Some("load"), bl::host_load),
+    hf!("load", 1, Some(bl::LOAD_GLOBAL), bl::host_load),
     hf!("loadfile", 1, Some("loadfile"), bl::host_loadfile),
     hf!("dofile", 1, Some("dofile"), bl::host_dofile),
     hf!("math_abs", 1, None, m::host_math_abs),

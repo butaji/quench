@@ -102,7 +102,7 @@ impl Vm {
     /// the raw read (no `Index` hook can claim an absent key); `None` for any other receiver.
     pub fn typed_read_without_meta(&self, object: Value, key: Value) -> Option<Value> {
         self.object_data(object)
-            .is_some_and(|data| !data.has_meta_descriptor())
+            .is_some_and(|data| !self.has_metatable(data))
             .then(|| self.raw_get_value(object, key))
     }
 
@@ -116,7 +116,7 @@ impl Vm {
         !refused
             && self
                 .object_data(object)
-                .is_some_and(|data| !data.has_meta_descriptor())
+                .is_some_and(|data| !self.has_metatable(data))
             && self.raw_set_value(None, object, key, value).is_ok()
     }
 

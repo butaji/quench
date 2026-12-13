@@ -9,7 +9,8 @@ use super::cli_help::{print_bash_completion, print_cli_help};
 use super::cli_scan::CliScan;
 use super::*;
 
-/// The index of the first guest argument in argv: the executable and the entry's path precede it.
+/// Where the guest's own arguments start in `argv`: past the executable and the script.
+#[cfg(feature = "native-execution")]
 const GUEST_ARGV_START: usize = 2;
 
 /// The status of a command line that its startup environment or its options refuse before any
@@ -83,43 +84,6 @@ fn input_refusal(print: bool, input_type_module: bool, input: &SharedInput) -> O
     None
 }
 
-/// The status of a script the residual analysis runs in this process, when it runs one: the
-/// UltraJIT mode runs a script as its compiled program (the Cranelift specializer over the whole
-/// closed program), before any engine starts (`aot::run_residual`). The default mode does not: the
-/// analysis solves the whole program before it can refuse, and it refused every V8 v7 fixture after
-/// paying up to 0.8 s (earley-boyer 1.46 s against b-jit 0.63 s), so the default's pick is the engine.
-#[cfg(feature = "native-execution")]
-fn residual_status(
-    input: &SharedInput,
-    interactive: bool,
-    jit_mode: Option<quench_runtime::JitMode>,
-    argv: &[String],
-) -> Option<ExitCode> {
-    if let (
-        Some(quench_runtime::JitMode::UltraOnly),
-        false,
-        SharedInput::File {
-            path,
-            exec_argv,
-            goal: EntryGoal::Node,
-        },
-    ) = (jit_mode, interactive, input)
-    {
-        if !exec_argv.is_empty() {
-            return None;
-        }
-        enable_loading_frontends();
-        if let Some(status) = crate::aot::run_residual(path, argv.get(GUEST_ARGV_START..).unwrap_or_default()) {
-            // The differential's engagement line: this leg ran the residual program, not an engine.
-            if quench_runtime::trace::Channel::JsJit.on() {
-                eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
-            }
-            return Some(ExitCode::from(status as u8));
-        }
-    }
-    None
-}
-
 /// Parse the development CLI's entry form and route it through `execute_shared`. The
 /// caller's process exits once this returns, so the entry's runtime is ended for that exit.
 pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<ExitCode, String> {
@@ -155,14 +119,36 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     run_selected(scan, input)
 }
 
-/// Runs the selected entry: its residual program when the analysis runs it in this process,
-/// else on an engine under the JIT mode the command line chose.
+/// The status of a script default mode runs as its AOT image (`aot::run_image`), when the projection compiles it:
+/// default and UltraJIT modes run a closed script as the u-jit projection of the whole program, before any engine
+/// starts. A refused script runs on the engine.
+#[cfg(feature = "native-execution")]
+fn image_status(
+    input: &SharedInput,
+    interactive: bool,
+    jit_mode: Option<quench_runtime::JitMode>,
+    argv: &[String],
+) -> Option<ExitCode> {
+    let (None | Some(quench_runtime::JitMode::UltraOnly), false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) =
+        (jit_mode, interactive, input)
+    else {
+        return None;
+    };
+    if !exec_argv.is_empty() {
+        return None;
+    }
+    enable_loading_frontends();
+    let status = crate::aot::run_image(path, argv.get(GUEST_ARGV_START..).unwrap_or_default())?;
+    Some(ExitCode::from(status as u8))
+}
+
+/// Runs the selected entry on an engine under the JIT mode the command line chose.
 fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, String> {
     let executable = executable_path().map_err(|error| error.to_string())?;
     let mut argv = vec![executable.to_string_lossy().into_owned()];
     argv.append(&mut scan.guest_arguments);
     #[cfg(feature = "native-execution")]
-    if let Some(status) = residual_status(&input, scan.interactive, scan.jit_mode, &argv) {
+    if let Some(status) = image_status(&input, scan.interactive, scan.jit_mode, &argv) {
         return Ok(status);
     }
     let mode = scan.jit_mode.unwrap_or_default();

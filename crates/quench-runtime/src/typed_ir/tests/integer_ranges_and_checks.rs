@@ -1,6 +1,7 @@
 //! Typed IR tests: integer ranges and checks.
 
 use super::*;
+use crate::dataflow::WIDENING_ROUNDS;
 
 #[test]
 fn int32_representation_needs_a_range_proof() {

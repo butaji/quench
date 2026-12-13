@@ -22,34 +22,11 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Mutex, Once, OnceLock};
 
-/// One kind of expensive fallback.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Fallback {
-    JitReject,
-    HelperCall,
-    Deopt,
-    OpaqueNative,
-}
+#[path = "fallback/kind.rs"]
+mod kind;
+pub use kind::Fallback;
 
 impl Fallback {
-    /// Every kind, in `name` order.
-    pub const ALL: [Fallback; 4] = [
-        Self::JitReject,
-        Self::HelperCall,
-        Self::Deopt,
-        Self::OpaqueNative,
-    ];
-
-    /// The kind's name in the setting, the report and the census (`fallbacks.txt`).
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::JitReject => "jit-reject",
-            Self::HelperCall => "helper-call",
-            Self::Deopt => "deopt",
-            Self::OpaqueNative => "opaque-native",
-        }
-    }
-
     /// Whether the census holds this kind at zero: any fallback of it is an error in every run.
     const fn hard(self) -> bool {
         match self {

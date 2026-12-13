@@ -60,22 +60,22 @@ impl Vm {
         frame: usize,
         operand: Operand,
     ) -> Result<Value, JsError> {
-        match operand.kind() {
-            Some(crate::bytecode::OperandKind::Register) => {
-                Ok(self.read(frame, operand.payload() as Register))
+        match operand.decode() {
+            Some(crate::bytecode::OperandRef::Register(register)) => {
+                Ok(self.read(frame, register))
             }
-            Some(crate::bytecode::OperandKind::Constant) => {
+            Some(crate::bytecode::OperandRef::Constant(index)) => {
                 debug_assert_eq!(self.frames[frame].program, self.active.program);
-                self.active_constant(operand.payload() as usize)
+                self.active_constant(usize::from(index))
                     .ok_or_else(|| {
                         JsError::validation("constant operand is outside program".into())
                     })
             }
-            Some(crate::bytecode::OperandKind::Field) => {
-                self.resolve_field(p, frame, usize::from(operand.payload()))
+            Some(crate::bytecode::OperandRef::Field(index)) => {
+                self.resolve_field(p, frame, usize::from(index))
             }
-            Some(crate::bytecode::OperandKind::Local) => {
-                let slot = operand.payload() as usize;
+            Some(crate::bytecode::OperandRef::Local(slot)) => {
+                let slot = usize::from(slot);
                 // A plain slot is exactly what `LoadLocalPlain` reads.
                 if p.function(self.frames[frame].function as usize)
                     .plain_local(p, slot)

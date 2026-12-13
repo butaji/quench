@@ -410,12 +410,12 @@ impl Vm {
         frame: usize,
         operand: crate::bytecode::Operand,
     ) -> Option<Value> {
-        match operand.kind() {
-            Some(crate::bytecode::OperandKind::Register) => {
-                Some(self.read(frame, operand.payload() as Register))
+        match operand.decode() {
+            Some(crate::bytecode::OperandRef::Register(register)) => {
+                Some(self.read(frame, register))
             }
-            Some(crate::bytecode::OperandKind::Constant) => {
-                self.active_constant(operand.payload() as usize)
+            Some(crate::bytecode::OperandRef::Constant(index)) => {
+                self.active_constant(usize::from(index))
             }
             _ => None,
         }

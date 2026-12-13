@@ -2,6 +2,7 @@
 //! Candidates group by signature in source order; each group takes one bucket of an
 //! open-addressed table within the probe budget, or the original selector stays.
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 /// Each constant's case with its signature in source order, and the lengths a query
 /// matching one of them may have.
@@ -128,7 +129,7 @@ pub(crate) fn specialize(
         records[pc].operand = LaneOperand {
             string_case_filter: filter,
         };
-        records[pc].set_row(lane_row!(
+        rewrite::draft(&mut records[pc], lane_row!(
             generated_row;
             quench_runtime::staged::STRING_CASE_INDEX_ROW,
             super::super::ACC_NONE,

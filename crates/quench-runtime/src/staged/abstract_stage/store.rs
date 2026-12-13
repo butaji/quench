@@ -99,9 +99,7 @@ impl Abstract {
                 .unwrap_or(AbstractValue::BOTTOM);
             let mut new = self.join(old, value);
             if new != old {
-                let rounds = self.rounds.entry(cell).or_default();
-                *rounds += 1;
-                if *rounds > crate::typed_ir::WIDENING_ROUNDS {
+                if self.rounds.visit(cell) {
                     new.word = AbstractWord::TOP;
                     new.reals = crate::typed_ir::Reals::ANY;
                 }

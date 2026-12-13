@@ -1,7 +1,8 @@
 //! The facts of the Numbers and of the `Binary` operators an instruction defines.
 
 use super::*;
-use crate::bytecode::{Operand, OperandKind};
+use crate::bytecode::OperandRef;
+use crate::bytecode::Operand;
 use crate::staged::NumberOperation;
 use crate::staged::numeric::{
     ArithmeticMode, ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation,
@@ -17,11 +18,11 @@ fn is_numeric(fact: Fact) -> bool {
 
 /// The fact of a numeric operand: its register's, or the Number of its constant.
 pub(super) fn operand_fact(scope: &Scope, state: &[Fact], operand: Operand) -> Fact {
-    match (operand.register_index(), operand.kind()) {
-        (Some(register), _) => state[usize::from(register)],
-        (None, Some(OperandKind::Constant)) => scope
+    match operand.decode() {
+        Some(OperandRef::Register(register)) => state[usize::from(register)],
+        Some(OperandRef::Constant(index)) => scope
             .constants
-            .get(usize::from(operand.payload()))
+            .get(usize::from(index))
             .copied()
             .flatten()
             .map_or(Fact::UNKNOWN, Fact::number),

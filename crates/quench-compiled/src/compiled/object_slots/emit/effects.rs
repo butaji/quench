@@ -2,7 +2,7 @@
 
 use super::Emit;
 use cranelift_codegen::ir;
-use quench_runtime::staged::machine::MachineFlow;
+use quench_runtime::staged::emit_stage_rules;
 
 impl Emit<'_, '_> {
     /// `then` where `first` holds and then `second` does (computed only past `first`), else `cold`, laid out once
@@ -23,22 +23,22 @@ impl Emit<'_, '_> {
         match second {
             Some(second) => {
                 let check = self.builder.create_block();
-                self.branch_if(first, (check, &[]), (cold_block, &[]));
+                emit_stage_rules::branch_if(self, first, (check, &[]), (cold_block, &[]));
                 self.builder.switch_to_block(check);
                 self.builder.seal_block(check);
                 let second = second(self);
-                self.branch_if(second, (then_block, &[]), (cold_block, &[]));
+                emit_stage_rules::branch_if(self, second, (then_block, &[]), (cold_block, &[]));
             }
-            None => self.branch_if(first, (then_block, &[]), (cold_block, &[])),
+            None => emit_stage_rules::branch_if(self, first, (then_block, &[]), (cold_block, &[])),
         }
         self.builder.switch_to_block(then_block);
         self.builder.seal_block(then_block);
         then(self);
-        self.goto(join, &[]);
+        emit_stage_rules::goto(self, join, &[]);
         self.builder.switch_to_block(cold_block);
         self.builder.seal_block(cold_block);
         cold(self);
-        self.goto(join, &[]);
+        emit_stage_rules::goto(self, join, &[]);
         self.builder.switch_to_block(join);
         self.builder.seal_block(join);
     }
