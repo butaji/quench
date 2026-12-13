@@ -68,6 +68,13 @@ view_handler! {
         // direct call of the lane's own read, with no erased host. A miss takes the site's miss.
         // A private read (its brand check throws) and a general read (it may run a getter) take the record's
         // address and the lane's helpers, so they leave the row through `field_read_slow_row`.
+        // A private read of a class evaluated once answers in the row from the record's hint
+        // (`Vm::hinted_private_field`), which the slow row's hit leaves (`hinting_private_field`).
+        if property && const { crate::dispatch_fast::private_field_site(FLAG) }
+            && let Some(value) = unsafe { vm(view.memory.bytes.cast::<LaneContext>()) }.hinted_private_field(i.field_hint(), if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) }, i.imm()) {
+            r.set(i.a, value);
+            next!(view.memory.bytes.cast::<LaneContext>(), r, following(ip), Carried::script_in(view.memory.bytes.cast::<LaneContext>(), view))
+        }
         if property && const { crate::dispatch_fast::private_field_site(FLAG) || crate::dispatch_fast::general_site(FLAG) } {
             sibling!(field_read_slow_row::<OP, ACC, FLAG>, r, ip, view)
         }

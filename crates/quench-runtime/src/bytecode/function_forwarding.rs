@@ -31,10 +31,16 @@ impl Function {
             stores: Vec::new(),
             temporaries: initializer_stores::Temporaries::default(),
             receiver: None,
+            home: None,
         };
         let end = self.scan_initializer_records(&instructions, constants, &mut scan)?;
         let completes = self.completes_with_undefined(&instructions[end..], constants, &scan);
-        (completes && scan.defaults_are_read() && !scan.stores.is_empty())
+        // A private field's add cannot be made again by the body, so a body's private stores are
+        // added all or none (`add_private_stores_in_lane`): a body that mixes them with public
+        // ones, whose cached adds may miss partway, keeps its stores.
+        let mixed = scan.stores.iter().any(|store| store.home.is_some())
+            && scan.stores.iter().any(|store| store.home.is_none());
+        (completes && scan.defaults_are_read() && !scan.stores.is_empty() && !mixed)
             .then(|| scan.stores.into_boxed_slice())
     }
 

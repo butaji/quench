@@ -262,6 +262,42 @@ fn class_field_constructions_take_a_plan_and_define_past_prototype_setters() {
 }
 
 #[test]
+fn private_field_constructions_take_a_plan_under_their_class_home() {
+    // Base classes of private fields alone, defined then stored by the constructor, and two classes
+    // of one factory whose names are the same atom under different homes: their constructions
+    // allocate from a plan whose shape holds the private keys under the class's home, so each
+    // brand check still tells the classes apart and no private key shows. Expected values are Node's (v22).
+    let source = r#"
+      class V { #x = 0; #y = 0; #z = 0; constructor(x, y, z) { this.#x = x; this.#y = y; this.#z = z; } sum() { return this.#x + this.#y + this.#z; } static has(o) { return #x in o; } }
+      class K { #a = 1; #b = "s"; get a() { return this.#a + this.#b; } }
+      function mk() { return class { #p = 1; p() { return this.#p; } }; }
+      const A = mk(), B = mk();
+      var out = [], s = 0;
+      for (var i = 0; i < 3000; i++) { var v = new V(i, 1, 2); s += v.sum(); s += new K().a.length; s += new A().p() + new B().p(); }
+      out.push(s, JSON.stringify(new V(1, 2, 3)), Object.keys(new V(1, 2, 3)).length, V.has(new V(1, 2, 3)), V.has(new K()), new K().a);
+      try { A.prototype.p.call(new B()); } catch (e) { out.push(e.constructor.name); }
+      var ne = Object.preventExtensions(new V(1, 1, 1)); out.push(ne.sum());
+      out.push(Object.getOwnPropertySymbols(new V(1, 2, 3)).length);
+      print(out.join(" "));
+    "#;
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    let program = Engine::specialize(source, "private-field-plans.js").unwrap();
+    vm.execute(&program).unwrap();
+    // `V`'s plan: its three private fields, each the constructor's parameter.
+    let planned = vm
+        .lane_stack
+        .construct_plans
+        .iter()
+        .any(|plan| !plan.callee.is_undefined() && plan.fields == 3);
+    assert!(planned, "the private fields' constructions allocate from a plan");
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["4519500 {} 0 true false 1s TypeError 3 0"]
+    );
+}
+
+#[test]
 fn materialized_keeping_activations_forward_the_values_they_kept() {
     // A strict body that reads `arguments` as an object on one branch and forwards it on the other
     // (`KeptArguments::Passes`), applied from a lane past its entry threshold: the native forwarding
