@@ -30,7 +30,9 @@ script_handler! {
             sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: the record is an arithmetic record of the running view.
-        unsafe { note_operands(cx, ip, left, right) };
+        if crate::dispatch_fast::operand_feedback::recorded(cx) {
+            unsafe { note_operands(cx, ip, left, right) };
+        }
         if let Some(value) = unsafe { binary_values(cx, i.imm(), left, right) } {
             note_allocation(unsafe { vm(cx) });
             r.set(i.a, value);
@@ -187,9 +189,11 @@ script_handler! {
         // A receiver outside the object records (a Lua table made empty, an array record) is the
         // miss's to place: the own-field rows address object records only, so a formed row would
         // miss it on every read.
-        let Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
-            .filter(|object| object.direct_object_index().is_some())
-            .and_then(|object| own_entry_hit(vm, code, object, i.c).map(|value| (object, value)))
+        let Some((object, id, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
+            .and_then(|object| {
+                let id = object.direct_object_index()?;
+                Some((object, id, own_entry_hit(vm, code, object, i.c)?))
+            })
         else {
             sibling!(row_get_field_miss, r, ip, Carried::script_in(cx, view))
         };
@@ -197,18 +201,17 @@ script_handler! {
             // SAFETY: a successful direct-object lookup proves the range is reserved.
             unsafe { (*cx).binding.object_base = vm.heap_reads().object_record_base().unwrap_unchecked() };
         }
-        // A register read probes for an own constant (an enum member, a namespace export): the
-        // first object it meets stays unhinted, so the next read comes back here; the same
-        // object again is held as the read's value under a watch on its values.
-        if !THIS && !holds_loop_site(ip) && vm.probes_own_constant(ip.addr()) {
-            let first = !vm.own_constant_probed(ip.addr());
-            if let Some(index) = vm.probe_own_constant(ip.addr(), i.imm(), object, value, NO_CALL_LINK) {
-                set_record_hint(ip, OWN_CONSTANT_HINT, index);
-                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
-                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-            }
-            if first {
-                resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
+        // The own hit already produced the value. The probe selects only the next row.
+        if !THIS && !holds_loop_site(ip) {
+            use quench_runtime::vm::OwnConstantProbe;
+            let probe = vm.probe_own_constant(i.c, i.imm(), id, value, NO_CALL_LINK);
+            if !matches!(probe, OwnConstantProbe::Ordinary) {
+                if let OwnConstantProbe::Constant(index) = probe {
+                    set_record_hint(ip, OWN_CONSTANT_HINT, index);
+                    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER));
+                }
+                r.set(i.a, value);
+                next!(cx, r, following(ip), Carried::script_in(cx, view))
             }
         }
         if vm.heap_reads().record_object_value(object).is_none() {

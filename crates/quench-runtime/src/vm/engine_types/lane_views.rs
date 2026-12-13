@@ -9,7 +9,7 @@ use super::*;
 /// register exactly.
 pub struct LaneView {
     /// A record's handler may change while the lane runs (`requicken`); its other fields do not.
-    pub records: Records,
+    pub records: SpecializedRegion,
     /// Per instruction, whether the general loop enters the lane there: the
     /// straight-line lane run from it is long enough to repay the lane's
     /// entry cost, and its record does not read the accumulator. Kept apart

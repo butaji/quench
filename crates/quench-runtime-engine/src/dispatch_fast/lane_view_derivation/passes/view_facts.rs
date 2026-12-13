@@ -70,16 +70,6 @@ pub(super) fn loop_backedge_index(loops: &[LoopSite]) -> Box<[(u32, u32)]> {
     loop_at_backedge.into_boxed_slice()
 }
 
-/// The lane's prologue record: an empty instruction that the lane runs before the first one.
-pub(super) fn fresh_prologue() -> std::cell::UnsafeCell<LaneInstruction> {
-    std::cell::UnsafeCell::new(LaneInstruction::detached(
-        std::ptr::null(),
-        0,
-        LaneOperand { imm: 0 },
-        NO_CALL_LINK,
-    ))
-}
-
 /// The number of plain backward jumps in the body.
 pub(super) fn plain_backward_jump_count(decoded: &[WideInstruction]) -> usize {
     decoded
@@ -92,7 +82,7 @@ pub(super) fn plain_backward_jump_count(decoded: &[WideInstruction]) -> usize {
         .count()
 }
 
-/// Whether any instruction's operator carries operand feedback bytes (`Records::new`).
+/// Whether any instruction's operator carries operand feedback bytes (`SpecializedRegion::new`).
 pub(super) fn has_operand_feedback_in(decoded: &[WideInstruction]) -> bool {
     decoded
         .iter()

@@ -1,9 +1,8 @@
 //! Running a loop kernel: entry facts, the trip count, chunks of columns, the scalar pass
 //! over recurrences, the chunk's stores, and the registers written back.
 use super::shape::{Arg, NodeOp, Stride};
-use super::typed;
 use super::*;
-use quench_runtime::tier_surface::TypedArrayKind;
+use quench_runtime::staged::typed_elements::NativeKind;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 mod entry;
@@ -245,7 +244,7 @@ impl LoopKernel {
         let step = state.steps[usize::from(index)];
         if let Some((kind, _)) = span.typed {
             // SAFETY: `limit` keeps every index of the run below the span's readable length.
-            unsafe { typed::load(kind, values.cast(), first, step, out) };
+            unsafe { kind.load_run(values.cast(), first, step, out) };
             return true;
         }
         // SAFETY: `limit` keeps every index of the run below the span's readable length.

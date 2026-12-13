@@ -28,9 +28,7 @@ fn exiting() -> Stencil {
         code: vec![quench_bjit::stub::JMP_REL32, 0, 0, 0, 0],
         relocs: vec![exit],
         imm32: Vec::new(),
-        next_jump: None,
-        tail_len: 0,
-        raw_len: 5,
+        tail: None,
         hot_len: 5,
     }
 }
@@ -49,9 +47,7 @@ fn exiting() -> Stencil {
         code,
         relocs: vec![exit],
         imm32: Vec::new(),
-        next_jump: None,
-        tail_len: 0,
-        raw_len: 4,
+        tail: None,
         hot_len: 4,
     }
 }

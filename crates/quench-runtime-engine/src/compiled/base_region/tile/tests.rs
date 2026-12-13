@@ -6,10 +6,6 @@ fn register(web: Register) -> Option<Source> {
     Some(Source::Register(web))
 }
 
-fn shape(pattern: &str) -> Shape {
-    supernodes::parse(pattern, supernodes::FAMILIES).expect(pattern)
-}
-
 /// `d = b * c`, then `e = a + d` with the product in the given operand.
 fn mul_then_add(product_in: Operand) -> Vec<Decoded> {
     let (x, y) = if product_in == Operand::B {
@@ -38,15 +34,18 @@ fn matched(
     });
     let targets = set;
     let dead = |row: usize, web: Register| !live_after.contains(&(row, web));
-    match_at(
-        &shape(pattern),
+    let (indices, fed) = match_at(
         rows,
         at,
         &Block {
             targets: &targets,
             dead_after: &dead,
         },
-    )
+    )?;
+    indices
+        .iter()
+        .any(|&i| supernodes::SUPERNODES[i].pattern == pattern)
+        .then_some(fed)
 }
 
 #[test]
@@ -173,13 +172,14 @@ fn an_element_read_or_an_add_feeds_a_compare_and_branch() {
 }
 
 #[test]
-fn the_largest_supernode_comes_first() {
-    let sizes: Vec<usize> = candidates()
-        .iter()
-        .map(|candidate| candidate.shape.keys.len())
-        .collect();
-    assert_eq!(candidates().len(), supernodes::SUPERNODES.len());
-    assert!(sizes.windows(2).all(|pair| pair[0] >= pair[1]));
+fn unlisted_pairs_skip_liveness() {
+    let mut rows = mul_then_add(Operand::B);
+    rows[0] = Decoded::number(Kind::Sub, Some(5), register(1), register(2), None);
+    let facts = Block {
+        targets: &BitSet::new(rows.len()),
+        dead_after: &|_, _| panic!("unlisted pair queried liveness"),
+    };
+    assert_eq!(match_at(&rows, 0, &facts), None);
 }
 
 #[test]

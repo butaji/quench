@@ -274,7 +274,7 @@ mod tests {
     /// probe's inputs, returning its status; the words are left as the trampoline returns them.
     fn probe_callee_saved_registers(
         context: &mut CallContext,
-        page: u64,
+        page: usize,
         integers: &mut [u64; 10],
         vectors: &mut [f64; 8],
     ) -> u64 {
@@ -415,7 +415,7 @@ mod tests {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "vm::compiled::guard_aarch64::tests::unrelated_signals_reach_the_previous_handlers",
+                "compiled::guard_aarch64::tests::unrelated_signals_reach_the_previous_handlers",
                 "--test-threads=1",
             ])
             .env(marker, "1")

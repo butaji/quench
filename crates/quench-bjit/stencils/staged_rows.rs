@@ -11,7 +11,7 @@
 //! nothing and leaves the registers as they came, as the call rows' exit does (`call_rows.rs`).
 //!
 //! The rows are heap rows: `row_catalog.rs` names their places (entry false), `build.rs` instantiates each as
-//! a `heap_row!`, and `heap_rows::run` routes the `STAGED_FIRST..=STAGED_LAST` codes (`codes.rs`) to `run` below, a hit
+//! a `stencil_row!`, and `heap_rows::run` routes the `STAGED_FIRST..=STAGED_LAST` codes (`codes.rs`) to `run` below, a hit
 //! hopping past the helper step the planner lays behind the row. `staged_row!` is unused: it would define a second symbol
 //! for a row `heap_name` already names.
 
