@@ -17,8 +17,8 @@ use quench_runtime::vm::dispatch_frame::{ExecutingProgram, PendingGeneralCall};
 use quench_runtime::vm::engine_types::LaneView;
 #[cfg(not(feature = "lane"))]
 use quench_runtime::vm::engine_types::{
-    ActivationShape, Ip, LaneContext, LaneInstruction, LaneOperand, NO_CALL_LINK, Records,
-    Registers,
+    ActivationShape, Ip, LaneContext, LaneOperand, LaneRow, NO_CALL_LINK, RecordDraft, Registers,
+    SpecializedRegion,
 };
 
 /// `function`'s view of `code`, derived with this VM's facts (`Vm::entry_lane_view`,
@@ -84,7 +84,7 @@ fn ahead_lane_view(
     tiers: &'static quench_runtime::vm::tier_policy::Tiers,
 ) -> LaneView {
     let count = function.code.len();
-    let records = Records::new(body_records(function, constants), false);
+    let records = SpecializedRegion::new(body_records(function, constants), false);
     LaneView {
         start: std::cell::Cell::new(records.base()),
         records,
@@ -101,7 +101,7 @@ fn ahead_lane_view(
         loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         _loop_kernels: Box::new([]),
-        prologue: std::cell::UnsafeCell::new(Records::blank()),
+        prologue: SpecializedRegion::fresh_prologue(),
         tier_direct: std::cell::Cell::new(None),
         tier: std::cell::OnceCell::new(),
         entry: crate::compiled::entry_cell::EntryCell::new(),
@@ -129,26 +129,28 @@ fn first_entry_bits(count: usize) -> Box<[u64]> {
 /// The body's records without handlers: the bytecode's result, operands and immediate metadata,
 /// which its helpers read (`body_calls::ends_run`, `LanePlainEntry`, the general step).
 #[cfg(not(feature = "lane"))]
-fn body_records(function: &Function, constants: &[Value]) -> Box<[LaneInstruction]> {
+fn body_records(function: &Function, constants: &[Value]) -> Box<[RecordDraft]> {
     function
         .instructions()
         .enumerate()
         .map(|(pc, instruction)| {
             let operand = crate::dispatch_fast::operand_in_lane(instruction, pc, constants)
                 .unwrap_or(LaneOperand { imm: 0 });
-            LaneInstruction {
-                handler: std::ptr::null(),
+            let c = if instruction.op() as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
+                function.registers
+            } else {
+                instruction.c()
+            };
+            let record = RecordDraft::new(
+                LaneRow::NONE,
+                instruction.a(),
+                instruction.b(),
+                c,
                 operand,
-                a: instruction.a(),
-                b: instruction.b(),
-                c: if instruction.op() as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
-                    function.registers
-                } else {
-                    instruction.c()
-                },
-                call_link: std::cell::Cell::new(NO_CALL_LINK),
-                mode: 0,
-            }
+                0,
+            );
+            record.call_link.set(NO_CALL_LINK);
+            record
         })
         .collect()
 }

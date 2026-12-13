@@ -30,7 +30,9 @@ script_handler! {
             sibling!(general_step_in_lane, r, ip, Carried::script_in(cx, view))
         };
         // SAFETY: the record is an arithmetic record of the running view.
-        unsafe { note_operands(cx, ip, left, right) };
+        if crate::dispatch_fast::operand_feedback::recorded(cx) {
+            unsafe { note_operands(cx, ip, left, right) };
+        }
         if let Some(value) = unsafe { binary_values(cx, i.imm(), left, right) } {
             note_allocation(unsafe { vm(cx) });
             r.set(i.a, value);

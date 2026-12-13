@@ -81,10 +81,10 @@ fn a_leaf_returning_construction_completes() {
 #[test]
 fn leaf_plan_follows_record_changes() {
     use quench_runtime::vm::engine_types::{
-        LaneRow, LeafReadClass, RecordDraft, Records, set_record_row,
+        LaneRow, LeafReadClass, RecordDraft, SpecializedRegion, set_record_row,
     };
     for feedback in [false, true] {
-        let records = Records::new(
+        let records = SpecializedRegion::new(
             Box::new(std::array::from_fn::<_, 3, _>(|_| RecordDraft::blank())),
             feedback,
         );
@@ -100,4 +100,22 @@ fn leaf_plan_follows_record_changes() {
         unsafe { set_record_row(records.base(), records.base(), LaneRow::NONE) };
         assert_eq!(records.leaf_class(|| rejected), rejected);
     }
+}
+
+#[test]
+fn region_feedback_and_entry_plan_are_disjoint() {
+    use quench_runtime::vm::engine_types::{
+        LaneRow, LeafReadClass, OperandKinds, RecordDraft, SpecializedRegion,
+    };
+    let records =
+        SpecializedRegion::new(Box::new([RecordDraft::blank(), RecordDraft::blank()]), true);
+    let first = records.operands(0).unwrap();
+    let second = records.operands(1).unwrap();
+    first.set(OperandKinds::DENSE);
+    second.set(OperandKinds::TYPED);
+    records.leaf_class(|| LeafReadClass::None);
+    records.set_row(0, LaneRow::NONE);
+    assert_eq!(first.get(), OperandKinds::DENSE);
+    assert_eq!(second.get(), OperandKinds::TYPED);
+    assert!(records.operands(records.len()).is_none());
 }

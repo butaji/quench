@@ -12,7 +12,7 @@ use hazards::{hazard, plain_served};
 use quench_runtime::bitset::BitSet;
 use state::{FunctionFacts, Specialized};
 use view_facts::{
-    fresh_prologue, has_operand_feedback_in, hinted_records, loop_backedge_index,
+    has_operand_feedback_in, hinted_records, loop_backedge_index,
     kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
 };
 
@@ -367,7 +367,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     ) -> (
-        Records,
+        SpecializedRegion,
         Box<[quench_runtime::vm::engine_types::StringCaseFilter]>,
         Vec<Box<case_chain::CaseChain>>,
     ) {
@@ -381,7 +381,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             &self.facts.decoded,
             &mut self.scanned.records,
         );
-        let records = Records::new(
+        let records = SpecializedRegion::new(
             std::mem::take(&mut self.scanned.records).into_boxed_slice(),
             has_operand_feedback_in(&self.facts.decoded),
         );
@@ -412,7 +412,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             tiers,
             target_body: std::cell::OnceCell::new(),
             _string_case_filters: string_case_filters,
-            prologue: fresh_prologue(),
+            prologue: SpecializedRegion::fresh_prologue(),
             tier_direct: std::cell::Cell::new(None),
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),

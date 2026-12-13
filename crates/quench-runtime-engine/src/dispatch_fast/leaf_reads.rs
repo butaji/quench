@@ -80,7 +80,7 @@ impl FieldHit {
 }
 
 /// The read form belongs to the view. A receiver miss alone cannot change it.
-#[inline(always)]
+#[inline]
 unsafe fn leaf_class(target: &ScriptCallTarget) -> LeafReadClass {
     // SAFETY: a read target holds its program's live view.
     let view = unsafe { &*target.view };
@@ -153,7 +153,7 @@ impl LeafRead {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     fn element(entry: &LaneInstruction, class: LeafReadClass, index: u16) -> Self {
         let field = if class == LeafReadClass::ElementOwn {
             FieldHit::Own(entry.c)

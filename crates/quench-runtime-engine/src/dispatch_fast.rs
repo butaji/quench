@@ -54,7 +54,7 @@ pub(crate) use quench_runtime::vm::engine_types::{
     JsImportPlan, KIND_OFFSET, LaneInstruction, LaneNativeCall, LaneRecoverySpace, LaneStack,
     LaneView, LoopSite, PlainFrames, PreparedLaneCallback, RegionDecline, ScriptCallTarget,
     SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS, WINDOW_LOCALS, WINDOW_STORAGE,
-    LaneRow, RecordDraft, RowKind, record_kind, record_row, set_record_row,
+    LaneRow, RecordDraft, RowKind, SpecializedRegion, record_kind, record_row, set_record_row,
 };
 use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "lane")]
@@ -117,7 +117,7 @@ pub(crate) mod lane_leaves;
 pub(crate) mod operand_feedback;
 use operand_feedback::note_operands;
 #[cfg(feature = "lane")]
-use operand_feedback::{Records, has_operand_feedback, seed_declared_feedback};
+use operand_feedback::{has_operand_feedback, seed_declared_feedback};
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
 #[path = "loop_tier.rs"]
