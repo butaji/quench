@@ -23,7 +23,8 @@ use crate::staged::wasm_memory::{
 use crate::staged::wasm_memory_bytes::write_memory;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
 use crate::staged::wasm_simd::{Simd, WasmSimd as _};
-use crate::staged::wasm_simd_concrete::{ConcreteSimd, execute};
+use crate::staged::wasm_simd_concrete::ConcreteSimd;
+use crate::staged::wasm_simd_rules::{bits_of, native_of, simd, simd_scalar, value_of};
 use crate::staged::wasm_step::{Family, Step};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 
@@ -260,7 +261,14 @@ impl Vm {
             .right
             .map(|ty| self.decode_wasm_value(self.read(f, i.register_c()), ty))
             .transpose()?;
-        let value = self.encode_wasm_value(execute(kernel, selector, left, right));
+        let (left, right) = (bits_of(left), right.map(bits_of));
+        let bits = match kernel.result {
+            crate::WasmType::V128 => {
+                simd(&mut ConcreteSimd, selector, native_of(selector), left, right)
+            }
+            _ => u128::from(simd_scalar(&mut ConcreteSimd, selector, left, right)),
+        };
+        let value = self.encode_wasm_value(value_of(kernel.result, bits));
         self.write(f, i.result_register(), value);
         Ok(())
     }
