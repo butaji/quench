@@ -229,8 +229,8 @@ def budgets():
     rows = {}
     for line in open(BUDGET):
         parts = line.split()
-        if not line.startswith('#') and len(parts) >= 4:
-            rows[parts[0]] = (float(parts[1]), float(parts[3]))
+        if not line.startswith('#') and len(parts) >= 3:
+            rows[parts[0]] = (float(parts[1]), float(parts[2]))
     return rows
 
 

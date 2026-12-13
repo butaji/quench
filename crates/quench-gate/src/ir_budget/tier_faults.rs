@@ -120,7 +120,7 @@ fn tier_faults<'a>(
         .map(|(name, &[interpreter, baseline, optimized])| {
             let fault = tier_fault_against(
                 [interpreter, baseline, optimized],
-                rows.get(name).map(|row| row.budget),
+                rows.get(name).map(|row| row.budget()),
                 node_jit.get(name).copied(),
             );
             (name, fault)

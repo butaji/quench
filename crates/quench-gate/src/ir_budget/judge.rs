@@ -75,7 +75,7 @@ fn over_budget_ops(measured: &[Measured], rows: &BTreeMap<String, Row>) -> BTree
         .iter()
         .filter(|(name, count, _, _)| {
             rows.get(name)
-                .is_some_and(|row| *count > row.budget + SAME_COUNT)
+                .is_some_and(|row| *count > row.budget() + SAME_COUNT)
         })
         .map(|(name, ..)| name.clone())
         .collect()

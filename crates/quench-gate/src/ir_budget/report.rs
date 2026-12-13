@@ -30,7 +30,7 @@ pub(super) fn table_line(
     let ceiling = row
         .ceiling
         .map_or_else(|| "-".to_owned(), |ceiling| format!("{ceiling:.1}"));
-    let state = if count <= row.budget + SAME_COUNT {
+    let state = if count <= row.budget() + SAME_COUNT {
         "ok  "
     } else {
         "over"
@@ -41,10 +41,10 @@ pub(super) fn table_line(
         .map(|(handler, share)| format!("{share:.0} {handler}"))
         .collect();
     (
-        count / row.budget,
+        count / row.budget(),
         format!(
             "{name:<16}{count:>10.1}{:>8.1}{ceiling:>9}{:>7.1}{:>7.1}x  {state}  {}",
-            row.budget,
+            row.budget(),
             row.c,
             count / row.c.max(1.0),
             top.join(", ")
