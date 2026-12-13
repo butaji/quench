@@ -295,8 +295,9 @@ pub trait WasmReturn {
     /// What an import's Wasm caller resumes in: its result type, program, instance and memory.
     type Import: Copy;
     /// The innermost activation's completion test: whether it has a script completion of its
-    /// own, and its call record's result word. `None` where no activation runs.
-    fn innermost(&mut self) -> Option<(bool, u64)>;
+    /// own, its call record's result word, and whether it is an export's activation. `None`
+    /// where no activation runs.
+    fn innermost(&mut self) -> Option<(bool, u64, bool)>;
     /// Pops the innermost activation and restores its caller's registers, records and memory.
     fn pop(&mut self) -> Self::Popped;
     /// The result type of the export whose activation `popped` was, if it was one.
@@ -317,21 +318,24 @@ pub trait WasmReturn {
     fn return_from_frame(&mut self, value: Self::Value) -> Self::Resume;
     /// Resumes the caller past its call with `value` in the call's result register.
     fn resume_caller(&mut self, popped: Self::Popped, value: Self::Value) -> Self::Resume;
+    /// Completes the JavaScript caller of an export's activation `popped` with `value`, whose
+    /// call returns its callee's completion: the caller returns it at its own call record.
+    fn complete_caller(&mut self, popped: Self::Popped, value: Self::Value) -> Self::Resume;
 }
 
 /// The return with `value` of the innermost activation, a Wasm one whose call keeps its result
-/// (no script completion, and a call that does not return its callee's completion): it pops, and
-/// its caller, Wasm, or JavaScript for an export's activation, resumes after the call with
-/// `value`, in its JavaScript form for an export. `None`, which changes nothing, for any other.
+/// (no script completion): it pops, and its caller, Wasm, or JavaScript for an export's
+/// activation, resumes after the call with `value`, in its JavaScript form for an export. An
+/// export's call that returns its callee's completion completes its caller too. `None`, which
+/// changes nothing, for any other.
 #[inline(always)]
 pub fn step_wasm_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> Option<S::Resume> {
-    let (completes, result) = stage.innermost()?;
-    if completes
-        || super::call_complete::returns_callee_completion(
-            &mut super::Concrete::new(core::ptr::null()),
-            result,
-        )
-    {
+    let (completes, result, exports) = stage.innermost()?;
+    let returns = super::call_complete::returns_callee_completion(
+        &mut super::Concrete::new(core::ptr::null()),
+        result,
+    );
+    if completes || (returns && !exports) {
         return None;
     }
     let popped = stage.pop();
@@ -342,6 +346,9 @@ pub fn step_wasm_return_of<S: WasmReturn>(stage: &mut S, value: S::Value) -> Opt
         }
         None => value,
     };
+    if returns {
+        return Some(stage.complete_caller(popped, value));
+    }
     Some(stage.resume_caller(popped, value))
 }
 

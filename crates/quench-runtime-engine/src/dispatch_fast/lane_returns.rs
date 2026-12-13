@@ -233,12 +233,13 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
     type Export = Option<quench_runtime::WasmType>;
     type Import = ToWasmCall;
     #[inline(always)]
-    fn innermost(&mut self) -> Option<(bool, u64)> {
+    fn innermost(&mut self) -> Option<(bool, u64, bool)> {
         let top = unsafe { vm(self.cx) }.lane_stack.top_frame()?;
         // SAFETY: the call record belongs to the caller's live view.
         Some((
             top.completion().is_some(),
             u64::from(unsafe { (*top.call()).a }),
+            top.export_result().is_some(),
         ))
     }
     #[inline(always)]
@@ -307,6 +308,15 @@ impl quench_runtime::staged::wasm_activation::WasmReturn for LaneReturn {
     #[inline(always)]
     fn resume_caller(&mut self, (frame, memory): Self::Popped, value: Value) -> Resumed {
         resume_after_call_in_lane(&frame, memory, value)
+    }
+    /// The export's call record is the caller's return record: the caller completes with `value`
+    /// there (`complete_caller_chain`'s rule), or leaves the lane when it has no lane activation.
+    fn complete_caller(&mut self, (frame, _): Self::Popped, value: Value) -> Resumed {
+        let call = frame.call();
+        match complete_returning_in_lane(self.cx, call, value) {
+            Some(resumed) => resumed,
+            None => Resumed::Exit(frame_return(unsafe { vm(self.cx) }, call, value)),
+        }
     }
 }
 
