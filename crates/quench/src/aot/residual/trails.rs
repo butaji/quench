@@ -252,11 +252,11 @@ pub(super) fn copy(cx: &Context<'_>, instruction: WideInstruction) -> Option<(u1
             local_register(cx, instruction),
             usize::from(instruction.register_a()),
         )
-    } else if meaning::is_load_local(instruction) {
-        (
-            usize::from(instruction.result_register()),
-            local_register(cx, instruction),
-        )
+    } else if let Some((destination, slot)) =
+        meaning_facts::loaded_local_slot(operation.as_ref())
+    {
+        // The local's register, as `local_register` names it from the slot.
+        (usize::from(destination), cx.registers + usize::from(slot))
     } else if let Some(source) = meaning_facts::copied_register(operation.as_ref())
         .or_else(|| meaning_facts::to_numeric_source(operation.as_ref()))
     {

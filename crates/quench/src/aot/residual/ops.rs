@@ -14,13 +14,13 @@ use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::meaning::performed;
 use quench_runtime::staged::meaning_facts::{
-    async_iterable_register, copied_register, element_read_operands, for_in_started_register,
-    loaded_constant_index, read_field_lookup,
+    argument_index, async_iterable_register, copied_register, element_read_operands,
+    for_in_started_register, loaded_constant_index, read_field_lookup,
 };
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_get_index_opcode, is_inc_dec_opcode,
-    is_load_this_opcode, is_unary_opcode,
+    is_arguments_length_opcode, is_get_index_opcode, is_inc_dec_opcode, is_load_this_opcode,
+    is_unary_opcode,
 };
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
@@ -219,7 +219,9 @@ fn environment_value(
     Ok(match instruction.op() {
         _ if is_load_this_opcode(instruction) => *cx.this,
         _ if is_arguments_length_opcode(instruction) => arguments_length(cx)?,
-        _ if is_argument_get_opcode(instruction) => argument_get(cx, state, instruction)?,
+        _ if let Some(index) = argument_index(performed(instruction).as_ref()) => {
+            argument_get(cx, state, index)?
+        }
         _ => host_value(cx, pc, state, rels, instruction)?,
     })
 }
