@@ -65,3 +65,5 @@ nested.js 1|0|nested 1409965408|aot
 nested_holder.js 1000|0|nested_holder 998001 999000|aot
 fault_in_loop.js 1|0|fault_in_loop 7|aot
 ctor_unfold.js 1000|0|ctor_unfold 666172500 4500|aot
+literal_reads.js 4|0|literal_reads 725.5|aot
+mixed_stores.js 3|0|mixed_stores 3,6,3x,3;NaN,NaN,undefinedx,0;4,4,2x,2;|aot
