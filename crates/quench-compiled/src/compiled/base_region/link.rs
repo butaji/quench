@@ -249,7 +249,7 @@ fn copy_chain(
 }
 
 #[path = "link/layout.rs"]
-mod layout;
+pub mod layout;
 pub use layout::{Layout, spill_list};
 
 /// The parts of the planned rows in layout order, each with its row's first part (`starts`). A row's own rows run before
@@ -482,11 +482,9 @@ fn certify_exits<T>(layout: &Layout, body_exits: &[Vec<T>], rows: usize) {
 }
 
 #[path = "link/linking.rs"]
-mod linking;
+pub mod linking;
 use linking::*;
 
 #[path = "link/linked.rs"]
-mod linked;
+pub mod linked;
 use linked::*;
-#[cfg(test)]
-pub mod tests;

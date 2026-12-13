@@ -1,10 +1,10 @@
 //! The compile of a hot regexp program: a unit the one specializer clears (`UnitKind::Regexp`),
 //! its native search (`staged::regexp::emit_search`) built on the shared builder start
 //! (`jit_backend::builder::build`) and compiled and placed as every other unit is.
+use crate::compiled_ext_traits::*;
 use crate::compiled::CodeMemory;
 use crate::compiled::admission::CompiledUnit;
 use crate::compiled::emit_machine::raw;
-use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use cranelift_codegen::isa::TargetIsa;
 use quench_regexp::backtrack::native::{
@@ -158,5 +158,3 @@ fn signature(isa: &dyn TargetIsa) -> ir::Signature {
 /// The stencil tier's search: the program's rows stitched (`quench-bjit`'s regexp family).
 mod stitch;
 
-#[cfg(test)]
-pub mod tests;

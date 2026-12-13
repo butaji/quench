@@ -12,6 +12,7 @@ pub struct Proven {
 
 impl Proven {
     /// The proven entry of the entry rows `entry`, or `None` for a loop region, which has none.
+    #[quench_macros::test_visible]
     pub fn new(layout: &Layout, entry: &[EntryRow]) -> Option<Proven> {
         (layout.ending == Ending::Body).then(|| Proven {
             unboxes: entry

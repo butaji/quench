@@ -43,6 +43,7 @@ fn fed_operand(producer: &Decoded, consumer: &Decoded) -> Option<Operand> {
 }
 
 /// Resolve the static shape first. Only matching pairs need a proof of the live range.
+#[quench_macros::test_visible]
 fn match_at(rows: &[Decoded], at: usize, facts: &Block) -> Option<(&'static [usize], Operand)> {
     let producer = rows.get(at)?;
     let consumer = rows.get(at + 1)?;
@@ -55,6 +56,7 @@ fn match_at(rows: &[Decoded], at: usize, facts: &Block) -> Option<(&'static [usi
 }
 
 /// Whether `web` is live at none of `successors`.
+#[quench_macros::test_visible]
 fn live_nowhere(
     web: Register,
     successors: impl IntoIterator<Item = u32>,
@@ -93,6 +95,7 @@ fn branch_targets(layout: &Layout, decoded: &[Decoded]) -> BitSet {
 /// row's operands itself and carries their holes in that order (`plan::numbers`), and the supernode's
 /// variants are those canonical rows for every feed (`supernode_rules::rows_of`): the node and its
 /// holes are taken as planned, never exchanged.
+#[quench_macros::test_visible]
 fn meets_feeds(node: Node, fed: Operand, feeds: &[Operand]) -> bool {
     if feeds.contains(&fed) {
         return true;
@@ -106,6 +109,7 @@ fn meets_feeds(node: Node, fed: Operand, feeds: &[Operand]) -> bool {
 /// The tile's holes: each role from the first row where it reads through the role, else from the
 /// second, both in their canonical rows' operand order. A library supernode's rows read through
 /// disjoint roles (`supernode_rules::rows_of`), so no hole of the second row is lost.
+#[quench_macros::test_visible]
 fn joined(first: &Planned, second: &Planned, first_roles: u8) -> [u64; HOLES] {
     std::array::from_fn(|role| {
         if first_roles >> role & 1 == 1 {
@@ -119,6 +123,7 @@ fn joined(first: &Planned, second: &Planned, first_roles: u8) -> [u64; HOLES] {
 /// The tile of the two planned rows at row `pc`, or `None` where the library has no stencil for
 /// their places (a general row, an operand in a frame slot, a pin shared by the tile) or either is
 /// more than a stencil (a chain, a leave, a row with rows before or after it).
+#[quench_macros::test_visible]
 fn fuse(
     pc: u32,
     first: &Planned,
@@ -219,5 +224,3 @@ pub fn tiled(
     singles
 }
 
-#[cfg(test)]
-mod tests;

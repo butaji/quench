@@ -401,9 +401,6 @@ fn lowerable(code: &[WideInstruction]) -> bool {
 }
 
 #[path = "lane_unit/emit.rs"]
-mod emit;
+pub mod emit;
 pub use emit::unit;
 
-#[cfg(test)]
-#[path = "lane_unit/tests.rs"]
-pub mod tests;

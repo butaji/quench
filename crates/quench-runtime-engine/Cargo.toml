@@ -44,6 +44,7 @@ libc = "0.2"
 workspace = true
 
 [dev-dependencies]
+quench-compiled = { path = "../quench-compiled", default-features = false, features = ["test-support"] }
 # The intl layer's exported entry points, which the core names and a test binary must link.
 quench-runtime-intl = { path = "../quench-runtime-intl", features = ["test-support"] }
 # The stencil tables `quench_bjit::rustc` reads (QUENCH_STENCILS_*), which a test binary must link.

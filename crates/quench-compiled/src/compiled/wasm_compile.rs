@@ -295,6 +295,7 @@ fn feed_workers(
 /// The compiled code of an entry `build_entry` built, which calls only through the table.
 /// A memory base an x86-64 addressing mode can carry as its signed 32-bit
 /// displacement.
+#[quench_macros::test_visible]
 pub(super) fn displacement_base(base: *mut u8) -> Option<i32> {
     i32::try_from(base as usize).ok()
 }

@@ -18,6 +18,7 @@ impl Vm {
 /// The status of a callout that raised: the VM's error (or panic) waits in
 /// the context.
 pub(super) const RAISED_STATUS: i64 = TRAPS.len() as i64 + 1;
+#[quench_macros::test_visible]
 pub(super) const TERMINATED_STATUS: i64 = quench_bjit::call_record::TERMINATED_STATUS as i64;
 const _: () = assert!(
     TERMINATED_STATUS == RAISED_STATUS + 1,

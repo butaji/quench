@@ -5,6 +5,7 @@ use super::*;
 
 /// The callee unfolded at the site (`quench_runtime::bytecode::unfold`), its instructions laid out as the site's rows:
 /// one row per unfolded instruction, so the unfolding's local jump targets are the rows'.
+#[quench_macros::test_visible]
 pub(super) struct Emitter<'a> {
     pub(super) callee: &'a Callee<'a>,
     pub(super) base: Register,

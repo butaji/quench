@@ -32,6 +32,7 @@ pub struct RolesPass<'a, 'c> {
 
 impl<'a, 'c> RolesPass<'a, 'c> {
     /// The pass over `instructions`, before any of them is scanned.
+    #[quench_macros::test_visible]
     pub fn new(
         instructions: &'a [WideInstruction],
         header: u32,

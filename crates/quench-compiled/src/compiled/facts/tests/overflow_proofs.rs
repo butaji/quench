@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn a_midpoint_of_a_bounded_sum_is_below_the_bound_and_at_most_the_length_the_bound_is() {
-    use super::lengths::Relations;
+    use crate::compiled::facts::lengths::Relations;
     let (_, hi, _, _, array) = (0, 1 as Register, 2, 3, 4);
     let mut at_length = vec![None; 5];
     at_length[usize::from(hi)] = Some(array);
@@ -22,7 +22,7 @@ fn a_midpoint_of_a_bounded_sum_is_below_the_bound_and_at_most_the_length_the_bou
 }
 
 /// The chain of a bounded sum's midpoint: below the bound and at most the bound's length.
-fn midpoint_chain(fresh: &dyn Fn() -> super::lengths::Relations) {
+fn midpoint_chain(fresh: &dyn Fn() -> crate::compiled::facts::lengths::Relations) {
     use quench_runtime::vm::operations::NumberRelation;
     let (lo, hi, sum, mid, array) = (0, 1, 2, 3, 4);
     let mut relations = fresh();
@@ -58,7 +58,7 @@ fn midpoint_chain(fresh: &dyn Fn() -> super::lengths::Relations) {
 }
 
 /// A sum of a negative operand is no half of a bound, so it relates to no twice-bound.
-fn signed_sum_is_no_half_bound(fresh: &dyn Fn() -> super::lengths::Relations) {
+fn signed_sum_is_no_half_bound(fresh: &dyn Fn() -> crate::compiled::facts::lengths::Relations) {
     use quench_runtime::vm::operations::NumberRelation;
     let (lo, hi, sum) = (0, 1, 2);
     let mut signed = fresh();

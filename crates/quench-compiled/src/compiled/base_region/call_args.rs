@@ -143,6 +143,7 @@ pub struct ProvenArgs<'a> {
 }
 
 impl<'a> ProvenArgs<'a> {
+    #[quench_macros::test_visible]
     pub fn new(
         function: &'a Function,
         constants: &'a [Constant],

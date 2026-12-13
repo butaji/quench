@@ -15,6 +15,7 @@ pub struct RegionCore<'b> {
 }
 
 impl<'b> RegionCore<'b> {
+    #[quench_macros::test_visible]
     pub(super) fn new(
         mut builder: FunctionBuilder<'b>,
         context: ir::Value,
@@ -29,6 +30,7 @@ impl<'b> RegionCore<'b> {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn into_builder(self) -> FunctionBuilder<'b> {
         self.builder
     }
@@ -36,6 +38,7 @@ impl<'b> RegionCore<'b> {
     /// Checks for a termination request: a read of the poll page, which faults once one is
     /// made and resumes as the terminated status (`guard_fault`), else the shared back-edge poll
     /// (`staged::poll::back_edge_poll`) of the context's flag, which leaves to `termination_block`.
+    #[quench_macros::test_visible]
     pub(super) fn interrupt_safepoint(&mut self) {
         if let Some(poll) = self.poll {
             // The read faults once termination is requested, and the fault resumes as the
@@ -104,6 +107,7 @@ pub(super) enum Int32Extension {
 }
 
 impl<'b> Body<'b> {
+    #[quench_macros::test_visible]
     pub(super) fn new(
         builder: FunctionBuilder<'b>,
         context: ir::Value,
@@ -118,6 +122,7 @@ impl<'b> Body<'b> {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn into_builder(self) -> FunctionBuilder<'b> {
         self.core.into_builder()
     }
@@ -197,6 +202,7 @@ impl<'b> Body<'b> {
         self.builder.def_var(variables[view(other)], converted);
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn interrupt_safepoint(&mut self) {
         self.core.interrupt_safepoint();
     }

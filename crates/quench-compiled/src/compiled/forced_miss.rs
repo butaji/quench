@@ -7,7 +7,7 @@
 use std::cell::Cell;
 
 /// Whether this build has the switch: tests and the `tier-stress` build.
-pub const ENABLED: bool = cfg!(any(test, feature = "tier-stress"));
+pub const ENABLED: bool = cfg!(any(feature = "test-support", feature = "tier-stress"));
 
 thread_local! {
     static STATE: Cell<(Option<usize>, usize)> = Cell::new((process_forced(), 0));
@@ -37,13 +37,13 @@ pub fn exempt<T>(emit: impl FnOnce() -> T) -> T {
 }
 
 /// Counts guards from zero; `Some(n)` forces the nth, `None` only counts.
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 pub fn arm(forced: Option<usize>) {
     STATE.with(|state| state.set((forced, 0)));
 }
 
 /// Guards emitted since `arm`.
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 pub fn emitted() -> usize {
     STATE.with(|state| state.get().1)
 }

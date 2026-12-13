@@ -1,5 +1,22 @@
 //! The constant decodes the Cranelift front-ends still write by hand, which only go down.
 
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled::facts::lengths::Relations;
+use quench_runtime::bytecode::{
+    Constant, ControlFlowLayout, Operand, OperandKind, Register, WideInstruction,
+};
+use quench_runtime::staged::Operation;
+use quench_runtime::typed_ir::Type;
+use std::num::NonZeroUsize;
+use crate::compiled::facts::lattice::*;
+use crate::compiled::facts::flow::*;
+use crate::compiled::facts::observed::*;
+use crate::compiled::facts::immediates::{constant_number, constant_type, immediate};
+use crate::compiled::facts::run::{Point, Seeds, Text, analyze_text};
+
 /// Hand-written reads of a constant's immediate meaning in the Cranelift front-ends outside
 /// this module: each is a second home of `immediate` or `constant_number`. The counts only go
 /// down; a front-end reads constants through the facts.

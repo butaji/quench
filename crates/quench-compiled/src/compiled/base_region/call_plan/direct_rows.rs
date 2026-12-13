@@ -36,6 +36,7 @@ fn direct_record(
 
 /// The direct row and the record it reads, whose address is its hole 0. `arguments` is the place each leading
 /// argument is passed from (`argument_places`).
+#[quench_macros::test_visible]
 pub(super) fn direct_part(
     shape: &CallShape,
     facts: &DirectFacts,

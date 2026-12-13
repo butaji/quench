@@ -1,8 +1,8 @@
 //! Object publication: native functions (Cranelift IR, or code an AOT image already relocated)
 //! and data, with the entry table `NativeJsProgram::from_linked_image` reads.
 
-mod fold;
-mod leaves;
+pub mod fold;
+pub mod leaves;
 pub use leaves::LeafSplicer;
 pub mod module;
 mod parallel;
@@ -474,6 +474,3 @@ fn check_function_addresses(
     Ok(())
 }
 
-#[cfg(test)]
-#[path = "native_object/tests.rs"]
-mod tests;

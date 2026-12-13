@@ -51,6 +51,7 @@ fn shape(function: &NativeFunction) -> Option<(String, Vec<u32>)> {
 
 /// Folds `functions`: each callee a definition or code names becomes its representative, so no call or address
 /// names a folded definition. Each declaration's representative, by declaration index.
+#[quench_macros::test_visible]
 pub(super) fn fold(functions: &mut [NativeFunction]) -> Vec<usize> {
     let representatives = representatives(functions);
     // A name past the declarations stays as it is, for the reference check to report (`check_native_references`).

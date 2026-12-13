@@ -4,7 +4,7 @@ use super::*;
 
 #[quench_macros::ext(CompiledProgramOps1)]
 impl CompiledProgram {
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn emscripten_memcpy_fast_path_hits(&self) -> u64 {
         self.diagnostics
             .as_ref()
@@ -13,7 +13,7 @@ impl CompiledProgram {
 
     pub(super) fn note_direct_reference_entry(&self, function: usize) -> bool {
         let native_entry_should_sample = self.note_native_entry(function);
-        #[cfg(test)]
+        #[cfg(feature = "test-support")]
         if let Some(function) = self.function(function) {
             function
                 .direct_reference_entries
@@ -32,7 +32,7 @@ impl CompiledProgram {
         } else {
             false
         };
-        #[cfg(test)]
+        #[cfg(feature = "test-support")]
         if let Some(function) = self.function(function) {
             function
                 .native_entries
@@ -57,7 +57,7 @@ impl CompiledProgram {
         sampled_ns.set(sampled_ns.get().saturating_add(elapsed_ns));
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn reference_call_site_counts(&self) -> Option<Vec<(usize, usize, u64, u64, u64)>> {
         Some(
             self.diagnostics
@@ -78,7 +78,7 @@ impl CompiledProgram {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn reference_call_target_counts(
         &self,
     ) -> Option<Vec<(usize, usize, usize, u64, u64, u64)>> {
@@ -107,7 +107,7 @@ impl CompiledProgram {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn same_artifact_direct_reference_hits(&self) -> Option<u64> {
         Some(
             self.diagnostics
@@ -119,13 +119,13 @@ impl CompiledProgram {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn native_entries(&self, function: usize) -> Option<u64> {
         self.function(function)
             .map(|function| function.native_entries.get())
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn direct_reference_entries(&self, function: usize) -> Option<u64> {
         self.function(function)
             .map(|function| function.direct_reference_entries.get())

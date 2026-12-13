@@ -1,7 +1,26 @@
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled::CodeMemory;
+use crate::compiled::admission::CompiledUnit;
+use crate::compiled::emit_machine::raw;
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::MemFlagsData;
+use cranelift_codegen::isa::TargetIsa;
+use quench_regexp::backtrack::native::{
+    NativeBuild, NativeCode, NativeCompiler, NativeFn, NativePlan,
+};
+use quench_runtime::staged::regexp::{PARAMETERS, emit_search};
+use quench_runtime::vm::jit_backend::{
+    OffThread, builder::build, target_isa,
+};
+use std::task::Poll;
+
 use crate::ext_traits::*;
 use quench_runtime::Engine;
 use quench_runtime::test_host::TestHost;
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
 
 /// A pattern run until its program has native code (`REGEXP_NATIVE_RUNS` searches) gives
 /// every subject the same `exec` result as its first, interpreted search did: greedy and

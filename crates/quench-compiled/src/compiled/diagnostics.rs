@@ -29,6 +29,7 @@ pub(super) fn write_perf_map(
 /// The directory the `jit-dump` trace channel names: each loop region and body
 /// compiled writes its machine code and its CLIF there (`dump_native_code`), for attaching
 /// instruction-level profiles to native code.
+#[quench_macros::test_visible]
 pub(super) fn native_dump_directory() -> Option<&'static std::path::Path> {
     quench_runtime::trace::Channel::JitDump
         .value()
@@ -68,6 +69,7 @@ impl std::fmt::Display for DumpSite {
 /// Writes compiled code's executable mapping as `code-<n>.bin` and its CLIF as `code-<n>.clif`
 /// into `directory`, numbered in compilation order, and reports what it was compiled for and
 /// where the mapping lives on stderr. A failed write leaves the run as it is.
+#[quench_macros::test_visible]
 pub(super) fn dump_native_code(
     directory: &std::path::Path,
     site: DumpSite,

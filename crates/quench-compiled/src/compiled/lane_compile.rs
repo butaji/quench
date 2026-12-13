@@ -28,9 +28,6 @@ pub enum LaneBodyOutcome {
     Declined,
 }
 
-#[cfg(test)]
-#[path = "lane_compile/ahead.rs"]
-pub mod ahead;
 
 #[quench_macros::ext(CompiledLaneCompileVm)]
 impl Vm {
@@ -135,6 +132,3 @@ impl LaneMethod {
 pub mod dependencies;
 pub use dependencies::LaneDependencies;
 
-#[cfg(test)]
-#[path = "lane_compile/tests.rs"]
-pub mod tests;

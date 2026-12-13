@@ -39,9 +39,9 @@ use crate::compiled_ext_traits::*;
 use quench_runtime::vm::pinned::Pinned;
 pub mod builtin;
 pub mod chain;
-mod direct_rows;
+pub mod direct_rows;
 pub mod inline;
-mod parts;
+pub mod parts;
 pub mod shape;
 
 /// The most arguments a native call's row computes from (`Math.min(a, b)`, `parseInt(s, radix)`).
@@ -54,8 +54,6 @@ use builtin::BuiltinCall;
 pub use chain::ChainRead;
 use chain::chained_reads;
 use direct_rows::direct_part;
-#[cfg(test)]
-use parts::slot;
 use parts::{helper_part, part};
 pub use parts::{reload_part, spill_part};
 use quench_bjit::call::{self, CallRow, ThisRow};
@@ -418,5 +416,3 @@ pub fn plan_call(plan: &CallPlan) -> Result<CallChain, String> {
     })
 }
 
-#[cfg(test)]
-pub mod tests;

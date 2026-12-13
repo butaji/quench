@@ -79,6 +79,7 @@ impl Role {
     /// The role that holds both `self` and `other`, or `None` when no single role does. Only
     /// Float64 and Tagged elements join; a Tagged scalar widens an array, and an array joins a
     /// Tagged scalar's register as a Tagged array.
+    #[quench_macros::test_visible]
     pub fn join(self, other: Role) -> Option<Role> {
         use Representation::{Float64, Tagged};
         let boxed = |elements: Representation| matches!(elements, Float64 | Tagged);

@@ -114,7 +114,7 @@ impl Vm {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn install_compiled_diagnostics_for_test(
         &mut self,
         program: ProgramId,
@@ -132,7 +132,7 @@ impl Vm {
         true
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn install_compiled_root_for_test(
         &mut self,
         program: ProgramId,
@@ -152,7 +152,7 @@ impl Vm {
         true
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn install_compiled_root_only_for_test(
         &mut self,
         program: ProgramId,

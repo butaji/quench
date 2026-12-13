@@ -45,6 +45,10 @@ pub(crate) mod float_layout;
 /// The core's tests that run programs, which need the engine linked (`core_tests`).
 #[cfg(test)]
 mod core_tests;
+/// The compiled tiers' tests (`quench-compiled` builds no test binary: its tests run programs
+/// through the lane, so they build here).
+#[cfg(test)]
+mod compiled_unit_tests;
 /// The differential oracle the engine's tier tests run a program through.
 #[cfg(test)]
 pub(crate) mod test_oracle;

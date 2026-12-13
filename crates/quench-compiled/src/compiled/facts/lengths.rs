@@ -48,6 +48,7 @@ pub fn meet(known: &mut Option<Register>, incoming: Option<Register>) -> bool {
 }
 
 impl Relations {
+    #[quench_macros::test_visible]
     pub fn new(registers: usize) -> Self {
         Self {
             length_of: vec![None; registers],

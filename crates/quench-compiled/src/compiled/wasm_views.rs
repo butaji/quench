@@ -6,6 +6,7 @@ use super::*;
 /// float view per width (`View`); a write defines both, so the analysis
 /// tracks only the width and a reinterpretation is free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[quench_macros::test_visible]
 pub(super) enum Kind {
     I32,
     I64,
@@ -26,6 +27,7 @@ impl Kind {
         }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn ir(self) -> ir::Type {
         match self {
             Self::I32 => types::I32,
@@ -140,8 +142,10 @@ pub enum Slot {
 }
 
 impl Slot {
+    #[quench_macros::test_visible]
     pub(super) const DEFAULT: Self = Self::Value(Kind::I32);
 
+    #[quench_macros::test_visible]
     pub(super) fn join(self, other: Self) -> Self {
         match (self, other) {
             (a, b) if a == b => a,
@@ -157,15 +161,18 @@ impl Slot {
 /// at every reachable instruction wastes memory. This stores only deviations
 /// from that default; joins apply the same `Slot` lattice to every register.
 #[derive(Clone, Debug)]
+#[quench_macros::test_visible]
 pub(super) struct AnalysisState {
     pub(super) slots: Vec<(u16, Slot)>,
 }
 
 impl AnalysisState {
+    #[quench_macros::test_visible]
     pub(super) fn new() -> Self {
         Self { slots: Vec::new() }
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn get(&self, register: u16, registers: u16) -> Option<Slot> {
         if register >= registers {
             return None;
@@ -178,6 +185,7 @@ impl AnalysisState {
         )
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn set(&mut self, register: u16, registers: u16, slot: Slot) -> Option<()> {
         if register >= registers {
             return None;
@@ -198,6 +206,7 @@ impl AnalysisState {
         Some(())
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn join_from(&mut self, incoming: &Self) -> bool {
         let mut joined = Vec::with_capacity(self.slots.len() + incoming.slots.len());
         let (mut left, mut right) = (0, 0);

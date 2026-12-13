@@ -311,6 +311,7 @@ struct KnownCall {
 }
 
 impl KnownCall {
+    #[quench_macros::test_visible]
     fn new(target: ir::FuncRef, arguments: Vec<ir::Value>, replaces: bool) -> Self {
         Self {
             target,

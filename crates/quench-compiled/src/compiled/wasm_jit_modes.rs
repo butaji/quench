@@ -1,7 +1,7 @@
 //! Wasm JIT modes: root and selective compile switches, their test overrides and the root opt level.
 
 pub(super) fn jit_root_override() -> Result<Option<usize>, ()> {
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {
         return Ok(mode.root);
     }
@@ -19,7 +19,7 @@ pub fn jit_wasm_selective_enabled() -> bool {
 }
 
 pub(super) fn jit_wasm_root_only_enabled() -> bool {
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {
         return mode.root_only;
     }
@@ -27,14 +27,14 @@ pub(super) fn jit_wasm_root_only_enabled() -> bool {
 }
 
 pub(super) fn jit_wasm_root_first_enabled() -> bool {
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     if let Some(mode) = WASM_JIT_MODE_TEST_OVERRIDE.with(std::cell::Cell::get) {
         return mode.root_first;
     }
     quench_runtime::trace::Dev::WasmRootFirst.on()
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 #[derive(Clone, Copy, Default)]
 struct WasmJitModeTestOverride {
     root_only: bool,
@@ -42,7 +42,7 @@ struct WasmJitModeTestOverride {
     root: Option<usize>,
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 thread_local! {
     static WASM_JIT_MODE_TEST_OVERRIDE: std::cell::Cell<Option<WasmJitModeTestOverride>> =
         const { std::cell::Cell::new(None) };
@@ -54,14 +54,14 @@ thread_local! {
 /// which most Emscripten functions hold): the trap lowers to a return of the trap status. A test
 /// may reject them to keep such a function for the tier.
 pub(super) fn eager_unreachable_admitted() -> bool {
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     if WASM_JIT_EAGER_UNREACHABLE_REJECTED_FOR_TEST.with(std::cell::Cell::get) {
         return false;
     }
     true
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 pub fn with_eager_unreachable_rejected_for_test<R>(run: impl FnOnce() -> R) -> R {
     struct Restore(bool);
     impl Drop for Restore {
@@ -75,7 +75,7 @@ pub fn with_eager_unreachable_rejected_for_test<R>(run: impl FnOnce() -> R) -> R
     run()
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 pub fn with_wasm_jit_mode_for_test<R>(
     root_only: bool,
     root_first: bool,

@@ -11,9 +11,9 @@ use super::{
 };
 use crate::compiled_ext_traits::*;
 use quench_runtime::code_dependencies::Invalidation;
-mod base_pending;
-mod loop_shapes;
-mod pending;
+pub mod base_pending;
+pub mod loop_shapes;
+pub mod pending;
 pub use base_pending::loop_pending;
 use loop_shapes::*;
 pub use pending::PendingOsrRegionOps1;
@@ -158,12 +158,3 @@ pub fn start_osr_region(compile: LoopCompile<'_>) -> Option<PendingOsrRegion> {
 /// `start_osr_region`'s route, which `jit_routes` installs.
 pub type RegionStart = for<'a> fn(LoopCompile<'a>) -> Option<PendingOsrRegion>;
 
-#[cfg(test)]
-#[path = "osr_compile/math_replacement_tests.rs"]
-pub mod math_replacement_tests;
-#[cfg(test)]
-#[path = "osr_compile/method_tests.rs"]
-pub mod method_tests;
-#[cfg(test)]
-#[path = "osr_compile/tests.rs"]
-pub mod tests;

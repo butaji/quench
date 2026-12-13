@@ -116,18 +116,3 @@ pub fn measured_ir_per_bytecode(loops: &tier_policy::Loops, lowers: Lowers) -> u
     ((PRIOR_BYTECODES * loops.ir_per_bytecode + ir) / (PRIOR_BYTECODES + seen)).max(1)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_straight_line_unit_repays_its_entry_from_the_tier_length() {
-        // The length threshold is `Tiers::amortizing_instructions`, checked per tier by
-        // `tier_policy`'s `each_lane_body_tier_has_its_own_amortizing_length`.
-        let priors = &tier_policy::TEST_PRIORS;
-        assert_eq!(
-            quench_runtime::test_support::repaying_length(priors, priors.body_share),
-            48
-        );
-    }
-}

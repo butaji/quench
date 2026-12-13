@@ -70,7 +70,7 @@ fn returned_source(sites: &Sites, instruction: WideInstruction) -> Option<Regist
 
 /// Whether the row is a fast arm of its instruction: a fast step, a constant written as it is, the value a Stable
 /// fact folded (`Decoded::folded`), or a global lexical binding's word read or written in place.
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 pub fn is_fast(row: &Decoded) -> bool {
     matches!(row.step, Some(Step::Fast(_) | Step::Guard(_)))
         || matches!(row.a, Some(Source::Value(_)))
@@ -173,7 +173,7 @@ pub fn expanded(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<
     (sites.ending == Ending::Body && sites.scratch < quench_runtime::bytecode::REGISTER_MASK)
         .then_some(())?;
     let rows = compare_jump(sites.known, pc, instruction, sites.scratch)?;
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     note_fast(instruction.op());
     Some(rows.into_iter().map(What::Row).collect())
 }
@@ -257,7 +257,7 @@ pub fn cover(
     if returning && !completable(&row) {
         return What::Row(Decoded::step(Step::Leave, None));
     }
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     if is_fast(&row) {
         note_fast(instruction.op());
     }

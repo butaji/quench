@@ -100,6 +100,7 @@ pub(super) struct Analysis<'a> {
 impl<'a> Analysis<'a> {
     /// The plan of program `program` (`code`) over the instance environment `env`: callouts compile, no
     /// root experiment, no diagnostics, no unrolling, growth unknown, bindings read from `env`.
+    #[quench_macros::test_visible]
     pub(super) fn new(
         vm: &'a Vm,
         program: ProgramId,
@@ -175,6 +176,7 @@ pub(super) fn invariant() -> MemFlagsData {
 /// unless the program fixes it as a constant, and the length unless the
 /// guard bounds accesses. One program's functions share them.
 #[derive(Clone, Copy)]
+#[quench_macros::test_visible]
 pub(super) struct MemoryArguments {
     pub(super) base: bool,
     pub(super) length: bool,

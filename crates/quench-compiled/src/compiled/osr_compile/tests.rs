@@ -1,3 +1,29 @@
+use crate::compiled::diagnostics::{DumpSite, dump_native_code, native_dump_directory};
+use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use crate::compiled::lane_method_ext::publish_body;
+use quench_runtime::vm::program_store;
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled::base_region::function::{Body, BodySpec, build_region};
+use crate::compiled::lane_compile::LaneDependencies;
+use crate::compiled::region_facts::StableFacts;
+use crate::compiled::tier_policy::Tiers;
+use crate::compiled::{
+    CompiledOsrRegion, LaneHelpers, LoopRegion, NativeFieldLoad,
+    Observation, lane_unit, };
+use crate::compiled_ext_traits::*;
+use quench_runtime::code_dependencies::Invalidation;
+use crate::compiled::osr_compile::base_pending::loop_pending;
+use crate::compiled::osr_compile::loop_shapes::*;
+use crate::compiled::osr_compile::pending::PendingOsrRegionOps1;
+use crate::compiled::DirectCallee;
+use crate::compiled::osr_compile::calls::{CallCode, RegionCalls};
+use quench_runtime::bytecode::{FieldLookup, Function, ResidualProgram};
+use quench_runtime::vm::global_facts::GlobalTable;
+use quench_runtime::vm::engine_types::OsrFacts;
+
 #[path = "tests/lane_unit_loops.rs"]
 mod lane_unit_loops;
 #[path = "tests/region_specialized_loops.rs"]
@@ -20,11 +46,11 @@ fn thrown_with_native_runs(source: &str, name: &str) -> (Option<quench_runtime::
     let function_id = program.function_named(name).unwrap();
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(program_store::ProgramId::MAIN)
         .unwrap();
     let osr = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
     (thrown, osr.native_region_runs)
@@ -105,12 +131,12 @@ fn native_osr_diagnostics(
         .unwrap();
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(program_store::ProgramId::MAIN)
         .unwrap();
 
     views
         .get(id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics()
 }

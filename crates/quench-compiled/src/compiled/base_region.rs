@@ -62,16 +62,13 @@ pub mod throws;
 pub mod tile;
 pub mod webs;
 use sites::*;
-#[cfg(test)]
-#[path = "base_region/region_tests.rs"]
-pub mod region_tests;
 use decode::*;
 use entry_facts::*;
 use globals::*;
 pub use link::SymbolSite;
 pub use link::row_entries;
 use link::*;
-use plan::*;
+pub use plan::*;
 use repr::*;
 pub use resume::ResumeTable;
 use resume::*;
@@ -161,6 +158,7 @@ impl Known<'_> {
 
 /// Bytes of a register slot in the activation's register file: the shared word (`call_record::REGISTER_BYTES`,
 /// which the call rows read the same slots by; a test pins it to `size_of::<Value>()`).
+#[quench_macros::test_visible]
 const SLOT: u64 = quench_bjit::call_record::REGISTER_BYTES as u64;
 
 /// A pinned register and the register of the activation it holds.
@@ -226,7 +224,7 @@ pub enum Event {
 /// How many `Event`s there are.
 const EVENT_COUNT: usize = Event::BodyBase as usize + 1;
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 thread_local! {
     /// The rows planned as a fast arm (`Step::Fast`, or a constant a row writes as it is), by the opcode
     /// they stand for, counted whether or not the trace channel is on: a test asks that an operation's
@@ -236,12 +234,12 @@ thread_local! {
 }
 
 /// The fast rows planned for `op` on this thread.
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 pub fn fast_rows(op: quench_runtime::bytecode::Op) -> u64 {
     FAST_ROWS.with(|rows| rows[op as usize].get())
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 fn note_fast(op: quench_runtime::bytecode::Op) {
     FAST_ROWS.with(|rows| rows[op as usize].update(|count| count + 1));
 }

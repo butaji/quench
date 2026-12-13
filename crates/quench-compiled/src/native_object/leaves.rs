@@ -151,6 +151,7 @@ pub struct LeafSplicer<'i> {
 
 impl<'i> LeafSplicer<'i> {
     /// A splicer for the module's functions, compiled for `isa`.
+    #[quench_macros::test_visible]
     pub fn new(isa: &'i dyn TargetIsa) -> Self {
         LeafSplicer {
             leaves: Vec::new(),

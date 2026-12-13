@@ -70,7 +70,7 @@ impl NativeJsProgram {
     }
 
     /// How many constants the image materializes (tests).
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn materialized_constants(&self) -> usize {
         self.frozen
             .as_ref()
@@ -78,7 +78,7 @@ impl NativeJsProgram {
     }
 
     /// Whether a replayed assumption retired the image's stable facts.
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn frozen_invalidated(&self) -> bool {
         self.frozen.as_ref().is_some_and(|frozen| {
             quench_runtime::test_support::invalidation_is_set(&frozen.invalidation)

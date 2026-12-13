@@ -20,7 +20,7 @@ impl CompiledJsFunction {
         let arguments = arguments.get(..self.params)?;
         let BodyReturn { status, value } =
             run_numeric_entry(self.entry, arguments.as_ptr().cast(), interrupt, poll_page);
-        #[cfg(test)]
+        #[cfg(feature = "test-support")]
         self.native_entries
             .set(self.native_entries.get().saturating_add(1));
         (status == 0).then_some(())?;
@@ -30,7 +30,7 @@ impl CompiledJsFunction {
         })
     }
 
-    #[cfg(all(test, not(quench_profiled)))]
+    #[cfg(all(feature = "test-support", not(quench_profiled)))]
     pub fn native_entries(&self) -> u64 {
         self.native_entries.get()
     }

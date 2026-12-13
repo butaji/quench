@@ -110,6 +110,7 @@ pub(super) unsafe extern "C" fn reference_callout(
 
 /// Diagnostic-only reference callout. Its extra site id is emitted only when
 /// Wasm JIT diagnostics were enabled at compilation time.
+#[quench_macros::test_visible]
 pub(super) unsafe extern "C" fn diagnostic_reference_callout(
     context: *mut CallContext,
     table_slot: u64,

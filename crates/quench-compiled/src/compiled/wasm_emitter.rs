@@ -168,6 +168,7 @@ impl Emitter<'_, '_> {
         self.body.core.builder.seal_block(next);
     }
 
+    #[quench_macros::test_visible]
     pub(super) fn interrupt_safepoint(&mut self) {
         self.body.interrupt_safepoint();
     }

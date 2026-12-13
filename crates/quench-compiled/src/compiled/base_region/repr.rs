@@ -416,6 +416,3 @@ pub fn ranked(
     ranked.into_iter().map(|(web, _)| web).collect()
 }
 
-#[cfg(test)]
-#[path = "repr/tests.rs"]
-mod tests;

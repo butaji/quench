@@ -45,6 +45,7 @@ pub const ENTRY_WORDS: usize = ENTRY_CAPTURES
     + NATIVE_HEAP_WORDS;
 
 impl LoopEntry {
+    #[quench_macros::test_visible]
     pub fn new() -> Self {
         let mut words = [std::mem::MaybeUninit::uninit(); ENTRY_WORDS];
         // The backward-edge budget is the one leading word native code reads before any push.

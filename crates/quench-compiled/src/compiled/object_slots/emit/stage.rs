@@ -405,7 +405,7 @@ impl Stage for Emit<'_, '_> {
     }
     fn guard(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {
         // A condition the stage knows true passes: no branch.
-        #[cfg(not(test))]
+        #[cfg(not(feature = "test-support"))]
         if self.known(cond) == Some(true) {
             return Some(());
         }

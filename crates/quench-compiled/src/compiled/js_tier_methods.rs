@@ -24,7 +24,7 @@ impl Vm {
     }
 
     /// Whether the process enrolled the lane-body tier (a mode selection, not realm state).
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn methods_enrolled_in_lane(&self) -> bool {
         self.programs.js_jit_lane_methods_enabled()
     }

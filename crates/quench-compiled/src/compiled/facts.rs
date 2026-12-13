@@ -50,6 +50,7 @@ pub struct Facts {
 
 impl Facts {
     /// A run over `blocks` PCs of `registers` registers.
+    #[quench_macros::test_visible]
     fn new(blocks: usize, registers: usize) -> Self {
         Self {
             offsets: vec![None; blocks],
@@ -103,15 +104,15 @@ impl Facts {
     }
 }
 #[path = "facts/lattice.rs"]
-mod lattice;
+pub mod lattice;
 pub use lattice::*;
 
 #[path = "facts/flow.rs"]
-mod flow;
+pub mod flow;
 use flow::*;
 
 #[path = "facts/observed.rs"]
-mod observed;
+pub mod observed;
 pub use self::observed::*;
 
 #[path = "facts/binary.rs"]
@@ -124,9 +125,6 @@ pub mod lengths;
 pub mod ranges;
 #[path = "facts/run.rs"]
 pub mod run;
-#[cfg(test)]
-#[path = "facts/tests.rs"]
-pub mod tests;
 #[path = "facts/widen.rs"]
 pub mod widen;
 #[path = "facts/written.rs"]
@@ -134,6 +132,3 @@ pub mod written;
 pub use immediates::{constant_number, constant_type, immediate};
 pub use run::{Point, Seeds, Text, analyze_text};
 
-#[cfg(test)]
-#[path = "facts/decode_ratchet.rs"]
-pub mod decode_ratchet;

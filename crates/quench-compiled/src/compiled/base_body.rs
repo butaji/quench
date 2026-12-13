@@ -325,7 +325,7 @@ fn widened(generic: &[LaneExit]) -> Vec<usize> {
         })
         .collect()
 }
-mod lane_methods;
+pub mod lane_methods;
 pub use lane_methods::{CompiledBaseBodyVm, LaneMethodOps2, LaneMethodOps3};
 
 /// A function's base body built for an AOT image (`aot_image::base`): no profile and no folded fact, its
@@ -454,10 +454,4 @@ fn image_calls(
     Ok(Box::default())
 }
 
-#[cfg(test)]
-#[path = "base_body/tests.rs"]
-pub mod tests;
 
-#[cfg(test)]
-#[path = "base_body/forms.rs"]
-pub mod forms;

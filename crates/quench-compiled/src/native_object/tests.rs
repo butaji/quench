@@ -1,9 +1,20 @@
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::native_object::leaves::LeafSplicer;
+use crate::native_object::module::define_code;
+use crate::native_object::module::{
+    NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
+};
+use cranelift_module::{DataDescription, Linkage, Module};
+use cranelift_object::{ObjectBuilder, ObjectModule};
+
 use crate::native_object::{
     NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeData, NativeFunction,
     NativeFunctionAddress, emit_native_module, emit_native_object,
 };
-use cranelift_codegen::ir::{self, AbiParam, InstBuilder, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use cranelift_codegen::ir::{AbiParam, InstBuilder};
 
 const PROGRAM_EXIT_STATUS: i64 = 42;
 
@@ -357,7 +368,7 @@ fn identical_definitions_fold_up_to_their_callees() {
             function("d", None),
         ]
     };
-    assert_eq!(super::fold::fold(&mut chain()), [0, 1, 1, 3, 3]);
+    assert_eq!(crate::native_object::fold::fold(&mut chain()), [0, 1, 1, 3, 3]);
     assert_eq!(
         link_and_run(emit_native_object("folded", chain()).unwrap()),
         Some(PROGRAM_EXIT_STATUS as i32)
@@ -367,7 +378,7 @@ fn identical_definitions_fold_up_to_their_callees() {
         function("a", Some(2)),
         function("b", Some(1)),
     ];
-    assert_eq!(super::fold::fold(&mut { mutual }), [0, 1, 1]);
+    assert_eq!(crate::native_object::fold::fold(&mut { mutual }), [0, 1, 1]);
     let apart = vec![
         function("main", None),
         function("a", Some(3)),
@@ -375,5 +386,5 @@ fn identical_definitions_fold_up_to_their_callees() {
         import("x"),
         import("y"),
     ];
-    assert_eq!(super::fold::fold(&mut { apart }), [0, 1, 2, 3, 4]);
+    assert_eq!(crate::native_object::fold::fold(&mut { apart }), [0, 1, 2, 3, 4]);
 }

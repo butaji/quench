@@ -58,7 +58,7 @@ pub(super) fn assert_helper_row(chain: &CallChain, helper_at: usize) {
 }
 
 pub(super) fn statuses_match_the_protocol() {
-    use super::super::super::super as compiled;
+    use crate::compiled as compiled;
     use quench_bjit::call_record::LANE_BODY_NOT_ENTERED;
     assert_eq!(
         [
@@ -113,7 +113,7 @@ pub(super) fn assert_method_form_needs_read(shape: CallShape, direct: &DirectFac
 pub(super) fn assert_method_chain_rows(chain: &CallChain) {
     assert_eq!(
         chain.parts[1].exits,
-        vec![super::super::Exit::Ahead(2)],
+        vec![crate::compiled::base_region::plan::Exit::Ahead(2)],
         "a miss takes the helper row behind the direct row"
     );
     assert_eq!(

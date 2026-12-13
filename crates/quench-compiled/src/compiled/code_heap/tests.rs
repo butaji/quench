@@ -1,4 +1,16 @@
-use super::{Block, CHUNK_BYTES, CODE_GRANULE, Chunk, CodeHeap, CodeMemory, REGION_CHUNKS, Views};
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled_ext_traits::*;
+use std::cell::Cell;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use crate::compiled::code_heap::views::Views;
+use quench_runtime::vm::engine_types::CODE_GRANULE;
+use quench_runtime::vm::engine_types::Block;
+use quench_runtime::vm::engine_types::CodeMemory;
+
+use crate::compiled::code_heap::{CHUNK_BYTES, Chunk, CodeHeap, REGION_CHUNKS};
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 

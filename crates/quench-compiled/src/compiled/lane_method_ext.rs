@@ -4,6 +4,7 @@ use super::*;
 
 /// Publishes compiled `code` of a region lowered with `body_signature_in_lane` to executable
 /// memory, and its entry.
+#[quench_macros::test_visible]
 pub(super) fn publish_body(code: &[u8]) -> Option<(CodeMemory, BodyEntry)> {
     let memory = super::code_heap::publishing("js-native", usize::MAX, || CodeMemory::new(code))?;
     // SAFETY: callers lower the region with `body_signature_in_lane`.

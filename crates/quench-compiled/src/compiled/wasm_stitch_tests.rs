@@ -1,6 +1,31 @@
 //! Stitched functions against the interpreter: the same results and the same traps.
 
-use super::*;
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled::CONTEXT_MEMORY_LENGTH;
+use crate::compiled::stitcher::{self, Behind};
+use crate::compiled_ext_traits::*;
+use quench_bjit::wasm::{self as codes, WasmCode};
+use quench_bjit::{HOLES, Row, Stencil, padded_holes};
+use quench_runtime::bytecode::{Function, WideInstruction};
+use quench_runtime::staged::frame::WASM_HEADER_WORDS;
+use quench_runtime::staged::wasm::Width;
+use quench_runtime::staged::wasm_flow::Flow;
+use quench_runtime::staged::wasm_instance::Instance;
+use quench_runtime::staged::wasm_memory::{Access, Memory};
+use quench_runtime::staged::wasm_operation::{Operand, WasmOperation};
+use quench_runtime::staged::wasm_step::Step;
+use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
+use crate::compiled::wasm_stitch::plan::*;
+use quench_runtime::vm::engine_types::World;
+use quench_runtime::vm::engine_types::IndirectSite;
+use crate::compiled::wasm_stitch::assembly::{stitch, stitch_naming};
+use crate::compiled::wasm_stitch::wasm_stitch_memory::bulk;
+use crate::compiled::wasm_stitch::wasm_stitch_instance::instance_op;
+
+use crate::compiled::wasm_stitch::*;
 use crate::compiled::CodeMemory;
 use quench_runtime::vm::CallContext;
 use quench_runtime::vm::Vm;

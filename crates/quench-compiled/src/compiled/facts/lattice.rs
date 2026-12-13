@@ -106,6 +106,7 @@ pub fn prove_number(types: &mut [Type], operands: [Operand; 2]) {
     }
 }
 
+#[quench_macros::test_visible]
 pub(super) fn set(types: &mut [Type], register: Register, ty: Type) {
     if let Some(slot) = types.get_mut(usize::from(register)) {
         *slot = ty;

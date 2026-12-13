@@ -17,6 +17,8 @@ default = ["jit", "native-execution"]
 jit = ["quench-runtime/jit"]
 native-execution = ["quench-runtime/native-execution"]
 tier-stress = ["quench-runtime/tier-stress"]
+# The test-only hooks and helpers the engine's test build calls (the compiled tiers' tests run there).
+test-support = []
 
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }

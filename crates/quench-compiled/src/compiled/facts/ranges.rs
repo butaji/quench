@@ -29,6 +29,7 @@ pub fn lookup<'a>(
 
 /// Whether a product of operands in these ranges may be negative zero, which no integer type
 /// holds: zero is a product of an operand that may be zero, and negative where the other may be.
+#[quench_macros::test_visible]
 fn negative_zero(operation: NumberArithmetic, left: IntRange, right: IntRange) -> bool {
     let zero = IntRange::singleton(0);
     operation == NumberArithmetic::Multiply
@@ -109,6 +110,7 @@ fn word_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> O
 }
 
 /// `word_range` where the result is no negative zero: an integer Number, which no integer type holds a `-0` of.
+#[quench_macros::test_visible]
 fn number_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
     word_range(operation, left, right).filter(|_| !negative_zero(operation, left, right))
 }
@@ -227,6 +229,7 @@ fn without(range: IntRange, other: IntRange) -> Option<IntRange> {
 
 /// The ranges of `left` and `right` on an edge where `relation` holds if `truth`; `None` where
 /// no pair of values reaches the edge.
+#[quench_macros::test_visible]
 fn relation_ranges(
     relation: NumberRelation,
     truth: bool,
@@ -289,6 +292,3 @@ impl Edge {
     }
 }
 
-#[cfg(test)]
-#[path = "ranges_tests.rs"]
-pub mod tests;

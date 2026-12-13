@@ -182,8 +182,6 @@ impl NativeFieldLoad {
     }
 }
 
-#[cfg(test)]
-mod tests;
 
 pub mod emit;
 pub use emit::Emit;

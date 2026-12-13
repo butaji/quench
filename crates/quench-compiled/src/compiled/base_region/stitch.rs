@@ -211,6 +211,7 @@ fn place_part(
 impl Stitched {
     /// The empty program of `parts` over `starts`, with room for its rows and `leaves` leave rows. Its entries are the
     /// first row of each PC that has rows (`starts`), but a folded read's, which the interpreter takes.
+    #[quench_macros::test_visible]
     fn new(
         region: &LoopRegion,
         parts: &[Part],

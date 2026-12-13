@@ -458,7 +458,7 @@ fn note_call(layout: &Layout, shape: CallShape, choice: Choice) {
             shape.call_pc,
         );
     }
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     if choice == Choice::Direct {
         super::note_fast(shape.op);
     }
@@ -468,14 +468,12 @@ fn note_call(layout: &Layout, shape: CallShape, choice: Choice) {
 pub mod branches;
 use branches::{branching, jump_to};
 #[path = "steps/fast.rs"]
-mod fast;
+pub mod fast;
 pub use fast::behind;
 use fast::{number_typeof, plan_fast};
 
-mod call_inputs;
-mod heap_runs;
+pub mod call_inputs;
+pub mod heap_runs;
 use call_inputs::*;
 use heap_runs::*;
 
-#[cfg(test)]
-pub mod tests;

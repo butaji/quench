@@ -1,4 +1,14 @@
-use super::*;
+use quench_runtime::vm::operations::NumberRelation;
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled::facts::{operand_type, set};
+use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
+use quench_runtime::typed_ir::{IntRange, Type};
+use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
+
+use crate::compiled::facts::ranges::*;
 
 fn holds(relation: NumberRelation, x: i64, y: i64) -> bool {
     use NumberRelation::*;

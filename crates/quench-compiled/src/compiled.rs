@@ -29,8 +29,6 @@ use crate::compiled_prelude::*;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
 use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
-#[cfg(test)]
-use cranelift_frontend::FunctionBuilderContext;
 use cranelift_frontend::{FunctionBuilder, Variable};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
@@ -120,8 +118,6 @@ pub mod facts;
 pub use quench_runtime::vm::tier_policy;
 #[path = "compiled/region_facts.rs"]
 pub mod region_facts;
-#[cfg(test)]
-pub mod stable_fact_tests;
 pub use region_facts::RelocKind;
 pub mod admission;
 #[path = "compiled/ahead_images.rs"]
@@ -169,8 +165,6 @@ pub mod wasm_call_stage;
 pub mod wasm_flow_stage;
 pub mod wasm_gc_allocate;
 pub mod wasm_gc_stage;
-#[cfg(test)]
-pub mod wasm_global_tests;
 pub mod wasm_memory_stage;
 pub mod wasm_table_ops_stage;
 pub mod wasm_table_stage;
@@ -248,33 +242,33 @@ pub mod fault_handler;
 // The Wasm compiler and its driver, one file per stage.
 mod wasm_analysis;
 mod wasm_build;
-mod wasm_callouts;
+pub mod wasm_callouts;
 pub use wasm_callouts::*;
-mod wasm_compile;
+pub mod wasm_compile;
 use wasm_compile::*;
-mod wasm_context;
+pub mod wasm_context;
 pub use wasm_context::*;
 mod wasm_control_flow;
-mod wasm_driver;
+pub mod wasm_driver;
 pub use wasm_driver::*;
-mod wasm_emitter;
+pub mod wasm_emitter;
 pub use wasm_emitter::*;
-mod wasm_entries;
+pub mod wasm_entries;
 pub use wasm_entries::*;
-mod wasm_jit_modes;
+pub mod wasm_jit_modes;
 pub use wasm_jit_modes::*;
-mod wasm_offers;
+pub mod wasm_offers;
 pub use wasm_offers::*;
-mod wasm_plan;
+pub mod wasm_plan;
 pub use wasm_plan::*;
-mod wasm_program;
+pub mod wasm_program;
 pub use wasm_program::*;
-mod wasm_reference_callouts;
+pub mod wasm_reference_callouts;
 use wasm_reference_callouts::*;
-mod wasm_threading;
+pub mod wasm_threading;
 use wasm_threading::*;
 mod js_semantic_callouts;
-mod wasm_views;
+pub mod wasm_views;
 #[cfg(unix)]
 pub use fault_handler::NativeFaultHandler;
 #[cfg(feature = "native-execution")]
@@ -289,57 +283,58 @@ pub use wasm_views::*;
 const MAX_NATIVE_RECORDS: usize = quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS as usize;
 /// Return statuses encode the returning record's PC without colliding with the shared
 /// entry's small stop, resume, or trap statuses.
+#[quench_macros::test_visible]
 const RETURN_STATUS_BASE: u32 = quench_bjit::call_record::GENERAL_RETURN_STATUS_BASE;
 const _: () =
     assert!(MAX_NATIVE_RECORDS as u32 == quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS);
 
 const _: () = assert!(RETURN_STATUS_BASE > TERMINATED_STATUS as u32);
-mod field_emit_arrays;
+pub mod field_emit_arrays;
 pub use field_emit_arrays::*;
 
-mod field_emit_lanes;
+pub mod field_emit_lanes;
 use field_emit_lanes::*;
 
-mod lane_helpers;
+pub mod lane_helpers;
 pub use lane_helpers::*;
 pub use lane_helpers::{define_lane_helper_symbols, native_js_lane_helpers};
 
-mod lane_helper_facts;
+pub mod lane_helper_facts;
 pub use lane_helper_facts::*;
 
-mod plan_facts;
+pub mod plan_facts;
 pub use plan_facts::*;
 
 #[path = "compiled/vm_status.rs"]
-mod vm_status;
+pub mod vm_status;
 pub use vm_status::*;
 #[path = "compiled/osr_entry_points.rs"]
-mod osr_entry_points;
+pub mod osr_entry_points;
 pub use osr_entry_points::*;
 #[path = "compiled/numeric_runs.rs"]
-mod numeric_runs;
+pub mod numeric_runs;
 use numeric_runs::*;
 #[path = "compiled/js_entry_calls.rs"]
-mod js_entry_calls;
+pub mod js_entry_calls;
 pub use js_entry_calls::*;
 #[path = "compiled/js_object_bases.rs"]
-mod js_object_bases;
+pub mod js_object_bases;
 pub use js_object_bases::*;
 #[path = "compiled/js_dispatch_entry.rs"]
-mod js_dispatch_entry;
+pub mod js_dispatch_entry;
 pub use js_dispatch_entry::native_js_operation_entry_for;
 pub use js_dispatch_entry::*;
 #[path = "compiled/lane_body_context.rs"]
-mod lane_body_context;
+pub mod lane_body_context;
 pub use lane_body_context::*;
 #[path = "compiled/lane_method_facts.rs"]
-mod lane_method_facts;
+pub mod lane_method_facts;
 pub use lane_method_facts::*;
 #[path = "compiled/lane_statuses.rs"]
-mod lane_statuses;
+pub mod lane_statuses;
 pub use lane_statuses::*;
 #[path = "compiled/pending_units.rs"]
-mod pending_units;
+pub mod pending_units;
 pub use pending_units::*;
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
@@ -391,19 +386,19 @@ fn jit_diagnostics_enabled() -> bool {
     quench_runtime::trace::Channel::WasmJit.on()
 }
 
-mod program_counts;
+pub mod program_counts;
 pub use program_counts::*;
 
-mod diagnostics;
-use diagnostics::*;
+pub mod diagnostics;
+pub use diagnostics::*;
 
 pub use quench_runtime::vm::engine_types::CompiledOsrRegion;
 
 pub use quench_runtime::vm::engine_types::EntryStamp;
-mod osr_region_ext;
+pub mod osr_region_ext;
 pub use osr_region_ext::*;
 
-mod lane_method_ext;
+pub mod lane_method_ext;
 pub use lane_method_ext::*;
 
 /// Eager publication has no code-cache admission budget: all requested bodies
@@ -422,10 +417,10 @@ pub use quench_runtime::vm::engine_types::PublishedLaneMethod;
 
 pub use quench_runtime::vm::engine_types::LaneExit;
 
-mod lane_callouts;
+pub mod lane_callouts;
 pub use lane_callouts::*;
 
-mod lane_bookkeeping;
+pub mod lane_bookkeeping;
 pub use lane_bookkeeping::*;
 
 #[inline]
@@ -457,7 +452,7 @@ fn quench_engine_end_lane_run() {
 }
 const _: quench_runtime::vm::layer_hooks::signatures::end_lane_run = quench_engine_end_lane_run;
 
-mod js_step_state;
+pub mod js_step_state;
 pub use js_step_state::*;
 
 use quench_runtime::vm::engine_types::StaticJsOperation;
@@ -468,38 +463,28 @@ pub use quench_bjit::call_record::NATIVE_JS_STOPPED;
 #[cfg(feature = "native-execution")]
 const JS_NO_STOP_PC: usize = usize::MAX;
 
-mod js_function_ext;
+pub mod js_function_ext;
 pub use js_function_ext::*;
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 thread_local! {
     /// The CLIF of each Wasm body this thread built, by function index, for tests of what the
     /// tier emits.
+    #[quench_macros::test_visible]
     static BUILT_BODIES: std::cell::RefCell<Vec<(usize, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-mod region_core;
+pub mod region_core;
 pub use region_core::*;
 
-mod guard_setup;
+pub mod guard_setup;
 use guard_setup::*;
 
 /// Code alignment for each compiled function.
 const FUNCTION_ALIGNMENT: usize = 64;
-mod js_tier_methods;
+pub mod js_tier_methods;
 pub use js_tier_methods::*;
 
-mod tier_entry_api;
+pub mod tier_entry_api;
 pub use tier_entry_api::*;
 
-#[cfg(test)]
-#[path = "compiled_tests.rs"]
-pub mod tests;
-
-/// The stencils' layout numbers (`quench-bjit/stencils/layout.rs`), mounted once for the layout tests
-/// (`base_rows::tests`, `base_region::call_plan::tests`): the file mounts `staged/value_encoding.rs`,
-/// whose `#[no_mangle]` static may be defined only once in a crate.
-#[cfg(test)]
-#[allow(dead_code)]
-#[path = "../../quench-bjit/stencils/layout.rs"]
-pub mod stencil_layout;

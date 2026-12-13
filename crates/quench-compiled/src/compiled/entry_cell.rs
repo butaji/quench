@@ -26,7 +26,7 @@ pub use quench_runtime::vm::engine_types::EVIDENCE;
 #[quench_macros::ext(EntryCellOps1)]
 impl EntryCell {
     /// The runs of the body that ended by an exception through a native caller, for tests.
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn raised_runs(&self) -> u32 {
         (self.counters.get() >> u32::BITS) as u32
     }

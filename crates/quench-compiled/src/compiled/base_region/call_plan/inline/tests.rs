@@ -1,4 +1,25 @@
-use super::*;
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled::base_rows::Heap;
+use crate::compiled::lane_unit::{CallRecovery, CallTarget, CalleeBinding, InlinedCall};
+use crate::compiled::tier_policy::Stitch;
+use crate::compiled::base_region::decode::{
+    Decoded, Numbers, Source, numeric_row, register_of, site_read_row, site_store_row,
+};
+use crate::compiled::base_region::call_plan::{CallShape, Choice, DirectFacts, choose};
+use quench_bjit::numeric::Kind;
+use quench_runtime::bytecode::unfold;
+use quench_runtime::bytecode::{
+    Class, FieldBase, FieldLookup, REGISTER_MASK, Register, WideInstruction,
+};
+use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::tier_surface::GlobalFact;
+use quench_runtime::value::Value;
+use crate::compiled::base_region::call_plan::inline::emit::Emitter;
+
+use crate::compiled::base_region::call_plan::inline::*;
 use oxc_ast::ast::BinaryOperator;
 use quench_runtime::bytecode::{Op, Operand, RETURN_REGISTER};
 use quench_runtime::code_dependencies::{DependentCode, PublishedCode};
@@ -7,7 +28,6 @@ use quench_runtime::tier_surface::{
     GlobalCell, global_value_fact, note_global_write, subscribe_global_value,
 };
 use quench_runtime::vm::tier_policy::TierRows;
-use std::rc::Rc;
 
 const SHAPE: CallShape = CallShape {
     call_pc: 9,
@@ -17,7 +37,7 @@ const SHAPE: CallShape = CallShape {
     argc: 2,
     result: 6,
     returning: false,
-    form: super::super::CallForm::Plain,
+    form: crate::compiled::base_region::call_plan::CallForm::Plain,
     method: None,
     op: quench_runtime::bytecode::Op::Call,
 };

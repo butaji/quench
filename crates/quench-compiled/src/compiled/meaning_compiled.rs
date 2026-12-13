@@ -82,26 +82,3 @@ pub fn is_super_construct(instruction: WideInstruction) -> bool {
     instruction.is_super_construct()
 }
 
-#[cfg(test)]
-mod tests {
-    use oxc_ast::ast::BinaryOperator;
-    use quench_runtime::bytecode::{Op, Operand, RETURN_REGISTER, WideInstruction};
-
-    #[test]
-    fn a_plain_numeric_binary_is_stitchable_as_its_completing_form_is() {
-        // `a * b` into a temporary decodes to its Number operation; a stitched inline admits it as it admits
-        // the same record returning (c_call_leaf's callee: `(a * b) | 0`).
-        let (b, c) = (Operand::register(0).0, Operand::register(1).0);
-        let plain =
-            WideInstruction::new(Op::Binary, 2, b, c, BinaryOperator::Multiplication as u32);
-        let returning = WideInstruction::new(
-            Op::Binary,
-            RETURN_REGISTER | 2,
-            b,
-            c,
-            BinaryOperator::BitwiseOR as u32,
-        );
-        assert!(super::is_binary_arithmetic(plain) && super::stitchable(plain));
-        assert!(super::is_binary_arithmetic(returning) && super::stitchable(returning));
-    }
-}

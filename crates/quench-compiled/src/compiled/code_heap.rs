@@ -13,18 +13,20 @@ pub mod views;
 
 use std::cell::Cell;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use views::Views;
+pub use views::Views;
 
 pub use quench_runtime::vm::engine_types::CODE_GRANULE;
 /// The unit pages are committed and returned in: a multiple of every supported page size.
+#[quench_macros::test_visible]
 const CHUNK_BYTES: usize = 64 * 1024;
 /// A region's chunks: 64 MiB of address space, reserved without committing.
+#[quench_macros::test_visible]
 const REGION_CHUNKS: usize = 1024;
 const SMALL_CLASSES: usize = CHUNK_BYTES / CODE_GRANULE;
 const CLASS_WORD_BITS: usize = u64::BITS as usize;
 const CLASS_WORDS: usize = SMALL_CLASSES.div_ceil(CLASS_WORD_BITS);
 
-use quench_runtime::vm::engine_types::Block;
+pub use quench_runtime::vm::engine_types::Block;
 
 #[quench_macros::ext(BlockOps1)]
 impl Block {
@@ -41,6 +43,7 @@ impl Block {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[quench_macros::test_visible]
 enum Chunk {
     /// Holds no body; its pages are returned.
     Free,
@@ -52,6 +55,7 @@ enum Chunk {
     Tail,
 }
 
+#[quench_macros::test_visible]
 struct Region {
     views: Views,
     chunks: Box<[Chunk]>,
@@ -64,6 +68,7 @@ struct Open {
     end: u32,
 }
 
+#[quench_macros::test_visible]
 struct CodeHeap {
     regions: Vec<Region>,
     /// Free small blocks by `granules - 1`.
@@ -83,6 +88,7 @@ fn heap() -> MutexGuard<'static, CodeHeap> {
 }
 
 impl CodeHeap {
+    #[quench_macros::test_visible]
     const fn new() -> Self {
         Self {
             regions: Vec::new(),
@@ -93,6 +99,7 @@ impl CodeHeap {
     }
 
     /// Places a body of `bytes`, returning its block and the bytes the zone holds for it.
+    #[quench_macros::test_visible]
     fn allocate(&mut self, bytes: usize) -> Result<(Block, usize), String> {
         let granules = bytes.max(1).div_ceil(CODE_GRANULE);
         if granules > SMALL_CLASSES {
@@ -112,6 +119,7 @@ impl CodeHeap {
     }
 
     /// Returns a body's block, as `allocate` granted it.
+    #[quench_macros::test_visible]
     fn free(&mut self, block: Block, granted: usize) {
         let state = &mut self.regions[block.region as usize].chunks[block.chunk()];
         match *state {
@@ -416,8 +424,6 @@ impl CodeMemory {
     }
 }
 
-#[cfg(test)]
-pub mod tests;
 
 #[unsafe(no_mangle)]
 fn quench_engine_drop_code_memory(memory: &mut CodeMemory) {

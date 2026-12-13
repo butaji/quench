@@ -12,6 +12,7 @@ use super::tier_model::{compile_wall_permille, interpreted_ns};
 use super::tier_policy::{Loops, PER_MILLE, Priors, Tiers};
 
 /// What one iteration of a loop `span` bytecodes long saves, in ns, over the interpreter.
+#[quench_macros::test_visible]
 fn saved_per_iteration(priors: &Priors, span: u64) -> u64 {
     interpreted_ns(priors.interpreter_ns, span, priors.body_share)
 }
@@ -31,6 +32,7 @@ fn outlay_ns(
 
 /// The fewest backward jumps after which `net_ns` is positive, and never fewer than the
 /// warm-up: its call sites have linked and its entry facts are observed.
+#[quench_macros::test_visible]
 fn required_taken(
     priors: &Priors,
     loops: &Loops,
@@ -66,6 +68,7 @@ pub fn admission_taken(tiers: &Tiers, span: u64) -> u32 {
 /// What `iterations` over `entries` of the loop's native code (runs and declined entries) save
 /// beyond the entries' region entries, in ns, the prior's `prior_runs` entries credited as having
 /// repaid themselves. Negative where the entries cost more than the iterations save.
+#[quench_macros::test_visible]
 fn spare_ns(priors: &Priors, loops: &Loops, span: u64, entries: u64, iterations: u64) -> i128 {
     let entry_ns = i128::from(entry_ns(priors));
     let credit = i128::from(loops.prior_runs) * entry_ns;
@@ -112,6 +115,7 @@ pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {
 /// The iterations after which a loop body whose iterations work through `work` bytecodes pays
 /// its `outlay` (`Vm::start_lane_method`): its plan, still to make where `unplanned`, takes the
 /// program's own time. The iterations to come are `taken / remaining_divisor` as for a region.
+#[quench_macros::test_visible]
 fn body_required_taken(priors: &Priors, saved: u64, outlay: u64) -> u64 {
     outlay
         .checked_div(saved)
@@ -122,6 +126,7 @@ fn body_required_taken(priors: &Priors, saved: u64, outlay: u64) -> u64 {
 /// The bytecodes one iteration of a loop body of `ir` instructions works through: the body
 /// inlines the loop's calls, so an iteration does the work of its instructions
 /// (`ir_per_bytecode` each), and of the loop's span at least.
+#[quench_macros::test_visible]
 fn body_work(loops: &Loops, span: u64, ir: usize) -> u64 {
     span.max(
         ir as u64
@@ -189,131 +194,3 @@ pub fn promotion_taken(tiers: &Tiers, span: u64) -> Option<u64> {
     Some((outlay / gain + 1).saturating_mul(priors.remaining_divisor))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
-
-    const LOOPS: Loops = Loops {
-        warmup_taken: 64,
-        ir_per_bytecode: 8,
-        prior_runs: 100,
-        widen_after_leaves: 4,
-        max_compilations: 8,
-    };
-    const COST: u64 = PRIORS.compile_ns_per_ir;
-
-    fn required(span: u64, wall: u64) -> u32 {
-        required_taken(&PRIORS, &LOOPS, span, COST, wall)
-    }
-
-    fn repays_entries(
-        priors: &Priors,
-        loops: &Loops,
-        span: u64,
-        entries: u64,
-        iterations: u64,
-    ) -> bool {
-        spare_ns(priors, loops, span, entries, iterations) >= 0
-    }
-
-    #[test]
-    fn the_repaid_entries_are_exactly_the_entries_the_spare_covers() {
-        let tiers = quench_runtime::vm::tier_policy::STATIC_ROWS;
-        let (entries, iterations) = (1_000, 1_000_000);
-        let spare = repaid_entries(tiers, 10, entries, iterations)
-            .expect("the iterations repay the entries");
-        assert!(repays_entries(
-            &tiers.priors,
-            &tiers.loops,
-            10,
-            entries + spare,
-            iterations
-        ));
-        assert!(!repays_entries(
-            &tiers.priors,
-            &tiers.loops,
-            10,
-            entries + spare + 1,
-            iterations
-        ));
-        assert_eq!(repaid_entries(tiers, 10, 1_000_000_000, 0), None);
-    }
-
-    #[test]
-    fn a_longer_body_saves_more_per_iteration_and_compile_cost_grows_with_it_alike() {
-        // Both scale with the span: the requirement stays about one figure, the compile's price in iterations.
-        assert!(
-            required(10, PER_MILLE).abs_diff(required(40, PER_MILLE))
-                < PRIORS.remaining_divisor as u32 * 2
-        );
-    }
-
-    #[test]
-    fn a_shared_core_asks_more_iterations_and_a_second_core_fewer() {
-        assert!(required(10, 100) < required(10, PER_MILLE));
-    }
-
-    #[test]
-    fn a_cheap_compile_asks_the_warm_up_alone() {
-        assert_eq!(
-            required_taken(&PRIORS, &LOOPS, 10, 1, 100),
-            LOOPS.warmup_taken
-        );
-    }
-
-    #[test]
-    fn a_loop_that_saves_nothing_is_never_compiled() {
-        let free = Priors {
-            body_share: PER_MILLE,
-            ..PRIORS
-        };
-        assert_eq!(required_taken(&free, &LOOPS, 10, COST, PER_MILLE), u32::MAX);
-    }
-
-    #[test]
-    fn a_body_that_inlines_its_calls_asks_iterations_for_its_own_size() {
-        // 8,000 instructions planned (12 ms) and compiled (24 ms at full wall) work through 1,000
-        // bytecodes an iteration, 7 us saved: some 20,000 iterations, though the span is 10.
-        let outlay =
-            crate::compiled::tier_model::outlay_ns(8_000, PRIORS.plan_ns_per_ir, COST, PER_MILLE);
-        let taken = body_required_taken(
-            &PRIORS,
-            saved_per_iteration(&PRIORS, body_work(&LOOPS, 10, 8_000)),
-            outlay,
-        );
-        assert!(taken > 19_000 && taken < 22_000, "{taken}");
-        assert_eq!(body_work(&LOOPS, 10, 40), 10);
-    }
-
-    #[test]
-    fn runs_of_many_iterations_repay_their_entries() {
-        // 70 ns saved an iteration against a 140 ns entry: two iterations a run break even.
-        assert!(repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 2_000_000));
-        assert!(repays_entries(&PRIORS, &LOOPS, 10, 1_000_000, 5_000_000));
-    }
-
-    #[test]
-    fn runs_that_leave_before_their_backward_jump_exhaust_the_prior() {
-        // The prior credits 100 entries; a site entered without iterations pays for the 101st.
-        assert!(repays_entries(&PRIORS, &LOOPS, 10, 100, 0));
-        assert!(!repays_entries(&PRIORS, &LOOPS, 10, 101, 0));
-    }
-
-    #[test]
-    fn declined_entries_count_as_runs_without_iterations() {
-        // Richards' list walk: 6M entries at 0.02 iterations an entry.
-        assert!(!repays_entries(&PRIORS, &LOOPS, 10, 6_000_000, 120_000));
-    }
-
-    #[test]
-    fn a_site_whose_runs_pay_keeps_entering_however_many_entries_it_makes() {
-        assert!(repays_entries(
-            &PRIORS,
-            &LOOPS,
-            10,
-            u64::from(u32::MAX),
-            u64::from(u32::MAX) * 3
-        ));
-    }
-}

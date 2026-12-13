@@ -54,10 +54,3 @@ pub fn report(tier: &str, header: u32, residual: Residual, bytes: Option<usize>)
     );
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn category_names_are_the_corpus_names() {
-        assert_eq!(super::NAMES, quench_tier_corpus::residuals::CATEGORIES);
-    }
-}

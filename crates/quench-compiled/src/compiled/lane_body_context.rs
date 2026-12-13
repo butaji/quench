@@ -150,6 +150,7 @@ impl BodyRunContext {
         rebound
     }
 
+    #[quench_macros::test_visible]
     pub fn new() -> Self {
         let mut context = CallContext::native_adapter(std::ptr::null_mut(), std::ptr::null(), None);
         context.callout =

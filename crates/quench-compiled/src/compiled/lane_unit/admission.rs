@@ -147,6 +147,7 @@ pub fn returns_or_keeps(instruction: WideInstruction) -> bool {
 
 /// How an inlined callee recovers from a fault: by restarting the call where its body is restartable,
 /// else by materializing the frame.
+#[quench_macros::test_visible]
 pub(super) fn inline_recovery(
     program: &quench_runtime::ResidualProgram,
     callee: &Function,

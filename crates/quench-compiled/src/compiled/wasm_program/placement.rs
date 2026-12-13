@@ -15,6 +15,7 @@ pub(super) struct CodeLayout {
 
 impl CodeLayout {
     /// An empty layout for `count` functions.
+    #[quench_macros::test_visible]
     pub(super) fn new(count: usize) -> Self {
         Self {
             bytes: Vec::new(),

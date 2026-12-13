@@ -12,10 +12,12 @@ pub(super) fn note_compiled_callout(counter: *mut u64) {
     }
 }
 
+#[quench_macros::test_visible]
 pub(super) fn native_entry_sample_due(entry_count: u64) -> bool {
     entry_count > 0 && entry_count.is_multiple_of(JIT_NATIVE_ENTRY_SAMPLE_INTERVAL)
 }
 
+#[quench_macros::test_visible]
 pub(super) unsafe fn note_import_callout_target(
     counters: *const std::cell::Cell<u64>,
     counter_count: usize,

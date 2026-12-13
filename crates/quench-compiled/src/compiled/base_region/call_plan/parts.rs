@@ -3,10 +3,12 @@
 
 use super::*;
 
+#[quench_macros::test_visible]
 pub(super) fn slot(register: Register) -> u64 {
     u64::from(register) * SLOT
 }
 
+#[quench_macros::test_visible]
 pub(super) fn part(stencil: &'static Stencil, holes: [u64; HOLES], exits: Vec<Exit>) -> CallPart {
     CallPart {
         stencil,
@@ -40,6 +42,7 @@ pub fn reload_part(place: Place, register: Register) -> Result<CallPart, String>
     ))
 }
 
+#[quench_macros::test_visible]
 pub(super) fn helper_part(
     call_pc: u32,
     helper: HelperPlace,

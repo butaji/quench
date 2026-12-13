@@ -21,6 +21,7 @@ use quench_runtime::bytecode::{Function, Operand};
 use quench_runtime::staged::value::language_typeof_index;
 use quench_runtime::typed_ir::Type;
 
+#[quench_macros::test_visible]
 const fn language(kind: ValueType) -> u16 {
     1 << kind as u16
 }
@@ -270,6 +271,7 @@ fn guard_languages(function: &Function, register: Register) -> Option<u16> {
 /// The truth every value of a language set `languages` has, where the set decides it: `null` and
 /// `undefined` are falsy, a direct object or function is truthy (`Languages` admits no other word). A
 /// set holding a Number, a Boolean or a string may be either, so it has no constant truth.
+#[quench_macros::test_visible]
 fn constant_truth(languages: u16) -> Option<bool> {
     const FALSY: u16 = language(ValueType::Null) | language(ValueType::Undefined);
     const TRUTHY: u16 =
@@ -359,65 +361,3 @@ pub fn branch_fold(
     Some(Decoded::number(Kind::Jump, None, None, None, Some(target)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The fact a declared set gives the b-jit's entry, through the shared entry check.
-    fn fact(declared: u16) -> Option<DeclaredFact> {
-        EntryCheck::of(declared).and_then(DeclaredFact::of)
-    }
-
-    #[test]
-    fn a_declared_number_is_proved_through_its_representation() {
-        assert_eq!(
-            fact(language(ValueType::Number)),
-            Some(DeclaredFact::Number)
-        );
-    }
-
-    #[test]
-    fn tag_decided_sets_are_tested_at_entry() {
-        for set in [
-            language(ValueType::Boolean),
-            language(ValueType::Null) | language(ValueType::Undefined),
-            language(ValueType::Object),
-            language(ValueType::Function),
-            language(ValueType::Number) | language(ValueType::Undefined),
-            ARRAY,
-            OBJECT_PLAIN,
-            ARRAY | OBJECT_PLAIN | language(ValueType::Undefined),
-            language(ValueType::String),
-            language(ValueType::String) | language(ValueType::Undefined),
-        ] {
-            assert_eq!(fact(set), Some(DeclaredFact::Languages(set)));
-        }
-    }
-
-    #[test]
-    fn sets_a_tag_does_not_decide_get_no_check() {
-        assert_eq!(fact(u16::MAX), None);
-        assert_eq!(
-            fact(language(ValueType::Number) | language(ValueType::BigInt)),
-            None
-        );
-        assert_eq!(fact(language(ValueType::Symbol)), None);
-        assert_eq!(fact(0), None);
-    }
-
-    #[test]
-    fn a_language_set_decides_its_truth_only_where_every_member_agrees() {
-        let [null, undefined, object, function, boolean] = [
-            ValueType::Null,
-            ValueType::Undefined,
-            ValueType::Object,
-            ValueType::Function,
-            ValueType::Boolean,
-        ]
-        .map(language);
-        assert_eq!(constant_truth(null | undefined), Some(false));
-        assert_eq!(constant_truth(object | function), Some(true));
-        assert_eq!(constant_truth(boolean), None);
-        assert_eq!(constant_truth(null | object), None);
-    }
-}

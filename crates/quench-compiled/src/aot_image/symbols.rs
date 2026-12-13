@@ -141,6 +141,7 @@ pub struct Finished {
 impl SymbolTable {
     /// The table of `program`'s image: its atom texts by program atom number, the key `Symbol::Atom`
     /// and a recipe's field name carry (atom numbers are per VM, texts are not).
+    #[quench_macros::test_visible]
     pub fn new(program: &ResidualProgram) -> Self {
         let atoms = program.atoms.iter().map(Box::<str>::from).collect();
         Self {

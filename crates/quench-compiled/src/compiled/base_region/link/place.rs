@@ -192,6 +192,7 @@ fn write_thunk(
 
 /// The rows of a linked region in placement order: its entry's rows, its body's, and its leaves', each
 /// with its hole words; the body's rows take their branch targets.
+#[quench_macros::test_visible]
 pub(super) fn placed_rows<'a>(
     entry: &'a [EntryRow],
     body: &[&'a Planned],

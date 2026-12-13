@@ -96,7 +96,7 @@ pub struct CallShape {
     /// The method site read a `Method` call makes before its direct row (`None` for the other forms).
     pub method: Option<Method>,
     /// The opcode of the call record, which keys the fast-row counter of a planned direct call (`note_fast`).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
     pub op: quench_runtime::bytecode::Op,
 }
 

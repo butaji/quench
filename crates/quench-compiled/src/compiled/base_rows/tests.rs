@@ -1,3 +1,14 @@
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled_ext_traits::*;
+use quench_bjit::Stencil;
+use quench_bjit::numeric::{Place, library};
+use quench_runtime::staged::Form;
+use quench_bjit::catalog;
+use quench_bjit::numeric::row_names;
+
 mod stencil_units {
     include!("../../../../quench-bjit/stencils/units.rs");
 }

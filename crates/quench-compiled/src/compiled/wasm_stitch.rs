@@ -73,7 +73,7 @@ const fn width_code(width: Width) -> u8 {
     }
 }
 #[path = "wasm_stitch/plan.rs"]
-mod plan;
+pub mod plan;
 use plan::*;
 
 /// The b-jit as a Wasm tier (`staged::wasm_step::WasmTier`): each family plans its stencil
@@ -357,7 +357,7 @@ pub use quench_runtime::vm::engine_types::World;
 
 pub use quench_runtime::vm::engine_types::IndirectSite;
 #[path = "wasm_stitch/assembly.rs"]
-mod assembly;
+pub mod assembly;
 pub use assembly::{stitch, stitch_naming};
 
 #[path = "wasm_stitch_memory.rs"]
@@ -383,6 +383,3 @@ use self::wasm_stitch_instance::instance_op;
 #[path = "wasm_stitch_indirect.rs"]
 pub mod indirect;
 
-#[cfg(test)]
-#[path = "wasm_stitch_tests.rs"]
-pub mod tests;

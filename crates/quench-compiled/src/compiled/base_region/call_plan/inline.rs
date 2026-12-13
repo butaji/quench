@@ -68,6 +68,7 @@ pub struct Callee<'f> {
 
 /// The activations around a call being planned, and what is left of the stitch's budget.
 #[derive(Clone)]
+#[quench_macros::test_visible]
 pub struct Context {
     /// The functions making the call, outermost first.
     chain: Vec<u32>,
@@ -83,7 +84,7 @@ pub struct Context {
 #[path = "inline/copies.rs"]
 mod copies;
 #[path = "inline/emit.rs"]
-mod emit;
+pub mod emit;
 use emit::Emitter;
 
 impl Context {
@@ -424,5 +425,3 @@ fn unfold_at(
     .map_err(Refused::Unfold)
 }
 
-#[cfg(test)]
-mod tests;

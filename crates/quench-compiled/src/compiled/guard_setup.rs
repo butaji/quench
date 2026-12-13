@@ -243,6 +243,7 @@ pub(super) fn guard_trampoline() -> Option<Trampoline> {
 /// Where compiled code polls for termination: the VM's poll page when every entry runs
 /// through the fault-resuming trampoline, else nowhere, and code checks the context's
 /// interrupt flag.
+#[quench_macros::test_visible]
 pub(super) fn poll_address(
     interrupt: &quench_runtime::execution_interrupt::ExecutionInterrupt,
 ) -> Option<i64> {

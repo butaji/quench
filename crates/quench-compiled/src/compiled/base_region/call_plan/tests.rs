@@ -1,5 +1,33 @@
-use super::shape::Method;
-use super::*;
+use crate::compiled::base_region::call_plan::parts::slot;
+use crate::compiled_ext_traits::*;
+use cranelift_codegen::ir::{self, types};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use std::rc::Rc;
+use crate::compiled_ext_traits::*;
+use quench_runtime::vm::pinned::Pinned;
+use crate::compiled::direct_callee::DirectCallee;
+use crate::compiled::{LaneHelper, LaneHelpers};
+use crate::compiled::base_region::{Exit, NO_SYMBOLS, SLOT, Symbolic};
+use crate::aot_image::Symbol;
+use crate::compiled::base_region::call_plan::builtin::BuiltinCall;
+use crate::compiled::base_region::call_plan::chain::ChainRead;
+use crate::compiled::base_region::call_plan::chain::chained_reads;
+use crate::compiled::base_region::call_plan::direct_rows::direct_part;
+use crate::compiled::base_region::call_plan::parts::{helper_part, part};
+use crate::compiled::base_region::call_plan::parts::{reload_part, spill_part};
+use quench_bjit::call::{self, CallRow, ThisRow};
+use quench_bjit::call_record::{
+    CallRecord, DirectHole, HelperHole, MAX_DIRECT_ARGC, PLACED_ARGUMENTS,
+};
+use quench_bjit::numeric::{self, Kind, Place};
+use quench_bjit::{HOLES, Stencil, padded_holes};
+use quench_runtime::bytecode::{ImmediateLayout, Register, WideInstruction};
+use quench_runtime::staged::call::{CellFacts, ENTRY_ACTIVATES, ENTRY_CELL};
+use quench_runtime::staged::frame::{ARGC_SHIFT, NATIVE_FLAG, PLAIN_FLAG};
+use crate::compiled::base_region::call_plan::shape::{CallForm, CallShape, method_shape};
+
+use crate::compiled::base_region::call_plan::shape::Method;
+use crate::compiled::base_region::call_plan::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use quench_bjit::call_record as protocol;
@@ -309,7 +337,7 @@ fn a_dead_pinned_argument_is_passed_by_its_pin_and_spilled_before_the_call() {
 /// `stencils/layout.rs`) is the runtime's own.
 #[test]
 fn call_protocol_matches_the_runtime() {
-    use super::super::super as compiled;
+    use crate::compiled as compiled;
     use compiled::entry_cell::EntryCell;
     use stencil_layout as mirror;
     statuses_match_the_protocol();
@@ -392,4 +420,4 @@ fn a_method_site_reads_its_callee_before_the_direct_row() {
     assert_method_chain_rows(&chain);
 }
 
-use crate::compiled::stencil_layout;
+use crate::compiled_unit_tests::stencil_layout;

@@ -134,52 +134,6 @@ pub fn plan(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use numeric::site_bits::{ADD_LINK_AT, ADD_OBJECT_AT, site_edge};
-    use quench_runtime::staged::add_plan::Transition;
-
-    fn add(link: Option<u32>) -> Add {
-        Add {
-            site: AddSite {
-                transition: Transition {
-                    before: 5,
-                    after: 9,
-                    slot: 2,
-                    layouts: [5, 9],
-                },
-                link,
-                depth: 3,
-            },
-            form: Form::Arena,
-            this: false,
-        }
-    }
-
-    /// The holes carry what `heap_rows::add_row` unpacks: shapes, value offset, slot, link and object offset.
-    #[test]
-    fn the_holes_pack_the_transition_the_row_unpacks() {
-        let [shapes, value, site, ..] = add(Some(0xABC)).holes(24, 16);
-        assert_eq!((site_edge(shapes, site), value), ([5, 9, 2], 16));
-        let link_mask = (1 << numeric::site_bits::ADD_LINK_BITS) - 1;
-        assert_eq!(
-            ((site >> ADD_LINK_AT) & link_mask, site >> ADD_OBJECT_AT),
-            (0xABC, 24)
-        );
-    }
-
-    /// Only a chained add (a store) holds a prototype-layout dependency, on the chain its proof read.
-    #[test]
-    fn a_chained_add_holds_its_proofs_chain_and_a_define_none() {
-        assert_eq!(
-            add(Some(1)).chain(),
-            Some(quench_runtime::code_dependencies::PrototypeChain { link: 1, depth: 3 })
-        );
-        assert_eq!(add(None).chain(), None);
-    }
-}
-
 /// The run of a heap row at `pc` (`adds`, `names`): its fast arm is the `row` stencil and holes, whose hit hops to
 /// the next instruction and whose miss enters `slow`, laid out behind it, or with none leaves at `pc`
 /// (`Step::Guard`). An operand not in memory (`in_memory` false) leaves the row no fast arm: the slow arm alone,

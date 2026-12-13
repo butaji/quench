@@ -168,6 +168,7 @@ pub(super) const CONTEXT_CALLOUT: i32 = std::mem::offset_of!(CallContext, head.c
 pub(super) const CONTEXT_CALL_REFERENCE: i32 =
     std::mem::offset_of!(CallContext, head.call_reference) as i32;
 
+#[quench_macros::test_visible]
 pub(super) const CONTEXT_MEMORY_LENGTH: i32 =
     std::mem::offset_of!(CallContext, head.memory_length) as i32;
 
@@ -187,6 +188,7 @@ pub(super) type Callout = unsafe extern "C" fn(*mut CallContext, u64, *const u64
 pub(super) type ReferenceCallout =
     unsafe extern "C" fn(*mut CallContext, u64, u64, u64, u64, *const u64, *mut u64) -> i64;
 
+#[quench_macros::test_visible]
 pub(super) type DiagnosticReferenceCallout = ReferenceCallout;
 
 /// Fill an already bounds-checked range in the instance's direct memory.

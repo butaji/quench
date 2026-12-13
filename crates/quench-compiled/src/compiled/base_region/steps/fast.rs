@@ -6,6 +6,7 @@ use super::*;
 
 /// The word a `typeof` fast arm answers for any Number, which an operand held in a pinned register or an
 /// int slot always is: the fact is the operand's representation, proved once where it was defined.
+#[quench_macros::test_visible]
 pub(super) fn number_typeof(fast: Heap, names: u64) -> Option<u64> {
     let index = quench_runtime::staged::value::language_typeof_index(
         quench_runtime::staged::value::language::NUMBER,
@@ -31,6 +32,7 @@ pub(super) fn number_typeof(fast: Heap, names: u64) -> Option<u64> {
 /// the arm answers for one (`number_typeof`); so does a result held outside its frame slot. An append's
 /// frame slot is its array's, a Number element read from wherever it lives; any other arm writes its
 /// destination's.
+#[quench_macros::test_visible]
 pub(super) fn plan_fast(
     decoded: &Decoded,
     fast: Heap,

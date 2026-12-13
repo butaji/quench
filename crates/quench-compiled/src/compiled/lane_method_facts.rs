@@ -55,7 +55,7 @@ impl LaneMethod {
 impl LaneExit {
     /// The caller PC a leave or completion is at, with a completion's value written to the
     /// register its record names, where a test reads a `Return`'s result.
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn settled(
         self,
         registers: &mut [Value],
@@ -68,7 +68,7 @@ impl LaneExit {
         }
         self.caller_pc()
     }
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     pub fn caller_pc(self) -> Option<usize> {
         match self {
             Self::At(pc) | Self::Returned { pc, .. } | Self::Threw { pc } => Some(pc),

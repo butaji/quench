@@ -36,7 +36,7 @@ pub(super) fn build_body(request: BodyRequest<'_>) -> Option<ir::Function> {
     }
     finish_body(emitter, function, request.isa);
     quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     BUILT_BODIES.with(|built| built.borrow_mut().push((index, func.display().to_string())));
     Some(func)
 }
