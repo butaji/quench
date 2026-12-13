@@ -1,7 +1,7 @@
 //! The bitwise row: `& | ^ << >> >>>` of two operands' ToInt32, with the zero-fill shift's Number fallback.
 
 use super::*;
-use crate::staged::numeric::BitwiseOperation;
+use crate::staged::numeric::{ArithmeticMode, BitwiseOperation};
 
 const fn bitwise_of(kind: u8) -> NumberBitwise {
     match kind {
@@ -32,6 +32,7 @@ pub(super) fn bitwise_row<const K: u8, const D: u8, const A: u8>(mut frame: Plac
             left,
             right,
             operation,
+            mode: ArithmeticMode::Canonical,
         }),
         Kind::<{ numeric::kind::BITWISE }>,
     )

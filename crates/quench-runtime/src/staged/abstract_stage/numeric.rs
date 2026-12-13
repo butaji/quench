@@ -242,6 +242,10 @@ impl NumericStage for super::Abstract {
         }
         match operation.apply(&mut Intervals, int_range(left), int_range(right)) {
             Some(range) => (int_value(range), AbstractCond::False),
+            None if self.speculate && counter_step(operation, left, right) => {
+                self.speculated = true;
+                (int_value(IntRange::FULL), AbstractCond::False)
+            }
             None => (
                 AbstractValue::plain(AbstractWord::width(u32::BITS)),
                 AbstractCond::Unknown,
@@ -434,4 +438,20 @@ fn remainder_range(dividend: IntRange, divisor: IntRange) -> IntRange {
             false => 0,
         },
     }
+}
+
+/// Whether `left operation right` is a counter step: an add or subtract of the int32 constant 1
+/// or -1 (an `i++`, an `i = i - 1`), the one int32 operation whose overflow a speculating solve
+/// assumes away (`Abstract::speculate`).
+fn counter_step(operation: NumberArithmetic, left: AbstractValue, right: AbstractValue) -> bool {
+    let unit = |value: AbstractValue| {
+        value
+            .word
+            .as_constant()
+            .is_some_and(|word| matches!(word as u32 as i32, 1 | -1))
+    };
+    matches!(
+        operation,
+        NumberArithmetic::Add | NumberArithmetic::Subtract
+    ) && (unit(left) || unit(right))
 }

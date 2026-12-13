@@ -30,7 +30,8 @@ impl Vm {
         let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver) else {
             return None;
         };
-        Some((Self::regexp_matcher(meta).ok()?, flags))
+        let matcher = Self::regexp_matcher(&mut self.regexp.matchers, meta).ok()?;
+        Some((matcher, flags))
     }
 
     /// The method a recorded proof of `symbol` reads from `proto`, the prototype of `realm`'s

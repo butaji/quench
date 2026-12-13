@@ -13,10 +13,10 @@
 //! operand unchanged is the harness (prologue, store, return), whose path is subtracted. A call on the
 //! path counts as one instruction: the callee is not followed.
 
-use cranelift_codegen::ir::InstBuilder;
 use super::tier_homomorphism_tests::EmitNumberFrame;
 use super::*;
 use cranelift_codegen::ir::AbiParam;
+use cranelift_codegen::ir::InstBuilder;
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::numeric::{
@@ -126,6 +126,7 @@ fn binary_value_cases(left: Operand, right: Operand, destination: Register) -> V
                 left,
                 right,
                 operation: NumberBitwise::And,
+                mode: quench_runtime::staged::numeric::ArithmeticMode::Canonical,
             }),
         },
     ]

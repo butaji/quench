@@ -48,6 +48,7 @@ pub(in crate::aot::residual) fn bitwise(
         left: Operand::register(LEFT),
         right: Operand::register(RIGHT),
         operation,
+        mode: ArithmeticMode::Canonical,
     });
     row_kind(row, operands(kinds, constants))
 }

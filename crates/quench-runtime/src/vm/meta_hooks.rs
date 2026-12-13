@@ -171,8 +171,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn clear_meta_assumptions(&mut self) {
-        self.invalidate_field_caches();
-        self.invalidate_method_caches();
+        self.invalidate_site_caches();
         self.proof.symbol_load.clear();
         self.programs.clear_field_hints();
     }

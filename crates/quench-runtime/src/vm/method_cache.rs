@@ -26,6 +26,13 @@ impl Vm {
         self.method.megamorphic.clear();
     }
 
+    /// Retires every cached field and method answer: a prototype, namespace or meta change can
+    /// move what either family read, so neither is retired without the other.
+    pub(in crate::vm) fn invalidate_site_caches(&mut self) {
+        self.invalidate_field_caches();
+        self.invalidate_method_caches();
+    }
+
     /// Drops the megamorphic sets that are empty or that no site reaches, and renumbers the kept
     /// ones: a set is reached through its site's index (`MethodCacheTable::megamorphic_index`),
     /// so the index of every kept set is rewritten here, since a drop shifts the sets after it.
