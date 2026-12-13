@@ -75,8 +75,7 @@ type Helper = unsafe extern "C" fn(u64, u64, u64, u64) -> u64;
 
 /// The helper at hole V1 as a *branch*: Mach-O arm64 allows a branch into text but not an
 /// absolute word there, so on Apple AArch64 the row calls the hole's symbol directly and the
-/// image links the branch to the helper (`Reloc::Arm64Call`). Every other target loads the
-/// address the hole holds and calls it.
+/// image links the branch to the helper (`Reloc::Arm64Call`). A process binds the address directly.
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
 unsafe extern "C" {
     #[link_name = "HOLE_V1_BRANCH"]
@@ -109,34 +108,41 @@ macro_rules! go {
     }};
 }
 
+#[inline(always)]
+unsafe fn invoke_helper<const PACKED: bool, const LINKED: bool>(vm: u64, residual: u64, context: u64) -> u64 {
+    let pc = hole64::<{ HelperHole::CallPc as u8 }>();
+    let (first, imm) = if PACKED {
+        (hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
+    } else {
+        (0, 0)
+    };
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    if LINKED {
+        return helper_branch(vm, residual, context, pc, first, imm);
+    }
+    let address = hole64::<{ HelperHole::Helper as u8 }>() as usize;
+    if PACKED {
+        let helper: HelperPacked = transmute(address);
+        helper(vm, residual, context, pc, first, imm)
+    } else {
+        let helper: Helper = transmute(address);
+        helper(vm, residual, context, pc)
+    }
+}
+
 /// A packed step helper (`body_step_packed_in_lane`): (vm, residual, lane context, call pc, first word, immediate) -> status.
 type HelperPacked = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
 
 /// One helper row body, expanded for each entry (`PACKED`): the semantic helper at hole V1 runs the step at the
 /// call pc (hole V0), which for `PACKED` also takes the instruction's words (holes V2, V3) so it runs without
-/// decoding the record. The status the helper answers picks the successor. `call_helper` and `call_helper_packed`
-/// are the two expansions, so the row's contract is written once.
+/// decoding the record. The status the helper answers picks the successor.
 macro_rules! helper_row {
-    ($(#[$doc:meta])* $name:ident, $packed:expr) => {
+    ($(#[$doc:meta])* $name:ident, $packed:expr, $linked:expr) => {
         row_entry!($(#[$doc])* $name, s, {
             const PACKED: bool = $packed;
             let payload = payload(&s);
             let (vm, residual, context) = (word_at(payload, JS_STEP_VM), word_at(payload, JS_STEP_RESIDUAL), word_at(payload, JS_STEP_LANE_CONTEXT));
-            #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-            let status = if PACKED {
-                helper_branch(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
-            } else {
-                // The four-argument helper reads only its four: the packed words are unused.
-                helper_branch(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), 0, 0)
-            };
-            #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
-            let status = if PACKED {
-                let helper: HelperPacked = transmute(hole64::<{ HelperHole::Helper as u8 }>() as usize);
-                helper(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>(), hole64::<{ HelperHole::PackedFirst as u8 }>(), hole64::<{ HelperHole::PackedImm as u8 }>())
-            } else {
-                let helper: Helper = transmute(hole64::<{ HelperHole::Helper as u8 }>() as usize);
-                helper(vm, residual, context, hole64::<{ HelperHole::CallPc as u8 }>())
-            };
+            let status = invoke_helper::<PACKED, $linked>(vm, residual, context);
             match helper_outcome(status) {
                 Outcome::Next => go!(HOLE_NEXT, dead(&s)),
                 Outcome::Taken => go!(HOLE_TAKEN, dead(&s)),
@@ -161,13 +167,18 @@ helper_row!(
     /// pc through EXIT0 (a leave that does not spill); LEFT and TERMINATED leave through EXIT1 with the
     /// (status, word) in r14, r15 (`leave_status`); BRANCHED (a step that took its conditional jump) continues
     /// at TAKEN, the reloads of the registers live at the jump's target.
-    call_helper, false);
+    call_helper, false, false);
 
 #[cfg(fixed_rows)]
 helper_row!(
     /// Helper row `call_helper_packed`: `call_helper` with the instruction its planner decoded passed as holes
     /// V2 and V3, so the helper runs it without decoding the record again. Its successors and exits are `call_helper`'s.
-    call_helper_packed, true);
+    call_helper_packed, true, false);
+
+#[cfg(all(fixed_rows, target_arch = "aarch64", target_vendor = "apple"))]
+helper_row!(call_helper_linked, false, true);
+#[cfg(all(fixed_rows, target_arch = "aarch64", target_vendor = "apple"))]
+helper_row!(call_helper_packed_linked, true, true);
 
 /// The direct call: the staged call (`invoke::invoke`, its `enter_direct`) over the row's frame
 /// (`direct_frame::DirectFrame`), which holds the record's plan, the argument places, admission, the

@@ -1,14 +1,46 @@
 //! The core's build configuration (`quench-runtime/build_shared.rs`) for this layer: lane tail
 //! calls and the profiled cfg must agree with the core's, since both compile the same lane code.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{env, fs, process::Command};
 
 #[path = "../quench-runtime/build_shared.rs"]
 mod shared;
-use shared::{lane_cfgs, sibling_calls, source_files};
+use shared::{lane_cfgs, sibling_calls};
 
 // The core's FNV-1a (`quench-runtime/src/fnv.rs`), shared with the runtime's row kinds.
 include!("../quench-runtime/src/fnv.rs");
+
+/// Whether a source path is a test: a `tests.rs` or `*_tests.rs` file, or anything under a `tests/`
+/// or `*_tests/` directory. No build of the runtime's behaviour compiles these in.
+fn is_test(path: &Path) -> bool {
+    path.components().any(|part| {
+        let part = part.as_os_str().to_string_lossy();
+        let stem = part.strip_suffix(".rs").unwrap_or(&part);
+        stem == "tests" || stem.ends_with("_tests")
+    })
+}
+
+/// The source files under `directory`, in name order, without the tests.
+pub fn source_files(directory: &Path) -> Vec<PathBuf> {
+    let mut entries: Vec<_> = fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| !is_test(path))
+        .collect();
+    entries.sort();
+    entries
+        .into_iter()
+        .flat_map(|path| {
+            if path.is_dir() {
+                source_files(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect()
+}
 
 /// `hash` mixed with a source file's path and bytes.
 fn mix_file(hash: u64, path: &Path) -> u64 {
@@ -52,7 +84,6 @@ fn build_id() -> u64 {
 
 fn main() {
     println!("cargo::rerun-if-changed=../quench-runtime/build_shared.rs");
-    println!("cargo::rerun-if-changed=../quench-runtime/src/fnv.rs");
     println!(
         "cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={:016x}",
         build_id()

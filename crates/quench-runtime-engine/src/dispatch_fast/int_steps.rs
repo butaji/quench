@@ -22,9 +22,9 @@ fn int_counter(
     let counter =
         facts::incremented_in_place(quench_runtime::staged::meaning::performed(step).as_ref())?;
     let kind = kinds.of(pc, counter);
-    (kind != quench_runtime::staged::specialized_region::BindingTime::Dynamic).then_some((
+    (kind != quench_runtime::typed_ir::BindingTime::Dynamic).then_some((
         counter,
-        kind == quench_runtime::staged::specialized_region::BindingTime::Stable,
+        kind == quench_runtime::typed_ir::BindingTime::Stable,
     ))
 }
 

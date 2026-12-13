@@ -114,8 +114,7 @@ pub(super) fn prove_compare_jumps(
         };
         let speculative = |operand: Operand| {
             operand.register_index().is_some_and(|register| {
-                kinds.of(pc, register)
-                    == quench_runtime::staged::specialized_region::BindingTime::Stable
+                kinds.of(pc, register) == quench_runtime::typed_ir::BindingTime::Stable
             })
         };
         let (left, right) = (Operand(record.b), Operand(record.c));

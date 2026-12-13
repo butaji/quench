@@ -40,7 +40,7 @@ impl LoopKernel {
         let number = |k: usize| self.value(state, scratch, store.value, k, done);
         if let Some((kind, _)) = span.typed {
             // SAFETY: `limit` keeps every index below the span's writable length.
-            unsafe { typed::store(kind, values.cast(), first, step, (0..len).map(&number)) };
+            unsafe { kind.store_run(values.cast(), first, step, (0..len).map(&number)) };
             return;
         }
         if span.double {

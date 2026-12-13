@@ -14,6 +14,7 @@ mod build;
 mod c_bound;
 mod census;
 mod config;
+mod cost_law;
 mod conformance;
 mod cparity;
 mod debug;

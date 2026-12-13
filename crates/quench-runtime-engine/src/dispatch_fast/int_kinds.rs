@@ -2,7 +2,7 @@
 //! int32 before each instruction, so an operator record reading only such registers runs a form
 //! with no tag tests (`operator_row`'s `OPERANDS_PROVEN*`).
 //!
-//! The facts are the one fact engine's (`staged::specialized_region`): the open-world abstract
+//! The facts are the one fact engine's (`staged::region_facts`): the open-world abstract
 //! solve of the function's staged rows, each fact with its binding time.
 //! - `Static`: an int32 by the rows alone.
 //! - `Stable`: an int32 while no counter step (`i++`) overflows int32, and a Number always. The
@@ -19,7 +19,8 @@
 //! names the entry-live registers precisely (not windowed).
 use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
-use quench_runtime::staged::specialized_region::{BindingTime, SpecializedRegion};
+use quench_runtime::staged::region_facts::RegionFacts;
+use quench_runtime::typed_ir::BindingTime;
 use quench_runtime::value::Value;
 
 /// The most facts a view keeps (pcs times registers followed).
@@ -130,7 +131,7 @@ fn solve(
     constants: &[Value],
     entry_live: &dyn Fn(usize) -> bool,
     speculate: bool,
-) -> SpecializedRegion {
+) -> RegionFacts {
     let constant_at = |at: usize| {
         constants
             .get(at)
@@ -146,12 +147,12 @@ fn solve(
         constant_at: Some(&constant_at),
         ..quench_runtime::staged::DecodeContext::EMPTY
     };
-    SpecializedRegion::solve_open((function, index), context, entry_live, speculate)
+    RegionFacts::solve_open((function, index), context, entry_live, speculate)
 }
 
 /// The `IntKinds` of `width` registers whose facts at each pc `facts` gives.
 fn kinds_of(
-    region: &SpecializedRegion,
+    region: &RegionFacts,
     width: usize,
     handlers: bool,
     facts: impl Fn(usize) -> Vec<BindingTime>,

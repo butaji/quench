@@ -1,9 +1,10 @@
-//! A specialized region: one function's staged rows with the facts the one fact engine (the
-//! abstract solve, `abstract_flow`) proved of every register before every instruction, each fact
-//! with its binding time. The interpreter's views pick their rows from it, and the closed
+//! The facts of a specialized region (`vm::SpecializedRegion`, the executable residual): what the
+//! one fact engine (the abstract solve, `abstract_flow`) proved of every register before every
+//! instruction of one function's staged rows, each fact with its binding time
+//! (`typed_ir::BindingTime`). The interpreter's views pick their rows from it, and the closed
 //! projection lowers from the same facts, where a closed world makes every Stable fact Static.
 //!
-//! Binding times (the partial evaluator's division):
+//! The binding times these facts take (the partial evaluator's division):
 //! - `Static`: proved by the rows alone, resolved while the view is derived.
 //! - `Stable`: proved under an assumption the runtime watches (a counter step does not overflow
 //!   int32), folded under that dependency and retired when it breaks
@@ -18,18 +19,10 @@ use super::abstract_flow::{self, Solved};
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
 use crate::bytecode::Function;
-use crate::typed_ir::Type;
-
-/// When a fact of a region is known (module documentation).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum BindingTime {
-    Static,
-    Stable,
-    Dynamic,
-}
+use crate::typed_ir::{BindingTime, Type};
 
 /// One function's facts at every instruction, by binding time.
-pub struct SpecializedRegion {
+pub struct RegionFacts {
     /// The solve under no assumption: its facts are Static.
     proved: Solved,
     /// The solve that assumes counter steps do not overflow, where it assumed one: the facts it
@@ -37,7 +30,7 @@ pub struct SpecializedRegion {
     assumed: Option<Solved>,
 }
 
-impl SpecializedRegion {
+impl RegionFacts {
     /// The open-world region of `function` (index `index` of its program), entered with any word
     /// in each register `entry_live` names and no value in the others (an instruction defines
     /// them before any reads them). With `speculate`, it takes Stable facts too.

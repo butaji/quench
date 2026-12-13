@@ -15,6 +15,13 @@ pub const DUMP_BASE: usize = 0x0f00_0000_0000;
 /// The arena's reservation; only what a dump uses is ever touched.
 const DUMP_BYTES: usize = 1 << 34;
 
+#[cfg(target_os = "linux")]
+const MAP_FIXED_NOREPLACE: libc::c_int = libc::MAP_FIXED_NOREPLACE;
+/// No fixed no-replace mapping outside Linux (`begin_dump` refuses there): the dump reads and
+/// writes ELF state, which only a Linux image has.
+#[cfg(not(target_os = "linux"))]
+const MAP_FIXED_NOREPLACE: libc::c_int = 0;
+
 /// One bit per `GRANULE` of the arena, set where the run freed the block that held it: the
 /// dump leaves those bytes out (`freed_granules`), which no live state reads. Mapped beside the
 /// arena while dumping.
@@ -44,7 +51,7 @@ pub fn owns_dump(block: *const u8) -> bool {
 /// be had. Call before the state to dump is made, on a process that has not enabled the
 /// small-object allocator (`QuenchAlloc::enable`), whose blocks a dump could not hold.
 pub fn begin_dump() -> bool {
-    if super::ENABLED.load(Ordering::Relaxed) {
+    if !cfg!(target_os = "linux") || super::ENABLED.load(Ordering::Relaxed) {
         return false;
     }
     // SAFETY: `MAP_FIXED_NOREPLACE` maps only where nothing is mapped.
@@ -56,7 +63,7 @@ pub fn begin_dump() -> bool {
             libc::MAP_PRIVATE
                 | libc::MAP_ANONYMOUS
                 | libc::MAP_NORESERVE
-                | libc::MAP_FIXED_NOREPLACE,
+                | MAP_FIXED_NOREPLACE,
             -1,
             0,
         )
@@ -83,7 +90,7 @@ fn map_freed_bitmap(mapped: *mut libc::c_void) -> bool {
             libc::MAP_PRIVATE
                 | libc::MAP_ANONYMOUS
                 | libc::MAP_NORESERVE
-                | libc::MAP_FIXED_NOREPLACE,
+                | MAP_FIXED_NOREPLACE,
             -1,
             0,
         )

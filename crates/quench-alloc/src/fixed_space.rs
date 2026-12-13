@@ -17,6 +17,7 @@ const FIXED_SPACE_BASE: usize = 0x1000_0000_0000;
 const FIXED_SPACE_END: usize = 0x5000_0000_0000;
 /// Ranges start on this boundary, so a reservation's alignment never depends on its predecessor's
 /// length.
+#[cfg(target_os = "linux")]
 const FIXED_ALIGN: usize = 2 << 20;
 
 /// The next range's start.
