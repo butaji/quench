@@ -6,7 +6,7 @@ use super::guard_support;
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 use super::resume_guard_fault;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 
 pub use quench_runtime::vm::engine_types::NativeFaultHandler;
 

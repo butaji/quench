@@ -110,3 +110,29 @@ fn cache_rows_patch_their_entry_holes_and_take_their_successors() {
         );
     }
 }
+
+#[test]
+fn placement_drops_only_the_jump_to_the_physical_successor() {
+    use super::numeric::supernodes::{listed_variants, name};
+    use super::{HOLES, NEXT, Row, placement};
+
+    let stencil = listed_variants()
+        .into_iter()
+        .filter_map(|[first, _]| rustc::stencil(&name(&[first])))
+        .find(|row| matches!(row.tail, Some((NEXT, _))))
+        .expect("a producer with a fall-through jump");
+    let row = |cold| Row {
+        stencil: &stencil,
+        hole: &[0; HOLES],
+        taken: None,
+        cold,
+    };
+    let full = stencil.hot_len;
+    let adjacent = stencil.hot_bytes(|edge| edge == NEXT);
+    assert!(adjacent < full);
+    assert_eq!(placement(&[row(false), row(false)]).1, [0, adjacent]);
+    assert_eq!(
+        placement(&[row(false), row(true), row(false)]).1,
+        [0, full + full, full]
+    );
+}

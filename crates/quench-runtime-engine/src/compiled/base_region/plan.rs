@@ -468,12 +468,10 @@ pub(crate) fn holds_number(place: Place) -> bool {
 /// A leave row: the stub that tags the pinned registers back and returns `word`.
 pub(crate) fn leave_row(code: Vec<u8>) -> Stencil {
     Stencil {
-        raw_len: code.len(),
         hot_len: code.len(),
         code,
         relocs: Vec::new(),
         imm32: Vec::new(),
-        next_jump: None,
-        tail_len: 0,
+        tail: None,
     }
 }

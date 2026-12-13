@@ -24,12 +24,12 @@ pub(crate) fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, String
 }
 
 /// Whether a part of the run `planned` is a guard: it leaves at `pc` before the row's effects (`Exit::Spilling`).
-#[cfg(test)]
 fn guarded(planned: &Planned, pc: u32) -> bool {
-    std::iter::once(planned)
-        .chain(&planned.pre)
-        .chain(&planned.post)
-        .any(|part| part.exits.contains(&Exit::Spilling(pc)))
+    crate::compiled::forced_miss::ENABLED
+        && std::iter::once(planned)
+            .chain(&planned.pre)
+            .chain(&planned.post)
+            .any(|part| part.exits.contains(&Exit::Spilling(pc)))
 }
 
 /// A row that leaves at `pc` unless the frame slot at byte offset `slot` holds a Number.
@@ -198,7 +198,6 @@ pub(crate) fn plan_row(
     }
     // The forced-deopt switch counts each guard of the run (a part that leaves at `pc` before the row's effects) and,
     // where it forces this one, the row leaves at `pc` instead, as the guard's miss does.
-    #[cfg(test)]
     if guarded(&planned, pc) && crate::compiled::forced_miss::next() {
         return plan_step(&Decoded::step(Step::Leave, None), layout, pc, helpers);
     }
@@ -239,7 +238,7 @@ fn body_kernel_heads(
         .enumerate()
         .filter(|&(backedge, &word)| jump(word) && (word.jump_target() as usize) < backedge)
         .filter(|&(backedge, &word)| {
-            crate::dispatch_fast::loop_kernel::LoopKernel::beats_rows(
+            crate::compiled::lane_interface::LoopKernel::beats_rows(
                 &code,
                 constants,
                 function,

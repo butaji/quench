@@ -301,7 +301,7 @@ pub(super) fn displacement_base(base: *mut u8) -> Option<i32> {
 
 /// The guard reservation of a direct memory binding.
 pub(super) fn guarded_memory(vm: &Vm, binding: Value) -> Option<(*mut u8, usize)> {
-    crate::dispatch_fast::direct_memory_and_guard(vm, binding)?.1
+    crate::compiled::lane_interface::direct_memory_and_guard(vm, binding)?.1
 }
 
 /// The name namespace of compiled function bodies; their C entries use

@@ -1,7 +1,7 @@
 //! Lane-body compile decisions: exit words and dependency subscriptions.
 
 use super::LaneDependencies;
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::Value;
 use quench_runtime::code_dependencies::{DependentCode, PublishedCode, SlotDependency};
 use quench_runtime::typed_ir::Type;

@@ -56,7 +56,7 @@ impl Vm {
         program: &ResidualProgram,
         unit: &lane_unit::Unit,
         generic: &[usize],
-        view: Option<&crate::dispatch_fast::LaneView>,
+        view: Option<&crate::compiled::lane_interface::LaneView>,
     ) -> Vec<Option<Vec<NativeFieldLoad>>> {
         let generic = Self::generic_field_sites(program, unit, generic);
         let functions = self.heap_reads().function_shapes();
@@ -106,7 +106,7 @@ impl Vm {
         pc: usize,
         site: u16,
         read: bool,
-        view: Option<&crate::dispatch_fast::LaneView>,
+        view: Option<&crate::compiled::lane_interface::LaneView>,
         functions: &quench_runtime::bitset::BitSet,
     ) -> Vec<NativeFieldLoad> {
         let formed = match (read, view, unit.origins.get(pc)) {

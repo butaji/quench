@@ -92,7 +92,7 @@ pub(super) fn iota_column(iotas: Iotas, slot: u8, len: usize, target: &mut [i32]
     let (mut x, step) = (start as i32, step as i32);
     for o in target.iter_mut() {
         *o = x;
-        x = x.wrapping_add(step);
+        x = quench_runtime::staged::int_math::int_add(x, step);
     }
     (start.min(end), start.max(end))
 }

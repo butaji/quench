@@ -3,7 +3,7 @@
 //! specializers choose their variants from (`OperandClass`).
 //!
 //! A site is the record of a `Binary` or `JumpBinaryFalse` instruction, and its feedback one byte
-//! of the view's feedback bytes, which lie in front of the records (`Records`): a handler finds
+//! of the view's feedback bytes, which lie in front of the records (`SpecializedRegion`): a handler finds
 //! its byte from its record alone, `ip - base` bytes before the first record. A byte is written
 //! only where a step left int32: a quickened handler's miss and the out-of-line handlers that run
 //! past it (`note_operands`), and a Number row that completed a double, an int32 overflow or a
@@ -35,18 +35,28 @@ pub(crate) fn has_operand_feedback(op: Op) -> bool {
     quench_runtime::staged::meaning::records_operand_feedback(op) || op.compares_and_jumps()
 }
 
-/// The feedback byte of the record at `ip` of the view whose first record is `base`.
-///
+/// The same monotone transition admits declared, arithmetic and element facts.
+/// A site whose classification has settled never inspects another operand.
+#[inline]
+fn observe(cell: &std::cell::Cell<OperandKinds>, fact: impl FnOnce() -> OperandKinds) {
+    let seen = cell.get();
+    if seen.settled() {
+        return;
+    }
+    let next = seen.union(fact());
+    if next != seen {
+        cell.set(next);
+    }
+}
+
 /// # Safety
-/// `ip` is a record of the view starting at `base`, which holds feedback bytes (`Records::new`).
+/// The active region collects feedback for the row at `ip`.
 #[inline(always)]
-unsafe fn feedback_cell<'a>(base: Ip, ip: Ip) -> &'a std::cell::Cell<u8> {
-    // SAFETY: the record's byte is `pc + 1` bytes before the kinds' header in front of the first
-    // record, inside the allocation of the view's records (`Records::new`), which the view owns.
+unsafe fn feedback_cell<'a>(cx: *mut LaneContext, ip: Ip) -> &'a std::cell::Cell<OperandKinds> {
+    // SAFETY: the current record belongs to the active region.
     unsafe {
-        &*base.cast::<std::cell::Cell<u8>>().sub(
-            quench_runtime::vm::engine_types::KIND_HEADER_BYTES + ip.offset_from(base) as usize + 1,
-        )
+        let base = (*cx).base;
+        SpecializedRegion::operand_cell(base, ip.offset_from_unsigned(base))
     }
 }
 
@@ -59,15 +69,11 @@ unsafe fn feedback_cell<'a>(base: Ip, ip: Ip) -> &'a std::cell::Cell<u8> {
 #[inline(always)]
 pub(crate) unsafe fn note_operands(cx: *mut LaneContext, ip: Ip, left: Value, right: Value) {
     // SAFETY: as the function's own.
-    let (heap, cell) = unsafe { (vm(cx).heap_reads(), feedback_cell((*cx).base, ip)) };
-    let seen = OperandKinds(cell.get());
-    if seen.settled() {
-        return;
-    }
-    let kinds = seen.union(OperandKinds::of_pair(heap, left, right));
-    if kinds != seen {
-        cell.set(kinds.0);
-    }
+    let cell = unsafe { feedback_cell(cx, ip) };
+    observe(cell, || {
+        // SAFETY: the lane owns the VM and the feedback byte is in the region.
+        OperandKinds::of_pair(unsafe { vm(cx) }.heap_reads(), left, right)
+    });
 }
 
 /// Whether opcode `op`'s rows note the operand pair of a step they complete past int32
@@ -139,8 +145,7 @@ pub(crate) unsafe fn noted_by_words(
     };
     let kinds = left.union(right);
     // SAFETY: as the function's own.
-    kinds != OperandKinds::INT32
-        && OperandKinds(unsafe { feedback_cell((*cx).base, ip) }.get()).contains(kinds)
+    kinds != OperandKinds::INT32 && unsafe { feedback_cell(cx, ip) }.get().contains(kinds)
 }
 
 /// `note_unless_int32`'s note: a relation's Boolean of two int32s stayed int32 and notes nothing.
@@ -154,32 +159,6 @@ unsafe fn note_completed(cx: *mut LaneContext, ip: Ip, left: Value, right: Value
     unsafe { note_operands(cx, ip, left, right) }
 }
 
-pub(crate) use quench_runtime::vm::engine_types::Records;
-
-#[quench_macros::ext(LaneViewOpsX2)]
-impl LaneView {
-    /// The kinds the record at `pc` met where its int32 handler declined; `NONE` where the
-    /// instruction has no feedback byte.
-    pub(crate) fn operand_kinds(&self, pc: usize) -> OperandKinds {
-        if !self.records.has_feedback() || pc >= self.records.len() {
-            return OperandKinds::NONE;
-        }
-        let base = self.records.base();
-        // SAFETY: `pc` names a record of this view, which holds feedback bytes.
-        OperandKinds(unsafe { feedback_cell(base, base.add(pc)) }.get())
-    }
-
-    /// Adds `kind` to the feedback byte of the element record at `pc` (`note_element_kind`), unless it holds it.
-    pub(crate) fn note_element(&self, pc: usize, kind: OperandKinds) {
-        if self.records.has_feedback() && pc < self.records.len() {
-            let base = self.records.base();
-            // SAFETY: `pc` names a record of this view, which holds feedback bytes.
-            let cell = unsafe { feedback_cell(base, base.add(pc)) };
-            cell.set(cell.get() | (kind.0 & !cell.get()));
-        }
-    }
-}
-
 #[quench_macros::ext(OperandFeedbackVm)]
 impl Vm {
     /// Notes that the element access at `pc` of frame `f` met `kind`, in the frame function's lane view.
@@ -189,8 +168,11 @@ impl Vm {
             .programs
             .made_lane_views(self.active.program)
             .and_then(|views| views.get(function));
-        if let Some(view) = view.and_then(quench_runtime::vm::program_store::derived_lane_view) {
-            view.note_element(pc, kind);
+        if let Some(cell) = view
+            .and_then(quench_runtime::vm::program_store::derived_lane_view)
+            .and_then(|view| view.records.operands(pc))
+        {
+            observe(cell, || kind);
         }
     }
 
@@ -205,23 +187,33 @@ impl Vm {
         function: u32,
         pc: usize,
     ) -> OperandKinds {
+        region_kinds(self.specialized_region(program, function), pc)
+    }
+
+    fn specialized_region(&self, program: ProgramId, function: u32) -> Option<&SpecializedRegion> {
         self.programs
             .views_in_lane(program)
             .and_then(|views| views.get(function as usize))
             .and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .map_or(OperandKinds::NONE, |view| view.operand_kinds(pc))
+            .map(|view| &view.records)
     }
 
-    /// `site_operand_kinds` of each instruction in `pcs` of `function`, in order.
+    /// Resolve the function once for the whole region.
     pub(crate) fn region_operand_kinds(
         &self,
         program: ProgramId,
         function: u32,
         pcs: std::ops::RangeInclusive<usize>,
     ) -> Vec<OperandKinds> {
-        pcs.map(|pc| self.site_operand_kinds(program, function, pc))
-            .collect()
+        let region = self.specialized_region(program, function);
+        pcs.map(|pc| region_kinds(region, pc)).collect()
     }
+}
+
+fn region_kinds(region: Option<&SpecializedRegion>, pc: usize) -> OperandKinds {
+    region
+        .and_then(|region| region.operands(pc))
+        .map_or(OperandKinds::NONE, std::cell::Cell::get)
 }
 
 /// The language set of exactly String, as a declared parameter names it.
@@ -329,20 +321,21 @@ fn declared_operand_kinds(
 /// is seeded all the same, which a feedback hint tolerates.
 pub(crate) fn seed_declared_feedback(
     function: &quench_runtime::bytecode::Function,
-    records: &Records,
+    records: &SpecializedRegion,
 ) {
     if !records.has_feedback() {
         return;
     }
-    let base = records.base();
     for (pc, instruction) in function.instructions().enumerate().take(records.len()) {
         let kinds = declared_operand_kinds(function, instruction);
         if kinds == OperandKinds::NONE {
             continue;
         }
-        // SAFETY: `pc` names a record of `records`, which holds feedback bytes (`Records::new`).
-        let cell = unsafe { feedback_cell(base, base.add(pc)) };
-        cell.set(OperandKinds(cell.get()).union(kinds).0);
+        // SAFETY: the loop is bounded by the region's feedback column.
+        observe(
+            unsafe { SpecializedRegion::operand_cell(records.base(), pc) },
+            || kinds,
+        );
     }
 }
 

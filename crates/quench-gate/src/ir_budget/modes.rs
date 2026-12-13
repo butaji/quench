@@ -18,7 +18,7 @@ pub(super) fn single_mode(
         .iter()
         .filter(|(name, count, _, _)| {
             rows.get(name)
-                .is_some_and(|row| *count > row.budget + SAME_COUNT)
+                .is_some_and(|row| *count > row.budget() + SAME_COUNT)
         })
         .count();
     Ok(format!(

@@ -7,7 +7,7 @@
 //! data and writes the list's Rust text.
 
 use crate::supernode_rules::{
-    self as rules, Family, MAX_SUPERNODES, MAX_VARIANTS, NODES, Node, Supernode,
+    self as rules, Family, MAX_SUPERNODES, MAX_VARIANTS, NODES, Node, Shape, Supernode,
 };
 use std::{fs, path::Path};
 
@@ -28,22 +28,8 @@ use crate::supernode_rules::{LABEL_SEPARATOR, LINKS_OPEN};
 
 /// The list as the build reads it.
 pub struct Listed {
-    /// The opcodes the labels may name, each with its row family, in file order.
-    pub families: Vec<(String, Family)>,
-    /// The entries, in file order.
-    pub supernodes: Vec<Supernode>,
-    /// The Rust text of `FAMILIES` and `SUPERNODES`, which `QUENCH_SUPERNODES` names.
+    pub variants: Vec<[Node; NODES]>,
     pub text: String,
-}
-
-impl Listed {
-    /// The families in the form the rules take them.
-    fn family_refs(&self) -> Vec<(&str, Family)> {
-        self.families
-            .iter()
-            .map(|(name, family)| (name.as_str(), *family))
-            .collect()
-    }
 }
 
 /// Reads and validates the list; `manifest` is the crate directory, where the opcode table is.
@@ -56,7 +42,7 @@ pub fn load(manifest: &Path) -> Listed {
         .iter()
         .map(|(name, family)| (name.as_str(), *family))
         .collect();
-    let (supernodes, lines): (Vec<Supernode>, Vec<String>) = entries
+    let (supernodes, lines): (Vec<_>, Vec<_>) = entries
         .into_iter()
         .map(|line| entry(line, &opcodes, &refs))
         .unzip();
@@ -65,15 +51,15 @@ pub fn load(manifest: &Path) -> Listed {
         "supernodes.txt holds {} entries, over the budget of {MAX_SUPERNODES}",
         supernodes.len()
     );
-    let variants = rules::instances(&supernodes, &refs).len();
+    let variants = rules::instances(&supernodes);
     assert!(
-        variants <= MAX_VARIANTS,
-        "supernodes.txt builds {variants} variants, over the budget of {MAX_VARIANTS}"
+        variants.len() <= MAX_VARIANTS,
+        "supernodes.txt builds {} variants, over the budget of {MAX_VARIANTS}",
+        variants.len()
     );
     Listed {
-        text: render(&families, &lines),
-        families,
-        supernodes,
+        text: render(&families, &lines) + &matcher(&supernodes),
+        variants,
     }
 }
 
@@ -94,9 +80,19 @@ fn split_list(opcodes: &[String]) -> (Vec<(String, Family)>, Vec<&'static str>) 
     (families, entries)
 }
 
-/// The rows the stencil library builds for the list: one per variant of each entry.
-pub fn instances(listed: &Listed) -> Vec<[Node; NODES]> {
-    rules::instances(&listed.supernodes, &listed.family_refs())
+/// Keep file order for alternatives with the same row kinds.
+fn matcher(entries: &[(Supernode, Shape)]) -> String {
+    let mut groups = std::collections::BTreeMap::new();
+    for (index, (_, shape)) in entries.iter().enumerate() {
+        groups.entry(shape).or_insert_with(Vec::new).push(index);
+    }
+    let mut text =
+        String::from("pub fn candidates(shape: Shape) -> &'static [usize] { match shape {\n");
+    for (shape, indices) in groups {
+        let keys = shape.map(|key| format!("Key::{key:?}"));
+        text += &format!("    [{}] => &{indices:?},\n", keys.join(", "));
+    }
+    text + "    _ => &[],\n} }\n"
 }
 
 /// The names of the opcodes of the table: the names of its entries, `Name => ...`, between `TABLE_START` and `TABLE_END`.
@@ -146,14 +142,14 @@ fn entry(
     line: &'static str,
     opcodes: &[String],
     families: &[(&str, Family)],
-) -> (Supernode, String) {
+) -> ((Supernode, Shape), String) {
     let fields: Vec<&str> = line.split(FIELD_SEPARATOR).map(str::trim).collect();
     let &[pattern, feeds, first, second, evidence] = fields.as_slice() else {
         panic!(
             "supernodes.txt: `{line}` is not `pattern | feeds | first places | second places | evidence`"
         )
     };
-    check_pattern(pattern, opcodes, families);
+    let shape = check_pattern(pattern, opcodes, families);
     let feeds = rules::feeds_of(feeds)
         .unwrap_or_else(|| panic!("supernodes.txt: `{line}` names no feeds of A or B"));
     let place = |name: &str| {
@@ -166,17 +162,17 @@ fn entry(
     );
     let supernode = Supernode {
         pattern,
-        feeds: feeds.clone().leak(),
+        feeds: feeds.leak(),
         places: [place(first), place(second)],
         evidence,
     };
-    let text = supernode_line(pattern, &feeds, first, second, evidence);
-    (supernode, text)
+    let text = supernode_line(pattern, supernode.feeds, first, second, evidence);
+    ((supernode, shape), text)
 }
 
 /// Checks that every label of `pattern` names an opcode of the table, and that the library builds
 /// the pattern.
-fn check_pattern(pattern: &str, opcodes: &[String], families: &[(&str, Family)]) {
+fn check_pattern(pattern: &str, opcodes: &[String], families: &[(&str, Family)]) -> Shape {
     let labels = pattern
         .rsplit_once(LINKS_OPEN)
         .map_or(pattern, |(labels, _)| labels);
@@ -187,10 +183,9 @@ fn check_pattern(pattern: &str, opcodes: &[String], families: &[(&str, Family)])
             "supernodes.txt: `{name}` in `{pattern}` is no opcode of the table"
         );
     }
-    assert!(
-        rules::parse(pattern, families).is_some(),
-        "supernodes.txt: `{pattern}` is not a pattern the library builds"
-    );
+    rules::parse(pattern, families).unwrap_or_else(|| {
+        panic!("supernodes.txt: `{pattern}` is not a pattern the library builds")
+    })
 }
 
 /// The generated list's line of one supernode: its pattern, feeds, places and evidence.

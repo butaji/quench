@@ -112,6 +112,10 @@ impl Vm {
         self.field.add_indices.empty_range(fields.clone());
         self.field.megamorphic_indices.empty_range(fields.clone());
         self.field.inherited_indices.empty_range(fields.clone());
+        let probes = &mut self.field.holder_hints.probes;
+        if fields.end <= probes.len() {
+            probes.empty_range(fields.clone());
+        }
         self.field.accessor_indices.empty_range(fields);
         self.method
             .caches

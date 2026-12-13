@@ -70,7 +70,7 @@ impl Fusion {
                     let (mut x, step) = ((first + step * iotas.done as i64) as i32, step as i32);
                     for o in out.iter_mut() {
                         *o = x;
-                        x = x.wrapping_add(step);
+                        x = quench_runtime::staged::int_math::int_add(x, step);
                     }
                 } else if let Some(&(_, op, a, b)) = self.fused.iter().find(|&&(m, ..)| m == n) {
                     self.eval_fused(op, (a, b), scalars, scratch, len, iotas, out);

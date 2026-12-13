@@ -1,10 +1,7 @@
 //! The build configuration the core (`build.rs`) and the engine (`quench-runtime-engine/build.rs`)
 //! share: both compile the same lane code, so their lane tail calls and profiled cfg must agree. Each build script includes this file by path.
 
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-};
+use std::env;
 
 /// Optimization levels at which LLVM forms sibling calls.
 const SIBLING_CALL_OPT_LEVELS: &[&str] = &["2", "3", "s", "z"];
@@ -22,38 +19,6 @@ const PROFILING_FEATURES: &[&str] = &[
     "PROFILE_MEMORY",
     "PROFILE_GC_TIME",
 ];
-
-/// Whether a source path is a test: a `tests.rs` or `*_tests.rs` file, or anything under a `tests/`
-/// or `*_tests/` directory. No build of the runtime's behaviour compiles these in.
-fn is_test(path: &Path) -> bool {
-    path.components().any(|part| {
-        let part = part.as_os_str().to_string_lossy();
-        let stem = part.strip_suffix(".rs").unwrap_or(&part);
-        stem == "tests" || stem.ends_with("_tests")
-    })
-}
-
-/// The source files under `directory`, in name order, without the tests.
-pub fn source_files(directory: &Path) -> Vec<PathBuf> {
-    let mut entries: Vec<_> = fs::read_dir(directory)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| !is_test(path))
-        .collect();
-    entries.sort();
-    entries
-        .into_iter()
-        .flat_map(|path| {
-            if path.is_dir() {
-                source_files(&path)
-            } else {
-                vec![path]
-            }
-        })
-        .collect()
-}
 
 /// Whether lane handlers dispatch their successor as a sibling call: without one each dispatch
 /// would nest a frame, so they return to the lane loop.

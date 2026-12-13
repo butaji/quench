@@ -22,7 +22,7 @@ pub(crate) struct Observation {
     /// What each instruction of the region, from its header, met where its int32 handler
     /// declined (`Vm::region_operand_kinds`): the feedback the representations start from,
     /// which the sample of the live registers above completes.
-    pub(crate) operand_kinds: Vec<crate::dispatch_fast::operand_feedback::OperandKinds>,
+    pub(crate) operand_kinds: Vec<crate::compiled::lane_interface::OperandKinds>,
     /// The typed array kind each instruction of the region, from its header, observed where its
     /// interpreter record is a typed element row (`dispatch_fast::is_typed_element_row`): an element
     /// row no loop entry proves then proves the view for that kind alone (`base_region::function::typed_rows`).

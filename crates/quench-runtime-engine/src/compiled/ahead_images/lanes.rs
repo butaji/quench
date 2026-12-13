@@ -185,7 +185,7 @@ impl Vm {
         &mut self,
         program: &ResidualProgram,
         (function, pc): (u32, u32),
-        (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
+        (argc, target): (u16, crate::compiled::lane_interface::ScriptCallTarget),
     ) {
         let Some(images) = self.programs.ahead_images(self.active.program, program) else {
             return;
@@ -215,13 +215,13 @@ impl Vm {
     fn rebound_callee(
         &self,
         (function, pc): (u32, u32),
-        (argc, target): (u16, crate::dispatch_fast::ScriptCallTarget),
+        (argc, target): (u16, crate::compiled::lane_interface::ScriptCallTarget),
     ) -> Option<DirectCallee> {
         let views = self.programs.views_in_lane(self.active.program)?;
         let view = views
             .get(function as usize)
             .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
-        crate::dispatch_fast::direct_callee_in_lane(self, view, function, pc as usize, argc, target)
+        crate::compiled::direct_callee::direct_callee_in_lane(self, view, function, pc as usize, argc, target)
     }
 
     /// Takes `images`, links them into this VM, and keeps them for the program they were
@@ -233,7 +233,7 @@ impl Vm {
         // Their activations' `this` is no binding the lane checked, so the lane trusts none (`note_lane_this`).
         if images.linked.is_some() {
             self.programs.enable_ahead_lane_bodies();
-            crate::dispatch_fast::retire_this_trust(self);
+            crate::compiled::lane_interface::retire_this_trust(self);
         }
         self.programs.add_ahead_images(images);
     }
@@ -257,7 +257,7 @@ impl Vm {
         // The image's bodies are compiled already, so the gate that keeps runtime lane-body
         // compiles off on AArch64 (`enable_js_lane_methods`) does not apply to them.
         self.programs.enable_ahead_lane_bodies();
-        crate::dispatch_fast::retire_this_trust(self);
+        crate::compiled::lane_interface::retire_this_trust(self);
         Ok(())
     }
 }

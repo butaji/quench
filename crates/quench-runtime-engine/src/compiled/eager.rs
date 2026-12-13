@@ -4,7 +4,7 @@
 
 use super::admission::CompiledUnit;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::bytecode::ResidualProgram;
 #[cfg(feature = "jit")]
 use quench_runtime::vm::engine_types::AheadImages;

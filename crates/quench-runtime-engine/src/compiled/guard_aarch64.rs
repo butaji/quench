@@ -1,7 +1,7 @@
 //! arm64 Darwin and Linux native-entry recovery. Only owned guard/poll faults are ours.
 use super::{ACTIVE_CONTEXT, CallContext, GuardSupport, TERMINATED_STATUS, WasmEntry, trap_status};
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use std::sync::OnceLock;
 
 // AAPCS64 preserves x19..x28, fp/lr and the low halves of v8..v15.
@@ -274,7 +274,7 @@ mod tests {
     /// probe's inputs, returning its status; the words are left as the trampoline returns them.
     fn probe_callee_saved_registers(
         context: &mut CallContext,
-        page: u64,
+        page: usize,
         integers: &mut [u64; 10],
         vectors: &mut [f64; 8],
     ) -> u64 {
@@ -415,7 +415,7 @@ mod tests {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "vm::compiled::guard_aarch64::tests::unrelated_signals_reach_the_previous_handlers",
+                "compiled::guard_aarch64::tests::unrelated_signals_reach_the_previous_handlers",
                 "--test-threads=1",
             ])
             .env(marker, "1")

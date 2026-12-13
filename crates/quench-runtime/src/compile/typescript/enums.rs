@@ -6,8 +6,6 @@
 use oxc_ast::ast::*;
 use rustc_hash::FxHashMap;
 
-/// The bits of a bitwise shift count that JavaScript keeps (`x << y` shifts by `y & 31`).
-const SHIFT_COUNT_MASK: i64 = 31;
 /// The quote characters around a quoted string.
 const QUOTES: usize = 2;
 /// The first code point that must be escaped as `\uXXXX`: the control characters below it.
@@ -151,45 +149,11 @@ fn binary_fold(
     let (Value::Number(a), Value::Number(b)) = (left, right) else {
         return None;
     };
-    binary_number(binary.operator, a, b).map(Value::Number)
-}
-
-/// The number a binary operator computes from two numbers, None for an operator that is not
-/// folded.
-fn binary_number(operator: BinaryOperator, a: f64, b: f64) -> Option<f64> {
-    Some(match operator {
-        BinaryOperator::Addition => a + b,
-        BinaryOperator::Subtraction => a - b,
-        BinaryOperator::Multiplication => a * b,
-        BinaryOperator::Division => a / b,
-        BinaryOperator::Remainder => crate::vm::operations::number_remainder(a, b),
-        BinaryOperator::Exponential => a.powf(b),
-        BinaryOperator::BitwiseOR
-        | BinaryOperator::BitwiseAnd
-        | BinaryOperator::BitwiseXOR
-        | BinaryOperator::ShiftLeft
-        | BinaryOperator::ShiftRight
-        | BinaryOperator::ShiftRightZeroFill => bitwise_number(operator, a, b)?,
-        _ => return None,
-    })
-}
-
-/// The number a bitwise operator or shift computes from two numbers, as int32 operands.
-fn bitwise_number(operator: BinaryOperator, a: f64, b: f64) -> Option<f64> {
-    let (ia, ib) = (
-        crate::value::number_to_i32(a),
-        crate::value::number_to_i32(b),
-    );
-    let shift = (b as i64 & SHIFT_COUNT_MASK) as u32;
-    Some(match operator {
-        BinaryOperator::BitwiseOR => f64::from(ia | ib),
-        BinaryOperator::BitwiseAnd => f64::from(ia & ib),
-        BinaryOperator::BitwiseXOR => f64::from(ia ^ ib),
-        BinaryOperator::ShiftLeft => f64::from(ia.wrapping_shl(shift)),
-        BinaryOperator::ShiftRight => f64::from(ia.wrapping_shr(shift)),
-        BinaryOperator::ShiftRightZeroFill => f64::from((ia as u32).wrapping_shr(shift)),
-        _ => return None,
-    })
+    // The runtime's own Number operators (the staged rows' meaning), as every constant fold.
+    match crate::vm::operations::static_number_binary(binary.operator as u32, a, b)? {
+        crate::bytecode::Constant::Number(number) => Some(Value::Number(number)),
+        _ => None,
+    }
 }
 
 /// The JavaScript text of a folded value, when it is exact without runtime help

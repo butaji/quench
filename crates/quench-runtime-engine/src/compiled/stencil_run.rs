@@ -2,7 +2,7 @@
 
 use super::entry_protocol::{self, EntryDescriptor, EntryKind};
 use super::{BodyEntry, CallContext, LoopEntry, Raised, RegionRun};
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 
 /// A bare run's payload is the entry record's address alone, where the dispatch holds it.
 const _: () = assert!(std::mem::offset_of!(super::JsStepDispatch, head.loop_entry) == 0);

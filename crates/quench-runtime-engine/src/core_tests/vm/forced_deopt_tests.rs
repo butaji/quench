@@ -176,3 +176,22 @@ fn forced_guards_hold_across_generated_programs() {
         total.0, total.1
     );
 }
+
+/// A polymorphic read of a name no receiver's chain holds answers `undefined` in every tier: the
+/// chain's absent answer has no holder slot to load (it once read the prototype's slot 0, `constructor`).
+#[test]
+fn polymorphic_absent_reads_answer_undefined() {
+    let source = r#"
+     (function () {
+      function f0(y, i) { let s = y.c; for (let j = 0; j < 2; j++) i = i + 1; return s; }
+      const B = [{ v: 1 }, { a: 1, b: 2 }];
+      let n = 0;
+      for (let i = 0; i < 300; i++) { if (f0(B[(i >> 1) % 2], i) !== undefined) n++; }
+      globalThis.answer = n;
+     })();
+    "#;
+    for tier in [Tier::Full, Tier::BJit, Tier::UJit] {
+        crate::test_oracle::assert_outcomes_agree_after(&[], source, tier);
+    }
+    forced_everywhere(source, 60);
+}
