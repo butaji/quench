@@ -26,7 +26,7 @@ pub(super) fn bitwise_value<S: NumericStage, F: ArithFrame<S>>(
     let miss = frame.miss();
     let read = match mode {
         ArithmeticMode::Canonical => bitwise_word::<S, F>,
-        ArithmeticMode::Exact => exact_bitwise_word::<S, F>,
+        ArithmeticMode::Exact => int32_word::<S, F>,
     };
     let Some(left) = read(stage, frame, left, miss).map(Int32::word) else {
         return Step::Unresolved;
