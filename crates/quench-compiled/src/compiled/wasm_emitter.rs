@@ -1,6 +1,7 @@
 //! The Wasm emitter: reads and writes of the compiled frame, traps, globals and callouts.
 
 use super::*;
+use quench_runtime::staged::emitted_words;
 /// The words a callout takes as its inputs.
 const CALLOUT_INPUT_WORDS: usize = 4;
 
@@ -112,16 +113,16 @@ impl Emitter<'_, '_> {
         if kind == Kind::I32 && self.selectors.contains(&register) {
             self.known.push((register, bits as i32));
         }
+        // The i32 view holds the constant zero-extended (`view_ir`).
         let (integer, float) = match kind {
-            // The i32 view holds the constant zero-extended (`view_ir`).
-            Kind::I32 => (
-                self.raw_const(Lane::I64, i64::from(bits as u32)),
-                self.raw_const(Lane::F32, bits),
+            Kind::I32 => emitted_words::constant_pair(
+                self,
+                (Lane::I64, i64::from(bits as u32)),
+                (Lane::F32, bits),
             ),
-            Kind::I64 | Kind::Reference => (
-                self.raw_const(Lane::I64, bits),
-                self.raw_const(Lane::F64, bits),
-            ),
+            Kind::I64 | Kind::Reference => {
+                emitted_words::constant_pair(self, (Lane::I64, bits), (Lane::F64, bits))
+            }
         };
         let float_type = counterpart(kind.integer());
         let variables = self.body.views(register);
@@ -163,7 +164,7 @@ impl Emitter<'_, '_> {
     pub(super) fn trap_if(&mut self, condition: ir::Value, trap: quench_runtime::WasmTrap) {
         let trap = self.trap_block(trap);
         let next = self.body.core.builder.create_block();
-        self.branch_if(condition, (trap, &[]), (next, &[]));
+        emitted_words::branch_if(self, condition, (trap, &[]), (next, &[]));
         self.body.core.builder.switch_to_block(next);
         self.body.core.builder.seal_block(next);
     }
@@ -174,40 +175,30 @@ impl Emitter<'_, '_> {
     }
 
     pub(super) fn finish_traps(&mut self) {
-        use quench_runtime::staged::machine::Lane;
+        let result = self
+            .plan
+            .result
+            .map(|ty| Kind::of(ty).expect("planned").lane());
         if let Some(block) = self.body.termination_block {
             self.body.core.builder.switch_to_block(block);
-            let status = self.raw_const(Lane::I64, TERMINATED_STATUS);
-            let mut values = vec![status];
-            if let Some(ty) = self.plan.result {
-                let kind = Kind::of(ty).expect("planned");
-                values.push(self.raw_const(kind.lane(), 0));
-            }
-            self.leave(&values);
+            emitted_words::exit_with_status(self, TERMINATED_STATUS, result);
         }
         for (index, block) in self.trap_blocks.into_iter().enumerate() {
             let Some(block) = block else { continue };
             self.body.core.builder.switch_to_block(block);
-            let status = self.raw_const(Lane::I64, index as i64 + 1);
-            let mut values = vec![status];
-            if let Some(ty) = self.plan.result {
-                let kind = Kind::of(ty).expect("planned");
-                values.push(self.raw_const(kind.lane(), 0));
-            }
-            self.leave(&values);
+            emitted_words::exit_with_status(self, index as i64 + 1, result);
         }
     }
 
     /// The address of the native slot of the global bound at `slot`: the instance's global area
     /// holds it, indexed by the binding.
     pub(super) fn global_address(&mut self, slot: u32) -> ir::Value {
-        use quench_runtime::staged::machine::Lane;
         let context = self.body.core.context;
-        let table = self.raw_load(Lane::I64, invariant(), context, CONTEXT_GLOBALS);
-        self.raw_load(
-            Lane::I64,
+        emitted_words::global_slot(
+            self,
             invariant(),
-            table,
+            context,
+            CONTEXT_GLOBALS,
             (slot as usize * size_of::<*mut u64>()) as i32,
         )
     }
@@ -226,7 +217,7 @@ impl Emitter<'_, '_> {
         let unwound = self.body.core.builder.create_block();
         self.body.core.builder.set_cold_block(unwound);
         let next = self.body.core.builder.create_block();
-        self.branch_if(status, (unwound, &[]), (next, &[]));
+        emitted_words::branch_if(self, status, (unwound, &[]), (next, &[]));
         self.body.core.builder.switch_to_block(unwound);
         self.body.core.builder.seal_block(unwound);
         match self.plan.catches[self.pc] {
@@ -283,25 +274,29 @@ impl Emitter<'_, '_> {
         signature: &quench_runtime::WasmSignature,
         instruction: WideInstruction,
     ) {
-        use quench_runtime::staged::machine::Lane;
         let word = types::I64.bytes();
         let signature = signature.clone();
         let slot = self.spill_callout_arguments(&signature, instruction, word);
         let result_offset = (signature.params.len() as u32 * word) as i32;
-        let args = self.slot_address(slot, 0);
-        let out = self.slot_address(slot, result_offset);
         let callout_signature = self.import_callout_signature();
         let context = self.body.core.context;
-        let target = self.entry_target(
+        let target = emitted_words::entry_target(
+            self,
             crate::compiled::slow_paths::EngineEntry::WasmCallOut,
             invariant(),
             context,
             CONTEXT_CALLOUT,
         );
-        let function = self.raw_const(Lane::I64, i64::from(function));
         let roots = self.root();
-        let status =
-            self.call_signature(callout_signature, target, &[context, function, args, out])[0];
+        let (status, out) = emitted_words::callout_call(
+            self,
+            slot,
+            result_offset,
+            callout_signature,
+            target,
+            context,
+            i64::from(function),
+        );
         self.unroot(roots);
         self.propagate(status);
         self.read_callout_result(instruction, signature.results.first().copied(), out);
@@ -315,7 +310,6 @@ impl Emitter<'_, '_> {
         instruction: WideInstruction,
         word: u32,
     ) -> ir::StackSlot {
-        use quench_runtime::staged::machine::{Lane, Unary};
         let words = signature.params.len() + 1;
         let slot = self
             .body
@@ -330,17 +324,13 @@ impl Emitter<'_, '_> {
         for (offset, ty) in signature.params.iter().enumerate() {
             let kind = Kind::of(*ty).expect("planned");
             let value = self.read(window.base + offset as u16, kind);
-            let value = match kind {
-                Kind::I32 => self.raw_unary(Unary::ZeroExtend(Lane::I64), value),
-                Kind::I64 | Kind::Reference => value,
-            };
-            let address = self.slot_address(slot, (offset as u32 * word) as i32);
-            self.raw_store(
-                Lane::I64,
+            emitted_words::spill_argument(
+                self,
+                slot,
+                (offset as u32 * word) as i32,
                 MemFlagsData::trusted(),
-                (value, false),
-                address,
-                0,
+                value,
+                kind == Kind::I32,
             );
         }
         slot
@@ -372,16 +362,16 @@ impl Emitter<'_, '_> {
         result: Option<quench_runtime::WasmType>,
         out: ir::Value,
     ) {
-        use quench_runtime::staged::machine::{Lane, Unary};
         let destination = instruction.result_register();
         match result {
             Some(ty) => {
                 let kind = Kind::of(ty).expect("planned");
-                let bits = self.raw_load(Lane::I64, MemFlagsData::trusted(), out, 0);
-                let value = match kind {
-                    Kind::I32 => self.raw_unary(Unary::Narrow(Lane::I32), bits),
-                    Kind::I64 | Kind::Reference => bits,
-                };
+                let value = emitted_words::callout_result(
+                    self,
+                    MemFlagsData::trusted(),
+                    out,
+                    kind == Kind::I32,
+                );
                 self.write(destination, kind, value);
             }
             None => self.write_constant(destination, Kind::I32, 0),

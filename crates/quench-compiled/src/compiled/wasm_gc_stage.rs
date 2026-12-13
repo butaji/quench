@@ -14,6 +14,7 @@
 
 use super::wasm_stage::infallible;
 use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
+use quench_runtime::staged::emitted_words;
 #[path = "wasm_gc_stage/helpers.rs"]
 mod helpers;
 
@@ -265,7 +266,8 @@ impl Emitter<'_, '_> {
     /// The base of the Wasm GC record range the context names, loaded trusted.
     fn gc_record_base(&mut self) -> ir::Value {
         let context = self.body.core.context;
-        self.raw_load(
+        emitted_words::load(
+            self,
             Lane::I64,
             MemFlagsData::trusted(),
             context,
@@ -291,7 +293,13 @@ impl Emitter<'_, '_> {
         let offset = self.operate(Binary::Multiply, Width::I64, id, record_size);
         let record = self.operate(Binary::Add, Width::I64, base, offset);
         let payload_offset = NATIVE_WASM_GC_LAYOUT.payload_offset as i32;
-        self.raw_load(Lane::I64, MemFlagsData::trusted(), record, payload_offset)
+        emitted_words::load(
+            self,
+            Lane::I64,
+            MemFlagsData::trusted(),
+            record,
+            payload_offset,
+        )
     }
 
     /// The address of element `index` of the array whose payload is `payload`: the length word leads
@@ -303,15 +311,15 @@ impl Emitter<'_, '_> {
         index: ir::Value,
         field: GcField,
     ) -> ir::Value {
-        let length = self.raw_load(Lane::I64, MemFlagsData::trusted(), payload, 0);
-        let within = self.raw_compare(Relation::UnsignedLess, index, length);
+        let length = emitted_words::load(self, Lane::I64, MemFlagsData::trusted(), payload, 0);
+        let within = emitted_words::compare(self, Relation::UnsignedLess, index, length);
         let element_size = self.constant(Width::I64, field.size() as i64);
         let scaled = self.operate(Binary::Multiply, Width::I64, index, element_size);
         let first = self.constant(Width::I64, ARRAY_LENGTH_BYTES as i64);
         let elements = self.operate(Binary::Add, Width::I64, payload, first);
         let element = self.operate(Binary::Add, Width::I64, elements, scaled);
         let absent = self.constant(Width::I64, 0);
-        self.raw_select(within, element, absent)
+        emitted_words::select(self, within, element, absent)
     }
 }
 
