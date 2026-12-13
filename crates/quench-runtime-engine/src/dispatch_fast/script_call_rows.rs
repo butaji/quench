@@ -93,6 +93,7 @@ fn enter_entry_body_in_lane(
 /// leaf makes on a leave, which then resumes the wrong frame. Zeroing the plain depth limit makes every direct row
 /// refuse to its helper row, which makes the leaf's activation first (`in_innermost_frame`). Called after the run's
 /// stack words are bound, which set the limit.
+#[unsafe(export_name = "quench_lane_refuse_direct_calls_in_leaf")]
 pub(crate) fn refuse_direct_calls_in_leaf(lane_context: *mut (), registers: *mut Value) {
     let cx = lane_context.cast::<LaneContext>();
     // SAFETY: a lane body's context is the running lane's, which nothing else accesses.
@@ -113,6 +114,7 @@ pub(crate) fn refuse_direct_calls_in_leaf(lane_context: *mut (), registers: *mut
     }
     stack.frames_changed();
 }
+const _: [fn(*mut (), *mut Value); 2] = [refuse_direct_calls_in_leaf, crate::compiled::lane_interface::refuse_direct_calls_in_leaf];
 
 /// Make the running leaf (`LaneContext::leaf`) the activation its call would have pushed
 /// (`enter_window_in_lane`), before anything observes activations: their materialization
@@ -426,9 +428,11 @@ pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
 
 /// The body of the function the lane runs, in the run's program.
 // AUDIT(TOD-2538 #71a) open work order (do it, then delete this comment; never delete it unfixed): the handlers share this one derivation; carrying the body in LaneContext waits on one frame meaning (C4), so every native frame push and pop, the b-jit stencils' included, keeps it.
+#[unsafe(export_name = "quench_lane_running_body_in_lane")]
 pub(crate) fn running_body_in_lane<'a>(
     cx: *mut LaneContext,
 ) -> &'a quench_runtime::bytecode::Function {
     // SAFETY: the context's program outlives the lane run.
     unsafe { &*(*cx).code }.function(running_function_in_lane(cx) as usize)
 }
+const _: [fn(*mut LaneContext) -> &'static quench_runtime::bytecode::Function; 2] = [running_body_in_lane, crate::compiled::lane_interface::running_body_in_lane];

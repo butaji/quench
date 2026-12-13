@@ -13,7 +13,7 @@ use super::*;
 /// activations (`direct_calls`), the end of the frames they may nest; none is pushed. A call the
 /// region made that ran lane code (`region_call_in_lane`) may have moved the stacks' storage.
 pub(crate) fn bind_stacks(vm: &mut Vm, payload: &mut JsStepDispatch, direct_calls: bool) {
-    vm.stack_words_in_lane(if direct_calls { SHADOW_FRAMES } else { 0 })
+    crate::compiled::lane_interface::stack_words_in_lane(vm, if direct_calls { SHADOW_FRAMES } else { 0 })
         .bind(payload);
 }
 

@@ -25,12 +25,11 @@ fn locate<S: WasmGc>(
 ) -> Result<S::Word, S::Exit> {
     let null = stage.is_null(reference);
     stage.trap_when(null, aggregate.null_trap())?;
-    let slot = if write {
-        stage.field_slot_for_write(reference, index)
-    } else if aggregate == Aggregate::Array {
-        stage.element_slot(reference, index, field)
-    } else {
-        stage.struct_slot(reference, index, offset)
+    let slot = match (aggregate, write) {
+        (Aggregate::Struct, true) => stage.struct_slot_for_write(reference, index, offset),
+        (Aggregate::Array, true) => stage.field_slot_for_write(reference, index),
+        (Aggregate::Array, false) => stage.element_slot(reference, index, field),
+        (Aggregate::Struct, false) => stage.struct_slot(reference, index, offset),
     };
     if aggregate == Aggregate::Struct && !write && S::PROVEN_STRUCT_READS {
         // Validation proved the field present, and the stage's address needs no test.

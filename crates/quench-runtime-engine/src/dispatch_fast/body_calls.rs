@@ -105,6 +105,7 @@ pub(crate) fn finish_array_iteration(cx: *mut LaneContext, resume: Ip) -> u64 {
 /// place (`native_calls::body_native_call_in_lane`) does so too. A callee loaded from a method site's
 /// caches is the one the interpreter would call. Any other callee or case is a miss, which leaves
 /// the body at the call, before any effect.
+#[unsafe(export_name = "quench_lane_body_call_helper")]
 pub(crate) unsafe extern "C" fn body_call_helper(
     _vm: u64,
     _residual: u64,

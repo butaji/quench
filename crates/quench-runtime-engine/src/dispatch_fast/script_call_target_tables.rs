@@ -99,47 +99,7 @@ impl ScriptCallTarget {
     }
 }
 
-#[quench_macros::ext(AdmissionOps1)]
-impl Admission {
-    #[inline]
-    const fn generation(self) -> ScriptGeneration {
-        self.0 as u32
-    }
-
-    /// The generation's bits and the lane's condition bits: what a link proved for any program.
-    const RUN: u64 = ScriptGeneration::MAX as u64 | Self::CONDITIONS;
-
-    /// Whether a link made under `self` for another program admits a call in the lane whose
-    /// admission is `lane`: the generation and conditions in one compare (a link carries no
-    /// condition bit, so a run that calls no script functions or has a construction pending
-    /// refuses it, as it refuses its own program's links), and a program other than the lane's.
-    #[inline(always)]
-    fn admits_across(self, lane: Admission) -> bool {
-        (self.0 ^ lane.0) & Self::RUN == 0 && self.program() != lane.program()
-    }
-
-    /// Whether `self` was made in the lane's current generation and program, whatever the lane's
-    /// conditions and diagnostics: what a plan built now may rely on (`direct_callee_in_lane`).
-    /// Diagnostics only observe; `UNPROVEN` only gates the plain call, never a direct one (via the cell).
-    #[inline(always)]
-    fn current(self, lane: Admission) -> bool {
-        (self.0 ^ lane.0) & !(Self::CONDITIONS | Self::DIAGNOSED | Self::UNPROVEN) == 0
-    }
-
-    /// Whether `self` was made in the lane's current generation, whatever its program.
-    #[inline(always)]
-    fn of_generation(self, lane: Admission) -> bool {
-        self.generation() == lane.generation()
-    }
-
-    /// Whether an entry made under `self` admits a call under the lane's `lane`, proved or
-    /// not: every unproved path's test (`Vm::script_call_holds`, the relinks). The proved
-    /// call compares the words whole.
-    #[inline(always)]
-    const fn admits(self, lane: Admission) -> bool {
-        self.0 & !Self::UNPROVEN == lane.0
-    }
-}
+pub(crate) use crate::compiled::lane_methods::AdmissionOps1;
 
 #[quench_macros::ext(ScriptCallTargetOps2)]
 impl ScriptCallTarget {
@@ -194,20 +154,6 @@ const _: () = assert!(SCRIPT_TARGET_WAYS == 2);
 
 #[quench_macros::ext(ScriptTargetsOps1)]
 impl ScriptTargets {
-    /// The first entry of `callee`'s set, when it names a heap cell; the set's other entry
-    /// follows it (`| 1`). The set is the shared direct-mapped index of the heap index
-    /// (`shape_memo::direct_mapped_index`): a family's closures take indices at a fixed
-    /// stride, which a multiplicative hash of the index alone crowds into a few sets.
-    #[inline(always)]
-    fn set(&self, callee: Value) -> Option<usize> {
-        Some(
-            quench_runtime::vm::shape_memo::direct_mapped_index_by_shift(
-                callee.heap_index()?,
-                self.set_shift,
-            ) * SCRIPT_TARGET_WAYS,
-        )
-    }
-
     /// Record `target` first in its set, the entry it displaces moving second; a cache that
     /// has displaced more live targets than it holds grows, empty, before recording it, up to
     /// `most` entries.

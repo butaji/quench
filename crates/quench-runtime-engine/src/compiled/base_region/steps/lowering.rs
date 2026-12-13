@@ -200,7 +200,7 @@ pub(crate) fn calls_in_place(instruction: WideInstruction, helpers: LaneHelpers)
 }
 
 /// The packed words of `instruction` where its step is the helper step and the packed helper runs it directly
-/// (`dispatch_fast::family_helpers::covers`), with the helper table holding the packed helper: the helper
+/// (`compiled::lane_words::family_covers`), with the helper table holding the packed helper: the helper
 /// row then runs the instruction as decoded here, not from its PC.
 fn packed_words(
     step: Step,
@@ -208,7 +208,7 @@ fn packed_words(
     helpers: LaneHelpers,
 ) -> Option<[u64; 2]> {
     let covered = step == Step::Helper
-        && crate::compiled::lane_interface::family_covers(instruction)
+        && crate::compiled::lane_words::family_covers(instruction)
         && call_plan::helper_address(helpers, LaneHelper::StepPacked).is_some();
     covered.then(|| {
         let (first, imm) = instruction.words();

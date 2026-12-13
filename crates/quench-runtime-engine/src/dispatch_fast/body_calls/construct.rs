@@ -7,6 +7,7 @@ use super::*;
 /// callee's plan, else the receiver its target allocates and, where its body does more
 /// than store fields, its activation, whose completion yields its returned object or the
 /// receiver. A returned construction takes the plan only. Its results are `body_call_helper`'s.
+#[unsafe(export_name = "quench_lane_body_construct_helper")]
 pub(crate) unsafe extern "C" fn body_construct_helper(
     _vm: u64,
     _residual: u64,

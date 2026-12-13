@@ -14,8 +14,8 @@ pub struct FieldOperands {
     pub field: GcField,
     pub access: GcFieldAccess,
     pub value: Option<Value>,
-    /// A struct read's field's static payload offset (`static_offset` of the `c` operand), `None` for a
-    /// write, an array access, or an operand that does not carry it.
+    /// A struct access's field's static payload offset (`static_offset` of the `c` operand, which a read
+    /// and a write both carry), `None` for an array access or an operand that does not carry it.
     pub offset: Option<u32>,
     /// Whether the access is a `*Raw` form: the data register holds the field's Wasm bits as a raw
     /// word (`compile::liveness::raw_webs`), which moves to or from the storage untouched.
@@ -42,7 +42,7 @@ impl Vm {
     }
 
     /// The operands of a struct field access: the struct's reference, the field's index, and the
-    /// value a write stores. Only a read carries the field's static offset.
+    /// value a write stores, with the field's static offset from `c`.
     #[inline]
     fn wasm_struct_field_operands(
         &self,
@@ -67,7 +67,7 @@ impl Vm {
             field,
             access,
             value: write.then(|| read(self, i.register_b())),
-            offset: if write { None } else { static_offset(i.c()) },
+            offset: static_offset(i.c()),
             raw,
         }
     }

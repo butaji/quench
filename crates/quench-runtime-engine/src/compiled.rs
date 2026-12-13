@@ -23,7 +23,7 @@
 //! interpreter's `WasmTrap`, and an imported call is a callout through which
 //! the VM makes the call exactly as the interpreter would (`import_callout`).
 
-use crate::compiled::lane_interface::{frame_word, set_frame_word};
+use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled_prelude::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
@@ -68,6 +68,15 @@ pub(crate) fn decoded_completed(
     .map(|(operation, _)| operation)
 }
 
+/// Plain data the lane and the compiled tiers both speak, owned below both.
+#[path = "compiled/lane_types.rs"]
+pub(crate) mod lane_types;
+/// The lane's frame and context words, read and written by both, owned below both.
+#[path = "compiled/lane_words.rs"]
+pub(crate) mod lane_words;
+/// The lane methods the compiled tiers call that need only runtime types and `lane_types`, owned below both.
+#[path = "compiled/lane_methods.rs"]
+pub(crate) mod lane_methods;
 /// Everything the compiled tiers take from the lane, named once (the boundary of the two contexts).
 #[path = "compiled/lane_interface.rs"]
 pub(crate) mod lane_interface;
@@ -80,7 +89,6 @@ pub(crate) mod slow_paths;
 pub(crate) mod call_signature;
 pub(crate) mod entry_protocol;
 pub(crate) mod exit_protocol;
-pub(crate) mod fallback_sites;
 #[path = "compiled/osr_loop.rs"]
 pub(crate) mod osr_loop;
 pub(crate) mod region_lend;

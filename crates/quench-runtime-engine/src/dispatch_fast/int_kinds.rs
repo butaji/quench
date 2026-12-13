@@ -23,6 +23,8 @@ use quench_runtime::staged::region_facts::RegionFacts;
 use quench_runtime::typed_ir::BindingTime;
 use quench_runtime::value::Value;
 
+pub(crate) use crate::compiled::lane_words::{note_retired, speculation_allowed};
+
 /// The most facts a view keeps (pcs times registers followed).
 const MOST_FACTS: usize = 1 << 20;
 
@@ -56,21 +58,6 @@ impl IntKinds {
     pub(crate) fn proven(&self, pc: usize, register: u16) -> bool {
         self.of(pc, register) != BindingTime::Dynamic
     }
-}
-
-/// Whether the speculative kinds stood on this thread: once an update overflowed one, no later
-/// view speculates (its loops would overflow again and retire again).
-#[thread_local]
-static SPECULATION_RETIRED: std::cell::Cell<bool> = std::cell::Cell::new(false);
-
-/// Whether a view may speculate: none overflowed on this thread yet.
-pub(crate) fn speculation_allowed() -> bool {
-    !SPECULATION_RETIRED.get()
-}
-
-/// Notes that a speculative kind overflowed; returns whether it was the first time.
-pub(crate) fn note_retired() -> bool {
-    !SPECULATION_RETIRED.replace(true)
 }
 
 /// The registers `masks` covers per pc, `None` for a windowed mask.

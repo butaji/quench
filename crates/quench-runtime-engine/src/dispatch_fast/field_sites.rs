@@ -80,6 +80,7 @@ pub(crate) const fn element_typed_row(read: bool, index: u32) -> LaneRow {
 
 /// The typed array kind the element record at `pc` of `view` observed, where its row is a typed
 /// element row (`requicken_typed`); `None` for any other record.
+#[unsafe(export_name = "quench_lane_typed_element_kind")]
 pub(crate) fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArrayKind> {
     if pc >= view.records.len() {
         return None;
@@ -94,6 +95,7 @@ pub(crate) fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArra
                 .kind
         })
 }
+const _: [fn(&quench_runtime::vm::engine_types::LaneView, usize) -> Option<quench_runtime::tier_surface::TypedArrayKind>; 2] = [typed_element_kind, crate::compiled::lane_interface::typed_element_kind];
 
 /// Whether `kind` is the kind of a typed keyed read row (`read`) or write row, of any native kind
 /// (`element_typed_row`).

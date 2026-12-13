@@ -1,5 +1,6 @@
 //! dispatch_fast: lane context.
 #![allow(unused_imports)]
+pub(crate) use crate::compiled::lane_words::{vm, capture_reads, capture_stores, capture_view};
 use super::*;
 
 /// The hash multiplier of `row_shard`'s pick within a family's shards.
@@ -110,11 +111,6 @@ pub(super) fn find_frame_storage_in_lane(
     slots
 }
 
-/// The slots a `LaneContext::capture` reads, its tag cleared.
-#[inline(always)]
-pub(crate) fn capture_reads(capture: *const usize) -> *const usize {
-    capture.map_addr(|address| address & !CAPTURE_STORES)
-}
 
 /// The local slots (address and count) of the VM frame the lane context `cx` runs, as the lane's handlers read
 /// them (`lane_frame::staged_load_local_plain`); none where there is no context (a test's entry).
@@ -158,29 +154,7 @@ pub(crate) unsafe fn numeric_local_slot(cx: *mut LaneContext, local: u16) -> Opt
         .map(std::ptr::from_mut)
 }
 
-/// The slots a `LaneContext::capture` tagged `CAPTURE_STORES` lets a store write.
-#[inline(always)]
-pub(crate) fn capture_stores(capture: *const usize) -> Option<*const usize> {
-    (capture.addr() & CAPTURE_STORES != 0).then(|| capture_reads(capture))
-}
 
-/// The dense slot view of the environment a `LaneContext::capture` names (`None` where it has
-/// none), and whether that capture admits direct stores (`capture_stores`).
-///
-/// # Safety
-/// `capture` is null or names a live environment's storage, which the caller keeps live.
-#[inline(always)]
-pub(crate) unsafe fn capture_view(capture: *const usize) -> (Option<(*const Value, usize)>, bool) {
-    // SAFETY: as the caller promises.
-    (
-        unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::native_storage_view(capture_reads(
-                capture,
-            ))
-        },
-        capture_stores(capture).is_some(),
-    )
-}
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 #[inline(always)]
@@ -352,12 +326,6 @@ pub(super) fn exited(ip: Ip) -> (Ip, bool) {
     )
 }
 
-/// SAFETY: the context outlives the lane run and no other reference to the
-/// VM is live while a handler runs.
-#[inline(always)]
-pub(crate) unsafe fn vm<'a>(cx: *mut LaneContext) -> &'a mut Vm {
-    unsafe { &mut *(*cx).vm }
-}
 
 /// The handler of the record at `ip`.
 #[inline(always)]

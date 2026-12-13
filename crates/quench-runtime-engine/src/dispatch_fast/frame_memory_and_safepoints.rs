@@ -1,22 +1,9 @@
 //! dispatch_fast: frame memory and safepoints.
 #![allow(unused_imports)]
+pub(crate) use crate::compiled::lane_words::{direct_memory, direct_memory_and_guard};
 use super::*;
 
-/// The bytes of memory binding `binding` code addresses in place (`MemoryStorage::direct_view`).
-pub(crate) fn direct_memory(vm: &Vm, binding: Value) -> Option<(*mut u8, usize)> {
-    direct_memory_and_guard(vm, binding).map(|(bytes, _)| bytes)
-}
 
-/// `direct_memory` with the memory's guard reservation, read together.
-pub(crate) fn direct_memory_and_guard(
-    vm: &Vm,
-    binding: Value,
-) -> Option<((*mut u8, usize), Option<(*mut u8, usize)>)> {
-    let Some(Cell::WasmMemory { bytes, .. }) = vm.heap_reads().get(binding) else {
-        return None;
-    };
-    bytes.direct_view()
-}
 
 pub(super) fn memory_view(vm: &Vm, binding: Value) -> MemoryView {
     direct_memory(vm, binding).map_or(MemoryView::NONE, |(bytes, len)| MemoryView::new(bytes, len))

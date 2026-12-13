@@ -1,5 +1,6 @@
 //! dispatch_fast: body exits.
 #![allow(unused_imports)]
+pub(crate) use crate::compiled::lane_words::region_payload_in_lane;
 use super::*;
 
 /// Whether a body's run that ended at `exit` counts toward its retirement and
@@ -32,7 +33,7 @@ pub(super) fn record_end_in_lane(
     method: &crate::compiled::LaneMethod,
     exit: crate::compiled::LaneExit,
 ) {
-    crate::compiled::fallback_sites::body_ended(cx, method, exit);
+    crate::dispatch_fast::fallback_sites::body_ended(cx, method, exit);
     method.exits.cross(exit);
     if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
         own.tier().body_stats.ended(
@@ -167,25 +168,14 @@ pub(super) fn frames_resumed_in_lane(
 ///
 /// # Safety
 /// `context` is the running lane's.
+#[unsafe(export_name = "quench_lane_refresh_body_bases")]
 pub(crate) unsafe fn refresh_body_bases(context: u64) {
     let cx = context as usize as *mut LaneContext;
     // SAFETY: the caller's contract.
     unsafe { vm(cx).refresh_body_bases() };
 }
+const _: [unsafe fn(u64); 2] = [refresh_body_bases, crate::compiled::lane_interface::refresh_body_bases];
 
-/// Names `payload`, the dispatch of the native loop region that runs on the activation of the lane
-/// `context`, to the helpers its rows call (`region_call_in_lane`), and returns the one it replaces:
-/// a region's calls run lane code that may enter regions of its own.
-///
-/// # Safety
-/// `context` is the running lane's.
-pub(crate) unsafe fn region_payload_in_lane(context: usize, payload: usize) -> usize {
-    // SAFETY: the caller's contract.
-    std::mem::replace(
-        unsafe { &mut (*(context as *mut LaneContext)).region_payload },
-        payload,
-    )
-}
 
 /// The helper a loop region's call row runs (`LaneHelper::RegionCall`): the call at `call_pc` of the
 /// activation the lane context names, whose registers the region runs on, as `body_call_helper`
@@ -194,6 +184,7 @@ pub(crate) unsafe fn region_payload_in_lane(context: usize, payload: usize) -> u
 ///
 /// # Safety
 /// `context` is the running lane's, which the region entered (`region_payload_in_lane`), and `call_pc` a call record of its function.
+#[unsafe(export_name = "quench_lane_region_call_in_lane")]
 pub(crate) unsafe extern "C" fn region_call_in_lane(
     _vm: u64,
     _residual: u64,
@@ -216,6 +207,7 @@ pub(crate) unsafe extern "C" fn region_call_in_lane(
 ///
 /// # Safety
 /// `context` is the running lane's.
+#[unsafe(export_name = "quench_lane_refresh_region_bases_of")]
 pub(crate) unsafe fn refresh_region_bases_of(context: u64) {
     let cx = context as usize as *mut LaneContext;
     // SAFETY: the caller's contract.
@@ -224,6 +216,7 @@ pub(crate) unsafe fn refresh_region_bases_of(context: u64) {
         unsafe { super::vm(cx).refresh_region_bases(payload, direct_calls_in_lane(cx)) };
     }
 }
+const _: [unsafe fn(u64); 2] = [refresh_region_bases_of, crate::compiled::lane_interface::refresh_region_bases_of];
 
 /// Leaves the lane at `record`, where the running activation's body raised the exception in
 /// `Vm::lane_raised`: the general loop unwinds from there, from the frames frameless
