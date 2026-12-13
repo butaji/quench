@@ -274,12 +274,13 @@ fn body_script_call(
     let Some(how) = activation_form(target, call.argc()) else {
         return miss(vm, Miss::EntryNotActivation);
     };
-    body_activate_admitted(cx, call, target, this, how)
+    enter_if_admitted(cx, call, target, this, how)
 }
 
-/// Activates `target` as `how` where the lane admits it: a plain activation needs room on the lane
-/// stack, and a callee whose body is declined leaves at the call (`declined_callee_miss`).
-fn body_activate_admitted(
+/// Enters `target` as `how` where the lane admits it (`body_activate_in_lane` makes the
+/// activation): a plain activation needs room on the lane stack, and a callee whose body is
+/// declined leaves at the call (`declined_callee_miss`).
+fn enter_if_admitted(
     cx: *mut LaneContext,
     call: &BodyCall,
     target: &ScriptCallTarget,
@@ -320,7 +321,7 @@ fn body_read_call(
     if !how.plain {
         return miss(vm, Miss::CallReadAnswer);
     }
-    body_activate_admitted(cx, call, target, this, how)
+    enter_if_admitted(cx, call, target, this, how)
 }
 
 /// The value `target`'s read answers `call` with: memoized at the record where its layout has a
