@@ -5,7 +5,7 @@
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{FieldBase, FieldLookup, WideInstruction};
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::copied_register;
+use quench_runtime::staged::meaning_facts::{copied_register, read_field_lookup};
 use quench_runtime::staged::meaning_residual::{
     is_get_field_opcode, is_load_const_opcode, is_load_this_opcode,
 };
@@ -41,7 +41,7 @@ fn load(instruction: WideInstruction, holders: &mut BitSet) -> Option<bool> {
                 base == FieldBase::THIS || base.register_index().is_some_and(held)
             };
             (
-                matches!(instruction.field_lookup(), Some(FieldLookup::Atom { base, .. }) if reads_this(base)),
+                matches!(read_field_lookup(performed(instruction).as_ref()), Some(FieldLookup::Atom { base, .. }) if reads_this(base)),
                 false,
             )
         }

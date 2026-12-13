@@ -142,15 +142,127 @@ const INTRINSIC_PROTOTYPES: usize = PROTOTYPED.len() + 1;
 pub(super) struct Run {
     pub(super) host: super::kinds::Host,
     assumed: std::cell::Cell<bool>,
+    /// The program's bytecodes, which the work budgets are counted per (`fund`).
+    pub(super) instructions: usize,
+    /// The state values the solves may still visit before the compile declines (`spend`).
+    work_left: std::cell::Cell<u64>,
+    /// The most state values one function's solve may hold, a value per slot per pc
+    /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
+    state_limit: u64,
+    /// The atoms of the names the program reads that no binding of the engine's realm holds (`residual::unbound_atoms`):
+    /// a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
+    unbound: Vec<u32>,
+    /// The parameters of the run's kind lattice, which every join reads (`kinds::Lattice`).
+    pub(super) lattice: super::kinds::Lattice,
+    /// Each frame slot a bound of the run was held to (`ops::holder`), as a bitset: a write of any other slot ends no
+    /// bound, so it spares the scan of the state (`kinds::unbind`). It spans every function, so a bound that moved to
+    /// another function's state is still counted.
+    pub(super) holders: std::cell::RefCell<Vec<u64>>,
+    /// What the solve under way read (`reuse`'s `Run::note`, `Run::take_reads`).
+    pub(super) reads: std::cell::RefCell<super::reuse::Reads>,
+    /// The enumerations and literal overwrites the solves proved since the driver last took them
+    /// (`enumerate::request`, `overwritten::observe`, `Run::take_proved`).
+    proved: std::cell::RefCell<Proved>,
+}
+
+/// What a run's solves proved for the driver to rewrite the program by (`Run::take_proved`).
+#[derive(Default, Debug)]
+pub(super) struct Proved {
+    pub(super) enumerations: Vec<super::enumerate::Enumeration>,
+    pub(super) overwrites: Vec<super::overwritten::Overwritten>,
 }
 
 impl Run {
-    /// The run of an image `host` runs, which has assumed nothing yet.
-    pub(super) fn of(host: super::kinds::Host) -> std::rc::Rc<Self> {
-        std::rc::Rc::new(Self {
+    /// The run of an image `host` runs over a program of `instructions` bytecodes whose unbound names are `unbound`,
+    /// which has assumed nothing yet, with the work budget of a first solve (`fund`).
+    pub(super) fn of(
+        host: super::kinds::Host,
+        instructions: usize,
+        unbound: Vec<u32>,
+        lattice: super::kinds::Lattice,
+    ) -> std::rc::Rc<Self> {
+        let run = Self {
             host,
             assumed: std::cell::Cell::new(false),
-        })
+            instructions,
+            work_left: std::cell::Cell::new(0),
+            state_limit: instructions as u64
+                * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION,
+            unbound,
+            lattice,
+            holders: std::cell::RefCell::default(),
+            reads: std::cell::RefCell::default(),
+            proved: std::cell::RefCell::default(),
+        };
+        run.fund(instructions);
+        std::rc::Rc::new(run)
+    }
+
+    /// Notes what a solve proved, for the driver's next take.
+    pub(super) fn prove(&self, prove: impl FnOnce(&mut Proved)) {
+        prove(&mut self.proved.borrow_mut());
+    }
+
+    /// What the solves proved since the last call, which starts a new log.
+    pub(super) fn take_proved(&self) -> Proved {
+        std::mem::take(&mut *self.proved.borrow_mut())
+    }
+
+    /// Whether global name `atom` is one no binding of the engine's realm holds (`unbound`).
+    pub(super) fn unbound(&self, atom: u32) -> bool {
+        self.unbound.contains(&atom)
+    }
+
+    /// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError,
+    /// and nothing runs past it.
+    pub(super) fn raises_unbound(
+        &self,
+        instruction: quench_runtime::bytecode::WideInstruction,
+    ) -> bool {
+        // The throwing name reads are the rows that decode under a proof of the name (`loaded_name_atom`).
+        quench_runtime::staged::meaning_facts::loaded_name_atom(instruction)
+            .is_some_and(|atom| self.unbound(atom))
+    }
+
+    /// Takes `values` from the work budget, or declines the compile once it is spent.
+    pub(super) fn spend(&self, values: usize) -> Result<(), String> {
+        match self.work_left.get().checked_sub(values as u64) {
+            Some(rest) => {
+                self.work_left.set(rest);
+                Ok(())
+            }
+            None => {
+                self.work_left.set(0);
+                Err("the analysis spent its work budget".into())
+            }
+        }
+    }
+
+    /// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
+    pub(super) fn fund(&self, instructions: usize) {
+        self.fund_at(
+            instructions,
+            quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
+        );
+    }
+
+    /// Sets the work budget of a solve over `instructions` bytecodes at `per_instruction` units each.
+    pub(super) fn fund_at(&self, instructions: usize, per_instruction: u64) {
+        self.work_left.set(instructions as u64 * per_instruction);
+    }
+
+    /// Whether the run has spent its work budget (`spend`).
+    pub(super) fn exhausted(&self) -> bool {
+        self.work_left.get() == 0
+    }
+
+    /// Refuses a solve whose states would hold `held` values, past the run's budget: the budget is spent with it.
+    pub(super) fn holds(&self, held: u64) -> bool {
+        let holds = held <= self.state_limit;
+        if !holds {
+            self.work_left.set(0);
+        }
+        holds
     }
 
     /// Whether the run has an exact fallback (`kinds::Host::Engine`), where a fact the analysis assumes is checked as
@@ -190,7 +302,6 @@ fn held_integer(run: &Run, range: IntRange, held: bool) -> bool {
         range.min == super::integral::INTEGRAL.min || range.max == super::integral::INTEGRAL.max;
     (held || saturated) && run.assume()
 }
-
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
@@ -247,7 +358,7 @@ impl Facts {
         if locals.len() <= slot {
             locals.resize(slot + 1, Val::Unset);
         }
-        locals[slot] = locals[slot].head_join(&value.as_word());
+        locals[slot] = locals[slot].head_join(&value.as_word(), &self.run.lattice);
     }
 
     /// Makes each environment of `scopes` a shared record.
@@ -259,13 +370,13 @@ impl Facts {
 
     /// Whether `function`'s environment is a record its closures share, noted as a read of the solve under way.
     pub(super) fn is_boxed(&self, function: u32) -> bool {
-        super::reuse::note(|reads| reads.boxed(function));
+        self.run.note(|reads| reads.boxed(function));
         self.boxed.contains(function as usize)
     }
 
     /// The function that made `function`'s closures, where known, noted as a read of the solve under way.
     pub(super) fn parent(&self, function: u32) -> Option<u32> {
-        super::reuse::note(|reads| reads.parent(function));
+        self.run.note(|reads| reads.parent(function));
         self.parents.get(function as usize).copied().flatten()
     }
 
@@ -282,7 +393,7 @@ impl Facts {
 
     /// Whether every store is joined (`settled`): a read the solve under way notes (`reuse::Reads::settled`).
     pub(super) fn settled(&self) -> bool {
-        super::reuse::note(|reads| reads.settled = true);
+        self.run.note(|reads| reads.settled = true);
         self.settled
     }
 }

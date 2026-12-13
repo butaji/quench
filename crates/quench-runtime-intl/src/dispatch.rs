@@ -11,7 +11,7 @@ use intl::IntlNativeVm;
 
 #[quench_macros::ext(IntlTemporalDispatch)]
 impl Vm {
-    /// The Intl and Temporal natives the core's `call_native_table` hands over. The Intl and
+    /// The Intl and Temporal natives the core's `TABLE_ROUTES` hands over. The Intl and
     /// Temporal families are split across the `intl` and `temporal` modules.
     fn intl_temporal_native(
         &mut self,

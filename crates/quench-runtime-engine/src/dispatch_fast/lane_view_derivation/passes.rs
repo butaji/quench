@@ -13,7 +13,7 @@ use quench_runtime::bitset::BitSet;
 use state::{FunctionFacts, Specialized};
 use view_facts::{
     fresh_prologue, has_operand_feedback_in, hinted_records, loop_backedge_index,
-    loop_kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
+    kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
 };
 
 /// The farthest a fused record's reach may lie before a reader of the accumulator.
@@ -361,15 +361,20 @@ impl<'a, 'live> Lane<'a, 'live> {
             && entry_run_returns(&self.facts.decoded, &self.scanned.exits);
     }
 
-    /// The records of the finished view, with their string filters specialized and their declared
-    /// feedback seeded.
+    /// The records of the finished view, with their string filters specialized, their case chains
+    /// installed and their declared feedback seeded.
     fn finish_records(
         &mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     ) -> (
         Records,
         Box<[quench_runtime::vm::engine_types::StringCaseFilter]>,
+        Vec<Box<case_chain::CaseChain>>,
     ) {
+        // Last, so each chain's head keeps its final row as its own (`install_case_chains`).
+        let facts = (&self.facts.decoded[..], self.facts.function, &self.facts.entered);
+        let live = live_masks(self.facts.live);
+        let chains = case_chain::install_case_chains(facts, live, &mut self.scanned.records);
         let filters = string_case_filter::specialize(
             heap,
             self.facts.constants,
@@ -381,7 +386,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             has_operand_feedback_in(&self.facts.decoded),
         );
         seed_declared_feedback(self.facts.function, &records);
-        (records, filters)
+        (records, filters, chains)
     }
 
     /// The finished lane view: the records with their string filters and feedback, and the
@@ -392,7 +397,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         sites: &[quench_runtime::bytecode::FieldSite],
         tiers: &'static Tiers,
     ) -> LaneView {
-        let (records, string_case_filters) = self.finish_records(heap);
+        let (records, string_case_filters, case_chains) = self.finish_records(heap);
         LaneView {
             start: std::cell::Cell::new(records.base()),
             loop_at_backedge: loop_backedge_index(&self.spec.loops),
@@ -412,7 +417,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
-            _loop_kernels: loop_kernel_handles(self.spec.loop_kernels),
+            _loop_kernels: kernel_handles(self.spec.loop_kernels, case_chains),
             osr_rejections: osr_table(self.spec.osr_rejections),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
             proven_counters: self.spec.proven_counters.into_boxed_slice(),

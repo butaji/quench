@@ -12,23 +12,6 @@ use quench_runtime::bytecode::{FieldLookup, Operand, Traits, WideInstruction};
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning_residual::{is_get_index_opcode, is_set_index_opcode};
 use quench_runtime::staged::residual_word as word;
-use std::cell::Cell;
-
-std::thread_local! {
-    /// Whether joins box (`joined`): only once copies cannot make the kinds agree (`kinds::analyze_copies`), so a
-    /// program the copies make monomorphic keeps its unboxed kinds.
-    static ADMITTED: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Sets whether joins box, for the solves that follow.
-pub(super) fn admit(admitted: bool) {
-    ADMITTED.with(|cell| cell.set(admitted));
-}
-
-/// Whether joins box.
-pub(super) fn admitted() -> bool {
-    ADMITTED.with(Cell::get)
-}
 
 /// Whether a value of `kind` boxes into a dynamic word: a Number, a boolean, `null`, `undefined`, a string (or `null`
 /// or `undefined`), an object of known classes (or `null` or `undefined`, words apart), an int32 or absent value, an
@@ -62,10 +45,10 @@ pub(super) fn classes(kind: &Val) -> Vec<u32> {
     }
 }
 
-/// The join of two kinds no other arm of `Val::merged` joins: a dynamic word of both's classes, where joins box and
-/// both kinds do.
-pub(super) fn joined(left: &Val, right: &Val) -> Option<Val> {
-    if !(admitted() && boxable(left) && boxable(right)) {
+/// The join of two kinds no other arm of `Val::merged` joins: a dynamic word of both's classes, where joins box
+/// (`boxes`, `kinds::Lattice::boxes`) and both kinds do.
+pub(super) fn joined(left: &Val, right: &Val, boxes: bool) -> Option<Val> {
+    if !(boxes && boxable(left) && boxable(right)) {
         return None;
     }
     let mut held = classes(left);
@@ -91,9 +74,9 @@ fn sites(kind: &Val) -> Vec<(u32, u32)> {
 
 /// The join of a dynamic word with any kind, ahead of every other arm of `Val::merged`: the word, where the kind boxes
 /// into it, else `Top`. `None` where neither is a word.
-pub(super) fn into_word(left: &Val, right: &Val) -> Option<Val> {
+pub(super) fn into_word(left: &Val, right: &Val, boxes: bool) -> Option<Val> {
     (matches!(left, Val::Dynamic(..)) || matches!(right, Val::Dynamic(..)))
-        .then(|| joined(left, right).unwrap_or(Val::Top))
+        .then(|| joined(left, right, boxes).unwrap_or(Val::Top))
 }
 
 /// How a strict (in)equality compares a dynamic word with a value of another kind, or with another word.

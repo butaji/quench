@@ -30,12 +30,12 @@ pub(in crate::aot::residual::kinds) fn local(
         .then(|| instruction.optional_register_b())
         .flatten()
     {
-        unbind(state, usize::from(result));
+        unbind(&cx.facts.run, state, usize::from(result));
         *state
             .get_mut(usize::from(result))
             .ok_or("a result past the frame")? = value;
     }
-    unbind(state, cx.registers + slot);
+    unbind(&cx.facts.run, state, cx.registers + slot);
     *state
         .get_mut(cx.registers + slot)
         .ok_or("a local past the frame")? = value;
@@ -134,7 +134,7 @@ pub(in crate::aot::residual::kinds) fn raised(
     }
     // A fault in a function that catches it goes to its handler by an explicit test (`Emitter::own_fault`); any
     // other leaves for its caller's handlers (`unwind::from_fault`).
-    if raises_unbound(instruction) || raising(cx, state, instruction) {
+    if cx.facts.run.raises_unbound(instruction) || raising(cx, state, instruction) {
         return Ok(Some(Val::Failure));
     }
     match called(cx, state, pc, instruction) {
@@ -144,7 +144,7 @@ pub(in crate::aot::residual::kinds) fn raised(
             let mut thrown = crate::aot::residual::union::thrown_by(cx, &functions);
             // A union's class with no method: the call throws the TypeError of calling `undefined`.
             if crate::aot::residual::union::not_callable(cx, state, pc, instruction) {
-                thrown = thrown.join(&Val::Failure);
+                thrown = thrown.join(&Val::Failure, &cx.facts.run.lattice);
             }
             Ok((thrown != Val::Unset).then_some(thrown))
         }

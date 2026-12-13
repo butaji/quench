@@ -302,27 +302,28 @@ impl Val {
         }
     }
 
-    pub(in crate::aot::residual) fn join(&self, other: &Self) -> Self {
-        self.merged(other, widened)
+    pub(in crate::aot::residual) fn join(&self, other: &Self, lattice: &Lattice) -> Self {
+        self.merged(other, Widen::widened(lattice))
     }
 
     /// `join` at a loop's head (`head_widened`).
-    pub(in crate::aot::residual) fn head_join(&self, other: &Self) -> Self {
-        self.merged(other, head_widened)
+    pub(in crate::aot::residual) fn head_join(&self, other: &Self, lattice: &Lattice) -> Self {
+        self.merged(other, Widen::head(lattice))
     }
 
     /// The join of `self` and `other` with no bound rounded out (`IntRange::join`): where control arrives other than by
     /// a back edge, which `join` widens, so a range a comparison narrowed stays narrowed past the branch.
-    pub(in crate::aot::residual) fn hull(&self, other: &Self) -> Self {
-        self.merged(other, IntRange::join)
+    pub(in crate::aot::residual) fn hull(&self, other: &Self, lattice: &Lattice) -> Self {
+        self.merged(other, Widen::hull(lattice))
     }
 
-    fn merged(&self, other: &Self, widen: Widen) -> Self {
+    pub(super) fn merged(&self, other: &Self, widen: Widen<'_>) -> Self {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => *value,
             (left, right) if left == right => *left,
             (left, right)
-                if let Some(joined) = crate::aot::residual::dynamic::into_word(left, right) =>
+                if let Some(joined) =
+                    crate::aot::residual::dynamic::into_word(left, right, widen.boxes()) =>
             {
                 joined
             }
@@ -334,7 +335,7 @@ impl Val {
 
     /// The join of kinds one of which may be absent: an `Optional`, a `NumberOptional`, or `null`, `undefined` or an
     /// object of a class, joined with the other.
-    fn merged_optional(&self, other: &Self, widen: Widen) -> Self {
+    fn merged_optional(&self, other: &Self, widen: Widen<'_>) -> Self {
         match (self, other) {
             (left, right) if let Some(joined) = optional(left, right, widen) => joined,
             (left, right) if let Some(joined) = number_optional(left, right) => joined,
@@ -355,7 +356,7 @@ impl Val {
     }
 
     /// The join of closures, methods and arrays: the kinds that name functions or array sites.
-    fn merged_functions(&self, other: &Self, widen: Widen) -> Self {
+    fn merged_functions(&self, other: &Self, widen: Widen<'_>) -> Self {
         match (self, other) {
             // A closure a later round finds keeps a record (`heap::Facts::records`) is that record's: a round
             // before the boxing was proven saw it bare, so the bound form is the one above it.
@@ -382,13 +383,13 @@ impl Val {
     }
 
     /// The join of strings, booleans and indices below one length (the kinds a text or a bound names).
-    fn merged_text(&self, other: &Self, widen: Widen) -> Self {
+    fn merged_text(&self, other: &Self, widen: Widen<'_>) -> Self {
         match (self, other) {
             // Concatenations of one shape stay one, their captures joined; strings that differ otherwise, or one the
             // build does not hold whole, are one word, its pointer.
             (left, right) if left.string() && right.string() => match (left, right) {
                 (Self::Concat(a), Self::Concat(b)) if a.get().len() == b.get().len() => {
-                    match concat(&a.get(), &b.get()) {
+                    match concat(&a.get(), &b.get(), widen) {
                         Self::Top => Self::Str,
                         joined => joined,
                     }
@@ -404,14 +405,17 @@ impl Val {
             // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
             (Self::Below(bound, a), Self::Below(other, b)) if bound == other => {
                 let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
-                Self::Below(*bound, widen(*a, *b).intersect(indices).unwrap_or(indices))
+                Self::Below(
+                    *bound,
+                    widen.ranges(*a, *b).intersect(indices).unwrap_or(indices),
+                )
             }
             _ => self.merged_numeric(other, widen),
         }
     }
 
     /// The join of numbers: int32 ranges, integers and binary64 intervals.
-    fn merged_numeric(&self, other: &Self, widen: Widen) -> Self {
+    fn merged_numeric(&self, other: &Self, widen: Widen<'_>) -> Self {
         match (self, other) {
             (left, right)
                 if left.rank() == Some(RANK_INT32) && right.rank() == Some(RANK_INT32) =>
@@ -425,7 +429,7 @@ impl Val {
             {
                 joined
             }
-            _ => joined_fallback(self, other),
+            _ => joined_fallback(self, other, widen.boxes()),
         }
     }
 }
@@ -476,7 +480,7 @@ fn absent_objects(left: &Val, right: &Val) -> Val {
 
 /// The join of kinds no arm above met: the union of objects of the classes both name, a rank's wider kind, a union
 /// that may be `null` or `undefined` of objects of classes that differ, else what `dynamic` boxes the pair as.
-fn joined_fallback(left: &Val, right: &Val) -> Val {
+fn joined_fallback(left: &Val, right: &Val, boxes: bool) -> Val {
     match (left.objects(), right.objects(), left.rank(), right.rank()) {
         (Some(a), Some(b), ..) => crate::aot::residual::union::union(&a, &b),
         (_, _, Some(a), Some(b)) => Val::of_rank(a.max(b)),
@@ -485,7 +489,7 @@ fn joined_fallback(left: &Val, right: &Val) -> Val {
             (Some((a, x)), Some((b, y))) if !a.is_empty() || !b.is_empty() => {
                 crate::aot::residual::union::nullable(&a, &b, x || y)
             }
-            _ => crate::aot::residual::dynamic::joined(left, right).unwrap_or(Val::Top),
+            _ => crate::aot::residual::dynamic::joined(left, right, boxes).unwrap_or(Val::Top),
         },
     }
 }

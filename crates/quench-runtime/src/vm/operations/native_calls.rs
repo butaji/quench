@@ -5,15 +5,6 @@ use super::*;
 /// The receiver's slots a call roots beyond its arguments: the receiver and a boxed receiver's copy.
 const CALL_ROOT_RECEIVER_SLOTS: usize = 2;
 
-/// The name of the weak collection a `WeakCalled` native constructs (`WeakRef` for any other).
-fn weak_constructor_name(native: Native) -> &'static str {
-    match native {
-        Native::WeakMap => "WeakMap",
-        Native::WeakSet => "WeakSet",
-        _ => "WeakRef",
-    }
-}
-
 impl Vm {
     /// `native` called with `this` and `args`, rooting both for the native's run: the entry
     /// for callers whose arguments nothing else holds (the embedding API, host callbacks,
@@ -116,33 +107,7 @@ impl Vm {
         result
     }
 
-    /// The family whose entry runs `native` (`NativeFamily`): the native alone decides it, so
-    /// each native's is derived once, on its first call, and read after.
-    #[inline(always)]
-    pub(super) fn native_family_of(&mut self, native: Native) -> NativeFamily {
-        let index = native as usize;
-        if let Some(&family) = self.native.families.get(index)
-            && family != NativeFamily::Unresolved
-        {
-            return family;
-        }
-        self.resolve_native_family(native)
-    }
-
-    #[cold]
-    #[inline(never)]
-    pub(super) fn resolve_native_family(&mut self, native: Native) -> NativeFamily {
-        let family = Self::native_family(native);
-        let index = native as usize;
-        if self.native.families.len() <= index {
-            self.native
-                .families
-                .resize(index + 1, NativeFamily::Unresolved);
-        }
-        self.native.families[index] = family;
-        family
-    }
-
+    /// Runs `native` by its route (`Vm::resolve_native_route`), the one its first call derived.
     #[inline(always)]
     pub(super) fn call_native_dispatch(
         &mut self,
@@ -151,89 +116,11 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let family = self.native_family_of(native);
-        match family {
-            NativeFamily::Host => self.call_host_function(this, args),
-            NativeFamily::WasmExport => self.call_wasm_exported_function(p, args),
-            NativeFamily::Generator => self.generator_prototype_method(p, native, this, args),
-            NativeFamily::ArrayCallback => self.array_callback_native(p, native, this, args),
-            NativeFamily::StringHtml => self
-                .string_html_method(p, native, this, args)
-                .expect("an HTML method's family is its own"),
-            NativeFamily::Finalization => {
-                self.call_finalization_registry_native(p, native, this, args)
-            }
-            NativeFamily::Disposal => self.call_disposal_native(p, native, this, args),
-            NativeFamily::Collection => self.call_collection_native(p, native, this, args),
-            #[cfg(feature = "wasm")]
-            NativeFamily::WasmJs => self.call_wasm_js_routed(p, native, this, args),
-            #[cfg(not(feature = "wasm"))]
-            NativeFamily::WasmJs => {
-                Err(self.type_error(p, "WebAssembly is unavailable in this build".into()))
-            }
-            _ => self.call_native_dispatch_constructors(p, native, family, this, args),
-        }
+        let route = self.native.routes[native as usize];
+        route(self, p, native, this, args).expect("a native's route lists it")
     }
 
-    /// The families `call_native_dispatch` routes after its first group: the constructors that
-    /// reject a call without `new`, and the typed, atomic and promise families.
-    fn call_native_dispatch_constructors(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        family: NativeFamily,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match family {
-            NativeFamily::ShadowRealm => self.shadow_realm_native(p, native, this, args),
-            NativeFamily::ShadowRealmCalled => {
-                Err(self.type_error(p, "ShadowRealm constructor requires 'new'".into()))
-            }
-            NativeFamily::WeakCalled => {
-                let constructor = weak_constructor_name(native);
-                Err(self.type_error(p, format!("Constructor {constructor} requires 'new'")))
-            }
-            NativeFamily::TypedArray => self
-                .maybe_call_typed_array_native(p, native, this, args)
-                .expect("a typed array method's family is its own"),
-            NativeFamily::TypedArrayCalled => {
-                Err(self.type_error(p, "typed array constructor requires new".into()))
-            }
-            NativeFamily::Atomics => self.atomics_native(p, native, args),
-            NativeFamily::Test262Agent => self.call_test262_agent(p, args),
-            NativeFamily::BigInt => self.bigint_native(p, native, this, args),
-            NativeFamily::Promise => self.call_promise_native(p, native, this, args),
-            _ => self.call_native_dispatch_tail(p, native, family, this, args),
-        }
-    }
-
-    /// The families `call_native_dispatch_constructors` leaves: async reactions, object statics,
-    /// lazy data properties, proxy revocation, data views, and the table natives no family claims.
-    fn call_native_dispatch_tail(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        family: NativeFamily,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match family {
-            NativeFamily::AsyncReaction => self.call_async_iteration_reaction(p, native, args),
-            NativeFamily::ObjectStatic => self.call_object_native(p, native, args),
-            NativeFamily::LazyDataProperty => self.lazy_data_property_access(p, this, args),
-            NativeFamily::ProxyRevoke => {
-                let callee = self
-                    .active_native_callable()
-                    .ok_or_else(|| JsError("proxy revoke requires an active callee".into()))?;
-                self.proxy_revoke(callee)
-            }
-            NativeFamily::DataView => self.data_view_native(p, native, this, args),
-            _ => self.call_native_table(p, native, this, args),
-        }
-    }
-
-    /// The reaction natives of async iteration (`NativeFamily::AsyncReaction`), by kind.
+    /// The reaction natives of async iteration, by kind.
     pub(super) fn call_async_iteration_reaction(
         &mut self,
         p: &ResidualProgram,

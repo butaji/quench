@@ -53,10 +53,7 @@ pub(crate) use quench_runtime::vm::engine_types::{
     Activation, CONSTRUCT_PLAN_FIELDS, DeferredLaneCall, FieldSiteTier, JS_IMPORT_ARGUMENTS,
     JsImportPlan, KIND_OFFSET, LaneInstruction, LaneNativeCall, LaneRecoverySpace, LaneStack,
     LaneView, LoopSite, PlainFrames, PreparedLaneCallback, RegionDecline, ScriptCallTarget,
-    SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS,
-};
-pub(crate) use quench_runtime::vm::engine_types::{WINDOW_LOCALS, WINDOW_STORAGE};
-pub(crate) use quench_runtime::vm::engine_types::{
+    SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS, WINDOW_LOCALS, WINDOW_STORAGE,
     LaneRow, RecordDraft, RowKind, record_kind, record_row, set_record_row,
 };
 use quench_runtime::vm::tier_events::Event;
@@ -234,6 +231,7 @@ use quench_runtime::bytecode::FORWARDED_APPLY_ARGUMENTS;
 pub(crate) mod int_kinds;
 pub(crate) mod int_steps;
 pub(crate) mod lane_dispatch;
+pub(crate) mod case_chain;
 pub(crate) mod loop_kernel;
 use lane_dispatch::dispatch_in_lane;
 #[cfg(test)]

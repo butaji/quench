@@ -955,7 +955,7 @@
             <div class="tile">
                 <h2>AOT to a native binary</h2>
                 <!-- daily:aot -->
-                <p>One compiler: the u-jit's residual specializer applied to the whole closed program, emitting only staged rows and static folds. A program it cannot compile purely is refused with the reason; only programs that run <code>eval</code>, <code>with</code> or the <code>Function</code> constructor can ask for an image with the interpreter (<code>--engine-for-dynamic-code</code>). The strict build-time evaluation and its replay image were deleted on 10 December 2026. Five V8 v7 benchmarks, richards, navier-stokes, deltablue, splay and raytrace (10 December 2026), compile to pure images with output matching Node. In the official run at build 4cc4f9c922 (3 December 2026), against the same programs in C (<code>cc -O2</code>), richards AOT scored 0.86x at 0.18x the peak memory and navier-stokes 0.97x at 0.62x. Measurements, not wins. The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
+                <p>One compiler: the u-jit's residual specializer applied to the whole closed program, emitting only staged rows and static folds. A program it cannot compile purely is refused with the reason; only programs that run <code>eval</code>, <code>with</code> or the <code>Function</code> constructor can ask for an image with the interpreter (<code>--engine-for-dynamic-code</code>). The strict build-time evaluation and its replay image were deleted on 10 December 2026. Five V8 v7 benchmarks, richards, navier-stokes, deltablue, splay and raytrace (10 December 2026), compile to pure images with output matching Node. In the official AOT board at build 62ed9fb328 (11 December 2026), against the same programs in C (<code>cc -O2</code>), richards 1.04x, navier-stokes 1.30x, deltablue 0.98x and raytrace 0.47x the score of C, each with less peak memory; the images are 1.7x to 2.2x larger than C's. Measurements, not wins. The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
                 <!-- /daily:aot -->
                 <p class="fine"><a class="tlink" href="/compile-javascript-to-native-executable/">How Quench AOT works →</a></p>
             </div>
@@ -1084,13 +1084,13 @@
             <div class="tile">
                 <h2>Follow the build</h2>
                 <ul>
-                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-11-one-aot-compiler/">Daily progress, 11 December 2026: one AOT compiler, Lua runs on the JavaScript engine, and purity debt falls to 199</a></li><!-- /daily:latest -->
+                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-12-five-pure-aot-images-against-c/">Daily progress, 12 December 2026: five pure AOT images measured against C, Lua compiles ahead of time, and purity debt falls to 121</a></li><!-- /daily:latest -->
                     <li><a class="tlink" href="/blog/hello-world-in-4896-bytes/">Hello world in 4,896 bytes: AOT as the JIT run at build time</a></li>
                     <li><a class="tlink" href="/blog/chasing-a-sub-megabyte-readline-binary/">Chasing a sub-megabyte readline binary</a></li>
                     <li><a class="tlink" href="/blog/where-quench-stands/">Where Quench stands: JetStream 3 with the JIT off</a></li>
                     <li><a class="tlink" href="/blog/an-instruction-budget-for-every-operation/">3 × C + 6: an instruction budget for every operation</a></li>
                                         <li><a class="tlink" href="/benchmarks/">All benchmarks, dated, with weak spots</a></li>
-                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 34 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
+                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 35 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
                 </ul>
             </div>
         </section>
@@ -1200,7 +1200,7 @@
       "@type": "CreativeWork",
       "url": "https://github.com/butaji/quench#quick-start"
     },
-    "dateModified": "2026-12-11"
+    "dateModified": "2026-12-12"
   },
   {
     "@context": "https://schema.org",

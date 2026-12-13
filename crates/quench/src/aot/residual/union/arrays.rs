@@ -136,7 +136,9 @@ pub(in crate::aot::residual) fn share_growth(facts: &mut Facts, group: &[(u32, u
     let joined = group
         .iter()
         .filter_map(|site| facts.grown(*site).cloned())
-        .fold(Val::Unset, |joined, kind| joined.join(&kind));
+        .fold(Val::Unset, |joined, kind| {
+            joined.join(&kind, &facts.run.lattice)
+        });
     for site in group {
         facts.set_grown(*site, &joined);
     }

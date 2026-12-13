@@ -14,15 +14,17 @@ pub(crate) fn nullish_comparison(
     instruction: WideInstruction,
     register_type: impl Fn(Register) -> typed_ir::Type,
 ) -> Option<NullishComparison> {
-    if !meaning_compiled::is_jump_binary_false(instruction) {
+    let (comparison, left, right) = quench_runtime::staged::meaning_facts::compared_operands(
+        quench_runtime::staged::meaning::performed(instruction).as_ref(),
+    )?;
+    let quench_runtime::staged::Comparison::Equality { negated, .. } = comparison else {
         return None;
-    }
+    };
     let nullish = |operand: Operand| {
         let ty = facts::operand_type(constants, operand, &register_type);
         ty == typed_ir::Type::language(quench_runtime::ValueType::Null)
             || ty == typed_ir::Type::language(quench_runtime::ValueType::Undefined)
     };
-    let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let source = if nullish(left) {
         right.register_index()
     } else {
@@ -35,7 +37,5 @@ pub(crate) fn nullish_comparison(
             None
         }
     })?;
-    let negated =
-        quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field())?.1;
     Some(NullishComparison { source, negated })
 }

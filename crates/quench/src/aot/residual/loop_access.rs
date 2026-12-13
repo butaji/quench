@@ -7,7 +7,7 @@ use super::kinds::{Context, Val};
 use super::loop_counter::{self, Counter, DOWN, UP};
 use super::loop_forms::{self, Body, Form, Forms};
 use quench_runtime::bytecode::{ControlFlowLayout, Function, Register, Traits, WideInstruction};
-use quench_runtime::staged::meaning;
+use quench_runtime::staged::{meaning, meaning_facts};
 
 /// The summary of each loop, by its head pc (`None` elsewhere, and where a loop has none).
 pub(super) type Table = Vec<Option<Summary>>;
@@ -207,11 +207,10 @@ fn accesses(
 fn index_registers(instruction: WideInstruction) -> Option<(Register, Register)> {
     if instruction.op().stores_element() {
         Some((instruction.register_b(), instruction.register_c()))
-    } else if meaning::is_get_index(instruction) {
-        Some((
-            instruction.operand_b().register_index()?,
-            instruction.operand_c().register_index()?,
-        ))
+    } else if let Some((base, key)) =
+        meaning_facts::element_read_operands(meaning::performed(instruction).as_ref())
+    {
+        Some((base.register_index()?, key.register_index()?))
     } else {
         None
     }

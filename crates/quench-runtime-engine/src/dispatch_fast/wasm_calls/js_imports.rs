@@ -164,8 +164,9 @@ fn enter_import_return(
         }));
     unsafe {
         (*cx).inline_calls = false;
-        (*cx).script_calls = true;
         (*cx).instance = Value::DELETED;
+        // The lane's admission mirrors the run's script calls (`set_script_calls_in_lane`).
+        set_script_calls_in_lane(cx, true);
     }
     let view = Carried::script(cx);
     unsafe { (*cx).memory = view.memory };

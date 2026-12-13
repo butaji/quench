@@ -309,8 +309,8 @@ impl Emitter<'_, '_> {
             return None;
         };
         let branch = *self.code.get(at)?;
-        let conditional = (meaning::is_jump_false(branch) || meaning::is_jump_true(branch))
-            && branch.register_a() == result;
+        let conditional = meaning_facts::jump_tested_register(meaning::performed(branch).as_ref())
+            == Some(result);
         (conditional && self.handler(at).is_none() && !self.is_copy_head(at)).then_some(at)
     }
 

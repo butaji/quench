@@ -228,9 +228,11 @@ fn add_chain_stores(
         };
         // SAFETY: the program store keeps a residual for as long as the VM runs it.
         let code = unsafe { &*code };
+        // A chain's stores read no closure: a private field's leaves the chain to its bodies.
         added = add_stores_in_lane(
             vm,
             code,
+            Value::UNDEFINED,
             this,
             std::slice::from_ref(store),
             argument,

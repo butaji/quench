@@ -220,8 +220,6 @@ pub(crate) mod lane_storage;
 pub(crate) use lane_body_run::{BodyRun, CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
 #[path = "compiled/constructions.rs"]
 pub(crate) mod constructions;
-#[path = "compiled/frameless.rs"]
-pub(crate) mod frameless;
 pub(crate) mod function_binding;
 #[path = "compiled/general_elements.rs"]
 pub(crate) mod general_elements;

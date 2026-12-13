@@ -10,9 +10,9 @@ use quench_runtime::bytecode::{
     for_each_instruction_successor,
 };
 use quench_runtime::compile::liveness::{RegisterSet, register_in, transfer};
-use quench_runtime::staged::meaning_residual::{
-    is_call_opcode, is_get_field_opcode, is_load_const_opcode,
-};
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::{loaded_constant_index, read_field_lookup};
+use quench_runtime::staged::meaning_residual::is_call_opcode;
 
 /// The method name the fold reads.
 const SPLIT: &str = "split";
@@ -81,10 +81,9 @@ fn shaped(
     call: WideInstruction,
 ) -> bool {
     is_call_opcode(call)
-        && is_load_const_opcode(receiver)
-        && is_get_field_opcode(method)
-        && is_load_const_opcode(separator)
+        && loaded_constant_index(receiver).is_some()
         && method_base(method) == Some(receiver.result_register())
+        && loaded_constant_index(separator).is_some()
         && call.register_b() == method.result_register()
         && call.register_c() == receiver.result_register()
         && {
@@ -93,9 +92,14 @@ fn shaped(
         }
 }
 
+/// The lookup `method` names, where it is a named read (`GetField`).
+fn method_lookup(method: WideInstruction) -> Option<FieldLookup> {
+    read_field_lookup(performed(method).as_ref())
+}
+
 /// The register the field read `method` reads its base from (`None` for `this`, a local or a site's base).
 fn method_base(method: WideInstruction) -> Option<quench_runtime::bytecode::Register> {
-    match method.field_lookup()? {
+    match method_lookup(method)? {
         quench_runtime::bytecode::FieldLookup::Atom { base, .. } => base.register_index(),
         quench_runtime::bytecode::FieldLookup::Site(_) => None,
     }
@@ -103,13 +107,13 @@ fn method_base(method: WideInstruction) -> Option<quench_runtime::bytecode::Regi
 
 /// Whether the field read `method` names `split` by its atom; a read through a field site folds nothing.
 fn named_split(program: &ResidualProgram, method: WideInstruction) -> bool {
-    matches!(method.field_lookup(), Some(FieldLookup::Atom { atom, .. })
+    matches!(method_lookup(method), Some(FieldLookup::Atom { atom, .. })
         if program.atoms.get(atom as usize).is_some_and(|name| name == SPLIT))
 }
 
 /// The String constant `load` loads.
 fn text(program: &ResidualProgram, load: WideInstruction) -> Option<String> {
-    match program.constants.get(load.imm() as usize)? {
+    match program.constants.get(loaded_constant_index(load)?)? {
         Constant::String(text) => Some(text.to_string()),
         _ => None,
     }

@@ -19,7 +19,7 @@ pub(super) fn enter(
         .get_mut(callee as usize)
         .ok_or("a call to no function")?;
     let known = slot.get_or_insert_with(|| FunctionKinds::called(Vec::new(), Val::Unset));
-    let params = joined_params(known, &arguments, exact);
+    let params = joined_params(known, &arguments, exact, &facts.run.lattice);
     let clashes = clashes_with(facts, known, (&params, &arguments, &this));
     let split = site.filter(|_| clashes).and_then(|(caller, pc)| {
         Some((
@@ -30,7 +30,7 @@ pub(super) fn enter(
     if let Some((at, target)) = split {
         record_split(splits, at, target);
     }
-    let this = known.this.join(&this);
+    let this = known.this.join(&this, &facts.run.lattice);
     let argc = known.argc.with(arguments.len());
     let plain = known.plain || !constructs(bodies, site);
     let changed =
@@ -59,7 +59,12 @@ fn record_split(
 }
 
 /// The parameters a call's arguments join into `known`'s: a hull where `exact`, else a join.
-fn joined_params(known: &FunctionKinds, arguments: &[Val], exact: bool) -> Vec<Val> {
+fn joined_params(
+    known: &FunctionKinds,
+    arguments: &[Val],
+    exact: bool,
+    lattice: &Lattice,
+) -> Vec<Val> {
     (0..arguments.len().max(known.params.len()))
         .map(|at| {
             let (param, argument) = (
@@ -67,9 +72,9 @@ fn joined_params(known: &FunctionKinds, arguments: &[Val], exact: bool) -> Vec<V
                 &arguments.get(at).map_or(Val::Undefined, Val::as_word),
             );
             if exact {
-                param.hull(argument)
+                param.hull(argument, lattice)
             } else {
-                param.join(argument)
+                param.join(argument, lattice)
             }
         })
         .collect()
@@ -86,7 +91,12 @@ fn clashes_with(
         .iter()
         .enumerate()
         .any(|(at, joined)| differs(facts, joined, known.params.get(at), arguments.get(at)))
-        || differs(facts, &known.this.join(this), Some(&known.this), Some(this))
+        || differs(
+            facts,
+            &known.this.join(this, &facts.run.lattice),
+            Some(&known.this),
+            Some(this),
+        )
 }
 
 /// How a call of `callee` from `caller` names the copy it may run as (`Specialized`, `Bodies::split_target`): a program
@@ -107,14 +117,22 @@ pub(in crate::aot::residual) fn copy_target(
 
 /// The kinds a group of calls holds once one more call joins it: `this`, then the arguments (`undefined` past the
 /// last), each joined with the call's own; `None` where a kind joins to `Top`.
-pub(super) fn fold_kinds(kinds: &[Val], this: &Val, arguments: &[Val]) -> Option<Vec<Val>> {
+pub(super) fn fold_kinds(
+    kinds: &[Val],
+    this: &Val,
+    arguments: &[Val],
+    lattice: &Lattice,
+) -> Option<Vec<Val>> {
     let kind = |at: usize| match at {
         0 => this,
         at => arguments.get(at - 1).unwrap_or(&Val::Undefined),
     };
     (0..kinds.len().max(arguments.len() + 1))
         .map(|at| {
-            let joined = kinds.get(at).unwrap_or(&Val::Undefined).join(kind(at));
+            let joined = kinds
+                .get(at)
+                .unwrap_or(&Val::Undefined)
+                .join(kind(at), lattice);
             (joined != Val::Top).then_some(joined)
         })
         .collect()
@@ -130,12 +148,13 @@ pub(super) type Group = (u32, usize, Vec<Val>, (u32, u32));
 pub(super) fn join_group(
     groups: &mut Vec<Group>,
     (callee, count, this, arguments, site): (u32, usize, &Val, &[Val], (u32, u32)),
+    lattice: &Lattice,
 ) -> (u32, u32) {
     let joined = groups.iter_mut().find_map(|(group, passed, kinds, first)| {
         if *group != callee || *passed != count {
             return None;
         }
-        let folded = fold_kinds(kinds, this, arguments)?;
+        let folded = fold_kinds(kinds, this, arguments, lattice)?;
         *kinds = folded;
         Some(*first)
     });
@@ -209,7 +228,11 @@ fn group_site(
     let group = if maker {
         (caller, pc)
     } else {
-        join_group(groups, (*callee, count, this, arguments, (caller, pc)))
+        join_group(
+            groups,
+            (*callee, count, this, arguments, (caller, pc)),
+            &facts.run.lattice,
+        )
     };
     let argc = reads.then_some(arguments.len() as u16);
     Some((target, group, argc, copy_maker))

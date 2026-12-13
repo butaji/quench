@@ -123,11 +123,12 @@ impl LoopKernel {
                         state.scalars[usize::from(a)],
                         state.scalars[usize::from(b)],
                     ),
-                    exact_arith_is_float(
+                    exact_node_op_float(
                         op,
                         (float_mask >> a) & 1 != 0,
                         (float_mask >> b) & 1 != 0,
-                    ),
+                    )
+                    .unwrap_or(false),
                 ),
             };
             state.scalars[slot] = value;
@@ -355,11 +356,6 @@ fn exact_node_op_float(op: NodeOp, left: bool, right: bool) -> Option<bool> {
         )) => (left || right).then_some(true),
         _ => None,
     }
-}
-
-#[inline(always)]
-fn exact_arith_is_float(op: NodeOp, left: bool, right: bool) -> bool {
-    exact_node_op_float(op, left, right).unwrap_or(false)
 }
 
 #[inline(always)]

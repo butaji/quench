@@ -111,7 +111,7 @@ pub(in crate::aot::residual) fn transfer(
     match apply_effect(cx, site, returning, state, rels, out)? {
         Flow::Stop(value) => Ok(value),
         Flow::Write(value) => {
-            unbind(state, usize::from(instruction.result_register()));
+            unbind(&cx.facts.run, state, usize::from(instruction.result_register()));
             write_result(state, instruction, value)?;
             Ok(returning.then_some(value))
         }
