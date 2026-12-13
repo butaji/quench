@@ -30,8 +30,8 @@ mod encoding {
     pub(super) const A64_ADD_REGISTER: u32 = 0x9100_0000;
     pub(super) const A64_NOP: u32 = 0xD503_201F;
     pub(super) const A64_REGISTER_MASK: u32 = 0x1F;
-    pub(super) const A64_WORD: usize = 4;
-    pub(super) const A64_INSTRUCTION_BITS: u32 = 32;
+    pub(super) const A64_WORD: usize = size_of::<u32>();
+    pub(super) const A64_INSTRUCTION_BITS: u32 = u32::BITS;
     pub(super) const A64_PAIR_BYTES: usize = 2 * A64_WORD;
     pub(super) const A64_RN_SHIFT: u32 = 5;
     /// The load, its branch, and any alignment padding before the word.
