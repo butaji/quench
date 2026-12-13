@@ -19,14 +19,19 @@
 //! names the entry-live registers precisely (not windowed).
 use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
-use quench_runtime::staged::region_facts::RegionFacts;
+use quench_runtime::staged::{meaning_facts::reads_int32_facts, region_facts::RegionFacts};
 use quench_runtime::typed_ir::BindingTime;
 use quench_runtime::value::Value;
 
 pub(crate) use crate::compiled::lane_words::{note_retired, speculation_allowed};
 
-/// The most facts a view keeps (pcs times registers followed).
-const MOST_FACTS: usize = 1 << 20;
+/// The largest solve a view pays for: pcs times the registers the solve's frame carries. The
+/// solve's work grows with both (every block entry and edge holds a whole frame), while the facts
+/// pay only where operator records run them often: past this, a run-once script body, an async
+/// driver loop or a giant dispatch switch costs more to solve than its facts return (JetStream
+/// harness, no-JIT, Dec 13: the driver's top level, 1,571 pcs by 129 registers, and its `start`,
+/// 920 by 158, cost ~650M Ir a row; the hot functions of the rows stay under 76K).
+const MOST_SOLVED: usize = 1 << 17;
 
 /// The int32 facts of a function's registers: for each register some instruction reads as an
 /// int32 (`followed`), its binding time before each pc.
@@ -74,9 +79,10 @@ pub(crate) fn covered(masks: &RegisterMasks) -> Option<usize> {
 
 /// The int32 facts of `function` (index `index`, decoded as `decoded`), over its program's
 /// `constants`, with its liveness `masks`; `None` where the function admits none (module
-/// documentation) or none is proved. `speculate` admits `Stable` facts; with `handlers` (exception
-/// edges, which the solve does not follow) a register is followed only where its fact holds at
-/// every reached pc.
+/// documentation), where no row of it reads one (`reads_int32_facts`), where its solve would cost
+/// more than `MOST_SOLVED`, or where none is proved. `speculate` admits `Stable` facts; with
+/// `handlers` (exception edges, which the solve does not follow) a register is followed only where
+/// its fact holds at every reached pc.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze(
     (function, index): (&Function, u32),
@@ -92,7 +98,8 @@ pub(crate) fn analyze(
     let width = covered(masks?)?.min(registers);
     if dynamic_scope
         || decoded.is_empty()
-        || decoded.len().checked_mul(width)? > MOST_FACTS
+        || decoded.len().checked_mul(registers)? > MOST_SOLVED
+        || !decoded.iter().copied().any(reads_int32_facts)
         || decoded.iter().any(|instruction| {
             instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
         })
@@ -101,11 +108,8 @@ pub(crate) fn analyze(
     }
     let entry_live = |register| register >= width || entry.contains(register);
     let region = solve((function, index), constants, &entry_live, speculate);
-    let facts = |register| {
-        (0..decoded.len())
-            .map(|pc| region.int32(pc, register))
-            .collect()
-    };
+    let facts =
+        |register| (0..decoded.len()).map(|pc| region.int32(pc, register)).collect();
     kinds_of(&region, width, handlers, facts)
 }
 

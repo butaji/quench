@@ -1,4 +1,8 @@
 //! Compiled runtime tests: slots: holder reads.
+use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
+use crate::compiled::CallContext;
+
+use crate::compiled_ext_traits::*;
 
 use super::*;
 

@@ -10,16 +10,18 @@ const MODE_POLICY: &[&str] = &[
     "crates/quench-runtime/src/vm/tier_policy.rs",
     "crates/quench-runtime/src/vm/tier_policy/modes.rs",
     "crates/quench-runtime/src/vm/tier_machine.rs",
-    "crates/quench-runtime-engine/src/compiled/admission.rs",
+    "crates/quench-compiled/src/compiled/admission.rs",
 ];
 
 /// The opcode catalog: the `opcodes!` table every opcode's row is declared in.
 const OPCODE_TABLE: &str = "crates/quench-runtime/src/bytecode/opcode_rows.rs";
 
-const COMPILED: &str = "crates/quench-runtime-engine/src/compiled";
+const COMPILED: &str = "crates/quench-compiled/src/compiled";
 const LOWERING_FRAGMENTS: &[&str] = &["lower", "region"];
 const RUNTIME: &str = "crates/quench-runtime/src";
 const ENGINE: &str = "crates/quench-runtime-engine/src";
+/// The compiled tiers, cut out of the engine crate: scanned wherever the engine is.
+const COMPILED_CRATE: &str = "crates/quench-compiled/src";
 const LANE_DISPATCH: &str = "crates/quench-runtime-engine/src/dispatch_fast";
 
 pub(super) const METRICS: &[Metric] = &[
@@ -90,11 +92,11 @@ pub(super) const METRICS: &[Metric] = &[
         name: "tier_opcode_arms",
         direction: Direction::Down,
         sources: &[
-            Source::File("crates/quench-runtime-engine/src/compiled/lane_unit.rs"),
-            Source::File("crates/quench-runtime-engine/src/compiled/osr_loop.rs"),
-            Source::File("crates/quench-runtime-engine/src/compiled.rs"),
-            Source::File("crates/quench-runtime-engine/src/js_compiled.rs"),
-            Source::File("crates/quench-runtime-engine/src/compiled/base_region/decode.rs"),
+            Source::File("crates/quench-compiled/src/compiled/lane_unit.rs"),
+            Source::File("crates/quench-compiled/src/compiled/osr_loop.rs"),
+            Source::File("crates/quench-compiled/src/compiled.rs"),
+            Source::File("crates/quench-compiled/src/js_compiled.rs"),
+            Source::File("crates/quench-compiled/src/compiled/base_region/decode.rs"),
             Source::Tree(COMPILED, LOWERING_FRAGMENTS),
         ],
         extract: Extract::Syntax(extract::opcode_arms),
@@ -105,6 +107,7 @@ pub(super) const METRICS: &[Metric] = &[
         sources: &[
             Source::Tree("crates/quench-runtime/src/vm", &[]),
             Source::Tree("crates/quench-runtime-engine/src", &[]),
+            Source::Tree(COMPILED_CRATE, &[]),
         ],
         extract: Extract::Syntax(extract::frame_structs),
     },
@@ -112,7 +115,7 @@ pub(super) const METRICS: &[Metric] = &[
         name: "exit_mechanisms",
         direction: Direction::Down,
         sources: &[
-            Source::File("crates/quench-runtime-engine/src/compiled.rs"),
+            Source::File("crates/quench-compiled/src/compiled.rs"),
             Source::Tree(COMPILED, &[]),
         ],
         extract: Extract::Syntax(extract::exit_mechanisms),
@@ -130,7 +133,7 @@ pub(super) const METRICS: &[Metric] = &[
         name: "entry_kinds",
         direction: Direction::Down,
         sources: &[
-            Source::File("crates/quench-runtime-engine/src/compiled.rs"),
+            Source::File("crates/quench-compiled/src/compiled.rs"),
             Source::Tree(COMPILED, &[]),
         ],
         extract: Extract::Syntax(extract::entry_uses),
@@ -145,32 +148,32 @@ pub(super) const METRICS: &[Metric] = &[
         name: "stencil_opcodes",
         direction: Direction::Up,
         sources: &[Source::File(
-            "crates/quench-runtime-engine/src/compiled/base_region/decode.rs",
+            "crates/quench-compiled/src/compiled/base_region/decode.rs",
         )],
         extract: Extract::Syntax(extract::decoder_classes),
     },
     Metric {
         name: "fact_homes",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[])],
+        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
         extract: Extract::Syntax(extract::fact_homes),
     },
     Metric {
         name: "epoch_fields",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[])],
+        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
         extract: Extract::Syntax(extract::epoch_fields),
     },
     Metric {
         name: "guest_reentries",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[])],
+        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
         extract: Extract::Syntax(extract::guest_reentries),
     },
     Metric {
         name: "wall_clock_reads",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[])],
+        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
         extract: Extract::Syntax(extract::wall_clock_reads),
     },
     Metric {
@@ -179,13 +182,14 @@ pub(super) const METRICS: &[Metric] = &[
         sources: &[
             Source::Outside(RUNTIME, MODE_POLICY),
             Source::Outside(ENGINE, MODE_POLICY),
+            Source::Outside(COMPILED_CRATE, MODE_POLICY),
         ],
         extract: Extract::Syntax(extract::mode_reads),
     },
     Metric {
         name: "stable_epoch_reads",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[])],
+        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
         extract: Extract::Syntax(extract::stable_epoch_reads),
     },
     Metric {
@@ -193,6 +197,7 @@ pub(super) const METRICS: &[Metric] = &[
         direction: Direction::Down,
         sources: &[
             Source::Tree(ENGINE, &[]),
+            Source::Tree(COMPILED_CRATE, &[]),
             Source::Tree("crates/quench-bjit/src", &[]),
             Source::Tree("crates/quench-bjit/stencils", &[]),
             Source::File("crates/quench-runtime/src/tier_surface.rs"),
@@ -263,6 +268,7 @@ pub(super) const METRICS: &[Metric] = &[
         sources: &[
             Source::Tree(RUNTIME, &[]),
             Source::Tree(ENGINE, &[]),
+            Source::Tree(COMPILED_CRATE, &[]),
             Source::Tree("crates/quench-bjit/src", &[]),
             Source::Tree("crates/quench-bjit/stencils", &[]),
             Source::Tree("crates/quench/src/aot", &[]),
