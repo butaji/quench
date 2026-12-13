@@ -3,12 +3,31 @@
 //! lane facts the planners read. No other file under `compiled/` names `dispatch_fast`, so this
 //! list is the whole boundary between the two contexts, the seam the crate split cuts along.
 
-// The compiled body's call-outs into the lane's steps, by address (`lane_helpers`).
+// The compiled body's call-outs into the lane's steps, by address (`lane_helpers`) or called: symbols the
+// lane defines (`export_name`) and checks against these signatures, so the two never name each other's code.
+pub(crate) type StepCallOut = unsafe extern "C" fn(u64, u64, u64, u64) -> u64;
+pub(crate) type PackedStepCallOut = unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) -> u64;
+unsafe extern "C" {
+    #[link_name = "quench_lane_body_general_step"]
+    pub(crate) fn body_general_step(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_vm_operation_step"]
+    pub(crate) fn vm_operation_step(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_allocate_step_in_lane"]
+    pub(crate) fn allocate_step_in_lane(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_owner_step"]
+    pub(crate) fn owner_step(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_body_string_concat"]
+    pub(crate) fn body_string_concat(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_region_call_in_lane"]
+    pub(crate) fn region_call_in_lane(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_body_call_helper"]
+    pub(crate) fn body_call_helper(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_body_construct_helper"]
+    pub(crate) fn body_construct_helper(vm: u64, residual: u64, context: u64, call_pc: u64) -> u64;
+    #[link_name = "quench_lane_body_step_packed_in_lane"]
+    pub(crate) fn body_step_packed_in_lane(vm: u64, residual: u64, context: u64, call_pc: u64, first: u64, imm: u64) -> u64;
+}
 pub(crate) use crate::dispatch_fast::vm_steps::{decided_compare_jump, raised_step_status};
-pub(crate) use crate::dispatch_fast::{
-    allocate_step_in_lane, body_call_helper, body_general_step, body_construct_helper, body_step_packed_in_lane,
-    body_string_concat, owner_step, region_call_in_lane, vm_operation_step,
-};
 pub(crate) use crate::dispatch_fast::value_steps::activation_value_step;
 
 // The running activation, its frame words, captures and bases.

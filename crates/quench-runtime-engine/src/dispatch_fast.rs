@@ -212,10 +212,6 @@ pub(crate) mod family_helpers;
 pub(crate) mod value_steps;
 #[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
 pub(crate) mod vm_steps;
-pub(crate) use vm_steps::{
-    allocate_step_in_lane, body_general_step, body_step_packed_in_lane, body_string_concat,
-    owner_step, vm_operation_step,
-};
 pub(crate) mod handler_edges;
 use array_steps::*;
 use native_calls::{math_field_call_handlers, native_call_handler, reflect_get_call_handler};

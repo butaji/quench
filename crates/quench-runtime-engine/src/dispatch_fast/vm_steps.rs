@@ -32,6 +32,7 @@ unsafe fn stepped(context: u64, step: impl FnOnce(*mut LaneContext) -> u64) -> u
 /// string) as `Vm::primitive_concatenation` defines it: `LANE_CALL_COMPLETED` with the result in
 /// its register, or `LANE_CALL_MISSED` before any effect where the operands are no such pair
 /// (guest code never runs, so the body is never left).
+#[unsafe(export_name = "quench_lane_body_string_concat")]
 pub(crate) unsafe extern "C" fn body_string_concat(
     _vm: u64,
     _residual: u64,
@@ -80,6 +81,7 @@ pub(crate) unsafe extern "C" fn body_string_concat(
 ///
 /// # Safety
 /// `context` is the running lane's, and `call_pc` a record of its running body.
+#[unsafe(export_name = "quench_lane_body_general_step")]
 pub(crate) unsafe extern "C" fn body_general_step(
     _vm: u64,
     _residual: u64,
@@ -108,6 +110,7 @@ pub(crate) unsafe extern "C" fn body_general_step(
 ///
 /// # Safety
 /// As `body_general_step`.
+#[unsafe(export_name = "quench_lane_owner_step")]
 pub(crate) unsafe extern "C" fn owner_step(
     _vm: u64,
     _residual: u64,
@@ -174,6 +177,7 @@ unsafe fn outer_capture_read(cx: *mut LaneContext, call_pc: u64) -> Option<u64> 
 ///
 /// # Safety
 /// As `lane_body_step`, and `first` and `imm` are the packed words of the record at `call_pc`.
+#[unsafe(export_name = "quench_lane_body_step_packed_in_lane")]
 pub(crate) unsafe extern "C" fn body_step_packed_in_lane(
     vm: u64,
     residual: u64,
@@ -282,6 +286,7 @@ unsafe fn in_frame_step_status(
 /// The allocation of the record at `call_pc`, a fixed-shape object the record defines (`Step::Allocate`): its value is
 /// written to the record's destination, `LANE_CALL_MISSED` where the lane's allocator declines, and the record is
 /// the interpreter's to make.
+#[unsafe(export_name = "quench_lane_allocate_step_in_lane")]
 pub(crate) unsafe extern "C" fn allocate_step_in_lane(
     _vm: u64,
     _residual: u64,
@@ -403,3 +408,11 @@ unsafe fn compare_jump_holds(
     );
     unsafe { vm(cx) }.relation_without_guest(instruction.binary_operator_field(), left, right)
 }
+
+// The step call-outs the compiled tiers declare by symbol (`compiled::lane_interface`), checked here
+// against the one signature they are called with.
+const _: [crate::compiled::lane_interface::StepCallOut; 8] = [
+    body_general_step, vm_operation_step, allocate_step_in_lane, owner_step, body_string_concat,
+    region_call_in_lane, body_call_helper, body_construct_helper,
+];
+const _: crate::compiled::lane_interface::PackedStepCallOut = body_step_packed_in_lane;

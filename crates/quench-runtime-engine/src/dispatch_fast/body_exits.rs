@@ -182,6 +182,7 @@ pub(crate) unsafe fn refresh_body_bases(context: u64) {
 ///
 /// # Safety
 /// `context` is the running lane's, which the region entered (`region_payload_in_lane`), and `call_pc` a call record of its function.
+#[unsafe(export_name = "quench_lane_region_call_in_lane")]
 pub(crate) unsafe extern "C" fn region_call_in_lane(
     _vm: u64,
     _residual: u64,
