@@ -78,6 +78,53 @@ impl Operand {
     pub fn register_index(self) -> Option<Register> {
         (self.kind() == Some(OperandKind::Register)).then_some(self.payload())
     }
+
+    /// The operand's kind and payload read together as one `OperandRef`. `constant_index`,
+    /// `field_index` and `local_index` project it.
+    #[inline(always)]
+    pub const fn decode(self) -> Option<OperandRef> {
+        let payload = self.0 & Self::PAYLOAD_MASK;
+        match self.kind() {
+            Some(OperandKind::Register) => Some(OperandRef::Register(payload)),
+            Some(OperandKind::Constant) => Some(OperandRef::Constant(payload)),
+            Some(OperandKind::Field) => Some(OperandRef::Field(payload)),
+            Some(OperandKind::Local) => Some(OperandRef::Local(payload)),
+            None => None,
+        }
+    }
+
+    #[inline(always)]
+    pub const fn constant_index(self) -> Option<u16> {
+        match self.decode() {
+            Some(OperandRef::Constant(index)) => Some(index),
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    pub const fn field_index(self) -> Option<u16> {
+        match self.decode() {
+            Some(OperandRef::Field(index)) => Some(index),
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    pub const fn local_index(self) -> Option<u16> {
+        match self.decode() {
+            Some(OperandRef::Local(index)) => Some(index),
+            _ => None,
+        }
+    }
+}
+
+/// An operand's payload, typed by the kind it was encoded with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperandRef {
+    Register(Register),
+    Constant(u16),
+    Field(u16),
+    Local(u16),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

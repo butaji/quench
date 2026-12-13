@@ -6,9 +6,10 @@
 //! refinements it proves for each edge are the driver's to apply.
 
 use super::abstract_stage::{Abstract, AbstractValue};
+use crate::bytecode::OperandRef;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::{Constant, Edge, Frame};
-use crate::bytecode::{Operand, OperandKind, Register};
+use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
 use std::rc::Rc;
 
@@ -148,35 +149,29 @@ impl AbstractFrame {
     /// An operand's slot: a register's or a constant's (`operand_slot`), or a local slot's as the
     /// stage binds it.
     pub(super) fn operand_in(&self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
-        match operand.kind()? {
-            OperandKind::Local => Some(self.local(stage, operand.payload())),
+        match operand.decode()? {
+            OperandRef::Local(slot) => Some(self.local(stage, slot)),
             _ => self.operand_slot(operand),
         }
     }
 
     /// A register's slot, or a constant operand's as the stage resolved it (`Abstract::constant_operand`).
     pub(super) fn operand_slot(&self, operand: Operand) -> Option<Slot> {
-        match operand.kind()? {
-            OperandKind::Register => Some(self.slot(operand.payload())),
-            OperandKind::Constant => self.pooled(operand).map(|constant| {
+        match operand.decode()? {
+            OperandRef::Register(register) => Some(self.slot(register)),
+            OperandRef::Constant(_) => self.pooled(operand).map(|constant| {
                 let (value, ty) = constant_word(constant);
                 Slot { value, ty }
             }),
-            OperandKind::Field | OperandKind::Local => None,
+            OperandRef::Field(_) | OperandRef::Local(_) => None,
         }
     }
 
     /// The program constant `operand` names, where it names one the solve typed.
     pub(super) fn pooled(&self, operand: Operand) -> Option<Constant> {
-        (operand.kind() == Some(OperandKind::Constant))
-            .then(|| {
-                self.constants
-                    .0
-                    .get(usize::from(operand.payload()))
-                    .copied()
-                    .flatten()
-            })
-            .flatten()
+        operand
+            .constant_index()
+            .and_then(|index| self.constants.0.get(usize::from(index)).copied().flatten())
     }
 
     /// The pointwise join with `other`: the registers and receiver either path reaches.

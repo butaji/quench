@@ -1,4 +1,5 @@
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 use quench_runtime::staged::property::StoreArm;
 use quench_runtime::staged::{BinaryClass, Constant, DecodeContext, Operation};
 use quench_runtime::vm::global_facts::LexicalSlot;
@@ -48,12 +49,12 @@ pub fn source(
     numbers: Numbers,
     operand: quench_runtime::bytecode::Operand,
 ) -> Result<Source, String> {
-    match operand.kind() {
-        Some(OperandKind::Register) => Ok(Source::Register(operand.payload())),
-        Some(OperandKind::Constant) => numbers(usize::from(operand.payload()))
+    match operand.decode() {
+        Some(OperandRef::Register(register)) => Ok(Source::Register(register)),
+        Some(OperandRef::Constant(index)) => numbers(usize::from(index))
             .map(|number| Source::Constant(Value::number(number).to_bits()))
             .ok_or_else(|| "operand: constant that is no Number".to_string()),
-        other => Err(format!("operand: {other:?}")),
+        _ => Err(format!("operand: {:?}", operand.kind())),
     }
 }
 
@@ -176,9 +177,9 @@ fn boolean_test(
     ),
 ) -> Option<(Kind, Register)> {
     let constant = |operand: quench_runtime::bytecode::Operand| {
-        (operand.kind() == Some(OperandKind::Constant))
-            .then(|| known.constants.get(usize::from(operand.payload())).copied())
-            .flatten()
+        operand
+            .constant_index()
+            .and_then(|index| known.constants.get(usize::from(index)).copied())
             .filter(|value| *value != Value::DELETED)
     };
     let (register, expected) = match (left.register_index(), right.register_index()) {

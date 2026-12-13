@@ -2,6 +2,7 @@
 //! (`fuse_rows`), and a fixed equality its own record (`equality_fusion`).
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 
 use super::raw::{jump_targets, raw_out_link};
 
@@ -22,7 +23,7 @@ fn equality_fusion(
     b: quench_runtime::bytecode::WideInstruction,
     constants: &[Value],
 ) -> Option<(ComparisonCode, u64)> {
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
+    use quench_runtime::bytecode::OperandKind::Register;
     if a.op() as u16 != quench_runtime::staged::BINARY_ROW
         || a.result_flags() != 0
         || !quench_runtime::staged::EQUALITY_JUMP_ROWS.contains(&(b.op() as u16))
@@ -33,9 +34,9 @@ fn equality_fusion(
         return None;
     }
     let right = a.operand_c();
-    let (form, word) = match right.kind()? {
-        Register => (RightForm::Register, 0),
-        Constant => match constants.get(usize::from(right.payload()))?.as_int() {
+    let (form, word) = match right.decode()? {
+        OperandRef::Register(_) => (RightForm::Register, 0),
+        OperandRef::Constant(index) => match constants.get(usize::from(index))?.as_int() {
             Some(int) => (
                 RightForm::Int32,
                 u64::from(int as u32) << EQUALITY_IMMEDIATE_SHIFT,

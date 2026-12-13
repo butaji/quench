@@ -350,7 +350,7 @@ pub(crate) use flow_view::used_registers;
 mod operands;
 mod validate;
 pub use operands::{
-    ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, REGISTER_MASK,
+    ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, OperandRef, REGISTER_MASK,
     RegisterWindow, SET_THIS_REGISTER,
 };
 mod this_reads;

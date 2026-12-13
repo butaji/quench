@@ -100,8 +100,7 @@ fn constant_right(instruction: WideInstruction, known: Known) -> Option<Value> {
     let constants = &known.program.constants;
     let operand = instruction.operand_c();
     if compares_words(instruction.binary_operator()) {
-        let index = (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-            .then_some(operand.payload())?;
+        let index = operand.constant_index()?;
         constants
             .get(usize::from(index))
             .and_then(crate::compiled::facts::immediate)

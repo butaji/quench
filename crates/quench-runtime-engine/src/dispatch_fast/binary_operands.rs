@@ -92,9 +92,9 @@ pub(super) unsafe fn returning_binary_value_in_lane(
 ) -> Option<Value> {
     // Two integer registers decide it without decoding the operands further.
     let register = |encoded: u16| {
-        let operand = quench_runtime::bytecode::Operand(encoded);
-        (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Register))
-            .then(|| r.get(operand.payload()))
+        quench_runtime::bytecode::Operand(encoded)
+            .register_index()
+            .map(|index| r.get(index))
     };
     if let (Some(left), Some(right)) = (register(i.b), register(i.c))
         && let Some((a, b)) = Value::int_pair(left, right)

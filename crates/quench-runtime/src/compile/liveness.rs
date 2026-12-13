@@ -383,9 +383,9 @@ fn operand(value: u16, fields: &[FieldSite]) -> RegisterSet {
     if let Some(register) = operand.register_index() {
         return register_bit(register);
     }
-    if operand.kind() == Some(crate::bytecode::OperandKind::Field) {
+    if let Some(index) = operand.field_index() {
         return fields
-            .get(operand.payload() as usize)
+            .get(usize::from(index))
             .and_then(|site| site.base.register_index())
             .map_or_else(RegisterSet::default, register_bit);
     }

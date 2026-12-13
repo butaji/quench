@@ -84,12 +84,12 @@ impl Vm {
         owner: VarOwner,
         operand: Operand,
     ) -> Result<Value, JsError> {
-        match operand.kind() {
-            Some(crate::bytecode::OperandKind::Register) => {
-                Ok(self.owner_register(owner, operand.payload()))
+        match operand.decode() {
+            Some(crate::bytecode::OperandRef::Register(register)) => {
+                Ok(self.owner_register(owner, register))
             }
-            Some(crate::bytecode::OperandKind::Constant) => Ok(self
-                .active_constant(usize::from(operand.payload()))
+            Some(crate::bytecode::OperandRef::Constant(index)) => Ok(self
+                .active_constant(usize::from(index))
                 .expect("a call-out's constant is in its program")),
             _ => {
                 let frame = self

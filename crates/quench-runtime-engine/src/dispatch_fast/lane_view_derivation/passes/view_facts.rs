@@ -26,13 +26,13 @@ pub(super) fn reads_through_this(
             || [instruction.a(), instruction.b(), instruction.c()]
                 .into_iter()
                 .any(|word| {
-                    let operand = Operand(word);
-                    operand.kind() == Some(quench_runtime::bytecode::OperandKind::Field)
-                        && sites
-                            .get(usize::from(operand.payload()))
+                    Operand(word).field_index().is_some_and(|index| {
+                        sites
+                            .get(usize::from(index))
                             .is_none_or(|site| {
                                 site.base == quench_runtime::bytecode::FieldBase::THIS
                             })
+                    })
                 })
     })
 }

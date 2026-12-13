@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 use quench_runtime::bitset::BitSet;
 
 #[path = "admission/helpers.rs"]
@@ -181,10 +182,10 @@ impl Admission<'_> {
     /// Whether the operand names a Number the region reads: a register, noted as one, or a
     /// Number constant.
     pub fn source(&mut self, operand: Operand) -> Option<()> {
-        match operand.kind()? {
-            OperandKind::Register => self.number(operand.payload()),
-            OperandKind::Constant => self.constant(usize::from(operand.payload())).map(|_| ()),
-            OperandKind::Field | OperandKind::Local => None,
+        match operand.decode()? {
+            OperandRef::Register(register) => self.number(register),
+            OperandRef::Constant(index) => self.constant(usize::from(index)).map(|_| ()),
+            OperandRef::Field(_) | OperandRef::Local(_) => None,
         }
     }
 

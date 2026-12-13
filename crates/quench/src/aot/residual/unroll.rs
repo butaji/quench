@@ -7,11 +7,12 @@
 //! exactly that argument's kind. Every fact is proven or the loop stays. The copies are capped (`RESIDUAL_UNROLL_TRIPS`,
 //! `RESIDUAL_UNROLL_INSTRUCTIONS`), so code size is bounded.
 use super::bodies::{ProgramPc, is_literal, retargeted};
+use quench_runtime::bytecode::OperandRef;
 use super::kinds::{self, Val};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::unfold::constant_load;
 use quench_runtime::bytecode::{
-    Operand, OperandKind, Register, ResidualProgram, WideInstruction,
+    Operand, Register, ResidualProgram, WideInstruction,
     for_each_instruction_successor,
 };
 use quench_runtime::staged::meaning::performed;
@@ -307,12 +308,10 @@ fn successors(pc: usize, instruction: WideInstruction) -> Vec<usize> {
 
 /// The value `instruction`'s register or constant operand holds in `regs`, if it is a known int.
 fn operand_value(program: &ResidualProgram, regs: &[Option<i64>], operand: Operand) -> Option<i64> {
-    match operand.register_index() {
-        Some(register) => regs.get(usize::from(register)).copied().flatten(),
-        None if operand.kind() == Some(OperandKind::Constant) => {
-            integer_constant(program, usize::from(operand.payload()))
-        }
-        None => None,
+    match operand.decode() {
+        Some(OperandRef::Register(register)) => regs.get(usize::from(register)).copied().flatten(),
+        Some(OperandRef::Constant(index)) => integer_constant(program, usize::from(index)),
+        _ => None,
     }
 }
 

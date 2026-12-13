@@ -3,13 +3,11 @@ use super::*;
 
 /// The constant number `operand` names, if it is one.
 pub(in crate::aot::residual) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64> {
-    match (
-        operand.kind(),
-        cx.program.constants.get(usize::from(operand.payload())),
-    ) {
-        (Some(OperandKind::Constant), Some(quench_runtime::bytecode::Constant::Number(number))) => {
-            Some(*number)
-        }
+    match operand
+        .constant_index()
+        .and_then(|index| cx.program.constants.get(usize::from(index)))
+    {
+        Some(quench_runtime::bytecode::Constant::Number(number)) => Some(*number),
         _ => None,
     }
 }

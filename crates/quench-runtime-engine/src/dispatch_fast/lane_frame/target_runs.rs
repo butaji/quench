@@ -44,10 +44,10 @@ pub(crate) fn proven_step_word(
     constants: &[Value],
 ) -> Option<u64> {
     let right = Operand(test.c);
-    match right.kind()? {
-        quench_runtime::bytecode::OperandKind::Register => Some(0),
-        quench_runtime::bytecode::OperandKind::Constant => constants
-            .get(usize::from(right.payload()))?
+    match right.decode()? {
+        quench_runtime::bytecode::OperandRef::Register(_) => Some(0),
+        quench_runtime::bytecode::OperandRef::Constant(index) => constants
+            .get(usize::from(index))?
             .as_int()
             .map(|int| u64::from(int as u32) << EQUALITY_IMMEDIATE_SHIFT),
         _ => None,

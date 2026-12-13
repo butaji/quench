@@ -1,8 +1,8 @@
 //! The symbolic pass over a loop body (`Graph`): every instruction's value as a node of the
 //! dataflow graph, with the body's forward branches if-converted under their paths' predicates.
 use super::symbolic::shifted;
+use quench_runtime::bytecode::OperandRef;
 use super::*;
-use quench_runtime::bytecode::OperandKind;
 use quench_runtime::staged::meaning_facts::{self as facts, FileStep};
 
 #[path = "graph/unstaged.rs"]
@@ -91,9 +91,9 @@ impl<'a> Graph<'a> {
         file: &[Sym],
         operand: quench_runtime::bytecode::Operand,
     ) -> Option<Sym> {
-        match operand.kind()? {
-            OperandKind::Register => file.get(usize::from(operand.payload())).copied(),
-            OperandKind::Constant => self.constant_sym(usize::from(operand.payload())),
+        match operand.decode()? {
+            OperandRef::Register(register) => file.get(usize::from(register)).copied(),
+            OperandRef::Constant(index) => self.constant_sym(usize::from(index)),
             _ => None,
         }
     }

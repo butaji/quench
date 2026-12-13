@@ -11,7 +11,7 @@ use super::reals;
 use super::trails::{self, LeTable};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_layers::engine::closed::Absence;
-use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
+use quench_runtime::bytecode::{ImmediateRole, Operand, Traits, WideInstruction};
 use quench_runtime::staged::meaning::performed;
 use quench_runtime::staged::meaning_facts::{
     argument_index, async_iterable_register, copied_register, element_read_operands,

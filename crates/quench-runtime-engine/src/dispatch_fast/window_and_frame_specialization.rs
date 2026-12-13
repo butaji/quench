@@ -259,9 +259,10 @@ pub(super) fn specialize_returning_operator(
     constants: &[Value],
     record: &mut RecordDraft,
 ) {
-    use quench_runtime::bytecode::OperandKind::Register;
-    let left = instruction.operand_b();
-    if left.kind() != Some(Register) || instruction.numeric_local_target().is_some() {
+    let Some(left) = instruction.operand_b().register_index() else {
+        return;
+    };
+    if instruction.numeric_local_target().is_some() {
         return;
     }
     let Some(constant) = right_constant(instruction, constants) else {
@@ -271,19 +272,15 @@ pub(super) fn specialize_returning_operator(
         return;
     };
     record.set_row(handler);
-    record.b = left.payload();
+    record.b = left;
     record.operand = LaneOperand { constant };
 }
 
 /// The constant that the right operand of `instruction` names in `constants`, where it is a
 /// constant operand.
 fn right_constant(instruction: WideInstruction, constants: &[Value]) -> Option<Value> {
-    use quench_runtime::bytecode::OperandKind::Constant;
-    let right = instruction.operand_c();
-    match right.kind() {
-        Some(Constant) => constants.get(usize::from(right.payload())).copied(),
-        _ => None,
-    }
+    let index = instruction.operand_c().constant_index()?;
+    constants.get(usize::from(index)).copied()
 }
 
 /// The returning row of the arithmetic or relation operator of `instruction`, for a constant right

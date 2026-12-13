@@ -209,10 +209,10 @@ fn operand_form(
     };
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
     let int32_constant = |operand: quench_runtime::bytecode::Operand| {
-        operand.kind() == Some(Constant)
-            && constants
-                .get(usize::from(operand.payload()))
-                .is_some_and(|constant| constant.as_int().is_some())
+        operand
+            .constant_index()
+            .and_then(|index| constants.get(usize::from(index)))
+            .is_some_and(|constant| constant.as_int().is_some())
     };
     match (left.kind(), right.kind()) {
         (Some(Register), Some(Register)) => OPERANDS_REGISTERS,
