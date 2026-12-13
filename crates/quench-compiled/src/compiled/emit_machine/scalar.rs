@@ -14,10 +14,10 @@ use cranelift_codegen::ir::{
 };
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::machine::{
-    Binary, Lane, MachineOperator, MachineScalar, MachineStage, Order, Relation, Unary,
+    Binary, Lane, MachineScalar, MachineStage, Order, Relation, Unary,
 };
 use quench_runtime::staged::wasm::Width;
-use quench_runtime::staged::wasm_float::{Float, Truncation, truncation_limits};
+use quench_runtime::staged::wasm_float::{Float, Truncation};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::float::{
     F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary,
