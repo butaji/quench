@@ -380,6 +380,7 @@ mod operation {
 
     impl<W, P> Operation<W, P> {
         /// The float operation `instruction` denotes (`Decoder::WasmFloat`).
+        #[inline(always)]
         pub fn decode_wasm_float(instruction: WideInstruction) -> Option<Self> {
             WasmFloatOperation::decode(instruction).map(Self::WasmFloat)
         }

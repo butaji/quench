@@ -144,7 +144,7 @@ impl WasmOperation {
     }
 
     /// The float and conversion operations, whose operator is a selector operand.
-    #[inline]
+    #[inline(always)]
     const fn floating(class: Class, tag: u32) -> Option<Self> {
         match class {
             Class::WasmFloatBinary32 | Class::WasmFloatBinary64 | Class::WasmFloatBinary64Raw => {
@@ -162,7 +162,7 @@ impl WasmOperation {
     }
 
     /// The float binary operations of `floating`, by the operator a selector names in the class's width.
-    #[inline]
+    #[inline(always)]
     const fn floating_binary(class: Class, tag: u32) -> Option<Self> {
         match class {
             Class::WasmFloatBinary32 => match F32BinaryOperator::from_tag(tag) {
@@ -186,7 +186,7 @@ impl WasmOperation {
     }
 
     /// The float unary operations of `floating`, by the operator a selector names in the class's width.
-    #[inline]
+    #[inline(always)]
     const fn floating_unary(class: Class, tag: u32) -> Option<Self> {
         match class {
             Class::WasmFloatUnary32 => match F32UnaryOperator::from_tag(tag) {
