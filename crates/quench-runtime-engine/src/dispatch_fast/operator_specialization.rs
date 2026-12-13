@@ -35,10 +35,14 @@ fn arithmetic_binary_operator(instruction: WideInstruction) -> bool {
             ()
         };
     }
-    quench_runtime::staged::meaning_facts::is_binary_instruction(instruction)
-        && instruction.result_flags() == 0
+    let Some((operator, ..)) =
+        quench_runtime::staged::meaning_facts::binary_operator_operands(instruction)
+    else {
+        return false;
+    };
+    instruction.result_flags() == 0
         && instruction.numeric_local_target().is_none()
-        && arithmetic_operators!(instruction.binary_operator(), pick).is_some()
+        && arithmetic_operators!(operator, pick).is_some()
 }
 
 /// Returns the fixed unary row handler when `instruction` is a plain `Unary` with a dedicated
