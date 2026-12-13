@@ -272,13 +272,9 @@ fn fusion_of(shape: &Shape, side: &[u16], links: &[Link], broadcasts: &[(u8, u32
     let mut fused = Vec::new();
     for link in links {
         let n = link.operand as usize / CHUNK;
-        if n < shape.nodes.len() && !is_broadcast(broadcasts, link.operand) {
+        if n < shape.nodes.len() && !broadcasts.iter().any(|&(_, o)| o == link.operand) {
             fuse(shape, side, n as u16, &mut iotas, &mut fused);
         }
     }
     Fusion { iotas, fused }
-}
-
-fn is_broadcast(broadcasts: &[(u8, u32)], offset: u32) -> bool {
-    broadcasts.iter().any(|&(_, o)| o == offset)
 }

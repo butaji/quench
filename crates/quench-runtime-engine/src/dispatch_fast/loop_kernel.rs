@@ -341,13 +341,17 @@ fn place_unkerneled_sites(
     }
 }
 
-/// `requicken_at` of a record holding a kernel (`kernel_at`): the record's own handler (which the kernel runs after
-/// itself) becomes `handler`, and the record keeps the kernel. `false` for any other record.
+/// `requicken_at` of the record `ip`, whose row is `current`, where it holds a kernel: the record's own
+/// handler (which the kernel runs after itself) becomes `row`, and the record keeps the kernel. `false` for
+/// any other record.
 #[inline(always)]
-pub(crate) unsafe fn requicken_kernel(base: Ip, ip: Ip, row: LaneRow) -> bool {
-    unsafe { kernel_at(base, ip) }
-        .map(|kernel| kernel.original.set(row))
-        .is_some()
+pub(crate) unsafe fn requicken_kernel(current: LaneRow, ip: Ip, row: LaneRow) -> bool {
+    let holds = current.kind() == lane_row!(loop_kernel_head).kind();
+    if holds {
+        // SAFETY: a record holding the head names a live kernel of its view (`install_loop_kernels`).
+        unsafe { &*(&*KERNELS.get())[usize::from((*ip).call_link.get())] }.original.set(row);
+    }
+    holds
 }
 
 /// The kernel the live record `ip` of the view whose first record is `base` holds (`loop_kernel_head`), if it holds one.
