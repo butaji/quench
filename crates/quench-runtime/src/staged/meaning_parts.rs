@@ -1,5 +1,5 @@
 //! The parts and kinds of decoded rows a tier reads instead of destructuring `Operation` variants: a
-//! row's registers, operators and slots, and the classifications (`FileStep`, `HeapRow`, ...) a tier
+//! row's registers, operators and slots, and the classifications (`HeapRow`, ...) a tier
 //! dispatches on.
 
 use super::{NumberOperation, Operation, Protocol};
@@ -75,50 +75,6 @@ pub fn element_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> Op
         Operation::ElementRead { .. } => Some(true),
         Operation::ElementWrite { .. } | Operation::RequireObjectCoercible { .. } => Some(false),
         _ => None,
-    }
-}
-
-/// What a loop kernel's symbolic file makes of a decoded operation: a copy, a capture, a field read, a Number
-/// step, an element access, or nothing the file models.
-pub enum FileStep {
-    /// A register copy of `source`.
-    Copy { source: Register },
-    /// A capture read.
-    Capture,
-    /// A named field read.
-    Field,
-    /// A Number increment or decrement of `source`.
-    Increment { source: Register, decrement: bool },
-    /// An element read of `base[key]`.
-    ElementRead {
-        base: Register,
-        key: crate::bytecode::Operand,
-    },
-    /// An element write of `value` to `base[key]`.
-    ElementWrite {
-        value: Register,
-        base: Register,
-        key: Register,
-    },
-    /// Any other operation.
-    Other,
-}
-
-/// The `FileStep` the decoded `operation` is; the semantics own every variant it names.
-pub fn file_step(operation: Option<Operation<(), ()>>) -> FileStep {
-    match operation {
-        Some(Operation::Move { source, .. }) => FileStep::Copy { source },
-        Some(Operation::LoadCapture { .. }) => FileStep::Capture,
-        Some(Operation::GetField { .. }) => FileStep::Field,
-        Some(Operation::Number(NumberOperation::IncDec(op))) => FileStep::Increment {
-            source: op.source,
-            decrement: op.decrement,
-        },
-        Some(Operation::ElementRead { base, key, .. }) => FileStep::ElementRead { base, key },
-        Some(Operation::ElementWrite {
-            value, base, key, ..
-        }) => FileStep::ElementWrite { value, base, key },
-        _ => FileStep::Other,
     }
 }
 

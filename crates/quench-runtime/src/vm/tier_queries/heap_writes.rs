@@ -14,7 +14,7 @@ impl Vm {
         self.heap.array_storage_span(base)
     }
     /// The raw double words and logical origin of the array `base` (`Heap::array_double_span`),
-    /// which a loop kernel reads and writes as f64 elements.
+    /// which a tier reads and writes as f64 elements.
     #[inline(always)]
     pub fn array_double_span(
         &mut self,

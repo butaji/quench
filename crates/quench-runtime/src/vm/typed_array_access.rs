@@ -346,7 +346,7 @@ impl Vm {
     }
 }
 
-/// A loop kernel's view of a typed array's elements (`Vm::typed_array_span`).
+/// A typed array's elements as a span (`Vm::typed_array_span`).
 #[derive(Clone, Copy)]
 pub struct TypedSpan {
     /// The first element's byte.

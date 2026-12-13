@@ -271,10 +271,7 @@ pub(crate) use sweep_outputs::Slot;
 use sweep_outputs::{
     ParallelSweepResult, ParallelSweepSlab, StoppedStringSweep, StringSweepOutput, SweepOutput,
 };
-pub use word_runs::{
-    double_read_run, double_stores_present, double_word, double_write_run, word_read_run,
-    word_stores_present,
-};
+pub use word_runs::double_word;
 
 /// The word and bit of slot `index` in a bit-per-slot vector (`Heap::marks`, `Heap::aged`,
 /// `Heap::remembered_marks`, `heap/weak.rs`, `heap/snapshot.rs`, `heap/access/remembered.rs`).

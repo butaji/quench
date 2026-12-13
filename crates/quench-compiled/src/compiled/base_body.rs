@@ -45,37 +45,6 @@ fn indexes_typed_parameter(code: &[WideInstruction], is_typed: impl Fn(Register)
     })
 }
 
-/// The PCs a previous body left at: its rows there take the general (tagged) semantics.
-/// A loop's interpreter kernel, run on the loop's entry edge (`LaneHelper::KernelStep`, `base_region::kernel_entries`): the
-/// record at `call_pc`, the loop's head, runs its kernel (`loop_kernel::enter_kernel`) over the running activation's
-/// registers, as the interpreter's head does, and the body's rows continue the loop from where it left them. A body
-/// running as a native callee runs it in its own frame, which the helper makes the context's
-/// (`native_frames::in_innermost_frame`), as every helper of a native callee does; a body entered as a leaf becomes its
-/// activation first (`kernel_ran`). A head the kernel stood down from runs nothing here: the rows run the loop.
-pub(super) unsafe extern "C" fn kernel_step_in_lane(
-    _vm: u64,
-    _residual: u64,
-    context: u64,
-    call_pc: u64,
-) -> u64 {
-    let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
-    crate::compiled::lane_interface::in_innermost_frame(cx, || {
-        // SAFETY: the context's records and registers are the running activation's (`in_innermost_frame`), and its
-        // view holds `call_pc`.
-        let ip = unsafe { (*cx).base.add(call_pc as usize) };
-        // SAFETY: the kernel runs over the frame's registers, which the chain spilled the pinned ones to.
-        let ran = unsafe { crate::compiled::lane_interface::kernel_ran(cx, ip) };
-        // A run wrote the registers the loop writes, whose values the body's pins and int proofs did not see: the
-        // interpreter continues at the head from the frame as the kernel left it (a missed step's leave, which spills
-        // nothing), where the loop's test now fails, as the interpreter's own head goes on after its kernel.
-        if ran {
-            super::LANE_CALL_MISSED
-        } else {
-            super::LANE_CALL_COMPLETED
-        }
-    })
-}
-
 /// The `LoadConst` record at `call_pc` of the running body (`LaneHelper::ConstantStep`): the running program's constant as
 /// the VM materialized it (`ProgramStore::constant`), written to the record's register. `LANE_CALL_MISSED` for any other
 /// record, which nothing ran for. A body running as a native callee runs it in its own frame (`in_innermost_frame`).

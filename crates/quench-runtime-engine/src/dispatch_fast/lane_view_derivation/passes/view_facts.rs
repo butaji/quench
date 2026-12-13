@@ -96,14 +96,12 @@ pub(super) fn osr_table(
     (!rejections.is_empty()).then(|| rejections.into_boxed_slice())
 }
 
-/// The loop kernels and case chains, type-erased as the view holds them (`LaneView::_loop_kernels`).
-pub(super) fn kernel_handles(
-    kernels: Box<[Box<loop_kernel::LoopKernel>]>,
+/// The case chains, type-erased as the view holds them (`LaneView::_case_chains`).
+pub(super) fn case_chain_handles(
     chains: Vec<Box<case_chain::CaseChain>>,
 ) -> Box<[Box<dyn std::any::Any>]> {
-    kernels
+    chains
         .into_iter()
-        .map(|kernel| kernel as Box<dyn std::any::Any>)
-        .chain(chains.into_iter().map(|chain| chain as Box<dyn std::any::Any>))
+        .map(|chain| chain as Box<dyn std::any::Any>)
         .collect()
 }

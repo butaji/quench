@@ -20,8 +20,8 @@ const LEAF_FAMILIES: [&[u8]; 4] = [
 const PAIR_FAMILY: &[u8] = b"fused_rows";
 /// The family of a fused run (`chain_rows`): its links, then its settings.
 const CHAIN_FAMILY: &[u8] = b"chain_rows";
-/// The heads of the kernels: a loop's and a case chain's.
-const KERNEL_ROWS: [&[u8]; 2] = [b"loop_kernel_head", b"case_chain_head"];
+/// The heads of the kernel-shaped rows: a case chain's.
+const KERNEL_ROWS: [&[u8]; 1] = [b"case_chain_head"];
 /// The suffixes of a guard's edge rows: a miss, a first run, a refresh.
 const EDGE_SUFFIXES: [&[u8]; 3] = [b"_miss", b"_refresh", b"_first"];
 /// The family whose form is its accumulator field and site flag, packed exactly (`ACC`, `FLAG`: one byte each).

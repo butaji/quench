@@ -41,16 +41,6 @@ unsafe extern "C" {
 
 // The lane's Rust entries the compiled tiers call, defined in the lane under these symbols.
 unsafe extern "Rust" {
-    #[link_name = "quench_lane_kernel_ran"]
-    pub fn kernel_ran(cx: *mut LaneContext, ip: Ip) -> bool;
-    #[link_name = "quench_lane_kernel_beats_rows"]
-    pub safe fn kernel_beats_rows(
-        decoded: &[WideInstruction],
-        constants: &[Value],
-        function: &Function,
-        span: (usize, usize),
-        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
-    ) -> bool;
     #[link_name = "quench_lane_leaf_body_of"]
     pub safe fn leaf_body_of(
         body: &Function,
@@ -150,8 +140,6 @@ unsafe extern "Rust" {
     #[link_name = "quench_lane_lane_view_demand_body"]
     pub safe fn lane_view_demand_body(view: &LaneView) -> bool;
 }
-
-// Loop kernels and continuations.
 
 // The running activation, its frame words, captures and bases.
 

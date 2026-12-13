@@ -376,7 +376,7 @@ impl Heap {
     /// of a Number may replace in place (zero where none may), and the logical element origin
     /// (`1` for 1-based Lua arrays, `0` otherwise). `None` for any other value.
     /// Valid until the next change that retires proofs
-    /// (`retire_array_storage_proofs`): a loop kernel holds it across no call or allocation.
+    /// (`retire_array_storage_proofs`): a caller holds it across no call or allocation.
     pub fn array_storage_span(
         &mut self,
         base: Value,

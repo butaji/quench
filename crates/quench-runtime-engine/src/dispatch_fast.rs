@@ -230,7 +230,6 @@ pub(crate) mod int_kinds;
 pub(crate) mod int_steps;
 pub(crate) mod lane_dispatch;
 pub(crate) mod case_chain;
-pub(crate) mod loop_kernel;
 use lane_dispatch::dispatch_in_lane;
 #[cfg(test)]
 pub(crate) mod instruction_set_tests;
