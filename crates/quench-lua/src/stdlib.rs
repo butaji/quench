@@ -24,10 +24,10 @@ pub(crate) mod string_pattern;
 pub(crate) mod string_pattern_engine;
 pub(crate) mod table_co;
 
-pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
-pub use registry::{TONUMBER_ID, function_intrinsic, global_function};
-use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
 use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, RootedError};
+pub(crate) use registry::{CO_WRAP_CALL_ID, GMATCH_NEXT_ID};
+use registry::{LUA_HOST_FUNCTIONS, METAMETHOD_NAMES};
+pub use registry::{TONUMBER_ID, function_intrinsic, global_function};
 use std::time::Instant;
 
 const PRNG_INIT_SEED_0: u64 = 0x853C_49E6_748F_EA9B;
@@ -91,8 +91,8 @@ impl Host for LuaHost {
         true
     }
 
-    fn exposes_function_properties(&self) -> bool {
-        false
+    fn callback_surface() -> quench_runtime::CallbackSurface {
+        quench_runtime::CallbackSurface::Opaque
     }
 
     fn functions(&self) -> &[HostFunction] {

@@ -113,7 +113,10 @@ impl Vm {
         let name = name_override.unwrap_or(name);
         let environment = self.host_function_environment(id, data, constructible);
         let function = self.native_with_env(Native::HostFunction, environment);
-        if !constructible && name_override.is_none() && !self.host.exposes_function_properties() {
+        if !constructible
+            && name_override.is_none()
+            && self.execution.host_statics.callback_surface == crate::CallbackSurface::Opaque
+        {
             return Ok(function);
         }
         // A fresh function holds neither key and no cache can name it yet, so its `length`

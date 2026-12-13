@@ -105,14 +105,14 @@ impl LoopEntry {
     /// `MAX_INDEXED_LENGTH` declines the entry.
     pub fn push_array<T>(
         &mut self,
-        elements: *mut T,
+        elements: std::ptr::NonNull<T>,
         length: usize,
         capacity: usize,
     ) -> Option<()> {
         (length <= MAX_INDEXED_LENGTH).then_some(())?;
         let end = self.length + ARRAY_WORDS;
         self.words[self.length..end].copy_from_slice(&[
-            std::mem::MaybeUninit::new(elements.addr() as u64),
+            std::mem::MaybeUninit::new(elements.addr().get() as u64),
             std::mem::MaybeUninit::new(length as u64),
             std::mem::MaybeUninit::new(capacity.min(MAX_INDEXED_LENGTH) as u64),
         ]);

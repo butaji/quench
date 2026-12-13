@@ -1,6 +1,7 @@
 //! Element arrays a loop region reads: the array loads its entry takes and the sampling that types them.
 
 use super::*;
+use std::ptr::NonNull;
 
 /// The element views of `region`'s arrays on entry (`ElementViews`), each pushed to `entry`:
 /// every one a record array, each written one a dense array whose elements a store replaces
@@ -83,22 +84,23 @@ fn push_array_view(
     doubles: bool,
     entry: &mut LoopEntry,
 ) -> Option<ElementViews> {
-    let found = if vm.heap_reads().record_array(value).is_some() && doubles {
+    let record = vm.heap_reads().record_array(value).is_some();
+    let found = if record && doubles {
         push_double_array(vm, value, written, entry)?;
         ElementViews::Double
-    } else if vm.heap_reads().record_array(value).is_some() {
+    } else if record {
         push_dense_array(vm, value, written, entry)?;
         ElementViews::Dense
     } else if let Some((elements, length)) = vm.object_elements_view(value, written) {
         // An ordinary object's indexed store is the same dense backing; no store appends to it
         // in the region (its capacity is its length), as appending defines a key past it.
-        entry.push_array(elements, length, length)?;
+        entry.push_array(NonNull::new(elements)?, length, length)?;
         ElementViews::Dense
     } else {
         // A typed array read through a field the region never stores holds its view for the run, as a
         // record array's does (`field_value` answers the entry's read).
         let (elements, length, kind) = vm.typed_array_elements_in_lane(value, written)?;
-        entry.push_array(elements, length, length)?;
+        entry.push_array(NonNull::new(elements)?, length, length)?;
         ElementViews::Typed(Some(kind))
     };
     Some(found)
@@ -121,7 +123,7 @@ pub(super) fn push_double_array(
         return None;
     }
     let words = elements.packed_double_values()?;
-    entry.push_array(words.as_ptr().cast_mut(), words.len(), words.len())
+    entry.push_array(NonNull::from(words).cast::<f64>(), words.len(), words.len())
 }
 /// Pushes the record array `value`'s elements; a `written` one must be dense, its backing
 /// owned alone, and no prototype may claim an index of it: a store below the length or an
@@ -141,7 +143,11 @@ pub(super) fn push_dense_array(
             .record_array(value)?
             .elements()
             .wide_values()?;
-        return entry.push_array(elements.as_ptr().cast_mut(), elements.len(), elements.len());
+        return entry.push_array(
+            NonNull::from(elements).cast::<Value>(),
+            elements.len(),
+            elements.len(),
+        );
     }
     if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
         return None;
@@ -154,5 +160,9 @@ pub(super) fn push_dense_array(
         return None;
     }
     let elements = quench_runtime::vm::index::mutable_array_elements(elements);
-    entry.push_array(elements.as_mut_ptr(), elements.len(), elements.capacity())
+    entry.push_array(
+        NonNull::new(elements.as_mut_ptr())?,
+        elements.len(),
+        elements.capacity(),
+    )
 }
