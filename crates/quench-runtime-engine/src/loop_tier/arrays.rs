@@ -7,7 +7,8 @@ use super::*;
 /// in place (`Vm::try_replace_record_element`), no prototype claiming an index of it; or every
 /// one a typed array a register holds whose elements the loop may address in place
 /// (`Vm::typed_array_elements_in_lane`), which its code views at the loop's header. A mix, or
-/// any other value, declines the entry; a string the loop only reads holds an empty slot.
+/// any other value, declines the entry. In particular a string has no backing header
+/// for a dense row to read, even when the index would be out of bounds.
 pub(crate) fn loop_arrays_in_lane(
     vm: &mut Vm,
     r: Registers,
@@ -21,12 +22,6 @@ pub(crate) fn loop_arrays_in_lane(
     let mut views = None;
     for array in &region.arrays {
         let value = array_read_value(r, region, &*entry, (array.register, array.field));
-        // A string the loop only reads is no array: its element reads take the string row
-        // (`Lowering::string_or_row`), and its slot holds no view, so the others keep their places.
-        if !array.written && vm.heap_reads().is_string(value) {
-            entry.push_array(std::ptr::null_mut::<u64>(), 0, 0)?;
-            continue;
-        }
         let found = push_array_view(vm, value, array.written, doubles, entry)?;
         views = Some(views.map_or(Some(found), |seen: ElementViews| seen.common(found))?);
     }

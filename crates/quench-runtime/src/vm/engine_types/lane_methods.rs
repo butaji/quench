@@ -3,6 +3,8 @@
 use super::*;
 use crate::vm::pinned::Pinned;
 
+#[path = "lane_methods/inputs.rs"]
+mod inputs;
 #[path = "lane_methods/leaves.rs"]
 mod leaves;
 pub use leaves::LaneLeaves;
@@ -244,44 +246,6 @@ pub struct LaneSites {
     pub sites: Vec<FrameSite>,
 }
 
-impl LaneDependencies {
-    /// Makes `code` retire when a fact it took changes: a slot's observation, a holder
-    /// shape's departure, or one of its Stable facts or its direct callees'; `false` where a reader table is full.
-    #[inline]
-    pub fn subscribe(
-        &self,
-        stable: &StableFacts,
-        code: &Rc<dyn crate::code_dependencies::DependentCode>,
-        facts: &mut crate::vm::tier_queries::FactWatch<'_>,
-    ) -> bool {
-        self.slots
-            .iter()
-            .all(|dependency| facts.subscribe_slot_observation(*dependency, code))
-            && self
-                .departure_shapes
-                .iter()
-                .all(|shape| facts.subscribe_shape(*shape, code))
-            && subscribe_stable(stable, code, facts)
-            && self.subscribe_callees(code, facts)
-    }
-
-    /// The programs whose root constants the code folds, its own and its direct callees' and theirs
-    /// in turn (`StableFacts::root_program`), each once: `ProgramStore::subscribe_root_constants`
-    /// subscribes the code to them.
-    pub fn root_programs(&self, stable: &StableFacts) -> Vec<crate::vm::program_store::ProgramId> {
-        let mut programs: Vec<crate::vm::program_store::ProgramId> = Vec::new();
-        programs.extend(stable.root_program);
-        for callee in &self.callees {
-            for program in callee.dependencies.root_programs(&callee.stable) {
-                if !programs.contains(&program) {
-                    programs.push(program);
-                }
-            }
-        }
-        programs
-    }
-}
-
 impl LaneMethod {
     /// Sizes this thread's scratch window for it (`BodyRunContext::scratch`): the one event that
     /// grows the window, so a run never checks it. Its publication does it
@@ -358,19 +322,6 @@ impl LaneDependencies {
         self.slots.shrink_to_fit();
         self.departure_shapes.shrink_to_fit();
         self.callees.shrink_to_fit();
-    }
-
-    /// Subscribes `code` to the Stable facts of its direct callees' bodies, and theirs in turn.
-    #[inline]
-    pub fn subscribe_callees(
-        &self,
-        code: &Rc<dyn crate::code_dependencies::DependentCode>,
-        facts: &mut crate::vm::tier_queries::FactWatch<'_>,
-    ) -> bool {
-        self.callees.iter().all(|callee| {
-            subscribe_stable(&callee.stable, code, facts)
-                && callee.dependencies.subscribe_callees(code, facts)
-        })
     }
 }
 

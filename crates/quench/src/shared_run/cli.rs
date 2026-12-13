@@ -105,11 +105,11 @@ fn residual_status(
         },
     ) = (jit_mode, interactive, input)
     {
+        if !exec_argv.is_empty() {
+            return None;
+        }
         enable_loading_frontends();
-        if let (true, Some(status)) = (
-            exec_argv.is_empty(),
-            crate::aot::run_residual(path, argv.get(GUEST_ARGV_START..).unwrap_or_default()),
-        ) {
+        if let Some(status) = crate::aot::run_residual(path, argv.get(GUEST_ARGV_START..).unwrap_or_default()) {
             // The differential's engagement line: this leg ran the residual program, not an engine.
             if quench_runtime::trace::Channel::JsJit.on() {
                 eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");

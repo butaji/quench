@@ -245,7 +245,7 @@ pub fn admit_name_or_allocation_row(
     match instruction.op() {
         // A global binding's read (`Vm::global_reads_in_lane`), a Number where arithmetic reads it.
         opcode if quench_runtime::staged::reads_name(opcode) => {
-            Some(admit_name_read(admission, instruction, tagged))
+            Some(admit_binding_read(admission, instruction, tagged))
         }
         // A literal or construction allocates without collecting, a due collection leaving
         // first; its arguments and elements pass boxed.
@@ -253,7 +253,7 @@ pub fn admit_name_or_allocation_row(
         // Its literal's allocation writes it (`Allocation::ArrayOf`).
         opcode if quench_runtime::staged::defines_array_element(opcode) => Some(Some(())),
         opcode if quench_runtime::staged::reads_environment_slot(opcode) => {
-            Some(admit_environment_read(admission, instruction, tagged))
+            Some(admit_binding_read(admission, instruction, tagged))
         }
         _ => None,
     }
@@ -322,14 +322,13 @@ pub fn admit_field_store(
     Some(())
 }
 
-pub fn admit_name_read(
+fn admit_binding_read(
     admission: &mut Admission<'_>,
     instruction: WideInstruction,
     tagged: &std::collections::BTreeSet<Register>,
 ) -> Option<()> {
     (instruction.result_flags() == 0).then_some(())?;
-    admit_loaded(admission, instruction, tagged)?;
-    Some(())
+    admit_loaded(admission, instruction, tagged)
 }
 
 pub fn admit_allocation(
@@ -338,21 +337,6 @@ pub fn admit_allocation(
 ) -> Option<()> {
     (instruction.result_flags() == 0).then_some(())?;
     admission.tagged(instruction.result_register())?;
-    Some(())
-}
-
-pub fn admit_environment_read(
-    admission: &mut Admission<'_>,
-    instruction: WideInstruction,
-    tagged: &std::collections::BTreeSet<Register>,
-) -> Option<()> {
-    if instruction.result_flags() != 0
-        || instruction.returns_from_frame()
-        || instruction.numeric_local_target().is_some()
-    {
-        return None;
-    }
-    admit_loaded(admission, instruction, tagged)?;
     Some(())
 }
 

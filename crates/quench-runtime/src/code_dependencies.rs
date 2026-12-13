@@ -238,6 +238,22 @@ pub struct CodeReaders {
     free: Link,
 }
 
+/// Live readers detached from a table. Finish the effect after releasing
+/// the table borrow. A single reader needs no heap allocation.
+#[must_use = "retire detached readers before the incompatible change"]
+#[derive(Default)]
+pub(crate) struct Retired(smallvec::SmallVec<[Rc<dyn DependentCode>; 1]>);
+
+impl Retired {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn retire(self) {
+        self.0.into_iter().for_each(|code| code.retire());
+    }
+}
+
 impl CodeReaders {
     pub(crate) fn memory_bytes(&self) -> usize {
         self.heads.capacity() * size_of::<Link>() + self.readers.capacity() * size_of::<Reader>()
@@ -303,21 +319,21 @@ impl CodeReaders {
 
     #[inline(never)]
     fn retire_readers(&mut self, owner: u32) {
-        self.take(owner).into_iter().for_each(|code| code.retire());
+        self.take(owner).retire();
     }
 
     pub(crate) fn reset(&mut self) {
-        self.take_all().into_iter().for_each(|code| code.retire());
+        self.take_all().retire();
     }
 
     /// Unlinks `owner`'s readers and gives the code still alive among them, for a caller to
     /// retire once it no longer holds the table these readers live in (`heap::Dependencies`).
-    pub(crate) fn take(&mut self, owner: u32) -> Vec<Rc<dyn DependentCode>> {
+    pub(crate) fn take(&mut self, owner: u32) -> Retired {
         let Some(head) = self.heads.get_mut(owner as usize) else {
-            return Vec::new();
+            return Retired::default();
         };
         let mut cursor = head.take();
-        let mut taken = Vec::new();
+        let mut taken = smallvec::SmallVec::new();
         while let Some(link) = cursor {
             taken.extend(
                 self.readers[(link.get() - 1) as usize]
@@ -327,11 +343,11 @@ impl CodeReaders {
             );
             cursor = self.release(link);
         }
-        taken
+        Retired(taken)
     }
 
     /// `take` of every owner: an event no owner names.
-    pub(crate) fn take_all(&mut self) -> Vec<Rc<dyn DependentCode>> {
+    pub(crate) fn take_all(&mut self) -> Retired {
         let taken = self
             .readers
             .iter_mut()
@@ -340,7 +356,7 @@ impl CodeReaders {
         self.heads.clear();
         self.readers.clear();
         self.free = None;
-        taken
+        Retired(taken)
     }
 }
 

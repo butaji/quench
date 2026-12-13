@@ -88,11 +88,19 @@ pub(crate) fn ascii_plan(
     if with.contains(&b'$') {
         return None;
     }
-    let offsets: MatchOffsets =
-        match_starts(Units::Ascii(text), Units::Ascii(needle), replace_all).collect();
-    if offsets.is_empty() {
+    let mut starts = match_starts(Units::Ascii(text), Units::Ascii(needle), replace_all).peekable();
+    if starts.peek().is_none() {
         return Some(ReplacePlan::Unchanged);
     }
+    // With fixed output size, feed the fill directly. An empty needle has
+    // one match per boundary, including the end of the input.
+    if !replace_all || needle.len() == with.len() || needle.is_empty() {
+        let count = if replace_all && needle.is_empty() { text.len() + 1 } else { 1 };
+        let length = replaced_len(text.len(), needle.len(), with.len(), count)?;
+        let ranges = starts.map(|index| index..index + needle.len());
+        return Some(ReplacePlan::Derived(replaced_ascii(text, with, ranges, length)));
+    }
+    let offsets: MatchOffsets = starts.collect();
     let length = replaced_len(text.len(), needle.len(), with.len(), offsets.len())?;
     let ranges = offsets.iter().map(|&index| index..index + needle.len());
     Some(ReplacePlan::Derived(replaced_ascii(

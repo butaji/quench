@@ -167,7 +167,7 @@ fn unbound_atoms(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
         return Vec::new();
     }
     let mut read: Vec<u32> = (0..program.function_count())
-        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
+        .flat_map(|index| program.function(index).instructions())
         .filter(|instruction| instruction.op().loads_name())
         .map(|instruction| instruction.atom_index())
         .filter(|atom| {

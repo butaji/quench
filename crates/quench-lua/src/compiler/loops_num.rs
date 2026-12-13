@@ -342,21 +342,18 @@ impl Compiler {
     ) {
         let saved = self.fn_mut().next_reg;
         let helper = self.fn_mut().alloc_reg();
-        let undef = self.fn_mut().alloc_reg();
         let args = self.fn_mut().alloc_regs(FOR_PREP_ARG_COUNT);
         let take_h = self.fn_mut().alloc_reg();
         let extra = self.fn_mut().alloc_reg();
         self.emit_load_helper(HELPER_FOR_PREP_CHECK, helper);
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(undef, cu);
         self.fn_mut().code.emit_move(args, r_init);
         self.fn_mut().code.emit_move(args + 1, r_lim);
         self.fn_mut()
             .code
             .emit_move(args + FOR_PREP_STEP_ARG_OFFSET, r_step);
         self.emit_load_helper(HELPER_TAKE_EXTRA, take_h);
-        self.emit_direct_call(helper, undef, args, FOR_PREP_ARG_COUNT, state.mode, false);
-        self.emit_direct_call(take_h, undef, 0, 0, extra, false);
+        self.emit_direct_call(helper, args, FOR_PREP_ARG_COUNT, state.mode, false);
+        self.emit_direct_call(take_h, 0, 0, extra, false);
         let idx = self.fn_mut().alloc_reg();
         for (i, dst) in [
             (0, state.ctrl),

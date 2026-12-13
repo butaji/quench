@@ -220,15 +220,7 @@ fn base_pending(
 /// The facts of BaseJIT's `body`: its Stable facts, moved out of it, and the calls' direct callees.
 fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> OsrFacts {
     OsrFacts {
-        stable: StableFacts {
-            globals: std::mem::take(&mut body.stable),
-            holders: std::mem::take(&mut body.holders),
-            chains: std::mem::take(&mut body.chains),
-            instanceofs: std::mem::take(&mut body.instanceofs),
-            layouts: std::mem::take(&mut body.layouts),
-            slots: std::mem::take(&mut body.slot_types),
-            ..Default::default()
-        },
+        stable: body.take_stable(),
         calls: LaneDependencies::of(std::iter::empty(), &calls.direct),
         ..OsrFacts::observed(observation)
     }

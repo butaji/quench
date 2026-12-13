@@ -1,5 +1,10 @@
 export default [
   {
+    // This fixture deliberately exercises sloppy-mode name resolution.
+    files: ["tests/lanes/global-undefined-reads.js"],
+    languageOptions: { sourceType: "script" }
+  },
+  {
     ignores: [
       "tests/node/**",
       "tests/node/**/*",
@@ -18,7 +23,7 @@ export default [
       "evidence/**",
       "work/**",
       "tests/frameworks/**",
-      "tests/npm-*/**",
-    ],
-  },
+      "tests/npm-*/**"
+    ]
+  }
 ];

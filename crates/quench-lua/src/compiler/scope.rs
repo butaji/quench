@@ -61,14 +61,20 @@ pub(super) struct LexScope {
 }
 
 impl LexScope {
-    fn root() -> Self {
+    /// The receiver follows the promoted parameters, outside all temporary windows.
+    fn root(params: u16, rest: bool, scan: &FnScan) -> Self {
+        let promoted = if rest || scan.makes_closure {
+            0
+        } else {
+            params
+        };
         Self {
             block_id: 0,
             vars: Vec::new(),
             close_slots: Vec::new(),
             close_try_starts: Vec::new(),
             loop_scope: false,
-            saved_next_reg: 0,
+            saved_next_reg: promoted + 1,
         }
     }
 }
@@ -131,7 +137,8 @@ pub(super) struct FnState {
     pub(super) rest_slot: Option<u16>,
     pub(super) locals: u16,
     pub(super) next_reg: Register,
-    pub(super) max_reg: Register,
+    max_reg: Register,
+    undefined_register: Option<Register>,
     pub(super) next_block_id: u32,
     pub(super) scopes: Vec<LexScope>,
     pub(super) loops: Vec<LoopFrame>,
@@ -157,6 +164,7 @@ impl FnState {
         rest: bool,
         scan: FnScan,
     ) -> Self {
+        let root = LexScope::root(params, rest, &scan);
         let rest_slot = rest.then(|| params.saturating_sub(1));
         Self {
             id,
@@ -165,10 +173,11 @@ impl FnState {
             rest,
             rest_slot,
             locals: params,
-            next_reg: 0,
-            max_reg: 1,
+            next_reg: root.saved_next_reg,
+            undefined_register: None,
+            max_reg: root.saved_next_reg,
             next_block_id: 1,
-            scopes: vec![LexScope::root()],
+            scopes: vec![root],
             loops: Vec::new(),
             labels: Vec::new(),
             pending_gotos: Vec::new(),
@@ -189,13 +198,19 @@ impl FnState {
         name == ENV_NAME || self.captured_names.contains(name)
     }
 
+    pub(super) fn promoted_parameters(&self) -> Register {
+        self.scopes[0].saved_next_reg - 1
+    }
+
+    /// Only functions that use the receiver ask frame entry to initialize it.
+    pub(super) fn undefined_register(&mut self) -> Register {
+        let receiver = self.promoted_parameters();
+        self.undefined_register = Some(receiver);
+        receiver
+    }
+
     pub(super) fn alloc_reg(&mut self) -> Register {
-        let r = self.next_reg;
-        self.next_reg += 1;
-        if self.next_reg > self.max_reg {
-            self.max_reg = self.next_reg;
-        }
-        r
+        self.alloc_regs(1)
     }
 
     pub(super) fn alloc_regs(&mut self, count: u16) -> Register {
@@ -334,7 +349,8 @@ impl FnState {
             name: None,
             params: self.params,
             locals: self.locals,
-            registers: self.max_reg.max(1),
+            registers: self.max_reg,
+            undefined_register: self.undefined_register,
             rest: self.rest,
             strict: true,
             parameter_atoms: Vec::new(),
@@ -371,10 +387,10 @@ impl FnState {
 
 pub(super) fn resolve_var(
     fn_stack: &mut [FnState],
-    fn_idx: usize,
     name: &str,
     prog: &mut ProgramBuilder,
 ) -> VarLookup {
+    let fn_idx = fn_stack.len() - 1;
     if let Some((storage, is_const)) = find_in_fn(&mut fn_stack[fn_idx], name, false) {
         return match storage {
             VarStorage::Reg(reg) => VarLookup::Reg { reg, is_const },

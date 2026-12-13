@@ -20,7 +20,7 @@ use crate::{build::NODE, config::Config, process, step::Verdict};
 
 const EXTRA_CORPUS: &str = "QUENCH_FALLBACK_CORPUS";
 /// The modes that compile; `--no-jit` runs no compiled code, so it has no fallback.
-const MODES: [Option<&str>; 4] = [None, Some("--b-jit"), Some("--q-jit"), Some("--u-jit")];
+const MODES: [Option<&str>; 3] = [None, Some("--b-jit"), Some("--u-jit")];
 const DEV: &str = "strict-fallback=report,sync-compile";
 const REPORT_PREFIX: &str = "QUENCH_FALLBACK ";
 const HEADER: &str = "# Expensive fallbacks the corpus reaches (quench-gate step `fallbacks`, QUENCH_DEV=strict-fallback=report).\n\

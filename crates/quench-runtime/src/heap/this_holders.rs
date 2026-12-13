@@ -26,5 +26,5 @@ pub fn subscribe_this_trust(code: &Rc<dyn crate::code_dependencies::DependentCod
 pub fn retire_this_holders() {
     THIS_RETIRED.with(|retired| retired.set(true));
     let holders = THIS_HOLDERS.with(|holders| holders.borrow_mut().take(ANY_THIS));
-    holders.into_iter().for_each(|code| code.retire());
+    holders.retire();
 }

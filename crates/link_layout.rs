@@ -49,23 +49,31 @@ pub fn executable_link_args(ordered: bool) -> Vec<String> {
     } else {
         arguments.push("-no-pie".into());
     }
+    if ordered && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+        order_functions(&mut arguments, static_runtime);
+    }
+    arguments
+}
+
+fn order_functions(arguments: &mut Vec<String>, static_runtime: bool) {
     let order =
         Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(if static_runtime {
             X86_64_LINUX_STATIC_ORDER
         } else {
             X86_64_LINUX_ORDER
         });
-    if ordered
-        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
-        && order.is_file()
-        && on_path(ORDERING_LINKER)
-    {
+    if order.is_file() {
+        if !on_path(ORDERING_LINKER) {
+            let Some(directory) = bundled_linker() else {
+                return;
+            };
+            arguments.push(format!("-B{}/", directory.display()));
+        }
         arguments.push("-fuse-ld=lld".into());
         // The order's names carry no crate hashes: the linker driver resolves them (`tools/ordered-ld/cc`).
         arguments.push(format!("-Wl,--symbol-ordering-file={}", order.display()));
         arguments.push("-Wl,--no-warn-symbol-ordering".into());
     }
-    arguments
 }
 
 /// Emits `executable_link_args` for the including crate's binaries and returns them.
@@ -80,4 +88,19 @@ pub fn link_binaries(ordered: bool) -> Vec<String> {
 fn on_path(program: &str) -> bool {
     env::var_os("PATH")
         .is_some_and(|paths| env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+}
+
+/// Rust ships an LLD driver for GCC alongside the host libraries. Keep the
+/// system linker choice on cross builds and toolchains without that driver.
+fn bundled_linker() -> Option<std::path::PathBuf> {
+    if env::var_os("HOST")? != env::var_os("TARGET")? {
+        return None;
+    }
+    let output = std::process::Command::new(env::var_os("RUSTC")?)
+        .args(["--print", "target-libdir"])
+        .output()
+        .ok()?;
+    let lib = std::str::from_utf8(&output.stdout).ok()?.trim();
+    let directory = Path::new(lib).parent()?.join("bin/gcc-ld");
+    (output.status.success() && directory.join(ORDERING_LINKER).is_file()).then_some(directory)
 }

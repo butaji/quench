@@ -116,9 +116,8 @@ fn region_facts(
     }
 }
 
-/// The registers holding strings where a region's compile begins: its entry registers, the bases of
-/// its unfielded arrays, and the bases of its field reads. A string there takes the string row
-/// (`Lowering::string_or_row`), so it is sampled here too.
+/// Only field bases need string observations. Their reads follow the string
+/// prototype and cannot establish an object shape (`loop_shapes`).
 fn string_registers(
     machine: &Vm,
     r: Registers,
@@ -130,16 +129,7 @@ fn string_registers(
             _ => None,
         }
     });
-    region
-        .entry_registers()
-        .chain(
-            region
-                .arrays
-                .iter()
-                .filter(|array| array.field.is_none())
-                .map(|array| array.register),
-        )
-        .chain(field_bases)
+    field_bases
         .filter(|register| machine.heap_reads().is_string(r.get(*register)))
         .collect()
 }

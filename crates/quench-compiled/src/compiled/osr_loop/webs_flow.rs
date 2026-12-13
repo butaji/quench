@@ -16,8 +16,7 @@ pub struct Observation {
     /// The type each register held where the compile began, by register (`Type::INT32` for an int32,
     /// `Type::NUMBER` for another Number, `Type::ANY` otherwise); a register past the end is `Type::ANY`.
     pub entry_types: Vec<Type>,
-    /// The registers holding strings where the compile began: a loop's element read through one
-    /// takes the string row, with no hoisted view (`RegionSpecializer::string_entries`).
+    /// Field bases observed to be strings, so their reads cannot prove object shapes.
     pub string_entries: Vec<Register>,
     /// What each instruction of the region, from its header, met where its int32 handler
     /// declined (`Vm::region_operand_kinds`): the feedback the representations start from,

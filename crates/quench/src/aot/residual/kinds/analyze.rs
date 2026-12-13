@@ -20,7 +20,7 @@ pub(super) const EXACT_ARGUMENT_ROUNDS: usize = 4;
 /// with bounds nothing, and a bound that stopped at it would only cost the solve a round per constant.
 pub(super) fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
     (0..program.function_count())
-        .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
+        .flat_map(|index| program.function(index).instructions())
         .filter(|instruction| instruction.op().value_step() == Some(ValueStep::CompareJump))
         .flat_map(|instruction| [instruction.operand_b(), instruction.operand_c()])
         .filter(|operand| operand.kind() == Some(OperandKind::Constant))

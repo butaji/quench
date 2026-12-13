@@ -39,11 +39,8 @@ impl Compiler {
             self.build_packed_call_args(None, values, arr_reg);
             self.emit_close_list(&close_slots);
             let helper = self.fn_mut().alloc_reg();
-            let undef = self.fn_mut().alloc_reg();
             self.emit_load_helper(super::scope::HELPER_RET_SPREAD, helper);
-            let cu = self.prog.const_undefined();
-            self.fn_mut().code.emit_load_const(undef, cu);
-            self.emit_direct_call(helper, undef, arr_reg, 1, 0, true);
+            self.emit_direct_call(helper, arr_reg, 1, 0, true);
             self.fn_mut().next_reg = saved;
             return;
         }
@@ -70,15 +67,12 @@ impl Compiler {
             return;
         }
         let helper = self.fn_mut().alloc_reg();
-        let undef = self.fn_mut().alloc_reg();
         self.emit_load_helper(super::scope::HELPER_RET, helper);
-        let cu = self.prog.const_undefined();
-        self.fn_mut().code.emit_load_const(undef, cu);
         let base = self.fn_mut().alloc_regs(regs.len() as u16);
         for (i, &r) in regs.iter().enumerate() {
             self.fn_mut().code.emit_move(base + i as u16, r);
         }
-        self.emit_direct_call(helper, undef, base, regs.len() as u16, 0, true);
+        self.emit_direct_call(helper, base, regs.len() as u16, 0, true);
     }
 
     fn compile_stmt(&mut self, stmt: &Stmt) -> Result<bool, String> {

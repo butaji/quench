@@ -291,23 +291,22 @@ fn on_fixed_stack<T: Send + 'static>(
         let outcome = work();
         *slot.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(outcome);
     });
+    let outcome = move || {
+        result
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take()
+            .unwrap_or_else(|| Err("runtime worker panicked".into()))
+    };
     match quench_alloc::run_on_fixed_stack(
         c"quench-shared-exec",
         quench_runtime::WORKER_STACK_SIZE,
         body,
     ) {
-        Ok(_) => Ok(result
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .take()
-            .unwrap_or_else(|| Err("runtime worker panicked".into()))),
+        Ok(_) => Ok(outcome()),
         Err(body) => Err(move || {
             body();
-            result
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner())
-                .take()
-                .unwrap_or_else(|| Err("runtime worker panicked".into()))
+            outcome()
         }),
     }
 }
