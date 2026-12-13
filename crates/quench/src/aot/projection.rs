@@ -24,6 +24,7 @@ mod tier;
 #[path = "projection/wraps.rs"]
 mod wraps;
 
+use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -56,7 +57,7 @@ pub(super) fn program_object(
     if matches!(scope, ProjectionScope::Online)
         && (0..program.function_count())
             .flat_map(|index| program.function(index).instructions())
-            .nth(quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS)
+            .nth(JS_COMPILED_MAX_INSTRUCTIONS)
             .is_some()
     {
         return Err("program exceeds the online projection budget".into());
@@ -91,6 +92,11 @@ pub(super) fn compile(
 /// cannot start. The image is linked once per object into the cache directory, which later runs reuse.
 pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
     use std::os::unix::process::CommandExt;
+    // Skip the speculative parse and worker when the frontend already expects an oversized program.
+    let bytes = entry.metadata().ok()?.len();
+    if quench_runtime::compile::estimated_instructions(bytes) > JS_COMPILED_MAX_INSTRUCTIONS as u64 {
+        return None;
+    }
     let target = quench_runtime::vm::jit_backend::NativeTarget::host();
     let (owned, at) = (entry.to_path_buf(), target.clone());
     let object = std::thread::Builder::new()
