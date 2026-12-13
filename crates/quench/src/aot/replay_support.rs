@@ -37,6 +37,10 @@ mod edges;
 mod frames;
 #[path = "../../../quench-runtime/src/number_shortest.rs"]
 mod number_shortest;
+/// The words a closed value holds where it is absent, the rows' own (`staged::closed_words`).
+#[path = "../../../quench-runtime/src/staged/closed_words.rs"]
+#[allow(dead_code)]
+mod closed_words;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
 #[cfg(all(
     target_os = "linux",

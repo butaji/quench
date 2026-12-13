@@ -58,7 +58,7 @@ impl Definer<'_, '_, '_> {
                     self.operand(Operand::register(register), Rep::Word, before)?
                 }
                 (Receiver::This { path: None }, _) => self.this.ok_or("a `this` the caller takes none of")?,
-                _ => code::constant(self.builder, types::I64, code::UNDEFINED_WORD as i64),
+                _ => code::constant(self.builder, types::I64, quench_runtime::staged::closed_words::UNDEFINED_WORD as i64),
             };
             passed.push(this);
         }

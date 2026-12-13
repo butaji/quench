@@ -178,7 +178,7 @@ fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir:
         ),
         None if value.is_null() => (stage.constant(0), Rep::Word),
         None if value.is_undefined() => (
-            stage.constant(closed_code::UNDEFINED_WORD as u64),
+            stage.constant(quench_runtime::staged::closed_words::UNDEFINED_WORD as u64),
             Rep::Word,
         ),
         None => (stage.constant(0), Rep::Static),

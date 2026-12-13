@@ -176,8 +176,8 @@ fn is_ascii(bytes: &[u8]) -> bool {
         == 0
 }
 
-/// `undefined`'s word (`closed_code::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
-pub(crate) const UNDEFINED_WORD: usize = 1;
+/// `undefined`'s word (`staged::closed_words`): it and `null`'s 0 lie below every string value's address.
+pub(crate) const UNDEFINED_WORD: usize = super::super::closed_words::UNDEFINED_WORD as usize;
 
 /// The text of the string value word `string`: its bytes, or what `undefined` and `null` read as.
 ///

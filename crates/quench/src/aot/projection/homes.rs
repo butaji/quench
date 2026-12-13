@@ -325,7 +325,7 @@ impl Registers<'_> {
             |word: i64| Some(Some((code::constant(builder, types::I64, word), Rep::Word)));
         match () {
             _ if constant && words(quench_runtime::ValueType::Undefined) => {
-                absent(code::UNDEFINED_WORD as i64)
+                absent(quench_runtime::staged::closed_words::UNDEFINED_WORD as i64)
             }
             _ if constant && words(quench_runtime::ValueType::Null) => absent(0),
             _ if home != Rep::Word && slot.ty != Type::NEVER && slot.ty.is_subtype(objects) => {
@@ -364,7 +364,7 @@ impl Registers<'_> {
         }
         value.is_undefined().then(|| {
             (
-                code::constant(builder, types::I64, code::UNDEFINED_WORD as i64),
+                code::constant(builder, types::I64, quench_runtime::staged::closed_words::UNDEFINED_WORD as i64),
                 Rep::Word,
             )
         })

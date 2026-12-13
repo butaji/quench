@@ -6,7 +6,7 @@
 //! calls these keeps the plumbing that is Cranelift alone (blocks, stack slots, exception tables).
 #![cfg(not(stencil_build))]
 
-use super::closed_numbers::UNDEFINED_WORD;
+use super::closed_words::{CLOSURE_TAG_MASK, UNDEFINED_WORD};
 use super::machine::{
     Binary, EntrySource, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Staged,
     Unary,
@@ -19,11 +19,6 @@ pub const STRING_LENGTH_BYTES: i64 = 8;
 /// The length word's flag of a string with a unit past ASCII.
 pub const STRING_NON_ASCII: u64 = 1 << 63;
 
-
-/// What a closure's record is aligned to, and the low bits of a closure set's word that hold its member's tag, which
-/// that alignment frees.
-pub const CLOSURE_RECORD_ALIGN: i64 = 16;
-pub const CLOSURE_TAG_MASK: i64 = CLOSURE_RECORD_ALIGN - 1;
 
 /// Bytes of one word of a call's argument record: a trampoline loads word `n` from `n` times this.
 pub const RECORD_WORD_BYTES: u32 = 8;
