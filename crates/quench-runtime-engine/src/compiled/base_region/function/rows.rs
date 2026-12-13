@@ -34,13 +34,8 @@ pub(crate) fn lowered(
     {
         return caught;
     }
-    if let Some(form) = CallForm::of(instruction) {
-        let shape = CallShape {
-            returning,
-            ..CallShape::of(pc, instruction, form)
-        };
-        let shape = method_call(sites, pc, instruction, returning).unwrap_or(shape);
-        return Decoded::step(Step::Call(shape), Some(shape.result));
+    if let Some(call) = call_row(sites, pc, instruction, returning) {
+        return call;
     }
     match () {
         _ if let Some(source) = quench_runtime::staged::meaning_facts::returned_register(
@@ -56,6 +51,17 @@ pub(crate) fn lowered(
                 .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
         },
     }
+}
+
+/// The row of a call instruction: its call shape, a method call's where the site has one.
+fn call_row(sites: &Sites, pc: u32, instruction: WideInstruction, returning: bool) -> Option<Decoded> {
+    let form = CallForm::of(instruction)?;
+    let shape = CallShape {
+        returning,
+        ..CallShape::of(pc, instruction, form)
+    };
+    let shape = method_call(sites, pc, instruction, returning).unwrap_or(shape);
+    Some(Decoded::step(Step::Call(shape), Some(shape.result)))
 }
 
 /// Whether the row is a fast arm of its instruction: a fast step, a constant written as it is, the value a Stable

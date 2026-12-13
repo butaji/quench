@@ -1,5 +1,5 @@
-//! The natives `Vm::call_native_table` runs, by domain. A route group answers `Some` for the
-//! natives it lists and `None` for the rest, so each native reaches the one group that lists it.
+//! The natives no family lists (`FAMILY_ROUTES`), by domain. A route answers `Some` for the
+//! natives it lists and `None` for the rest, so each native reaches the first route that lists it.
 
 use super::*;
 
@@ -12,49 +12,55 @@ mod object_array;
 
 use intl_temporal::is_intl_temporal_native;
 
-/// What a route group answers: `None` where the group does not list the native.
-pub(super) type Routed = Option<Result<Value, JsError>>;
+/// What a route answers: `None` where the route does not list the native.
+pub(in crate::vm) type Routed = Option<Result<Value, JsError>>;
+
+/// The routes of the natives no family lists (`FAMILY_ROUTES`), in precedence order; the
+/// primitive route, last, lists every native.
+pub(super) const TABLE_ROUTES: &[Route] = &[
+    Vm::call_string_function_native,
+    Vm::call_realm_installer_native,
+    Vm::call_constructor_installer_native,
+    Vm::call_intl_temporal_native,
+    Vm::call_realm_control_native,
+    Vm::call_requires_new_native,
+    Vm::call_host_native,
+    Vm::call_date_native,
+    Vm::call_date_method_native,
+    Vm::call_regexp_method_native,
+    Vm::call_regexp_symbol_native,
+    Vm::call_regexp_accessor_native,
+    Vm::call_object_prototype_route,
+    Vm::call_object_proto_accessor_native,
+    Vm::call_reflect_route,
+    Vm::call_json_global_native,
+    Vm::call_array_mutator_native,
+    Vm::call_array_query_native,
+    Vm::call_array_indexed_native,
+    Vm::call_array_modern_native,
+    Vm::call_array_iterator_native,
+    Vm::call_array_buffer_native,
+    Vm::call_array_buffer_accessor_native,
+    Vm::call_typed_array_native,
+    Vm::call_function_native,
+    Vm::call_number_symbol_native,
+    Vm::call_constructor_native,
+    Vm::call_error_native,
+    Vm::call_call_site_native,
+    Vm::call_error_constructor_native,
+    Vm::call_host_control_native,
+    Vm::call_primitive_route,
+];
 
 impl Vm {
-    /// Tries the route groups in turn; the primitive natives take what none of them lists.
-    pub(super) fn call_routed_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        self.call_realm_routes(p, native, this, args)
-            .or_else(|| self.call_object_routes(p, native, this, args))
-            .or_else(|| self.call_function_routes(p, native, this, args))
-            .or_else(|| self.call_error_constructor_native(p, native, args))
-            .or_else(|| self.call_host_control_native(p, native, args))
-            .unwrap_or_else(|| self.call_primitive_native(p, native, this, args))
-    }
-
-    /// The realm, host, Intl, Date and RegExp routes.
-    fn call_realm_routes(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Routed {
-        self.call_realm_installer_native(p, native)
-            .or_else(|| self.call_constructor_installer_native(p, native))
-            .or_else(|| self.call_intl_temporal_native(p, native, this, args))
-            .or_else(|| self.call_realm_control_native(p, native, this, args))
-            .or_else(|| self.call_requires_new_native(p, native))
-            .or_else(|| self.call_host_native(p, native, this, args))
-            .or_else(|| self.call_date_native(p, native, args))
-            .or_else(|| self.call_date_method_native(p, native, this, args))
-            .or_else(|| self.call_regexp_method_native(p, native, this, args))
-            .or_else(|| self.call_regexp_symbol_native(p, native, this, args))
-            .or_else(|| self.call_regexp_accessor_native(p, native, this, args))
-    }
-
     /// The installers of the realm's `Math`, `Atomics`, `WebAssembly`, `Intl` and `Reflect`.
-    fn call_realm_installer_native(&mut self, p: &ResidualProgram, native: Native) -> Routed {
+    pub(super) fn call_realm_installer_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        _this: Value,
+        _args: &[Value],
+    ) -> Routed {
         match native {
             Native::MathInitialize => Some(self.install_math(p).map(|()| Value::UNDEFINED)),
             Native::AtomicsInitialize => Some(self.install_atomics(p).map(|()| Value::UNDEFINED)),
@@ -85,7 +91,13 @@ impl Vm {
     }
 
     /// The installers of the realm's `Proxy`, `WeakRef`, `FinalizationRegistry` and `DataView`.
-    fn call_constructor_installer_native(&mut self, p: &ResidualProgram, native: Native) -> Routed {
+    pub(super) fn call_constructor_installer_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        _this: Value,
+        _args: &[Value],
+    ) -> Routed {
         match native {
             Native::ProxyInitialize => Some(self.install_proxy(p).map(|()| Value::UNDEFINED)),
             Native::WeakRefInitialize => Some(self.install_weak_ref(p).map(|()| Value::UNDEFINED)),
@@ -101,7 +113,7 @@ impl Vm {
     }
 
     /// The Intl and Temporal natives, which the layer hook serves.
-    fn call_intl_temporal_native(
+    pub(super) fn call_intl_temporal_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -114,7 +126,7 @@ impl Vm {
 
     /// The realm-level natives: `IsHTMLDDA`, the `with` scope, `eval` and the collection and
     /// revocation natives.
-    fn call_realm_control_native(
+    pub(super) fn call_realm_control_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -155,7 +167,13 @@ impl Vm {
     }
 
     /// The constructors that throw when called without `new`.
-    fn call_requires_new_native(&mut self, p: &ResidualProgram, native: Native) -> Routed {
+    pub(super) fn call_requires_new_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        _this: Value,
+        _args: &[Value],
+    ) -> Routed {
         match native {
             Native::Proxy => Some(Err(
                 self.type_error(p, "Proxy must be called with new".into())
@@ -180,7 +198,7 @@ impl Vm {
     }
 
     /// The host natives: the WebAssembly host, the host function and the console writers.
-    fn call_host_native(
+    pub(super) fn call_host_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -206,7 +224,13 @@ impl Vm {
     }
 
     /// The `Date` constructor, `Date.now`, `Date.parse` and `Date.UTC`.
-    fn call_date_native(&mut self, p: &ResidualProgram, native: Native, args: &[Value]) -> Routed {
+    pub(super) fn call_date_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        _this: Value,
+        args: &[Value],
+    ) -> Routed {
         match native {
             Native::Date => Some(self.date_call()),
             Native::DateNow => Some(Ok(self.date_now())),
@@ -216,7 +240,7 @@ impl Vm {
     }
 
     /// The methods of `Date.prototype`: getters, setters and string conversions.
-    fn call_date_method_native(
+    pub(super) fn call_date_method_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -229,7 +253,7 @@ impl Vm {
     }
 
     /// The `RegExp` constructor's methods that run without a symbol.
-    fn call_regexp_method_native(
+    pub(super) fn call_regexp_method_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -246,7 +270,7 @@ impl Vm {
     }
 
     /// The `RegExp.prototype[Symbol.*]` methods and `toString`.
-    fn call_regexp_symbol_native(
+    pub(super) fn call_regexp_symbol_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -265,7 +289,7 @@ impl Vm {
     }
 
     /// The `RegExp` species, legacy statics, flag getters, `source` and `flags`.
-    fn call_regexp_accessor_native(
+    pub(super) fn call_regexp_accessor_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -291,10 +315,11 @@ impl Vm {
     }
 
     /// The error constructors, which construct with the active native callable as the new target.
-    fn call_error_constructor_native(
+    pub(super) fn call_error_constructor_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
+        _this: Value,
         args: &[Value],
     ) -> Routed {
         if !native.is_error_constructor() {
@@ -307,10 +332,11 @@ impl Vm {
     }
 
     /// The natives the host runs itself (`Vm::call_host`).
-    fn call_host_control_native(
+    pub(super) fn call_host_control_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
+        _this: Value,
         args: &[Value],
     ) -> Routed {
         native

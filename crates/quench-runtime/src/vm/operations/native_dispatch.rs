@@ -1,146 +1,139 @@
 use super::*;
+use super::native_table::{Routed, TABLE_ROUTES};
+
+/// A route: answers `Some` for the natives it lists and `None` for the rest, by `native` alone.
+pub(in crate::vm) type Route = fn(&mut Vm, &ResidualProgram, Native, Value, &[Value]) -> Routed;
+
+/// A route over a family of natives: `$member` lists them, `$body` runs one.
+macro_rules! family {
+    (|$vm:ident, $p:ident, $native:ident, $this:ident, $args:ident| $member:expr => $body:expr) => {
+        |$vm: &mut Vm, $p: &ResidualProgram, $native: Native, $this: Value, $args: &[Value]| {
+            let _ = (&$p, &$this, &$args);
+            ($member).then(|| $body)
+        }
+    };
+}
+
+/// The families of natives that share an implementation, in precedence order: a native runs in
+/// the first that lists it, else in the first `TABLE_ROUTES` route that lists it.
+pub(super) const FAMILY_ROUTES: &[Route] = &[
+    family!(|vm, p, native, this, args| native == Native::WasmExportedFunction
+        => vm.call_wasm_exported_function(p, args)),
+    family!(|vm, p, native, this, args| matches!(
+        native,
+        Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow
+    ) => vm.generator_prototype_method(p, native, this, args)),
+    family!(|vm, p, native, this, args| native.is_array_callback()
+        => vm.array_callback_native(p, native, this, args)),
+    family!(|vm, p, native, this, args| super::string::is_string_html_method(native)
+        => vm.string_html_method(p, native, this, args).expect("an HTML method's family is its own")),
+    family!(|vm, p, native, this, args| Vm::is_finalization_native(native)
+        => vm.call_finalization_registry_native(p, native, this, args)),
+    family!(|vm, p, native, this, args| Vm::is_disposal_native(native)
+        => vm.call_disposal_native(p, native, this, args)),
+    family!(|vm, p, native, this, args| Vm::is_collection_native(native)
+        => vm.call_collection_native(p, native, this, args)),
+    #[cfg(feature = "wasm")]
+    family!(|vm, p, native, this, args| super::wasm_js::is_wasm_js_native(native)
+        => vm.call_wasm_js_routed(p, native, this, args)),
+    family!(|vm, p, native, this, args| matches!(
+        native,
+        Native::ShadowRealmEvaluate
+            | Native::ShadowRealmImportValue
+            | Native::ShadowRealmImportValueFulfilled
+            | Native::ShadowRealmWrappedFunction
+    ) => vm.shadow_realm_native(p, native, this, args)),
+    family!(|vm, p, native, this, args| native == Native::ShadowRealm
+        => Err(vm.type_error(p, "ShadowRealm constructor requires 'new'".into()))),
+    family!(|vm, p, native, this, args| matches!(native, Native::WeakMap | Native::WeakSet | Native::WeakRef)
+        => Err(vm.type_error(p, format!("Constructor {} requires 'new'", weak_constructor_name(native))))),
+    family!(|vm, p, native, this, args| native.is_typed_array_method() || native.is_typed_array_iterator()
+        => vm.maybe_call_typed_array_native(p, native, this, args).expect("a typed array method's family is its own")),
+    family!(|vm, p, native, this, args| native.is_typed_array_constructor()
+        => Err(vm.type_error(p, "typed array constructor requires new".into()))),
+    family!(|vm, p, native, this, args| native.is_atomics_native() => vm.atomics_native(p, native, args)),
+    family!(|vm, p, native, this, args| native == Native::Test262Agent => vm.call_test262_agent(p, args)),
+    family!(|vm, p, native, this, args| native.is_bigint_native() => vm.bigint_native(p, native, this, args)),
+    family!(|vm, p, native, this, args| native.is_promise_native()
+        => vm.call_promise_native(p, native, this, args)),
+    family!(|vm, p, native, this, args| matches!(
+        native,
+        Native::AsyncFromSyncValue
+            | Native::AsyncFromSyncValueRejected
+            | Native::AsyncGeneratorReturnFulfilled
+            | Native::AsyncGeneratorReturnRejected
+            | Native::AsyncGeneratorDelegateReturnStart
+    ) => vm.call_async_iteration_reaction(p, native, args)),
+    family!(|vm, p, native, this, args| native.is_object_static() => vm.call_object_native(p, native, args)),
+    family!(|vm, p, native, this, args| native == Native::LazyDataProperty
+        => vm.lazy_data_property_access(p, this, args)),
+    family!(|vm, p, native, this, args| native == Native::ProxyRevoke => vm
+        .active_native_callable()
+        .ok_or_else(|| JsError("proxy revoke requires an active callee".into()))
+        .and_then(|callee| vm.proxy_revoke(callee))),
+    family!(|vm, p, native, this, args| native.is_data_view_native()
+        => vm.data_view_native(p, native, this, args)),
+];
+
+/// The name of the weak collection a weak constructor called without `new` names.
+fn weak_constructor_name(native: Native) -> &'static str {
+    match native {
+        Native::WeakMap => "WeakMap",
+        Native::WeakSet => "WeakSet",
+        _ => "WeakRef",
+    }
+}
 
 impl Vm {
-    /// The natives no family above claims, by kind.
-    pub(super) fn call_native_table(
+    /// The `String` function called: its argument's string, a symbol's descriptive text.
+    pub(super) fn call_string_function_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        _this: Value,
+        args: &[Value],
+    ) -> Routed {
+        (native == Native::String).then(|| {
+            let argument = self.string_constructor_argument(args);
+            let text = match self.heap.symbol_data(argument) {
+                Some(symbol) => symbol_descriptive_text(symbol.as_deref()),
+                None => self.coerce_js_string(p, argument)?,
+            };
+            Ok(self.heap.alloc_string(text))
+        })
+    }
+
+    /// The primitive natives: every native no other route lists.
+    pub(super) fn call_primitive_route(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         this: Value,
         args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::String => {
-                let argument = self.string_constructor_argument(args);
-                let text = match self.heap.symbol_data(argument) {
-                    Some(symbol) => symbol_descriptive_text(symbol.as_deref()),
-                    None => self.coerce_js_string(p, argument)?,
-                };
-                Ok(self.heap.alloc_string(text))
+    ) -> Routed {
+        Some(self.call_primitive_native(p, native, this, args))
+    }
+
+    /// The route that runs `native`, derived on its first call: the first family that lists it
+    /// (none for the string, RegExp and `Math` functions), else the first table route. The route
+    /// is recorded as the native's entry, so later calls run it directly.
+    #[cold]
+    #[inline(never)]
+    pub(in crate::vm) fn resolve_native_route(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Routed {
+        let families: &[Route] = if native.is_string_regexp_or_math() { &[] } else { FAMILY_ROUTES };
+        for &route in families.iter().chain(TABLE_ROUTES) {
+            if let Some(result) = route(self, p, native, this, args) {
+                self.native.routes[native as usize] = route;
+                return Some(result);
             }
-            _ => self.call_routed_native(p, native, this, args),
         }
-    }
-}
-
-/// The entry that runs a native's call (`Vm::call_native_dispatch`), one per family of
-/// natives that share an implementation; `Table` for the natives no family claims.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub(in crate::vm) enum NativeFamily {
-    /// Not derived yet (`Vm::native_families`).
-    Unresolved,
-    WasmExport,
-    Generator,
-    ArrayCallback,
-    StringHtml,
-    Finalization,
-    Disposal,
-    Collection,
-    WasmJs,
-    ShadowRealm,
-    ShadowRealmCalled,
-    WeakCalled,
-    TypedArray,
-    TypedArrayCalled,
-    Atomics,
-    Test262Agent,
-    BigInt,
-    Promise,
-    /// The reaction natives of async-from-sync iteration and async generators' `return`.
-    AsyncReaction,
-    ObjectStatic,
-    LazyDataProperty,
-    ProxyRevoke,
-    DataView,
-    Table,
-}
-
-impl Vm {
-    /// `native`'s family, by the families' own membership tests in their precedence order: the
-    /// string, RegExp and Math methods belong to none of the families after them.
-    pub(super) fn native_family(native: Native) -> NativeFamily {
-        Self::native_family_head(native)
-            .or_else(|| Self::native_family_middle(native))
-            .or_else(|| Self::native_family_tail(native))
-            .unwrap_or(NativeFamily::Table)
-    }
-
-    pub(super) fn native_family_head(native: Native) -> Option<NativeFamily> {
-        use NativeFamily as F;
-        match native {
-            Native::WasmExportedFunction => return Some(F::WasmExport),
-            Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow => {
-                return Some(F::Generator);
-            }
-            _ => {}
-        }
-        if native.is_string_regexp_or_math() {
-            return Some(F::Table);
-        }
-        if native.is_array_callback() {
-            return Some(F::ArrayCallback);
-        }
-        if super::string::is_string_html_method(native) {
-            return Some(F::StringHtml);
-        }
-        if Self::is_finalization_native(native) {
-            return Some(F::Finalization);
-        }
-        if Self::is_disposal_native(native) {
-            return Some(F::Disposal);
-        }
-        if Self::is_collection_native(native) {
-            return Some(F::Collection);
-        }
-        #[cfg(feature = "wasm")]
-        if super::wasm_js::is_wasm_js_native(native) {
-            return Some(F::WasmJs);
-        }
-        None
-    }
-
-    pub(super) fn native_family_middle(native: Native) -> Option<NativeFamily> {
-        use NativeFamily as F;
-        match native {
-            Native::ShadowRealmEvaluate
-            | Native::ShadowRealmImportValue
-            | Native::ShadowRealmImportValueFulfilled
-            | Native::ShadowRealmWrappedFunction => return Some(F::ShadowRealm),
-            Native::ShadowRealm => return Some(F::ShadowRealmCalled),
-            Native::WeakMap | Native::WeakSet | Native::WeakRef => return Some(F::WeakCalled),
-            _ => {}
-        }
-        if native.is_typed_array_method() || native.is_typed_array_iterator() {
-            return Some(F::TypedArray);
-        }
-        if native.is_typed_array_constructor() {
-            return Some(F::TypedArrayCalled);
-        }
-        if native.is_atomics_native() {
-            return Some(F::Atomics);
-        }
-        None
-    }
-
-    pub(super) fn native_family_tail(native: Native) -> Option<NativeFamily> {
-        use NativeFamily as F;
-        match native {
-            Native::Test262Agent => return Some(F::Test262Agent),
-            _ if native.is_bigint_native() => return Some(F::BigInt),
-            _ if native.is_promise_native() => return Some(F::Promise),
-            Native::AsyncFromSyncValue
-            | Native::AsyncFromSyncValueRejected
-            | Native::AsyncGeneratorReturnFulfilled
-            | Native::AsyncGeneratorReturnRejected
-            | Native::AsyncGeneratorDelegateReturnStart => return Some(F::AsyncReaction),
-            _ if native.is_object_static() => return Some(F::ObjectStatic),
-            Native::LazyDataProperty => return Some(F::LazyDataProperty),
-            Native::ProxyRevoke => return Some(F::ProxyRevoke),
-            _ if native.is_data_view_native() => return Some(F::DataView),
-            _ => {}
-        }
-        None
+        unreachable!("the primitive route lists every native")
     }
 }
 
