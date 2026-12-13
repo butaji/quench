@@ -7,7 +7,7 @@
 use super::{AnalysisState, CallContext, Emitter, JsError, Kind, RAISED_STATUS, Raised, Slot, Vm};
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Handler, ThrownValueSlot};
-use quench_runtime::staged::machine::{MachineAccess as _, MachineFlow as _, MachineScalar as _};
+use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance::local_register;
 
@@ -121,9 +121,13 @@ impl Emitter<'_, '_> {
     pub fn leave_raised(&mut self, status: ir::Value) {
         let mut values = vec![status];
         if let Some(ty) = self.plan.result {
-            values.push(self.raw_const(Kind::of(ty).expect("planned").lane(), 0));
+            values.push(emitted_words::constant(
+                self,
+                Kind::of(ty).expect("planned").lane(),
+                0,
+            ));
         }
-        self.leave(&values);
+        emitted_words::leave(self, &values);
     }
 
     /// The catch of a raised `status` by `catch`: where the handler catches the error the call left
@@ -140,18 +144,18 @@ impl Emitter<'_, '_> {
                 size_of::<u64>().trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = self.slot_address(slot, 0);
+        let out = emitted_words::slot_address(self, slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionCatch;
-        let caught = self.call_leaf(target, &[context, status, out]);
+        let caught = emitted_words::call_leaf(self, target, &[context, status, out]);
         let uncaught = self.body.core.builder.create_block();
         let handled = self.body.core.builder.create_block();
-        self.branch_if(caught, (uncaught, &[]), (handled, &[]));
+        emitted_words::branch_if(self, caught, (uncaught, &[]), (handled, &[]));
         self.body.core.builder.switch_to_block(uncaught);
         self.body.core.builder.seal_block(uncaught);
         self.leave_raised(caught);
         self.body.core.builder.switch_to_block(handled);
         self.body.core.builder.seal_block(handled);
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = emitted_words::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(catch.local, Kind::Reference, bits);
         self.jump(catch.target, false);
     }

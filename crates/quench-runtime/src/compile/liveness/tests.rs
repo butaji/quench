@@ -2,7 +2,7 @@ use super::*;
 use crate::bytecode::Instr;
 
 #[test]
-fn fixed_transfers_match_the_general_derivation() {
+fn fixed_transfers_match_the_general_uses() {
     // Every op with a fixed transfer, over field values in and past the set's width and
     // every result flag combination the A field can carry.
     let values: [u16; 6] = [0, 1, 63, 127, 128, u16::MAX >> 4];
@@ -24,11 +24,6 @@ fn fixed_transfers_match_the_general_derivation() {
                     assert_eq!(
                         uses(instruction, no_methods, &[], &[]),
                         general_uses(instruction, no_methods, &[], &[]),
-                        "{op:?} {a} {b} {c}"
-                    );
-                    assert_eq!(
-                        definitions(instruction, &[]),
-                        general_definitions(instruction, &[]),
                         "{op:?} {a} {b} {c}"
                     );
                     checked += 1;

@@ -16,8 +16,6 @@ pub(super) fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> Snapsh
             },
         prototype_lookup: lookup,
         // Descriptors stay out of a snapshot (`read_extras` restores none).
-        is_meta_descriptor: _,
-        meta_descriptor: _,
         // A restored heap gives each prototype a new watch (`Heap::register_restored_prototypes`).
         watch: _,
         rare,
@@ -177,8 +175,6 @@ pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtra
             element_facts: element_facts.0,
         },
         prototype_lookup,
-        is_meta_descriptor: false,
-        meta_descriptor: None,
         watch: Default::default(),
         rare: Some(Box::new(rare)),
     })

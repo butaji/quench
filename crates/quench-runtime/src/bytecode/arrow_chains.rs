@@ -89,8 +89,8 @@ pub(super) fn reads_this_field(code: &ResidualProgram, instruction: WideInstruct
         || [instruction.a(), instruction.b(), instruction.c()]
             .into_iter()
             .any(|value| {
-                let operand = Operand(value);
-                operand.kind() == Some(OperandKind::Field)
-                    && site_base_is_this(usize::from(operand.payload()))
+                Operand(value)
+                    .field_index()
+                    .is_some_and(|index| site_base_is_this(usize::from(index)))
             })
 }

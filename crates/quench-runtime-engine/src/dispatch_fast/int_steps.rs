@@ -5,6 +5,7 @@
 use super::{
     Ip, LaneContext, LaneInstruction, LoopSite, Operand, checked_step, int_kinds, proven_step_forms,
 };
+use crate::dispatch_fast::rewrite;
 use crate::ext_traits::*;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::meaning_facts as facts;
@@ -101,7 +102,7 @@ fn prove_counter_step(
         speculating.push((head as u32, proven, checked));
     }
     records[head].mode |= word;
-    records[head].set_row(proven);
+    rewrite::draft(&mut records[head], proven);
 }
 
 /// The view of `site`'s function, where it has one.

@@ -1,6 +1,7 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 
 /// Whether `instruction` is a comparison branch (`JumpBinaryFalse`), by its staged decode.
 pub fn comparison_jump(instruction: WideInstruction) -> bool {
@@ -20,17 +21,13 @@ pub fn identity_branch(
     }
     quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field())?;
     let (register, constant) = match (
-        instruction.operand_b().kind()?,
-        instruction.operand_c().kind()?,
+        instruction.operand_b().decode()?,
+        instruction.operand_c().decode()?,
     ) {
-        (OperandKind::Register, OperandKind::Constant) => (
-            instruction.operand_b().payload(),
-            *constants.get(usize::from(instruction.operand_c().payload()))?,
-        ),
-        (OperandKind::Constant, OperandKind::Register) => (
-            instruction.operand_c().payload(),
-            *constants.get(usize::from(instruction.operand_b().payload()))?,
-        ),
+        (OperandRef::Register(register), OperandRef::Constant(index))
+        | (OperandRef::Constant(index), OperandRef::Register(register)) => {
+            (register, *constants.get(usize::from(index))?)
+        }
         _ => return None,
     };
     let nullish_constant = constant.is_null() || constant.is_undefined();
@@ -51,17 +48,11 @@ pub fn strict_constant_test(
         return None;
     }
     let (register, index) = match (
-        instruction.operand_b().kind()?,
-        instruction.operand_c().kind()?,
+        instruction.operand_b().decode()?,
+        instruction.operand_c().decode()?,
     ) {
-        (OperandKind::Register, OperandKind::Constant) => (
-            instruction.operand_b().payload(),
-            instruction.operand_c().payload(),
-        ),
-        (OperandKind::Constant, OperandKind::Register) => (
-            instruction.operand_c().payload(),
-            instruction.operand_b().payload(),
-        ),
+        (OperandRef::Register(register), OperandRef::Constant(index))
+        | (OperandRef::Constant(index), OperandRef::Register(register)) => (register, index),
         _ => return None,
     };
     let index = usize::from(index);

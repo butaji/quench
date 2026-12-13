@@ -1,6 +1,7 @@
 use super::*;
 use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
+use crate::dispatch_fast::rewrite;
 
 const LEAF_ENTRY_SOURCE: &str = r#"
       function plain(x) { return (x + 1) | 0; }
@@ -81,7 +82,7 @@ fn a_leaf_returning_construction_completes() {
 #[test]
 fn leaf_plan_follows_record_changes() {
     use quench_runtime::vm::engine_types::{
-        LaneRow, LeafReadClass, RecordDraft, SpecializedRegion, set_record_row,
+        LaneRow, LeafReadClass, RecordDraft, SpecializedRegion,
     };
     for feedback in [false, true] {
         let records = SpecializedRegion::new(
@@ -91,13 +92,13 @@ fn leaf_plan_follows_record_changes() {
         let rejected = LeafReadClass::None;
         let accepted = LeafReadClass::ForwardOwnHolder;
         assert_eq!(records.leaf_class(|| rejected), rejected);
-        records.set_row(2, LaneRow::NONE);
+        rewrite::region(&records, 2, LaneRow::NONE);
         assert_eq!(records.leaf_class(|| panic!("unrelated change")), rejected);
-        records.set_row(1, LaneRow::NONE);
+        rewrite::region(&records, 1, LaneRow::NONE);
         assert_eq!(records.leaf_class(|| accepted), accepted);
         assert_eq!(records.leaf_class(|| panic!("unchanged plan")), accepted);
         // SAFETY: the first record belongs to this view and has no live handler references.
-        unsafe { set_record_row(records.base(), records.base(), LaneRow::NONE) };
+        unsafe { rewrite::live(records.base(), records.base(), LaneRow::NONE) };
         assert_eq!(records.leaf_class(|| rejected), rejected);
     }
 }
@@ -114,7 +115,7 @@ fn region_feedback_and_entry_plan_are_disjoint() {
     first.set(OperandKinds::DENSE);
     second.set(OperandKinds::TYPED);
     records.leaf_class(|| LeafReadClass::None);
-    records.set_row(0, LaneRow::NONE);
+    rewrite::region(&records, 0, LaneRow::NONE);
     assert_eq!(first.get(), OperandKinds::DENSE);
     assert_eq!(second.get(), OperandKinds::TYPED);
     assert!(records.operands(records.len()).is_none());

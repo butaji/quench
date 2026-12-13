@@ -10,7 +10,7 @@ use super::readline_rules;
 mod text;
 use text::text_append;
 pub(super) use text::{
-    TEXT, quench_strings_equal, quench_strings_order, quench_text_begin, quench_text_bytes,
+    TEXT, UNDEFINED_WORD, quench_strings_equal, quench_strings_order, string_text, quench_text_begin, quench_text_bytes,
     quench_text_end, quench_text_integer, text_string,
 };
 /// The line feed and carriage return as bytes (`readline_rules::line_ending` over bytes).
@@ -65,6 +65,53 @@ pub unsafe extern "C" fn quench_argument(
     // SAFETY: the caller's contract.
     unsafe { *length = bytes.len() };
     bytes.as_ptr()
+}
+
+unsafe extern "C" {
+    /// The entry's path as a string value, which the image defines (`projection::module::ENTRY_PATH`).
+    static quench_entry_path: u8;
+}
+
+/// `process.argv[index]` as a string value word: a fresh string of the argument's bytes, or `undefined`'s word for
+/// an index that names no element.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_argument_string(index: f64) -> *const u8 {
+    // SAFETY: the image defines the entry's path as a string value.
+    let entry = unsafe { string_text(core::ptr::addr_of!(quench_entry_path)) };
+    let mut length = 0;
+    // SAFETY: `length` is writable; the entry's bytes live as long as the image.
+    let bytes = unsafe { quench_argument(index, &mut length, entry.as_ptr(), entry.len()) };
+    if bytes.is_null() {
+        return UNDEFINED_WORD as *const u8;
+    }
+    text::quench_text_begin();
+    // SAFETY: `quench_argument` gave `length` readable bytes at `bytes`.
+    unsafe { quench_text_bytes(bytes, length) };
+    text_string()
+}
+
+/// The Number of the string value word `string` (`+string`): NaN for `undefined`, 0 for `null`.
+///
+/// # Safety
+/// `string_text`'s contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_string_value_number(string: *const u8) -> f64 {
+    match string as usize {
+        0 => 0.0,
+        UNDEFINED_WORD => f64::NAN,
+        // SAFETY: the caller's contract.
+        _ => super::number_text::parse(unsafe { string_text(string) }),
+    }
+}
+
+/// Appends the text of the string value word `string` to the line.
+///
+/// # Safety
+/// `string_text`'s contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_line_string(string: *const u8) {
+    // SAFETY: the caller's contract.
+    line_append(unsafe { string_text(string) });
 }
 
 /// Reads up to `capacity` bytes of standard input into `buffer` with one `read` call: the byte count,

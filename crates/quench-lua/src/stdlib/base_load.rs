@@ -5,6 +5,11 @@ use crate::compiler::{compile_chunk, compile_chunk_with_custom_env};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 const ARG_LOAD_ENV: usize = 3;
+
+/// The global that binds `load`.
+pub(crate) const LOAD_GLOBAL: &str = "load";
+/// The name `load` gives a chunk when the call names none.
+pub(crate) const LOAD_CHUNK_NAME: &str = "=(load)";
 const ARG_FILE_ENV: usize = 2;
 
 pub(crate) fn host_select(
@@ -49,7 +54,7 @@ pub(crate) fn host_load(
     let chunkname = args
         .get(1)
         .and_then(|&r| extract_lua_bytes(cx, r).ok().flatten())
-        .map_or_else(|| "=(load)".to_owned(), |b| String::from_utf8_lossy(&b).into_owned());
+        .map_or_else(|| LOAD_CHUNK_NAME.to_owned(), |b| String::from_utf8_lossy(&b).into_owned());
     let custom_env = args.get(ARG_LOAD_ENV).copied();
     let compiled = if custom_env.is_some() {
         compile_chunk_with_custom_env(&bytes, &chunkname)

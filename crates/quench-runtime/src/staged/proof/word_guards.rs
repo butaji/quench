@@ -1,6 +1,7 @@
 //! Int32 and Float64 proofs read from a machine word: the interpreter's checked forms, the pair and
 //! exact conversions a stencil or a specializer takes.
 
+use super::super::machine::Staged;
 use super::*;
 
 #[cfg(not(stencil_build))]
@@ -106,9 +107,9 @@ impl<W: Copy> Int32<W> {
         S: NumericStage<Word = W, Cond = W> + super::super::machine::MachineScalar<Word = W>,
     {
         use super::super::machine::{Lane, Relation, Unary};
-        let int = stage.raw_unary(Unary::Narrow(Lane::I32), word);
-        let widened = stage.raw_unary(Unary::SignExtend(Lane::I64), int);
-        let fits = stage.raw_compare(Relation::Equal, widened, word);
+        let int = stage.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
+        let widened = stage.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), int);
+        let fits = stage.raw_compare(Staged::WITNESS, Relation::Equal, widened, word);
         stage.guard(fits, miss)?;
         Some(Int32(int))
     }

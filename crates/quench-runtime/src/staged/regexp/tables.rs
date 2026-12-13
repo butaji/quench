@@ -1,5 +1,6 @@
 //! The emitter's tables over a program's pcs, made once when an emitter starts: each lookup the
 //! emitter makes indexes one of them, so none scans the program.
+use crate::staged::machine::Staged;
 use super::RegexpMachine;
 use quench_bjit::regexp::RESUME_KINDS;
 use quench_regexp::backtrack::Inst;
@@ -31,7 +32,7 @@ impl<M: RegexpMachine> PcTables<M> {
             }
         }
         Self {
-            instructions: plan.insts.iter().map(|_| b.new_block()).collect(),
+            instructions: plan.insts.iter().map(|_| b.new_block(Staged::WITNESS)).collect(),
             marks: vec![None; count],
             looks_ending,
             resume_slots: vec![None; RESUME_KINDS * count],

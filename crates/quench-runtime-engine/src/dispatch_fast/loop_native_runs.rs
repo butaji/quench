@@ -1,6 +1,7 @@
 //! dispatch_fast: loop native runs.
 #![allow(unused_imports)]
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 #[path = "loop_native_runs/jumps.rs"]
 mod jumps;
@@ -278,7 +279,7 @@ pub(super) fn loop_hold_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
     // SAFETY: as `requicken_at`: the record lives in an `UnsafeCell` of the view `base` starts.
     unsafe {
         site.header_row.set(record_row(base, header));
-        set_record_row(base, header, lane_row!(loop_header_miss));
+        rewrite::live(base, header, lane_row!(loop_header_miss));
     }
 }
 
@@ -391,7 +392,7 @@ pub(super) fn loop_release_header_in_lane(base: Ip, header: Ip, site: &LoopSite)
     let held = site.header_row.replace(LaneRow::NONE);
     if held.kind() != RowKind::NONE && held.kind() != RETIRED_HEADER.kind() {
         // SAFETY: the validated site owns this record on the view `base` starts, on this thread.
-        unsafe { set_record_row(base, header, held) };
+        unsafe { rewrite::live(base, header, held) };
     }
 }
 

@@ -144,7 +144,7 @@ pub(crate) fn deliver<const D: u8>(mut s: S, word: u64) -> Out {
 pub(crate) fn deliver_number<const D: u8>(mut s: S, word: u64) -> Out {
     match D {
         PINF.. => {
-            let bits = if is_double(word) { word } else { widen(word) };
+            let bits = if is_double_bits(word) { word } else { widen(word) };
             s.f[(D - PINF) as usize] = f64::from_bits(bits);
             Out::Next(s)
         }

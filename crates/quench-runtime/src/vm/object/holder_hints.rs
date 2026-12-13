@@ -143,7 +143,7 @@ impl Vm {
         } else {
             self.heap.held_other_receiver(object)
         }?;
-        (!(self.proto_mutated_after_nil() && data.has_meta_descriptor())).then_some(data)
+        (!(self.proto_mutated_after_nil() && self.has_metatable(data))).then_some(data)
     }
 
     /// The layout id (`Object::hint_shape`) of any receiver with an object part a hint reads

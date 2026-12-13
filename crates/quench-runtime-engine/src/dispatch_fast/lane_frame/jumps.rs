@@ -90,9 +90,10 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             // A register-constant form's constant is a static fact of the record: it moves into the
             // record's `mode` (zero on an unfused record), which the formed instance reads it from.
             let right = Operand(i.c);
-            let constant = (right.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-                .then(|| unsafe { &*(*cx).constants }.get(usize::from(right.payload())).copied()).flatten();
-            let formable = right.kind() != Some(quench_runtime::bytecode::OperandKind::Constant) || constant.is_some();
+            let constant = right
+                .constant_index()
+                .and_then(|index| unsafe { &*(*cx).constants }.get(usize::from(index)).copied());
+            let formable = right.constant_index().is_none() || constant.is_some();
             // A register tested against a constant `null` or `undefined`: its tag decides it (`Comparison::Nullish`).
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| nullish_jump_row::<BACKWARD>(operator, constant)) {
@@ -196,7 +197,13 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         let step = if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
             let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
             compare_form!(operator);
-            operator.step::<OP>(operation)
+            // A comparison instance's operation is a `CompareJump` by its decode (`compare_jump_with`): its
+            // step is that kind's alone, not every operator's.
+            if const { compares_alone(FLAG) } {
+                operator.step_of::<OP, { quench_runtime::staged::op_kind::COMPARE_JUMP }>(operation)
+            } else {
+                operator.step::<OP>(operation)
+            }
         } else {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);
@@ -226,4 +233,10 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             Step::Unresolved => sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view),
         }
     }
+}
+
+/// Whether a comparison-jump instance with flag `flag` decodes only a `CompareJump` (a nullish, Boolean or
+/// relational flag), so it steps that kind alone.
+const fn compares_alone(flag: u8) -> bool {
+    nullish_flag(flag).is_some() || boolean_flag(flag).is_some() || compare_flag(flag).is_some()
 }

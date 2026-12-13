@@ -17,7 +17,8 @@ use std::collections::HashMap;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
-/// install on (`native_rows::GLOBAL_HOLDERS`), a realm function, or a function's `arguments`.
+/// install on (`native_rows::GLOBAL_HOLDERS`), a realm function, a function's `arguments`, or a host
+/// object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Position {
     Allocation(u32, u32),
@@ -27,21 +28,26 @@ pub enum Position {
     Native(Native),
     /// The `arguments` object of a function's activations.
     Arguments(u32),
+    /// An object of the host the closed program runs in (`abstract_host`).
+    Host(super::abstract_host::HostObject),
 }
 
 /// The cell key of every element of an array site's records: no atom names it, since the atom
 /// table is indexed below its length.
 pub const ELEMENTS: u32 = u32::MAX;
 
+/// The cell key of a Date record's time value (its `[[DateValue]]` slot), which no atom names.
+pub const TIME_VALUE: u32 = u32::MAX - 2;
+
 /// The program's objects as the solve knows them.
 #[derive(Default)]
 pub struct Objects {
     pub(super) cells: HashMap<(Site, u32), Slot>,
-    rounds: HashMap<(Site, u32), u8>,
+    rounds: crate::dataflow::Widening<(Site, u32)>,
     pub(super) links: HashMap<Site, Slot>,
     /// The atoms every record of a site holds as its own from its making on (a literal's shape,
     /// its definitions): a read of one is its own cell's alone.
-    definite: Vec<(Site, u32)>,
+    pub(super) definite: Vec<(Site, u32)>,
     /// The sites whose records code the solve does not see may hold (`Abstract::release`): their
     /// cells read any value.
     pub(super) released: Vec<Site>,
@@ -54,6 +60,8 @@ pub struct Objects {
     /// The atoms `undefined` and `null` name as keys.
     pub(super) nullish: [u32; 2],
     pub(super) length: u32,
+    /// The atom `valueOf`: what a conversion of an object to a Number calls.
+    pub(super) value_of: u32,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
 }
@@ -74,6 +82,7 @@ impl Objects {
         };
         let (prototype, length) = (atom("prototype"), atom("length"));
         let nullish = [atom("undefined"), atom("null")];
+        let value_of = atom("valueOf");
         Self {
             literals: (&program.object_sites)
                 .into_iter()
@@ -82,6 +91,7 @@ impl Objects {
             prototype,
             length,
             nullish,
+            value_of,
             names,
             ..Self::default()
         }
@@ -201,6 +211,20 @@ impl Abstract {
         }
     }
 
+    /// Atoms every record `record`'s sites make holds as its own from its making on: what its
+    /// constructor stores before any other code reaches it (`abstract_program::receiver_prefix`).
+    #[cold]
+    pub(super) fn definite_fields(&mut self, record: Slot, atoms: &[u32]) {
+        for site in self.sites(record.value).to_vec() {
+            for &atom in atoms {
+                if !self.objects.definite.contains(&(site, atom)) {
+                    self.objects.definite.push((site, atom));
+                    self.mark_grown();
+                }
+            }
+        }
+    }
+
     /// A definition of `atom` on a record being made, which every record of its sites then holds.
     #[cold]
     pub fn define(&mut self, record: Slot, atom: u32, value: Slot) {
@@ -257,9 +281,7 @@ impl Abstract {
         if new == old {
             return;
         }
-        let rounds = self.objects.rounds.entry(key).or_default();
-        *rounds += 1;
-        if *rounds > crate::typed_ir::WIDENING_ROUNDS {
+        if self.objects.rounds.visit(key) {
             new = new.widened(old);
         }
         self.objects.cells.insert(key, new);

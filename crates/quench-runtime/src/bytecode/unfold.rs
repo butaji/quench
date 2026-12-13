@@ -17,7 +17,7 @@
 //! covers (a local slot, an environment), or one that passes more arguments than the call has.
 use super::{
     FieldBase, FieldLayout, Function, ImmediateLayout, ImmediateRole, InstructionField, Op,
-    Operand, OperandKind, Register, WideInstruction,
+    Operand, Register, WideInstruction,
 };
 use crate::bitset::BitSet;
 

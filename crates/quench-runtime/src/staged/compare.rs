@@ -203,6 +203,8 @@ fn outcome<S: NumericStage, F: ArithFrame<S>>(
             super::numeric::relation_holds(stage, frame, left, right, relation, domain)
         }
         Comparison::Equality { strict, negated } => {
+            // The edges' facts hold however the pair is decided: by the words here or by the VM after.
+            nullish::refine_equality::<S, F>(frame, [left, right], (strict, negated), negate);
             equality::equality(stage, frame, [left, right], (strict, negated))
         }
         Comparison::ValueEquality { negated } => {

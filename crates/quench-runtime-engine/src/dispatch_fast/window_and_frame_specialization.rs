@@ -1,6 +1,7 @@
 //! dispatch_fast: window and frame specialization.
 use super::*;
 use quench_runtime::bitset::BitSet;
+use crate::dispatch_fast::rewrite;
 
 /// An environment-window record's own immediate and the window's register count.
 #[inline(always)]
@@ -35,7 +36,7 @@ pub(super) fn specialize_environment_window(
     let counts = function.arguments_slot.filter(|_| reads_passed);
     for (pc, row, imm) in window_replacements(function, (decoded, records), scoped, counts)? {
         if let Some(row) = row {
-            records[pc].set_row(row);
+            rewrite::draft(&mut records[pc], row);
         }
         records[pc].operand = LaneOperand { imm };
     }
@@ -133,7 +134,7 @@ pub(super) fn specialize_captures(records: &mut [RecordDraft]) {
         } else {
             continue;
         };
-        record.set_row(row);
+        rewrite::draft(record, row);
     }
 }
 
@@ -162,7 +163,7 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
                     row.kind(),
                 )
             });
-            record.set_row(pair.unwrap_or(row));
+            rewrite::draft(record, pair.unwrap_or(row));
         }
     }
 }
@@ -210,7 +211,7 @@ pub(super) fn specialize_frame_locals(
         ) {
             continue;
         }
-        record.set_row(frame_local_row(load));
+        rewrite::draft(record, frame_local_row(load));
     }
 }
 
@@ -259,9 +260,10 @@ pub(super) fn specialize_returning_operator(
     constants: &[Value],
     record: &mut RecordDraft,
 ) {
-    use quench_runtime::bytecode::OperandKind::Register;
-    let left = instruction.operand_b();
-    if left.kind() != Some(Register) || instruction.numeric_local_target().is_some() {
+    let Some(left) = instruction.operand_b().register_index() else {
+        return;
+    };
+    if instruction.numeric_local_target().is_some() {
         return;
     }
     let Some(constant) = right_constant(instruction, constants) else {
@@ -270,20 +272,16 @@ pub(super) fn specialize_returning_operator(
     let Some(handler) = returning_operator_handler(instruction, constant.as_int().is_some()) else {
         return;
     };
-    record.set_row(handler);
-    record.b = left.payload();
+    rewrite::draft(record, handler);
+    record.b = left;
     record.operand = LaneOperand { constant };
 }
 
 /// The constant that the right operand of `instruction` names in `constants`, where it is a
 /// constant operand.
 fn right_constant(instruction: WideInstruction, constants: &[Value]) -> Option<Value> {
-    use quench_runtime::bytecode::OperandKind::Constant;
-    let right = instruction.operand_c();
-    match right.kind() {
-        Some(Constant) => constants.get(usize::from(right.payload())).copied(),
-        _ => None,
-    }
+    let index = instruction.operand_c().constant_index()?;
+    constants.get(usize::from(index)).copied()
 }
 
 /// The returning row of the arithmetic or relation operator of `instruction`, for a constant right

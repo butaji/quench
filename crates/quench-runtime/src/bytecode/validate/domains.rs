@@ -305,8 +305,9 @@ pub(super) fn numeric_element_load_on_environment_slot(
         && [instruction.operand_b(), instruction.operand_c()]
             .into_iter()
             .any(|operand| {
-                operand.kind() == Some(OperandKind::Local)
-                    && captured.binary_search(&operand.payload()).is_ok()
+                operand
+                    .local_index()
+                    .is_some_and(|slot| captured.binary_search(&slot).is_ok())
             })
 }
 

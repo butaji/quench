@@ -65,7 +65,7 @@ impl Vm {
         key: PropertyKey,
     ) -> Option<&Object> {
         let data = self.proved_read_receiver_data(object, key)?;
-        (!(self.proto_mutated_after_nil() && data.has_meta_descriptor())).then_some(data)
+        (!(self.proto_mutated_after_nil() && self.has_metatable(data))).then_some(data)
     }
 
     #[inline(always)]
@@ -120,7 +120,7 @@ impl Vm {
         let Some(data) = self.heap.ordinary_object(object) else {
             return self.plain_proved_get_past_own(object, key, None);
         };
-        if self.proto_mutated_after_nil() && data.has_meta_descriptor() {
+        if self.proto_mutated_after_nil() && self.has_metatable(data) {
             return self.plain_property_get(object, key);
         }
         let probed = key.key32().map(|key32| {

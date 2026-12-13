@@ -33,7 +33,7 @@ fn a_script_lexical_reaches_the_functions_that_read_it() {
 #[test]
 fn a_script_var_read_holds_undefined_until_stored() {
     let returned =
-        solved_from_script("var k = 2; function read() { return k; } read();", "read").returned;
+        solved_from_script("function read() { return k; } read(); var k = 2; read();", "read").returned;
     assert!(
         !returned.ty.is_subtype(Type::NUMBER)
             && returned
@@ -41,6 +41,13 @@ fn a_script_var_read_holds_undefined_until_stored() {
                 .is_subtype(Type::NUMBER.widen(Type::language(ValueType::Undefined))),
         "read returns {returned:?}"
     );
+}
+
+#[test]
+fn a_script_var_stored_before_every_call_of_its_reader_holds_what_was_stored() {
+    let returned =
+        solved_from_script("var k = 2; function read() { return k; } read();", "read").returned;
+    assert!(returned.ty.is_subtype(Type::NUMBER), "read returns {returned:?}");
 }
 
 #[test]

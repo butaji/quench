@@ -47,11 +47,11 @@ fn skips_append_when_chunk_is_null(
     quench_runtime::staged::compare_jump(branch.op())
         && branch.binary_operator_field() == STRICT_INEQUALITY_OPERATOR
         && branch.operand_b().register_index() == Some(CHUNK_PARAMETER)
-        && branch.operand_c().kind() == Some(quench_runtime::bytecode::OperandKind::Constant)
-        && matches!(
-            constants.get(usize::from(branch.operand_c().payload())),
-            Some(quench_runtime::bytecode::Constant::Null)
-        )
+        && branch
+            .operand_c()
+            .constant_index()
+            .and_then(|index| constants.get(usize::from(index)))
+            .is_some_and(|constant| matches!(constant, quench_runtime::bytecode::Constant::Null))
         && branch.jump_target() as usize == RESULT_PC
 }
 

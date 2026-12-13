@@ -15,7 +15,9 @@ pub(super) fn native_interrupt_pointer(
     } else {
         CONTEXT_INTERRUPT
     };
-    object_slots::emit(builder).raw_load(
+    let mut stage = object_slots::emit(builder);
+    quench_runtime::staged::emitted_words::load(
+        &mut stage,
         quench_runtime::staged::machine::Lane::I64,
         invariant(),
         context,

@@ -9,9 +9,21 @@ use super::instance_context::{InstanceContext, NativeRoots, SWITCHED};
 use super::{CONTEXT_NATIVE_ROOTS, CallContext, Emitter, Vm, invariant, refresh_memory_length};
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
-use quench_runtime::staged::machine::{MachineAccess, MachineFlow, MachineStage};
+use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
-use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
+use quench_runtime::staged::wasm_instance_rules::{self as rules, SwitchLayout};
+
+/// The offsets of the record and the context the switch reads and writes.
+const LAYOUT: SwitchLayout = SwitchLayout {
+    abi: InstanceContext::ABI,
+    table: InstanceContext::TABLE,
+    environment: InstanceContext::ENV,
+    memory_base: InstanceContext::MEMORY_BASE,
+    roots: CONTEXT_NATIVE_ROOTS,
+    root_depth: NativeRoots::DEPTH,
+    root_capacity: NativeRoots::CAPACITY,
+    root_slots: NativeRoots::SLOTS,
+};
 
 /// The width of a switched field's machine type.
 fn field_width(ty: ir::Type) -> Width {
@@ -37,20 +49,21 @@ impl Emitter<'_, '_> {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
         let abi = self.constant(Width::I64, self.memory.word() as i64);
-        let published = self.load_word(Width::I64, flags, record, InstanceContext::ABI);
-        let same_abi = self.operate(Binary::Equal, Width::I64, published, abi);
-        let roots = self.load_word(Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
-        let depth = self.load_word(Width::I64, flags, roots, NativeRoots::DEPTH);
-        let capacity = self.load_word(Width::I64, flags, roots, NativeRoots::CAPACITY);
-        let room = self.operate(Binary::LessUnsigned, Width::I64, depth, capacity);
-        let usable = self.operate(Binary::And, Width::I32, same_abi, room);
         let lookup = self.body.core.builder.create_block();
-        self.branch_if(usable, (lookup, &[]), (slow, &[]));
-        self.enter(lookup);
-        let table = self.load_word(Width::I64, flags, record, InstanceContext::TABLE);
+        rules::foreign_room(
+            self,
+            LAYOUT,
+            record,
+            context,
+            abi,
+            (flags, invariant()),
+            (lookup, slow),
+        );
+        rules::enter(self, lookup);
+        let table = rules::load_word(self, Width::I64, flags, record, LAYOUT.table);
         let body = self.entry_body(table, entry, slow);
         let status = self.call_in_instance(record, body, signature, buffers);
-        self.goto(done, &[status]);
+        rules::goto(self, done, &[status]);
     }
 
     /// The call of `body` with the context switched to the instance at `record` and restored
@@ -64,54 +77,23 @@ impl Emitter<'_, '_> {
     ) -> ir::Value {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
-        let mut saved = Vec::with_capacity(SWITCHED.len());
-        for (at, _, ty) in SWITCHED {
-            saved.push(self.load_word(field_width(*ty), flags, context, *at));
-        }
-        for (at, from, ty) in SWITCHED {
-            let word = self.load_word(field_width(*ty), flags, record, *from);
-            self.store_word(flags, word, context, *at);
-        }
-        let base = self.load_word(Width::I64, flags, record, InstanceContext::MEMORY_BASE);
+        let switched: Vec<(i32, i32, Width)> = SWITCHED
+            .iter()
+            .map(|(at, from, ty)| (*at, *from, field_width(*ty)))
+            .collect();
+        let leaf = crate::compiled::slow_paths::EngineSlowPath::SwitchedMemoryLength;
         // The record's length is the one its code was last published with: the memory may have
         // grown since (TOD-1790), so the length is read from the memory itself on the way in,
         // and again on the way out, as the callee may have grown a memory the caller shares.
-        let leaf = crate::compiled::slow_paths::EngineSlowPath::SwitchedMemoryLength;
-        let length = self.call_leaf(leaf, &[context]);
-        let depth = self.push_root(record);
+        let (saved, base, length) = rules::switch_in(
+            self, LAYOUT, &switched, leaf, context, record, flags,
+        );
+        let depth = rules::push_root(self, LAYOUT, context, record, (flags, invariant()));
         let length = self.memory.length.then_some(length);
         let status = self.call_body(body, signature, buffers, (base, length));
-        self.pop_root(depth);
-        for ((at, _, _), word) in SWITCHED.iter().zip(saved) {
-            self.store_word(flags, word, context, *at);
-        }
-        self.call_leaf(leaf, &[context]);
+        rules::pop_root(self, LAYOUT, context, (flags, invariant()), depth);
+        rules::restore_in(self, &switched, leaf, context, flags, saved);
         status
-    }
-
-    /// Holds the environment of the instance at `record` in the native roots: the depth before.
-    fn push_root(&mut self, record: ir::Value) -> ir::Value {
-        let context = self.body.core.context;
-        let flags = MemFlagsData::trusted();
-        let roots = self.load_word(Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
-        let depth = self.load_word(Width::I64, flags, roots, NativeRoots::DEPTH);
-        let environment = self.load_word(Width::I64, flags, record, InstanceContext::ENV);
-        let slots = self.load_word(Width::I64, flags, roots, NativeRoots::SLOTS);
-        let size = self.constant(Width::I64, size_of::<quench_runtime::Value>() as i64);
-        let offset = self.operate(Binary::Multiply, Width::I64, depth, size);
-        let slot = self.operate(Binary::Add, Width::I64, slots, offset);
-        self.store_word(flags, environment, slot, 0);
-        let one = self.constant(Width::I64, 1);
-        let deeper = self.operate(Binary::Add, Width::I64, depth, one);
-        self.store_word(flags, deeper, roots, NativeRoots::DEPTH);
-        depth
-    }
-
-    /// Releases the roots held since the depth `depth`.
-    fn pop_root(&mut self, depth: ir::Value) {
-        let context = self.body.core.context;
-        let roots = self.load_word(Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
-        self.store_word(MemFlagsData::trusted(), depth, roots, NativeRoots::DEPTH);
     }
 }
 

@@ -50,7 +50,7 @@ impl Vm {
     ) -> Result<bool, JsError> {
         if self.heap.array(object).is_some_and(|array| {
             index < array.origin()
-                || (array.has_meta_descriptor()
+                || (self.has_metatable(array)
                     && self
                         .raw_meta_hook(object, super::MetaHook::NewIndex)
                         .is_some()

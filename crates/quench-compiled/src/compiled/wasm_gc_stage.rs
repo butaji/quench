@@ -14,6 +14,7 @@
 
 use super::wasm_stage::infallible;
 use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
+use quench_runtime::staged::emitted_words;
 #[path = "wasm_gc_stage/helpers.rs"]
 mod helpers;
 
@@ -29,9 +30,7 @@ use cranelift_codegen::ir::MemFlagsData;
 use quench_runtime::WasmTypes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;
-use quench_runtime::staged::machine::{
-    Extend, Lane, MachineAccess, MachineFlow, MachineScalar, MachineStage, Relation,
-};
+use quench_runtime::staged::machine::{Lane, MachineStage, Relation};
 use quench_runtime::staged::value_encoding::{
     DIRECT_WASM_GC_HANDLE_BITS, HEAP_FAMILY_MASK, TAG_HEAP,
 };
@@ -40,6 +39,7 @@ use quench_runtime::staged::wasm_gc::{
     Aggregate, GcOp, GcStep, WasmGc, array_length, field_read, field_write, non_null,
     reference_cast,
 };
+use quench_runtime::staged::wasm_gc_rules as rules;
 use quench_runtime::tier_surface::WasmGcRecord;
 use quench_runtime::vm::wasm_gc::stage::HeapStage;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
@@ -75,7 +75,8 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn is_object(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcIsObject,
             &[context, reference],
         )
@@ -83,7 +84,8 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn field_slot(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot,
             &[context, reference, index],
         )
@@ -121,7 +123,8 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn field_slot_for_write(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcFieldSlotForWrite,
             &[context, reference, index],
         )
@@ -129,7 +132,8 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn field_count(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcFieldCount,
             &[context, reference],
         )
@@ -138,33 +142,24 @@ impl WasmGc for Emitter<'_, '_> {
     /// One load of the field's storage, zero-extended to the word: the field's static type says
     /// what the bits are, so no callout, box or tag test stands between the slot and the value.
     fn read_slot(&mut self, slot: ir::Value, field: GcField) -> ir::Value {
-        match field_lane(field) {
-            Lane::I64 => self.raw_load(Lane::I64, MemFlagsData::trusted(), slot, 0),
-            cell => self.raw_load_extended(
-                cell,
-                Extend::Zero,
-                Lane::I64,
-                MemFlagsData::trusted(),
-                slot,
-                0,
-            ),
-        }
+        rules::read_field(self, field_lane(field), MemFlagsData::trusted(), slot)
     }
 
     /// One store of the word's low bits to the field's storage.
     fn write_slot(&mut self, slot: ir::Value, field: GcField, value: ir::Value) {
-        self.raw_store(
+        rules::write_field(
+            self,
             field_lane(field),
             MemFlagsData::trusted(),
-            (value, false),
+            value,
             slot,
-            0,
         );
     }
 
     fn array_mutable(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcArrayMutable,
             &[context, reference],
         )
@@ -172,7 +167,8 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn storage_admits(&mut self, source: ir::Value, destination: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcStorageAdmits,
             &[context, source, destination],
         )
@@ -185,7 +181,8 @@ impl WasmGc for Emitter<'_, '_> {
         extent: ir::Value,
     ) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcFieldsExceed,
             &[context, reference, index, extent],
         )
@@ -199,7 +196,8 @@ impl WasmGc for Emitter<'_, '_> {
         value: ir::Value,
     ) {
         let context = self.body.core.context;
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcFillFields,
             &[context, reference, index, extent, value],
         );
@@ -215,7 +213,8 @@ impl WasmGc for Emitter<'_, '_> {
     ) {
         let context = self.body.core.context;
         let arguments = [context, destination, output, source, input, extent];
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcCopyFields,
             &arguments,
         );
@@ -231,7 +230,8 @@ impl WasmGc for Emitter<'_, '_> {
     ) -> ir::Value {
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(target.tag()));
-        self.call_leaf(
+        rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcAdmits,
             &[context, reference, tag],
         )
@@ -246,17 +246,18 @@ impl WasmGc for Emitter<'_, '_> {
             self.body.core.builder.create_block(),
         );
         self.body.core.builder.set_cold_block(reject);
-        self.branch_if(flag, (reject, &[]), (next, &[]));
-        self.enter(reject);
+        rules::branch_if(self, flag, (reject, &[]), (next, &[]));
+        rules::enter(self, reject);
         let message = self.constant(Width::I64, reason.as_ptr() as usize as i64);
         let length = self.constant(Width::I64, reason.len() as i64);
-        let status = self.call_leaf(
+        let status = rules::call_leaf(
+            self,
             crate::compiled::slow_paths::EngineSlowPath::GcReject,
             &[context, message, length],
         );
         self.propagate(status);
-        self.goto(next, &[]);
-        self.enter(next);
+        rules::goto(self, next, &[]);
+        rules::enter(self, next);
         Ok(())
     }
 }
@@ -265,7 +266,8 @@ impl Emitter<'_, '_> {
     /// The base of the Wasm GC record range the context names, loaded trusted.
     fn gc_record_base(&mut self) -> ir::Value {
         let context = self.body.core.context;
-        self.raw_load(
+        emitted_words::load(
+            self,
             Lane::I64,
             MemFlagsData::trusted(),
             context,
@@ -291,7 +293,13 @@ impl Emitter<'_, '_> {
         let offset = self.operate(Binary::Multiply, Width::I64, id, record_size);
         let record = self.operate(Binary::Add, Width::I64, base, offset);
         let payload_offset = NATIVE_WASM_GC_LAYOUT.payload_offset as i32;
-        self.raw_load(Lane::I64, MemFlagsData::trusted(), record, payload_offset)
+        emitted_words::load(
+            self,
+            Lane::I64,
+            MemFlagsData::trusted(),
+            record,
+            payload_offset,
+        )
     }
 
     /// The address of element `index` of the array whose payload is `payload`: the length word leads
@@ -303,15 +311,15 @@ impl Emitter<'_, '_> {
         index: ir::Value,
         field: GcField,
     ) -> ir::Value {
-        let length = self.raw_load(Lane::I64, MemFlagsData::trusted(), payload, 0);
-        let within = self.raw_compare(Relation::UnsignedLess, index, length);
+        let length = emitted_words::load(self, Lane::I64, MemFlagsData::trusted(), payload, 0);
+        let within = emitted_words::compare(self, Relation::UnsignedLess, index, length);
         let element_size = self.constant(Width::I64, field.size() as i64);
         let scaled = self.operate(Binary::Multiply, Width::I64, index, element_size);
         let first = self.constant(Width::I64, ARRAY_LENGTH_BYTES as i64);
         let elements = self.operate(Binary::Add, Width::I64, payload, first);
         let element = self.operate(Binary::Add, Width::I64, elements, scaled);
         let absent = self.constant(Width::I64, 0);
-        self.raw_select(within, element, absent)
+        emitted_words::select(self, within, element, absent)
     }
 }
 

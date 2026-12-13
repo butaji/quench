@@ -162,6 +162,19 @@ fn parse_error_level(cx: &mut NativeContext<'_>, arg: Option<RootId>) -> Result<
         .ok_or_else(|| bad_arg(cx, "error", ARG_2, "number expected"))
 }
 
+/// The location `error` puts before a message raised at `line` of chunk `source` (lua5.4 `luaL_where`): the chunk's
+/// short name, then the line.
+pub fn error_location(source: &str, line: u32) -> String {
+    let short_src = if let Some(s) = source.strip_prefix('=') {
+        s.to_owned()
+    } else if let Some(s) = source.strip_prefix(crate::FILE_CHUNK_PREFIX) {
+        s.to_owned()
+    } else {
+        format!("[string \"{source}\"]")
+    };
+    format!("{short_src}:{line}: ")
+}
+
 fn prefix_error_location(cx: &mut NativeContext<'_>, err: RootId, level: usize) -> Result<RootId, RootedError> {
     let Some((src, line, _)) = cx.caller_source_location(level) else {
         return Ok(err);
@@ -169,14 +182,7 @@ fn prefix_error_location(cx: &mut NativeContext<'_>, err: RootId, level: usize) 
     let Some(msg_bytes) = extract_lua_bytes(cx, err)? else {
         return Ok(err);
     };
-    let short_src = if let Some(s) = src.strip_prefix('=') {
-        s.to_owned()
-    } else if let Some(s) = src.strip_prefix('@') {
-        s.to_owned()
-    } else {
-        format!("[string \"{src}\"]")
-    };
-    let prefix = format!("{short_src}:{line}: ");
+    let prefix = error_location(&src, line);
     let mut out = Vec::with_capacity(prefix.len() + msg_bytes.len());
     out.extend_from_slice(prefix.as_bytes());
     out.extend_from_slice(&msg_bytes);

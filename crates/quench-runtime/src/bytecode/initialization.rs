@@ -6,7 +6,7 @@
 use crate::bitset::BitSet;
 
 use super::{
-    ControlEdge, Function, ImmediateRole, InstructionField, Operand, OperandKind, Superinstruction,
+    ControlEdge, Function, ImmediateRole, InstructionField, Operand, Superinstruction,
     Traits, WideInstruction,
 };
 
@@ -427,8 +427,8 @@ fn accesses(
     for &field in InstructionField::ALL {
         if instruction.op().field_layout(field).holds_operand() {
             let operand = Operand(instruction.field_value(field));
-            if operand.kind() == Some(OperandKind::Local) {
-                access(usize::from(operand.payload()), Access::Read);
+            if let Some(slot) = operand.local_index() {
+                access(usize::from(slot), Access::Read);
             }
         }
     }

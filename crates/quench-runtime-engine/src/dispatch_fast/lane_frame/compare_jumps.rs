@@ -1,6 +1,7 @@
 //! The comparison jump's instances: the formed, proven and guarded rows, and the instance lookup.
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 
 /// The operand pair of comparison jump instance `FLAG`'s record (`row_operands`), its constant from
 /// the record's `mode` where the instance fixes a register and a constant (`compare_operands`).
@@ -87,16 +88,16 @@ pub(super) fn proven_compare_of<const BACKWARD: bool>(
     constants: &[Value],
     proven: impl Fn(Operand) -> bool,
 ) -> Option<(LaneRow, LaneRow)> {
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
+    use quench_runtime::bytecode::OperandKind::Register;
     let (entry, left, right) = formed_compare_of(record)?;
     if left.kind() != Some(Register) || !proven(left) {
         return None;
     }
     let operator = FORMED_COMPARISONS[entry];
-    let (form, mode) = match right.kind() {
-        Some(Register) if proven(right) => (0, 0),
-        Some(Constant) => {
-            let constant = constants.get(usize::from(right.payload()))?;
+    let (form, mode) = match right.decode() {
+        Some(OperandRef::Register(_)) if proven(right) => (0, 0),
+        Some(OperandRef::Constant(index)) => {
+            let constant = constants.get(usize::from(index))?;
             constant.as_int()?;
             (1, constant.to_bits())
         }

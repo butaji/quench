@@ -1,6 +1,7 @@
 //! dispatch_fast: loop site installation.
 #![allow(unused_imports)]
 use super::*;
+use crate::dispatch_fast::rewrite;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::engine_types::{LoopRefusal, LoopSiteCounters};
 
@@ -358,7 +359,7 @@ fn set_enclosing(sites: &[LoopSite]) {
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
 fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
-    jump.set_row(loop_jump_row());
+    rewrite::draft(jump, loop_jump_row());
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     hook_header(header, site);
@@ -379,7 +380,7 @@ const PARKED: u32 = u32::MAX;
 /// never ends, and the header's `call_link` left to the loop's kernel (`install_loop_kernels`). The
 /// jump row takes the jump until the site is unparked (`unpark_loop_site`).
 fn park_loop_site(jump: &mut RecordDraft, site: &LoopSite) {
-    jump.set_row(loop_jump_row());
+    rewrite::draft(jump, loop_jump_row());
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     site.needed.set(PARKED);

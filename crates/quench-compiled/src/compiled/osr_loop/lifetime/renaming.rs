@@ -2,6 +2,7 @@
 //! instructions naming them (`admit_lifetime_roles`).
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 
 impl Renaming {
     /// The renaming of `flow`'s webs, and its canonical instructions: the webs' identities, or `None`
@@ -74,9 +75,9 @@ impl Renaming {
             FieldLayout::Register => self.read(pc, raw)?,
             FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
                 let operand = Operand(raw);
-                match operand.kind()? {
-                    OperandKind::Register => Operand::register(self.read(pc, operand.payload())?).0,
-                    OperandKind::Constant => raw,
+                match operand.decode()? {
+                    OperandRef::Register(register) => Operand::register(self.read(pc, register)?).0,
+                    OperandRef::Constant(_) => raw,
                     _ => return None,
                 }
             }

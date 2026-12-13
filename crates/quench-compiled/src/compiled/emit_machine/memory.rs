@@ -1,6 +1,7 @@
 //! The memory family of the machine: `MachineAccess` as Cranelift loads, stores and calls. An
 //! `Access` of Wasm memory is a lane, an extension and a result lane over the primitives.
 
+use quench_runtime::staged::machine::Staged;
 use super::super::{Kind, scalar_ir};
 use super::{Builds, machine_type, of_in_lane};
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
@@ -49,15 +50,15 @@ crate::compiled::emit_machine::for_each_builder!(MachineAccess {
     type Slot = ir::StackSlot;
     type Symbol = ir::GlobalValue;
 
-    fn raw_load(&mut self, lane: Lane, flags: MemFlagsData, base: ir::Value, offset: i32) -> ir::Value {
+    fn raw_load(&mut self, _staged: Staged, lane: Lane, flags: MemFlagsData, base: ir::Value, offset: i32) -> ir::Value {
         self.function_builder().ins().load(machine_type(lane), flags, base, offset)
     }
 
-    fn raw_load_extended(&mut self, from: Lane, extend: Extend, to: Lane, flags: MemFlagsData, base: ir::Value, offset: i32) -> ir::Value {
+    fn raw_load_extended(&mut self, _staged: Staged, from: Lane, extend: Extend, to: Lane, flags: MemFlagsData, base: ir::Value, offset: i32) -> ir::Value {
         extended_load(self.function_builder(), (from, extend, to), flags, (base, offset))
     }
 
-    fn raw_store(&mut self, lane: Lane, flags: MemFlagsData, (value, private): (ir::Value, bool), base: ir::Value, offset: i32) {
+    fn raw_store(&mut self, _staged: Staged, lane: Lane, flags: MemFlagsData, (value, private): (ir::Value, bool), base: ir::Value, offset: i32) {
         let builder = self.function_builder();
         let wide = builder.func.dfg.value_type(value) == types::I64;
         // A byte (a boolean's condition) is stored as it is.
@@ -73,63 +74,63 @@ crate::compiled::emit_machine::for_each_builder!(MachineAccess {
         if private { builder.func.private_stores.push(store); }
     }
 
-    fn raw_atomic_load(&mut self, lane: Lane, flags: MemFlagsData, base: ir::Value) -> ir::Value {
+    fn raw_atomic_load(&mut self, _staged: Staged, lane: Lane, flags: MemFlagsData, base: ir::Value) -> ir::Value {
         self.function_builder().ins().atomic_load(machine_type(lane), flags, base)
     }
 
-    fn stack_pointer(&mut self) -> ir::Value {
+    fn stack_pointer(&mut self, _staged: Staged) -> ir::Value {
         self.function_builder().ins().get_stack_pointer(types::I64)
     }
 
-    fn load_access(&mut self, access: Access, flags: MemFlagsData, address: ir::Value) -> ir::Value {
+    fn load_access(&mut self, staged: Staged, access: Access, flags: MemFlagsData, address: ir::Value) -> ir::Value {
         let kind = Kind::of(access.ty).expect("a scalar access");
         let (cell, result) = (cell_lane(access.bytes), of_in_lane(kind.ir()));
         // A float, or a cell as wide as its integer, loads straight into its view.
         if access.ty != kind.integer() || cell == result {
-            return self.raw_load(of_in_lane(scalar_ir(access.ty)), flags, address, 0);
+            return self.raw_load(staged, of_in_lane(scalar_ir(access.ty)), flags, address, 0);
         }
         let extend = if access.signed { Extend::Sign } else { Extend::Zero };
-        self.raw_load_extended(cell, extend, result, flags, address, 0)
+        self.raw_load_extended(staged, cell, extend, result, flags, address, 0)
     }
 
-    fn store_access(&mut self, access: Access, flags: MemFlagsData, address: ir::Value, value: ir::Value) {
-        self.raw_store(cell_lane(access.bytes), flags, (value, false), address, 0);
+    fn store_access(&mut self, staged: Staged, access: Access, flags: MemFlagsData, address: ir::Value, value: ir::Value) {
+        self.raw_store(staged, cell_lane(access.bytes), flags, (value, false), address, 0);
     }
 
-    fn call_words(&mut self, target: CallTarget<ir::Value>, arguments: &[ir::Value]) -> ir::Value {
+    fn call_words(&mut self, staged: Staged, target: CallTarget<ir::Value>, arguments: &[ir::Value]) -> ir::Value {
         let parameters = smallvec::SmallVec::<[Lane; 8]>::from_elem(Lane::I64, arguments.len());
-        self.call_lanes(target, (&parameters[..], Lane::I64), arguments)
+        self.call_lanes(staged, target, (&parameters[..], Lane::I64), arguments)
     }
 
-    fn call_lanes(&mut self, target: CallTarget<ir::Value>, (parameters, result): (&[Lane], Lane), arguments: &[ir::Value]) -> ir::Value {
+    fn call_lanes(&mut self, staged: Staged, target: CallTarget<ir::Value>, (parameters, result): (&[Lane], Lane), arguments: &[ir::Value]) -> ir::Value {
         let call_conv = self.callout_call_conv();
         let builder = self.function_builder();
         let parameters: Vec<ir::Type> = parameters.iter().map(|lane| machine_type(*lane)).collect();
         let signature = crate::compiled::call_signature::typed_signature(call_conv, &parameters, &[machine_type(result)]);
         let signature = quench_runtime::vm::jit_backend::signature_ref(builder.func, signature);
-        self.call_signature(signature, target, arguments)[0]
+        self.call_signature(staged, signature, target, arguments)[0]
     }
 
-    fn call_function(&mut self, target: ir::FuncRef, arguments: &[ir::Value]) -> Vec<ir::Value> {
+    fn call_function(&mut self, _staged: Staged, target: ir::FuncRef, arguments: &[ir::Value]) -> Vec<ir::Value> {
         let builder = self.function_builder();
         let call = builder.ins().call(target, arguments);
         builder.inst_results(call).to_vec()
     }
 
 
-    fn symbol_address(&mut self, symbol: ir::GlobalValue) -> ir::Value {
+    fn symbol_address(&mut self, _staged: Staged, symbol: ir::GlobalValue) -> ir::Value {
         self.function_builder().ins().symbol_value(types::I64, symbol)
     }
 
-    fn slot_address(&mut self, slot: ir::StackSlot, offset: i32) -> ir::Value {
+    fn slot_address(&mut self, _staged: Staged, slot: ir::StackSlot, offset: i32) -> ir::Value {
         self.function_builder().ins().stack_addr(types::I64, slot, offset)
     }
 
-    fn slot_store(&mut self, slot: ir::StackSlot, lane: Lane, value: ir::Value, offset: i32) {
+    fn slot_store(&mut self, _staged: Staged, slot: ir::StackSlot, lane: Lane, value: ir::Value, offset: i32) {
         self.function_builder().ins().stack_store(machine_type(lane), value, slot, offset);
     }
 
-    fn call_signature(&mut self, signature: ir::SigRef, target: CallTarget<ir::Value>, arguments: &[ir::Value]) -> Vec<ir::Value> {
+    fn call_signature(&mut self, _staged: Staged, signature: ir::SigRef, target: CallTarget<ir::Value>, arguments: &[ir::Value]) -> Vec<ir::Value> {
         let builder = self.function_builder();
         let call = builder.ins().call_indirect(signature, target.word(), arguments);
         builder.inst_results(call).to_vec()

@@ -9,7 +9,7 @@ row_table! {
     (ArrayPrototype, "pop", ArrayPop, 0, LANE_METHOD, ELEMENT_OUT),
     (ArrayPrototype, "slice", ArraySlice, 2),
     (ArrayPrototype, "includes", ArrayIncludes, 1),
-    (ArrayPrototype, "join", ArrayJoin, 1),
+    (ArrayPrototype, "join", ArrayJoin, 1, JOINS),
     (ArrayPrototype, "concat", ArrayConcat, 1),
     (ArrayPrototype, "flat", ArrayFlat, 0),
     (ArrayPrototype, "reverse", ArrayReverse, 0),

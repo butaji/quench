@@ -23,7 +23,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
 use crate::typed_ir::Representation;
-use crate::words::{int_word, is_double, is_int};
+use crate::words::{int_bits, is_double_bits, is_int_bits};
 
 /// The table of array records the dispatch payload holds, where one is reserved.
 #[inline(always)]
@@ -185,7 +185,7 @@ impl Places {
         let offset = stage_site(stage);
         let record = word_at(payload(&self.s), JS_STEP_LOOP_ENTRY);
         let length = entry::entry_word(stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
-        Some((int_word(length as u32 as i32), Representation::Tagged))
+        Some((int_bits(length as u32 as i32), Representation::Tagged))
     }
 
     /// `Frame::array_append`: appends the Number `value` to the array in `array` where its backing
@@ -198,7 +198,7 @@ impl Places {
         array: Register,
         value: u64,
     ) -> Option<()> {
-        if !(is_int(value) || is_double(value)) {
+        if !(is_int_bits(value) || is_double_bits(value)) {
             return None;
         }
         let records = record_table(payload(&self.s))?;

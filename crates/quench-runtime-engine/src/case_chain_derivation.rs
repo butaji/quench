@@ -7,6 +7,7 @@
 //! matches. An initialized `const` global keeps its value, so a table read in the realm a body
 //! runs in stays exact; the binding keeps the value alive, so no other value takes its bits.
 use super::*;
+use crate::dispatch_fast::rewrite;
 use quench_runtime::bytecode::{Atom, REGISTER_MASK};
 use quench_runtime::compile::liveness::{RegisterMasks, register_dead};
 use quench_runtime::staged::meaning::performed;
@@ -302,7 +303,7 @@ pub(crate) fn install_case_chains(
             chain.original.set(records[head].row());
             let chain = Box::new(chain);
             records[head].mode = std::ptr::from_ref::<CaseChain>(&chain) as u64;
-            records[head].set_row(lane_row!(case_chain_head));
+            rewrite::draft(&mut records[head], lane_row!(case_chain_head));
             chains.push(chain);
         }
         head = end;

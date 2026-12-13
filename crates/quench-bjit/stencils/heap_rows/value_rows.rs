@@ -18,7 +18,7 @@ fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
         frame.s,
         step_char_code_at_of(&mut stage, (strings, base), index, ())
     );
-    deliver::<D>(frame.s, int_word(unit as u32 as i32))
+    deliver::<D>(frame.s, int_bits(unit as u32 as i32))
 }
 
 /// `parseInt` of the flat string in the frame slot at hole 1, in radix 10: the int32 `parse_int::decimal_int32_row` answers over its
@@ -30,7 +30,7 @@ fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
     let base = frame.read(&mut stage, LEFT);
     let strings = word_at(payload, JS_STEP_STRING_RECORD_BASE);
     let value = need!(frame.s, step_parse_int_of(&mut stage, (strings, base), ()));
-    deliver::<D>(frame.s, int_word(value))
+    deliver::<D>(frame.s, int_bits(value))
 }
 
 

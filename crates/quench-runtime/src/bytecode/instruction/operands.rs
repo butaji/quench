@@ -30,9 +30,11 @@ impl WideInstruction {
             .copied()
             .filter_map(move |field| {
                 let operand = Operand(self.field_value(field));
-                (self.op().field_layout(field).holds_operand()
-                    && operand.kind() == Some(super::super::OperandKind::Local))
-                .then(|| operand.payload())
+                self.op()
+                    .field_layout(field)
+                    .holds_operand()
+                    .then(|| operand.local_index())
+                    .flatten()
             });
         immediate
             .into_iter()

@@ -7,9 +7,10 @@ use super::{Analysis, AnalysisState, Emitter, Kind, Slot, eager_unreachable_admi
 use cranelift_codegen::ir;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::{MachineFlow, MachineStage};
+use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_flow::{Flow, Leave};
+use quench_runtime::staged::wasm_instance_rules as rules;
 use std::ops::RangeInclusive;
 
 impl Emitter<'_, '_> {
@@ -30,7 +31,7 @@ impl Emitter<'_, '_> {
             Leave::Table(entries) => self.table(function, pc, instruction.a(), entries),
             Leave::Trap(trap) => {
                 let block = self.trap_block(trap);
-                self.goto(block, &[]);
+                rules::goto(self, block, &[]);
             }
             Leave::Return => self.return_register(instruction.a()),
         }
@@ -75,7 +76,7 @@ impl Emitter<'_, '_> {
             .collect();
         let table = ir::JumpTableData::new(default, &cases);
         let table = self.body.core.builder.create_jump_table(table);
-        self.dispatch(selector, table);
+        rules::dispatch(self, selector, table);
     }
 
     /// Returns the function's result, read from `register`, with the success status.
@@ -85,7 +86,7 @@ impl Emitter<'_, '_> {
         if let Some(ty) = self.plan.result {
             values.push(self.read(register, Kind::of(ty).expect("planned")));
         }
-        self.leave(&values);
+        rules::leave(self, &values);
     }
 }
 

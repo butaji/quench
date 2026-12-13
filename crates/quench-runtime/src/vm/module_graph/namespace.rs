@@ -206,7 +206,7 @@ impl Vm {
         let mut bindings = Vec::new();
         for (name, value) in exports {
             let value = match value {
-                StaticModuleValue::Constant { value, .. } => self.module_static_value(value),
+                StaticModuleValue::Constant { value, .. } => self.materialize_constant(&value),
                 StaticModuleValue::Cached(value) => value,
                 StaticModuleValue::ModuleSource(value) => value,
                 StaticModuleValue::Binding {
@@ -319,19 +319,5 @@ impl Vm {
             object.set_extensible(false);
         }
         Ok(namespace)
-    }
-
-    pub(in crate::vm) fn module_static_value(&mut self, constant: Constant) -> Value {
-        if let Some(value) = self.scalar_constant_value(&constant) {
-            return value;
-        }
-        match constant {
-            Constant::WasmBits64(bits) => self.encode_bits64(bits),
-            Constant::WasmV128(bits) => self.heap.alloc_v128(bits),
-            Constant::String(value) => self.heap.alloc_string(JsString::from_shared_text(&value)),
-            Constant::StringUnits(value) => self.heap.alloc_string(JsString::from_units(&value)),
-            Constant::BigInt(value) => self.heap.alloc(Cell::bigint(*value)),
-            _ => unreachable!("scalar constants handled above"),
-        }
     }
 }

@@ -1,7 +1,7 @@
 use super::{
     ConstructArguments, Effects, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
     ImmediateRole, InstructionField, Op, Operand, REGISTER_MASK, RETURN_REGISTER, Register,
-    RegisterWindow, ResultLayout, SET_THIS_REGISTER,
+    RegisterWindow, ResultLayout, SET_THIS_REGISTER, Traits,
 };
 
 #[macro_use]
@@ -26,6 +26,36 @@ const WORD_FIELD_MASK: u64 = u16::MAX as u64;
 const WORD_FIELD_A: u32 = 1;
 const WORD_FIELD_B: u32 = 2;
 const WORD_FIELD_C: u32 = 3;
+
+/// The registers an instruction writes (`written_registers`), read off the instruction at once: each field's
+/// register and a `yield*` pair (`single`), then a register fill's window. Plain data, so a caller's loop over it
+/// compiles to straight-line reads, not a chain of adapters.
+pub struct WrittenRegisters {
+    single: [Option<Register>; WrittenRegisters::SINGLE],
+    next: usize,
+    fill: core::ops::Range<Register>,
+}
+
+impl WrittenRegisters {
+    /// One register per instruction field, then the two of a register pair.
+    const SINGLE: usize = InstructionField::ALL.len() + 2;
+}
+
+impl Iterator for WrittenRegisters {
+    type Item = Register;
+
+    #[inline]
+    fn next(&mut self) -> Option<Register> {
+        while self.next < Self::SINGLE {
+            let register = self.single[self.next];
+            self.next += 1;
+            if register.is_some() {
+                return register;
+            }
+        }
+        self.fill.next()
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct WideInstruction {

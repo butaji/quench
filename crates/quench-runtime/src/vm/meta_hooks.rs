@@ -5,6 +5,8 @@ use super::*;
 
 mod descriptor;
 mod invoke;
+mod metatable_slot;
+pub(in crate::vm) use metatable_slot::METATABLE_HOME;
 mod raw_ops;
 mod sequence;
 
@@ -62,6 +64,9 @@ pub(in crate::vm) struct MetaHookState {
     /// would be shadowed by it.
     pub(in crate::vm) nil_retained_atoms: Vec<u64>,
     pub(in crate::vm) last_deleted_named: Option<(Value, Atom)>,
+    /// The atom of the private names that hold a table's metatable and mark a metatable
+    /// (`metatable_slot`), interned at the first attachment.
+    pub(in crate::vm) metatable_atom: Option<Atom>,
 }
 
 impl Vm {
@@ -109,7 +114,7 @@ impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn object_admits_cached_add(&self, data: &Object) -> bool {
         data.admits_cached_add()
-            && !(self.atom.meta_hooks.newindex_installed && data.has_meta_descriptor())
+            && !(self.atom.meta_hooks.newindex_installed && self.has_metatable(data))
     }
 
     #[inline(always)]
@@ -150,7 +155,7 @@ impl Vm {
         let Some(atoms) = self.atom.meta_hooks.atoms.as_deref() else {
             return;
         };
-        if !self.object_data(object).is_some_and(Object::is_meta_descriptor) {
+        if !self.object_data(object).is_some_and(|data| self.is_metatable(data)) {
             return;
         }
         let index = PropertyKey::string(atoms[MetaHook::Index.index()]);
@@ -247,7 +252,7 @@ impl Vm {
     pub(in crate::vm) fn note_nil_retained_on_object(&mut self, receiver: Value, atom: Atom) {
         if !self
             .object_data(receiver)
-            .is_some_and(|data| data.has_meta_descriptor() && !data.proto().is_null())
+            .is_some_and(|data| self.has_metatable(data) && !data.proto().is_null())
         {
             return;
         }
@@ -274,7 +279,7 @@ impl Vm {
             return true;
         };
         data.was_used_as_prototype()
-            || (data.has_meta_descriptor()
+            || (self.has_metatable(data)
                 && (data.proto().is_null()
                     || (self.is_prototype_atom(atom)
                         && self.prototype_chain_defines_atom(receiver, atom))))
@@ -306,7 +311,7 @@ impl Vm {
     #[inline]
     pub(crate) fn get_meta_descriptor(&self, value: Value) -> Option<Value> {
         if let Some(data) = self.object_data(value) {
-            return data.meta_descriptor();
+            return self.metatable_of(data);
         }
         if self.heap.is_string(value) && !self.proto.string_meta.is_null() {
             return Some(self.proto.string_meta);
@@ -332,7 +337,7 @@ impl Vm {
     /// Reports whether an absent own slot on `data` must fall back to `MetaHook::Index`.
     #[inline]
     pub(in crate::vm) fn needs_meta_index_fallback(&self, data: &Object) -> bool {
-        data.has_meta_descriptor() && (self.atom.meta_hooks.index_mutated || data.proto().is_null())
+        self.has_metatable(data) && (self.atom.meta_hooks.index_mutated || data.proto().is_null())
     }
 }
 

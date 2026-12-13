@@ -6,9 +6,10 @@
 //! refinements it proves for each edge are the driver's to apply.
 
 use super::abstract_stage::{Abstract, AbstractValue};
+use crate::bytecode::OperandRef;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::{Constant, Edge, Frame};
-use crate::bytecode::{Operand, OperandKind, Register};
+use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
 use std::rc::Rc;
 
@@ -41,7 +42,8 @@ impl Slot {
     }
 
     pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
-        let mut value = stage.join(self.value, other.value);
+        let (left, right) = (self.beside(other), other.beside(self));
+        let mut value = stage.join(left.value, right.value);
         let immediate = |slot: Self| slot.ty != Type::NEVER && slot.ty.is_subtype(Type::IMMEDIATE);
         match (immediate(self), immediate(other)) {
             (true, false) => value.points = other.value.points,
@@ -51,6 +53,26 @@ impl Slot {
         Self {
             value,
             ty: self.ty.join(other.ty),
+        }
+    }
+
+    /// `self` as a join with `other` reads it: an int32's word is its low 32 bits, which mean
+    /// nothing beside a binary64's word, so where `other` holds a Number that is no int32 the int32
+    /// side joins as the binary64s of its range.
+    fn beside(self, other: Self) -> Self {
+        let defined = !other.value.word.is_bottom();
+        match self.ty.int_range() {
+            Some(range) if self.ty.is_int32() && defined && !other.ty.is_int32() => {
+                let range = range.intersect(self.value.ints).unwrap_or(range);
+                Self {
+                    value: AbstractValue {
+                        points: self.value.points,
+                        ..AbstractValue::number(Reals::of_ints(range))
+                    },
+                    ty: self.ty,
+                }
+            }
+            _ => self,
         }
     }
 
@@ -101,6 +123,9 @@ pub struct AbstractFrame {
     pub compared: Compared,
     /// The Numbers rows proved of binary64 registers along the edges of their jump.
     pub bounds: Vec<(Register, Reals, Edge)>,
+    /// The bindings of one instance (`Abstract::single`) every path here stored before reaching
+    /// it, its callers' paths included: a read of one sees no `undefined` it started as.
+    pub stored: Vec<super::abstract_bindings::Binding>,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -117,7 +142,7 @@ impl std::fmt::Debug for Constants {
 /// the driver's bookkeeping, not facts.
 impl PartialEq for AbstractFrame {
     fn eq(&self, other: &Self) -> bool {
-        self.slots == other.slots && self.this == other.this
+        self.slots == other.slots && self.this == other.this && self.stored == other.stored
     }
 }
 
@@ -135,6 +160,7 @@ impl AbstractFrame {
             tagged: None,
             compared: NOTHING_COMPARED,
             bounds: Vec::new(),
+            stored: Vec::new(),
         }
     }
 
@@ -148,35 +174,29 @@ impl AbstractFrame {
     /// An operand's slot: a register's or a constant's (`operand_slot`), or a local slot's as the
     /// stage binds it.
     pub(super) fn operand_in(&self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
-        match operand.kind()? {
-            OperandKind::Local => Some(self.local(stage, operand.payload())),
+        match operand.decode()? {
+            OperandRef::Local(slot) => Some(self.local(stage, slot)),
             _ => self.operand_slot(operand),
         }
     }
 
     /// A register's slot, or a constant operand's as the stage resolved it (`Abstract::constant_operand`).
     pub(super) fn operand_slot(&self, operand: Operand) -> Option<Slot> {
-        match operand.kind()? {
-            OperandKind::Register => Some(self.slot(operand.payload())),
-            OperandKind::Constant => self.pooled(operand).map(|constant| {
+        match operand.decode()? {
+            OperandRef::Register(register) => Some(self.slot(register)),
+            OperandRef::Constant(_) => self.pooled(operand).map(|constant| {
                 let (value, ty) = constant_word(constant);
                 Slot { value, ty }
             }),
-            OperandKind::Field | OperandKind::Local => None,
+            OperandRef::Field(_) | OperandRef::Local(_) => None,
         }
     }
 
     /// The program constant `operand` names, where it names one the solve typed.
     pub(super) fn pooled(&self, operand: Operand) -> Option<Constant> {
-        (operand.kind() == Some(OperandKind::Constant))
-            .then(|| {
-                self.constants
-                    .0
-                    .get(usize::from(operand.payload()))
-                    .copied()
-                    .flatten()
-            })
-            .flatten()
+        operand
+            .constant_index()
+            .and_then(|index| self.constants.0.get(usize::from(index)).copied().flatten())
     }
 
     /// The pointwise join with `other`: the registers and receiver either path reaches.
@@ -184,6 +204,10 @@ impl AbstractFrame {
         let this = self.this.join(stage, other.this);
         let mut grew = this != self.this;
         self.this = this;
+        // A binding is stored on every path here only where it is on each joined one.
+        let before = self.stored.len();
+        self.stored.retain(|binding| other.stored.contains(binding));
+        grew |= self.stored.len() != before;
         // A slot joined with itself is itself: only the slots that differ reach the stage.
         for (slot, incoming) in self.slots.iter_mut().zip(&other.slots) {
             if *slot == *incoming {
@@ -207,6 +231,10 @@ impl AbstractFrame {
     pub fn narrow(&mut self, register: Register, ty: Type) {
         if let Some(slot) = self.slots.get_mut(usize::from(register)) {
             if !ty.is_subtype(slot.ty) {
+                // A set of language types the test left (`!= null` on its other edge): the slot's values among them.
+                if let Some(bits) = ty.language_bits() {
+                    slot.ty = slot.ty.retain_languages(bits);
+                }
                 return;
             }
             slot.ty = ty;
@@ -222,17 +250,21 @@ impl AbstractFrame {
 /// frame holds it; any other constant as its value's bits, typed as its value alone types it where
 /// the constant keeps no type.
 pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
-    match constant.value.as_number() {
-        Some(number)
-            if number == f64::from(number as i32)
-                && !(number == 0.0 && number.is_sign_negative()) =>
-        {
-            (
-                AbstractValue::constant(u64::from(number as i32 as u32)),
-                Type::int(IntRange::singleton(number as i32)),
-            )
+    match constant.value.number_int32() {
+        Some(int) => (
+            AbstractValue::constant(u64::from(int as u32)),
+            Type::int(IntRange::singleton(int)),
+        ),
+        None if constant.value.as_number().is_some() => (
+            AbstractValue::constant(constant.value.to_bits()),
+            Type::NUMBER,
+        ),
+        // A string the build interns: its word is a pointer the program image places, so the solve
+        // keeps its type alone.
+        None if constant.ty.is_subtype(Type::language(crate::ValueType::String)) => {
+            let text = Slot::of_type(constant.ty);
+            (text.value, text.ty)
         }
-        Some(number) => (AbstractValue::constant(number.to_bits()), Type::NUMBER),
         None => {
             let ty = match constant.ty.is_any() {
                 true => Type::immediate(constant.value),

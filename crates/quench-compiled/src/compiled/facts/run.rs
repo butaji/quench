@@ -21,7 +21,7 @@ use head_pcs::heads;
 use quench_runtime::bytecode::{
     Constant, ControlFlowLayout, Register, ResidualProgram, WideInstruction,
 };
-use quench_runtime::typed_ir::{IntRange, Type, WIDENING_ROUNDS};
+use quench_runtime::typed_ir::{IntRange, Type};
 use quench_runtime::vm::operations::NumberRelation;
 use std::cell::{Cell, RefCell};
 
