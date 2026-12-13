@@ -1,97 +1,63 @@
-//! Int32 register kinds of a function's view (D1/D2 of the cheap-ops design): which registers
-//! hold an int32 at every read, so an operator record reading only such registers runs a form
+//! Int32 facts of a function's view (D1/D2 of the cheap-ops design): which registers hold an
+//! int32 before each instruction, so an operator record reading only such registers runs a form
 //! with no tag tests (`operator_row`'s `OPERANDS_PROVEN*`).
 //!
-//! A register's kind is the join of the kinds of every instruction that defines it, solved
-//! optimistically to a fixpoint over the function (a loop counter's `i = 0; i++` cycle starts
-//! int32 and stays so):
-//! - `Int32`: always an int32. An int32 `LoadConst`; a `Move` of an `Int32` register; a bitwise
-//!   `| & ^ << >>` (or `>>>` by a constant count of 1 to 31) with at least one Number operand
-//!   (the other operand is then a Number too, or the operator throws: a BigInt mixed with a
-//!   Number is a TypeError), whose result is an int32.
-//! - `Speculative`: an int32 until an `IncDec` of it overflows (`i++` past 2^31 - 1), and a Number
-//!   always. The interpreter checks it where it is defined, never where it is read: the overflowing
-//!   update runs the VM's increment (`Vm::inc_dec_value` or the general loop's `IncDec` arm), which
+//! The facts are the one fact engine's (`staged::region_facts`): the open-world abstract
+//! solve of the function's staged rows, each fact with its binding time.
+//! - `Static`: an int32 by the rows alone.
+//! - `Stable`: an int32 while no counter step (`i++`) overflows int32, and a Number always. The
+//!   interpreter checks it where it is defined, never where it is read: the overflowing update
+//!   runs the VM's increment (`Vm::inc_dec_value` or the general loop's `IncDec` arm), which
 //!   retires every speculating record of the VM to its checked form before the double is written
-//!   (`Vm::retire_int_speculation`), as the lane does after native code (`admission::retire_after_native`).
-//! - `Tagged`: anything else, including every register live at the function's entry
-//!   (parameters, `this`, values a caller or a resumption put there).
+//!   (`Vm::retire_int_speculation`), as the lane does after native code
+//!   (`admission::retire_after_native`).
+//! - `Dynamic`: anything else, including every register live at the function's entry.
 //!
-//! The kinds hold only where every write of a register goes through its function's instructions,
+//! The facts hold only where every write of a register goes through its function's instructions,
 //! which the view's own constraints give: no dynamic scope access (a direct `eval` or `with`),
-//! no superinstructions (whose nested writes the pass does not decode), and a liveness mask that
+//! no superinstructions (whose nested writes the solve does not decode), and a liveness mask that
 //! names the entry-live registers precisely (not windowed).
-use quench_runtime::bytecode::{ImmediateRole, OperandKind, WideInstruction};
+use quench_runtime::bytecode::{Function, ImmediateRole, WideInstruction};
 use quench_runtime::compile::liveness::RegisterMasks;
-
-#[path = "int_kinds/flow.rs"]
-mod flow;
-use flow::flow;
+use quench_runtime::staged::region_facts::RegionFacts;
+use quench_runtime::typed_ir::BindingTime;
 use quench_runtime::value::Value;
 
-pub(crate) use quench_runtime::vm::engine_types::Kind;
+pub(crate) use crate::compiled::lane_words::{note_retired, speculation_allowed};
 
-/// The kinds of a function's registers below the width the analysis covered: one per register,
-/// the join over every definition, and, where the function's control flow is solved, one per
-/// register at each pc, the join over the definitions that reach it. A register a function
-/// reuses for an int32 and for another value (P1 int_loop's `c + 1` and `a >>> 3` temporaries)
-/// is then proven where only its int32 definitions reach (P1 int_loop no-JIT, x86_64,
-/// 2026-11-29: 191 -> 164 Ir per iteration, its xors and shifts on proven forms).
+/// The most facts a view keeps (pcs times registers followed).
+const MOST_FACTS: usize = 1 << 20;
+
+/// The int32 facts of a function's registers: for each register some instruction reads as an
+/// int32 (`followed`), its binding time before each pc.
 pub(crate) struct IntKinds {
-    kinds: Vec<Kind>,
-    /// The registers `at` follows (`mixed`): every other register's kind is its one in `kinds`.
     followed: Vec<u16>,
-    /// Each pc's kinds of `followed` before it runs, `followed.len()` per pc (`flow`).
-    at: Vec<Kind>,
-    /// The registers of a `Speculative` kind at some pc.
+    /// Each pc's binding times of `followed`, `followed.len()` per pc.
+    at: Vec<BindingTime>,
+    /// The registers whose int32 fact is `Stable` at some pc.
     speculative: Vec<u16>,
 }
 
 impl IntKinds {
-    /// `register`'s kind before the instruction at `pc`; `Tagged` past the covered registers.
-    pub(crate) fn of(&self, pc: usize, register: u16) -> Kind {
-        match self
-            .followed
+    /// When `register` is known an int32 before the instruction at `pc`.
+    pub(crate) fn of(&self, pc: usize, register: u16) -> BindingTime {
+        self.followed
             .iter()
             .position(|&followed| followed == register)
-        {
-            Some(slot) => self
-                .at
-                .get(pc * self.followed.len() + slot)
-                .copied()
-                .unwrap_or(Kind::Tagged),
-            None => self
-                .kinds
-                .get(usize::from(register))
-                .copied()
-                .unwrap_or(Kind::Tagged),
-        }
+            .and_then(|slot| self.at.get(pc * self.followed.len() + slot))
+            .copied()
+            .unwrap_or(BindingTime::Dynamic)
     }
 
-    /// The registers of a `Speculative` kind at some pc: an int32 until an update of one overflows.
+    /// The registers whose int32 fact is `Stable` at some pc.
     pub(crate) fn speculative(&self) -> impl Iterator<Item = u16> + '_ {
         self.speculative.iter().copied()
     }
 
     /// Whether `register` holds an int32 before the instruction at `pc` while speculation stands.
     pub(crate) fn proven(&self, pc: usize, register: u16) -> bool {
-        self.of(pc, register) != Kind::Tagged
+        self.of(pc, register) != BindingTime::Dynamic
     }
-}
-
-/// Whether the speculative kinds stood on this thread: once an update overflowed one, no later
-/// view speculates (its loops would overflow again and retire again).
-#[thread_local]
-static SPECULATION_RETIRED: std::cell::Cell<bool> = std::cell::Cell::new(false);
-
-/// Whether a view may speculate: none overflowed on this thread yet.
-pub(crate) fn speculation_allowed() -> bool {
-    !SPECULATION_RETIRED.get()
-}
-
-/// Notes that a speculative kind overflowed; returns whether it was the first time.
-pub(crate) fn note_retired() -> bool {
-    !SPECULATION_RETIRED.replace(true)
 }
 
 /// The registers `masks` covers per pc, `None` for a windowed mask.
@@ -106,11 +72,14 @@ pub(crate) fn covered(masks: &RegisterMasks) -> Option<usize> {
     }
 }
 
-/// The kinds of the registers of the function decoded as `decoded`, over its program's
-/// `constants`, with its liveness `masks`; `None` where the function admits no kinds (see the
-/// module documentation). `speculate` admits `Speculative` kinds; `handlers` (the function has
-/// exception handlers, whose edges the flow does not follow) keeps one kind per register.
+/// The int32 facts of `function` (index `index`, decoded as `decoded`), over its program's
+/// `constants`, with its liveness `masks`; `None` where the function admits none (module
+/// documentation) or none is proved. `speculate` admits `Stable` facts; with `handlers` (exception
+/// edges, which the solve does not follow) a register is followed only where its fact holds at
+/// every reached pc.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze(
+    (function, index): (&Function, u32),
     decoded: &[WideInstruction],
     constants: &[Value],
     masks: Option<&RegisterMasks>,
@@ -119,279 +88,88 @@ pub(crate) fn analyze(
     speculate: bool,
     handlers: bool,
 ) -> Option<IntKinds> {
-    if dynamic_scope || decoded.is_empty() {
-        return None;
-    }
-    let masks = masks?;
-    let width = covered(masks)?.min(registers);
-    let entry = masks.get(0)?;
-    if decoded.iter().any(|instruction| {
-        instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
-    }) {
-        return None;
-    }
-    let entry_kinds: Vec<Kind> = (0..width)
-        .map(|register| {
-            if entry.contains(register) {
-                Kind::Tagged
-            } else {
-                Kind::Int32
-            }
+    let entry = masks?.get(0)?;
+    let width = covered(masks?)?.min(registers);
+    if dynamic_scope
+        || decoded.is_empty()
+        || decoded.len().checked_mul(width)? > MOST_FACTS
+        || decoded.iter().any(|instruction| {
+            instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
         })
-        .collect();
-    solve_kinds(decoded, constants, entry_kinds, speculate, handlers)
+    {
+        return None;
+    }
+    let entry_live = |register| register >= width || entry.contains(register);
+    let region = solve((function, index), constants, &entry_live, speculate);
+    let facts = |register| {
+        (0..decoded.len())
+            .map(|pc| region.int32(pc, register))
+            .collect()
+    };
+    kinds_of(&region, width, handlers, facts)
 }
 
-/// The kinds `decoded` solves to from `entry_kinds`, with the flow and speculative registers they leave.
-fn solve_kinds(
-    decoded: &[WideInstruction],
+/// The open-world region of `function` (index `index`) over its program's `constants`, entered
+/// with any word in each register `entry_live` names, with Stable facts where `speculate`. The
+/// pool's immediates (Numbers, Booleans, `null`, `undefined`) are the solve's constants; a heap
+/// value is any word to it.
+fn solve(
+    (function, index): (&Function, u32),
     constants: &[Value],
-    entry_kinds: Vec<Kind>,
+    entry_live: &dyn Fn(usize) -> bool,
     speculate: bool,
-    handlers: bool,
-) -> Option<IntKinds> {
-    let mut kinds = entry_kinds.clone();
-    let defs: Vec<Defined> = decoded
-        .iter()
-        .map(|&instruction| defined(instruction))
-        .collect();
-    solve(decoded, &defs, constants, &mut kinds, speculate);
-    let (followed, at) = followed_flow(
-        decoded,
-        &defs,
-        constants,
-        &kinds,
-        &entry_kinds,
-        handlers,
-        speculate,
-    );
-    let speculative = if speculate {
-        speculative(&kinds, &followed, &at)
-    } else {
-        Vec::new()
+) -> RegionFacts {
+    let constant_at = |at: usize| {
+        constants
+            .get(at)
+            .filter(|value| {
+                value.as_number().is_some()
+                    || value.as_bool().is_some()
+                    || value.is_null()
+                    || value.is_undefined()
+            })
+            .map(|&value| quench_runtime::staged::Constant::untyped(value))
     };
-    let proven = kinds.iter().chain(&at).any(|kind| *kind != Kind::Tagged);
-    proven.then_some(IntKinds {
-        kinds,
+    let context = quench_runtime::staged::DecodeContext {
+        constant_at: Some(&constant_at),
+        ..quench_runtime::staged::DecodeContext::EMPTY
+    };
+    RegionFacts::solve_open((function, index), context, entry_live, speculate)
+}
+
+/// The `IntKinds` of `width` registers whose facts at each pc `facts` gives.
+fn kinds_of(
+    region: &RegionFacts,
+    width: usize,
+    handlers: bool,
+    facts: impl Fn(usize) -> Vec<BindingTime>,
+) -> Option<IntKinds> {
+    let (mut followed, mut columns) = (Vec::new(), Vec::new());
+    for register in 0..width {
+        let column = facts(register);
+        let proved = column.iter().any(|fact| *fact != BindingTime::Dynamic);
+        let everywhere = column
+            .iter()
+            .enumerate()
+            .all(|(pc, fact)| *fact != BindingTime::Dynamic || !region.reaches(pc));
+        if proved && (!handlers || everywhere) {
+            followed.push(register as u16);
+            columns.push(column);
+        }
+    }
+    let pcs = columns.first()?.len();
+    let at = (0..pcs)
+        .flat_map(|pc| columns.iter().map(move |column| column[pc]))
+        .collect();
+    let speculative = followed
+        .iter()
+        .zip(&columns)
+        .filter(|(_, column)| column.contains(&BindingTime::Stable))
+        .map(|(&register, _)| register)
+        .collect();
+    Some(IntKinds {
         followed,
         at,
         speculative,
     })
-}
-
-/// The registers the flow follows and each pc's kinds of them. The flow pays only where a
-/// register one kind per register leaves `Tagged` has a definition of an int32 that a proven form
-/// would read (`mixed`); with `handlers` (whose edges the flow does not follow) it follows none.
-fn followed_flow(
-    decoded: &[WideInstruction],
-    defs: &[Defined],
-    constants: &[Value],
-    kinds: &[Kind],
-    entry_kinds: &[Kind],
-    handlers: bool,
-    speculate: bool,
-) -> (Vec<u16>, Vec<Kind>) {
-    let followed = if handlers {
-        Vec::new()
-    } else {
-        mixed(decoded, defs, constants, kinds, speculate)
-    };
-    let at = flow(
-        decoded,
-        defs,
-        constants,
-        kinds,
-        entry_kinds,
-        &followed,
-        speculate,
-    )
-    .unwrap_or_default();
-    let followed = if at.is_empty() { Vec::new() } else { followed };
-    (followed, at)
-}
-
-/// One kind per register in `kinds`, raised to the fixpoint of every definition's kind
-/// (`defs`, one per instruction of `decoded`).
-fn solve(
-    decoded: &[WideInstruction],
-    defs: &[Defined],
-    constants: &[Value],
-    kinds: &mut [Kind],
-    speculate: bool,
-) {
-    let width = kinds.len();
-    loop {
-        let mut changed = false;
-        for (&instruction, &(defined, single)) in decoded.iter().zip(defs) {
-            if let Some(own) = single.map(usize::from) {
-                if own < width && kinds[own] != Kind::Tagged {
-                    let kind = kind_of(instruction, constants, kinds, speculate);
-                    changed |= kind > kinds[own];
-                    kinds[own] = kinds[own].max(kind);
-                }
-                continue;
-            }
-            for register in defined.members().take_while(|&register| register < width) {
-                changed |= kinds[register] != Kind::Tagged;
-                kinds[register] = Kind::Tagged;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-}
-
-/// The registers of a `Speculative` kind in `kinds` or, for a register `followed`, at some pc of `at`.
-fn speculative(kinds: &[Kind], followed: &[u16], at: &[Kind]) -> Vec<u16> {
-    let mut speculative: Vec<u16> = (0..kinds.len() as u16)
-        .filter(|&register| kinds[usize::from(register)] == Kind::Speculative)
-        .collect();
-    for (slot, &register) in followed.iter().enumerate() {
-        if at
-            .iter()
-            .skip(slot)
-            .step_by(followed.len())
-            .any(|kind| *kind == Kind::Speculative)
-            && !speculative.contains(&register)
-        {
-            speculative.push(register);
-        }
-    }
-    speculative
-}
-
-/// The registers the operands of operator and comparison-jump records read.
-fn operand_registers_read(
-    decoded: &[WideInstruction],
-) -> quench_runtime::compile::liveness::RegisterSet {
-    let mut read = quench_runtime::compile::liveness::RegisterSet::default();
-    for &instruction in decoded {
-        if quench_runtime::staged::meaning_facts::reads_operator_operands(instruction) {
-            for operand in [instruction.operand_b(), instruction.operand_c()] {
-                if let (Some(OperandKind::Register), Some(register)) =
-                    (operand.kind(), operand.register_index())
-                {
-                    read.insert(usize::from(register));
-                }
-            }
-        }
-    }
-    read
-}
-
-/// Whether a register of `Tagged` kind in `kinds` (one per register) has a definition of an
-/// int32 kind and an operator or comparison jump reads it: a read the flow may prove where only
-/// such definitions reach, which then takes a proven form.
-fn mixed(
-    decoded: &[WideInstruction],
-    defs: &[Defined],
-    constants: &[Value],
-    kinds: &[Kind],
-    speculate: bool,
-) -> Vec<u16> {
-    let read = operand_registers_read(decoded);
-    let mut candidates: Vec<u16> = Vec::new();
-    for (&instruction, &(_, single)) in decoded.iter().zip(defs) {
-        if let Some(register) = single.filter(|&register| {
-            read.contains(usize::from(register))
-                && kinds.get(usize::from(register)) == Some(&Kind::Tagged)
-        }) && !candidates.contains(&register)
-            && kind_of(instruction, constants, kinds, speculate) != Kind::Tagged
-        {
-            candidates.push(register);
-        }
-    }
-    candidates
-}
-
-/// The registers an instruction writes, and its result register where that is the only one.
-type Defined = (quench_runtime::compile::liveness::RegisterSet, Option<u16>);
-
-fn defined(instruction: WideInstruction) -> Defined {
-    let defined = quench_runtime::compile::liveness::definitions(instruction, &[]);
-    (
-        defined,
-        instruction.defined_register().filter(|&register| {
-            defined == quench_runtime::compile::liveness::register_bit(register)
-        }),
-    )
-}
-
-/// The kind a `Binary` record defines (`kind_of`): an int32 for a bitwise operator whose result is
-/// one, when an operand is a Number.
-fn binary_kind(
-    instruction: WideInstruction,
-    constants: &[Value],
-    register_kind: impl Fn(u16) -> Kind,
-) -> Kind {
-    // A bitwise operator whose result is an int32 whatever its operands (not `>>>`).
-    // `>>>` by a constant count of 1 to 31 leaves an int32 too (its result is below 2^31).
-    let count = match instruction.operand_c().kind() {
-        Some(OperandKind::Constant) => constants
-            .get(usize::from(instruction.operand_c().payload()))
-            .and_then(|constant| constant.as_number()),
-        _ => None,
-    };
-    let int32 = matches!(quench_runtime::staged::BinaryClass::of_operator(instruction.binary_operator()),
-            quench_runtime::staged::BinaryClass::Bitwise(operation) if operation.result_is_int32(count));
-    if !int32 {
-        return Kind::Tagged;
-    }
-    // A Number operand: a register of an int32 kind (a speculative one is a Number too),
-    // or a Number constant.
-    let number = |operand: quench_runtime::bytecode::Operand| match operand.kind() {
-        Some(OperandKind::Register) => operand
-            .register_index()
-            .is_some_and(|register| register_kind(register) != Kind::Tagged),
-        Some(OperandKind::Constant) => constants
-            .get(usize::from(operand.payload()))
-            .is_some_and(|constant| constant.as_number().is_some()),
-        _ => false,
-    };
-    if number(instruction.operand_b()) || number(instruction.operand_c()) {
-        Kind::Int32
-    } else {
-        Kind::Tagged
-    }
-}
-
-/// The kind of the value `instruction` defines in its result register, given the current `kinds`.
-fn kind_of(
-    instruction: WideInstruction,
-    constants: &[Value],
-    kinds: &[Kind],
-    speculate: bool,
-) -> Kind {
-    if instruction.result_flags() != 0 {
-        return Kind::Tagged;
-    }
-    let register_kind = |register: u16| {
-        kinds
-            .get(usize::from(register))
-            .copied()
-            .unwrap_or(Kind::Tagged)
-    };
-    use quench_runtime::staged::meaning_facts::{ResultSource, result_source};
-    match result_source(instruction) {
-        Some(ResultSource::Constant(index)) => match constants.get(index) {
-            Some(constant) if constant.as_int().is_some() => Kind::Int32,
-            _ => Kind::Tagged,
-        },
-        Some(ResultSource::Copy(register)) => register_kind(register),
-        Some(ResultSource::Step(register)) if speculate => {
-            incremented_kind(register_kind(register))
-        }
-        Some(ResultSource::Operator) => binary_kind(instruction, constants, register_kind),
-        _ => Kind::Tagged,
-    }
-}
-
-/// The kind an `IncDec` of a register of kind `operand` defines under speculation: a Number always,
-/// `Speculative` where the register holds one.
-fn incremented_kind(operand: Kind) -> Kind {
-    match operand {
-        Kind::Tagged => Kind::Tagged,
-        _ => Kind::Speculative,
-    }
 }

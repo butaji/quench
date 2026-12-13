@@ -36,7 +36,7 @@ pub(super) unsafe extern "C" fn pop_observed_header_in_lane(vm: u64, _residual: 
     // at: the bound its pushes check (an absolute cap, `stack_entry_in_lane`) still holds, so
     // the pop keeps it rather than refusing every later direct call of the run to the helper row.
     let bound = vm.lane_stack.plain_depth_limit.get();
-    vm.lane_stack.pop_observed_header();
+    crate::compiled::lane_interface::lane_stack_pop_observed_header(&mut vm.lane_stack);
     vm.lane_stack.plain_depth_limit.set(bound);
     0
 }

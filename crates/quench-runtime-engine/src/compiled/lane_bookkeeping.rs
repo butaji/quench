@@ -111,7 +111,7 @@ impl Vm {
     ) -> Vec<NativeFieldLoad> {
         let formed = match (read, view, unit.origins.get(pc)) {
             (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => {
-                view.own_field_hint(*caller as usize)
+                crate::compiled::lane_interface::lane_view_own_field_hint(view, *caller as usize)
             }
             _ => None,
         };
@@ -300,7 +300,7 @@ impl Vm {
         if !unsafe { (*lane).admits_frames } || self.lane_stack.plain_depth_limit.get() != 0 {
             return;
         }
-        let entry = self.stack_entry_in_lane(SHADOW_FRAMES);
+        let entry = crate::compiled::lane_interface::stack_entry_in_lane(self, SHADOW_FRAMES);
         // SAFETY: the frame lives for the thread; the running body's helper is the payload's only user.
         unsafe { entry.bind(&mut (*lane).dispatch) };
     }

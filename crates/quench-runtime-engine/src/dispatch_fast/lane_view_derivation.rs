@@ -29,7 +29,7 @@ pub(crate) fn derive_lane_view<'live>(
     lane.wasm_branch_tables();
     lane.specialize_sites(function_id, sites, (diagnostics, tiers));
     lane.specialize_script_handlers();
-    lane.specialize_operators();
+    lane.specialize_operators(function_id);
     let fused = lane.fuse_records();
     lane.fall_back_hazards(fused);
     lane.specialize_tail();

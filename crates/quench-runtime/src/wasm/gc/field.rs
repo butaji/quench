@@ -77,12 +77,12 @@ impl GcField {
         ((tag & STORAGE_MASK) as usize <= PACKED.len()).then_some(Self(tag))
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) fn tag(self) -> u32 {
         self.0
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn index(self) -> u32 {
         self.0 >> INDEX_SHIFT
     }

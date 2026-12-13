@@ -113,9 +113,9 @@ pub(super) fn prove_compare_jumps(
                 .is_some_and(|register| kinds.proven(pc, register))
         };
         let speculative = |operand: Operand| {
-            operand
-                .register_index()
-                .is_some_and(|register| kinds.of(pc, register) == int_kinds::Kind::Speculative)
+            operand.register_index().is_some_and(|register| {
+                kinds.of(pc, register) == quench_runtime::typed_ir::BindingTime::Stable
+            })
         };
         let (left, right) = (Operand(record.b), Operand(record.c));
         let Some((proven_handler, formed)) =
@@ -263,11 +263,7 @@ pub(super) fn lone_target_handler(
 /// Runs after `fuse_chains` and before `fuse_rows`, so the target records are still their own rows, and
 /// a lone jump is not rewritten where `fuse_rows` would fuse the record before it with the jump.
 ///
-/// Subsumes `lane_inc_dec_loop` and `lane_inc_dec_small_loop` (an update pair into a register or constant
-/// test), `lane_inc_dec_load_loop` (an update pair into a loaded bound, then its test), `lane_jump_back_nullish`
-/// and `specialize_nullish_back_edges` (a lone back jump into a nullish test), and `lane_jump_back_update_small`
-/// (an update then its test, and its copy-then-test form: a lone back jump whose target is an update, a `Move`
-/// the test after it reads, then the test; `lone_copy_target_forms`).
+/// Subsumes `specialize_nullish_back_edges` (a lone back jump into a nullish test).
 pub(crate) fn fuse_target_backedges(records: &mut [RecordDraft], osr_loop: bool) {
     let pairs = back_edge_pairs();
     let lone = lone_target_forms();

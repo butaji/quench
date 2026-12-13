@@ -21,21 +21,19 @@ pub(in crate::aot::residual) fn number(
         instruction.operand_c(),
     )?;
     match decoded {
-        NumberOperation::Arithmetic(op)
-            if op.mode == numeric::ArithmeticMode::Canonical =>
-        {
+        NumberOperation::Arithmetic(op) if op.mode == numeric::ArithmeticMode::Canonical => {
             arithmetic_kind(run, decoded, kinds, constants, truncated)
         }
         // `a % b`: the int32 row where its operands rule out a zero divisor and a `-0` (so neither is tested),
         // else the binary64 row, which never leaves.
-        NumberOperation::Remainder(op)
-            if op.mode == numeric::ArithmeticMode::Canonical =>
-        {
+        NumberOperation::Remainder(op) if op.mode == numeric::ArithmeticMode::Canonical => {
             Some(remainder_kind(op, kinds, constants))
         }
-        NumberOperation::Bitwise(numeric::BitwiseOperation { operation, .. }) => {
-            Some((decoded, super::rows::bitwise(operation, kinds, constants)?))
-        }
+        NumberOperation::Bitwise(numeric::BitwiseOperation {
+            operation,
+            mode: numeric::ArithmeticMode::Canonical,
+            ..
+        }) => Some((decoded, super::rows::bitwise(operation, kinds, constants)?)),
         _ => None,
     }
 }
@@ -85,7 +83,13 @@ fn arithmetic_kind(
     ) {
         return Some(identity);
     }
-    Some(arithmetic_row(run, (decoded, op), kinds, constants, truncated))
+    Some(arithmetic_row(
+        run,
+        (decoded, op),
+        kinds,
+        constants,
+        truncated,
+    ))
 }
 
 /// The kind of an arithmetic row that is no unit factor: the int32 row where its operands rule out every exit, a
@@ -174,7 +178,8 @@ pub(in crate::aot::residual) fn numeric(operator: u32, kind: &Val) -> Val {
         // An int32 or `undefined` (NaN) as an operator that reads `undefined` as NaN reads it (`Val::Optional`); a
         // binary64 Number-or-absent holds `null` apart (`closed_code::NULL_NUMBER`), which the row reads as 0
         // (`absence`).
-        Val::Optional(..) | Val::NumberOptional(_)
+        // `undefined` itself, read by such an operator, is its NaN.
+        Val::Optional(..) | Val::NumberOptional(_) | Val::Undefined
             if !by_identity.iter().any(|op| *op as u32 == operator) =>
         {
             Val::Number
@@ -221,11 +226,7 @@ pub(in crate::aot::residual) fn numeric_pair(
     if null_relation(operator, left, right) {
         let zero = Val::Int(IntRange::singleton(0));
         let convert = |kind: &Val| {
-            if *kind == Val::Null {
-                zero
-            } else {
-                *kind
-            }
+            if *kind == Val::Null { zero } else { *kind }
         };
         return (convert(left), convert(right));
     }
@@ -248,11 +249,13 @@ fn as_number(operator: u32, kind: Val, other: &Val) -> Val {
     }
 }
 
-/// Whether `+` with `other` adds `kind` as a Number: `kind` may be absent and `other` is a Number.
+/// Whether `+` with `other` adds `kind` as a Number: `kind` may be absent (or is `undefined`) and `other` is a Number,
+/// not a string (whose StringToNumber `numeric` reads for the other operators).
 fn adds_to_number(operator: u32, kind: &Val, other: &Val) -> bool {
     operator == B::Addition as u32
-        && kind.may_be_absent()
+        && (kind.may_be_absent() || *kind == Val::Undefined)
         && !matches!(other, Val::Date)
+        && !other.string()
         && numeric(B::Subtraction as u32, other).rank().is_some()
 }
 

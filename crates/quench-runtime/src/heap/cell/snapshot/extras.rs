@@ -141,7 +141,13 @@ fn read_element_facts(reader: &mut Reader<'_>) -> SnapshotResult<ElementFacts> {
     if element_facts & !ElementFacts::ALL != 0 {
         return Err(SnapshotError("invalid snapshot element facts".into()));
     }
-    Ok(ElementFacts(element_facts))
+    // A prototype's values have readers (`ElementFacts::OBSERVED_VALUES`), whichever build wrote it.
+    let observed = if element_facts & ElementFacts::PROTOTYPE != 0 {
+        ElementFacts::OBSERVED_VALUES
+    } else {
+        0
+    };
+    Ok(ElementFacts(element_facts | observed))
 }
 
 pub(super) fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {

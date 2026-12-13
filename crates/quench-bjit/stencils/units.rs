@@ -3,16 +3,16 @@
 // runtime's own are of the value (`crate::units::to_int32`, `Concrete::clamp_u8`), and the runtime's
 // `stencil_units_match` test holds the two to one another.
 
-/// The fraction's bits, and the exponent's, of a binary64.
-const FRACTION_BITS: u32 = f64::MANTISSA_DIGITS - 1;
-const EXPONENT_BITS: u32 = u64::BITS - 1 - FRACTION_BITS;
-const EXPONENT_MASK: u64 = (1 << EXPONENT_BITS) - 1;
+use crate::float_layout::BINARY64;
+
+/// The exponent field of a binary64, unshifted.
+const EXPONENT_MASK: u64 = BINARY64.exponent_mask();
 /// The exponent of 1.0, and the fraction's implicit leading bit.
-const EXPONENT_BIAS: i32 = f64::MAX_EXP - 1;
-const IMPLICIT_BIT: u64 = 1 << FRACTION_BITS;
+const EXPONENT_BIAS: i32 = BINARY64.bias();
+const IMPLICIT_BIT: u64 = BINARY64.implicit_bit();
 
 /// A finite or infinite binary64 as its sign, its unbiased exponent and its 53-bit significand: the
-/// value is `significand * 2^(exponent - FRACTION_BITS)`. NaN has the largest exponent, as an infinity does.
+/// value is `significand * 2^(exponent - BINARY64.fraction_bits)`. NaN has the largest exponent, as an infinity does.
 pub(crate) struct Unpacked {
     pub(crate) negative: bool,
     pub(crate) exponent: i32,
@@ -21,9 +21,9 @@ pub(crate) struct Unpacked {
 
 #[inline(always)]
 pub(crate) fn unpack(bits: u64) -> Unpacked {
-    let biased = (bits >> FRACTION_BITS) & EXPONENT_MASK;
+    let biased = (bits >> BINARY64.fraction_bits) & EXPONENT_MASK;
     Unpacked {
-        negative: bits >> (u64::BITS - 1) != 0,
+        negative: bits & BINARY64.sign_bit() != 0,
         exponent: biased as i32 - EXPONENT_BIAS,
         significand: (bits & (IMPLICIT_BIT - 1)) | IMPLICIT_BIT,
     }
@@ -42,15 +42,15 @@ pub(crate) fn to_int32(value: f64) -> i32 {
     } = unpack(value.to_bits());
     let whole = if exponent < 0 {
         0
-    } else if exponent >= FRACTION_BITS as i32 {
-        let shift = (exponent - FRACTION_BITS as i32) as u32;
+    } else if exponent >= BINARY64.fraction_bits as i32 {
+        let shift = (exponent - BINARY64.fraction_bits as i32) as u32;
         if shift >= u32::BITS {
             0
         } else {
             (significand << shift) as u32
         }
     } else {
-        (significand >> (FRACTION_BITS as i32 - exponent) as u32) as u32
+        (significand >> (BINARY64.fraction_bits as i32 - exponent) as u32) as u32
     };
     (if negative {
         whole.wrapping_neg()

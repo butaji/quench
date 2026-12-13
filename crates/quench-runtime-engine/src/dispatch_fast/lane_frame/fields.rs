@@ -46,20 +46,20 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 }
 
 impl<const OP: u16, const FLAG: u8> quench_runtime::staged::Fields for LaneFields<'_, OP, FLAG> {
-    #[inline(always)]
+    #[inline]
     fn op(self) -> Op {
         // A constant of the instantiation, so the decode's match folds to the one arm.
         Self::OPCODE
     }
-    #[inline(always)]
+    #[inline]
     fn result_register(self) -> u16 {
         self.0.a
     }
-    #[inline(always)]
+    #[inline]
     fn register_a(self) -> u16 {
         self.0.a
     }
-    #[inline(always)]
+    #[inline]
     fn register_b(self) -> u16 {
         self.0.b
     }

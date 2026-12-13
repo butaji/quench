@@ -20,7 +20,7 @@ impl Text for [u8] {
         u32::from(self[index])
     }
 
-    #[inline(always)]
+    #[inline]
     fn bytes(&self) -> Option<&[u8]> {
         Some(self)
     }
@@ -48,7 +48,7 @@ impl Text for [Unit] {
         <[Unit]>::len(self)
     }
 
-    #[inline(always)]
+    #[inline]
     fn unit(&self, index: usize) -> u32 {
         self[index].value
     }

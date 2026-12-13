@@ -59,3 +59,16 @@ impl DeclaredTypes {
         }
     }
 }
+
+impl DeclaredTypes {
+    /// Leaves out the head of the function a body parsed alone belongs to, keyed before
+    /// `body_start`: its signature and its parameters' shapes and members, which the program's own
+    /// parse already declares. The body's declarations, and the locals keyed by the function, stay.
+    pub(crate) fn drop_head(&mut self, body_start: u32) {
+        let in_body = |key: u32| key >= body_start;
+        self.signatures.retain(|signature| in_body(signature.start));
+        self.parameters.retain(|parameter| in_body(parameter.function));
+        self.parameter_classes.retain(|entry| in_body(entry.function));
+        self.members.retain(|member| in_body(member.function));
+    }
+}

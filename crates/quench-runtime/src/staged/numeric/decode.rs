@@ -13,13 +13,12 @@ fn arithmetic_operation(
     right: Operand,
     domain: Domain,
 ) -> NumberOperation {
-    let overflow = if domain == Domain::Int32
-        || (mode == ArithmeticMode::Exact && operation.integral())
-    {
-        Overflow::Exit
-    } else {
-        Overflow::Widen
-    };
+    let overflow =
+        if domain == Domain::Int32 || (mode == ArithmeticMode::Exact && operation.integral()) {
+            Overflow::Exit
+        } else {
+            Overflow::Widen
+        };
     let zero = if domain == Domain::Int32 && mode != ArithmeticMode::Exact {
         NegativeZero::Exit
     } else {
@@ -86,12 +85,13 @@ fn bitwise_or_relation(
     left: Operand,
     right: Operand,
 ) -> Option<NumberOperation> {
-    if let Some(operation) = NumberBitwise::from_operator(operator) {
+    if let Some((operation, mode)) = ArithmeticMode::bitwise_from_operator(operator) {
         return Some(NumberOperation::Bitwise(BitwiseOperation {
             destination,
             left,
             right,
             operation,
+            mode,
         }));
     }
     NumberRelation::from_operator(operator).map(|relation| {
@@ -152,7 +152,11 @@ pub(crate) fn binary64_number<S: NumericStage>(
             mode: ArithmeticMode::Canonical,
             ..
         })) => Some((stage.float_remainder(left.word(), right.word()), false)),
-        Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => Some((
+        Some(NumberOperation::Bitwise(BitwiseOperation {
+            operation,
+            mode: ArithmeticMode::Canonical,
+            ..
+        })) => Some((
             binary64_bitwise_value(stage, operation, left, right, miss)?,
             false,
         )),

@@ -1,5 +1,5 @@
 //! `base[key]` of a string key that names a property, as `o[k]` in a for-in body reads, by atom.
-//! It is one of the reads `lane_index_slot_element` tries in its generic order; no site is
+//! It is one of the reads tried in its generic order; no site is
 //! requickened to a specialized handler, so every `GetIndex` runs the generated `ELEMENT_READ` row.
 use super::*;
 

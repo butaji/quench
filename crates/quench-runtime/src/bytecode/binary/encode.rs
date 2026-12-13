@@ -168,7 +168,7 @@ fn write_function_entry(
     sink: &mut RecordSink,
 ) -> bool {
     let deferred = index != ROOT_FUNCTION;
-    let unlowered = unlowered_record(index, function, &sink.load_records);
+    let unlowered = unlowered_record(program, index, function, &sink.load_records);
     let lowered_later = unlowered.is_some() || sink.load_records.contains(index as u32);
     out.u8(entry_tag(
         deferred,
@@ -203,8 +203,11 @@ fn entry_tag(deferred: bool, lowered_later: bool, rewrites_pending: bool) -> u8 
 }
 
 /// The unlowered record of function `index`, when it is encoded so: a function that no load
-/// encoded, of a dynamic execution, whose record is not yet lowered.
+/// encoded, of a dynamic execution, whose record is not yet lowered. Its unlowered form is the
+/// slot's own, or the encoding the program was read from, which keeps it unlowered until a read
+/// lowers it: encoding again writes the record as it was read.
 fn unlowered_record(
+    program: &crate::bytecode::ResidualProgram,
     index: usize,
     function: &crate::bytecode::FunctionSlot,
     load_records: &RecordRanges,
@@ -217,8 +220,20 @@ fn unlowered_record(
         function
             .unlowered
             .with(|unlowered| unlowered.map(|unlowered| unlowered.function(function.header())))
+            .or_else(|| encoded_unlowered(program, index))
     })
     .flatten()
+}
+
+/// Function `index`'s record as the program's encoding keeps it, when that is unlowered. A record
+/// that does not decode is left to the lowering read, which reports it.
+fn encoded_unlowered(
+    program: &crate::bytecode::ResidualProgram,
+    index: usize,
+) -> Option<crate::bytecode::Function> {
+    let records = program.encoded_records.as_deref()?;
+    let entry = (*records.ranges.get(index)?)?;
+    entry.unlowered().then(|| decode_deferred_function(records, index)?.ok()).flatten()
 }
 
 /// An unlowered record, which its first read lowers: its own names settle against its enclosing

@@ -281,6 +281,7 @@ fn note_new_write(table: u32, cell: GlobalCell, mutable: &mut Vec<u64>) {
 impl super::Object {
     /// This global object's table (`global_values`), made on first use.
     pub(crate) fn global_values_table(&mut self) -> u32 {
+        self.mark_element_fact(super::ElementFacts::OBSERVED_VALUES);
         self.extras_mut()
             .rare_mut()
             .global_values
@@ -294,6 +295,7 @@ impl super::Object {
     /// notes nothing.
     #[inline]
     pub(crate) fn note_global_binding_write(&mut self, index: u32) {
+        self.mark_element_fact(super::ElementFacts::OBSERVED_VALUES);
         self.extras_mut()
             .rare_mut()
             .global_values
@@ -323,7 +325,7 @@ impl super::Object {
     /// Whether code holds what this object's slots hold, so a raw store that skips
     /// `note_value_write` must not write them: a prototype's or a read global object's.
     pub(crate) fn observes_value_writes(&self) -> bool {
-        self.holds_constant_mark() || self.was_used_as_prototype() || self.global_values().is_some()
+        self.holds_constant_mark() || self.element_facts().has(super::ElementFacts::OBSERVED_VALUES)
     }
 
     /// A write to slot `slot` of this object: what it offers its inheritors, or as a global

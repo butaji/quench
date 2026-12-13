@@ -1,43 +1,8 @@
 //! How a plain lane call enters a frameless target (`ScriptCallTarget::entry`).
-use super::*;
 
 pub(crate) use quench_runtime::vm::engine_types::CallEntry;
 
-#[quench_macros::ext(CallEntryOps1)]
-impl CallEntry {
-    /// Whether a call that does not answer it otherwise activates the target as its registers
-    /// alone (`activate_in_lane`): a leaf's every call but the plain one does.
-    #[inline(always)]
-    pub(crate) fn activates(self) -> bool {
-        matches!(
-            self,
-            Self::Activates | Self::Leaf | Self::CaptureLeaf | Self::ContextLeaf | Self::ThisLeaf
-        )
-    }
-
-    /// The leaf entry of a body whose records read the context as `form` says.
-    #[inline]
-    pub(crate) fn leaf(form: LeafForm) -> Self {
-        match form {
-            CONTEXT_LEAF => Self::ContextLeaf,
-            CAPTURE_LEAF => Self::CaptureLeaf,
-            THIS_LEAF => Self::ThisLeaf,
-            _ => Self::Leaf,
-        }
-    }
-
-    /// The form of a leaf entry, `NOT_LEAF` for any other.
-    #[inline(always)]
-    pub(crate) fn leaf_form(self) -> LeafForm {
-        match self {
-            Self::Leaf => PLAIN_LEAF,
-            Self::CaptureLeaf => CAPTURE_LEAF,
-            Self::ContextLeaf => CONTEXT_LEAF,
-            Self::ThisLeaf => THIS_LEAF,
-            _ => NOT_LEAF,
-        }
-    }
-}
+pub(crate) use crate::compiled::lane_methods::CallEntryOps1;
 
 #[quench_macros::ext(CallEntryOps2)]
 impl CallEntry {

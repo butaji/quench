@@ -31,17 +31,17 @@ impl ActivationView {
         }
     }
     /// The caller's call record, which its return completes.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn call(&self) -> Ip {
         self.call
     }
     /// The caller's records base.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn caller_base(&self) -> Ip {
         self.caller_base
     }
     /// What its completion carries (`SidePayload`).
-    #[inline(always)]
+    #[inline]
     pub(crate) fn payload(&self) -> SidePayload {
         self.payload
     }
@@ -52,7 +52,7 @@ impl ActivationView {
         self.script().map(|script| script.completion)
     }
 
-    /// A script frame's callee (a generator's, `lane_generator_returned`); `undefined` for any other.
+    /// A script frame's callee (a generator's, `generator_returned_in_lane`); `undefined` for any other.
     #[inline(always)]
     pub(crate) fn callee(&self) -> Value {
         self.script()
@@ -258,7 +258,7 @@ impl LaneStack {
     /// reads (`ActivationView`, one-frame-one-call.md F4): the header's pop row
     /// (`staged::protocol::pop_plain`), then the side record its flags select
     /// (`staged::call_complete::side_completion`). No record is built. The window stays for the
-    /// caller to release (`lane_restore_caller`), as a popped record's does; the records and
+    /// caller to release (`restore_caller_in_lane`), as a popped record's does; the records and
     /// their bound are untouched.
     ///
     /// # Safety

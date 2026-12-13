@@ -27,7 +27,7 @@ impl Vm {
                 .function_get(function as usize)?
                 .instruction_at(pc as usize),
         )?; // a method call's count is its site's (TOD-2350)
-        let target = body_tier_in_lane::site_targets(self, view, pc as usize)
+        let target = crate::compiled::lane_interface::site_targets(self, view, pc as usize)
             .find(|target| target.function == callee)?;
         let mut direct = direct_callee_in_lane(self, view, function, pc as usize, argc, target)?;
         (direct.method, direct.body) = (None, None);

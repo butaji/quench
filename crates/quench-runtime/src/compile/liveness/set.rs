@@ -190,14 +190,14 @@ impl Not for RegisterSet {
 }
 
 impl BitOrAssign for RegisterSet {
-    #[inline(always)]
+    #[inline]
     fn bitor_assign(&mut self, other: Self) {
         *self = *self | other;
     }
 }
 
 impl BitAndAssign for RegisterSet {
-    #[inline(always)]
+    #[inline]
     fn bitand_assign(&mut self, other: Self) {
         *self = *self & other;
     }

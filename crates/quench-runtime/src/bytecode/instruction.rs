@@ -56,7 +56,7 @@ impl WideInstruction {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Self {
         Self { op, a, b, c, imm }
     }

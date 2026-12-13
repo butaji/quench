@@ -278,20 +278,3 @@ impl LaneView {
         self.tier().retired.borrow_mut().push(method);
     }
 }
-
-/// Every callee the call at `pc` of `view` reached (`site_targets_in_lane`), by its target, the
-/// latest first.
-pub(crate) fn site_targets<'a>(
-    vm: &'a super::Vm,
-    view: &LaneView,
-    pc: usize,
-) -> impl Iterator<Item = super::ScriptCallTarget> + 'a {
-    super::site_targets_in_lane(vm, view, pc as u32)
-        .into_iter()
-        .filter(|site| site.through().is_none())
-        .filter_map(|site| {
-            // SAFETY: as `Vm::script_call_entry`; the entry is copied before anything resolves a target.
-            vm.script_call_entry(site.identity()?)
-                .map(|target| unsafe { *target })
-        })
-}

@@ -45,6 +45,7 @@ impl Emitter<'_, '_> {
     ) -> Result<ir::Value, String> {
         let site = (self.index, pc as u32);
         if let Some(shared) = self.shared_array(site, constant, count) {
+            self.keep_constant_elements(site, constant, count)?;
             return Ok(shared);
         }
         let allocated = self.array_at(pc, usize::from(count));
@@ -65,6 +66,7 @@ impl Emitter<'_, '_> {
             };
             closed::element_write(self.b, allocated, place(offset, &element)?, word);
         }
+        self.keep_constant_elements(site, constant, count)?;
         Ok(allocated)
     }
 
@@ -83,6 +85,32 @@ impl Emitter<'_, '_> {
         }
         let string = print::string(self, Held::Known, element)?;
         closed::element_write(self.b, allocated, place(offset, joined)?, string);
+        Ok(())
+    }
+
+    /// Defines the variable each element of the constant array at `site` stays in (`element_key`) as its constant, where
+    /// it has one: a read at an index the build fixes takes the element from there (`held_element`), as it takes one a
+    /// `DefineElement` kept. A shared array's words are static data, so its elements are kept the same way.
+    fn keep_constant_elements(
+        &mut self,
+        site: (u32, u32),
+        constant: u32,
+        count: u16,
+    ) -> Result<(), String> {
+        for index in 0..usize::from(count) {
+            let (_, element) = self.element_at(site, index)?;
+            let Some(key) = self.element_key(site, index, &element) else {
+                continue;
+            };
+            let word = match (self.constant_held(constant as usize + index)?, element.held_rank()) {
+                (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
+                (Held::Boolean(byte), None) if element == Val::Boolean => byte,
+                (Held::Pointer(value), None) if element.is_pointer() => value,
+                _ => continue,
+            };
+            let var = self.vars.get(self.b, key);
+            self.b.def_var(var, word);
+        }
         Ok(())
     }
 

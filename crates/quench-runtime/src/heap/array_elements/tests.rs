@@ -401,17 +401,15 @@ fn an_int32_backing_turns_double_on_its_first_other_number() {
 
 #[test]
 #[allow(dangerous_implicit_autorefs)] // the test writes the header it owns alone
-fn a_shared_double_backing_copies_generic_and_a_hole_reads_as_deleted() {
+fn a_shared_double_backing_copies_as_double_and_a_hole_reads_as_deleted() {
     with_doubles(|| {
         let mut elements = ArrayElements::from_slice(&[Value::integer(1), Value::integer(2)]);
         assert!(elements.replace_in_place(0, Value::number(0.5)));
         let mut copy = elements.clone();
-        assert!(
-            !copy.replace_in_place(1, Value::number(4.5)),
-            "a shared backing is written by a copy"
-        );
-        copy.make_mut().set(1, Value::number(4.5));
-        assert!(!copy.is_double() && elements.is_double());
+        // A Number store to a shared double backing copies it as a double backing of its own, then
+        // writes it: the copy keeps the kind a proved view read.
+        assert!(copy.replace_in_place(1, Value::number(4.5)));
+        assert!(copy.is_double() && elements.is_double());
         assert_eq!(elements.get(1), Some(Value::integer(2)));
         assert_eq!(copy.get(1), Some(Value::number(4.5)));
         // SAFETY: a test writes a hole word into the double backing it owns alone.

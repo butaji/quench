@@ -134,8 +134,8 @@ fn a_for_in_next_defines_the_next_key_then_takes_the_jump_when_none_is_left() {
     assert!(matches!(run(&mut frame, next), Step::Control(Edge::Target)));
     assert_eq!(
         Value::from_bits(frame.registers[0]),
-        Value::DELETED,
-        "exhaustion defines the marker"
+        Value::number(2.0),
+        "exhaustion writes nothing: the destination keeps the last key"
     );
     frame.declines = true;
     assert!(matches!(run(&mut frame, next), Step::Unresolved));
@@ -145,19 +145,19 @@ fn a_for_in_next_defines_the_next_key_then_takes_the_jump_when_none_is_left() {
 fn an_equality_on_undecided_words_calls_the_vm() {
     let mut frame = Probe::new(3);
     frame.registers[..2]
-        .copy_from_slice(&[Value::number(1.5).to_bits(), Value::number(2.5).to_bits()]);
+        .copy_from_slice(&[Value::number(1.5).to_bits(), Value::TRUE.to_bits()]);
     let equality = Row::Equality {
         destination: 2,
         left: Operand::register(0),
         right: Operand::register(1),
-        strict: true,
+        strict: false,
         negated: true,
     };
     assert!(matches!(run(&mut frame, equality), Step::Value(_)));
     assert_eq!(
         frame.binaries,
         [GeneralBinary {
-            operator: crate::vm::operations::equality_binary_operator(true, true),
+            operator: crate::vm::operations::equality_binary_operator(false, true),
             left: Operand::register(0),
             right: Operand::register(1),
         }]
@@ -191,8 +191,15 @@ fn a_decided_equality_or_key_does_not_call_the_vm_and_a_declining_host_leaves_th
         matches!(run(&mut frame, equality(false)), Step::Value(_)),
         "a decided pair needs no host"
     );
-    frame.registers[1] = Value::number(2.5).to_bits();
-    assert!(matches!(run(&mut frame, equality(true)), Step::Unresolved));
+    frame.registers[1] = Value::TRUE.to_bits();
+    let loose = Row::Equality {
+        destination: 2,
+        left: Operand::register(0),
+        right: Operand::register(1),
+        strict: false,
+        negated: true,
+    };
+    assert!(matches!(run(&mut frame, loose), Step::Unresolved));
 }
 
 #[test]

@@ -80,7 +80,7 @@ const FDLIBM_THREE_QUARTER_PI_FACTOR: f64 = 3.0;
 /// `Math.atan2`: the angle of the point (`x`, `y`) in radians, in `[-π, π]`, from fdlibm's
 /// quadrant reconstruction over `atan`.
 pub(crate) fn atan2(y: f64, x: f64) -> f64 {
-    const HIGH_WORD_FRACTION_BITS: u32 = f64::MANTISSA_DIGITS - 1 - u32::BITS;
+    const HIGH_WORD_FRACTION_BITS: u32 = crate::float_layout::BINARY64.fraction_bits - u32::BITS;
     use core::f64::consts::FRAC_PI_2;
     if let Some(angle) = atan2_special(y, x) {
         return angle;

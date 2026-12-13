@@ -51,7 +51,7 @@ impl<T> Drop for PartialSlice<T> {
 
 impl<T, const P: usize> ThinBoxSlice<T, P> {
     /// The allocation's header, stable while this storage remains live and unchanged.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn storage(&self) -> NonNull<usize> {
         self.header
     }

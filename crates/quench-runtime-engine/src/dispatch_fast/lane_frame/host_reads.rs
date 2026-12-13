@@ -29,7 +29,7 @@ pub(super) struct GeometrySteps {
 
 impl GeometrySteps {
     /// The geometry steps of the running lane's `cx`.
-    #[inline(always)]
+    #[inline]
     pub(super) fn of(cx: *mut LaneContext) -> Self {
         Self { context: cx }
     }
@@ -93,7 +93,7 @@ pub(super) struct EnvironmentReads {
 
 impl EnvironmentReads {
     /// The running frame's captured environment reads for window register base `window`.
-    #[inline(always)]
+    #[inline]
     pub(super) fn of(context: *mut LaneContext, window: u16) -> Self {
         Self { context, window }
     }

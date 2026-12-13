@@ -61,7 +61,7 @@ impl JsBigInt {
         },
     };
 
-    #[inline(always)]
+    #[inline]
     fn spills(len: usize) -> bool {
         len > INLINE_DIGITS
     }
@@ -80,7 +80,7 @@ impl JsBigInt {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) fn is_zero(&self) -> bool {
         self.len == 0
     }

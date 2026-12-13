@@ -206,7 +206,7 @@ unsafe fn point_record_at(
     record: &quench_bjit::call_record::CallRecord,
     direct: &crate::compiled::DirectCallee,
 ) {
-    let (env, capture) = direct.target.context_words();
+    let (env, capture) = crate::compiled::lane_interface::target_context_words(&direct.target);
     let words = std::ptr::from_ref(record).cast_mut();
     // SAFETY: the contract above: the record's words are written in place, and no other code reads them meanwhile.
     unsafe {

@@ -14,7 +14,7 @@ name = "quench-lua"
 path = "src/bin/quench_lua.rs"
 
 [features]
-default = ["lane", "native-execution"]
+default = ["jit", "native-execution"]
 lane = ["quench-runtime/lane", "quench-layers/lane"]
 native-execution = ["quench-runtime/native-execution", "quench-layers/native-execution"]
 jit = ["lane", "quench-runtime/jit", "quench-layers/jit"]

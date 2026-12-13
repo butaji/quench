@@ -199,7 +199,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The int32 kinds of the registers and the operator records they prove.
-    pub(super) fn specialize_operators(&mut self) {
+    pub(super) fn specialize_operators(&mut self, function_id: u32) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
         // A loop kernel or vector region writes its registers from its own code, under no kind.
         self.spec.int_kinds = (!self.facts.wasm
@@ -207,6 +207,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             && self.spec.vector_regions.is_empty())
         .then(|| {
             int_kinds::analyze(
+                (self.facts.function, function_id),
                 &self.facts.decoded,
                 self.facts.constants,
                 live_masks(self.facts.live),
@@ -372,7 +373,11 @@ impl<'a, 'live> Lane<'a, 'live> {
         Vec<Box<case_chain::CaseChain>>,
     ) {
         // Last, so each chain's head keeps its final row as its own (`install_case_chains`).
-        let facts = (&self.facts.decoded[..], self.facts.function, &self.facts.entered);
+        let facts = (
+            &self.facts.decoded[..],
+            self.facts.function,
+            &self.facts.entered,
+        );
         let live = live_masks(self.facts.live);
         let chains = case_chain::install_case_chains(facts, live, &mut self.scanned.records);
         let filters = string_case_filter::specialize(

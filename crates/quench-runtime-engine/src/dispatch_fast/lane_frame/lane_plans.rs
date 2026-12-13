@@ -131,11 +131,11 @@ impl quench_runtime::staged::property::PlanSource for LanePlans {
         }
     }
     /// A nested read's two own hops, as the record holds them.
-    #[inline(always)]
+    #[inline]
     fn nested_hops(&self) -> Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]> {
         self.nested
     }
-    #[inline(always)]
+    #[inline]
     fn store_plan(&self, _site: u16) -> Option<quench_runtime::staged::property::StorePlan<'_>> {
         // The VM's own-field hit completes what the layout store refuses (`StoreJoin::Host`), and
         // the VM's adds complete an add record's store (`StorePlan::Add`).

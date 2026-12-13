@@ -37,6 +37,11 @@ extern crate quench_stencils;
 /// The core's staged forms, at the path the stencil layout files the tests mount name them by.
 #[cfg(test)]
 pub(crate) use quench_runtime::staged;
+/// The binary64 fields those layout files read, mounted as the stencils mount them (`facade.rs`).
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../quench-runtime/src/float_layout.rs"]
+pub(crate) mod float_layout;
 /// The core's tests that run programs, which need the engine linked (`core_tests`).
 #[cfg(test)]
 mod core_tests;
@@ -176,11 +181,15 @@ pub(crate) mod engine_prelude {
     pub use crate::dispatch_fast::with_scopes::DispatchFastWithScopesVm;
 }
 
-/// The extension traits outside the lane, which the compiled tiers import; the lane's traits
-/// they use come through their boundary (`compiled::lane_interface::traits`).
+/// The extension traits the compiled tiers import. The lane's traits they call go through link-time entries
+/// (`compiled::lane_interface`), so only the traits below the lane are listed here.
 #[allow(unused_imports)]
 pub(crate) mod compiled_ext_traits {
-    pub use crate::compiled::lane_interface::traits::*;
+    pub use crate::compiled::lane_methods::AdmissionOps1 as _;
+    pub use crate::compiled::lane_methods::CallEntryOps1 as _;
+    pub use crate::compiled::lane_methods::OperandKindsOps1 as _;
+    pub use crate::compiled::lane_methods::ScriptCallEntryOps as _;
+    pub use crate::compiled::lane_methods::ScriptTargetSetOps as _;
     pub use crate::aot_image::AotImageOps1 as _;
     pub use crate::aot_image::base::BaseImageOps1 as _;
     pub use crate::aot_image::bound::BoundCallsOps1 as _;
@@ -277,7 +286,7 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::ActivationOps2 as _;
     pub use crate::dispatch_fast::ActivationOps3 as _;
     pub use crate::dispatch_fast::ActivationShapeOps1 as _;
-    pub use crate::dispatch_fast::AdmissionOps1 as _;
+    pub use crate::compiled::lane_methods::AdmissionOps1 as _;
     pub use crate::dispatch_fast::CallbackTrampolineOps1 as _;
     pub use crate::dispatch_fast::CompletionOps1 as _;
     pub use crate::dispatch_fast::DispatchFastCallTargets as _;
@@ -313,7 +322,7 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::SlotOps1 as _;
     pub use crate::dispatch_fast::body_tier_in_lane::LaneViewOpsX1 as _;
     pub use crate::dispatch_fast::body_tier_in_lane::specialize::LaneViewSpecializeOps as _;
-    pub use crate::dispatch_fast::call_entry::CallEntryOps1 as _;
+    pub use crate::compiled::lane_methods::CallEntryOps1 as _;
     pub use crate::dispatch_fast::call_entry::CallEntryOps2 as _;
     pub use crate::dispatch_fast::call_entry::CallEntryOps3 as _;
     pub use crate::dispatch_fast::closure_targets::DispatchFastClosureTargetsVm as _;

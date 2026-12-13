@@ -232,12 +232,12 @@ impl MachineStage for ConcreteWasm {
         u64::from(widen(float, left).is_nan() || widen(float, right).is_nan())
     }
 
-    #[inline(always)]
+    #[inline]
     fn float_constant(&mut self, _: Float, bits: u64) -> u64 {
         bits
     }
 
-    #[inline(always)]
+    #[inline]
     fn select(&mut self, flag: u64, taken: u64, other: u64) -> u64 {
         if flag == 0 { other } else { taken }
     }

@@ -303,13 +303,13 @@ impl Heap {
 
     /// The proofs that rely on prototypes' layouts (`dependencies`).
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn dependencies(&self) -> &dependencies::Dependencies {
         &self.dependencies
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn dependencies_mut(&mut self) -> &mut dependencies::Dependencies {
         &mut self.dependencies
     }

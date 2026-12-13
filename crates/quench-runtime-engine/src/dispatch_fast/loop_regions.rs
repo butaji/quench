@@ -169,7 +169,7 @@ fn loop_entry_missed_in_lane(
     exit: crate::compiled::LaneExit,
 ) -> LoopContinuation {
     site.tier.borrow_mut().missed_entry(site.tiers);
-    crate::compiled::fallback_sites::entry_refused(
+    crate::dispatch_fast::fallback_sites::entry_refused(
         cx,
         site,
         if matches!(exit, crate::compiled::LaneExit::Stub) {

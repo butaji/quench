@@ -6,9 +6,9 @@ use crate::bytecode::{FieldLookup, Operand, Register};
 use crate::vm::operations::binary_operator;
 use crate::vm::operations::{
     BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
-    BINARY_OP_FLOOR_REMAINDER, CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage,
-    NumberBitwise, NumberF64Stage, NumberRelation, NumberUnary, PartialOrderStage,
-    int32_bitwise_bits,
+    BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR,
+    CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberF64Stage,
+    NumberRelation, NumberUnary, PartialOrderStage, int32_bitwise_bits,
 };
 
 /// The representation both operands and the result of a Number operation have.
@@ -62,6 +62,33 @@ impl ArithmeticMode {
         }
     }
 
+    /// The bytecode binary operator code for bitwise `op` under this mode: `Exact` names the
+    /// 64-bit integer operators, of which `&`, `|` and `^` have one.
+    #[cfg_attr(stencil_build, allow(dead_code))]
+    #[inline(always)]
+    pub fn bitwise_operator(self, op: NumberBitwise) -> u32 {
+        match (self, op) {
+            (Self::Exact, NumberBitwise::And) => BINARY_OP_INT64_AND,
+            (Self::Exact, NumberBitwise::Or) => BINARY_OP_INT64_OR,
+            (Self::Exact, NumberBitwise::Xor) => BINARY_OP_INT64_XOR,
+            (_, op) => op.binary_operator(),
+        }
+    }
+
+    /// Decodes a bytecode binary operator code into its `NumberBitwise` and `ArithmeticMode`.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    pub fn bitwise_from_operator(operator: u32) -> Option<(NumberBitwise, Self)> {
+        match operator {
+            BINARY_OP_INT64_AND => Some((NumberBitwise::And, Self::Exact)),
+            BINARY_OP_INT64_OR => Some((NumberBitwise::Or, Self::Exact)),
+            BINARY_OP_INT64_XOR => Some((NumberBitwise::Xor, Self::Exact)),
+            _ => {
+                NumberBitwise::from_operator(operator).map(|operation| (operation, Self::Canonical))
+            }
+        }
+    }
+
     /// Decodes a bytecode binary operator code into its `NumberArithmetic` and `ArithmeticMode`.
     #[cfg(not(stencil_build))]
     #[inline(always)]
@@ -74,7 +101,9 @@ impl ArithmeticMode {
             x if x == binary_operator::Multiplication => {
                 Some((NumberArithmetic::Multiply, Self::Canonical))
             }
-            x if x == binary_operator::Division => Some((NumberArithmetic::Divide, Self::Canonical)),
+            x if x == binary_operator::Division => {
+                Some((NumberArithmetic::Divide, Self::Canonical))
+            }
             BINARY_OP_EXACT_ADD => Some((NumberArithmetic::Add, Self::Exact)),
             BINARY_OP_EXACT_SUB => Some((NumberArithmetic::Subtract, Self::Exact)),
             BINARY_OP_EXACT_MUL => Some((NumberArithmetic::Multiply, Self::Exact)),
@@ -123,10 +152,10 @@ use comparison::{relation, relation_value};
 #[cfg(not(stencil_build))]
 pub(crate) use decode::binary64_value;
 #[cfg(not(stencil_build))]
-pub use decode::{binary64_operator, binary_operation, int32_binary_operation};
+pub use decode::{binary_operation, binary64_operator, int32_binary_operation};
 use int_arithmetic::{int_arithmetic_result, negative_zero};
 use intrinsic::{extreme, imul, math};
-pub(super) use operands::bitwise_word;
+pub(super) use operands::{bitwise_word, exact_bitwise_word};
 use operands::{both_tests, define_int, define_number, fast_int, operands};
 use remainder::remainder;
 use switch::int_case;
@@ -138,7 +167,7 @@ pub use stage::NumericStage;
 mod concrete;
 
 #[cfg(stencil_build)]
-#[inline(always)]
+#[inline]
 fn constant_number(_value: crate::Value) -> Option<f64> {
     None
 }
@@ -223,7 +252,14 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
         #[cfg(not(stencil_build))]
         (Some(operation), Step::Unresolved) => match binary_parts(&operation) {
             Some((destination, left, right, operator)) => {
-                let answer = frame.general_binary(stage, super::GeneralBinary { operator, left, right });
+                let answer = frame.general_binary(
+                    stage,
+                    super::GeneralBinary {
+                        operator,
+                        left,
+                        right,
+                    },
+                );
                 super::callout::defining(stage, frame, answer, Some(destination))
             }
             None => Step::Unresolved,
@@ -342,7 +378,8 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             left,
             right,
             operation,
-        }) => (destination, left, right, operation.binary_operator()),
+            mode,
+        }) => (destination, left, right, mode.bitwise_operator(operation)),
         NumberOperation::RelationValue(RelationValueOperation {
             destination,
             left,

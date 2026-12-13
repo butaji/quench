@@ -15,7 +15,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
     type Fact = Boxing;
     type Control = LaneControl;
 
-    #[inline(always)]
+    #[inline]
     fn fact(&self, _register: Register) -> Self::Fact {
         Boxing::Value
     }
@@ -74,7 +74,7 @@ impl<const ACC: u8> Frame<Concrete> for LaneFrame<ACC> {
         self.frame_branch(_stage, condition)
     }
 
-    #[inline(always)]
+    #[inline]
     fn jump(&mut self, _stage: &mut Concrete) -> LaneControl {
         LaneControl::Edge(Edge::Target)
     }

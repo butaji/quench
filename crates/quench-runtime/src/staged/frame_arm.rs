@@ -105,7 +105,7 @@ pub(crate) const FRAME_ARMS: [FrameArm; Op::COUNT] = {
 };
 
 /// The loop arm of an instruction's opcode: one indexed load of `FRAME_ARMS`.
-#[inline(always)]
+#[inline]
 pub(crate) fn arm(op: Op) -> FrameArm {
     FRAME_ARMS[op as usize]
 }

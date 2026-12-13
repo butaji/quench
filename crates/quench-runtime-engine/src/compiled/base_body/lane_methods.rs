@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
-use crate::compiled::lane_interface::LaneRecoverySpace;
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -67,7 +66,7 @@ fn base_lane_method(
         invalidation,
         _code: Some(memory),
         entry,
-        recovery_space: LaneRecoverySpace::inlined(&body.frames).reaching(body.scratch),
+        recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&body.frames), body.scratch),
         fault_poll: base_fault_poll(&direct),
         names_shapes: body.names_shapes || !direct.is_empty(),
         exits: ExitTable::default(),
@@ -172,7 +171,7 @@ impl LaneMethod {
             invalidation,
             _code: None,
             entry,
-            recovery_space: crate::compiled::lane_interface::LaneRecoverySpace::inlined(&[]).reaching(scratch),
+            recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&[]), scratch),
             fault_poll: false,
             names_shapes: false,
             exits: ExitTable::default(),

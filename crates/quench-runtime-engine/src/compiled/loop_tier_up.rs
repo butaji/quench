@@ -1,8 +1,8 @@
 //! A loop body's tier-up leaves and resumes: the poll's unconditional backward jump and the
 //! header that dispatches the body a tier-up published.
 
-use crate::compiled::lane_interface::{LaneView, LoopSite, vm};
-use crate::compiled_ext_traits::*;
+use crate::compiled::lane_interface::{LaneView, LoopSite};
+use crate::compiled::lane_words::vm;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::engine_types::{LaneContext, LoopBody, RowKind};
 
@@ -32,7 +32,7 @@ pub(crate) fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -
         .get(vm.active.program)
         .as_deref()
         .is_some_and(|program| {
-            let body = program.function(site.function() as usize);
+            let body = program.function(crate::compiled::lane_interface::loop_site_function(site) as usize);
             body.code.get(pc as usize).is_some_and(|packed| {
                 quench_runtime::staged::meaning_facts::is_jump_operation(
                     crate::compiled::decoded(body.widened(*packed)).as_ref(),
@@ -78,7 +78,7 @@ pub(crate) fn header_for_tier_up(cx: *mut LaneContext, own: &LaneView, pc: usize
         site.backedge,
         pc,
         site.header_row.get().kind() != RowKind::NONE
-            && site.header_row.get().kind() != crate::compiled::lane_interface::RETIRED_HEADER.kind(),
+            && site.header_row.get().kind() != crate::compiled::lane_types::RETIRED_HEADER.kind(),
         ready,
     )
     .map(|header| header as usize)

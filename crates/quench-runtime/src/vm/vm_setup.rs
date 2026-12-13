@@ -242,7 +242,7 @@ impl Vm {
         self.proto.temporal_plain_time = Value::NULL;
         self.proto.temporal_plain_month_day = Value::NULL;
         self.proto.temporal_plain_year_month = Value::NULL;
-        self.native.random_state = fresh_random_seed();
+        self.native.random_state = crate::clock::random_seed();
         self.proof.realm_native.forget();
         self.realm.globals = self.heap.alloc_object(Self::empty_object(Value::NULL));
         if self.proto.main_realm.is_null() {

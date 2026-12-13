@@ -260,7 +260,7 @@ impl PromiseRecord {
             .map_or(StoredHostContext(NO_HOST_CONTEXT), |rare| rare.host_context)
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn state(&self) -> PromiseState {
         self.state
     }

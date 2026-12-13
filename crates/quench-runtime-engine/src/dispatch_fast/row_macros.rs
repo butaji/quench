@@ -183,21 +183,23 @@ macro_rules! returning_operator_row_of {
     };
 }
 
-/// The arithmetic operators the lane decides per operator (`lane_operator`,
-/// `returning_operator_miss`): `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with
-/// `all`, the array of every operator's `$pick!`.
+/// The arithmetic operators the lane decides per operator (`returning_operator_miss`):
+/// `$pick!(OPERATOR)` of `$operator`'s, else `None`; or with `all`, the array of every operator's
+/// `$pick!`.
 macro_rules! arithmetic_operators {
     (@with $form:ident ($($args:tt)*)) => {{
         use quench_runtime::vm::operations::{
             ADDITION, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
-            BINARY_OP_FLOAT_DIV, BINARY_OP_FLOOR_REMAINDER, BITWISE_AND, BITWISE_OR, BITWISE_XOR,
+            BINARY_OP_FLOAT_DIV, BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND,
+            BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR, BITWISE_AND, BITWISE_OR, BITWISE_XOR,
             DIVISION, MULTIPLICATION, REMAINDER, SHIFT_LEFT, SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL,
             SUBTRACTION,
         };
         $form!($($args)*; ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, REMAINDER, SHIFT_LEFT,
             SHIFT_RIGHT, SHIFT_RIGHT_ZERO_FILL, BITWISE_OR, BITWISE_XOR, BITWISE_AND,
             BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_SUB, BINARY_OP_EXACT_MUL, BINARY_OP_FLOAT_DIV,
-            BINARY_OP_FLOOR_REMAINDER)
+            BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR,
+            BINARY_OP_INT64_XOR)
     }};
     (all $pick:ident) => {
         arithmetic_operators!(@with arithmetic_all ($pick))

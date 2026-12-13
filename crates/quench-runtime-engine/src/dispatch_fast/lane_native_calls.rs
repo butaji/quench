@@ -124,9 +124,11 @@ pub(super) fn promise_native_call_in_lane(
 }
 
 /// Whether a compiled loop may call `native` in place and go on (`in_place_natives::in_place_in_loop`).
+#[unsafe(export_name = "quench_lane_in_place_in_loop")]
 pub(crate) const fn in_place_in_loop(native: Native) -> bool {
     in_place_natives::in_place_in_loop(native)
 }
+const _: [fn(quench_runtime::tier_surface::Native) -> bool; 2] = [in_place_in_loop, crate::compiled::lane_interface::in_place_in_loop];
 
 /// Whether `callee` is a function whose behavior is the native `native`'s.
 #[inline(always)]

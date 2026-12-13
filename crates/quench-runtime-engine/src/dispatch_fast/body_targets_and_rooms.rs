@@ -7,6 +7,7 @@ use quench_runtime::staged::call_activation::step_entry_of;
 /// The script targets the call record at `pc` of `view` linked (`call_link`), newest first:
 /// its latest and its history (`LaneStack::call_sites`), each where a plain call of it binds
 /// an ordinary `this` and activates in place: what a lane body inlines (`lane_unit::unit`).
+#[unsafe(export_name = "quench_lane_site_targets_in_lane")]
 pub(crate) fn site_targets_in_lane(
     vm: &Vm,
     view: &LaneView,
@@ -33,6 +34,7 @@ pub(crate) fn site_targets_in_lane(
         },
     }
 }
+const _: [fn(&quench_runtime::vm::Vm, &quench_runtime::vm::engine_types::LaneView, u32) -> Vec<crate::compiled::CallTarget>; 2] = [site_targets_in_lane, crate::compiled::lane_interface::site_targets_in_lane];
 
 /// The entry of the callee the call record linked at `link` names now, where it is still a plain
 /// target of the active program that `recorded` admits (`site_targets_in_lane`).
@@ -151,7 +153,6 @@ pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
     script_calls
-        && !vm.scope.with_entered
         && vm.call.construct_target.is_none()
         && !unsafe { context_locals_in_window_in_lane(cx as usize) }
 }
@@ -190,8 +191,7 @@ pub(super) fn room_admits_in_lane(
             .saturating_sub(vm.lane_stack.activation_count() + pending)
             >= room.activations
             && vm.lane_stack.values.room() >= room.values
-            && unsafe { (*cx).script_calls }
-            && !vm.scope.with_entered)
+            && unsafe { (*cx).script_calls })
 }
 
 /// A compiled region's recovery demand may exceed the calls the lane has observed.
@@ -213,7 +213,7 @@ pub(super) fn body_prepare_recovery_in_lane(
 #[inline(never)]
 pub(super) fn room_prepare_in_lane(cx: *mut LaneContext, room: LaneRecoverySpace) -> bool {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } || vm.scope.with_entered {
+    if !unsafe { (*cx).script_calls } {
         return false;
     }
     let values = vm.lane_stack.values.room() < room.values;
@@ -321,7 +321,7 @@ fn enter_inlined_frame(
     // edge retires the body first (`ProgramStore::retire_dead_native_calls`). Resolve
     // only when recovery needs the activation, rather than scanning at entry.
     // A frame bound by its function (closed world) names no closure: its callee register holds it,
-    // live through the frame (`lane_region`'s liveness).
+    // live through the frame.
     let parent = call.parent_base(frames);
     let callee = call
         .target
@@ -332,7 +332,7 @@ fn enter_inlined_frame(
     let record = unsafe { records.add(call.call as usize) };
     let callee = push_inlined_callee(cx, vm, registers, record, &target, call, parent);
     // The frame's registers live where it stands, the leave's PC or its inner frame's
-    // call; the exit wrote only those (`lane_region`), the rest keep the activation's.
+    // call; the exit wrote only those, the rest keep the activation's.
     let at = match depth.checked_sub(1) {
         Some(inner) => frames[chain[inner]].call,
         None => pc,
@@ -402,7 +402,7 @@ fn resolve_inlined_target(
 }
 
 /// Writes the values of frame `call`'s own window into `callee`'s registers, keeping the ones the
-/// frame's live registers at `at` do not hold (`lane_region`).
+/// frame's live registers at `at` do not hold.
 fn restore_frame_registers(
     code: &ResidualProgram,
     call: crate::compiled::InlinedCall,
