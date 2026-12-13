@@ -128,31 +128,6 @@ lane_helper_inventory! {
     CallOutStep => base_body::call_out_step,
 }
 
-thread_local! {
-    /// While a body names its helpers by symbol (`LaneHelpers::names_symbols`): whether it folded a slow
-    /// path no helper names, an address of this process its code must not hold.
-    static NAMING_SYMBOLS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-}
-
-/// The helper symbol a body naming its helpers by symbol calls slow path `address` by, or `None` where it
-/// takes the address itself (a live body, or a slow path no helper names, which fails the lowering).
-pub(crate) fn slow_path_symbol(func: &mut ir::Function, address: usize) -> Option<ir::GlobalValue> {
-    NAMING_SYMBOLS.with(|naming| {
-        naming.get()?;
-        let helper = LaneHelper::addresses()
-            .iter()
-            .position(|helper| *helper as usize == address);
-        if helper.is_none() {
-            naming.set(Some(true));
-        }
-        Some(quench_runtime::vm::jit_backend::declare_symbol(
-            func,
-            RelocKind::Helper as u32,
-            helper? as u32,
-        ))
-    })
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LaneHelpers {
     Process(&'static [*const (); LaneHelper::COUNT]),

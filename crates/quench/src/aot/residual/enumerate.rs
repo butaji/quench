@@ -15,14 +15,14 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::meaning::performed;
 use quench_runtime::staged::meaning_facts::{
-    copied_register, defined_field, enumerated_read_registers, jump_destination,
+    copied_register, defined_field, enumerated_read_registers, for_in_exit_target,
+    for_in_started_register, jump_destination,
 };
 use quench_runtime::staged::meaning_residual::{
-    is_for_in_next_opcode, is_for_in_start_opcode, is_get_enumerated_opcode,
+    is_get_enumerated_opcode,
     is_load_const_opcode, is_make_object_opcode, is_move_opcode, is_set_index_opcode,
     makes_call, reads_register,
 };
-use std::cell::RefCell;
 
 /// A `for-in` the solve proved enumerates the keys of one literal's class: the function and pc of its `ForInStart`,
 /// the program site the unrolled block keeps of it and the register of its object, the class, and the keys in order.
@@ -36,18 +36,8 @@ pub(super) struct Enumeration {
     pub(super) atoms: Vec<u32>,
 }
 
-thread_local! {
-    /// The enumerations a solve proved since the driver last took them (`take`).
-    static REQUESTED: RefCell<Vec<Enumeration>> = const { RefCell::new(Vec::new()) };
-}
-
-/// The enumerations solves proved since the last take.
-pub(super) fn take() -> Vec<Enumeration> {
-    REQUESTED.with(|requested| std::mem::take(&mut *requested.borrow_mut()))
-}
-
 /// A `ForInStart` the solve reaches, which declines: where its object is a literal whose keys it proves, the
-/// enumeration is noted for the driver to unroll (`take`).
+/// enumeration is noted for the driver to unroll (`Run::take_proved`).
 pub(super) fn request(
     cx: &Context<'_>,
     pc: usize,
@@ -56,7 +46,7 @@ pub(super) fn request(
 ) -> Result<Val, String> {
     let object = super::kinds::register(state, source)?;
     if let Some(enumeration) = enumeration(cx, pc, &object, source) {
-        REQUESTED.with(|requested| requested.borrow_mut().push(enumeration));
+        cx.facts.run.prove(|proved| proved.enumerations.push(enumeration));
     }
     Err(format!("a for-in over {object:?}"))
 }
@@ -258,10 +248,8 @@ fn unrolled(
 fn shape(code: &[WideInstruction], start: usize) -> Option<(usize, usize)> {
     let head = start + 1;
     let (begin, next) = (*code.get(start)?, *code.get(head)?);
-    if !is_for_in_start_opcode(begin) || !is_for_in_next_opcode(next) {
-        return None;
-    }
-    let latch = usize::try_from(next.jump_target()).ok()?.checked_sub(1)?;
+    let object = for_in_started_register(performed(begin).as_ref())?;
+    let latch = for_in_exit_target(next)?.checked_sub(1)?;
     let back = code
         .get(latch)
         .is_some_and(|jump| jump_destination(*jump) == Some(head));
@@ -275,7 +263,6 @@ fn shape(code: &[WideInstruction], start: usize) -> Option<(usize, usize)> {
             entered &= !(head..=latch).contains(&target)
         });
     }
-    let object = begin.register_b();
     let kept = code[head + 1..latch]
         .iter()
         .all(|instruction| instruction.written_registers().all(|r| r != object));

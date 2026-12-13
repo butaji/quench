@@ -47,13 +47,12 @@ const RAW_WORD_ACCESS: &[&str] = &[
 /// Raw arena word accesses per production file outside `staged` and `value_vec`. The counts only
 /// go down; a new access belongs in `staged` or `value_vec`, or goes through the arena's accessors.
 const RAW_WORD_ACCESS_ALLOWED: &[(&str, usize)] = &[
-    ("heap.rs", 5),
-    ("heap/access.rs", 2),
-    ("heap/store_gate.rs", 3),
-    ("vm/dispatch_fast.rs", 1),
-    ("vm/loop_tier.rs", 1),
-    ("vm/object.rs", 4),
-    ("vm/primitive_bench.rs", 1),
+    ("heap/access/native_marking.rs", 1),
+    ("heap/property_reads.rs", 6),
+    ("heap/property_stores.rs", 4),
+    ("heap/property_writes.rs", 1),
+    ("heap/store_gate.rs", 1),
+    ("vm/object.rs", 2),
 ];
 
 /// Whether `file` (relative to `src`) holds only tests: a `tests` or `*_tests` module file or directory.
@@ -61,6 +60,24 @@ fn holds_only_tests(file: &str) -> bool {
     file.split('/')
         .map(|part| part.strip_suffix(".rs").unwrap_or(part))
         .any(|part| part == "tests" || part.ends_with("_tests"))
+}
+
+/// The raw word calls on `line`: each `RAW_WORD_ACCESS` name called there, as a whole name (so
+/// `values_base(` inside `arena_values_base(` is one call, not two), and none on the line that
+/// declares it (`fn name(`), which is the accessor itself, not an access.
+fn raw_word_calls(line: &str) -> usize {
+    RAW_WORD_ACCESS
+        .iter()
+        .map(|call| {
+            line.match_indices(call)
+                .filter(|(at, _)| {
+                    let before = line[..*at].chars().next_back();
+                    !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                        && !line[..*at].trim_end().ends_with("fn")
+                })
+                .count()
+        })
+        .sum()
 }
 
 /// The raw word accesses of every production file outside `staged` and `value_vec`.
@@ -90,10 +107,7 @@ fn raw_word_accesses() -> std::collections::BTreeMap<String, usize> {
             let source = std::fs::read_to_string(&path).unwrap();
             let code = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
             let code = code.split("#[cfg(test)]\nmod ").next().unwrap();
-            let count: usize = RAW_WORD_ACCESS
-                .iter()
-                .map(|call| code.matches(call).count())
-                .sum();
+            let count: usize = code.lines().map(raw_word_calls).sum();
             if count != 0 {
                 found.insert(file, count);
             }

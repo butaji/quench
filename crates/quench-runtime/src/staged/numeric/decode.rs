@@ -130,9 +130,44 @@ fn binary64_bitwise_value<S: NumericStage>(
 }
 
 /// The Number `operator`'s `binary_operation` row (an arithmetic, the remainder or a bitwise) computes of two
-/// proved binary64s, boxed as `Value::number` boxes it: a construct plan's computed field (`plan_fields`) takes
-/// the operator from the Number step's own decode, not a table of its own. A relation, or an operator with no
-/// Number row (`**`), leaves at `miss`.
+/// proved binary64s, as its binary64 word and whether the row is exact (boxed as `box_float`, not `box_number`).
+/// A relation, or an operator with no Number row (`**`), leaves at `miss`. The unboxed core of `binary64_value`
+/// and `binary64_operator`: every binary64 Number value takes its composition here.
+#[inline(always)]
+pub(crate) fn binary64_number<S: NumericStage>(
+    stage: &mut S,
+    operator: u32,
+    left: NumberOf<S>,
+    right: NumberOf<S>,
+    miss: S::Miss,
+) -> Option<(S::Word, bool)> {
+    match binary_operation(operator, 0, Operand::register(0), Operand::register(1)) {
+        Some(NumberOperation::Arithmetic(ArithmeticOperation {
+            operation, mode, ..
+        })) => Some((
+            stage.float_arithmetic(operation, left.word(), right.word()),
+            mode == ArithmeticMode::Exact,
+        )),
+        Some(NumberOperation::Remainder(RemainderOperation {
+            mode: ArithmeticMode::Canonical,
+            ..
+        })) => Some((stage.float_remainder(left.word(), right.word()), false)),
+        Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => Some((
+            binary64_bitwise_value(stage, operation, left, right, miss)?,
+            false,
+        )),
+        _ => {
+            let zero = stage.constant(0);
+            let never = stage.ne_imm(zero, 0u64);
+            stage.guard(never, miss)?;
+            None
+        }
+    }
+}
+
+/// The Number `operator`'s row (`binary64_number`) boxed as `Value::number` boxes it (or `box_float` where
+/// the row is exact): a construct plan's computed field (`plan_fields`) takes the operator from the Number
+/// step's own decode, not a table of its own.
 #[inline(always)]
 pub(crate) fn binary64_value<S: NumericStage>(
     stage: &mut S,
@@ -141,33 +176,28 @@ pub(crate) fn binary64_value<S: NumericStage>(
     right: NumberOf<S>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let mut exact = false;
-    let number = match binary_operation(operator, 0, Operand::register(0), Operand::register(1)) {
-        Some(NumberOperation::Arithmetic(ArithmeticOperation {
-            operation, mode, ..
-        })) => {
-            exact = mode == ArithmeticMode::Exact;
-            stage.float_arithmetic(operation, left.word(), right.word())
-        }
-        Some(NumberOperation::Remainder(RemainderOperation {
-            mode: ArithmeticMode::Canonical,
-            ..
-        })) => stage.float_remainder(left.word(), right.word()),
-        Some(NumberOperation::Bitwise(BitwiseOperation { operation, .. })) => {
-            binary64_bitwise_value(stage, operation, left, right, miss)?
-        }
-        _ => {
-            let zero = stage.constant(0);
-            let never = stage.ne_imm(zero, 0u64);
-            stage.guard(never, miss)?;
-            return None;
-        }
-    };
+    let (number, exact) = binary64_number(stage, operator, left, right, miss)?;
     Some(if exact {
         stage.box_float(Float64::of_row(number))
     } else {
         stage.box_number(Float64::of_row(number))
     })
+}
+
+/// The binary64 value of `operator`'s Number row (`binary64_number`) over two binary64s, on the
+/// interpreter's stage: the engine's loop kernels take every Number operator's value here. `None` for a
+/// relation, or an operator with no Number row (`**`).
+#[inline]
+pub fn binary64_operator(operator: u32, left: f64, right: f64) -> Option<f64> {
+    let mut stage = super::super::Concrete::new(std::ptr::null());
+    binary64_number(
+        &mut stage,
+        operator,
+        Float64::of_row(left.to_bits()),
+        Float64::of_row(right.to_bits()),
+        (),
+    )
+    .map(|(word, _)| f64::from_bits(word))
 }
 
 /// `binary_operation` for two operands an int32 constant decides: add, subtract and multiply in

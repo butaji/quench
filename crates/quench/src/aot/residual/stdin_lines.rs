@@ -303,7 +303,7 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
         .get(class as usize)
         .map_or(&[][..], Vec::as_slice);
     for part in super::reuse::LAYOUT..=fields.len() as u32 {
-        super::reuse::note(|reads| reads.class((class, part)));
+        cx.facts.run.note(|reads| reads.class((class, part)));
     }
     let infinite = |at: u8| super::ops::FROZEN_NUMBERS[usize::from(at)].1 == f64::INFINITY;
     let mut input = false;

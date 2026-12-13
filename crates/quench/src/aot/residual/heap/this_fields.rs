@@ -22,7 +22,7 @@ pub(in crate::aot::residual) fn called_out(cx: &Context<'_>, state: &mut [Val], 
             }
             _ => continue,
         };
-        super::super::kinds::unbind(std::slice::from_mut(kind), usize::from(holder));
+        super::super::kinds::unbind(&facts.run, std::slice::from_mut(kind), usize::from(holder));
     }
     publish(cx, state, facts);
     forget_captures(cx, state);
@@ -30,7 +30,7 @@ pub(in crate::aot::residual) fn called_out(cx: &Context<'_>, state: &mut [Val], 
         return;
     };
     for (at, atom) in cx.bodies.this_fields(cx.function).iter().enumerate() {
-        super::super::kinds::unbind(state, this_field_home(cx, at));
+        super::super::kinds::unbind(&cx.facts.run, state, this_field_home(cx, at));
         if let Some(home) = state.get_mut(this_field_home(cx, at)) {
             *home = facts
                 .field(class, *atom)

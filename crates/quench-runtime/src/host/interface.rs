@@ -16,6 +16,9 @@ pub enum HostIntrinsic {
     ReturnMultiIfFirstHolds,
     TakeExtraReturns,
     TakeFirstExtraReturn,
+    /// The arguments of a call whose last argument is a call's values (Lua's `f(a, g())`): the
+    /// leading arguments, then the last call's values, none where it returned none, as a fresh array.
+    PackTrailingReturns,
     RawNext,
     SequenceConcatOneBased,
     SequenceAppendOneBased,

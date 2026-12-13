@@ -26,7 +26,7 @@ impl Facts {
 
     /// The kind of every value the array literal at `site` grows by, where a `push` grows it.
     pub(in crate::aot::residual) fn grown(&self, site: (u32, u32)) -> Option<&Val> {
-        super::super::reuse::note(|reads| reads.array(site));
+        self.run.note(|reads| reads.array(site));
         self.grown
             .iter()
             .find(|(at, _)| *at == site)
@@ -42,7 +42,7 @@ impl Facts {
 
     /// The kind of every value of the array literal at `site`: those a push grows it by, or its elements joined.
     pub(in crate::aot::residual) fn values(&self, site: (u32, u32)) -> Val {
-        super::super::reuse::note(|reads| reads.array(site));
+        self.run.note(|reads| reads.array(site));
         match self.grown(site) {
             Some(kind) => *kind,
             None => self.arrays.iter().find(|(at, _)| *at == site).map_or(
@@ -61,7 +61,7 @@ impl Facts {
 
     /// The kind of element `index` of the array literal built at `site`.
     pub(in crate::aot::residual) fn element(&self, site: (u32, u32), index: usize) -> Option<&Val> {
-        super::super::reuse::note(|reads| reads.array(site));
+        self.run.note(|reads| reads.array(site));
         self.arrays.iter().find(|(at, _)| *at == site)?.1.get(index)
     }
 

@@ -9,7 +9,9 @@
 use super::*;
 use quench_runtime::bytecode::{Atom, REGISTER_MASK};
 use quench_runtime::compile::liveness::{RegisterMasks, register_dead};
+use quench_runtime::staged::meaning::performed;
 use quench_runtime::staged::meaning_facts as facts;
+use quench_runtime::staged::{Comparison, case_select::CaseSelect};
 use std::hash::Hasher;
 
 /// Shorter chains select as fast through their records.
@@ -78,24 +80,26 @@ fn reads_name(instruction: WideInstruction) -> bool {
 /// The case whose load is at `pc`: a by-name read, then a `!==` jump comparing the loaded
 /// register with another.
 fn case_at(decoded: &[WideInstruction], pc: usize) -> Option<Case> {
-    let load = decoded.get(pc).filter(|&&load| reads_name(load))?;
+    let load = *decoded.get(pc).filter(|&&load| reads_name(load))?;
+    let (atom, _) = facts::loaded_name_site(load)?;
     let test = *decoded.get(pc + 1)?;
+    let (comparison, left, right) = facts::compared_operands(performed(test).as_ref())?;
+    let strict_inequality = Comparison::Equality { strict: true, negated: true };
     let temp = load.a();
-    let strict_inequality = facts::is_compare_jump(test)
-        && test.binary_operator_field() == oxc_ast::ast::BinaryOperator::StrictInequality as u32;
-    if !strict_inequality || temp > REGISTER_MASK {
+    if comparison != strict_inequality || temp > REGISTER_MASK {
         return None;
     }
-    // Registers are operands of tag 0; `===` is symmetric.
-    let disc = match (test.b(), test.c()) {
-        (disc, compared) | (compared, disc) if compared == temp && disc <= REGISTER_MASK => disc,
+    // `===` is symmetric.
+    let disc = match (left.register_index()?, right.register_index()?) {
+        (disc, compared) | (compared, disc) if compared == temp => disc,
         _ => return None,
     };
-    (disc != temp).then(|| Case {
+    let target = facts::compare_jump_target(test)?;
+    (disc != temp).then_some(Case {
         disc,
         temp,
-        atom: load.imm() as Atom,
-        target: test.jump_target() as usize,
+        atom: atom as Atom,
+        target,
     })
 }
 
@@ -168,41 +172,70 @@ impl CaseChain {
         Some((chain, end))
     }
 
-    /// The case `disc` selects (the case count for none) and the distance to the record to
-    /// continue at; `None` where the table cannot be built in the running realm.
+    /// The distance from the head to the record `case` continues at (past the chain for none).
     #[inline]
-    pub(super) fn select(&self, vm: &Vm, disc: Value) -> Option<(usize, isize)> {
+    pub(super) fn target(&self, case: usize) -> isize {
+        self.targets[case]
+    }
+}
+
+/// A chain's selection over the running VM and registers (`step_case_select_of`).
+pub(crate) struct ChainStage<'a> {
+    pub(super) chain: &'a CaseChain,
+    pub(super) vm: &'a Vm,
+    pub(super) r: Registers,
+}
+
+impl CaseSelect for ChainStage<'_> {
+    type Value = Value;
+
+    #[inline]
+    fn discriminant(&self) -> Value {
+        self.r.get(self.chain.disc)
+    }
+
+    #[inline]
+    fn values_current(&self) -> bool {
         // SAFETY: the chain is its view's, which runs on this thread; no reference into the table
-        // outlives this call, and `build` replaces the table before it is borrowed.
-        if unsafe { (*self.table.get()).realm } != Some(vm.realm.globals) && !self.build(vm) {
-            return None;
-        }
-        let table = unsafe { &*self.table.get() };
-        let bits = disc.to_bits();
+        // outlives a call of this stage.
+        unsafe { (*self.chain.table.get()).realm == Some(self.vm.realm.globals) }
+    }
+
+    fn read_values(&mut self) -> bool {
+        self.chain.build(self.vm)
+    }
+
+    #[inline]
+    fn first_identical(&self, value: Value) -> usize {
+        // SAFETY: as `values_current`, past a current table.
+        let table = unsafe { &*self.chain.table.get() };
+        let bits = value.to_bits();
         let mask = table.slots.len() - 1;
         let mut slot = slot_of(bits, mask);
         loop {
             // SAFETY: masking indexes the nonempty power-of-two slots.
             let (key, case) = unsafe { *table.slots.get_unchecked(slot) };
-            if case == EMPTY || key == bits {
-                let case = if case == EMPTY { self.atoms.len() } else { case as usize };
-                return Some((case, self.targets[case]));
+            if case == EMPTY {
+                return self.chain.atoms.len();
+            }
+            if key == bits {
+                return case as usize;
             }
             slot = (slot + 1) & mask;
         }
     }
 
-    /// Writes the case values the compares through `case` would have loaded (all of them for
-    /// none), where a target may read one (`temps`).
     #[inline]
-    pub(super) fn load_values(&self, r: Registers, case: usize) {
-        // SAFETY: as `select`, past a successful one.
-        let values = unsafe { &(*self.table.get()).values };
-        for (&temp, &value) in self.temps.iter().zip(values.iter()).take(case + 1) {
-            r.set(temp, value);
+    fn load_through(&mut self, case: usize) {
+        // SAFETY: as `first_identical`.
+        let values = unsafe { &(*self.chain.table.get()).values };
+        for (&temp, &value) in self.chain.temps.iter().zip(values.iter()).take(case + 1) {
+            self.r.set(temp, value);
         }
     }
+}
 
+impl CaseChain {
     /// Reads every case's value in the running realm into the table: whether each is an
     /// initialized `const` binding compared by identity.
     #[inline(never)]
