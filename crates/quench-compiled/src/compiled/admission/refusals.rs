@@ -20,13 +20,6 @@ impl Refusal {
         })
     }
 
-    /// Whether the refusal is an expensive fallback (`quench_runtime::fallback`): a unit that wanted
-    /// to compile and could not. The tier model's pricing and the compile bound decide that a
-    /// compile does not pay, which is policy, not a fallback.
-    pub(super) fn is_fallback(self) -> bool {
-        !matches!(self, Self::NotAmortized)
-    }
-
     /// The refusal's report name, with the operation an unsupported instruction names.
     pub fn describe(self) -> String {
         let name = self.name();
@@ -58,20 +51,9 @@ fn region_name(reason: super::super::osr_loop::RegionRejection) -> &'static str 
     }
 }
 
-/// Notes `refusal` as an expensive fallback when the fallback report is on.
-pub fn record(refusal: Refusal) {
-    if quench_runtime::fallback::on() && refusal.is_fallback() {
-        quench_runtime::fallback::note_in_focus(
-            quench_runtime::fallback::Fallback::JitReject,
-            format_args!("{}", refusal.describe()),
-        );
-    }
-}
-
 /// Counts `refusal` and, where the lane diagnostics name it as a plan miss, counts that too
 /// (`lane_body_stats::miss`, which also names the decline reason).
 pub fn refuse(vm: &Vm, refusal: Refusal) {
-    record(refusal);
     if let Some(reason) = refusal.miss() {
         miss(vm, reason);
     }

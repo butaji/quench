@@ -69,8 +69,6 @@ impl Vm {
         if crate::compiled::jit_route_table::jit().is_none() {
             return LaneBodyOutcome::Declined;
         }
-        // A refusal noted while the body plans happened in this function (`quench_runtime::fallback`).
-        let _focus = quench_runtime::fallback::focus(program, function, entry.unwrap_or(0));
         let LaneBodyStart {
             generic, caller, ..
         } = work;

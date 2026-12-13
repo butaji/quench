@@ -195,22 +195,7 @@ impl ExitTable {
         for (pc, instruction) in code.iter().enumerate() {
             table.add(LaneExit::At(pc), 0, pc, ExitFact::of(instruction));
         }
-        table.crossings = (0..table.sites.len())
-            .map(|_| std::cell::Cell::new(0))
-            .collect();
         table
-    }
-
-    /// Counts a run that left at `exit`, and answers its typed edge; a leave at no site (an entry,
-    /// a callee's activation) has none.
-    pub fn cross(&self, exit: LaneExit) -> Option<FactMissing> {
-        let site = self.site(exit)?;
-        let crossed = self.crossings.get(site.id as usize)?;
-        crossed.set(crossed.get().saturating_add(1));
-        Some(FactMissing {
-            fact: site.fact,
-            site: site.id,
-        })
     }
 
     fn intern(&mut self, known: &mut HashMap<ExitSig, usize>, sig: ExitSig) -> usize {

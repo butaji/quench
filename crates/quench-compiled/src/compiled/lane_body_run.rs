@@ -71,7 +71,7 @@ impl LaneStackWords {
 
 /// Whether a body names direct callees, which its direct call rows push.
 fn names_direct_callees(run: &BodyRun) -> bool {
-    !run.method.direct.is_empty() || run.method.proven_calls
+    run.method.calls.binds_frames()
 }
 
 /// The locals words of the frame's dispatch, which a body's run saves around its own entry.

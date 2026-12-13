@@ -1,6 +1,6 @@
 //! The census's metrics: what each counts, where, and which way it moves toward done.
 
-use quench_tier_corpus::paths::{DEFAULT_INVERSIONS, FALLBACKS, TIER_INVERSIONS, TIER_ORDER};
+use quench_tier_corpus::paths::{DEFAULT_INVERSIONS, TIER_INVERSIONS, TIER_ORDER};
 
 use super::{Direction, Extract, Metric, Source, extract};
 
@@ -225,30 +225,6 @@ pub(super) const METRICS: &[Metric] = &[
             Source::File("crates/quench-runtime/src/tier_surface.rs"),
         ],
         extract: Extract::Text(extract::runtime_internals),
-    },
-    Metric {
-        name: "fallback_jit_rejects",
-        direction: Direction::Down,
-        sources: &[Source::File(FALLBACKS)],
-        extract: Extract::Text(extract::fallback_jit_rejects),
-    },
-    Metric {
-        name: "fallback_helper_calls",
-        direction: Direction::Down,
-        sources: &[Source::File(FALLBACKS)],
-        extract: Extract::Text(extract::fallback_helper_calls),
-    },
-    Metric {
-        name: "fallback_deopts",
-        direction: Direction::Down,
-        sources: &[Source::File(FALLBACKS)],
-        extract: Extract::Text(extract::fallback_deopts),
-    },
-    Metric {
-        name: "fallback_opaque_natives",
-        direction: Direction::Down,
-        sources: &[Source::File(FALLBACKS)],
-        extract: Extract::Text(extract::fallback_opaque_natives),
     },
     Metric {
         name: "tier_order_violations",

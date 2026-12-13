@@ -101,7 +101,6 @@ pub mod webs;
 pub use jit_mode::JitMode;
 pub mod clock;
 mod const_text;
-pub mod fallback;
 #[doc(hidden)]
 pub mod host;
 #[doc(hidden)]

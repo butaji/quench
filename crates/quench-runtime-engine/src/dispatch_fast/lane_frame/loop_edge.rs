@@ -167,9 +167,6 @@ fn rejected_turn(
     site: &LoopSite,
 ) -> Option<LoopAttempt> {
     if !loop_body::offer_body(cx, r, site) {
-        if quench_runtime::fallback::on() {
-            crate::dispatch_fast::fallback_sites::loop_rejected(cx, site);
-        }
         loop_retire_in_lane(cx, ip, site);
     }
     None
