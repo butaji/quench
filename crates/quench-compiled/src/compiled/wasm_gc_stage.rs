@@ -14,6 +14,7 @@
 
 use super::wasm_stage::infallible;
 use super::{CallContext, Emitter, JsError, Kind, Value, Vm, finish_callout};
+use crate::compiled::emit_machine::raw_wasm_stages::{cold_block, fresh_block};
 use quench_runtime::staged::emitted_words;
 #[path = "wasm_gc_stage/helpers.rs"]
 mod helpers;
@@ -241,11 +242,8 @@ impl WasmGc for Emitter<'_, '_> {
     /// callout's validation error and propagates it, as a failing callout does.
     fn reject_when(&mut self, flag: ir::Value, reason: &'static str) -> Result<(), Infallible> {
         let context = self.body.core.context;
-        let (reject, next) = (
-            self.body.core.builder.create_block(),
-            self.body.core.builder.create_block(),
-        );
-        self.body.core.builder.set_cold_block(reject);
+        let (reject, next) = (fresh_block(self), fresh_block(self));
+        cold_block(self, reject);
         rules::branch_if(self, flag, (reject, &[]), (next, &[]));
         rules::enter(self, reject);
         let message = self.constant(Width::I64, reason.as_ptr() as usize as i64);

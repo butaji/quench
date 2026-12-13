@@ -71,7 +71,7 @@ fn compile(
     name: String,
     function: ir::Function,
 ) -> Result<Compiled, String> {
-    quench_runtime::vm::jit_backend::compile_function(function, isa, None, |code, function| {
+    quench_runtime::vm::jit_backend::compile_function(function, isa, &crate::compiled::emit_machine::PASSES, None, |code, function| {
         let relocations = code
             .buffer
             .relocs()

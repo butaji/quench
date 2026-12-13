@@ -4,6 +4,8 @@
 //! Wasm tier's, and `Emit`, the JavaScript tier's stage) build into one `FunctionBuilder`, so each
 //! primitive body exists once, over `Builds`; one family per file: scalar, memory, flow, vector.
 
+#[path = "emit_machine/branch_select.rs"]
+mod branch_select;
 #[path = "emit_machine/edges.rs"]
 mod edges;
 #[path = "emit_machine/flow.rs"]
@@ -14,12 +16,27 @@ pub mod memory;
 pub mod scalar;
 #[path = "emit_machine/vector.rs"]
 pub mod vector;
+#[path = "emit_machine/raw_wasm_flow.rs"]
+pub(crate) mod raw_wasm_flow;
+#[path = "emit_machine/raw_wasm_stages.rs"]
+pub(crate) mod raw_wasm_stages;
+#[path = "emit_machine/raw_slots.rs"]
+pub(crate) mod raw_slots;
+#[path = "emit_machine/raw_fields.rs"]
+pub(crate) mod raw_fields;
+#[path = "emit_machine/raw_closed.rs"]
+pub(crate) mod raw_closed;
 
 use super::object_slots::Emit;
 use super::{Body, Emitter, RegionCore, VECTOR_IR};
 use cranelift_codegen::ir::{self, types};
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::machine::{Lane, Machine};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use branch_select::{PASSES, after_branches, convert};
+#[cfg(not(any(test, feature = "test-support")))]
+pub(crate) use branch_select::PASSES;
 
 /// Implements a machine trait for every backend (`Builds`): the one body, over each builder type;
 /// a blanket impl over `Builds` is not allowed for the core's machine traits.

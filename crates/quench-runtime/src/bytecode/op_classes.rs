@@ -41,6 +41,8 @@ trait_predicates! {
     pub suspends => SUSPENSION_POINT,
     /// A binary operation whose arithmetic `binary_operator` names.
     pub is_binary_arithmetic => ARITHMETIC_BINARY,
+    /// A Number operator row: its double result may stay a raw word (`FUSED_RAW`), and it reads such a result only as a Number.
+    pub keeps_raw_number => RAW_NUMBER_RESULT,
     /// An access that reads its object register as an indexed receiver.
     pub(crate) is_indexed_access => INDEXED_RECEIVER,
     /// A store to an indexed element, which a compiled loop lowers in place or leaves.

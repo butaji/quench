@@ -1,6 +1,8 @@
 //! Wasm control flow in the emitter: jumps, branches, edges, threaded and unrolled copies, and instructions.
 
 use super::*;
+use quench_runtime::staged::emitted_words;
+use crate::compiled::emit_machine::raw_wasm_flow::open_block;
 use quench_runtime::staged::wasm_instance_rules as rules;
 
 impl Emitter<'_, '_> {
@@ -16,7 +18,7 @@ impl Emitter<'_, '_> {
             && Some(block) == self.blocks[target]
             && let Some(thread) = dispatch_path(self.instructions, self.plan, target)
         {
-            block = self.body.core.builder.create_block();
+            block = emitted_words::new_block(self);
             self.pending.push((block, thread));
         }
         rules::goto(self, block, &[]);
@@ -47,9 +49,9 @@ impl Emitter<'_, '_> {
             rules::branch_if(self, condition, (taken, &[]), (next, &[]));
             return;
         }
-        let exit = self.body.core.builder.create_block();
+        let exit = emitted_words::new_block(self);
         rules::branch_if(self, condition, (taken, &[]), (exit, &[]));
-        self.body.core.builder.switch_to_block(exit);
+        open_block(&mut self.body, exit);
         rules::goto(self, next, &[]);
     }
 
@@ -89,7 +91,7 @@ impl Emitter<'_, '_> {
         }
         let thread = thread_path(self.instructions, self.plan, target, selector, value);
         let block = thread.map(|thread| {
-            let block = self.body.core.builder.create_block();
+            let block = emitted_words::new_block(self);
             self.pending.push((block, thread));
             block
         });
@@ -110,7 +112,7 @@ impl Emitter<'_, '_> {
             return self.instruction(function, pc, instruction);
         };
         let copies = (1..unrolled.factor)
-            .map(|_| self.body.core.builder.create_block())
+            .map(|_| emitted_words::new_block(self))
             .collect::<Vec<_>>();
         for (index, &copy) in copies.iter().enumerate() {
             let next = copies.get(index + 1).copied();
@@ -133,16 +135,16 @@ impl Emitter<'_, '_> {
         latch: usize,
         next: Option<ir::Block>,
     ) {
-        self.body.core.builder.switch_to_block(block);
+        open_block(&mut self.body, block);
         self.known.clear();
         for pc in unrolled.header..latch {
             let instruction = self.instructions[pc];
             if instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump {
-                let continuation = self.body.core.builder.create_block();
+                let continuation = emitted_words::new_block(self);
                 self.redirect = Some((pc + 1, continuation));
                 self.instruction(function, pc, instruction);
                 self.redirect = None;
-                self.body.core.builder.switch_to_block(continuation);
+                open_block(&mut self.body, continuation);
                 self.known.clear();
             } else {
                 self.instruction(function, pc, instruction);
@@ -154,7 +156,7 @@ impl Emitter<'_, '_> {
     }
 
     pub(super) fn emit_thread(&mut self, function: &Function, block: ir::Block, thread: &Thread) {
-        self.body.core.builder.switch_to_block(block);
+        open_block(&mut self.body, block);
         self.interrupt_safepoint();
         for (index, &pc) in thread.path.iter().enumerate() {
             let instruction = self.instructions[pc];
@@ -171,11 +173,11 @@ impl Emitter<'_, '_> {
                         continue;
                     }
                     let next = thread.path[index + 1];
-                    let continuation = self.body.core.builder.create_block();
+                    let continuation = emitted_words::new_block(self);
                     self.redirect = Some((next, continuation));
                     self.instruction(function, pc, instruction);
                     self.redirect = None;
-                    self.body.core.builder.switch_to_block(continuation);
+                    open_block(&mut self.body, continuation);
                 }
                 _ => {
                     self.instruction(function, pc, instruction);

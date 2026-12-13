@@ -489,7 +489,7 @@ fn compiled(
     builder.ins().trap(ir::TrapCode::unwrap_user(LEAVE_TRAP));
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
-    quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
+    quench_runtime::vm::jit_backend::compile_function(native, isa, &crate::compiled::emit_machine::PASSES, None, |compiled, _| {
         Ok(compiled.code_buffer().to_vec())
     })
     .map_err(|rejection| format!("{rejection:?}"))

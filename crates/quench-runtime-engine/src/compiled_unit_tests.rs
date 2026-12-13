@@ -78,6 +78,10 @@ pub(crate) mod compiled_lane_unit_tests;
 pub(crate) mod compiled_object_slots_emit_ir_predict_tests;
 
 #[cfg(feature = "jit")]
+#[path = "../../quench-compiled/src/compiled/emit_machine/branch_select/branch_shape_tests.rs"]
+pub(crate) mod compiled_emit_machine_branch_select_branch_shape_tests;
+
+#[cfg(feature = "jit")]
 #[path = "../../quench-compiled/src/compiled/object_slots/emit/tier_homomorphism_tests.rs"]
 pub(crate) mod compiled_object_slots_emit_tier_homomorphism_tests;
 

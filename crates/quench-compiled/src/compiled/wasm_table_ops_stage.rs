@@ -8,6 +8,7 @@
 
 use super::{CallContext, Emitter, Kind, Slot, Vm, finish_callout};
 use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
+use crate::compiled::emit_machine::raw_wasm_stages::sized_stack_slot;
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::MachineStage;
@@ -346,15 +347,7 @@ impl Emitter<'_, '_> {
             None => self.constant(Width::I64, 0),
         };
         let context = self.body.core.context;
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                WORD,
-                WORD.trailing_zeros() as u8,
-            ));
+        let slot = sized_stack_slot(self, ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, WORD, WORD.trailing_zeros() as u8));
         let out = wasm_table_rules::slot_address(self, slot, 0);
         let request = self.constant(Width::I64, request as i64);
         let target = crate::compiled::slow_paths::EngineSlowPath::TableOp;

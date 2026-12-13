@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled::emit_machine::raw_wasm_stages::cold_block;
 use quench_runtime::staged::emitted_words;
 
 impl Emitter<'_, '_> {
@@ -21,7 +22,7 @@ impl Emitter<'_, '_> {
         );
         let slot = emitted_words::block_parameter(self, join, Lane::I64);
         let is_record = self.is_wasm_gc_record(reference);
-        self.body.core.builder.set_cold_block(callout);
+        cold_block(self, callout);
         emitted_words::branch_if(self, is_record, (checked, &[]), (callout, &[]));
         emitted_words::enter(self, checked);
         let made = emitted_words::compare_imm(self, Relation::NotEqual, base, 0);

@@ -7,6 +7,9 @@ use crate::vm::pinned::Pinned;
 mod leaves;
 pub use leaves::LaneLeaves;
 
+mod entry_facts;
+pub use entry_facts::{BodyLocals, EntryFacts};
+
 /// An array callback method's iteration a lane runs (`begin_array_iteration_in_lane`), one
 /// entry per `Completion::ArrayStep` activation, innermost last: the loop's state and what
 /// entering its callback's activation again for the next element reads.
@@ -68,6 +71,8 @@ impl BodyCalls {
 }
 
 pub struct LaneMethod {
+    /// What the entry reads of its function at publish (`EntryFacts`).
+    pub entry_facts: EntryFacts,
     /// The slot observations and holder shapes its code relies on (`LaneDependencies`).
     pub dependencies: LaneDependencies,
     /// The Stable facts its code folded, each a dependency its publication takes.

@@ -26,3 +26,36 @@ impl Add for Cost {
         Cost { ir: self.ir.saturating_add(other.ir) }
     }
 }
+
+/// One bench's measured cost per tier, in the order the tiers are written: a lower tier costs more.
+#[derive(Clone, Copy, Debug)]
+pub struct Measured {
+    pub bench: &'static str,
+    pub interp: Cost,
+    pub bjit: Cost,
+    pub ujit: Cost,
+    pub aot: Option<Cost>,
+    pub default: Cost,
+}
+
+/// The tier order holds for one bench: no-jit >= b-jit >= u-jit >= aot, and default is the cheapest of them.
+pub const fn order_holds(m: &Measured) -> bool {
+    let (interp, bjit, ujit, default) = (m.interp.ir, m.bjit.ir, m.ujit.ir, m.default.ir);
+    let aot_holds = match m.aot {
+        Some(aot) => aot.ir <= ujit,
+        None => true,
+    };
+    bjit <= interp && ujit <= bjit && aot_holds && default <= interp && default <= bjit && default <= ujit
+}
+
+/// The index of the first bench that breaks the tier order, if any.
+pub const fn first_violation(table: &[Measured]) -> Option<usize> {
+    let mut i = 0;
+    while i < table.len() {
+        if !order_holds(&table[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}

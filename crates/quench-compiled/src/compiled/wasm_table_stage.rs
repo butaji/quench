@@ -15,6 +15,9 @@ use super::{
     CallContext, Emitter, Kind, Slot, Vm, invariant,
 };
 use cranelift_codegen::ir::{self, MemFlagsData, types};
+use crate::compiled::emit_machine::raw_wasm_stages::{
+    add_block_param, block_param, cold_block, enter_sealed, fresh_block,
+};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
@@ -81,8 +84,7 @@ impl Emitter<'_, '_> {
 
     /// Makes `block` the current one: the code that follows is its own.
     pub fn enter(&mut self, block: ir::Block) {
-        self.body.core.builder.switch_to_block(block);
-        self.body.core.builder.seal_block(block);
+        enter_sealed(self, block);
     }
 
     /// The address of the published words of the table at binding `table`: the instance's table
@@ -188,10 +190,9 @@ impl WasmTable for Emitter<'_, '_> {
         otherwise: impl FnOnce(&mut Self) -> Result<ir::Value, Self::Exit>,
     ) -> Result<ir::Value, Self::Exit> {
         let equal = self.operate(Binary::Equal, Width::I64, signature, expected);
-        let builder = &mut self.body.core.builder;
-        let (relate, join) = (builder.create_block(), builder.create_block());
+        let (relate, join) = (fresh_block(self), fresh_block(self));
         wasm_table_rules::branch(self, equal, (join, &[]), (relate, &[]));
-        self.body.core.builder.set_cold_block(relate);
+        cold_block(self, relate);
         self.enter(relate);
         otherwise(self)?;
         wasm_table_rules::jump(self, join, &[]);
@@ -255,10 +256,7 @@ impl Emitter<'_, '_> {
         done: ir::Block,
     ) {
         self.enter(done);
-        let (status, bits) = (
-            self.body.core.builder.block_params(done)[0],
-            self.body.core.builder.block_params(done)[1],
-        );
+        let (status, bits) = (block_param(self, done, 0), block_param(self, done, 1));
         self.propagate(status);
         self.take_result(instruction, signature, bits);
         self.return_if_tail(instruction);
@@ -281,10 +279,9 @@ impl Emitter<'_, '_> {
     /// bits: the native call hands both on in registers, and only the cold paths spill the
     /// arguments and read the result from memory.
     fn call_exits(&mut self) -> (ir::Block, ir::Block) {
-        let builder = &mut self.body.core.builder;
-        let (slow, done) = (builder.create_block(), builder.create_block());
-        builder.append_block_param(done, types::I64);
-        builder.append_block_param(done, types::I64);
+        let (slow, done) = (fresh_block(self), fresh_block(self));
+        add_block_param(self, done, types::I64);
+        add_block_param(self, done, types::I64);
         (slow, done)
     }
 
@@ -299,7 +296,7 @@ impl Emitter<'_, '_> {
         signature: &quench_runtime::WasmSignature,
         (slow, done): (ir::Block, ir::Block),
     ) {
-        self.body.core.builder.set_cold_block(slow);
+        cold_block(self, slow);
         self.enter(slow);
         let (args, out) = self.spill_arguments(instruction, signature);
         let status = self.call_through_vm(pc, table, signature_index, row, (args, out));

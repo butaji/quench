@@ -1,6 +1,7 @@
 //! The specializer's Cranelift stage: `quench_runtime::staged` operations emitted as IR.
 
 use super::*;
+use crate::compiled::emit_machine::raw_slots;
 use crate::compiled::regions;
 use quench_runtime::staged::emit_stage_rules;
 use quench_runtime::staged::emitted_words;
@@ -147,27 +148,24 @@ impl Emit<'_, '_> {
         cold_then: bool,
     ) -> ir::Value {
         let (then_block, else_block, join) = (
-            self.builder.create_block(),
-            self.builder.create_block(),
-            self.builder.create_block(),
+            emitted_words::new_block(self),
+            emitted_words::new_block(self),
+            emitted_words::new_block(self),
         );
         if cold_then {
-            self.builder.set_cold_block(then_block);
+            raw_slots::mark_cold(self, then_block);
         }
         emitted_words::branch_if(self, cond, (then_block, &[]), (else_block, &[]));
-        self.builder.switch_to_block(then_block);
-        self.builder.seal_block(then_block);
+        emitted_words::enter(self, then_block);
         let taken = then(self);
         // The arms' words share one type: an address or a tagged word, or a Number's `f64`.
         let kind = self.builder.func.dfg.value_type(taken);
-        let value = self.builder.append_block_param(join, kind);
+        let value = raw_slots::block_param_of_type(self, join, kind);
         emitted_words::goto(self, join, &[taken]);
-        self.builder.switch_to_block(else_block);
-        self.builder.seal_block(else_block);
+        emitted_words::enter(self, else_block);
         let other = otherwise(self);
         emitted_words::goto(self, join, &[other]);
-        self.builder.switch_to_block(join);
-        self.builder.seal_block(join);
+        emitted_words::enter(self, join);
         value
     }
 }
@@ -344,7 +342,7 @@ impl NumericStage for Emit<'_, '_> {
         if !crate::compiled::forced_miss::ENABLED && self.known(cond) == Some(false) {
             return Some(());
         }
-        let passed = self.builder.create_block();
+        let passed = emitted_words::new_block(self);
         // The forced-deopt switch counts this guard too: both successors leave.
         let passed_or_miss = if crate::compiled::forced_miss::next() {
             miss
@@ -352,7 +350,7 @@ impl NumericStage for Emit<'_, '_> {
             passed
         };
         emit_stage_rules::branch_if(self, cond, (miss, &[]), (passed_or_miss, &[]));
-        self.builder.switch_to_block(passed);
+        raw_slots::switch_open(self, passed);
         Some(())
     }
 }

@@ -1,5 +1,6 @@
 //! The calls a closed function makes: plain, protected by a handler, through a class set's dispatch table.
 use super::*;
+use crate::compiled::emit_machine::raw_closed::{block_with_params, enter_block, explicit_slot};
 use crate::compiled::emit_machine::{of_in_lane, raw};
 use crate::compiled::slow_paths::EngineEntry;
 use cranelift_frontend::FunctionBuilder;
@@ -31,11 +32,11 @@ fn passed(
         return arguments.to_vec();
     }
     let pointer = signature.params[0].value_type;
-    let slot = builder.create_sized_stack_slot(ir::StackSlotData::new(
-        ir::StackSlotKind::ExplicitSlot,
+    let slot = explicit_slot(
+        builder,
         RECORD_WORD_BYTES * arguments.len() as u32,
         RECORD_ALIGN_SHIFT,
-    ));
+    );
     store_record(raw(builder), slot, of_in_lane(pointer), arguments);
     vec![slot_address(builder, pointer, slot)]
 }
@@ -58,8 +59,7 @@ pub fn protected_call(
         .map(|param| param.value_type)
         .collect();
     let normal = normal_block(builder, &returns);
-    let landing = builder.create_block();
-    builder.append_block_param(landing, pointer);
+    let landing = block_with_params(builder, &[pointer]);
     let pool = &mut builder.func.dfg.value_lists;
     let returned = BlockCall::new(
         normal,
@@ -77,17 +77,13 @@ pub fn protected_call(
             [ExceptionTableItem::Default(caught)],
         ));
     raw(builder).protected_call(callee, arguments, table);
-    builder.switch_to_block(landing);
+    enter_block(builder, landing);
     (landing, normal)
 }
 
 /// The block a call's normal return goes on in, with a parameter of each type in `returns`.
 fn normal_block(builder: &mut FunctionBuilder<'_>, returns: &[ir::Type]) -> ir::Block {
-    let normal = builder.create_block();
-    for ty in returns {
-        builder.append_block_param(normal, *ty);
-    }
-    normal
+    block_with_params(builder, returns)
 }
 
 /// Calls the function a class set's dispatch table `table` (one address per class from `lowest` on) holds for the

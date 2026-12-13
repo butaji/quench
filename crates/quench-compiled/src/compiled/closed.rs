@@ -10,6 +10,7 @@
 use super::*;
 use crate::compiled::object_slots::Emit;
 use crate::compiled::emit_machine::raw;
+use crate::compiled::emit_machine::raw_fields::new_block;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::machine::Lane;
 use quench_runtime::staged::DecodeContext;
@@ -304,7 +305,7 @@ fn zero_test(dfg: &ir::DataFlowGraph, condition: ir::Value) -> Option<ir::Value>
 
 /// A block for a row's miss, and the count of instructions before it: only one emitted since can jump to it.
 fn miss_block(builder: &mut FunctionBuilder<'_>) -> (ir::Block, usize) {
-    (builder.create_block(), builder.func.dfg.num_insts())
+    (new_block(raw(builder)), builder.func.dfg.num_insts())
 }
 
 /// Whether an instruction emitted since the miss `block` was made jumps to it (`miss_block`).

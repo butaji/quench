@@ -8,6 +8,7 @@
 use super::instance_context::{InstanceContext, NativeRoots, SWITCHED};
 use super::{CONTEXT_NATIVE_ROOTS, CallContext, Emitter, Vm, invariant, refresh_memory_length};
 use crate::compiled_ext_traits::*;
+use crate::compiled::emit_machine::raw_wasm_stages::fresh_block;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
@@ -49,7 +50,7 @@ impl Emitter<'_, '_> {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
         let abi = self.constant(Width::I64, self.memory.word() as i64);
-        let lookup = self.body.core.builder.create_block();
+        let lookup = fresh_block(self);
         rules::foreign_room(
             self,
             LAYOUT,

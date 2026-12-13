@@ -125,19 +125,6 @@ impl Definer<'_, '_, '_> {
 
     /// The function reference of declaration `declared` with signature `abi`, in the function being defined.
     pub(super) fn import(&mut self, declared: u32, abi: ir::Signature) -> ir::FuncRef {
-        let signature = self.builder.import_signature(abi);
-        let name = self
-            .builder
-            .func
-            .declare_imported_user_function(ir::UserExternalName::new(
-                NATIVE_FUNCTION_NAMESPACE,
-                declared,
-            ));
-        self.builder.import_function(ir::ExtFuncData {
-            name: ir::ExternalName::user(name),
-            signature,
-            colocated: true,
-            patchable: false,
-        })
+        code::import_user_function(self.builder, abi, NATIVE_FUNCTION_NAMESPACE, declared)
     }
 }

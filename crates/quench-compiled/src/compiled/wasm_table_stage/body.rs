@@ -2,6 +2,7 @@
 //! names, called with its arguments in this instance's context, and its result read back.
 
 use super::*;
+use crate::compiled::emit_machine::raw_wasm_stages::{declare_signature, fresh_block};
 use crate::compiled::{BODY_CALL_CONV, internal_signature};
 
 impl Emitter<'_, '_> {
@@ -27,7 +28,7 @@ impl Emitter<'_, '_> {
         offset: i32,
         slow: ir::Block,
     ) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
-        let enter = self.body.core.builder.create_block();
+        let enter = fresh_block(self);
         let body = wasm_table_rules::present_body(
             self,
             crate::compiled::slow_paths::EngineEntry::WasmTableBody,
@@ -84,7 +85,7 @@ impl Emitter<'_, '_> {
             signature.results.first().copied(),
             BODY_CALL_CONV,
         );
-        let callee = self.body.core.builder.import_signature(callee);
+        let callee = declare_signature(self, callee);
         let roots = self.root();
         let results = wasm_table_rules::call_signature(self, callee, body, &arguments);
         self.unroot(roots);
@@ -128,7 +129,7 @@ impl Emitter<'_, '_> {
             signature.results.first().copied(),
             BODY_CALL_CONV,
         );
-        let callee = self.body.core.builder.import_signature(callee);
+        let callee = declare_signature(self, callee);
         self.interrupt_safepoint();
         wasm_table_rules::tail_call_indirect(self, callee, body, &arguments);
     }

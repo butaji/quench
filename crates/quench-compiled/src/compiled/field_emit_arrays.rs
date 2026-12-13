@@ -1,6 +1,8 @@
 //! Array and boxed-number emission for the native lanes: dense and double array views, element reads and writes, and the number boxing emitters.
 
 use super::*;
+use crate::compiled::emit_machine::raw;
+use crate::compiled::emit_machine::raw_fields::{block_with_param, cold_block, enter_sealed, new_block};
 
 /// Encode a Number result with `Value::number`'s integer, double and NaN
 /// representations. A double with a fraction is its own bits, after one compare
@@ -16,19 +18,16 @@ pub(super) fn emit_js_box_number_word(
     builder: &mut FunctionBuilder<'_>,
     number: ir::Value,
 ) -> ir::Value {
-    let (cold, join) = (builder.create_block(), builder.create_block());
-    builder.set_cold_block(cold);
-    let result = builder.append_block_param(join, types::I64);
+    let cold = cold_block(raw(builder));
+    let (join, result) = block_with_param(raw(builder), types::I64);
     let mut stage = object_slots::emit(builder);
     let (whole_or_nan, bits) =
         quench_runtime::staged::value::number_bits_unless_whole(&mut stage, number);
     quench_runtime::staged::emitted_words::branch_if(&mut stage, whole_or_nan, (cold, &[]), (join, &[bits]));
-    stage.builder.switch_to_block(cold);
-    stage.builder.seal_block(cold);
+    enter_sealed(&mut stage, cold);
     let encoded = quench_runtime::staged::value::number_word(&mut stage, number);
     quench_runtime::staged::emitted_words::goto(&mut stage, join, &[encoded]);
-    builder.switch_to_block(join);
-    builder.seal_block(join);
+    enter_sealed(raw(builder), join);
     result
 }
 
@@ -62,12 +61,11 @@ pub(super) fn emit_js_guard(
     condition: ir::Value,
     fallback: ir::Block,
 ) {
-    let passed = builder.create_block();
+    let passed = new_block(raw(builder));
     // The forced-deopt switch may arm this guard to fail every time: both successors leave.
     let taken = if forced_miss::next() { fallback } else { passed };
     quench_runtime::staged::emitted_words::branch_if(&mut object_slots::emit(builder), condition, (taken, &[]), (fallback, &[]));
-    builder.switch_to_block(passed);
-    builder.seal_block(passed);
+    enter_sealed(raw(builder), passed);
 }
 
 /// The emission proof a staged value operation carries: the decoder it was decoded under.

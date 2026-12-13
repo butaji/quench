@@ -251,7 +251,7 @@ pub(super) fn define(
     let leaders = leaders(&code);
     let blocks = leaders
         .iter()
-        .map(|&leader| leader.then(|| builder.create_block()))
+        .map(|&leader| leader.then(|| code::new_block(&mut builder)))
         .collect();
     let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
     let mut definer = Definer {
@@ -267,7 +267,7 @@ pub(super) fn define(
     };
     definer.enter();
     definer.body(&code)?;
-    builder.seal_all_blocks();
+    code::seal_all(&mut builder);
     builder.finalize(module.frontend);
     Ok(function)
 }
@@ -275,10 +275,7 @@ pub(super) fn define(
 impl Definer<'_, '_, '_> {
     /// The entry block: the parameters defined in their homes, then on to pc 0.
     pub(super) fn enter(&mut self) {
-        let entry = self.builder.create_block();
-        self.builder.append_block_params_for_function_params(entry);
-        self.builder.switch_to_block(entry);
-        let mut params = self.builder.block_params(entry).to_vec();
+        let mut params = code::function_entry(self.builder);
         if self.signature.this {
             self.this = Some(params.remove(0));
         }
@@ -300,7 +297,7 @@ impl Definer<'_, '_, '_> {
                 if open {
                     code::jump(self.builder, block, &[]);
                 }
-                self.builder.switch_to_block(block);
+                code::enter_block(self.builder, block);
                 open = true;
             }
             if !open {

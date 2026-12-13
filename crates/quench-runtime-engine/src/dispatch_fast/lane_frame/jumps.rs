@@ -2,66 +2,16 @@
 
 use super::*;
 
-/// Where opcode `op`'s jump row leaves when its words do not decide the edge: a comparison the
-/// frame leaves takes the lane's comparison chain (`binary_false_chain_miss`); any other, a truth
-/// test of a heap value among them, takes the VM's general step.
-pub(super) const fn jump_row_miss<const BACKWARD: bool>(op: Op) -> Handler {
-    match quench_runtime::staged::miss(op) {
-        quench_runtime::staged::Miss::CompareChain => {
-            super::super::binary_false_chain_miss::<BACKWARD>
-        }
-        _ => general_step_in_lane,
-    }
-}
-
-/// Whether opcode `op` runs its generated jump row (`row_jump`): a jump the flow decoder
-/// stages (`Decoder::Flow`), a loop's exit (`LANE_LOOP_EXIT`), whose names row makes its step and
-/// its edge, a jump whose row answers its edge from a comparison (`staged::compare_jump`), or a
-/// Wasm branch table, whose edge is the entry its index picks (`Edge::Entry`).
-pub(crate) const fn jumps_by_row(op: Op) -> bool {
-    quench_runtime::staged::wasm_branch_table(op)
-        || (op.control_flow_layout().jumps()
-            && (matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Flow))
-                || op
-                    .traits()
-                    .has(quench_runtime::bytecode::Traits::LANE_LOOP_EXIT)
-                || quench_runtime::staged::compare_jump(op)
-                || quench_runtime::staged::wasm_i32_jump(op)))
-}
-
-/// Opcode `OP`'s jump row in direction `backward`.
-pub(crate) const fn jump_row<const OP: u16>(backward: bool) -> LaneRow {
-    if backward {
-        lane_row!(
-            row_jump;
-            OP,
-            true,
-            FLAG_UNREAD,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK
-        )
-    } else {
-        lane_row!(
-            row_jump;
-            OP,
-            false,
-            FLAG_UNREAD,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK
-        )
-    }
-}
-sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
-    /// The lane handler of every jump `jumps_by_row` admits, generated from its staged row as
-    /// `generated_row` is: the record's decoder (flow, or generic for a comparison) reads it, the row
-    /// steps on `Concrete` over the lane's frame, and its edge picks the continuation. A jump to
-    /// its target runs the lane's jump (`take_jump`), whose backward edge (`BACKWARD`, which the
-    /// view fixes per record) is a safepoint. `TEST` (not `NO_LINK`) is a backward jump's `FUSED_TARGET`
-    /// target run: its target's `PREFIX` row (or none), then the `COPY` row (or none), then the test `TEST`,
-    /// run in this record (`target_run`). Any other `TEST` takes the jump as it always does.
-    pub(crate) fn row_jump<OP: u16, BACKWARD: bool, FLAG: u8, PREFIX: u16, COPY: u16, TEST: u16>(cx, r, ip, i, view) {
+/// The body of `row_jump` and its twin `row_jump_noted`, over the handler's `cx, r, ip, i, view`. A macro, not
+/// a function, so its `next!`, `sibling!` and `resume!` control flow stays the handler's own. `$notes` is whether
+/// the instance notes its operand pair; the twin does not, its site's feedback having settled.
+macro_rules! row_jump_body {
+    ($notes:expr, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) => {{
+        let cx = $cx;
+        let r = $r;
+        let ip = $ip;
+        let i = $i;
+        let view = $view;
         let cx: *mut LaneContext = row_context::<OP>(cx);
         // A loop site's backward jump (`FLAG_LOOP`) warming up takes its jump here, with the fuel
         // spent here, as the site's body does. Fuel out, or a site past its warm-up, leaves to that
@@ -210,11 +160,16 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             row_step!(LaneFields::<OP>::OPCODE, &mut stage, &mut frame, operation)
         };
         // A Number relation decides a double itself, so no miss sees it: it notes its operand pair where
-        // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none.
-        if const { notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
+        // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none. Once the
+        // site's feedback is a Number class (`form_noted`), the record requickens to its twin, which notes nothing.
+        if const { $notes && notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
             let operands = compare_jump_operands::<FLAG>(cx, r, i);
             // SAFETY: the record is this comparison record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) };
+            // SAFETY: as the note's.
+            if unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, false) } {
+                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG, PREFIX, COPY, TEST));
+            }
         }
         match step {
             Step::Control(LaneControl::Edge(Edge::Target)) => {
@@ -232,6 +187,84 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following(ip), carried),
             Step::Unresolved => sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view),
         }
+    }};
+}
+
+/// The instance of `row_jump_noted` with these const parameters (`sharded_handler!`).
+macro_rules! row_jump_noted {
+    ($($param:expr),+ $(,)?) => {
+        const { crate::dispatch_fast::lane_frame::row_jump_noted_handler::<$({ $param }),+>() }
+    };
+}
+
+/// Where opcode `op`'s jump row leaves when its words do not decide the edge: a comparison the
+/// frame leaves takes the lane's comparison chain (`binary_false_chain_miss`); any other, a truth
+/// test of a heap value among them, takes the VM's general step.
+pub(super) const fn jump_row_miss<const BACKWARD: bool>(op: Op) -> Handler {
+    match quench_runtime::staged::miss(op) {
+        quench_runtime::staged::Miss::CompareChain => {
+            super::super::binary_false_chain_miss::<BACKWARD>
+        }
+        _ => general_step_in_lane,
+    }
+}
+
+/// Whether opcode `op` runs its generated jump row (`row_jump`): a jump the flow decoder
+/// stages (`Decoder::Flow`), a loop's exit (`LANE_LOOP_EXIT`), whose names row makes its step and
+/// its edge, a jump whose row answers its edge from a comparison (`staged::compare_jump`), or a
+/// Wasm branch table, whose edge is the entry its index picks (`Edge::Entry`).
+pub(crate) const fn jumps_by_row(op: Op) -> bool {
+    quench_runtime::staged::wasm_branch_table(op)
+        || (op.control_flow_layout().jumps()
+            && (matches!(op.staged(), Some(quench_runtime::bytecode::Decoder::Flow))
+                || op
+                    .traits()
+                    .has(quench_runtime::bytecode::Traits::LANE_LOOP_EXIT)
+                || quench_runtime::staged::compare_jump(op)
+                || quench_runtime::staged::wasm_i32_jump(op)))
+}
+
+/// Opcode `OP`'s jump row in direction `backward`.
+pub(crate) const fn jump_row<const OP: u16>(backward: bool) -> LaneRow {
+    if backward {
+        lane_row!(
+            row_jump;
+            OP,
+            true,
+            FLAG_UNREAD,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK
+        )
+    } else {
+        lane_row!(
+            row_jump;
+            OP,
+            false,
+            FLAG_UNREAD,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK,
+            quench_runtime::staged::NO_LINK
+        )
+    }
+}
+sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
+    /// The lane handler of every jump `jumps_by_row` admits, generated from its staged row as
+    /// `generated_row` is: the record's decoder (flow, or generic for a comparison) reads it, the row
+    /// steps on `Concrete` over the lane's frame, and its edge picks the continuation. A jump to
+    /// its target runs the lane's jump (`take_jump`), whose backward edge (`BACKWARD`, which the
+    /// view fixes per record) is a safepoint. `TEST` (not `NO_LINK`) is a backward jump's `FUSED_TARGET`
+    /// target run: its target's `PREFIX` row (or none), then the `COPY` row (or none), then the test `TEST`,
+    /// run in this record (`target_run`). Any other `TEST` takes the jump as it always does.
+    pub(crate) fn row_jump<OP: u16, BACKWARD: bool, FLAG: u8, PREFIX: u16, COPY: u16, TEST: u16>(cx, r, ip, i, view) {
+        row_jump_body!(true, cx, r, ip, i, view)
+    }
+}
+sharded_handler! { view_handler, row_jump_noted_shards, row_jump_noted_handler, [OP];
+    /// The twin of `row_jump`, which `row_jump` requickens its record to once its site's operand feedback is a
+    /// Number class (`form_noted`): the same step, noting nothing, so a settled site pays no feedback per execution.
+    pub(crate) fn row_jump_noted<OP: u16, BACKWARD: bool, FLAG: u8, PREFIX: u16, COPY: u16, TEST: u16>(cx, r, ip, i, view) {
+        row_jump_body!(false, cx, r, ip, i, view)
     }
 }
 

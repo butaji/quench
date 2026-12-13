@@ -15,11 +15,9 @@ IR_BASELINE = ROOT / "tools" / "ir-gate.baseline"
 STAGED = ROOT / "crates" / "quench-runtime" / "src" / "staged"
 OTHER_DEBT = ["core_check_debt", "fixpoint_debt", "meaning_debt", "semantics_debt", "stage_debt"]
 GATE_CRATES = ["quench-runtime", "quench-runtime-engine", "quench-compiled"]
-HAND_RE = re.compile("HAND-WRITTEN")
 EMIT_RE = re.compile(re.escape(".ins()."))
 OP_RE = re.compile(r"\bOp::[A-Z]")
 IGNORED_FIXTURES = {"jones", "checks", "bjit-exits"}
-MODES = ("no-jit", "b-jit", "u-jit", "default", "aot")
 TOP = 10
 
 
@@ -84,12 +82,6 @@ def top_lines(per_file, row):
     return [f"{row} {name}: {count}" for name, count in ranked]
 
 
-def hand_written():
-    dirs = [ROOT / "crates" / crate / "src" for crate in GATE_CRATES]
-    total, _ = count_lines(rs_files(dirs), HAND_RE, skip_comments=False)
-    return total, []
-
-
 def direct_emitters():
     dirs = sorted((ROOT / "crates").glob("*/src"))
     total, per_file = count_lines([p for p in rs_files(dirs) if not is_closed(p)], EMIT_RE)
@@ -111,26 +103,6 @@ def read_ir(path):
     return values
 
 
-def order_violations(values, name):
-    """Broken tier-order links of one fixture (the ir-gate ORDER rule)."""
-    v = {mode: values[(name, mode)] for mode in MODES if (name, mode) in values}
-    bad = int("b-jit" in v and "no-jit" in v and v["b-jit"] > v["no-jit"])
-    bad += int("u-jit" in v and "b-jit" in v and v["u-jit"] > v["b-jit"])
-    bad += int("aot" in v and "u-jit" in v and v["aot"] > v["u-jit"])
-    tiers = [v[mode] for mode in ("no-jit", "b-jit", "u-jit") if mode in v]
-    bad += int("default" in v and bool(tiers) and v["default"] > min(tiers))
-    return bad
-
-
-def tier_order(ir_log):
-    if ir_log:
-        lines = ir_log.read_text().splitlines()
-        return sum(line.startswith("ORDER ") for line in lines), []
-    values = {key: val for key, val in read_ir(IR_BASELINE).items()
-              if key[0] not in IGNORED_FIXTURES and ":" not in key[1]}
-    return sum(order_violations(values, name) for name in {name for name, _ in values}), []
-
-
 def jones_residual(ir_log):
     values = read_ir(ir_log or IR_BASELINE)
     jones = values.get(("jones", "total"), 0)
@@ -144,10 +116,8 @@ def measure(ir_log):
     return [
         ("derivation_debt", *derivation_debt()),
         ("other_debt", *other_debt()),
-        ("hand_written", *hand_written()),
         ("direct_emitters", *direct_emitters()),
         ("aot_hand_ops", *aot_hand_ops()),
-        ("tier_order", *tier_order(ir_log)),
         ("jones_residual", *jones_residual(ir_log)),
     ]
 

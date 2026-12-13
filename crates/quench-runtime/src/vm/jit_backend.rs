@@ -12,9 +12,6 @@ use std::sync::{Mutex, OnceLock};
 pub mod code_sites;
 mod isa;
 pub mod relocatable_code;
-#[quench_macros::test_visible]
-#[cfg(feature = "jit")]
-mod select;
 pub mod site_layout;
 mod worker;
 pub use isa::{IsaBaseline, NativeTarget};
@@ -271,6 +268,13 @@ impl NativeCompileRejection {
     }
 }
 
+/// The branch passes a compile step runs around Cranelift's compile: `before` on the function's IR, and
+/// `after_branches`, Cranelift's hook after it folds known branches (`Context::after_branches`).
+pub struct BranchPasses {
+    pub before: fn(&mut cranelift_codegen::ir::Function),
+    pub after_branches: fn(&mut cranelift_codegen::ir::Function) -> bool,
+}
+
 /// Lower once, retaining relocations and their symbolic name table until the
 /// consumer has linked or published the artifact. This avoids an extra code copy.
 /// A missing size limit preserves the Wasm compiler's existing admission policy.
@@ -279,13 +283,14 @@ impl NativeCompileRejection {
 pub fn compile_function<T>(
     function: cranelift_codegen::ir::Function,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
+    passes: &BranchPasses,
     max_code_bytes: Option<usize>,
     consume: impl FnOnce(
         &cranelift_codegen::CompiledCode,
         &cranelift_codegen::ir::Function,
     ) -> Result<T, NativeCompileRejection>,
 ) -> Result<T, NativeCompileRejection> {
-    compile_function_reading(function, isa, max_code_bytes, true, consume)
+    compile_function_reading(function, isa, passes, max_code_bytes, true, consume)
 }
 
 /// `compile_function` for a consumer that reads the compiled function's instructions too
@@ -293,6 +298,7 @@ pub fn compile_function<T>(
 pub fn compile_function_reading<T>(
     mut function: cranelift_codegen::ir::Function,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
+    passes: &BranchPasses,
     max_code_bytes: Option<usize>,
     release_ir: bool,
     consume: impl FnOnce(
@@ -306,8 +312,7 @@ pub fn compile_function_reading<T>(
         return Err(NativeCompileRejection::Cranelift);
     }
     crate::vm::engine_calls::declare_regions(&mut function);
-    #[cfg(feature = "jit")]
-    select::convert(&mut function);
+    (passes.before)(&mut function);
     let mut context = COMPILE_CONTEXT
         .with(|held| held.take())
         .unwrap_or_else(cranelift_codegen::Context::new);
@@ -316,7 +321,7 @@ pub fn compile_function_reading<T>(
     context.release_ir = release_ir;
     #[cfg(feature = "jit")]
     {
-        context.after_branches = Some(select::after_branches);
+        context.after_branches = Some(passes.after_branches);
     }
     let outcome = compile_held_context(&mut context, isa, max_code_bytes, consume);
     // One context per compiling thread keeps its scratch for the next compile, as Cranelift
@@ -371,9 +376,6 @@ pub fn release_compile_context() {
 
 #[cfg(all(test, feature = "jit", target_arch = "x86_64"))]
 mod vendor_patch_tests;
-
-#[cfg(all(test, feature = "jit"))]
-mod branch_shape_tests;
 
 #[cfg(all(test, feature = "jit"))]
 #[path = "jit_backend/tests.rs"]

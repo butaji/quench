@@ -22,6 +22,7 @@ use super::wasm_instance_stage::value_kind;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
 };
+use crate::compiled::emit_machine::raw_wasm_stages::sized_stack_slot;
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::MachineStage as _;
@@ -261,15 +262,7 @@ impl Emitter<'_, '_> {
     fn exception_match(&mut self, instruction: WideInstruction) {
         let exception = self.read(instruction.b(), Kind::Reference);
         let tag = self.read(instruction.c(), Kind::Reference);
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                WORD as u32,
-                WORD.trailing_zeros() as u8,
-            ));
+        let slot = sized_stack_slot(self, ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, WORD as u32, WORD.trailing_zeros() as u8));
         let context = self.body.core.context;
         let out = rules::slot_address(self, slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionMatch;
@@ -286,15 +279,7 @@ impl Emitter<'_, '_> {
         let exception = self.read(instruction.b(), Kind::Reference);
         let index = self.constant(Width::I64, i64::from(instruction.imm()));
         let code = self.constant(Width::I64, i64::from(instruction.c()));
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                WORD as u32,
-                WORD.trailing_zeros() as u8,
-            ));
+        let slot = sized_stack_slot(self, ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, WORD as u32, WORD.trailing_zeros() as u8));
         let context = self.body.core.context;
         let out = rules::slot_address(self, slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionPayload;

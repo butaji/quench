@@ -420,7 +420,7 @@ fn compiled_row(
 
 /// The machine code of the finished row function `native`.
 fn compile_row(isa: &dyn cranelift_codegen::isa::TargetIsa, native: ir::Function) -> CodeMemory {
-    quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
+    quench_runtime::vm::jit_backend::compile_function(native, isa, &crate::compiled::emit_machine::PASSES, None, |compiled, _| {
         CodeMemory::new(compiled.code_buffer())
             .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)
     })

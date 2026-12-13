@@ -5,6 +5,8 @@ use quench_runtime::staged::emitted_words;
 #[path = "wasm_build/body.rs"]
 mod body;
 use body::*;
+use crate::compiled::emit_machine::raw;
+use crate::compiled::emit_machine::raw_wasm_flow::{enter_sealed, imported_signature, open_block, seal_every_block};
 
 /// The entry's parameter slots for its length, its argument words and its output.
 const LENGTH_PARAM: usize = 2;
@@ -60,8 +62,7 @@ impl<'a> Analysis<'a> {
         );
         let mut builder_context = quench_runtime::vm::jit_backend::builder::take_context();
         let mut builder = FunctionBuilder::new(&mut func, &mut builder_context);
-        let (block, parameters) = quench_runtime::vm::jit_backend::builder::enter(&mut builder);
-        builder.seal_block(block);
+        let parameters = enter_sealed(raw(&mut builder));
         let (context, base, length, args, out) = (
             parameters[0],
             parameters[1],
@@ -90,11 +91,7 @@ fn enter_body(
     fixed_base: Option<i32>,
 ) -> (Vec<ir::Value>, ir::Value, Option<ir::Value>) {
     use quench_runtime::staged::machine::Lane;
-    let entry = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    builder.switch_to_block(entry);
-    builder.seal_block(entry);
-    let parameters = builder.block_params(entry).to_vec();
+    let parameters = enter_sealed(raw(builder));
     let mut passed = parameters[1..].iter().copied();
     // A constant base folds into each access's addressing mode and
     // frees the register a parameter would occupy.
@@ -366,7 +363,7 @@ fn emit_instructions(
             if open {
                 emitted_words::goto(emitter, block, &[]);
             }
-            emitter.body.core.builder.switch_to_block(block);
+            open_block(&mut emitter.body, block);
         }
         open = emitter.latch(function, pc, instruction);
         // Copies of an unrolled body follow its latch in the layout, so a loop that runs a few
@@ -396,7 +393,7 @@ fn finish_body(
         emitter.emit_thread(function, block, &thread);
     }
     emitter.finish_traps();
-    emitter.body.core.builder.seal_all_blocks();
+    seal_every_block(&mut emitter.body);
     emitter.body.into_builder().finalize(isa.frontend_config());
 }
 
@@ -410,7 +407,7 @@ fn emit_entry(
     (context, base, length, args, out): (ir::Value, ir::Value, ir::Value, ir::Value, ir::Value),
 ) {
     use quench_runtime::staged::machine::Lane;
-    let target_signature = builder.import_signature(internal_signature(
+    let target_signature = imported_signature(raw(builder), internal_signature(
         memory,
         &plan.params,
         plan.result,

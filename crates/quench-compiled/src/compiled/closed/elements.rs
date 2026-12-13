@@ -1,6 +1,7 @@
 //! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
 use super::frame::ClosedFrame;
 use super::*;
+use crate::compiled::emit_machine::raw_fields::{block_with_param, enter_sealed, new_block};
 
 /// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
 /// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
@@ -41,23 +42,16 @@ fn element_or_absent(
     absent: Absent,
     load: impl FnOnce(&mut Emit<'_, '_>) -> ir::Value,
 ) -> ir::Value {
-    let (loaded, missing, join) = (
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-    );
-    let word = stage.builder.append_block_param(join, absent.ty());
+    let (loaded, missing) = (new_block(stage), new_block(stage));
+    let (join, word) = block_with_param(stage, absent.ty());
     quench_runtime::staged::emitted_words::branch_if(stage, present, (loaded, &[]), (missing, &[]));
-    stage.builder.switch_to_block(loaded);
-    stage.builder.seal_block(loaded);
+    enter_sealed(stage, loaded);
     let element = load(stage);
     quench_runtime::staged::emitted_words::goto(stage, join, &[element]);
-    stage.builder.switch_to_block(missing);
-    stage.builder.seal_block(missing);
+    enter_sealed(stage, missing);
     let hole = absent.materialize(stage.builder);
     quench_runtime::staged::emitted_words::goto(stage, join, &[hole]);
-    stage.builder.switch_to_block(join);
-    stage.builder.seal_block(join);
+    enter_sealed(stage, join);
     word
 }
 impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {

@@ -9,6 +9,9 @@ use super::{
     Analysis, AnalysisState, Emitter, Kind, SIMD_KERNEL_LEFT, SIMD_KERNEL_RESULT,
     SIMD_KERNEL_RIGHT, SIMD_KERNEL_WORDS, Slot, VECTOR_IR,
 };
+use crate::compiled::emit_machine::raw_wasm_stages::{
+    assign_variable, declare_signature, new_variable, sized_stack_slot, variable_value,
+};
 use cranelift_codegen::ir::{self, types};
 use cranelift_frontend::Variable;
 use quench_runtime::WasmType;
@@ -77,7 +80,7 @@ impl Emitter<'_, '_> {
             &[types::I64, types::I64],
             &[],
         );
-        let signature = self.body.core.builder.import_signature(signature);
+        let signature = declare_signature(self, signature);
         wasm_table_rules::kernel_call(
             self,
             crate::compiled::slow_paths::EngineSlowPath::SimdKernel,
@@ -98,14 +101,14 @@ impl Emitter<'_, '_> {
         if let Some(variable) = self.vectors[index] {
             return variable;
         }
-        let variable = self.body.core.builder.declare_var(VECTOR_IR);
+        let variable = new_variable(self, VECTOR_IR);
         self.vectors[index] = Some(variable);
         variable
     }
 
     pub fn read_vector(&mut self, register: u16) -> ir::Value {
         let variable = self.vector(register);
-        self.body.core.builder.use_var(variable)
+        variable_value(self, variable)
     }
 
     /// Define `register` as the vector `value`, of any lane shape.
@@ -113,7 +116,7 @@ impl Emitter<'_, '_> {
         let value = wasm_table_rules::vector_view(self, Lanes::Bits, value);
         let variable = self.vector(register);
         self.known.retain(|(known, _)| *known != register);
-        self.body.core.builder.def_var(variable, value);
+        assign_variable(self, variable, value);
     }
 
     /// The stack slot of the kernel callout's words, made at the first callout.
@@ -122,15 +125,14 @@ impl Emitter<'_, '_> {
             return slot;
         }
         let word = types::I64.bytes();
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
+        let slot = sized_stack_slot(
+            self,
+            ir::StackSlotData::new(
                 ir::StackSlotKind::ExplicitSlot,
                 SIMD_KERNEL_WORDS as u32 * word,
                 V128_BYTES.trailing_zeros() as u8,
-            ));
+            ),
+        );
         self.simd_words = Some(slot);
         slot
     }

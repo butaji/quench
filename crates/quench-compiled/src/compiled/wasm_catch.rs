@@ -10,6 +10,7 @@ use quench_runtime::bytecode::{Function, Handler, ThrownValueSlot};
 use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance::local_register;
+use crate::compiled::emit_machine::raw_wasm_flow::explicit_slot;
 
 /// The catch a raise enters: the pc its thrown value goes to, and the register that holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,27 +135,21 @@ impl Emitter<'_, '_> {
     /// raised, the error leaves the context and its thrown value binds to the handler's local, which
     /// control enters. Otherwise the status leaves the activation (`leave_raised`).
     pub fn catch_raised(&mut self, status: ir::Value, catch: Catch) {
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                size_of::<u64>() as u32,
-                size_of::<u64>().trailing_zeros() as u8,
-            ));
+        let slot = explicit_slot(
+            &mut self.body,
+            size_of::<u64>() as u32,
+            size_of::<u64>().trailing_zeros() as u8,
+        );
         let context = self.body.core.context;
         let out = emitted_words::slot_address(self, slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionCatch;
         let caught = emitted_words::call_leaf(self, target, &[context, status, out]);
-        let uncaught = self.body.core.builder.create_block();
-        let handled = self.body.core.builder.create_block();
+        let uncaught = emitted_words::new_block(self);
+        let handled = emitted_words::new_block(self);
         emitted_words::branch_if(self, caught, (uncaught, &[]), (handled, &[]));
-        self.body.core.builder.switch_to_block(uncaught);
-        self.body.core.builder.seal_block(uncaught);
+        emitted_words::enter(self, uncaught);
         self.leave_raised(caught);
-        self.body.core.builder.switch_to_block(handled);
-        self.body.core.builder.seal_block(handled);
+        emitted_words::enter(self, handled);
         let bits = emitted_words::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(catch.local, Kind::Reference, bits);
         self.jump(catch.target, false);

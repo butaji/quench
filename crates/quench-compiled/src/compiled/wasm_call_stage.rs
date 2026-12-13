@@ -17,6 +17,9 @@ use super::{
     Analysis, AnalysisState, BODY_CALL_CONV, Emitter, Kind, Plan, Slot, function_name,
     internal_signature,
 };
+use crate::compiled::emit_machine::raw_wasm_stages::{
+    cold_block, declare_function, declare_signature, enter_sealed, fresh_block, switch_to,
+};
 use cranelift_codegen::ir;
 use quench_runtime::WasmSignature;
 use quench_runtime::bytecode::Register;
@@ -90,8 +93,8 @@ impl Emitter<'_, '_> {
         let window = instruction.call_window();
         let destination = instruction.result_register();
         let mut frame = KnownCall::new(target, arguments, replaces);
+        let miss = fresh_block(self);
         let builder = &mut self.body.core.builder;
-        let miss = builder.create_block();
         let step = step_known_call_of(
             &mut super::object_slots::emit(builder),
             &mut frame,
@@ -135,14 +138,13 @@ impl Emitter<'_, '_> {
             .builder
             .current_block()
             .expect("the returned path");
-        self.body.core.builder.switch_to_block(unfinished);
-        self.body.core.builder.seal_block(unfinished);
+        enter_sealed(self, unfinished);
         self.unroot(roots);
         match self.plan.catches[self.pc] {
             Some(catch) => self.catch_raised(status, catch),
             None => self.leave_raised(status),
         }
-        self.body.core.builder.switch_to_block(returned);
+        switch_to(self, returned);
         self.unroot(roots);
         match result {
             Some(ty) => self.write(destination, Kind::of(ty).expect("planned"), value),
@@ -175,19 +177,22 @@ impl Emitter<'_, '_> {
             return target;
         }
         let signature = internal_signature(self.memory, &plan.params, plan.result, BODY_CALL_CONV);
-        let signature = self.body.core.builder.import_signature(signature);
+        let signature = declare_signature(self, signature);
         let name = self
             .body
             .core
             .builder
             .func
             .declare_imported_user_function(function_name(callee));
-        let target = self.body.core.builder.import_function(ir::ExtFuncData {
-            name: ir::ExternalName::User(name),
-            signature,
-            colocated: true,
-            patchable: false,
-        });
+        let target = declare_function(
+            self,
+            ir::ExtFuncData {
+                name: ir::ExternalName::User(name),
+                signature,
+                colocated: true,
+                patchable: false,
+            },
+        );
         self.callees[callee] = Some(target);
         target
     }
@@ -432,8 +437,8 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         _room: Room<ir::Value>,
     ) -> Option<Entered<ir::Value, ir::Block>> {
         let results = rules::call_function(stage, self.target, &self.arguments);
-        let unfinished = stage.builder.create_block();
-        stage.builder.set_cold_block(unfinished);
+        let unfinished = fresh_block(stage);
+        cold_block(stage, unfinished);
         Some(Entered {
             status: results[0],
             word: results.get(1).copied().unwrap_or(results[0]),

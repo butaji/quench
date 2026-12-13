@@ -207,7 +207,7 @@ pub(super) type Vars = [Option<(Variable, Rep)>; CLASSES];
 pub(super) fn declare(builder: &mut FunctionBuilder<'_>, reps: Reps) -> Vars {
     reps.classes.map(|rep| {
         let rep = rep?;
-        machine(rep).map(|ty| (builder.declare_var(ty), rep))
+        machine(rep).map(|ty| (code::declare_variable(builder, ty), rep))
     })
 }
 
@@ -243,7 +243,7 @@ pub(super) fn define(builder: &mut FunctionBuilder<'_>, vars: &Vars, value: ir::
         (_, home) => Err(home),
     };
     let first = converted(builder, home)?;
-    builder.def_var(variable, first);
+    code::define_variable(builder, variable, first);
     let beside = match home {
         Rep::Int32 => vars[FLOAT64],
         Rep::Float64 => vars[INT32],
@@ -251,7 +251,7 @@ pub(super) fn define(builder: &mut FunctionBuilder<'_>, vars: &Vars, value: ir::
     };
     if let Some((variable, home)) = beside {
         let second = converted(builder, home)?;
-        builder.def_var(variable, second);
+        code::define_variable(builder, variable, second);
     }
     Ok(())
 }
@@ -404,7 +404,7 @@ impl Homes for Registers<'_> {
                     return held;
                 }
                 let (variable, rep) = self.home(register)?;
-                            Some((builder.use_var(variable), rep))
+                            Some((code::read_variable(builder, variable), rep))
             }
             OperandKind::Constant => self.constant(builder, usize::from(operand.payload())),
             _ => None,

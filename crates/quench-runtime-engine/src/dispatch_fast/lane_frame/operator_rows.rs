@@ -4,6 +4,10 @@ use super::*;
 use quench_runtime::bytecode::OperandKind;
 use quench_runtime::staged::numeric::RelationValueOperation;
 
+#[path = "operator_forms.rs"]
+mod operator_forms;
+pub(crate) use operator_forms::*;
+
 script_handler! {
     /// The lane handler of a returning `Binary` of arithmetic operator `OPERATOR` (a `BinaryOperator`'s
     /// value) on a register and a constant, at leaf form `LEAF`, whose RETURN parameter is `MISS`
@@ -119,26 +123,6 @@ script_handler! {
     }
 }
 
-/// `operator_row`'s operand forms: any operands (`binary_operation`); two registers; a register and a
-/// constant on the right; a register and an int32 constant on the right; an int32 constant with any
-/// other operand (`int32_binary_operation` for the two int32 forms).
-pub(crate) const OPERANDS_ANY: u8 = 0;
-pub(crate) const OPERANDS_REGISTERS: u8 = 1;
-pub(crate) const OPERANDS_REGISTER_CONSTANT: u8 = 2;
-pub(crate) const OPERANDS_REGISTER_INT32: u8 = 3;
-pub(crate) const OPERANDS_INT32: u8 = 4;
-/// Two registers the view's int32 kinds prove int32s (`int_kinds`): read with no tag test.
-pub(crate) const OPERANDS_PROVEN: u8 = 5;
-/// A register the view's int32 kinds prove an int32 and an int32 constant on the right.
-pub(crate) const OPERANDS_PROVEN_INT32: u8 = 6;
-/// Two registers the view did not prove: their int32 tags are tested once per execution, and a pair of
-/// int32s runs the `OPERANDS_PROVEN` body in place; any other pair requickens the record to `OPERANDS_REGISTERS` for good.
-pub(crate) const OPERANDS_GUARDED: u8 = 7;
-/// Marks a Number or any form whose site's feedback already holds every class the form can add
-/// (`operand_feedback::form_noted`): the twin the noting form requickens to after its note, which runs
-/// the same step and notes nothing, so a settled site pays no feedback per execution.
-pub(crate) const OPERANDS_NOTED: u8 = 1 << 4;
-
 script_handler! {
     /// `operator_row_full`'s steady entry, the handler a record installs: an int32 form whose
     /// register needs no accumulator decides its int32 operands once and runs the Number step with
@@ -147,14 +131,14 @@ script_handler! {
     /// the step has not written.
     pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let full: Handler = operator_row_full::<OP, ACC, OPERATOR, FORM>;
-        if const { ACC != ACC_NONE || !(FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN || FORM == OPERANDS_PROVEN_INT32 || FORM == OPERANDS_GUARDED) } {
+        if const { ACC != ACC_NONE || !(form_facts(FORM).int32_constant || form_facts(FORM).proven || form_facts(FORM).guarded) } {
             sibling!(full, r, ip, view)
         }
         // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
         // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
         // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
         // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
-        let right_kind = if const { FORM == OPERANDS_REGISTER_INT32 || FORM == OPERANDS_PROVEN_INT32 } {
+        let right_kind = if const { form_facts(FORM).right_constant } {
             OperandKind::Constant
         } else {
             OperandKind::Register
@@ -164,28 +148,27 @@ script_handler! {
         let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         // A guarded pair of int32s runs the proven body here, its operands already decoded.
         let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
-        if const { FORM == OPERANDS_GUARDED } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
+        if const { form_facts(FORM).guarded } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
             sibling!(full, r, ip, view)
         }
-        if const { FORM == OPERANDS_REGISTER_INT32 } && r.int(left, &edge).is_none() {
+        if const { form_facts(FORM).int32_constant && !form_facts(FORM).proven } && r.int(left, &edge).is_none() {
             sibling!(full, r, ip, view)
         }
         let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
-        let proven = const { FORM == OPERANDS_PROVEN || FORM == OPERANDS_GUARDED };
-        let exact_int = const {
-            OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
-                && OPERATOR as u32 != quench_runtime::vm::operations::BINARY_OP_FLOAT_DIV
-        };
-        let number = if proven && !exact_int {
-            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
-        } else {
+        let number = if const {
+            form_facts(FORM).int32_operation
+                || (OPERATOR as u32 >= quench_runtime::vm::operations::BINARY_OP_EXACT_ADD
+                    && OPERATOR as u32 != quench_runtime::vm::operations::BINARY_OP_FLOAT_DIV)
+        } {
             quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
+        } else {
+            quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
         };
         let Some(number) = number else { sibling!(full, r, ip, view) };
         let mut stage = Concrete::new(std::ptr::null());
         let mut frame = operator_frame::<OP, ACC>(cx, r, ip, view, false);
         frame.general = false;
-        if !proven {
+        if const { form_facts(FORM).int32_constant } {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
         }
         frame.operands_int = true;
@@ -204,28 +187,25 @@ script_handler! {
     /// int32 constant, where the operation is `numeric::int32_binary_operation`'s, else
     /// `numeric::binary_operation`'s, over the record's own operands. Any step but a value hands the
     /// record to its generated row for good (`requicken`), which decides every operand pair.
-    // HAND-WRITTEN [Operation Number; dispatches per opcode or row]
-    // Why: dispatches the operator form by hand (registers, constant, int32, proven, guarded) and picks the Number operation
-    // Delete by: a staged Number row per operand form should be selected by decode, with operand kinds carried by an edge fact at publish
     #[inline(never)]
     pub(crate) fn operator_row_full<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let generic: LaneRow = lane_row!(generated_row; OP, ACC, FLAG_UNREAD);
         // SAFETY: `specialize_plain_operators` chose `FORM` from the record's own operand kinds.
         unsafe {
-            if const { (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTERS || (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTER_CONSTANT || (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTER_INT32 || (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN || (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN_INT32 || (FORM & !OPERANDS_NOTED) == OPERANDS_GUARDED } {
+            if const { form_facts(FORM).left_register } {
                 std::hint::assert_unchecked(Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
             }
-            if const { (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTERS || (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN || (FORM & !OPERANDS_NOTED) == OPERANDS_GUARDED } {
+            if const { form_facts(FORM).right_register } {
                 std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
             }
-            if const { (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTER_CONSTANT || (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTER_INT32 || (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN_INT32 } {
+            if const { form_facts(FORM).right_constant } {
                 std::hint::assert_unchecked(Operand(i.c).kind() == Some(quench_runtime::bytecode::OperandKind::Constant));
             }
         }
         // The guarded form: each register's int32 tag is tested here, once per execution; an int32 pair runs the
         // proven instance over the same record, and any other pair requickens the record to its general form for
         // good. The register kinds are asserted above.
-        if const { (FORM & !OPERANDS_NOTED) == OPERANDS_GUARDED } {
+        if const { form_facts(FORM).guarded } {
             // SAFETY: both operands are registers (asserted above).
             let (left, right) = unsafe { (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked()) };
             let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
@@ -237,7 +217,7 @@ script_handler! {
             sibling!(general.dispatch(), r, ip, view)
         }
         let (left, right) = (Operand(i.b), Operand(i.c));
-        let number = if const { (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTER_INT32 || (FORM & !OPERANDS_NOTED) == OPERANDS_INT32 || (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN_INT32 } {
+        let number = if const { form_facts(FORM).int32_operation } {
             quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, i.a, left, right)
         } else {
             quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, i.a, left, right)
@@ -252,20 +232,20 @@ script_handler! {
         // below, not to the VM's binary call-out: the frame's `binary` makes `step_number` answer every
         // refusal through the call-out inside the step (`general_operators`), before the widening runs.
         // The `ANY` form keeps it, as it has no widening of its own.
-        if const { (FORM & !OPERANDS_NOTED) != OPERANDS_ANY } { frame.general = false; }
+        if const { !form_facts(FORM).general } { frame.general = false; }
         // The int32 constant the view folded into the record's `mode` (`specialize_plain_operators`, which
         // installs this form only with it): an int32 the row knows as one, so its constant's load, bounds
         // test and tag test fold away.
-        if const { (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTER_INT32 || (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN_INT32 } {
+        if const { form_facts(FORM).int32_constant } {
             frame.reads = frame.reads.with_immediate(Value::integer(i.mode as u32 as i32));
         }
         // The view's int32 kinds proved each register operand an int32 (`int_kinds`), which an
         // overflowing update of a speculative one retires before it writes a double.
-        if const { (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN || (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN_INT32 } { frame.operands_int = true; }
+        if const { form_facts(FORM).proven } { frame.operands_int = true; }
         // A Number form completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it notes its
         // operand pair where the step left int32 (`note_unless_int32`), read before the step writes its register.
         // An int32 or proven form completes int32s only.
-        let notes = const { FORM & OPERANDS_NOTED == 0 && (FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY) };
+        let notes = const { form_facts(FORM).notes };
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
         match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => {
@@ -276,13 +256,13 @@ script_handler! {
                     // SAFETY: the record is this arithmetic record of the running view.
                     unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, result) };
                     // SAFETY: as the note's.
-                    if unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, const { FORM == OPERANDS_ANY }) } {
+                    if unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, const { form_facts(FORM).general }) } {
                         const NOTED_REGISTERS: u8 = OPERANDS_REGISTERS | OPERANDS_NOTED;
                         const NOTED_REGISTER_CONSTANT: u8 = OPERANDS_REGISTER_CONSTANT | OPERANDS_NOTED;
                         const NOTED_ANY: u8 = OPERANDS_ANY | OPERANDS_NOTED;
-                        let twin: LaneRow = if const { FORM == OPERANDS_REGISTERS } {
+                        let twin: LaneRow = if const { form_facts(FORM).twin == NOTED_REGISTERS } {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTERS>; OP, ACC, OPERATOR, NOTED_REGISTERS)
-                        } else if const { FORM == OPERANDS_REGISTER_CONSTANT } {
+                        } else if const { form_facts(FORM).twin == NOTED_REGISTER_CONSTANT } {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT>; OP, ACC, OPERATOR, NOTED_REGISTER_CONSTANT)
                         } else {
                             lane_row!(operator_row::<OP, ACC, OPERATOR, NOTED_ANY>; OP, ACC, OPERATOR, NOTED_ANY)
@@ -297,11 +277,11 @@ script_handler! {
                 // its Number form over the same operands, not to the generic row: only a pair the
                 // Number form refuses too goes generic.
                 // A proven form's result left int32: its checked Number form, over the same proven operands.
-                let widened: LaneRow = if const { (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN } {
+                let widened: LaneRow = if const { form_facts(FORM).widened == OPERANDS_REGISTERS } {
                     lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS)
-                } else if const { (FORM & !OPERANDS_NOTED) == OPERANDS_PROVEN_INT32 || (FORM & !OPERANDS_NOTED) == OPERANDS_REGISTER_INT32 } {
+                } else if const { form_facts(FORM).widened == OPERANDS_REGISTER_CONSTANT } {
                     lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT>; OP, ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT)
-                } else if const { (FORM & !OPERANDS_NOTED) != OPERANDS_ANY } {
+                } else if const { form_facts(FORM).widened == OPERANDS_ANY } {
                     // An int32 constant's or a Number form's pair is no Number pair (a concatenation, a BigInt, a
                     // mixed relation): the any form, whose step asks the lane's pure binary (`binary_values`).
                     lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_ANY>; OP, ACC, OPERATOR, OPERANDS_ANY)

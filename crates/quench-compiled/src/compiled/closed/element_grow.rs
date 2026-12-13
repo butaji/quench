@@ -3,6 +3,7 @@
 //! paths (in place, and grown) share the write (`write_element`).
 use super::*;
 use crate::compiled::emit_machine::raw;
+use crate::compiled::emit_machine::raw_fields::{enter_unsealed, new_block};
 use crate::compiled::object_slots::Emit;
 
 /// A growing array's store past its length: the growth edge `edge` makes room for the 64-bit `key` (an int32 key
@@ -46,17 +47,13 @@ pub(super) fn store_past_length<H: Homes>(
 ) {
     let within = staged::closed_access::wide_in_bounds(raw(stage.builder), grow.key, grow.length);
     let index = staged::closed_access::narrowed_index(raw(stage.builder), grow.key);
-    let (in_place, past, settled) = (
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-    );
+    let (in_place, past, settled) = (new_block(stage), new_block(stage), new_block(stage));
     branch(stage.builder, within, in_place, past);
-    stage.builder.switch_to_block(in_place);
+    enter_unsealed(stage, in_place);
     let elements = homes.grown_values(stage.builder, grow.register);
     write_element(stage, elements, index, place, word);
     closed_code::jump(stage.builder, settled, &[]);
-    stage.builder.switch_to_block(past);
+    enter_unsealed(stage, past);
     debug_assert_eq!(
         place.offset, 0,
         "a growing array's element is the word its key indexes"
@@ -64,5 +61,5 @@ pub(super) fn store_past_length<H: Homes>(
     let element = staged::closed_access::element_word(raw(stage.builder), place.held, word);
     homes.grow(stage.builder, grow, element);
     closed_code::jump(stage.builder, settled, &[]);
-    stage.builder.switch_to_block(settled);
+    enter_unsealed(stage, settled);
 }

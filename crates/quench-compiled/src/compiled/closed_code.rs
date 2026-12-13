@@ -36,3 +36,7 @@ mod calls;
 pub use calls::{call, protected_call, table_call};
 mod memory;
 pub use memory::{data_address, slot_address};
+pub use crate::compiled::emit_machine::raw_closed::{
+    declare_variable, define_variable, enter_block, function_entry, import_user_function, new_block, read_variable,
+    seal_all,
+};

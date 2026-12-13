@@ -2,6 +2,7 @@
 //! frame locals and allocations.
 use super::frame::ClosedFrame;
 use super::*;
+use crate::compiled::emit_machine::raw_fields::write_var;
 
 impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     type Fact = Rep;
@@ -296,7 +297,7 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         };
         staged::sealed::write_element(stage, array, write.place, value);
         if let Some(kept) = write.kept {
-            stage.builder.def_var(kept, value)
+            write_var(stage, kept, value)
         }
         Some(())
     }

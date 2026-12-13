@@ -1,6 +1,8 @@
 //! The specializer's `Stage` implementation: each staged operation emits its residual as Cranelift IR.
 
 use super::*;
+use crate::compiled::emit_machine::raw_slots;
+use quench_runtime::staged::emitted_words;
 
 impl Stage for Emit<'_, '_> {
     type Proof = super::super::super::EmitProof;
@@ -238,18 +240,17 @@ impl Stage for Emit<'_, '_> {
         mut body: impl FnMut(&mut Self, [ir::Value; N]) -> (ir::Value, [ir::Value; N]),
     ) -> [ir::Value; N] {
         let kinds = init.map(|word| self.builder.func.dfg.value_type(word));
-        let (header, exit) = (self.builder.create_block(), self.builder.create_block());
+        let (header, exit) = (emitted_words::new_block(self), emitted_words::new_block(self));
         let carried: [ir::Value; N] =
-            std::array::from_fn(|index| self.builder.append_block_param(header, kinds[index]));
+            std::array::from_fn(|index| raw_slots::block_param_of_type(self, header, kinds[index]));
         let finals: [ir::Value; N] =
-            std::array::from_fn(|index| self.builder.append_block_param(exit, kinds[index]));
+            std::array::from_fn(|index| raw_slots::block_param_of_type(self, exit, kinds[index]));
         emit_stage_rules::goto(self, header, &init[..]);
-        self.builder.switch_to_block(header);
+        raw_slots::switch_open(self, header);
         let (go_on, next) = body(self, carried);
         emit_stage_rules::branch_if(self, go_on, (header, &next[..]), (exit, &next[..]));
-        self.builder.seal_block(header);
-        self.builder.switch_to_block(exit);
-        self.builder.seal_block(exit);
+        raw_slots::seal(self, header);
+        emitted_words::enter(self, exit);
         finals
     }
     fn uextend32(&mut self, a: ir::Value) -> ir::Value {
@@ -372,10 +373,9 @@ impl Stage for Emit<'_, '_> {
         self.effect_arms(first, Some(second), then, cold)
     }
     fn guard_status(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {
-        let passed = self.builder.create_block();
+        let passed = emitted_words::new_block(self);
         emit_stage_rules::branch_if(self, cond, (passed, &[]), (miss, &[]));
-        self.builder.switch_to_block(passed);
-        self.builder.seal_block(passed);
+        emitted_words::enter(self, passed);
         Some(())
     }
     fn guard(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {

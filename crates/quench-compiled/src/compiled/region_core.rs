@@ -1,6 +1,8 @@
 //! The common native region core: the region builder, its call context and interrupt check, and the body that frontends build on it.
 
 use super::*;
+use crate::compiled::emit_machine::raw;
+use crate::compiled::emit_machine::raw_fields::{new_block, new_var, read_var, write_var};
 use quench_runtime::staged::emitted_words;
 
 /// The common native region core: builder, call context, interrupt check and its
@@ -56,7 +58,7 @@ impl<'b> RegionCore<'b> {
         let flag = native_interrupt_pointer(&mut self.builder, context, false);
         let termination = *self
             .termination_block
-            .get_or_insert_with(|| self.builder.create_block());
+            .get_or_insert_with(|| new_block(raw(&mut self.builder)));
         // The poll is no speculation: the forced-deopt switch leaves it alone (`unforced`).
         unforced(|| {
             quench_runtime::staged::poll::back_edge_poll(
@@ -139,7 +141,7 @@ impl<'b> Body<'b> {
             return views;
         }
         let extension = self.int32_extension;
-        let views = VIEW_TYPES.map(|ty| self.builder.declare_var(view_ir(ty, extension)));
+        let views = VIEW_TYPES.map(|ty| new_var(self, view_ir(ty, extension)));
         self.variables[index] = Some(views);
         views
     }
@@ -148,7 +150,7 @@ impl<'b> Body<'b> {
     pub(super) fn read(&mut self, register: u16, ty: quench_runtime::WasmType) -> ir::Value {
         use quench_runtime::staged::machine::{Lane, Unary};
         let variable = self.views(register)[view(ty)];
-        let stored = self.builder.use_var(variable);
+        let stored = read_var(self, variable);
         if ty != quench_runtime::WasmType::I32 || self.int32_extension == Int32Extension::Sign {
             return stored;
         }
@@ -205,8 +207,8 @@ impl<'b> Body<'b> {
         let stored = self.view_value(ty, value);
         let converted = self.view_value(other, converted);
         let variables = self.views(register);
-        self.builder.def_var(variables[view(ty)], stored);
-        self.builder.def_var(variables[view(other)], converted);
+        write_var(self, variables[view(ty)], stored);
+        write_var(self, variables[view(other)], converted);
     }
 
     #[quench_macros::test_visible]

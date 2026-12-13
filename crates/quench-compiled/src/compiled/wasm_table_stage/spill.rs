@@ -1,18 +1,19 @@
 //! Spilling a table call's arguments and taking its result (`wasm_table_stage`).
 
 use super::*;
+use crate::compiled::emit_machine::raw_wasm_stages::sized_stack_slot;
 
 impl Emitter<'_, '_> {
     /// A stack slot of `words` words.
     pub(super) fn words_slot(&mut self, words: usize) -> ir::StackSlot {
-        self.body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
+        sized_stack_slot(
+            self,
+            ir::StackSlotData::new(
                 ir::StackSlotKind::ExplicitSlot,
                 (words * WORD) as u32,
                 WORD.trailing_zeros() as u8,
-            ))
+            ),
+        )
     }
 
     /// The word `offset` words from `address`.

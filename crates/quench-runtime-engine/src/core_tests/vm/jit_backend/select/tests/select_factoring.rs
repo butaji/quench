@@ -13,7 +13,7 @@ fn nested_select_boolean_use_eliminates_full_word_constants() {
     for ty in [ir::types::I8, ir::types::I32, ir::types::I64] {
         let function = nested_select_fixture(&*isa, ty, ty, true);
         cranelift_codegen::verify_function(&function, &*isa).unwrap();
-        super::super::super::compile_function_reading(function, &*isa, None, false, |_, function| {
+        super::super::super::compile_function_reading(function, &*isa, &PASSES, None, false, |_, function| {
             cranelift_codegen::verify_function(function, &*isa).unwrap();
             assert!(!function.layout.blocks().flat_map(|block| function.layout.block_insts(block)).any(|inst|
                 matches!(function.dfg.insts[inst], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm }
@@ -101,6 +101,7 @@ fn compile_nested_select(
     super::super::super::compile_function_reading(
         function,
         isa,
+        &PASSES,
         None,
         false,
         |compiled, function| {
@@ -129,6 +130,7 @@ fn complementary_comparisons_are_removed_only_for_identical_operands() {
                 super::super::super::compile_function_reading(
                     function,
                     &*isa,
+                    &PASSES,
                     None,
                     false,
                     |_, function| {
@@ -182,6 +184,7 @@ fn complement_select_memory(
     super::super::super::compile_function_reading(
         function,
         isa,
+        &PASSES,
         None,
         false,
         |compiled, function| {
@@ -329,6 +332,7 @@ fn compile_conditional_increment(
     super::super::super::compile_function_reading(
         function,
         isa,
+        &PASSES,
         None,
         false,
         |compiled, function| {

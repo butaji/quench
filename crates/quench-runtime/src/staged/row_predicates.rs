@@ -1,21 +1,6 @@
-//! Predicates over an opcode's row: Number operators, Wasm record forms, and the shapes a
-//! fused record admits.
+//! Predicates over an opcode's row: Wasm record forms, and the shapes a fused record admits.
 
 use super::*;
-
-/// Whether `op` is a Number operator row: a binary or unary operator over Numbers
-/// (`JsDenotation::NumericBinary`, `NumericUnary`). Its double result may stay raw (`FUSED_RAW`),
-/// and it is the reader such a result feeds: a raw result is only read as a Number.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the numeric denotation of the opcode itself, deciding which rows keep a raw double result.
-// Delete by: a numeric result fact on the staged row (staged/meaning.rs) should replace the denotation test at the call sites.
-#[inline]
-pub const fn number_operator(op: Op) -> bool {
-    matches!(
-        op.js_denotation(),
-        crate::bytecode::JsDenotation::NumericBinary | crate::bytecode::JsDenotation::NumericUnary
-    )
-}
 
 /// Whether `op` is a conditional jump whose row answers its control edge from a comparison of
 /// two operands (`Operation::CompareJump`): a jump the lane runs as its generated row.

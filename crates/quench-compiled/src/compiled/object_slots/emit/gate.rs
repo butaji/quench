@@ -2,6 +2,7 @@
 //! store-watch word (`Stage::store_gate`, `Stage::held_store_gate`).
 
 use super::*;
+use crate::compiled::emit_machine::raw_slots;
 use quench_runtime::staged::{emitted_words, machine::Lane};
 
 impl Emit<'_, '_> {
@@ -15,17 +16,17 @@ impl Emit<'_, '_> {
             let zero = emitted_words::constant(self, Lane::I64, 0);
             return self.ult(zero, zero);
         };
-        let (logged, join) = (self.builder.create_block(), self.builder.create_block());
-        self.builder.set_cold_block(logged);
-        let open = self.builder.append_block_param(join, types::I8);
+        let (logged, join) = (emitted_words::new_block(self), emitted_words::new_block(self));
+        raw_slots::mark_cold(self, logged);
+        let open = emitted_words::block_parameter(self, join, Lane::I8);
         let watch = std::mem::offset_of!(super::super::super::JsStepDispatch, head.store_watch);
         test(self, payload, watch, logged).expect("an Emit guard always continues");
         let yes = emitted_words::constant(self, Lane::I8, 1);
         emitted_words::goto(self, join, &[yes]);
-        self.builder.switch_to_block(logged);
+        raw_slots::switch_open(self, logged);
         let no = emitted_words::constant(self, Lane::I8, 0);
         emitted_words::goto(self, join, &[no]);
-        self.builder.switch_to_block(join);
+        raw_slots::switch_open(self, join);
         open
     }
 
@@ -40,9 +41,9 @@ impl Emit<'_, '_> {
         let Some(payload) = self.gate else {
             return self.ult(record_id, record_id);
         };
-        let (logged, join) = (self.builder.create_block(), self.builder.create_block());
-        self.builder.set_cold_block(logged);
-        let open = self.builder.append_block_param(join, types::I8);
+        let (logged, join) = (emitted_words::new_block(self), emitted_words::new_block(self));
+        raw_slots::mark_cold(self, logged);
+        let open = emitted_words::block_parameter(self, join, Lane::I8);
         let clear = self.counts_clear(payload);
         emit_js_guard(self.builder, clear, logged);
         quench_runtime::staged::barrier::value_unlogged(
@@ -56,10 +57,10 @@ impl Emit<'_, '_> {
         .expect("an Emit guard always continues");
         let yes = emitted_words::constant(self, Lane::I8, 1);
         emitted_words::goto(self, join, &[yes]);
-        self.builder.switch_to_block(logged);
+        raw_slots::switch_open(self, logged);
         let no = emitted_words::constant(self, Lane::I8, 0);
         emitted_words::goto(self, join, &[no]);
-        self.builder.switch_to_block(join);
+        raw_slots::switch_open(self, join);
         open
     }
 }

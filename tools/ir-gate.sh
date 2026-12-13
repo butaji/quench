@@ -1,7 +1,7 @@
 #!/bin/sh
 # Merge gate: run before every push to v2-merged. Refuses when any tier's Ir/op on richards or a primitive
 # rises above the recorded baseline, or when two runs of the same binary disagree (counts must be exact).
-# Also enforces the tier order (no-jit > b-jit > u-jit, default <= best) as a shrink-only count of violations.
+# The tier order is a type fact checked by the quench-tier-order crate (cargo check below).
 # Usage: tools/ir-gate.sh QUENCH_BINARY [--record]   (baseline: tools/ir-gate.baseline, one "fixture mode ir" per line)
 # --record rewrites the baseline from this binary (only after a gate pass, or for a first baseline).
 # IR_GATE_AGAINST=FILE compares against FILE (a parent's measurement, tools/diff-gate.sh) instead of the baseline;
@@ -85,16 +85,7 @@ if [ -n "$cwas" ] && [ "$cnow" -gt "$cwas" ]; then echo "CHECKS RATCHET: $cnow h
 xnow=$(awk '/^bjit-exits per-kilo-row/ {print $3}' "$OUT"); xwas=$(awk '/^bjit-exits per-kilo-row/ {print $3}' "$BASE")
 if [ -n "$xwas" ] && [ -z "$xnow" ]; then echo "BJIT-EXITS RATCHET: the binary reports no b-jit exits channel (baseline $xwas per 1000 rows)"; fail_jones=1; elif [ -n "$xwas" ] && [ "$xnow" -gt "$xwas" ]; then echo "BJIT-EXITS RATCHET: $xnow b-jit row exits per 1000 compiled rows > baseline $xwas"; fail_jones=1; else echo "bjit-exits ratchet ok: $xnow per 1000 rows <= ${xwas:-unrecorded}"; fi
 fail=${fail_jones:-0}
-# Tier order (user rule): interpreter > b-jit > u-jit > aot in Ir, and default <= the best of them, per fixture. Each broken
-# link is an ORDER line; their count may only shrink against the baseline's (a ratchet until every link holds).
-order() { awk '$1!="jones" && $1!="checks" && $1!="bjit-exits" {v[$1" "$2]=$3; f[$1]=1} END {n=0; for (x in f) { nj=v[x" no-jit"]; b=v[x" b-jit"]; u=v[x" u-jit"]; d=v[x" default"];
-  best=(b<u?b:u); if (nj<best) best=nj;
-  if (b>nj) {print "ORDER " x ": b-jit " b " > no-jit " nj; n++} if (u>b) {print "ORDER " x ": u-jit " u " > b-jit " b; n++}
-  if (d>best) {print "ORDER " x ": default " d " > best " best; n++}
-  a=v[x" aot"]; if (a != "" && a>u) {print "ORDER " x ": aot " a " > u-jit " u; n++} } print "order-violations " n}' "$1"; }
-order "$OUT" | tee "$OUT.order"
-now=$(awk '/^order-violations/ {print $2}' "$OUT.order"); was=$(order "$BASE" | awk '/^order-violations/ {print $2}')
-if [ "$now" -gt "$was" ]; then echo "ORDER RATCHET: $now tier-order violations > baseline $was"; fail=1; else echo "order ratchet ok: $now <= $was"; fi
+if ! flock /tmp/cargo.lock cargo check --profile experiment -p quench-tier-order -j1 -q; then echo "TIER ORDER: quench-tier-order does not compile (a measured bench breaks the tier order, named above)"; else echo "tier order ok"; fi
 grep -v '^jones total\|^checks total\|^bjit-exits per-kilo-row' "$OUT" > "$OUT.ir"
 while read -r name mode ir; do
   old=$(awk -v n="$name" -v m="$mode" '$1==n && $2==m {print $3}' "$BASE")

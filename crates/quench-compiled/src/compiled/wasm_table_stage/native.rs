@@ -3,6 +3,9 @@
 
 use super::*;
 use crate::compiled::CONTEXT_INSTANCE;
+use crate::compiled::emit_machine::raw_wasm_stages::{
+    add_block_param, block_param, cold_block, fresh_block,
+};
 
 impl Emitter<'_, '_> {
     /// The native calls of the row: when it holds the `expected` id, a call of its function in
@@ -25,12 +28,7 @@ impl Emitter<'_, '_> {
         let (address, id) = self.row_address(words, row, checked);
         let wanted = self.constant(Width::I32, expected.word() as i64);
         let same_signature = self.operate(Binary::Equal, Width::I32, id, wanted);
-        let builder = &mut self.body.core.builder;
-        let (resolve, local, foreign) = (
-            builder.create_block(),
-            builder.create_block(),
-            builder.create_block(),
-        );
+        let (resolve, local, foreign) = (fresh_block(self), fresh_block(self), fresh_block(self));
         wasm_table_rules::branch(self, same_signature, (resolve, &[]), (slow, &[]));
         self.enter(resolve);
         let body = self.present_body(address, TableTarget::BODY, slow);
@@ -144,21 +142,18 @@ impl Emitter<'_, '_> {
         signature: &quench_runtime::WasmSignature,
         (slow, done): (ir::Block, ir::Block),
     ) {
-        self.body.core.builder.set_cold_block(foreign);
+        cold_block(self, foreign);
         self.enter(foreign);
         let flags = MemFlagsData::trusted();
         let entry = wasm_table_rules::load_word(self, Width::I32, flags, address, TableTarget::ENTRY);
         let entry = self.convert(Conversion::ExtendI32Unsigned, entry);
         let buffers = self.spill_arguments(instruction, signature);
-        let switched = self.body.core.builder.create_block();
-        self.body
-            .core
-            .builder
-            .append_block_param(switched, types::I64);
+        let switched = fresh_block(self);
+        add_block_param(self, switched, types::I64);
         self.foreign_call(instance, entry, signature, buffers, (slow, switched));
-        self.body.core.builder.set_cold_block(switched);
+        cold_block(self, switched);
         self.enter(switched);
-        let status = self.body.core.builder.block_params(switched)[0];
+        let status = block_param(self, switched, 0);
         let bits = self.result_bits(signature, buffers.1);
         wasm_table_rules::jump(self, done, &[status, bits]);
     }

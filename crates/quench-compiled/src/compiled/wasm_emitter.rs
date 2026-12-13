@@ -2,6 +2,7 @@
 
 use super::*;
 use quench_runtime::staged::emitted_words;
+use crate::compiled::emit_machine::raw_wasm_flow::{cold_block, define_variable, explicit_slot, imported_signature, open_block};
 /// The words a callout takes as its inputs.
 const CALLOUT_INPUT_WORDS: usize = 4;
 
@@ -126,14 +127,8 @@ impl Emitter<'_, '_> {
         };
         let float_type = counterpart(kind.integer());
         let variables = self.body.views(register);
-        self.body
-            .core
-            .builder
-            .def_var(variables[view(kind.integer())], integer);
-        self.body
-            .core
-            .builder
-            .def_var(variables[view(float_type)], float);
+        define_variable(&mut self.body, variables[view(kind.integer())], integer);
+        define_variable(&mut self.body, variables[view(float_type)], float);
     }
 
     /// The kind of the `b` register of instruction `pc`.
@@ -146,7 +141,7 @@ impl Emitter<'_, '_> {
     }
 
     pub(super) fn block(&mut self, pc: usize) -> ir::Block {
-        *self.blocks[pc].get_or_insert_with(|| self.body.core.builder.create_block())
+        *self.blocks[pc].get_or_insert_with(|| emitted_words::new_block(&mut self.body))
     }
 
     pub(super) fn trap_block(&mut self, trap: quench_runtime::WasmTrap) -> ir::Block {
@@ -154,8 +149,7 @@ impl Emitter<'_, '_> {
         if let Some(block) = self.trap_blocks[index] {
             return block;
         }
-        let block = self.body.core.builder.create_block();
-        self.body.core.builder.set_cold_block(block);
+        let block = cold_block(&mut self.body);
         self.trap_blocks[index] = Some(block);
         block
     }
@@ -163,10 +157,9 @@ impl Emitter<'_, '_> {
     /// Branch to the trap when `condition` is nonzero; continue otherwise.
     pub(super) fn trap_if(&mut self, condition: ir::Value, trap: quench_runtime::WasmTrap) {
         let trap = self.trap_block(trap);
-        let next = self.body.core.builder.create_block();
+        let next = emitted_words::new_block(self);
         emitted_words::branch_if(self, condition, (trap, &[]), (next, &[]));
-        self.body.core.builder.switch_to_block(next);
-        self.body.core.builder.seal_block(next);
+        emitted_words::enter(self, next);
     }
 
     #[quench_macros::test_visible]
@@ -180,12 +173,12 @@ impl Emitter<'_, '_> {
             .result
             .map(|ty| Kind::of(ty).expect("planned").lane());
         if let Some(block) = self.body.termination_block {
-            self.body.core.builder.switch_to_block(block);
+            open_block(&mut self.body, block);
             emitted_words::exit_with_status(self, TERMINATED_STATUS, result);
         }
         for (index, block) in self.trap_blocks.into_iter().enumerate() {
             let Some(block) = block else { continue };
-            self.body.core.builder.switch_to_block(block);
+            open_block(&mut self.body, block);
             emitted_words::exit_with_status(self, index as i64 + 1, result);
         }
     }
@@ -214,18 +207,15 @@ impl Emitter<'_, '_> {
     /// A nonzero status from a call (a trap or a raised callout) unwinds
     /// this activation too.
     pub(super) fn propagate(&mut self, status: ir::Value) {
-        let unwound = self.body.core.builder.create_block();
-        self.body.core.builder.set_cold_block(unwound);
-        let next = self.body.core.builder.create_block();
+        let unwound = cold_block(&mut self.body);
+        let next = emitted_words::new_block(self);
         emitted_words::branch_if(self, status, (unwound, &[]), (next, &[]));
-        self.body.core.builder.switch_to_block(unwound);
-        self.body.core.builder.seal_block(unwound);
+        emitted_words::enter(self, unwound);
         match self.plan.catches[self.pc] {
             Some(catch) => self.catch_raised(status, catch),
             None => self.leave_raised(status),
         }
-        self.body.core.builder.switch_to_block(next);
-        self.body.core.builder.seal_block(next);
+        emitted_words::enter(self, next);
     }
 
     /// An imported call: arguments go to the VM in a stack array, through
@@ -311,15 +301,7 @@ impl Emitter<'_, '_> {
         word: u32,
     ) -> ir::StackSlot {
         let words = signature.params.len() + 1;
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                word * words as u32,
-                word.trailing_zeros() as u8,
-            ));
+        let slot = explicit_slot(&mut self.body, word * words as u32, word.trailing_zeros() as u8);
         let window = instruction.call_window();
         for (offset, ty) in signature.params.iter().enumerate() {
             let kind = Kind::of(*ty).expect("planned");
@@ -347,7 +329,7 @@ impl Emitter<'_, '_> {
                     1,
                     types::I64,
                 );
-                let callout = self.body.core.builder.import_signature(callout);
+                let callout = imported_signature(&mut self.body, callout);
                 self.callout_signature = Some(callout);
                 callout
             }
