@@ -9,6 +9,7 @@ use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::typed_ir::{Reals, Type};
 
 /// The representation the solve proves of a value it holds in `slot`: `None` where no path defines it (unset),
@@ -321,13 +322,10 @@ impl Registers<'_> {
         let words = |ty: quench_runtime::ValueType| slot.ty == Type::language(ty);
         let objects = Type::language(quench_runtime::ValueType::Object)
             .join(Type::language(quench_runtime::ValueType::Function));
-        let mut absent =
-            |word: i64| Some(Some((code::constant(builder, types::I64, word), Rep::Word)));
+        let mut absent = |absent: Absent| Some(Some((code::absent(builder, absent), Rep::Word)));
         match () {
-            _ if constant && words(quench_runtime::ValueType::Undefined) => {
-                absent(quench_runtime::staged::closed_words::UNDEFINED_WORD as i64)
-            }
-            _ if constant && words(quench_runtime::ValueType::Null) => absent(0),
+            _ if constant && words(quench_runtime::ValueType::Undefined) => absent(Absent::Undefined),
+            _ if constant && words(quench_runtime::ValueType::Null) => absent(Absent::Null),
             _ if home != Rep::Word && slot.ty != Type::NEVER && slot.ty.is_subtype(objects) => {
                 Some(None)
             }
@@ -360,14 +358,9 @@ impl Registers<'_> {
             ));
         }
         if value.is_null() {
-            return Some((code::constant(builder, types::I64, 0), Rep::Word));
+            return Some((code::absent(builder, Absent::Null), Rep::Word));
         }
-        value.is_undefined().then(|| {
-            (
-                code::constant(builder, types::I64, quench_runtime::staged::closed_words::UNDEFINED_WORD as i64),
-                Rep::Word,
-            )
-        })
+        value.is_undefined().then(|| (code::absent(builder, Absent::Undefined), Rep::Word))
     }
 }
 
