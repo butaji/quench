@@ -36,6 +36,30 @@ unsafe extern "C" {
 
 // The lane's Rust entries the compiled tiers call, defined in the lane under these symbols.
 unsafe extern "Rust" {
+    #[link_name = "quench_lane_kernel_ran"]
+    pub(crate) fn kernel_ran(cx: *mut LaneContext, ip: Ip) -> bool;
+    #[link_name = "quench_lane_kernel_beats_rows"]
+    pub(crate) safe fn kernel_beats_rows(
+        decoded: &[WideInstruction],
+        constants: &[Value],
+        function: &Function,
+        span: (usize, usize),
+        live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
+    ) -> bool;
+    #[link_name = "quench_lane_leaf_body_of"]
+    pub(crate) safe fn leaf_body_of(
+        body: &Function,
+        code: &quench_runtime::bytecode::ResidualProgram,
+        private: &dyn Fn(quench_runtime::bytecode::Atom) -> bool,
+    ) -> Option<quench_runtime::vm::engine_types::LeafForm>;
+    #[link_name = "quench_lane_in_innermost_frame_of"]
+    pub(crate) safe fn in_innermost_frame_of(cx: *mut LaneContext, helper: &mut dyn FnMut() -> u64) -> u64;
+    #[link_name = "quench_lane_in_place_value_in_lane"]
+    pub(crate) safe fn in_place_value_in_lane(
+        cx: *mut LaneContext,
+        ip: Ip,
+        operation: &mut dyn FnMut(&mut Vm, &quench_runtime::bytecode::ResidualProgram) -> Result<Value, quench_runtime::vm::error::JsError>,
+    ) -> Option<Value>;
     #[link_name = "quench_lane_decided_compare_jump"]
     pub(crate) fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) -> Option<u64>;
     #[link_name = "quench_lane_raised_step_status"]
@@ -75,21 +99,17 @@ unsafe extern "Rust" {
 }
 
 // Loop kernels and continuations.
-pub(crate) use crate::dispatch_fast::loop_kernel::{LoopKernel, enter_kernel, kernel_at};
 
 // The running activation, its frame words, captures and bases.
-pub(crate) use crate::dispatch_fast::native_frames::in_innermost_frame;
 
 // Calls: targets, bodies, construct plans and this-trust.
-pub(crate) use crate::dispatch_fast::call_body_forms::leaf_body;
 
 // Facts the planners read from the lane: operand kinds, rows it covers, natives it runs in place.
-pub(crate) use crate::dispatch_fast::lane_body_stats::Miss;
-pub(crate) use crate::dispatch_fast::in_place_in_lane;
+pub(crate) use quench_runtime::vm::engine_types::Miss;
 
 // Types the runtime defines and the lane uses too, named at their home.
 pub(crate) use quench_runtime::vm::engine_types::{
-    LaneRecoverySpace, LaneView, LoopSite, OperandKinds, RegionDecline, ScriptCallTarget,
+    LaneRecoverySpace, LaneView, LoopSite, OperandKinds, ScriptCallTarget,
     SkippedForwarder, ThisBinding, WINDOW_LOCALS,
 };
 
@@ -114,4 +134,24 @@ pub(crate) mod traits {
     pub(crate) use crate::dispatch_fast::operand_feedback::OperandFeedbackVm as _;
     pub(crate) use crate::dispatch_fast::operand_feedback::OperandKindsOps1 as _;
     pub(crate) use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm as _;
+}
+
+/// The lane's `in_innermost_frame` for a one-shot helper (`in_innermost_frame_of`).
+#[inline(always)]
+pub(crate) fn in_innermost_frame(cx: *mut LaneContext, helper: impl FnOnce() -> u64) -> u64 {
+    let mut helper = Some(helper);
+    in_innermost_frame_of(cx, &mut || helper.take().map_or(0, |helper| helper()))
+}
+
+/// The lane's `in_place_in_lane` for a one-shot operation making a value (`in_place_value_in_lane`).
+#[inline(always)]
+pub(crate) fn in_place_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    operation: impl FnOnce(&mut Vm, &quench_runtime::bytecode::ResidualProgram) -> Result<Value, quench_runtime::vm::error::JsError>,
+) -> Option<Value> {
+    let mut operation = Some(operation);
+    in_place_value_in_lane(cx, ip, &mut |vm, code| {
+        operation.take().map_or(Ok(Value::UNDEFINED), |operation| operation(vm, code))
+    })
 }

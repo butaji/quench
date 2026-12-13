@@ -110,7 +110,7 @@ impl Vm {
         program.function_get(function as usize).is_some_and(|body| {
             pays_native_entry(body)
                 && (body_may_amortize_in_lane(self.programs.tiers(), body)
-                    || crate::compiled::lane_interface::leaf_body(body, program, |atom| {
+                    || crate::compiled::lane_interface::leaf_body_of(body, program, &|atom| {
                         self.is_private_name(atom)
                     })
                     .is_none())
