@@ -145,7 +145,7 @@ impl Vm {
         let frame = frame_in_lane();
         self.programs.tier_events().record(Event::Entered);
         // SAFETY: the activation's capture slots outlive its body's run, which collects nothing.
-        let (view, stores) = unsafe { crate::compiled::lane_interface::capture_view(run.captures) };
+        let (view, stores) = unsafe { crate::compiled::lane_words::capture_view(run.captures) };
         let (capture_values, capture_len) = view.unwrap_or((std::ptr::null(), 0));
         // SAFETY: the frame lives for the thread and is never moved once made; no reference
         // into it is held across the body's run, which may enter it again

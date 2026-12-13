@@ -1,5 +1,6 @@
 //! dispatch_fast: body exits.
 #![allow(unused_imports)]
+pub(crate) use crate::compiled::lane_words::region_payload_in_lane;
 use super::*;
 
 /// Whether a body's run that ended at `exit` counts toward its retirement and
@@ -173,19 +174,6 @@ pub(crate) unsafe fn refresh_body_bases(context: u64) {
     unsafe { vm(cx).refresh_body_bases() };
 }
 
-/// Names `payload`, the dispatch of the native loop region that runs on the activation of the lane
-/// `context`, to the helpers its rows call (`region_call_in_lane`), and returns the one it replaces:
-/// a region's calls run lane code that may enter regions of its own.
-///
-/// # Safety
-/// `context` is the running lane's.
-pub(crate) unsafe fn region_payload_in_lane(context: usize, payload: usize) -> usize {
-    // SAFETY: the caller's contract.
-    std::mem::replace(
-        unsafe { &mut (*(context as *mut LaneContext)).region_payload },
-        payload,
-    )
-}
 
 /// The helper a loop region's call row runs (`LaneHelper::RegionCall`): the call at `call_pc` of the
 /// activation the lane context names, whose registers the region runs on, as `body_call_helper`

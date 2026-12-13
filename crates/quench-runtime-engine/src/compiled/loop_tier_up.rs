@@ -1,7 +1,8 @@
 //! A loop body's tier-up leaves and resumes: the poll's unconditional backward jump and the
 //! header that dispatches the body a tier-up published.
 
-use crate::compiled::lane_interface::{LaneView, LoopSite, vm};
+use crate::compiled::lane_interface::{LaneView, LoopSite};
+use crate::compiled::lane_words::vm;
 use crate::compiled_ext_traits::*;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::engine_types::{LaneContext, LoopBody, RowKind};

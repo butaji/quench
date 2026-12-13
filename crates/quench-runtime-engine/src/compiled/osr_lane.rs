@@ -86,7 +86,7 @@ pub(crate) unsafe fn bind_captures(
     if let Some(((values, len), stores)) = live {
         // SAFETY: as the caller promises.
         unsafe {
-            crate::compiled::lane_interface::set_frame_word(
+            crate::compiled::lane_words::set_frame_word(
                 registers,
                 quench_runtime::staged::frame::CONTEXT_BODY,
                 super::entry_cell::capture_word(values, len, stores),
@@ -112,7 +112,7 @@ unsafe fn bind_dense_captures(
     dense_captures(region, entry, captures);
     // SAFETY: as the caller promises.
     unsafe {
-        crate::compiled::lane_interface::set_frame_word(
+        crate::compiled::lane_words::set_frame_word(
             registers,
             quench_runtime::staged::frame::CONTEXT_BODY,
             super::entry_cell::capture_word(captures.as_ptr(), captures.len(), false),
@@ -221,13 +221,13 @@ pub(crate) unsafe fn enter(
     // The region's call rows reload its payload's heap bases after the callee ran (`region_call_in_lane`).
     // SAFETY: `lane_context` is the running lane's.
     let outer =
-        unsafe { crate::compiled::lane_interface::region_payload_in_lane(lane_context, payload.addr()) };
+        unsafe { crate::compiled::lane_words::region_payload_in_lane(lane_context, payload.addr()) };
     let descriptor = region_entry_descriptor(receiver, resume, registers, code);
     // SAFETY: as the caller promises; the code reads the register file and returns
     // its status and result word.
     let returned = unsafe { super::entry_protocol::enter(&mut context, &descriptor) };
     // SAFETY: as above.
-    unsafe { crate::compiled::lane_interface::region_payload_in_lane(lane_context, outer) };
+    unsafe { crate::compiled::lane_words::region_payload_in_lane(lane_context, outer) };
     // SAFETY: as `reclaim_lent`.
     unsafe { reclaim_lent(dispatch, lend) };
     finish_run(vm, dispatch, &mut context, &descriptor, returned)
@@ -271,7 +271,7 @@ unsafe fn bind_region_receiver(
     // SAFETY: as the caller promises.
     let receiver = unsafe { crate::compiled::lane_interface::context_this_in_lane(lane_context).to_bits() };
     unsafe {
-        crate::compiled::lane_interface::set_frame_word(
+        crate::compiled::lane_words::set_frame_word(
             registers,
             quench_runtime::staged::frame::CONTEXT_THIS,
             receiver,

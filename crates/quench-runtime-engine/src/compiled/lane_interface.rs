@@ -14,10 +14,9 @@ pub(crate) use crate::dispatch_fast::value_steps::activation_value_step;
 // The running activation, its frame words, captures and bases.
 pub(crate) use crate::dispatch_fast::native_frames::in_innermost_frame;
 pub(crate) use crate::dispatch_fast::{
-    body_locals, capture_reads, capture_stores, capture_view, context_captures,
-    context_this_in_lane, frame_word, refresh_body_bases, refresh_region_bases_of,
-    region_payload_in_lane, running_body_in_lane, running_function_in_lane, set_frame_word, vm,
-};
+    body_locals, context_captures,
+    context_this_in_lane, refresh_body_bases, refresh_region_bases_of,
+    running_body_in_lane, running_function_in_lane, };
 pub(crate) use crate::dispatch_fast::handler_edges::drop_environment_caches;
 
 // Loop kernels and continuations.
@@ -27,7 +26,7 @@ pub(crate) use crate::dispatch_fast::loop_kernel::{LoopKernel, enter_kernel, ker
 pub(crate) use crate::dispatch_fast::call_body_forms::leaf_body;
 pub(crate) use crate::dispatch_fast::construct_plan::holding_construct_plan;
 pub(crate) use crate::dispatch_fast::{
-    body_tier_in_lane, entry_fill, refuse_direct_calls_in_leaf, retire_this_trust,
+    body_tier_in_lane, refuse_direct_calls_in_leaf, retire_this_trust,
     site_targets_in_lane,
 };
 
@@ -36,7 +35,7 @@ pub(crate) use crate::dispatch_fast::family_helpers::{admits as family_admits, c
 pub(crate) use crate::dispatch_fast::int_kinds::speculation_allowed;
 pub(crate) use crate::dispatch_fast::lane_body_stats::{Miss, miss};
 pub(crate) use crate::dispatch_fast::{
-    direct_memory, direct_memory_and_guard, fields_fit_in_lane, in_place_in_lane, in_place_in_loop,
+    fields_fit_in_lane, in_place_in_lane, in_place_in_loop,
     memory_register, typed_element_kind,
 };
 
