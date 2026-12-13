@@ -229,8 +229,9 @@ pub(super) fn field_primary_store(
     added
 }
 
-/// The VM's store through the record's hint (`FieldStores`).
-#[inline]
+/// The VM's store through the record's hint (`FieldStores`), in the row: the narrow and tracked
+/// stores are a few loads and tests, which a call doubled (save, restore and the hint spilled).
+#[inline(always)]
 pub(super) fn field_hinted_store(
     cx: *mut LaneContext,
     object: Value,

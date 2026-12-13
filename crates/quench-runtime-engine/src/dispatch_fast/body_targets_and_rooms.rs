@@ -7,6 +7,7 @@ use quench_runtime::staged::call_activation::step_entry_of;
 /// The script targets the call record at `pc` of `view` linked (`call_link`), newest first:
 /// its latest and its history (`LaneStack::call_sites`), each where a plain call of it binds
 /// an ordinary `this` and activates in place: what a lane body inlines (`lane_unit::unit`).
+#[unsafe(export_name = "quench_lane_site_targets_in_lane")]
 pub(crate) fn site_targets_in_lane(
     vm: &Vm,
     view: &LaneView,
@@ -33,6 +34,7 @@ pub(crate) fn site_targets_in_lane(
         },
     }
 }
+const _: [fn(&quench_runtime::vm::Vm, &quench_runtime::vm::engine_types::LaneView, u32) -> Vec<crate::compiled::CallTarget>; 2] = [site_targets_in_lane, crate::compiled::lane_interface::site_targets_in_lane];
 
 /// The entry of the callee the call record linked at `link` names now, where it is still a plain
 /// target of the active program that `recorded` admits (`site_targets_in_lane`).

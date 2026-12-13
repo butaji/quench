@@ -69,7 +69,7 @@ pub(crate) fn optimizes_quick_body(
         tiers,
         &super::tier_model::Observed {
             length,
-            loop_work: caller.loop_work(),
+            loop_work: crate::compiled::lane_interface::lane_view_loop_work(caller),
             entries,
             ir,
         },
@@ -83,8 +83,8 @@ pub(crate) fn bind_callees(direct: &[DirectCallee], caller: &crate::compiled::la
     for callee in direct {
         // SAFETY: a resolved target's view outlives its program.
         if let Some(view) = unsafe { callee.target.view.as_ref() } {
-            view.note_caller(caller);
-            view.demand_body();
+            crate::compiled::lane_interface::lane_view_note_caller(view, caller);
+            crate::compiled::lane_interface::lane_view_demand_body(view);
         }
     }
 }

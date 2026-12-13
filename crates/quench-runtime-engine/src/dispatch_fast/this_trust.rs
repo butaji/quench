@@ -1,5 +1,6 @@
 //! dispatch_fast: this trust.
 #![allow(unused_imports)]
+pub(crate) use crate::compiled::lane_words::{frame_word, set_frame_word, entry_fill};
 use super::*;
 use case_chain::requicken_chain;
 
@@ -54,19 +55,6 @@ pub(super) unsafe fn fill_admitted_window(registers: *mut Value, fill: usize, co
     }
 }
 
-/// The registers of an activation of `function` that start initialized: those below its entry
-/// liveness bound. A body whose frames a collection scans whole (`RegisterMasks::too_large_to_keep`)
-/// keeps every register initialized, as its masks are not kept.
-pub(crate) fn entry_fill(
-    code: &quench_runtime::bytecode::ResidualProgram,
-    function: &Function,
-) -> u16 {
-    if quench_runtime::compile::liveness::RegisterMasks::too_large_to_keep(function) {
-        function.registers
-    } else {
-        code.entry_fill(function)
-    }
-}
 
 /// `entry_fill` where only the function is at hand: its bound where derived already, else every
 /// register (a fill that covers all is always sound).
@@ -215,6 +203,7 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 /// back to the lane (`CompiledAheadLanesVm::load_ahead_images`).
 #[cold]
 #[inline(never)]
+#[unsafe(export_name = "quench_lane_retire_this_trust")]
 pub(crate) fn retire_this_trust(vm: &Vm) {
     vm.lane.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
@@ -225,27 +214,9 @@ pub(crate) fn retire_this_trust(vm: &Vm) {
             .map(|(plain, _)| *plain)
     });
 }
+const _: [fn(&quench_runtime::vm::Vm); 2] = [retire_this_trust, crate::compiled::lane_interface::retire_this_trust];
 
-/// The header word `index` (a `staged::frame` `CONTEXT_*`) of the window at `registers`: the words count
-/// down from register 0, so `sub(index)` words below it.
-///
-/// # Safety
-/// `registers` is a live window, with the frame's context words below it.
-#[inline(always)]
-pub(crate) unsafe fn frame_word(registers: *const Value, index: usize) -> u64 {
-    // SAFETY: as the caller promises.
-    unsafe { *registers.cast::<u64>().sub(index) }
-}
 
-/// Writes the header word `index` of the window at `registers` (`frame_word`).
-///
-/// # Safety
-/// As `frame_word`, and the caller owns the window's header.
-#[inline(always)]
-pub(crate) unsafe fn set_frame_word(registers: *mut Value, index: usize, word: u64) {
-    // SAFETY: as the caller promises.
-    unsafe { *registers.cast::<u64>().sub(index) = word }
-}
 
 /// The largest script call cache `policy` allows.
 pub(super) fn script_call_targets(policy: quench_runtime::MemoryPolicy) -> usize {

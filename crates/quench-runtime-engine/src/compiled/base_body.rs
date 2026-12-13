@@ -67,11 +67,7 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
         // view holds `call_pc`.
         let ip = unsafe { (*cx).base.add(call_pc as usize) };
         // SAFETY: the kernel runs over the frame's registers, which the chain spilled the pinned ones to.
-        let ran = unsafe { crate::compiled::lane_interface::kernel_at((*cx).base, ip) }.is_some_and(
-            |kernel| unsafe {
-                crate::compiled::lane_interface::enter_kernel(kernel, cx, (*cx).registers, ip)
-            },
-        );
+        let ran = unsafe { crate::compiled::lane_interface::kernel_ran(cx, ip) };
         // A run wrote the registers the loop writes, whose values the body's pins and int proofs did not see: the
         // interpreter continues at the head from the frame as the kernel left it (a missed step's leave, which spills
         // nothing), where the loop's test now fails, as the interpreter's own head goes on after its kernel.
@@ -133,9 +129,7 @@ pub(super) unsafe extern "C" fn throw_step(
             // SAFETY: the running lane's context and a record of its body.
             let (registers, ip) = unsafe { ((*cx).registers, (*cx).base.add(call_pc as usize)) };
             let value = registers.get(source);
-            crate::compiled::lane_interface::in_place_in_lane(cx, ip, |vm, _| {
-                Err::<(), _>(vm.thrown_error(value))
-            });
+            crate::compiled::lane_interface::in_place_in_lane(cx, ip, |vm, _| Err(vm.thrown_error(value)));
             return crate::compiled::lane_interface::raised_step_status(cx, registers, ip);
         }
         super::LANE_CALL_MISSED
@@ -270,7 +264,7 @@ fn make_closure_in_frame(
         return super::LANE_CALL_MISSED;
     };
     // SAFETY: the running lane's context and a record of its body.
-    let (ip, frame) = unsafe { ((*cx).base.add(call_pc as usize), (*cx).frame()) };
+    let (ip, frame) = unsafe { ((*cx).base.add(call_pc as usize), crate::compiled::lane_interface::lane_context_frame(&*cx)) };
     let made = crate::compiled::lane_interface::in_place_in_lane(cx, ip, |vm, code| {
         vm.owner_closure(
             code,

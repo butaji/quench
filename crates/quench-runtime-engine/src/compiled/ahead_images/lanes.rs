@@ -170,7 +170,7 @@ impl Vm {
             .enumerate()
             .filter(|(_, site)| site.function == function)
             .filter_map(|(key, site)| {
-                let direct = self.proven_callee(program, (function, site.pc), site.callee)?;
+                let direct = crate::compiled::lane_interface::proven_callee(self, program, (function, site.pc), site.callee)?;
                 admits_proven(program, site.callee, &direct).then_some((key, direct))
             })
             .collect()

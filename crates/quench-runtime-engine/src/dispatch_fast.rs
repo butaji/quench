@@ -149,7 +149,7 @@ pub(crate) mod derived_frames;
 pub(crate) mod local_fields;
 use local_fields::local_field_handler;
 pub(crate) mod window_bodies;
-pub(crate) use window_bodies::{BodyLocals, LocalsOf, body_locals};
+pub(crate) use window_bodies::BodyLocals;
 pub(crate) mod lane_reads;
 pub(crate) mod loop_body;
 pub(crate) mod loop_resume;
@@ -212,10 +212,6 @@ pub(crate) mod family_helpers;
 pub(crate) mod value_steps;
 #[cfg_attr(not(feature = "jit"), allow(unreachable_code, unused_variables))]
 pub(crate) mod vm_steps;
-pub(crate) use vm_steps::{
-    allocate_step_in_lane, body_general_step, body_step_packed_in_lane, body_string_concat,
-    owner_step, vm_operation_step,
-};
 pub(crate) mod handler_edges;
 use array_steps::*;
 use native_calls::{math_field_call_handlers, native_call_handler, reflect_get_call_handler};
@@ -398,6 +394,10 @@ mod lane_thread_state;
 mod lane_views;
 mod leaf_reads;
 mod loop_continuation;
+/// The expensive fallbacks a run takes, noted where the fallback switch is on.
+pub(crate) mod fallback_sites;
+/// The lane entries the compiled tiers call over plain types (`compiled::lane_interface`).
+mod compiled_entries;
 mod materialization;
 mod memo_leaves;
 mod miss_handlers;

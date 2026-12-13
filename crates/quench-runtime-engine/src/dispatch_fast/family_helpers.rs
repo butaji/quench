@@ -6,28 +6,18 @@
 //! share their semantics. The planner admits a row only where its site's feedback makes a decline rare
 //! (`function::feedback_admits`).
 
+pub(crate) use crate::compiled::lane_words::direct_operation;
 use super::operand_feedback::{OperandClass, OperandKinds};
 use super::*;
 use crate::compiled::LANE_CALL_COMPLETED;
 use quench_runtime::bytecode::{Atom, FieldBase, Operand};
 use quench_runtime::staged::meaning_fast::{self as direct_run, DirectArms, DirectFeedback};
-use quench_runtime::staged::{DecodeContext, Operation};
 use quench_runtime::vm::field_cache::FieldCacheProbe;
-
-/// The staged operation the packed helper runs directly, decoded from `instruction`, where it has a direct arm.
-pub(crate) fn direct_operation(instruction: WideInstruction) -> Option<Operation<(), ()>> {
-    Operation::decode(instruction, DecodeContext::EMPTY)
-        .filter(|operation| operation.direct_helper())
-}
-
-/// Whether the packed helper runs `instruction` directly, so the planner packs its step (`steps::packed_words`).
-pub(crate) fn covers(instruction: WideInstruction) -> bool {
-    direct_operation(instruction).is_some()
-}
 
 /// Whether the site's feedback admits the direct run of the packed instruction `words` (`Step::Helper` rows
 /// carry them), as the staged feedback of its operation asks (`meaning_fast::direct_feedback`). Other rows
 /// decline the direct run.
+#[unsafe(export_name = "quench_lane_family_admits")]
 pub(crate) fn admits(
     words: [u64; 2],
     site: Option<OperandKinds>,
@@ -54,6 +44,7 @@ pub(crate) fn admits(
         None => false,
     }
 }
+const _: [fn([u64; 2], Option<quench_runtime::vm::engine_types::OperandKinds>, Option<&dyn Fn(u16) -> bool>) -> bool; 2] = [admits, crate::compiled::lane_interface::family_admits];
 
 /// The direct run of the packed instruction `first` and `imm` (`WideInstruction::from_words`) in the running
 /// frame: `Some(status)` where the arm completed it, `None` where the general step must run, which is every

@@ -35,7 +35,7 @@ pub(super) unsafe fn note_import_callout_target(
 
 pub(super) fn refresh_memory_length(context: &mut CallContext, vm: &Vm) {
     if context.memory != Value::UNDEFINED
-        && let Some((_, length)) = crate::compiled::lane_interface::direct_memory(vm, context.memory)
+        && let Some((_, length)) = crate::compiled::lane_words::direct_memory(vm, context.memory)
     {
         context.memory_length = length as u64;
     }
