@@ -69,18 +69,13 @@ impl Function {
     /// Whether a closure environment may hold local `slot`: the selective layout names it or,
     /// without one, the function captures its whole frame by creating closures or reaching its
     /// environment.
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: matches MakeClosure, LoadEnvLocal and StoreEnvLocal ops itself to decide whether a slot is captured.
-    // Delete by: an edge fact of captured slots minted at publish replaces this scan over the instruction list.
     pub fn local_slot_captured(&self, slot: usize) -> bool {
         match &self.selective_capture_slots {
             Some(captured) => {
                 u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
             }
             None => self
-                .instructions_of(|op| {
-                    matches!(op, Op::MakeClosure | Op::LoadEnvLocal | Op::StoreEnvLocal)
-                })
+                .instructions_of(|op| op.captures_frame_slots())
                 .next()
                 .is_some(),
         }
@@ -247,9 +242,6 @@ impl Function {
     /// passed, which the window keeps, and a function's store to a `var` binding its Annex B
     /// block function declares (`StoreVarBinding`), which is a store to the slot: only a
     /// program's root stores through the global object or an eval's record.
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: matches local and store ops per row to decide whether a window reads frame locals or arguments.
-    // Delete by: a reads query on the staged row (staged/effects.rs) for local slots replaces this match.
     pub(super) fn window_reads_locals(
         &self,
         tables: &impl FactTables,
@@ -257,25 +249,18 @@ impl Function {
     ) -> bool {
         let op = instruction.op();
         instruction.addressed_local_slots().next().is_none()
-            || match op {
-                Op::LoadLocal
-                | Op::LoadLocalPlain
-                | Op::LoadEnvLocal
-                | Op::StoreLocal
-                | Op::StoreLocalPlain
-                | Op::StoreEnvLocal
-                | Op::InitializeTdz => true,
-                Op::StoreVarBinding => self.parent.is_some(),
-                Op::GetField => instruction
+            || op.traits().has(Traits::ACCESSES_LOCAL_SLOT)
+            || (op.stores_var_binding() && self.parent.is_some())
+            || (op.traits().has(Traits::FIELD_LEAF)
+                && instruction
                     .addressed_local_slots()
-                    .eq(instruction.local_field_base()),
-                Op::Binary | Op::NumericAdd | Op::NumericMultiply if self.suspends_in_record() => {
-                    instruction
-                        .addressed_local_slots()
-                        .all(|slot| self.plain_local(tables, usize::from(slot)))
-                }
-                _ => op.reads_arguments(),
-            }
+                    .eq(instruction.local_field_base()))
+            || (op.is_binary_arithmetic()
+                && self.suspends_in_record()
+                && instruction
+                    .addressed_local_slots()
+                    .all(|slot| self.plain_local(tables, usize::from(slot))))
+            || op.reads_arguments()
     }
 
     /// Whether every name of the function resolves by slot, which an environment window answers: none

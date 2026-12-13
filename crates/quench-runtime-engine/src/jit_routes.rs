@@ -136,17 +136,18 @@ pub fn install_all_lane_rows() {
 }
 
 /// Installs the lane's superinstruction fusion pass (`fuse_chains`, `fuse_target_backedges`,
-/// `fuse_rows`); the first installation holds.
+/// `fuse_rows`); the first installation holds. `loop_sites` is whether the view installs loop
+/// sites (every JS view; no Wasm view).
 pub fn install_lane_fusion() {
     #[cfg(feature = "lane")]
-    let _ = LANE_FUSION.set(|records, decoded, constants, live, loop_tier, raw_results| {
+    let _ = LANE_FUSION.set(|records, decoded, constants, live, loop_sites, raw_results| {
         use crate::dispatch_fast::{
             fuse_target_backedges,
             lane_frame::{fuse_chains, fuse_rows},
         };
         let mut fused = fuse_chains(records, decoded, live, raw_results);
-        fuse_target_backedges(records, loop_tier);
-        fused.extend(fuse_rows(records, decoded, constants, live, loop_tier, raw_results));
+        fuse_target_backedges(records, loop_sites);
+        fused.extend(fuse_rows(records, decoded, constants, live, loop_sites, raw_results));
         fused
     });
 }

@@ -114,7 +114,7 @@ impl Vm {
                     kind,
                     live,
                     sites,
-                    crate::compiled::admission::record_plan(false),
+                    crate::compiled::admission::record_plan(),
                     false,
                     proper_tail_calls,
                     self.programs.tiers(),

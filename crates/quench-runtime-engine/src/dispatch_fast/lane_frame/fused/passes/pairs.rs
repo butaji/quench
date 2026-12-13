@@ -139,12 +139,13 @@ fn window_pair_record(
 }
 
 /// What the pair installs of one function read, gathered once per `fuse_rows`: its decoded instructions, constants,
-/// liveness (`live`), whether it is an OSR loop, whether it has raw results, and its jump targets (`jump_targets`).
+/// liveness (`live`), whether the view installs loop sites (every JS view; no Wasm view), whether it has raw results,
+/// and its jump targets (`jump_targets`).
 struct PairInstall<'a> {
     decoded: &'a [quench_runtime::bytecode::WideInstruction],
     constants: &'a [Value],
     live: Option<&'a quench_runtime::compile::liveness::RegisterMasks>,
-    osr_loop: bool,
+    loop_sites: bool,
     raw_results: bool,
     targets: Option<quench_runtime::bitset::BitSet>,
 }
@@ -163,7 +164,7 @@ pub(crate) fn fuse_rows(
     decoded: &[quench_runtime::bytecode::WideInstruction],
     constants: &[Value],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
-    osr_loop: bool,
+    loop_sites: bool,
     raw_results: bool,
 ) -> Vec<(usize, usize)> {
     let window_pairs = window_pair_table();
@@ -172,7 +173,7 @@ pub(crate) fn fuse_rows(
         decoded,
         constants,
         live,
-        osr_loop,
+        loop_sites,
         raw_results,
         targets: jump_targets(decoded, raw_results),
     };
@@ -276,7 +277,7 @@ fn pair_settings(
         pc,
         first,
         direction,
-        install.osr_loop,
+        install.loop_sites,
     ) {
         return None;
     }
@@ -291,20 +292,20 @@ fn pair_settings(
 }
 
 /// Whether the pair at `pc` stays unfused: a plain `Binary` or fixed `Unary` record runs its own
-/// dedicated operator row later, or a move/add of a constant at a hot OSR latch stays its own record
-/// (`install_loop_sites` reads the latch).
+/// dedicated operator row later, or, where the view installs loop sites (every JS view; no Wasm view),
+/// a move/add of a constant at a hot OSR latch stays its own record (`install_loop_sites` reads the latch).
 fn pair_stays_unfused(
     records: &[RecordDraft],
     decoded: &[quench_runtime::bytecode::WideInstruction],
     pc: usize,
     first: RowKind,
     direction: usize,
-    osr_loop: bool,
+    loop_sites: bool,
 ) -> bool {
     [pc, pc + 1]
         .into_iter()
         .any(|at| super::super::super::uses_plain_operator_row(records[at].kind(), decoded[at]))
-        || (osr_loop
+        || (loop_sites
             && direction == 1
             && (plain_row(first, quench_runtime::staged::MOVE_ROW)
                 || plain_row(first, quench_runtime::staged::WASM_I32_ADD_IMMEDIATE_ROW)))

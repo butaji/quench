@@ -9,10 +9,10 @@ pub(super) fn take_window_copy(
 ) -> Option<(Register, Register)> {
     records
         .iter()
-        .position(|record| record.op() == Op::Call)
+        .position(|record| record.op().traits().has(Traits::PLAIN_CALL))
         .and_then(|call| {
             let moved = *records.get(call.checked_sub(1)?)?;
-            (moved.op() == Op::Move && moved.result_flags() == 0).then(|| {
+            (moved.op().copies_register() && moved.result_flags() == 0).then(|| {
                 records.remove(call - 1);
                 (moved.register_b(), moved.result_register())
             })
@@ -67,7 +67,7 @@ pub(super) fn rest_super_construct(
     list: &WideInstruction,
     call: &WideInstruction,
 ) -> bool {
-    construct.op() == Op::Construct
+    construct.op().traits().has(Traits::CONSTRUCTION)
         && construct.is_super_construct()
         && construct.result_flags() == 0
         && construct.b() == call.result_register()
@@ -80,13 +80,13 @@ pub(super) fn rest_super_construct(
 /// Whether `binds` binds `this` to the result of `construct`.
 #[inline]
 pub(super) fn binds_this(binds: &WideInstruction, construct: &WideInstruction) -> bool {
-    binds.op() == Op::InitializeThis && binds.a() == construct.result_register()
+    binds.op().traits().has(Traits::BINDS_THIS) && binds.a() == construct.result_register()
 }
 
 /// Whether `load` loads `undefined` from the constant pool, with no result flags.
 #[inline]
 pub(super) fn undefined_const_load(load: &WideInstruction, constants: &[Constant]) -> bool {
-    load.op() == Op::LoadConst
+    load.op().traits().has(Traits::CONSTANT_LOAD)
         && load.result_flags() == 0
         && matches!(
             constants.get(load.constant_index()),
@@ -98,7 +98,7 @@ pub(super) fn undefined_const_load(load: &WideInstruction, constants: &[Constant
 pub(super) fn parameter_forwarding_window(
     construct: &WideInstruction,
 ) -> Option<crate::bytecode::RegisterWindow> {
-    if construct.op() != Op::Construct {
+    if !construct.op().traits().has(Traits::CONSTRUCTION) {
         return None;
     }
     let crate::bytecode::ConstructArguments::Registers(window) = construct.construct_arguments()
@@ -117,7 +117,7 @@ pub(super) fn parameter_loads_forward(
 ) -> bool {
     usize::from(window.count) == count
         && loads.iter().enumerate().all(|(index, load)| {
-            load.op() == Op::LoadLocalPlain
+            load.op().traits().has(Traits::PLAIN_LOCAL_LOAD)
                 && load.result_flags() == 0
                 && load.local_slot() == index
                 && usize::from(load.result_register()) == usize::from(window.base) + index
@@ -181,7 +181,7 @@ pub(super) fn returns_undefined(
     constants: &[Constant],
 ) -> bool {
     undefined_const_load(undefined, constants)
-        && completion.op() == Op::Return
+        && completion.op().traits().has(Traits::RETURN_VALUE)
         && !completion.returns_no_values()
         && completion.register_a() == undefined.result_register()
 }

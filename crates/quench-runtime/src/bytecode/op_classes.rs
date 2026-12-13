@@ -66,6 +66,30 @@ trait_predicates! {
     /// A frame local access that capture layout can move into the environment.
     #[quench_macros::test_visible]
     pub(crate) is_relocatable_local_access => RELOCATABLE_LOCAL,
+    /// A check that a record's receiver holds the private member its immediate atom names.
+    pub(crate) checks_private_brand => PRIVATE_BRAND_CHECK,
+    /// A test of a receiver's constant fields, which its jump branches on.
+    pub(crate) tests_held_fields => HELD_FIELDS_TEST,
+    /// A read of a rest parameter's kept values: an index read, its length, or a call spreading them.
+    pub(crate) reads_rest_values => REST_VALUES_READ,
+    /// A read of the length of the activation's passed arguments.
+    pub(crate) reads_arguments_length => ARGUMENTS_LENGTH_READ,
+    /// An op that resolves a binding name at run time through its scope.
+    pub(crate) resolves_name => NAME_RESOLVE,
+    /// An op that reads an implicit binding through its scope form.
+    pub(crate) reads_scope_binding => SCOPE_BINDING_READ,
+    /// An op that deletes, stores, binds `this` or checks a `super()` result through an implicit binding's form.
+    pub(crate) updates_implicit_binding => IMPLICIT_BINDING_UPDATE,
+    /// An op that makes a closure over the frame or reaches an environment local, so the frame's locals may be captured.
+    pub(crate) captures_frame_slots => CAPTURES_FRAME_SLOTS,
+    /// A store to a `var` binding that an Annex B block function declares.
+    pub(crate) stores_var_binding => STORES_VAR_BINDING,
+    /// A load of the frame or environment local slot its immediate names (`LocalSlot`) into its result register; the load counterpart of `LOCAL_SLOT_STORE`.
+    pub(crate) loads_local_slot => LOCAL_SLOT_LOAD,
+    /// An op whose record holds its i64 and f64 operands and result as raw machine words (the non-GC `*Raw` Wasm rows and a raw return).
+    pub(crate) holds_raw_words => RAW_WORD_OPERANDS,
+    /// A Wasm row that fills a register run or binds the instance, setting up a function's frame.
+    pub(crate) is_wasm_setup => WASM_SETUP_ROW,
 }
 
 impl Op {

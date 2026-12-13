@@ -11,16 +11,13 @@ impl Function {
     /// reach the binding: no closure, environment clone, dynamic scope access or promoted
     /// register, and no suspension. An object it later materializes must equal one made on
     /// entry: unmapped, or mapped onto no parameters.
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: checks the arguments slot and reads only length ops to decide whether mapped arguments can be kept.
-    // Delete by: an edge fact minted at publish for the arguments object replaces this per-instruction scan.
     pub fn kept_arguments(&self) -> Option<KeptArguments> {
         let slot = self.arguments_slot?;
         let instructions = self.instructions().collect::<Vec<_>>();
         // A mapped object's elements alias the parameters; its `length` does not, so a body
         // that reads only `arguments.length` cannot observe the mapping.
         let reads_only_length = instructions.iter().all(|instruction| {
-            instruction.op() == Op::ArgumentsLength
+            instruction.op().reads_arguments_length()
                 || !instruction
                     .addressed_local_slots()
                     .any(|addressed| addressed == slot)
@@ -131,15 +128,12 @@ impl Function {
         })
     }
 
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: selects ResolveName and call-with-eval ops by hand to decide whether the body resolves a dynamic scope.
-    // Delete by: a reads query on the staged row (staged/effects.rs) answers the dynamic scope question instead.
     #[inline]
     pub(super) fn derive_dynamic_scope_access(&self) -> bool {
         // Only these ops resolve a dynamic scope: the scan decodes no other.
         dynamic_scope_access_in(
             self,
-            self.instructions_of(|op| op == Op::ResolveName || op.is_call_with_eval_flags()),
+            self.instructions_of(|op| op.resolves_name() || op.is_call_with_eval_flags()),
         )
     }
 

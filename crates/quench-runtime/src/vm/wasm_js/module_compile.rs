@@ -137,7 +137,7 @@ impl Vm {
         source: Value,
         consumer: Native,
     ) -> Result<Value, JsError> {
-        let mode = self.execution.mode;
+        let mode = self.execution.mode();
         let compiled = self.with_wasm_source(p, source, consumer, |host, bytes| {
             (!bytes.is_empty()).then(|| host.compile_wasm(bytes, mode))
         })?;

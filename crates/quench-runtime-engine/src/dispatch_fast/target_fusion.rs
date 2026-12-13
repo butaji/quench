@@ -265,7 +265,7 @@ pub(super) fn lone_target_handler(
 /// a lone jump is not rewritten where `fuse_rows` would fuse the record before it with the jump.
 ///
 /// Subsumes `specialize_nullish_back_edges` (a lone back jump into a nullish test).
-pub(crate) fn fuse_target_backedges(records: &mut [RecordDraft], osr_loop: bool) {
+pub(crate) fn fuse_target_backedges(records: &mut [RecordDraft], loop_sites: bool) {
     let pairs = back_edge_pairs();
     let lone = lone_target_forms();
     let lone_copy = lone_copy_target_forms();
@@ -277,7 +277,7 @@ pub(crate) fn fuse_target_backedges(records: &mut [RecordDraft], osr_loop: bool)
         let Some(target) = back_edge_target(records, jump) else {
             continue;
         };
-        fuse_back_edge(records, jump, target, &pairs, &lone, &lone_copy, osr_loop);
+        fuse_back_edge(records, jump, target, &pairs, &lone, &lone_copy, loop_sites);
     }
 }
 
@@ -289,7 +289,7 @@ fn fuse_back_edge(
     pairs: &[(u16, [TargetForm; 12]); 3],
     lone: &[TargetForm],
     lone_copy: &[TargetForm],
-    osr_loop: bool,
+    loop_sites: bool,
 ) {
     let Some(head) = jump.checked_sub(1) else {
         // No record before the jump: a lone back jump.
@@ -298,7 +298,7 @@ fn fuse_back_edge(
     };
     let first = records[head].kind();
     if let Some((_, forms)) = pairs.iter().find(|(op, _)| plain_row(first, *op)) {
-        fuse_pair_back_edge(records, head, jump, target, forms, osr_loop);
+        fuse_pair_back_edge(records, head, jump, target, forms, loop_sites);
         return;
     }
     // The window pair (`fuse_rows`' `window_pairs`) whose first row is a window local's stores before a jump: leave its jump.
@@ -363,15 +363,16 @@ fn draft_run(records: &[RecordDraft], at: usize) -> Option<(RowKind, &LaneInstru
 
 /// Gives the pair before back edge `jump`, at `head`, the `FUSED_TARGET` record of its target run `forms` holds for
 /// (`pair_target_forms`), unless a move at a hot OSR latch keeps its own record, as `fuse_rows` keeps it.
+/// Only a view that installs loop sites has latches (every JS view; no Wasm view).
 fn fuse_pair_back_edge(
     records: &mut [RecordDraft],
     head: usize,
     jump: usize,
     target: usize,
     forms: &[TargetForm],
-    osr_loop: bool,
+    loop_sites: bool,
 ) {
-    let latch = osr_loop && plain_row(records[head].kind(), quench_runtime::staged::MOVE_ROW);
+    let latch = loop_sites && plain_row(records[head].kind(), quench_runtime::staged::MOVE_ROW);
     if latch {
         return;
     }
