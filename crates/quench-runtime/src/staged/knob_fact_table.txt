@@ -73,7 +73,7 @@ tier FLOOR readers=crates/quench-bjit/src/numeric.rs,crates/quench-bjit/stencils
 tier HOT_LOOP_BACK_EDGES readers=crates/quench-runtime/src/vm/dispatch_frame.rs,crates/quench-runtime/src/vm/dispatch_frame/frame_pushes.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JIT_MAX_ARTIFACTS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JIT_MAX_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier JS_COMPILED_MAX_INSTRUCTIONS readers=crates/quench-compiled/src/js_compiled.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
+tier JS_COMPILED_MAX_INSTRUCTIONS readers=crates/quench-compiled/src/js_compiled.rs,crates/quench/src/aot/projection.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_COMPILED_MAX_REGISTERS readers=crates/quench-compiled/src/js_compiled.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_JIT_MAX_FUNCTIONS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs,crates/quench-runtime/src/vm/tier_policy/limits.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_JIT_MAX_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
