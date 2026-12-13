@@ -167,12 +167,12 @@ impl Emitter<'_> {
     /// A plain named field read through a register (a `this` base the unfolding made the receiver register): the site
     /// read with no facts. A nested field lookup names the program's sites, which an inlined callee does not carry.
     fn field_row(&self, instruction: WideInstruction) -> Option<Decoded> {
-        if instruction.result_flags() != 0
-            || !crate::compiled::meaning_compiled::is_get_field(instruction)
-        {
+        if instruction.result_flags() != 0 {
             return None;
         }
-        match instruction.field_lookup()? {
+        match quench_runtime::staged::meaning_facts::read_field_lookup(
+            crate::compiled::decoded(instruction).as_ref(),
+        )? {
             FieldLookup::Atom {
                 base, cache_site, ..
             } => Some(site_read_row(

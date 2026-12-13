@@ -144,7 +144,7 @@ impl Emitter<'_, '_> {
             && !(value.string() && value != Val::Str)
             && !integer
             && !one_closure(&value)
-            && !super::super::dynamic::admitted()
+            && !self.context().facts.run.lattice.boxes()
         {
             return Ok(None);
         }

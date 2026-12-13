@@ -34,6 +34,7 @@ pub(crate) enum WasmRelation {
 impl WasmRelation {
     /// The relation `operator` names, where it is a comparison.
     #[cfg(not(stencil_build))]
+    #[inline(always)]
     fn of(operator: I32BinaryOperator) -> Option<Self> {
         Some(match operator {
             I32BinaryOperator::Equal => Self::Equal,
@@ -48,6 +49,7 @@ impl WasmRelation {
 
     /// The `of` relations that include equality: the `<=` and `>=` comparisons.
     #[cfg(not(stencil_build))]
+    #[inline(always)]
     fn of_inclusive(operator: I32BinaryOperator) -> Option<Self> {
         Some(match operator {
             I32BinaryOperator::LessEqualSigned => Self::LessEqual { signed: true },
@@ -93,6 +95,7 @@ impl WasmJump {
     /// right operand is `b` (a register, or a signed constant for an immediate form), and an add's
     /// addend is `c`.
     #[cfg(not(stencil_build))]
+    #[inline(always)]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         let op = instruction.op();
         if let Some(operator) = I32BinaryOperator::from_jump_op(op) {
@@ -316,6 +319,7 @@ impl BranchTable {
     /// The table `instruction` is: its selector is `a`, and its immediate counts the cases before
     /// the default (`branch_table_entries`), so the entries are that count plus one.
     #[cfg(not(stencil_build))]
+    #[inline(always)]
     pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
         if !super::wasm_branch_table(instruction.op()) {
             return None;

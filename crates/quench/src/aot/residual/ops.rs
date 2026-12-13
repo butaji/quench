@@ -13,11 +13,14 @@ use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_layers::engine::closed::Absence;
 use quench_runtime::bytecode::{ImmediateRole, Operand, OperandKind, Traits, WideInstruction};
 use quench_runtime::staged::meaning::performed;
-use quench_runtime::staged::meaning_facts::{copied_register, loaded_constant_index};
+use quench_runtime::staged::meaning_facts::{
+    async_iterable_register, copied_register, element_read_operands, for_in_started_register,
+    loaded_constant_index, read_field_lookup,
+};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_argument_get_opcode, is_arguments_length_opcode, is_get_field_opcode, is_get_index_opcode,
-    is_inc_dec_opcode, is_load_this_opcode, is_unary_opcode,
+    is_argument_get_opcode, is_arguments_length_opcode, is_get_index_opcode, is_inc_dec_opcode,
+    is_load_this_opcode, is_unary_opcode,
 };
 use quench_runtime::staged::{
     Allocation, Domain, NegativeZero, NumberOperation, Operation, Overflow, numeric,
@@ -29,6 +32,10 @@ use quench_runtime::vm::operations::NumberArithmetic;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
+#[path = "ops/arguments.rs"]
+mod arguments;
+pub(super) use arguments::forwarding_call;
+use arguments::{argument_get, arguments_length};
 #[path = "ops/arith.rs"]
 mod arith;
 #[path = "ops/calls.rs"]
@@ -217,120 +224,6 @@ fn environment_value(
     })
 }
 
-/// The argument count of the function `cx` is in (`Argc`): `None` where no call has reached it.
-fn argument_count(cx: &Context<'_>) -> Result<Option<usize>, String> {
-    match cx
-        .functions
-        .get(cx.function as usize)
-        .and_then(Option::as_ref)
-        .map(|kinds| kinds.argc)
-    {
-        Some(Argc::Count(count)) => Ok(Some(count)),
-        Some(Argc::Varies) => {
-            Err("an arguments read of a function its calls pass several counts to".into())
-        }
-        Some(Argc::Unset) | None => Ok(None),
-    }
-}
-
-/// `f.apply(t, arguments)` (`CallForwardingArguments`) of a closure `f`: `f`'s call with `t` as `this` and the
-/// arguments the function was called with, its parameters at its count (a constant of each copy, `Argc`).
-pub(super) fn forwarding_call(
-    cx: &Context<'_>,
-    state: &[Val],
-    pc: usize,
-    instruction: WideInstruction,
-    out: &mut super::kinds::Out,
-) -> Result<Val, String> {
-    let function = match register(state, instruction.register_b())? {
-        Val::Apply(function) => cx.bodies.callee(cx.function, pc, function),
-        Val::Unset => return Ok(Val::Unset),
-        other => return Err(format!("a forwarding call of {other:?}")),
-    };
-    let Some(arguments) = forwarded_arguments(cx, function)? else {
-        return Ok(Val::Unset);
-    };
-    let window = instruction.call_window();
-    let this = match (reads_this(cx, function), window.count) {
-        (false, _) => Val::Undefined,
-        (true, 0) => return Err("a forwarding call with no receiver".into()),
-        (true, _) => register(state, window.base)?,
-    };
-    out.calls
-        .push((function, arguments, this, Some((cx.function, pc as u32))));
-    Ok(cx
-        .functions
-        .get(function as usize)
-        .and_then(Option::as_ref)
-        .map_or(Val::Unset, |known| known.returns))
-}
-
-/// The kinds a forwarding call in the function `cx` is in passes `function` (`FunctionKinds::forwarded_count`): its
-/// parameters at the count it forwards; `None` where no call has reached it.
-fn forwarded_arguments(cx: &Context<'_>, function: u32) -> Result<Option<Vec<Val>>, String> {
-    let Some(known) = cx
-        .functions
-        .get(cx.function as usize)
-        .and_then(Option::as_ref)
-    else {
-        return Ok(None);
-    };
-    let count = match (known.argc, known.forwarded_count(cx.bodies, function)) {
-        (Argc::Unset, _) => return Ok(None),
-        (_, Some(count)) => count,
-        (_, None) => {
-            return Err(
-                "a forwarding call of a function that reads arguments at several counts".into(),
-            );
-        }
-    };
-    Ok(Some(
-        known
-            .params
-            .get(..count)
-            .ok_or("an argument past the parameters")?
-            .to_vec(),
-    ))
-}
-
-/// `ArgumentsLength`: the count the function's calls pass, a constant of each copy (`group_by_count`).
-fn arguments_length(cx: &Context<'_>) -> Result<Val, String> {
-    Ok(match argument_count(cx)? {
-        Some(count) => Val::Int(IntRange::singleton(count as i64)),
-        None => Val::Unset,
-    })
-}
-
-/// `ArgumentGet` at an index the analysis bounds within the count: the join of the parameters it may read (each
-/// positional argument is one of the function's parameters).
-fn argument_get(
-    cx: &Context<'_>,
-    state: &[Val],
-    instruction: WideInstruction,
-) -> Result<Val, String> {
-    let Some(count) = argument_count(cx)? else {
-        return Ok(Val::Unset);
-    };
-    let index = match register(state, instruction.register_b())? {
-        Val::Int(index) => index,
-        Val::Unset => return Ok(Val::Unset),
-        other => return Err(format!("an argument index of {other:?}")),
-    };
-    if index.min < 0 || index.max >= count as i64 {
-        return Err("an argument index the analysis does not bound by the count".into());
-    }
-    let params = &cx.functions[cx.function as usize]
-        .as_ref()
-        .ok_or("an argument read of no function")?
-        .params;
-    (index.min..=index.max).try_fold(Val::Unset, |joined, at| {
-        let param = params
-            .get(at as usize)
-            .ok_or("an argument past the parameters")?;
-        Ok(joined.join(param))
-    })
-}
-
 /// An element of a union of growing arrays: the join of their values, or `undefined`, at an int32 or Number key (its
 /// records' length words test it, as `Emitter::unbounded_element_plan`); a Number that may be absent is held as its
 /// NaN, which names no element, as `undefined` and `null` name none. No bound a comparison proved for one member
@@ -340,7 +233,7 @@ fn union_element(cx: &Context<'_>, sites: &[(u32, u32)], key: Val) -> Result<Val
         Val::Unset => Ok(Val::Unset),
         Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_) | Val::NumberOptional(_) => {
             let values = super::union::union_values(cx.facts, sites)?;
-            Ok(values.join(&Val::Undefined))
+            Ok(values.join(&Val::Undefined, &cx.facts.run.lattice))
         }
         other => Err(format!("an element of a union of arrays at {other:?}")),
     }
@@ -376,24 +269,29 @@ fn host_value(
 ) -> Result<Val, String> {
     match instruction.op() {
         _ if instruction.op().loads_name() => load_name(cx, instruction),
-        _ if is_get_field_opcode(instruction) => {
-            field(cx, pc, instruction, state).map(|value| held(cx, pc, instruction, value))
+        _ if let Some(lookup) = read_field_lookup(performed(instruction).as_ref()) => {
+            field(cx, pc, lookup, state).map(|value| held(cx, pc, lookup, value))
         }
         _ if is_get_index_opcode(instruction) => element(cx, pc, state, rels, instruction),
-        _ if quench_runtime::staged::meaning_residual::is_for_in_start_opcode(instruction) => {
-            super::enumerate::request(cx, pc, state, instruction)
+        _ if let Some(object) = for_in_started_register(performed(instruction).as_ref()) => {
+            super::enumerate::request(cx, pc, state, object)
         }
-        _ if quench_runtime::staged::meaning::is_get_async_iterator(instruction) => {
-            super::stdin_lines::async_iterator(&register(state, instruction.register_b())?)
+        _ if let Some(source) = async_iterable_register(performed(instruction).as_ref()) => {
+            super::stdin_lines::async_iterator(&register(state, source)?)
         }
         op => Err(format!("the instruction {op:?}")),
     }
 }
 
 /// A field read's `value`, a `Length` holding to the frame slot its base came from (`holder`).
-fn held(cx: &Context<'_>, pc: usize, instruction: WideInstruction, value: Val) -> Val {
-    let base = match instruction.field_lookup() {
-        Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
+fn held(
+    cx: &Context<'_>,
+    pc: usize,
+    lookup: quench_runtime::bytecode::FieldLookup,
+    value: Val,
+) -> Val {
+    let base = match lookup {
+        quench_runtime::bytecode::FieldLookup::Atom { base, .. } => base.register_index(),
         _ => None,
     };
     match (value, base) {
@@ -430,13 +328,14 @@ pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
     if !cx.facts.run.fallback() {
         return false;
     }
-    let element = is_get_index_opcode(instruction)
-        && operand(cx, state, instruction.operand_b()).is_ok_and(|base| {
+    let element = element_read_operands(performed(instruction).as_ref()).is_some_and(|(base, _)| {
+        operand(cx, state, base).is_ok_and(|base| {
             matches!(
                 base,
                 Val::Str | Val::Object(_) | Val::Ref(_) | Val::Union(..) | Val::Nullish(Some(_))
             )
-        });
+        })
+    });
     let thrown = || {
         quench_runtime::staged::Operation::is_throw(instruction)
             && !matches!(
@@ -454,7 +353,7 @@ pub(super) fn traps(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
 /// Whether `instruction` reads a field of a union whose classes disagree on it (`union::load_field` declines).
 fn mixed_union_read(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
     let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) =
-        super::heap::field_lookup_if_role(instruction)
+        read_field_lookup(performed(instruction).as_ref())
     else {
         return false;
     };
@@ -466,8 +365,7 @@ fn mixed_union_read(cx: &Context<'_>, state: &[Val], instruction: WideInstructio
         _ => return false,
     };
     let name = cx.program.atoms.get(atom as usize);
-    is_get_field_opcode(instruction)
-        && super::union::load_field(cx.facts, &classes, atom, name).is_err()
+    super::union::load_field(cx.facts, &classes, atom, name).is_err()
 }
 
 /// Whether `instruction` stores a field of a dynamic word that holds no object: a primitive's, which no later read
@@ -482,15 +380,13 @@ fn primitive_store(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
 /// arm, whose read of word 0 faults): it raises its TypeError there, and nothing runs past it.
 pub(super) fn faults(state: &[Val], instruction: WideInstruction) -> bool {
     let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
-        super::heap::field_lookup_if_role(instruction)
+        read_field_lookup(performed(instruction).as_ref())
     else {
         return false;
     };
-    is_get_field_opcode(instruction)
-        && base
-            .register_index()
-            .and_then(|register| state.get(usize::from(register)))
-            .is_some_and(|base| matches!(base, Val::Null | Val::Undefined))
+    base.register_index()
+        .and_then(|register| state.get(usize::from(register)))
+        .is_some_and(|base| matches!(base, Val::Null | Val::Undefined))
 }
 
 /// Whether `function` reads its `this`: the engine's one fact of it (`bytecode::activation_reads_this`).

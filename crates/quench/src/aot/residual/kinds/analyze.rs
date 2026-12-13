@@ -15,36 +15,6 @@ pub(super) const MOST_ROUNDS: usize = 64;
 /// caller's solution has narrowed keeps that range; past them the join widens (`Val::join`), which ends the rounds.
 pub(super) const EXACT_ARGUMENT_ROUNDS: usize = 4;
 
-std::thread_local! {
-    /// The state values `analyze`'s solves may still visit before the compile declines
-    /// (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
-    pub(super) static WORK_LEFT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
-    /// The most state values one function's solve may hold, a value per slot per pc
-    /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
-    pub(super) static STATE_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
-    /// The thresholds a widening bound stops at (`widened`), sorted, by `Widening` stage, set by `analyze` for its
-    /// run: every int32 constant of the program, the ones it compares a value with (`compared_constants`), none.
-    pub(super) static THRESHOLDS: std::cell::RefCell<[Vec<i64>; WIDENING_STAGES]> =
-        const { std::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
-    /// The widening stage of the solve under way (`Reach::observe`).
-    pub(super) static WIDENING: std::cell::Cell<Widening> = const { std::cell::Cell::new(Widening::Every) };
-    /// The atoms of the names the program reads that no binding of the engine's realm holds (`crate::aot::residual::unbound`), set
-    /// by `analyze` for its run: a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
-    pub(super) static UNBOUND: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Whether global name `atom` is one no binding of the engine's realm holds (`UNBOUND`).
-pub(in crate::aot::residual) fn unbound(atom: u32) -> bool {
-    UNBOUND.with(|cell| cell.borrow().contains(&atom))
-}
-
-/// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError, and
-/// nothing runs past it.
-pub(in crate::aot::residual) fn raises_unbound(instruction: WideInstruction) -> bool {
-    // The throwing name reads are the rows that decode under a proof of the name (`loaded_name_atom`).
-    quench_runtime::staged::meaning_facts::loaded_name_atom(instruction).is_some_and(unbound)
-}
-
 /// The int32 constants `program` compares a value with (an operand of a comparison jump): where a counter's growth
 /// stops being proved, so the thresholds a widening bound stops at (`widened`). A constant the program only computes
 /// with bounds nothing, and a bound that stopped at it would only cost the solve a round per constant.
@@ -78,8 +48,8 @@ pub(in crate::aot::residual) enum Widening {
 /// The count of `Widening` stages, each with its thresholds.
 pub(super) const WIDENING_STAGES: usize = Widening::Width as usize + 1;
 
-/// Sets `THRESHOLDS` for a run over `program`: its int32 constants, and those it compares with.
-pub(super) fn set_thresholds(program: &ResidualProgram) {
+/// The widening thresholds of a run over `program`, by stage: its int32 constants, those it compares with, none.
+pub(super) fn thresholds(program: &ResidualProgram) -> [Vec<i64>; WIDENING_STAGES] {
     let all = program
         .constants
         .iter()
@@ -93,7 +63,7 @@ pub(super) fn set_thresholds(program: &ResidualProgram) {
             list.dedup();
             list
         });
-    THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
+    thresholds
 }
 
 /// What runs a residual image.
@@ -114,7 +84,6 @@ pub(in crate::aot::residual) fn analyze(
     program: &mut ResidualProgram,
     host: Host,
 ) -> Result<Analysis, String> {
-    crate::aot::residual::dynamic::admit(false);
     analyze_copies(program, host)
 }
 
@@ -208,8 +177,8 @@ pub(in crate::aot::residual) fn analyze_bodies(
     let mut reach = Reach::default();
     let mut reuse = crate::aot::residual::reuse::Reuse::default();
     for round in 0..MOST_ROUNDS {
-        reach.observe(round, functions.iter().flatten().count());
-        reuse.observe(&facts, WIDENING.with(std::cell::Cell::get));
+        reach.observe(round, functions.iter().flatten().count(), &run.lattice);
+        reuse.observe(&facts, run.lattice.stage());
         let exact = round < EXACT_ARGUMENT_ROUNDS;
         let (mut out, solved) = body_round(
             (program, &bodies, entry),
@@ -218,7 +187,7 @@ pub(in crate::aot::residual) fn analyze_bodies(
             (splits, &mut reuse),
             exact,
         )?;
-        check_clash(&bodies, splits, exact)?;
+        check_clash(&bodies, splits, exact, &run.lattice)?;
         crate::aot::residual::union::link_arrays(&functions, &mut out.facts);
         let changed = solved || out.facts != facts;
         facts = out.facts;
@@ -242,8 +211,9 @@ fn check_clash(
     bodies: &crate::aot::residual::bodies::Bodies,
     splits: &[crate::aot::residual::bodies::Specialized],
     exact: bool,
+    lattice: &Lattice,
 ) -> Result<(), String> {
-    if !exact && bodies.lacks_copy(splits) && !crate::aot::residual::dynamic::admitted() {
+    if !exact && bodies.lacks_copy(splits) && !lattice.boxes() {
         return Err("calls of a function clash: each site takes a copy".into());
     }
     Ok(())
@@ -334,38 +304,6 @@ fn settle(
         closure_tags,
         split_fields: std::cell::Cell::new(false),
     })
-}
-
-/// Takes `values` from the analysis's work budget, or declines the compile once it is spent.
-pub(super) fn spend(values: usize) -> Result<(), String> {
-    WORK_LEFT.with(|left| match left.get().checked_sub(values as u64) {
-        Some(rest) => {
-            let _: () = left.set(rest);
-            Ok(())
-        }
-        None => {
-            left.set(0);
-            Err("the analysis spent its work budget".into())
-        }
-    })
-}
-
-/// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
-pub(in crate::aot::residual) fn fund(instructions: usize) {
-    fund_at(
-        instructions,
-        quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
-    );
-}
-
-/// Sets the work budget of a solve over `instructions` bytecodes at `per_instruction` units each.
-pub(super) fn fund_at(instructions: usize, per_instruction: u64) {
-    WORK_LEFT.with(|left| left.set(instructions as u64 * per_instruction));
-}
-
-/// Whether the analysis has spent its work budget (`spend`).
-pub(in crate::aot::residual) fn exhausted() -> bool {
-    WORK_LEFT.with(std::cell::Cell::get) == 0
 }
 
 /// Every refusal of the settled `functions` at once (`FunctionKinds::refusals`), so one compile names each blocker.

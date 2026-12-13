@@ -114,9 +114,11 @@ fn own_fields(facts: &Facts, classes: &[u32], atom: u32) -> Val {
     classes
         .iter()
         .fold(Val::Unset, |kind, class| match facts.field(*class, atom) {
-            Some((_, field)) => kind.join(field),
+            Some((_, field)) => kind.join(field, &facts.run.lattice),
             // A class lacking the field reads `undefined` where it has no field of it on its chain (`split_field`).
-            None if held && !facts.inherits_field(*class, atom) => kind.join(&Val::Undefined),
+            None if held && !facts.inherits_field(*class, atom) => {
+                kind.join(&Val::Undefined, &facts.run.lattice)
+            }
             None => kind,
         })
 }
@@ -142,7 +144,7 @@ pub(super) fn store_field(facts: &mut Facts, classes: &[u32], atom: u32, value: 
     let joined = classes
         .iter()
         .filter_map(|class| facts.field(*class, atom).map(|(_, kind)| *kind))
-        .fold(*value, |joined, kind| joined.join(&kind));
+        .fold(*value, |joined, kind| joined.join(&kind, &facts.run.lattice));
     for class in classes {
         facts.store_field(*class, atom, &joined);
     }
@@ -205,7 +207,7 @@ pub(super) fn thrown_by(cx: &Context<'_>, functions: &[u32]) -> Val {
             .get(*function as usize)
             .and_then(Option::as_ref)
             .map_or(Val::Unset, |kinds| kinds.throws);
-        thrown.join(&throws)
+        thrown.join(&throws, &cx.facts.run.lattice)
     })
 }
 
@@ -322,7 +324,7 @@ pub(super) fn call(
             .get(function as usize)
             .and_then(Option::as_ref)
             .map_or(Val::Unset, |kinds| kinds.returns);
-        returns = returns.join(&known);
+        returns = returns.join(&known, &cx.facts.run.lattice);
     }
     Ok(returns)
 }
@@ -340,7 +342,7 @@ pub(super) fn masked_element(cx: &Context<'_>, site: (u32, u32), mask: u32) -> R
         .collect();
     let kind = elements
         .iter()
-        .fold(Val::Unset, |kind, element| kind.hull(element));
+        .fold(Val::Unset, |kind, element| kind.hull(element, &cx.facts.run.lattice));
     alike(&elements, &kind)
         .then_some(kind)
         .ok_or_else(|| "array elements held unlike".into())
@@ -370,7 +372,7 @@ pub(super) fn union_values(facts: &Facts, sites: &[(u32, u32)]) -> Result<Val, S
     Ok(sites
         .iter()
         .filter_map(|site| facts.grown(*site))
-        .fold(Val::Unset, |joined, kind| joined.join(kind)))
+        .fold(Val::Unset, |joined, kind| joined.join(kind, &facts.run.lattice)))
 }
 
 /// The classes whose objects carry their class in their first word: those of every union the
@@ -426,7 +428,9 @@ impl Analysis {
             .map(|(offset, _)| *offset)
             .ok_or("a field of no class")?;
         let kinds: Vec<Val> = places.iter().map(|(_, kind)| *kind).collect();
-        let kind = kinds.iter().fold(Val::Unset, |kind, part| kind.join(part));
+        let kind = kinds.iter().fold(Val::Unset, |kind, part| {
+            kind.join(part, &self.facts.run.lattice)
+        });
         let one_place = places.iter().all(|(at, _)| *at == offset);
         if !(one_place && alike(&kinds, &kind)) {
             self.split_fields.set(true);

@@ -134,7 +134,7 @@ impl Planner<'_, '_> {
         let code = decoded(callee);
         if !self.within_budget(target, instruction, callee, &code)
             || !lowerable(&code)
-            || admit_callee(self.program, callee, CalleeUse::Inlined(target.callee)).is_err()
+            || admit_callee(self.program, callee, target.callee).is_err()
         {
             return None;
         }

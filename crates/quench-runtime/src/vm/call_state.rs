@@ -15,7 +15,6 @@ pub struct CallState {
     pub declined_resume: Option<usize>,
     pub targets: lazy_table::LazyTable<InLoopCallTarget, CALL_TARGET_CACHE_SIZE>,
     pub(super) construct_targets: lazy_table::LazyEntries<ConstructTarget, CALL_TARGET_CACHE_SIZE>,
-    pub frameless: crate::vm::engine_types::CalleeAdmissions,
     /// The parts of a recorded closure that depend on its function and realm alone
     /// (`construction::ClosureTemplate`); derived from shapes, so field-cache invalidation
     /// clears it.
@@ -65,7 +64,6 @@ impl CallState {
             declined_resume: None,
             targets: lazy_table::LazyTable::new(&NO_CALL_TARGETS),
             construct_targets: lazy_table::LazyEntries::new(super::EMPTY_CONSTRUCT_TARGET),
-            frameless: Default::default(),
             closure_templates: lazy_table::LazyEntries::new(None),
             capture_walks: lazy_table::LazyEntries::new(CaptureWalk::EMPTY),
             constructed_shapes: [provenance::ConstructedShape::EMPTY;

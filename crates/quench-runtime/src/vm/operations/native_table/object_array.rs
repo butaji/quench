@@ -1,33 +1,11 @@
 //! The object, Reflect, JSON, Math, array, ArrayBuffer and TypedArray natives of
-//! `Vm::call_native_table`.
+//! `TABLE_ROUTES`.
 
 use super::*;
 
 impl Vm {
-    /// Tries the object, array and buffer route groups in turn.
-    pub(super) fn call_object_routes(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Routed {
-        self.call_object_prototype_route(p, native, this, args)
-            .or_else(|| self.call_object_proto_accessor_native(p, native, this, args))
-            .or_else(|| self.call_reflect_route(p, native, args))
-            .or_else(|| self.call_json_global_native(p, native, args))
-            .or_else(|| self.call_array_mutator_native(p, native, this, args))
-            .or_else(|| self.call_array_query_native(p, native, this, args))
-            .or_else(|| self.call_array_indexed_native(p, native, this, args))
-            .or_else(|| self.call_array_modern_native(p, native, this, args))
-            .or_else(|| self.call_array_iterator_native(p, native, this))
-            .or_else(|| self.call_array_buffer_native(p, native, this, args))
-            .or_else(|| self.call_array_buffer_accessor_native(p, native, this, args))
-            .or_else(|| self.call_typed_array_native(p, native, this))
-    }
-
     /// The `Object.prototype` methods.
-    fn call_object_prototype_route(
+    pub(super) fn call_object_prototype_route(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -62,7 +40,7 @@ impl Vm {
     }
 
     /// The `__proto__` accessor of `Object.prototype`.
-    fn call_object_proto_accessor_native(
+    pub(super) fn call_object_proto_accessor_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -181,10 +159,11 @@ impl Vm {
     }
 
     /// The Reflect functions and the internal methods the object-literal and `super` natives run.
-    fn call_reflect_route(
+    pub(super) fn call_reflect_route(
         &mut self,
         p: &ResidualProgram,
         native: Native,
+        _this: Value,
         args: &[Value],
     ) -> Routed {
         match native {
@@ -209,10 +188,11 @@ impl Vm {
     }
 
     /// The JSON functions, `isNaN`, `isFinite`, `Math.log` and `Math.pow`.
-    fn call_json_global_native(
+    pub(super) fn call_json_global_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
+        _this: Value,
         args: &[Value],
     ) -> Routed {
         match native {
@@ -263,7 +243,7 @@ impl Vm {
     }
 
     /// The array methods that change their receiver.
-    fn call_array_mutator_native(
+    pub(super) fn call_array_mutator_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -283,7 +263,7 @@ impl Vm {
     }
 
     /// The array methods that read their receiver, and `Array.isArray`.
-    fn call_array_query_native(
+    pub(super) fn call_array_query_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -316,7 +296,7 @@ impl Vm {
     }
 
     /// The array methods that call a callback for each index.
-    fn call_array_indexed_native(
+    pub(super) fn call_array_indexed_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -348,7 +328,7 @@ impl Vm {
     }
 
     /// The copying array methods, `Array.from` and `Array.of`, and the TypedArray statics.
-    fn call_array_modern_native(
+    pub(super) fn call_array_modern_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -373,11 +353,12 @@ impl Vm {
     }
 
     /// The array and string iterators.
-    fn call_array_iterator_native(
+    pub(super) fn call_array_iterator_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         this: Value,
+        _args: &[Value],
     ) -> Routed {
         match native {
             Native::ArrayKeys | Native::ArrayValues | Native::ArrayEntries => {
@@ -389,7 +370,7 @@ impl Vm {
     }
 
     /// The `ArrayBuffer` and `SharedArrayBuffer` slices, transfers and resize.
-    fn call_array_buffer_native(
+    pub(super) fn call_array_buffer_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -419,7 +400,7 @@ impl Vm {
     }
 
     /// The `ArrayBuffer` getters, detach and grow, and the `ArrayBuffer` species getter.
-    fn call_array_buffer_accessor_native(
+    pub(super) fn call_array_buffer_accessor_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -447,11 +428,12 @@ impl Vm {
     }
 
     /// The TypedArray `@@toStringTag` and the buffer, length and offset getters.
-    fn call_typed_array_native(
+    pub(super) fn call_typed_array_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         this: Value,
+        _args: &[Value],
     ) -> Routed {
         match native {
             Native::TypedArrayToStringTag => Some(Ok(self.typed_array_to_string_tag_native(this))),

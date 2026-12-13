@@ -17,7 +17,7 @@ use quench_runtime::vm::Vm;
 pub(crate) enum Refusal {
     /// The compile does not repay its entries (`PlanNotAmortized`).
     NotAmortized,
-    /// The callee may not run inline (`CalleeUse::Inlined`) or frameless (`CalleeUse::Frameless`).
+    /// The callee may not run inline (`admit_callee`).
     CalleeNotEligible,
     // OSR region refusals (`osr_loop::RegionRejection`, converted by `From`).
     RegionTooLarge,
@@ -258,34 +258,16 @@ pub(crate) fn retire_after_native(vm: &quench_runtime::vm::Vm, handed: impl FnOn
     }
 }
 
-/// How a callee would run: inlined into a lane unit under the call's `CalleeBinding`, or called
-/// frameless.
-#[derive(Clone, Copy)]
-pub(crate) enum CalleeUse {
-    Inlined(CalleeBinding),
-    Frameless,
-}
-
-/// Whether `callee` may run as `how`. An inlined callee bound by identity is admitted by its
-/// call's guard; a function-bound one must be a plain activation the compiled tier takes. A
-/// frameless callee runs in a loop with registers only, and takes no rest parameters. A refusal
-/// is counted.
+/// Whether `callee` may run inlined into a lane unit under the call's `binding`. A callee bound
+/// by identity is admitted by its call's guard; a function-bound one must be a plain activation
+/// the compiled tier takes. A refusal is counted.
 pub(crate) fn admit_callee(
     program: &ResidualProgram,
     callee: &Function,
-    how: CalleeUse,
+    binding: CalleeBinding,
 ) -> Result<(), Refusal> {
-    let admitted = match how {
-        CalleeUse::Inlined(binding) => {
-            binding != CalleeBinding::Function
-                || (callee.plain_activation(program)
-                    && crate::js_compiled::eligible(callee, program))
-        }
-        CalleeUse::Frameless => {
-            let plan = callee.call_plan(program);
-            plan.in_loop && plan.registers_only && !callee.rest
-        }
-    };
+    let admitted = binding != CalleeBinding::Function
+        || (callee.plain_activation(program) && crate::js_compiled::eligible(callee, program));
     if admitted {
         Ok(())
     } else {

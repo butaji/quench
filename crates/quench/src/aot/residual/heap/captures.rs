@@ -101,7 +101,7 @@ fn read_kind(cx: &Context<'_>, pc: usize, instruction: WideInstruction, frame: u
     if !first_read_of_stored(cx, pc, instruction) || assigned_in_scope(cx, frame, instruction) {
         return value;
     }
-    let absent = value.join(&Val::Undefined);
+    let absent = value.join(&Val::Undefined, &cx.facts.run.lattice);
     if absent.may_be_absent() {
         value
     } else {

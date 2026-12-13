@@ -463,6 +463,7 @@ macro_rules! direct_accesses {
             pub(crate) const fn direct_op(self) -> Option<crate::bytecode::Op> {
                 match self { $(Self::$name => Some(crate::bytecode::Op::$op),)+ #[allow(unreachable_patterns)] _ => None }
             }
+            #[inline(always)]
             pub const fn from_direct_op(op: crate::bytecode::Op) -> Option<Self> {
                 match op { $(crate::bytecode::Op::$op => Some(Self::$name),)+ _ => None }
             }

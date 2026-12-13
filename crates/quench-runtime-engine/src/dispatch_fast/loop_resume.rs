@@ -39,7 +39,7 @@ pub(crate) fn resume_loop(
 ) -> Option<LaneBodyLeft> {
     let (site, region) = resumable_site(own, pc as u32)?;
     let mut entry = crate::compiled::LoopEntry::new();
-    let views = loop_entry_in_lane(cx, r, region, &mut entry)?;
+    let views = loop_entry_checked_in_lane(cx, r, region, &mut entry).ok()?;
     let continuation = loop_run_in_lane(cx, r, site, region, &mut entry, views, pc as u32);
     count_continuation(cx, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
