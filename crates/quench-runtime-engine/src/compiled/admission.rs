@@ -10,39 +10,18 @@ use crate::dispatch_fast::lane_body_stats::{Miss, miss};
 use quench_runtime::bytecode::{Function, ResidualProgram};
 use quench_runtime::vm::Vm;
 
-/// Why a compile or a callee's admission is refused. Each variant is one refusal site, counted
-/// by `record` and named by `describe`. The OSR region reasons (`RegionRejection`) share
-/// this enum through `From`.
+/// Why a compile or a callee's admission is refused. Each variant is one refusal site, recorded
+/// by `record` and named by `describe`; an OSR region's reason is its `RegionRejection`, held whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     /// The compile does not repay its entries (`PlanNotAmortized`).
     NotAmortized,
     /// The callee may not run inline (`admit_callee`).
     CalleeNotEligible,
-    // OSR region refusals (`osr_loop::RegionRejection`, converted by `From`).
-    RegionTooLarge,
-    UnsupportedInstruction(u16),
-    RegisterLimit,
-    CaptureLimit,
-    ArrayLimit,
-    FieldLimit,
-    FieldStoreLimit,
-    FieldMutation,
-    ArrayRedefined,
+    /// The loop region is excluded before code generation (`osr_loop::RegionRejection`).
+    Region(super::osr_loop::RegionRejection),
 }
 
-/// The counter slots of the refusals, in `Refusal::NAMES` order.
-const SLOT_NOT_AMORTIZED: usize = 0;
-const SLOT_CALLEE_NOT_ELIGIBLE: usize = 1;
-const SLOT_REGION_TOO_LARGE: usize = 2;
-const SLOT_UNSUPPORTED_INSTRUCTION: usize = 3;
-const SLOT_REGISTER_LIMIT: usize = 4;
-const SLOT_CAPTURE_LIMIT: usize = 5;
-const SLOT_ARRAY_LIMIT: usize = 6;
-const SLOT_FIELD_LIMIT: usize = 7;
-const SLOT_FIELD_STORE_LIMIT: usize = 8;
-const SLOT_FIELD_MUTATION: usize = 9;
-const SLOT_ARRAY_REDEFINED: usize = 10;
 /// The kinds of unit whose tier gate `may_compile` decides.
 #[derive(Clone, Copy)]
 pub(crate) enum UnitKind {
@@ -278,18 +257,7 @@ pub(crate) fn admit_callee(
 
 impl From<super::osr_loop::RegionRejection> for Refusal {
     fn from(reason: super::osr_loop::RegionRejection) -> Self {
-        use super::osr_loop::RegionRejection as R;
-        match reason {
-            R::RegionTooLarge => Self::RegionTooLarge,
-            R::UnsupportedInstruction(op) => Self::UnsupportedInstruction(op),
-            R::RegisterLimit => Self::RegisterLimit,
-            R::CaptureLimit => Self::CaptureLimit,
-            R::ArrayLimit => Self::ArrayLimit,
-            R::FieldLimit => Self::FieldLimit,
-            R::FieldStoreLimit => Self::FieldStoreLimit,
-            R::FieldMutation => Self::FieldMutation,
-            R::ArrayRedefined => Self::ArrayRedefined,
-        }
+        Self::Region(reason)
     }
 }
 
