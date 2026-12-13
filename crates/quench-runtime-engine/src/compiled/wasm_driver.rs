@@ -186,7 +186,7 @@ impl Vm {
         // whose lane run may hold their records, or a lane activation deferred beside this
         // call (`runs_beside_activations`), a frame not on it. An interpreted run derives
         // them again.
-        if !self.deferred_activations_run(program)
+        if !crate::compiled::lane_interface::deferred_activations_run(self, program)
             && !self.frames.iter().any(|frame| frame.program == program)
         {
             self.programs.release_lane_views(program);

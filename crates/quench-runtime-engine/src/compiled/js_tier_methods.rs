@@ -52,7 +52,7 @@ impl Vm {
         // A function of a program with a loaded AOT image is claimed at its first entry, whatever its size and mode: its
         // image body is compiled already, so there is no compile to amortize, and an execution-only build has nothing else
         // to run it with.
-        if self.images_run_in_lane() && self.programs.ahead_images(id, program).is_some() {
+        if crate::compiled::lane_interface::images_run_in_lane(self) && self.programs.ahead_images(id, program).is_some() {
             return true;
         }
         if !self.claim_unit_compiles(program) {

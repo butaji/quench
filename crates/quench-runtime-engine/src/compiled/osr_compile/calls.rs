@@ -87,7 +87,7 @@ impl CallCode {
         // The windows start past the function's environment window (`base_region::function::inline_base`):
         // the room covers that reach as well as the activations a leave inside a callee pushes.
         let recovery =
-            LaneRecoverySpace::inlined(&inlined).reaching(window_width(&inlined, caller_registers));
+            crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&inlined), window_width(&inlined, caller_registers));
         Self {
             inlined,
             direct,

@@ -213,7 +213,7 @@ impl Vm {
             (*dispatch).bind_lane_storage(vm);
             // A run's direct calls push their callees' windows and frames onto the lane stack's own
             // tops, which the dispatch points at: the shadow frames of `shadow_frames`.
-            let entry = self.stack_entry_in_lane(shadow_frames(run));
+            let entry = crate::compiled::lane_interface::stack_entry_in_lane(self, shadow_frames(run));
             (*frame).admits_frames = run.direct_calls && names_direct_callees(run);
             // A b-jit body's direct call rows push whether or not the run names direct calls (`run.direct_calls` sizes
             // only the shadow frames), so in a leaf's window they refuse to the helper row.
@@ -246,7 +246,7 @@ impl Vm {
                 bound,
                 &self.execution.interrupt,
                 || self.program_field_entries(run.program).unwrap_or(0),
-                || self.stack_storage_in_lane(),
+                || crate::compiled::lane_interface::stack_storage_in_lane(self),
             ) {
                 self.programs.tier_events().record(Event::RunBound);
             }

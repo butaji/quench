@@ -4,10 +4,15 @@
 //! list is the whole boundary between the two contexts, the seam the crate split cuts along.
 
 use quench_runtime::Value;
-use quench_runtime::bytecode::{Function, WideInstruction};
+use quench_runtime::bytecode::{Function, ResidualProgram, WideInstruction};
 use quench_runtime::tier_surface::{Native, TypedArrayKind};
 use quench_runtime::vm::Vm;
-use quench_runtime::vm::engine_types::{Ip, LaneContext, Registers};
+use quench_runtime::vm::ProgramId;
+use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneStack, Registers};
+use std::ops::RangeInclusive;
+use std::rc::Rc;
+use crate::compiled::lane_types::{LaneStackEntry, LaneStackStorage, LaneStackWords};
+use crate::compiled::{DirectCallee, InlinedCall, LaneMethod, PublishedLaneMethod};
 
 // The compiled body's call-outs into the lane's steps, by address (`lane_helpers`) or called: symbols the
 // lane defines (`export_name`) and checks against these signatures, so the two never name each other's code.
@@ -96,6 +101,58 @@ unsafe extern "Rust" {
     pub(crate) safe fn miss(vm: &Vm, reason: Miss) -> u64;
     #[link_name = "quench_lane_family_admits"]
     pub(crate) safe fn family_admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option<&dyn Fn(u16) -> bool>) -> bool;
+    #[link_name = "quench_lane_script_call_entry"]
+    pub(crate) safe fn script_call_entry(vm: &Vm, callee: Value) -> Option<*const ScriptCallTarget>;
+    #[link_name = "quench_lane_resolve_script_call_target"]
+    pub(crate) safe fn resolve_script_call_target(vm: &mut Vm, code: &ResidualProgram, callee: Value) -> Option<ScriptCallTarget>;
+    #[link_name = "quench_lane_stack_words_in_lane"]
+    pub(crate) safe fn stack_words_in_lane(vm: &mut Vm, frames: usize) -> LaneStackWords;
+    #[link_name = "quench_lane_stack_entry_in_lane"]
+    pub(crate) safe fn stack_entry_in_lane(vm: &mut Vm, frames: usize) -> LaneStackEntry;
+    #[link_name = "quench_lane_stack_storage_in_lane"]
+    pub(crate) safe fn stack_storage_in_lane(vm: &Vm) -> LaneStackStorage;
+    #[link_name = "quench_lane_images_run_in_lane"]
+    pub(crate) safe fn images_run_in_lane(vm: &Vm) -> bool;
+    #[link_name = "quench_lane_deferred_activations_run"]
+    pub(crate) safe fn deferred_activations_run(vm: &Vm, program: ProgramId) -> bool;
+    #[link_name = "quench_lane_recovery_space_inlined"]
+    pub(crate) safe fn recovery_space_inlined(frames: &[InlinedCall]) -> LaneRecoverySpace;
+    #[link_name = "quench_lane_recovery_space_reaching"]
+    pub(crate) safe fn recovery_space_reaching(space: LaneRecoverySpace, registers: usize) -> LaneRecoverySpace;
+    #[link_name = "quench_lane_lane_stack_pop_observed_header"]
+    pub(crate) safe fn lane_stack_pop_observed_header(stack: &mut LaneStack);
+    #[link_name = "quench_lane_lane_stack_native_depth"]
+    pub(crate) safe fn lane_stack_native_depth(stack: &LaneStack) -> usize;
+    #[link_name = "quench_lane_lane_view_entry_cell"]
+    pub(crate) safe fn lane_view_entry_cell(view: &LaneView) -> usize;
+    #[link_name = "quench_lane_lane_view_pinned_callee"]
+    pub(crate) safe fn lane_view_pinned_callee(view: &LaneView, own: bool) -> (Option<Rc<PublishedLaneMethod>>, Option<Rc<LaneMethod>>);
+    #[link_name = "quench_lane_lane_view_own_field_hint"]
+    pub(crate) safe fn lane_view_own_field_hint(view: &LaneView, pc: usize) -> Option<u32>;
+    #[link_name = "quench_lane_loop_site_function"]
+    pub(crate) safe fn loop_site_function(site: &LoopSite) -> u32;
+    #[link_name = "quench_lane_target_context_words"]
+    pub(crate) safe fn target_context_words(target: &ScriptCallTarget) -> (u64, u64);
+    #[link_name = "quench_lane_target_constructs"]
+    pub(crate) safe fn target_constructs(target: &ScriptCallTarget) -> bool;
+    #[link_name = "quench_lane_target_forwards"]
+    pub(crate) safe fn target_forwards(target: &ScriptCallTarget) -> bool;
+    #[link_name = "quench_lane_lane_context_frame"]
+    pub(crate) safe fn lane_context_frame(cx: &LaneContext) -> usize;
+    #[link_name = "quench_lane_region_operand_kinds"]
+    pub(crate) safe fn region_operand_kinds(vm: &Vm, program: ProgramId, function: u32, pcs: RangeInclusive<usize>) -> Vec<OperandKinds>;
+    #[link_name = "quench_lane_proven_callee"]
+    pub(crate) safe fn proven_callee(vm: &Vm, program: &ResidualProgram, site: (u32, u32), callee: u32) -> Option<DirectCallee>;
+    #[link_name = "quench_lane_lane_view_optimize_due"]
+    pub(crate) safe fn lane_view_optimize_due(view: &LaneView) -> bool;
+    #[link_name = "quench_lane_lane_view_note_compile_level"]
+    pub(crate) safe fn lane_view_note_compile_level(view: &LaneView, quick: bool, ir: usize);
+    #[link_name = "quench_lane_lane_view_note_caller"]
+    pub(crate) safe fn lane_view_note_caller(view: &LaneView, caller: &LaneView);
+    #[link_name = "quench_lane_lane_view_loop_work"]
+    pub(crate) safe fn lane_view_loop_work(view: &LaneView) -> u64;
+    #[link_name = "quench_lane_lane_view_demand_body"]
+    pub(crate) safe fn lane_view_demand_body(view: &LaneView) -> bool;
 }
 
 // Loop kernels and continuations.
@@ -113,28 +170,6 @@ pub(crate) use quench_runtime::vm::engine_types::{
     SkippedForwarder, ThisBinding, WINDOW_LOCALS,
 };
 
-/// The lane's extension traits whose methods the compiled tiers call (`compiled_ext_traits`).
-#[allow(unused_imports)]
-pub(crate) mod traits {
-    pub(crate) use crate::dispatch_fast::AdmissionOps1 as _;
-    pub(crate) use crate::dispatch_fast::DispatchFastScriptCalls as _;
-    pub(crate) use crate::dispatch_fast::DispatchFastStackAccess as _;
-    pub(crate) use crate::dispatch_fast::DispatchFastVm2 as _;
-    pub(crate) use crate::dispatch_fast::LaneRecoverySpaceOps1 as _;
-    pub(crate) use crate::dispatch_fast::LaneStackOps2 as _;
-    pub(crate) use crate::dispatch_fast::LaneViewOps2 as _;
-    pub(crate) use crate::dispatch_fast::LoopSiteOps1 as _;
-    pub(crate) use crate::dispatch_fast::LoopSiteOps2 as _;
-    pub(crate) use crate::dispatch_fast::ScriptCallTargetOps1 as _;
-    pub(crate) use crate::dispatch_fast::body_tier_in_lane::LaneViewOpsX1 as _;
-    pub(crate) use crate::dispatch_fast::call_entry::CallEntryOps1 as _;
-    pub(crate) use crate::dispatch_fast::lane_frames::LaneStackOps3 as _;
-    pub(crate) use crate::dispatch_fast::lane_roots::LaneContextOps1 as _;
-    pub(crate) use crate::dispatch_fast::loop_kernel::LoopKernelOps1 as _;
-    pub(crate) use crate::dispatch_fast::operand_feedback::OperandFeedbackVm as _;
-    pub(crate) use crate::dispatch_fast::operand_feedback::OperandKindsOps1 as _;
-    pub(crate) use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm as _;
-}
 
 /// The lane's `in_innermost_frame` for a one-shot helper (`in_innermost_frame_of`).
 #[inline(always)]

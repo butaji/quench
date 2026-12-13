@@ -79,11 +79,11 @@ impl Vm {
         } = work;
         let generic = generic.to_vec();
         if let Some(unit) = super::admission::ahead_unit()
-            && !caller.optimize_due()
+            && !crate::compiled::lane_interface::lane_view_optimize_due(caller)
             && let Some(published) =
                 self.install_ahead_body(unit, program, function, entry, &generic)
         {
-            caller.note_compile_level(
+            crate::compiled::lane_interface::lane_view_note_compile_level(caller,
                 true,
                 super::ahead_images::ahead_quick_ir(self.programs.tiers(), program, function),
             );

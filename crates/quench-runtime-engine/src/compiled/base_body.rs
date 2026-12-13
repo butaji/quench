@@ -264,7 +264,7 @@ fn make_closure_in_frame(
         return super::LANE_CALL_MISSED;
     };
     // SAFETY: the running lane's context and a record of its body.
-    let (ip, frame) = unsafe { ((*cx).base.add(call_pc as usize), (*cx).frame()) };
+    let (ip, frame) = unsafe { ((*cx).base.add(call_pc as usize), crate::compiled::lane_interface::lane_context_frame(&*cx)) };
     let made = crate::compiled::lane_interface::in_place_in_lane(cx, ip, |vm, code| {
         vm.owner_closure(
             code,

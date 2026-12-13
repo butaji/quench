@@ -142,7 +142,7 @@ impl Vm {
         // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
         // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
         let region = &inputs.region;
-        let kinds = self.region_operand_kinds(
+        let kinds = crate::compiled::lane_interface::region_operand_kinds(self,
             self.active.program,
             function,
             region.header as usize..=region.backedge as usize,

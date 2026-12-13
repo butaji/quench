@@ -249,7 +249,7 @@ fn finish_run(
     // A leave with native frames on the lane stack is read in the innermost of them.
     RegionRun {
         exit,
-        nested: vm.lane_stack.native_depth() != 0,
+        nested: crate::compiled::lane_interface::lane_stack_native_depth(&vm.lane_stack) != 0,
     }
 }
 

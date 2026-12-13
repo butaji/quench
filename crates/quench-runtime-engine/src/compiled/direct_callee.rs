@@ -40,8 +40,7 @@ pub(crate) fn header_closure(
     if entered == callee.callee && !callee.bound.read.get() {
         return (callee.target.env, callee.target.capture);
     }
-    let target = vm
-        .resolve_script_call_target(code, entered)
+    let target = crate::compiled::lane_interface::resolve_script_call_target(vm, code, entered)
         .expect("a rebound closure resolves to its function's target");
     (target.env, target.capture)
 }
@@ -197,8 +196,8 @@ fn construct_callee_in_lane(
             continue;
         };
         // SAFETY: as `Vm::script_call_entry`; both targets are copied before anything resolves one.
-        let constructor = unsafe { *vm.script_call_entry(through)? };
-        let initializer = unsafe { *vm.script_call_entry(callee)? };
+        let constructor = unsafe { *crate::compiled::lane_interface::script_call_entry(vm, through)? };
+        let initializer = unsafe { *crate::compiled::lane_interface::script_call_entry(vm, callee)? };
         let method = *vm
             .lane_stack
             .forwarded_methods
@@ -226,8 +225,8 @@ fn construct_callee_in_lane(
 /// Whether the constructor `constructor`, which the target `through` names, forwards a construction: it forwards and
 /// constructs, and the plan `through` holds forwards too.
 fn forwards_construction(vm: &Vm, through: Value, constructor: ScriptCallTarget) -> bool {
-    constructor.forwards()
-        && constructor.constructs()
+    crate::compiled::lane_interface::target_forwards(&constructor)
+        && crate::compiled::lane_interface::target_constructs(&constructor)
         && !holding_construct_plan(vm, through).is_none_or(|plan| plan.forwarded.is_none())
 }
 
@@ -262,7 +261,7 @@ fn admitted_callee(
 ) -> crate::compiled::DirectCallee {
     // SAFETY: a resolved target's view outlives its program.
     let view_of = unsafe { &*target.view };
-    let (method, body) = view_of.pinned_callee(target.function == function);
+    let (method, body) = crate::compiled::lane_interface::lane_view_pinned_callee(view_of, target.function == function);
     // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
     let (capture_values, capture_len) =
         unsafe { EnvironmentSlots::native_storage_view(capture_reads(target.capture)) }
@@ -274,7 +273,7 @@ fn admitted_callee(
         body,
         call: view.records().wrapping_add(pc).addr(),
         caller_base: view.records().addr(),
-        cell: view_of.entry_cell(),
+        cell: crate::compiled::lane_interface::lane_view_entry_cell(view_of),
         callee: target.callee,
         registers: target.registers,
         sloppy,

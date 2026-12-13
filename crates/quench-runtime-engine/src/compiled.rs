@@ -74,6 +74,9 @@ pub(crate) mod lane_types;
 /// The lane's frame and context words, read and written by both, owned below both.
 #[path = "compiled/lane_words.rs"]
 pub(crate) mod lane_words;
+/// The lane methods the compiled tiers call that need only runtime types and `lane_types`, owned below both.
+#[path = "compiled/lane_methods.rs"]
+pub(crate) mod lane_methods;
 /// Everything the compiled tiers take from the lane, named once (the boundary of the two contexts).
 #[path = "compiled/lane_interface.rs"]
 pub(crate) mod lane_interface;
