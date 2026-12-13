@@ -87,28 +87,21 @@ pub(in crate::aot::residual) fn analyze(
     analyze_copies(program, host)
 }
 
-/// Adds the enumerations and overwrites the last solve proved to `enumerations` and `overwrites`: whether it added one.
+/// Adds the enumerations and overwrites the last solves proved (`proved`) to `enumerations` and `overwrites`: whether
+/// it added one. A later proof of a loop replaces an earlier one.
 pub(super) fn proved(
+    proved: crate::aot::residual::heap::Proved,
     enumerations: &mut Vec<crate::aot::residual::enumerate::Enumeration>,
     overwrites: &mut Vec<crate::aot::residual::overwritten::Overwritten>,
 ) -> bool {
-    let mut added = proved_enumerations(enumerations);
-    for overwrite in crate::aot::residual::overwritten::take() {
+    let mut added = false;
+    for overwrite in proved.overwrites {
         if !overwrites.contains(&overwrite) {
             overwrites.push(overwrite);
             added = true;
         }
     }
-    added
-}
-
-/// Adds the enumerations the last solve proved (`enumerate::take`) to `enumerations`: whether it added one.
-/// A later proof of a loop replaces an earlier one.
-pub(super) fn proved_enumerations(
-    enumerations: &mut Vec<crate::aot::residual::enumerate::Enumeration>,
-) -> bool {
-    let mut added = false;
-    for enumeration in crate::aot::residual::enumerate::take() {
+    for enumeration in proved.enumerations {
         let held = enumerations
             .iter_mut()
             .find(|e| (e.function, e.pc) == (enumeration.function, enumeration.pc));

@@ -22,7 +22,6 @@ use quench_runtime::staged::meaning_residual::{
     is_load_const_opcode, is_make_object_opcode, is_move_opcode, is_set_index_opcode,
     makes_call, reads_register,
 };
-use std::cell::RefCell;
 
 /// A `for-in` the solve proved enumerates the keys of one literal's class: the function and pc of its `ForInStart`,
 /// the program site the unrolled block keeps of it and the register of its object, the class, and the keys in order.
@@ -36,18 +35,8 @@ pub(super) struct Enumeration {
     pub(super) atoms: Vec<u32>,
 }
 
-thread_local! {
-    /// The enumerations a solve proved since the driver last took them (`take`).
-    static REQUESTED: RefCell<Vec<Enumeration>> = const { RefCell::new(Vec::new()) };
-}
-
-/// The enumerations solves proved since the last take.
-pub(super) fn take() -> Vec<Enumeration> {
-    REQUESTED.with(|requested| std::mem::take(&mut *requested.borrow_mut()))
-}
-
 /// A `ForInStart` the solve reaches, which declines: where its object is a literal whose keys it proves, the
-/// enumeration is noted for the driver to unroll (`take`).
+/// enumeration is noted for the driver to unroll (`Run::take_proved`).
 pub(super) fn request(
     cx: &Context<'_>,
     pc: usize,
@@ -56,7 +45,7 @@ pub(super) fn request(
 ) -> Result<Val, String> {
     let object = super::kinds::register(state, source)?;
     if let Some(enumeration) = enumeration(cx, pc, &object, source) {
-        REQUESTED.with(|requested| requested.borrow_mut().push(enumeration));
+        cx.facts.run.prove(|proved| proved.enumerations.push(enumeration));
     }
     Err(format!("a for-in over {object:?}"))
 }

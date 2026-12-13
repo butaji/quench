@@ -154,6 +154,22 @@ pub(super) struct Run {
     unbound: Vec<u32>,
     /// The parameters of the run's kind lattice, which every join reads (`kinds::Lattice`).
     pub(super) lattice: super::kinds::Lattice,
+    /// Each frame slot a bound of the run was held to (`ops::holder`), as a bitset: a write of any other slot ends no
+    /// bound, so it spares the scan of the state (`kinds::unbind`). It spans every function, so a bound that moved to
+    /// another function's state is still counted.
+    pub(super) holders: std::cell::RefCell<Vec<u64>>,
+    /// What the solve under way read (`reuse`'s `Run::note`, `Run::take_reads`).
+    pub(super) reads: std::cell::RefCell<super::reuse::Reads>,
+    /// The enumerations and literal overwrites the solves proved since the driver last took them
+    /// (`enumerate::request`, `overwritten::observe`, `Run::take_proved`).
+    proved: std::cell::RefCell<Proved>,
+}
+
+/// What a run's solves proved for the driver to rewrite the program by (`Run::take_proved`).
+#[derive(Default, Debug)]
+pub(super) struct Proved {
+    pub(super) enumerations: Vec<super::enumerate::Enumeration>,
+    pub(super) overwrites: Vec<super::overwritten::Overwritten>,
 }
 
 impl Run {
@@ -174,9 +190,22 @@ impl Run {
                 * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION,
             unbound,
             lattice,
+            holders: std::cell::RefCell::default(),
+            reads: std::cell::RefCell::default(),
+            proved: std::cell::RefCell::default(),
         };
         run.fund(instructions);
         std::rc::Rc::new(run)
+    }
+
+    /// Notes what a solve proved, for the driver's next take.
+    pub(super) fn prove(&self, prove: impl FnOnce(&mut Proved)) {
+        prove(&mut self.proved.borrow_mut());
+    }
+
+    /// What the solves proved since the last call, which starts a new log.
+    pub(super) fn take_proved(&self) -> Proved {
+        std::mem::take(&mut *self.proved.borrow_mut())
     }
 
     /// Whether global name `atom` is one no binding of the engine's realm holds (`unbound`).
@@ -341,13 +370,13 @@ impl Facts {
 
     /// Whether `function`'s environment is a record its closures share, noted as a read of the solve under way.
     pub(super) fn is_boxed(&self, function: u32) -> bool {
-        super::reuse::note(|reads| reads.boxed(function));
+        self.run.note(|reads| reads.boxed(function));
         self.boxed.contains(function as usize)
     }
 
     /// The function that made `function`'s closures, where known, noted as a read of the solve under way.
     pub(super) fn parent(&self, function: u32) -> Option<u32> {
-        super::reuse::note(|reads| reads.parent(function));
+        self.run.note(|reads| reads.parent(function));
         self.parents.get(function as usize).copied().flatten()
     }
 
@@ -364,7 +393,7 @@ impl Facts {
 
     /// Whether every store is joined (`settled`): a read the solve under way notes (`reuse::Reads::settled`).
     pub(super) fn settled(&self) -> bool {
-        super::reuse::note(|reads| reads.settled = true);
+        self.run.note(|reads| reads.settled = true);
         self.settled
     }
 }

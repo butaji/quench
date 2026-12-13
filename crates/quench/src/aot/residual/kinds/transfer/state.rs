@@ -30,12 +30,12 @@ pub(in crate::aot::residual::kinds) fn local(
         .then(|| instruction.optional_register_b())
         .flatten()
     {
-        unbind(state, usize::from(result));
+        unbind(&cx.facts.run, state, usize::from(result));
         *state
             .get_mut(usize::from(result))
             .ok_or("a result past the frame")? = value;
     }
-    unbind(state, cx.registers + slot);
+    unbind(&cx.facts.run, state, cx.registers + slot);
     *state
         .get_mut(cx.registers + slot)
         .ok_or("a local past the frame")? = value;

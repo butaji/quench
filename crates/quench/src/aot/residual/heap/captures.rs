@@ -183,7 +183,7 @@ pub(in crate::aot::residual) fn store_capture(
         return Err("a capture store of a union's method".into());
     }
     if let Some(home) = capture_home(cx, instruction) {
-        super::super::kinds::unbind(state, home);
+        super::super::kinds::unbind(&cx.facts.run, state, home);
         state[home] = value;
     }
     let scopes = scopes(cx.facts, cx.function, instruction.capture_depth());
@@ -201,7 +201,7 @@ pub(in crate::aot::residual) fn forget_captures(cx: &Context<'_>, state: &mut [V
         cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals);
     let end = field_homes(cx);
     for home in start..end.min(state.len()) {
-        super::super::kinds::unbind(state, home);
+        super::super::kinds::unbind(&cx.facts.run, state, home);
         state[home] = Val::Top;
     }
 }

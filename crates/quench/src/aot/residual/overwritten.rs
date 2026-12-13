@@ -9,7 +9,6 @@ use super::kinds::{Context, Val};
 use quench_runtime::bytecode::{Register, WideInstruction, for_each_instruction_successor, unfold};
 use quench_runtime::staged::meaning_facts::field_store_registers;
 use quench_runtime::staged::meaning_residual::{makes_call, reads_register};
-use std::cell::RefCell;
 
 /// The fields of object literal `site` (`ResidualProgram::object_site_atoms`) in `function` a callee overwrites before
 /// any read. A program function and a literal site name it across the rewrites that move pcs (`unroll`, `unfold`).
@@ -18,16 +17,6 @@ pub(super) struct Overwritten {
     pub(super) function: u32,
     pub(super) site: u32,
     pub(super) atoms: Vec<u32>,
-}
-
-thread_local! {
-    /// The overwrites a solve proved since the driver last took them (`take`).
-    static REQUESTED: RefCell<Vec<Overwritten>> = const { RefCell::new(Vec::new()) };
-}
-
-/// The overwrites solves proved since the last take.
-pub(super) fn take() -> Vec<Overwritten> {
-    REQUESTED.with(|requested| std::mem::take(&mut *requested.borrow_mut()))
 }
 
 /// Notes each literal argument of the call at `pc` of `callee` whose fields the callee overwrites first.
@@ -62,7 +51,7 @@ pub(super) fn observe(
             state,
             (register, cx.bodies.code(callee), home),
         ) {
-            REQUESTED.with(|requested| requested.borrow_mut().push(overwritten));
+            cx.facts.run.prove(|proved| proved.overwrites.push(overwritten));
         }
     }
 }

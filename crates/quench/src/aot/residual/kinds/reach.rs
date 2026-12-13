@@ -99,9 +99,9 @@ pub(super) fn solve_pass(
             continue;
         }
         let first = out.calls.len();
-        crate::aot::residual::reuse::take_reads();
+        facts.run.take_reads();
         let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
-        let reads = crate::aot::residual::reuse::take_reads();
+        let reads = facts.run.take_reads();
         widen_signature(&mut solved, current, &facts.run.lattice);
         // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
         let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);

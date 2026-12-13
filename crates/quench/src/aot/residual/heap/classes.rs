@@ -231,7 +231,7 @@ impl Facts {
             .enumerate()
             .find(|(_, (field, _))| *field == atom)
             .map(|(at, (_, kind))| (at, kind));
-        super::super::reuse::note(|reads| {
+        self.run.note(|reads| {
             reads.class((
                 class,
                 found.map_or(super::super::reuse::LAYOUT, |(at, _)| at as u32 + 1),
@@ -242,7 +242,7 @@ impl Facts {
 
     /// The bytes of an object of `class`.
     pub(in crate::aot::residual) fn size(&self, class: u32) -> usize {
-        super::super::reuse::note(|reads| reads.class((class, super::super::reuse::LAYOUT)));
+        self.run.note(|reads| reads.class((class, super::super::reuse::LAYOUT)));
         self.classes.get(class as usize).map_or(0, Vec::len).max(1) * FIELD_BYTES
     }
 }

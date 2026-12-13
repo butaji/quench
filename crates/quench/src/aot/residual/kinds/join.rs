@@ -30,6 +30,8 @@ pub(in crate::aot::residual) struct Lattice {
     /// (`compared_constants`), none.
     thresholds: [Vec<i64>; WIDENING_STAGES],
     boxes: std::cell::Cell<bool>,
+    /// Whether a join of the solve under way widened a range, which its reads note (`reuse::Reads::widened`).
+    widened: std::cell::Cell<bool>,
 }
 
 impl Lattice {
@@ -39,7 +41,13 @@ impl Lattice {
             stage: std::cell::Cell::new(Widening::Every),
             thresholds: thresholds(program),
             boxes: std::cell::Cell::new(false),
+            widened: std::cell::Cell::new(false),
         }
+    }
+
+    /// Whether a join widened a range since the last call, which starts the count again.
+    pub(in crate::aot::residual) fn take_widened(&self) -> bool {
+        self.widened.replace(false)
     }
 
     /// The widening stage of the solve under way.
@@ -143,7 +151,7 @@ fn widened_in(a: IntRange, b: IntRange, lattice: &Lattice, stage: Widening) -> I
     if a.contains(b) {
         return a;
     }
-    crate::aot::residual::reuse::note(|reads| reads.widened = true);
+    lattice.widened.set(true);
     let hull = a.join(b);
     let (low, high) = thresholds_around(&lattice.thresholds[stage as usize], hull);
     IntRange {
