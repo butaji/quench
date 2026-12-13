@@ -24,6 +24,9 @@ pub struct Calls {
     /// What each function's calls pass past its parameters, which its `arguments` holds.
     pub(super) extras: Vec<Slot>,
     pub(super) dirty: crate::bitset::BitSet,
+    /// The atoms each function stores on its receiver before the receiver can reach other code
+    /// (`receiver_prefix`): what a construction calling it makes every record hold as its own.
+    pub(super) prefix: Vec<Vec<u32>>,
 }
 
 impl Calls {
@@ -36,6 +39,7 @@ impl Calls {
             callers: vec![Vec::new(); functions],
             extras: vec![Slot::UNSET; functions],
             dirty: crate::bitset::BitSet::new(functions),
+            prefix: vec![Vec::new(); functions],
         }
     }
 
@@ -98,6 +102,7 @@ pub fn solve(
 ) -> Vec<Option<Solved>> {
     let functions = program.functions.len();
     let mut calls = Calls::new(functions);
+    calls.prefix = (0..functions).map(|index| receiver_prefix(program, index, context)).collect();
     stage.bind_program(program);
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
     calls.enter(stage, entry, frame);
@@ -120,6 +125,32 @@ pub fn solve(
         }
     }
     solved
+}
+
+/// The atoms function `index` stores on `this` in its entry's straight line, before `this` is
+/// read, passed or branched past: a construction's fresh record is reached by no other code
+/// until then, so no read can see it without them. The line ends at the first instruction
+/// other than a register or local move, a constant, a Number operation or such a store.
+#[cold]
+fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<u32> {
+    use super::Operation;
+    let mut atoms = Vec::new();
+    for instruction in program.function(index).instructions() {
+        match Operation::<(), ()>::decode(instruction, context) {
+            Some(Operation::SetField { base: None, atom, .. }) => atoms.push(atom),
+            Some(
+                Operation::Move { .. }
+                | Operation::LoadConst { .. }
+                | Operation::LoadLocalPlain { .. }
+                | Operation::StoreLocalPlain { .. }
+                | Operation::InitializeLocal { .. }
+                | Operation::LoadCallee { .. }
+                | Operation::Number(_),
+            ) => {}
+            _ => break,
+        }
+    }
+    atoms
 }
 
 /// A function whose closure was released may be called by anything with anything.

@@ -3,7 +3,7 @@
 use super::function::{self, Signature};
 use quench_layers::engine::closed_code::frontend::FunctionBuilderContext;
 use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
-use quench_layers::engine::{NativeFunction, emit_native_module_with_sites};
+use quench_layers::engine::{NativeData, NativeFunction, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::Constant;
 use quench_runtime::staged::abstract_flow::Solved;
@@ -14,29 +14,60 @@ use quench_runtime::staged::{self, DecodeContext};
 use quench_runtime::vm::jit_backend::NativeTarget;
 
 /// An edge of the support object (`replay_support/edges.rs`) the projection calls: its symbol, parameter and
-/// result types. A value crosses to the host only through one of these.
+/// result types. A value crosses to the host only through one of these. A string is a string value's word: the
+/// address of its length word and bytes, or `undefined`'s or `null`'s word.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Edge {
     LineInteger,
     LineNumber,
+    LineString,
     LineSpace,
     LineEnd,
+    ArgumentCount,
+    ArgumentString,
+    StringNumber,
+    TextBegin,
+    TextString,
+    TextNumber,
+    TextValue,
+    Allocate,
 }
 
+const WORD: ir::Type = types::I64;
+
 impl Edge {
-    pub(super) const ALL: [Edge; 4] = [
+    pub(super) const ALL: [Edge; 13] = [
         Edge::LineInteger,
         Edge::LineNumber,
+        Edge::LineString,
         Edge::LineSpace,
         Edge::LineEnd,
+        Edge::ArgumentCount,
+        Edge::ArgumentString,
+        Edge::StringNumber,
+        Edge::TextBegin,
+        Edge::TextString,
+        Edge::TextNumber,
+        Edge::TextValue,
+        Edge::Allocate,
     ];
 
-    fn row(self) -> (&'static str, &'static [ir::Type]) {
+    /// The edge's symbol, parameter types and result types.
+    fn row(self) -> (&'static str, &'static [ir::Type], &'static [ir::Type]) {
         match self {
-            Edge::LineInteger => ("quench_line_integer", &[types::I64]),
-            Edge::LineNumber => ("quench_line_number", &[types::F64]),
-            Edge::LineSpace => ("quench_line_space", &[]),
-            Edge::LineEnd => ("quench_line_end", &[]),
+            Edge::LineInteger => ("quench_line_integer", &[types::I64], &[]),
+            Edge::LineNumber => ("quench_line_number", &[types::F64], &[]),
+            Edge::LineString => ("quench_line_string", &[WORD], &[]),
+            Edge::LineSpace => ("quench_line_space", &[], &[]),
+            Edge::LineEnd => ("quench_line_end", &[], &[]),
+            Edge::ArgumentCount => ("quench_argument_count", &[], &[types::I32]),
+            Edge::ArgumentString => ("quench_argument_string", &[types::F64], &[WORD]),
+            Edge::StringNumber => ("quench_string_value_number", &[WORD], &[types::F64]),
+            Edge::TextBegin => ("quench_text_begin", &[], &[]),
+            Edge::TextString => ("quench_text_string_value", &[WORD], &[]),
+            Edge::TextNumber => ("quench_text_number", &[types::F64], &[]),
+            Edge::TextValue => ("quench_text_string", &[], &[WORD]),
+            Edge::Allocate => ("quench_arena_allocate", &[WORD], &[WORD]),
         }
     }
 
@@ -46,17 +77,51 @@ impl Edge {
     }
 }
 
+/// The data symbol of the entry's path, a string value: `process.argv[1]`.
+pub(super) const ENTRY_PATH: &str = "quench_entry_path";
+
+/// A string's bytes as a string value: its length word, then its bytes (`replay_support::text`'s layout).
+fn string_value(name: String, text: &str) -> NativeData {
+    const STRING_NON_ASCII: u64 = 1 << 63;
+    let flag = if text.is_ascii() { 0 } else { STRING_NON_ASCII };
+    let mut bytes = (text.len() as u64 | flag).to_le_bytes().to_vec();
+    bytes.extend_from_slice(text.as_bytes());
+    NativeData {
+        name,
+        bytes,
+        alignment: 8,
+        writable: false,
+        function_addresses: Vec::new(),
+        data_addresses: Vec::new(),
+    }
+}
+
+impl Module<'_> {
+    /// The solve's stage.
+    pub(super) fn stage(&self) -> std::cell::Ref<'_, Abstract> {
+        self.facts.borrow()
+    }
+}
+
 /// What the program's functions know of each other while one is defined.
 pub(super) struct Module<'a> {
     pub(super) program: &'a ResidualProgram,
     pub(super) solved: &'a [Option<Solved>],
-    pub(super) stage: &'a Abstract,
+    /// The solve's stage: its sites and store, which the closed rows read their facts from.
+    pub(super) facts: &'a std::cell::RefCell<Abstract>,
     /// Each reached function's declaration index and signature, by function index.
     pub(super) declared: Vec<Option<(u32, Signature)>>,
     pub(super) entry: u32,
     pub(super) call_conv: ir::CallConv,
     pub(super) context: DecodeContext<'a>,
     pub(super) frontend: ir::TargetFrontendConfig,
+    /// The one function each reached method call (`Callee::Method`) calls, by (function, pc): what the receiver's
+    /// method atom reads where the solve proves it one closure.
+    pub(super) methods: std::collections::HashMap<(u32, usize), u32>,
+    /// The records of each allocation site (`objects`).
+    pub(super) layouts: super::objects::Layouts,
+    /// The image's data: the entry's path, then each string constant a function reads, by first read.
+    data: std::cell::RefCell<(Vec<NativeData>, Vec<Option<u32>>)>,
 }
 
 impl Module<'_> {
@@ -78,9 +143,31 @@ impl Module<'_> {
 
     /// The ABI signature of `edge`.
     pub(super) fn edge_abi(&self, edge: Edge) -> ir::Signature {
+        let (_, params, returns) = edge.row();
         let mut abi = ir::Signature::new(self.call_conv);
-        abi.params = edge.row().1.iter().map(|&ty| AbiParam::new(ty)).collect();
+        abi.params = params.iter().map(|&ty| AbiParam::new(ty)).collect();
+        abi.returns = returns.iter().map(|&ty| AbiParam::new(ty)).collect();
         abi
+    }
+
+    /// The data index of string constant `index` as a string value, declared at its first read; `None` where the
+    /// constant is no string.
+    pub(super) fn string_data(&self, index: usize) -> Option<u32> {
+        let Some(Constant::String(text)) = self.program.constants.get(index) else {
+            return None;
+        };
+        let mut data = self.data.borrow_mut();
+        if let Some(Some(known)) = data.1.get(index) {
+            return Some(*known);
+        }
+        let at = data.0.len() as u32;
+        data.0
+            .push(string_value(format!("quench_string_{index}"), text));
+        if data.1.len() <= index {
+            data.1.resize(index + 1, None);
+        }
+        data.1[index] = Some(at);
+        Some(at)
     }
 }
 
@@ -114,13 +201,22 @@ pub(super) fn constant_at(program: &ResidualProgram, index: usize) -> Option<sta
         Constant::Boolean(boolean) => quench_runtime::Value::boolean(*boolean),
         Constant::Null => quench_runtime::Value::NULL,
         Constant::Undefined => quench_runtime::Value::UNDEFINED,
+        // A string's word is the data the image places (`string_data`): the solve keeps its type alone.
+        Constant::String(_) | Constant::StringUnits(_) => {
+            let text = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::String);
+            return Some(staged::Constant { value: quench_runtime::Value::UNDEFINED, ty: text });
+        }
         _ => return None,
     };
     Some(staged::Constant::untyped(value))
 }
 
 /// The object of `program` for `target`, or why the projection refuses it.
-pub(super) fn object(program: &ResidualProgram, target: &NativeTarget) -> Result<Vec<u8>, String> {
+pub(super) fn object(
+    program: &ResidualProgram,
+    target: &NativeTarget,
+    entry_path: &str,
+) -> Result<Vec<u8>, String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
     let entry = module_body(program);
     let constants = |index: usize| constant_at(program, index);
@@ -135,16 +231,25 @@ pub(super) fn object(program: &ResidualProgram, target: &NativeTarget) -> Result
     frame.slots.fill(Slot::ANY);
     let mut stage = Abstract::default();
     let solved = abstract_program::solve(&mut stage, program, context, (entry, frame));
+    let methods = method_callees(&mut stage, program, &solved, context);
+    let facts = std::cell::RefCell::new(stage);
     let mut module = Module {
         program,
         solved: &solved,
-        stage: &stage,
+        facts: &facts,
         declared: vec![None; solved.len()],
         entry,
         call_conv: isa.default_call_conv(),
         context,
         frontend: isa.frontend_config(),
+        methods,
+        layouts: super::objects::Layouts::default(),
+        data: std::cell::RefCell::new((
+            vec![string_value(ENTRY_PATH.to_owned(), entry_path)],
+            Vec::new(),
+        )),
     };
+    module.layouts = super::objects::Layouts::of(&module)?;
     let reached: Vec<u32> = (0..solved.len() as u32)
         .filter(|&index| solved[index as usize].is_some())
         .collect();
@@ -177,7 +282,38 @@ pub(super) fn object(program: &ResidualProgram, target: &NativeTarget) -> Result
     if !refusals.is_empty() {
         return Err(refusals.join("; "));
     }
-    emit_native_module_with_sites("quench_image", functions, Vec::new(), isa, None)
+    let data = module.data.into_inner().0;
+    emit_native_module_with_sites("quench_image", functions, data, isa, None)
+}
+
+/// The one closure each reached method call calls (`Module::methods`), read from its receiver's facts once the solve
+/// settled.
+fn method_callees(
+    stage: &mut Abstract,
+    program: &ResidualProgram,
+    solved: &[Option<Solved>],
+    context: DecodeContext<'_>,
+) -> std::collections::HashMap<(u32, usize), u32> {
+    use quench_runtime::staged::{Callee, Invocation, Receiver};
+    let mut methods = std::collections::HashMap::new();
+    for (index, solve) in solved.iter().enumerate() {
+        let Some(solve) = solve else { continue };
+        for (pc, instruction) in program.function(index).instructions().enumerate() {
+            let Some(Some(before)) = solve.before.get(pc) else { continue };
+            let Some(site) = Invocation::of(instruction.split_return().0, context) else { continue };
+            let Callee::Method { atom, .. } = site.callee else { continue };
+            let receiver = match site.receiver {
+                Receiver::Register(register) => before.slots[usize::from(register)],
+                Receiver::This { path: None } => before.this,
+                _ => continue,
+            };
+            let method = stage.named_load(receiver, atom);
+            if let Some(function) = super::homes::closure(stage, method) {
+                methods.insert((index as u32, pc), function);
+            }
+        }
+    }
+    methods
 }
 
 /// A reached function's symbol: `main` for the entry, else its index.

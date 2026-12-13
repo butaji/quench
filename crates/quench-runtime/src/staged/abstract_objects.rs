@@ -17,7 +17,8 @@ use std::collections::HashMap;
 
 /// Where a site's records come from: an instruction's allocation, a construction's receiver, the
 /// prototype object the functions of a closure site carry, a realm object a holder's rows
-/// install on (`native_rows::GLOBAL_HOLDERS`), a realm function, or a function's `arguments`.
+/// install on (`native_rows::GLOBAL_HOLDERS`), a realm function, a function's `arguments`, or a host
+/// object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Position {
     Allocation(u32, u32),
@@ -27,6 +28,8 @@ pub enum Position {
     Native(Native),
     /// The `arguments` object of a function's activations.
     Arguments(u32),
+    /// An object of the host the closed program runs in (`abstract_host`).
+    Host(super::abstract_host::HostObject),
 }
 
 /// The cell key of every element of an array site's records: no atom names it, since the atom
@@ -197,6 +200,20 @@ impl Abstract {
             self.grow((site, atom), value);
             if self.objects.released.contains(&site) {
                 self.release([value]);
+            }
+        }
+    }
+
+    /// Atoms every record `record`'s sites make holds as its own from its making on: what its
+    /// constructor stores before any other code reaches it (`abstract_program::receiver_prefix`).
+    #[cold]
+    pub(super) fn definite_fields(&mut self, record: Slot, atoms: &[u32]) {
+        for site in self.sites(record.value).to_vec() {
+            for &atom in atoms {
+                if !self.objects.definite.contains(&(site, atom)) {
+                    self.objects.definite.push((site, atom));
+                    self.mark_grown();
+                }
             }
         }
     }

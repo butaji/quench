@@ -172,7 +172,13 @@ fn script_call(
     };
     let this = match call.this {
         Some(this) => this,
-        None => stage.constructed(call.at, call.callee),
+        None => {
+            let record = stage.constructed(call.at, call.callee);
+            let mut atoms = calls.prefix[callees[0] as usize].clone();
+            atoms.retain(|atom| callees.iter().all(|&callee| calls.prefix[callee as usize].contains(atom)));
+            stage.definite_fields(record, &atoms);
+            record
+        }
     };
     let returned = enter(
         (stage, calls),

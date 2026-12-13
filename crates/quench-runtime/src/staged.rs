@@ -38,6 +38,7 @@ pub mod abstract_objects;
 #[cfg(not(stencil_build))]
 pub mod abstract_program;
 #[cfg(not(stencil_build))]
+pub mod abstract_host;
 pub mod abstract_realm;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;

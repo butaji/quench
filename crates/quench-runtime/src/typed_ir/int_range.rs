@@ -93,10 +93,13 @@ impl IntRange {
         }
     }
 
-    /// Open upward: the maximum to int32's, or from there to `WORD`'s.
+    /// Open upward: the maximum to 0 (a count down that stops at zero), to int32's, or from there
+    /// to `WORD`'s.
     pub(crate) fn widen_up(self) -> Self {
         Self {
-            max: if self.max <= Self::FULL.max {
+            max: if self.max <= 0 {
+                0
+            } else if self.max <= Self::FULL.max {
                 Self::FULL.max
             } else {
                 Self::WORD.max
@@ -105,10 +108,13 @@ impl IntRange {
         }
     }
 
-    /// Open downward: the minimum to int32's, or from there to `WORD`'s.
+    /// Open downward: the minimum to 0 (a count that never goes below zero, as a recursion on
+    /// `n - 1` guarded by `n < k` does), to int32's, or from there to `WORD`'s.
     pub(crate) fn widen_down(self) -> Self {
         Self {
-            min: if self.min >= Self::FULL.min {
+            min: if self.min >= 0 {
+                0
+            } else if self.min >= Self::FULL.min {
                 Self::FULL.min
             } else {
                 Self::WORD.min

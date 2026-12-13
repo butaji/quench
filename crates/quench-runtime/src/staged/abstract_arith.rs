@@ -27,6 +27,8 @@ fn binary_type(operator: u32, [left, right]: [Type; 2]) -> Type {
         op::Addition if left.is_subtype(Type::NUMBER) && right.is_subtype(Type::NUMBER) => {
             Type::NUMBER
         }
+        // A string operand makes `+` a concatenation, whatever the other converts to.
+        op::Addition if left.is_subtype(string) || right.is_subtype(string) => string,
         op::Addition => numeric().join(string),
         op::ShiftRightZeroFill => Type::NUMBER,
         _ => numeric(),

@@ -1,18 +1,19 @@
 //! One reached function of the closed program, defined by its rows: its signature from the solve's facts
 //! (`signature`), then each reached instruction's staged row over the registers' homes (`closed::step`), the
 //! control and calls the rows end in realized as blocks, jumps, returns and direct calls (`define`).
-use super::homes::{self, Registers};
+use super::homes::{self, Registers, Reps, Vars};
 use super::module::{Edge, Module};
-use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_layers::engine::closed::{self, ClosedPlans, Flow, Homes, Rep, Stepped};
+use quench_layers::engine::closed::{self, ClosedPlans, FieldAt, Flow, Homes, Rep, StoreAt, Stepped};
 use quench_layers::engine::closed_code::frontend::{
-    FunctionBuilder, FunctionBuilderContext, Variable,
+    FunctionBuilder, FunctionBuilderContext,
 };
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use quench_layers::engine::{NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE};
 use quench_runtime::bytecode::{
     Op, Operand, Register, WideInstruction, falls_into_next, for_each_instruction_successor,
 };
 use quench_runtime::staged::abstract_flow::Solved;
+use quench_runtime::staged::abstract_frame::AbstractFrame;
 use quench_runtime::staged::{self, Arguments, Callee, DecodeContext, Invocation};
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -24,7 +25,11 @@ pub(super) struct Signature {
     /// The home register of each passed parameter, in the order `params` lists them.
     homes: Vec<(u16, Register)>,
     returned: Option<Rep>,
-    reps: Vec<Option<Rep>>,
+    reps: Vec<Reps>,
+    /// The representation each parameter of `homes` is passed in.
+    passed: Vec<Rep>,
+    /// Whether the function takes its `this`, a record's address, as its first parameter.
+    this: bool,
 }
 
 /// The solve of reached function `index`.
@@ -36,10 +41,10 @@ fn solved<'m>(module: &'m Module<'_>, index: u32) -> Result<&'m Solved, String> 
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
 /// (its slot where each successor starts) and, for a parameter, what its calls enter it with.
-fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Option<Rep>>, String> {
+fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Reps>, String> {
     let function = module.program.function(index as usize);
     let solved = solved(module, index)?;
-    let mut reps = vec![None; usize::from(function.registers)];
+    let mut reps = vec![Reps::default(); usize::from(function.registers)];
     let code: Vec<WideInstruction> = function.instructions().collect();
     let hosts = host_paths(module.program, &code);
     for (pc, instruction) in code.iter().enumerate() {
@@ -62,15 +67,16 @@ fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Option<Rep>>, String> {
             let at = usize::from(register);
             let op = Op::NAMES[instruction.op() as usize];
             let rep =
-                homes::rep_of(module.stage, slot).map_err(|why| format!("pc {pc} {op}: {why}"))?;
-            reps[at] = homes::join(reps[at], rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
+                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op}: {why}"))?;
+            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
         }
     }
     if index != module.entry {
         if let Some(Some(entry)) = solved.before.first() {
             for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
                 let at = usize::from(home);
-                reps[at] = homes::join(reps[at], homes::rep_of(module.stage, entry.slots[at])?)?;
+                reps[at] = reps[at]
+                    .with(homes::rep_of(&*module.stage(), entry.slots[at]).map_err(|why| format!("parameter {at}: {why}"))?)?;
             }
         }
     }
@@ -87,6 +93,8 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
             homes: Vec::new(),
             returned: None,
             reps,
+            passed: Vec::new(),
+            this: false,
         });
     }
     let function = module.program.function(index as usize);
@@ -95,12 +103,27 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
         return Err("a parameter kept in the environment".into());
     }
     homes.sort_unstable();
-    homes.retain(|&(_, home)| reps[usize::from(home)].and_then(homes::machine).is_some());
-    let params = homes
-        .iter()
-        .filter_map(|&(_, home)| reps[usize::from(home)].and_then(homes::machine))
+    let solve = solved(module, index)?;
+    let entry = solve.before.first().cloned().flatten();
+    let passed_rep = |home: Register| {
+        let slot = entry.as_ref().map_or(quench_runtime::staged::abstract_frame::Slot::UNSET, |entry| entry.slots[usize::from(home)]);
+        reps[usize::from(home)].at(slot)
+    };
+    homes.retain(|&(_, home)| passed_rep(home).and_then(homes::machine).is_some());
+    let passed: Vec<Rep> = homes.iter().filter_map(|&(_, home)| passed_rep(home)).collect();
+    let this = match solve.before.first() {
+        // A `this` no word holds is passed to no one: a row that reads it finds no `this` and refuses.
+        Some(Some(entry)) => homes::rep_of(&*module.stage(), entry.this).ok().flatten() == Some(Rep::Word),
+        _ => false,
+    };
+    let params = this
+        .then_some(types::I64)
+        .into_iter()
+        .chain(
+            passed.iter().filter_map(|&rep| homes::machine(rep)),
+        )
         .collect();
-    let returned = homes::rep_of(module.stage, solved(module, index)?.returned)?;
+    let returned = homes::rep_of(&*module.stage(), solve.returned).map_err(|why| format!("its return: {why}"))?;
     let returns = returned.and_then(homes::machine).into_iter().collect();
     Ok(Signature {
         params,
@@ -108,6 +131,8 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
         homes,
         returned,
         reps,
+        passed,
+        this,
     })
 }
 
@@ -139,12 +164,14 @@ struct Definer<'m, 'b, 'f> {
     index: u32,
     builder: &'b mut FunctionBuilder<'f>,
     signature: Signature,
-    vars: Vec<Option<(Variable, Rep)>>,
+    vars: Vec<Vars>,
     blocks: Vec<Option<ir::Block>>,
     /// The host value each register holds (`host_paths`), by register.
     hosts: Vec<Option<Vec<String>>>,
     /// The host value each instruction defines (`host_paths`), by pc.
     host_defs: Vec<Option<Vec<String>>>,
+    /// The function's `this`, where it takes one (`Signature::this`).
+    this: Option<ir::Value>,
 }
 
 /// The function `index` as a Cranelift function, defined by its rows.
@@ -169,14 +196,7 @@ pub(super) fn define(
         .iter()
         .map(|&leader| leader.then(|| builder.create_block()))
         .collect();
-    let vars = signature
-        .reps
-        .iter()
-        .map(|rep| {
-            let rep = (*rep)?;
-            homes::machine(rep).map(|ty| (builder.declare_var(ty), rep))
-        })
-        .collect();
+    let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
     let mut definer = Definer {
         module,
         index,
@@ -186,6 +206,7 @@ pub(super) fn define(
         blocks,
         hosts: vec![None; usize::from(module.program.function(index as usize).registers)],
         host_defs: host_paths(module.program, &code),
+        this: None,
     };
     definer.enter();
     definer.body(&code)?;
@@ -200,9 +221,12 @@ impl Definer<'_, '_, '_> {
         let entry = self.builder.create_block();
         self.builder.append_block_params_for_function_params(entry);
         self.builder.switch_to_block(entry);
-        let params = self.builder.block_params(entry).to_vec();
-        for (&(_, home), value) in self.signature.homes.iter().zip(params) {
-            if let Some((variable, _)) = self.vars[usize::from(home)] {
+        let mut params = self.builder.block_params(entry).to_vec();
+        if self.signature.this {
+            self.this = Some(params.remove(0));
+        }
+        for ((&(_, home), &rep), value) in self.signature.homes.iter().zip(&self.signature.passed).zip(params) {
+            if let Some((variable, _)) = homes::var_for(&self.vars[usize::from(home)], rep) {
                 self.builder.def_var(variable, value);
             }
         }
@@ -272,13 +296,26 @@ impl Definer<'_, '_, '_> {
             self.hosts[usize::from(instruction.result_register())] = Some(path);
             return Ok(true);
         }
-        if self.static_fold(instruction) {
+        if let Some(falls) = self.edge_step(pc, instruction, before)? {
+            return Ok(falls);
+        }
+        if self.static_fold(pc, instruction, before)? {
             return Ok(falls_into_next(pc, instruction));
         }
+        let host = self.string_operator(instruction, before)?;
+        let (field, store) = match self.field_plans(pc, instruction, before)? {
+            Some(Err(_)) => return Ok(falls_into_next(pc, instruction)),
+            Some(Ok(plans)) => plans,
+            None => (None, None),
+        };
         let plans = ClosedPlans {
             generic: true,
             call: true,
             number: self.number_plan(instruction),
+            host,
+            field,
+            store,
+            this: self.this.is_some(),
             ..ClosedPlans::default()
         };
         let mut homes = Registers {
@@ -287,11 +324,12 @@ impl Definer<'_, '_, '_> {
             reps: &self.signature.reps,
             before,
             refused: None,
+            this: self.this,
         };
         let stepped = closed::step(
             self.builder,
             &mut homes,
-            plans,
+            (plans, self.module.facts),
             instruction,
             self.module.context,
         )
@@ -302,9 +340,10 @@ impl Definer<'_, '_, '_> {
         let Some(stepped) = stepped else {
             // An instruction no row admits whose one definition the build holds whole (a closure of the program)
             // is a Static fold: it emits nothing.
-            let held = instruction.defined_register().is_some_and(|register| {
-                self.signature.reps[usize::from(register)] == Some(Rep::Static)
-            });
+            let held = match instruction.defined_register() {
+                Some(register) => self.defines_static(pc, instruction, register)?,
+                None => false,
+            };
             return match held {
                 true => Ok(falls_into_next(pc, instruction)),
                 false => Err(format!("no closed row ({:?})", instruction.op().staged())),
@@ -313,8 +352,241 @@ impl Definer<'_, '_, '_> {
         match stepped {
             Stepped::Value => Ok(falls_into_next(pc, instruction)),
             Stepped::Control(flow) => self.flow(pc, instruction, flow, before),
-            Stepped::Call(site) => self.call(site, before),
+            Stepped::Call(site) => self.call(pc, site, before),
         }
+    }
+
+    /// The instruction at `pc` where it reads the host or the image's data, realized by the support object's edges
+    /// (`Edge`): a string constant's string value, `argv.length`, `argv[key]`, and a host object's own host objects,
+    /// which the build holds. `None` for any other instruction, which its row realizes.
+    fn edge_step(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        before: &AbstractFrame,
+    ) -> Result<Option<bool>, String> {
+        use quench_runtime::bytecode::{Decoder, FieldLookup, ImmediateRole};
+        use quench_runtime::staged::abstract_host::HostObject;
+        let Some(destination) = instruction.defined_register() else {
+            return Ok(None);
+        };
+        let words = self.signature.reps[usize::from(destination)].keeps(Rep::Word);
+        let falls = falls_into_next(pc, instruction);
+        if words
+            && instruction.op().immediate_role() == ImmediateRole::ConstantIndex
+        {
+            let Some(data) = self.module.string_data(instruction.constant_index()) else {
+                return Ok(None);
+            };
+            let value = self.data_address(data);
+            self.write(destination, value, Rep::Word, before)?;
+            return Ok(Some(falls));
+        }
+        let base_of = |register: Register| {
+            homes::host(&*self.module.stage(), before.slots[usize::from(register)])
+        };
+        let (host, read) = if instruction.op().immediate_role() == ImmediateRole::FieldLookup {
+            match instruction.field_lookup() {
+                Some(FieldLookup::Atom { atom, base, .. }) if base.register_index().is_some() => {
+                    let host = base.register_index().and_then(base_of);
+                    let name = self
+                        .module
+                        .program
+                        .atoms
+                        .get(atom as usize)
+                        .map(|name| name.to_string());
+                    (host, name)
+                }
+                _ => (None, None),
+            }
+        } else if instruction.op().staged() == Some(Decoder::Element) {
+            let host = instruction.operand_b().register_index().and_then(base_of);
+            (host, None)
+        } else {
+            (None, None)
+        };
+        let Some(host) = host else {
+            return Ok(None);
+        };
+        // What the read defines, as the solve holds it where the next instruction starts.
+        let defined = solved(self.module, self.index)?
+            .before
+            .get(pc + 1)
+            .cloned()
+            .flatten()
+            .map(|after| after.slots[usize::from(destination)]);
+        let rep = match defined {
+            Some(slot) => homes::rep_of(&*self.module.stage(), slot)?,
+            None => None,
+        };
+        match (host, read.as_deref(), rep) {
+            (_, _, Some(Rep::Static)) => Ok(Some(falls)),
+            (HostObject::Arguments, Some("length"), Some(_)) => {
+                let count = self.edge(Edge::ArgumentCount, &[])[0];
+                self.write(destination, count, Rep::Int32, before)?;
+                Ok(Some(falls))
+            }
+            (HostObject::Arguments, None, Some(Rep::Word)) => {
+                let key = self.operand(instruction.operand_c(), Rep::Float64, before)?;
+                let string = self.edge(Edge::ArgumentString, &[key])[0];
+                self.write(destination, string, Rep::Word, before)?;
+                Ok(Some(falls))
+            }
+            (host, read, rep) => Err(format!("a read of host {host:?} ({read:?}) into a {rep:?}")),
+        }
+    }
+
+    /// The places a named read or store of the program's records takes (`objects::Layouts`): `Some(Err(true))` where
+    /// the access folds (a read of a value the build holds whole, a store of one), `None` where the instruction is
+    /// no such access.
+    #[allow(clippy::type_complexity)]
+    fn field_plans(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+        before: &AbstractFrame,
+    ) -> Result<Option<Result<(Option<FieldAt>, Option<StoreAt>), bool>>, String> {
+        use super::objects::{Access, access, base_slot};
+        let Some(access) = access(instruction, self.module.context) else {
+            return Ok(None);
+        };
+        let (base, atom) = match access {
+            Access::Read { base, atom, .. } | Access::Store { base, atom, .. } => (base, atom),
+        };
+        let base = base_slot(before, base);
+        if homes::host(&*self.module.stage(), base).is_some() {
+            return Ok(None);
+        }
+        match access {
+            Access::Read { destination, .. } if self.defines_static(pc, instruction, destination)? => {
+                return Ok(Some(Err(true)));
+            }
+            Access::Store { value, .. }
+                if homes::rep_of(&*self.module.stage(), before.slots[usize::from(value)])? == Some(Rep::Static)
+                    && self.module.layouts.place(&*self.module.stage().sites(base.value), atom).ok().flatten().is_none() =>
+            {
+                return Ok(Some(Ok((None, Some(StoreAt::Folded)))));
+            }
+            _ => {}
+        }
+        let name = || self.module.program.atoms.get(atom as usize).unwrap_or("?").to_owned();
+        let place = self
+            .module
+            .layouts
+            .place(&*self.module.stage().sites(base.value), atom)
+            .map_err(|why| format!("{why} (`{}`)", name()))?
+            .ok_or_else(|| format!("a field that keeps no word read as one (`{}`)", name()))?;
+        Ok(Some(Ok(match access {
+            Access::Read { .. } => (Some(FieldAt::Sealed(place)), None),
+            Access::Store { .. } => (None, Some(StoreAt::Sealed(place))),
+        })))
+    }
+
+    /// The value a string operator's row takes from its frame (`ClosedPlans::host`), which the support object
+    /// computes at the edge: `+string`'s Number, and a concatenation's string value, built of its operands' texts.
+    /// `None` where no operand is a string.
+    fn string_operator(
+        &mut self,
+        instruction: WideInstruction,
+        before: &AbstractFrame,
+    ) -> Result<Option<(ir::Value, Rep)>, String> {
+        use quench_runtime::bytecode::ImmediateRole;
+        use quench_runtime::vm::operations::{binary_operator, unary_operator};
+        let role = instruction.op().immediate_role();
+        let stringy = |definer: &Self, operand: Operand| match operand.register_index() {
+            Some(register) => {
+                definer.signature.reps[usize::from(register)].at(before.slots[usize::from(register)]) == Some(Rep::Word)
+            }
+            None => constant_of(operand).is_some_and(|index| {
+                matches!(
+                    definer.module.program.constants.get(index),
+                    Some(quench_runtime::bytecode::Constant::String(_))
+                )
+            }),
+        };
+        if role == ImmediateRole::UnaryOperator
+            && instruction.unary_operator() == unary_operator::UnaryPlus
+            && stringy(self, instruction.operand_b())
+        {
+            let string = self.string_operand(instruction.operand_b(), before)?;
+            let number = self.edge(Edge::StringNumber, &[string])[0];
+            return Ok(Some((number, Rep::Float64)));
+        }
+        let concatenates = role == ImmediateRole::BinaryOperator
+            && instruction.binary_operator() == binary_operator::Addition
+            && (stringy(self, instruction.operand_b()) || stringy(self, instruction.operand_c()));
+        if !concatenates {
+            return Ok(None);
+        }
+        self.edge(Edge::TextBegin, &[]);
+        for operand in [instruction.operand_b(), instruction.operand_c()] {
+            match stringy(self, operand) {
+                true => {
+                    let string = self.string_operand(operand, before)?;
+                    self.edge(Edge::TextString, &[string]);
+                }
+                false => {
+                    let number = self.operand(operand, Rep::Float64, before)?;
+                    self.edge(Edge::TextNumber, &[number]);
+                }
+            }
+        }
+        let string = self.edge(Edge::TextValue, &[])[0];
+        Ok(Some((string, Rep::Word)))
+    }
+
+    /// A string operand's string value word: its register's, or a string constant's data.
+    fn string_operand(
+        &mut self,
+        operand: Operand,
+        before: &AbstractFrame,
+    ) -> Result<ir::Value, String> {
+        if let Some(index) = constant_of(operand) {
+            let data = self
+                .module
+                .string_data(index)
+                .ok_or("a constant operand that is no string")?;
+            return Ok(self.data_address(data));
+        }
+        self.operand(operand, Rep::Word, before)
+    }
+
+    /// The address of the image's data `data`.
+    fn data_address(&mut self, data: u32) -> ir::Value {
+        let name = self
+            .builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, data));
+        let symbol = self
+            .builder
+            .func
+            .create_global_value(ir::GlobalValueData::Symbol {
+                name: ir::ExternalName::user(name),
+                offset: ir::Imm64::new(0),
+                colocated: true,
+                tls: false,
+            });
+        code::data_address(self.builder, types::I64, symbol)
+    }
+
+    /// Writes `value` of representation `rep` to `register`'s home.
+    fn write(
+        &mut self,
+        register: Register,
+        value: ir::Value,
+        rep: Rep,
+        before: &AbstractFrame,
+    ) -> Result<(), String> {
+        let mut homes = Registers {
+            program: self.module.program,
+            vars: &self.vars,
+            reps: &self.signature.reps,
+            before,
+            refused: None,
+            this: self.this,
+        };
+        homes.write(self.builder, register, value, rep);
+        homes.refused.map_or(Ok(()), Err)
     }
 
     /// The Number operation a `Binary` is on its operands' facts: its int32 row where both operands and its result
@@ -326,19 +598,32 @@ impl Definer<'_, '_, '_> {
     ) -> Option<quench_runtime::staged::NumberOperation> {
         use quench_runtime::bytecode::ImmediateRole;
         use quench_runtime::staged::numeric::{binary_operation, int32_binary_operation};
+        use quench_runtime::staged::{NumberOperation, Operation, numeric::Overflow};
+        let int32_home = |register: Register| {
+            self.signature.reps.get(usize::from(register)).and_then(Reps::one) == Some(Rep::Int32)
+        };
+        if let Some(Operation::Number(NumberOperation::IncDec(mut step))) =
+            Operation::<(), ()>::decode(instruction, self.module.context)
+        {
+            // A step whose result the solve keeps in no int32 home may leave int32: it goes on as the binary64 one.
+            if !int32_home(step.destination) {
+                step.overflow = Overflow::Widen;
+            }
+            return Some(NumberOperation::IncDec(step));
+        }
         if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {
             return None;
         }
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
         let int32 = |operand: Operand| match operand.register_index() {
             Some(register) => {
-                self.signature.reps.get(usize::from(register)) == Some(&Some(Rep::Int32))
+                self.signature.reps.get(usize::from(register)).and_then(Reps::one) == Some(Rep::Int32)
             }
             None => homes::constant_is_int32(self.module.program, operand),
         };
         let destination = instruction.result_register();
         let result = instruction.defined_register().is_none_or(|register| {
-            self.signature.reps.get(usize::from(register)) == Some(&Some(Rep::Int32))
+            self.signature.reps.get(usize::from(register)).and_then(Reps::one) == Some(Rep::Int32)
         });
         let operator = instruction.binary_operator();
         match int32(left) && int32(right) && result {
@@ -350,12 +635,14 @@ impl Definer<'_, '_, '_> {
     /// Whether `instruction` is a Static fold: it only moves a value the build holds whole (a closure of the program,
     /// a constant) into a register or an environment slot, so it emits nothing. Every read of such a slot reads the
     /// value whole too (its fact is the join of its stores), so no store needs to happen.
-    fn static_fold(&self, instruction: WideInstruction) -> bool {
+    fn static_fold(
+        &self,
+        pc: usize,
+        instruction: WideInstruction,
+        before: &AbstractFrame,
+    ) -> Result<bool, String> {
         use quench_runtime::bytecode::Decoder;
-        let held = |register: Register| {
-            self.signature.reps.get(usize::from(register)) == Some(&Some(Rep::Static))
-        };
-        match instruction.op().staged() {
+        Ok(match instruction.op().staged() {
             Some(
                 Decoder::Call
                 | Decoder::Property
@@ -365,10 +652,30 @@ impl Definer<'_, '_, '_> {
             )
             | None => false,
             Some(Decoder::Names | Decoder::Local) if instruction.defined_register().is_none() => {
-                held(instruction.register_a())
+                let stored = before.slots[usize::from(instruction.register_a())];
+                homes::rep_of(&*self.module.stage(), stored)? == Some(Rep::Static)
             }
-            Some(_) => instruction.defined_register().is_some_and(held),
-        }
+            Some(_) => match instruction.defined_register() {
+                Some(register) => self.defines_static(pc, instruction, register)?,
+                None => false,
+            },
+        })
+    }
+
+    /// Whether `instruction` at `pc` defines `register` with a value the build holds whole, as the solve holds it
+    /// where each successor starts.
+    fn defines_static(&self, pc: usize, instruction: WideInstruction, register: Register) -> Result<bool, String> {
+        let solved = solved(self.module, self.index)?;
+        let mut defined = None;
+        for_each_instruction_successor(pc, instruction, |successor| {
+            if let Some(Some(after)) = solved.before.get(successor) {
+                defined = Some(after.slots[usize::from(register)]);
+            }
+        });
+        Ok(match defined {
+            Some(slot) => homes::rep_of(&*self.module.stage(), slot)? == Some(Rep::Static),
+            None => false,
+        })
     }
 
     /// The control a row ends in, realized.
@@ -442,6 +749,7 @@ impl Definer<'_, '_, '_> {
             reps: &self.signature.reps,
             before,
             refused: None,
+            this: self.this,
         };
         let (value, held) = homes
             .read(self.builder, operand)
@@ -460,9 +768,11 @@ impl Definer<'_, '_, '_> {
     /// one closed function its callee's facts name. Whether control falls into the next instruction.
     fn call(
         &mut self,
+        pc: usize,
         site: Invocation,
         before: &quench_runtime::staged::abstract_frame::AbstractFrame,
     ) -> Result<bool, String> {
+        use quench_runtime::staged::Receiver;
         let Arguments::Window { first, count } = site.arguments else {
             return Err("a call with a list of arguments".into());
         };
@@ -475,22 +785,39 @@ impl Definer<'_, '_, '_> {
         let callee = match site.callee {
             Callee::Known(function) => u32::from(function),
             Callee::Register(register) => {
-                homes::closure(self.module.stage, before.slots[usize::from(register)])
+                homes::closure(&*self.module.stage(), before.slots[usize::from(register)])
                     .ok_or("a callee the facts name no one function of")?
             }
-            Callee::Method { .. } => {
-                return Err("a method call the facts name no function of".into());
-            }
+            Callee::Method { .. } => *self
+                .module
+                .methods
+                .get(&(self.index, pc))
+                .ok_or("a method call the facts name no one function of")?,
         };
         let (declared, signature) = self.module.declared[callee as usize]
             .clone()
             .ok_or("a callee the solve does not reach")?;
+        let constructed = match site.receiver {
+            Receiver::Allocated => Some(self.allocate(pc, site.result)?),
+            _ => None,
+        };
         let mut passed = Vec::new();
-        for (&(parameter, home), &ty) in signature.homes.iter().zip(&signature.params) {
+        if signature.this {
+            let this = match (site.receiver, constructed) {
+                (_, Some(record)) => record,
+                (Receiver::Register(register), _) => {
+                    self.operand(Operand::register(register), Rep::Word, before)?
+                }
+                (Receiver::This { path: None }, _) => self.this.ok_or("a `this` the caller takes none of")?,
+                _ => code::constant(self.builder, types::I64, code::UNDEFINED_WORD as i64),
+            };
+            passed.push(this);
+        }
+        let params = &signature.params[usize::from(signature.this)..];
+        for ((&(parameter, _), &rep), &ty) in signature.homes.iter().zip(&signature.passed).zip(params) {
             let argument = arguments
                 .get(usize::from(parameter))
                 .ok_or("a parameter its call does not pass")?;
-            let rep = signature.reps[usize::from(home)].ok_or("a parameter with no home")?;
             let value = self.operand(Operand::register(*argument), rep, before)?;
             debug_assert_eq!(self.builder.func.dfg.value_type(value), ty);
             passed.push(value);
@@ -498,13 +825,18 @@ impl Definer<'_, '_, '_> {
         let abi = self.module.abi(&signature);
         let reference = self.import(declared, abi);
         let results = code::call(self.builder, reference, &passed);
-        if let (Some(&value), Some(rep)) = (results.first(), signature.returned) {
+        let result = match constructed {
+            Some(record) => Some((record, Rep::Word)),
+            None => results.first().copied().zip(signature.returned),
+        };
+        if let Some((value, rep)) = result {
             let mut homes = Registers {
                 program: self.module.program,
                 vars: &self.vars,
                 reps: &self.signature.reps,
                 before,
                 refused: None,
+                this: self.this,
             };
             homes.write(self.builder, site.result, value, rep);
             if let Some(why) = homes.refused {
@@ -516,6 +848,19 @@ impl Definer<'_, '_, '_> {
             return Ok(false);
         }
         Ok(true)
+    }
+
+    /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
+    /// (`objects::Layouts`), its site the one the solve gives the result the construction defines.
+    fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, String> {
+        let after = self.module.solved[self.index as usize]
+            .as_ref()
+            .and_then(|solve| solve.before.get(pc + 1).cloned().flatten())
+            .ok_or("a construction whose result no instruction reads")?;
+        let sites = self.module.stage().sites(after.slots[usize::from(result)].value).to_vec();
+        let bytes = sites.iter().map(|&site| self.module.layouts.bytes(site)).max().ok_or("a construction of no site")?;
+        let bytes = code::constant(self.builder, types::I64, bytes as i64);
+        Ok(self.edge(Edge::Allocate, &[bytes])[0])
     }
 
     /// The function reference of declaration `declared` with signature `abi`, in the function being defined.
@@ -550,7 +895,7 @@ impl Definer<'_, '_, '_> {
             if at > 0 {
                 self.edge(Edge::LineSpace, &[]);
             }
-            let rep = self.vars[usize::from(argument)].map(|(_, rep)| rep);
+            let rep = self.signature.reps[usize::from(argument)].at(before.slots[usize::from(argument)]);
             match rep {
                 Some(Rep::Int32) => {
                     let value = self.operand(Operand::register(argument), Rep::Int32, before)?;
@@ -561,6 +906,10 @@ impl Definer<'_, '_, '_> {
                     let value = self.operand(Operand::register(argument), Rep::Float64, before)?;
                     self.edge(Edge::LineNumber, &[value]);
                 }
+                Some(Rep::Word) => {
+                    let value = self.operand(Operand::register(argument), Rep::Word, before)?;
+                    self.edge(Edge::LineString, &[value]);
+                }
                 other => return Err(format!("console.log of a {other:?}")),
             }
         }
@@ -568,12 +917,18 @@ impl Definer<'_, '_, '_> {
         Ok(true)
     }
 
-    /// Calls the support object's `edge` with `arguments`.
-    fn edge(&mut self, edge: Edge, arguments: &[ir::Value]) {
+    /// Calls the support object's `edge` with `arguments`: its results.
+    fn edge(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
         let abi = self.module.edge_abi(edge);
         let reference = self.import(edge.index(), abi);
-        code::call(self.builder, reference, arguments);
+        code::call(self.builder, reference, arguments)
     }
+}
+
+/// The program constant an operand names, where it names one.
+fn constant_of(operand: Operand) -> Option<usize> {
+    (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
+        .then(|| usize::from(operand.payload()))
 }
 
 /// The host value a register holds at each instruction that defines one, as the path of names it is read by from

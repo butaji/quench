@@ -96,8 +96,9 @@ impl Abstract {
         }
     }
 
-    /// What the realm makes a property of `site` before its chain goes on: a closure's prototype
-    /// object, an array's length, a function's name and length, and a realm object's own.
+    /// What the realm makes a property of `site` before its chain goes on: a host object's own, a
+    /// closure's prototype object, an array's length, a function's name and length, and a realm
+    /// object's own.
     #[cold]
     fn realm_own(
         &mut self,
@@ -105,6 +106,11 @@ impl Abstract {
         (position, allocation): (Position, Allocation),
         (atom, name): (u32, &str),
     ) -> Option<Slot> {
+        if let Position::Host(object) = position {
+            if let Some(own) = self.host_own(object, name) {
+                return Some(own);
+            }
+        }
         let prototype = atom == self.objects.prototype;
         if prototype
             && matches!(
@@ -192,13 +198,15 @@ impl Abstract {
         }
     }
 
-    /// The realm object global `atom` names, if the realm binds a holder there.
+    /// The realm object global `atom` names, if the realm binds a holder there, else the host
+    /// object it names (`abstract_host`).
     #[cold]
     pub(super) fn realm_global(&mut self, atom: u32) -> Option<Slot> {
         let name = self.objects.names.get(atom as usize)?.clone();
-        let &(_, holder, _) = GLOBAL_HOLDERS
-            .iter()
-            .find(|(global, ..)| *global == &*name)?;
+        let Some(&(_, holder, _)) = GLOBAL_HOLDERS.iter().find(|(global, ..)| *global == &*name)
+        else {
+            return self.host_global(&name);
+        };
         Some(self.holder_object(holder))
     }
 

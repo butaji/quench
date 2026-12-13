@@ -13,6 +13,8 @@ mod function;
 mod homes;
 #[path = "projection/module.rs"]
 mod module;
+#[path = "projection/objects.rs"]
+mod objects;
 
 use serde_json::{Value, json};
 use std::path::Path;
@@ -37,7 +39,8 @@ pub(super) fn program_object(
         return Err("no bare support object on this target".into());
     }
     let program = specialized(entry)?;
-    module::object(&program, target)
+    let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
+    module::object(&program, target, &path.display().to_string())
 }
 
 /// Links the projection's object `built` to an image at `output`: whether it did; `report` names why not.

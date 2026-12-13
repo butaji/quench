@@ -250,6 +250,12 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             )
         }
         Some(number) => (AbstractValue::constant(number.to_bits()), Type::NUMBER),
+        // A string the build interns: its word is a pointer the program image places, so the solve
+        // keeps its type alone.
+        None if constant.ty.is_subtype(Type::language(crate::ValueType::String)) => {
+            let text = Slot::of_type(constant.ty);
+            (text.value, text.ty)
+        }
         None => {
             let ty = match constant.ty.is_any() {
                 true => Type::immediate(constant.value),
