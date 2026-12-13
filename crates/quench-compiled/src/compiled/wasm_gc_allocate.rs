@@ -316,8 +316,8 @@ impl Emitter<'_, '_> {
                 (operand_count + index, kind_word),
                 (BITS_SECTION * operand_count + index, bits),
             ] {
-                let address = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, (word * WORD) as i32);
-                self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), MemFlagsData::trusted(), value, address, 0);
+                let address = self.slot_address(staged, slot, (word * WORD) as i32);
+                self.store_word(staged, MemFlagsData::trusted(), value, address, 0);
             }
         }
     }
@@ -341,14 +341,14 @@ impl Emitter<'_, '_> {
         let context = self.body.core.context;
         let packed = self.constant(Width::I64, pack(instruction));
         let imm = self.constant(Width::I64, i64::from(instruction.imm()));
-        let operands = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, 0);
+        let operands = self.slot_address(staged, slot, 0);
         let count = self.constant(Width::I64, operand_count as i64);
-        let out = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, (OPERAND_SECTIONS * operand_count * WORD) as i32);
+        let out = self.slot_address(staged, slot, (OPERAND_SECTIONS * operand_count * WORD) as i32);
         let target = crate::compiled::slow_paths::EngineSlowPath::GcAllocate;
-        let status = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), target, &[context, packed, imm, operands, count, out]);
+        let status = self.call_leaf(staged, target, &[context, packed, imm, operands, count, out]);
         self.propagate(status);
         if let Some(kind) = allocating_result(instruction) {
-            let bits = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, MemFlagsData::trusted(), out, 0);
+            let bits = self.load_word(staged, Width::I64, MemFlagsData::trusted(), out, 0);
             let value = match kind {
                 Kind::I32 => self.convert(Conversion::WrapI64, bits),
                 Kind::I64 | Kind::Reference => bits,

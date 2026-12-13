@@ -419,7 +419,7 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         if !self.replaces {
             return None;
         }
-        stage.tail_call(quench_runtime::staged::machine::Staged::hand_emit(), self.target, &self.arguments);
+        stage.tail_call(staged, self.target, &self.arguments);
         Some(())
     }
 
@@ -430,7 +430,7 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         _this: ir::Value,
         _room: Room<ir::Value>,
     ) -> Option<Entered<ir::Value, ir::Block>> {
-        let results = stage.call_function(quench_runtime::staged::machine::Staged::hand_emit(), self.target, &self.arguments);
+        let results = stage.call_function(staged, self.target, &self.arguments);
         let unfinished = stage.builder.create_block();
         stage.builder.set_cold_block(unfinished);
         Some(Entered {

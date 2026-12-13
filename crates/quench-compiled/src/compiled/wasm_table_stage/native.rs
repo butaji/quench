@@ -31,7 +31,7 @@ impl Emitter<'_, '_> {
             builder.create_block(),
             builder.create_block(),
         );
-        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), same_signature, (resolve, &[]), (slow, &[]));
+        self.branch_if(staged, same_signature, (resolve, &[]), (slow, &[]));
         self.enter(resolve);
         let body = self.present_body(address, TableTarget::BODY, slow);
         self.native_instance_call(
@@ -58,11 +58,11 @@ impl Emitter<'_, '_> {
     ) {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
-        let instance = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, address, TableTarget::INSTANCE);
+        let instance = self.load_word(staged, Width::I64, flags, address, TableTarget::INSTANCE);
         // At each use, like `table_words`: not a value living across the loop's calls.
-        let running = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, context, CONTEXT_INSTANCE);
+        let running = self.load_word(staged, Width::I64, flags, context, CONTEXT_INSTANCE);
         let mine = self.operate(Binary::Equal, Width::I64, instance, running);
-        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), mine, (local, &[]), (foreign, &[]));
+        self.branch_if(staged, mine, (local, &[]), (foreign, &[]));
         self.native_local_call(local, body, instruction, signature, done, native_tail);
         self.native_foreign_call(
             foreign,
@@ -98,7 +98,7 @@ impl Emitter<'_, '_> {
                 let address = self.table_row(words, row);
                 (
                     address,
-                    self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I32, flags, address, TableTarget::SIGNATURE),
+                    self.load_word(staged, Width::I32, flags, address, TableTarget::SIGNATURE),
                 )
             }
         };
@@ -133,7 +133,7 @@ impl Emitter<'_, '_> {
             let length = self.passed_length();
             let (status, bits) =
                 self.call_body_values(body, signature, &arguments, (self.base, length));
-            self.goto(quench_runtime::staged::machine::Staged::hand_emit(), done, &[status, bits]);
+            self.goto(staged, done, &[status, bits]);
         }
     }
 
@@ -150,7 +150,7 @@ impl Emitter<'_, '_> {
         self.body.core.builder.set_cold_block(foreign);
         self.enter(foreign);
         let flags = MemFlagsData::trusted();
-        let entry = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I32, flags, address, TableTarget::ENTRY);
+        let entry = self.load_word(staged, Width::I32, flags, address, TableTarget::ENTRY);
         let entry = self.convert(Conversion::ExtendI32Unsigned, entry);
         let buffers = self.spill_arguments(instruction, signature);
         let switched = self.body.core.builder.create_block();
@@ -163,6 +163,6 @@ impl Emitter<'_, '_> {
         self.enter(switched);
         let status = self.body.core.builder.block_params(switched)[0];
         let bits = self.result_bits(signature, buffers.1);
-        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), done, &[status, bits]);
+        self.goto(staged, done, &[status, bits]);
     }
 }

@@ -27,7 +27,7 @@ impl Emitter<'_, '_> {
         offset: i32,
         slow: ir::Block,
     ) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
-        let body = self.entry_target(quench_runtime::staged::machine::Staged::hand_emit(),
+        let body = self.entry_target(staged,
             crate::compiled::slow_paths::EngineEntry::WasmTableBody,
             MemFlagsData::trusted(),
             base,
@@ -36,7 +36,7 @@ impl Emitter<'_, '_> {
         let none = self.constant(Width::I64, 0);
         let compiled = self.operate(Binary::NotEqual, Width::I64, body.word(), none);
         let enter = self.body.core.builder.create_block();
-        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), compiled, (enter, &[]), (slow, &[]));
+        self.branch_if(staged, compiled, (enter, &[]), (slow, &[]));
         self.enter(enter);
         body
     }
@@ -64,7 +64,7 @@ impl Emitter<'_, '_> {
             .collect();
         let (status, bits) = self.call_body_values(body, signature, &values, (base, length));
         if !signature.results.is_empty() {
-            self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), MemFlagsData::trusted(), bits, out, 0);
+            self.store_word(staged, MemFlagsData::trusted(), bits, out, 0);
         }
         status
     }
@@ -87,7 +87,7 @@ impl Emitter<'_, '_> {
         );
         let callee = self.body.core.builder.import_signature(callee);
         let roots = self.root();
-        let results = self.call_signature(quench_runtime::staged::machine::Staged::hand_emit(), callee, body, &arguments);
+        let results = self.call_signature(staged, callee, body, &arguments);
         self.unroot(roots);
         let bits = match signature.results.first() {
             Some(result) => match Kind::of(*result).expect("planned") {
@@ -131,6 +131,6 @@ impl Emitter<'_, '_> {
         );
         let callee = self.body.core.builder.import_signature(callee);
         self.interrupt_safepoint();
-        self.tail_call_indirect(quench_runtime::staged::machine::Staged::hand_emit(), callee, body, &arguments);
+        self.tail_call_indirect(staged, callee, body, &arguments);
     }
 }

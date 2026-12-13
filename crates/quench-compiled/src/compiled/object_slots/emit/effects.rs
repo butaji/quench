@@ -23,22 +23,22 @@ impl Emit<'_, '_> {
         match second {
             Some(second) => {
                 let check = self.builder.create_block();
-                self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), first, (check, &[]), (cold_block, &[]));
+                self.branch_if(staged, first, (check, &[]), (cold_block, &[]));
                 self.builder.switch_to_block(check);
                 self.builder.seal_block(check);
                 let second = second(self);
-                self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), second, (then_block, &[]), (cold_block, &[]));
+                self.branch_if(staged, second, (then_block, &[]), (cold_block, &[]));
             }
-            None => self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), first, (then_block, &[]), (cold_block, &[])),
+            None => self.branch_if(staged, first, (then_block, &[]), (cold_block, &[])),
         }
         self.builder.switch_to_block(then_block);
         self.builder.seal_block(then_block);
         then(self);
-        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), join, &[]);
+        self.goto(staged, join, &[]);
         self.builder.switch_to_block(cold_block);
         self.builder.seal_block(cold_block);
         cold(self);
-        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), join, &[]);
+        self.goto(staged, join, &[]);
         self.builder.switch_to_block(join);
         self.builder.seal_block(join);
     }

@@ -97,13 +97,6 @@ pub trait MachineStage: Machine + crate::projection::Sealed {
 pub struct Staged(());
 
 impl Staged {
-    /// A machine primitive called by hand outside the staged rules: projection debt. The census counts each call
-    /// (`hand_emits`, shrink-only toward 0); a site leaves the count by moving into a staged rule, or, for a
-    /// projection's own stage implementation, by its stage trait handing it the witness.
-    pub const fn hand_emit() -> Staged {
-        Staged(())
-    }
-
     /// The witness, for the staged rules alone.
     pub(crate) const WITNESS: Staged = Staged(());
 }

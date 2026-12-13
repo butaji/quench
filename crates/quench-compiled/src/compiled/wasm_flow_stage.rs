@@ -30,7 +30,7 @@ impl Emitter<'_, '_> {
             Leave::Table(entries) => self.table(function, pc, instruction.a(), entries),
             Leave::Trap(trap) => {
                 let block = self.trap_block(trap);
-                self.goto(quench_runtime::staged::machine::Staged::hand_emit(), block, &[]);
+                self.goto(staged, block, &[]);
             }
             Leave::Return => self.return_register(instruction.a()),
         }
@@ -75,7 +75,7 @@ impl Emitter<'_, '_> {
             .collect();
         let table = ir::JumpTableData::new(default, &cases);
         let table = self.body.core.builder.create_jump_table(table);
-        self.dispatch(quench_runtime::staged::machine::Staged::hand_emit(), selector, table);
+        self.dispatch(staged, selector, table);
     }
 
     /// Returns the function's result, read from `register`, with the success status.
@@ -85,7 +85,7 @@ impl Emitter<'_, '_> {
         if let Some(ty) = self.plan.result {
             values.push(self.read(register, Kind::of(ty).expect("planned")));
         }
-        self.leave(quench_runtime::staged::machine::Staged::hand_emit(), &values);
+        self.leave(staged, &values);
     }
 }
 

@@ -25,7 +25,7 @@ impl WasmInstance for Emitter<'_, '_> {
     fn global_load(&mut self, slot: u32, storage: Storage) -> ir::Value {
         let address = self.global_address(slot);
         let flags = self.flags(Region::Globals);
-        self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), storage_width(storage), flags, address, 0)
+        self.load_word(staged, storage_width(storage), flags, address, 0)
     }
 
     /// A 32-bit payload is stored zero-extended, as the slot holds it (`Storage::narrow`).
@@ -37,7 +37,7 @@ impl WasmInstance for Emitter<'_, '_> {
         };
         let address = self.global_address(slot);
         let flags = self.flags(Region::Globals);
-        self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), flags, word, address, 0);
+        self.store_word(staged, flags, word, address, 0);
     }
 }
 
@@ -119,7 +119,7 @@ impl Emitter<'_, '_> {
             .expect("planned");
         if let Some(bits) = self.analysis.constant_vector(constant) {
             for register in registers {
-                let value = self.vector_immediate(quench_runtime::staged::machine::Staged::hand_emit(), bits);
+                let value = self.vector_immediate(staged, bits);
                 self.write_vector(register, value);
             }
             return;

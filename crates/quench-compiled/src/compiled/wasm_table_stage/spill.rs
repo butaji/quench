@@ -17,7 +17,7 @@ impl Emitter<'_, '_> {
 
     /// The word `offset` words from `address`.
     pub(super) fn load_word_at(&mut self, address: ir::Value, offset: usize) -> ir::Value {
-        self.load_word(quench_runtime::staged::machine::Staged::hand_emit(),
+        self.load_word(staged,
             Width::I64,
             MemFlagsData::trusted(),
             address,
@@ -41,12 +41,12 @@ impl Emitter<'_, '_> {
                 Kind::I32 => self.convert(Conversion::ExtendI32Unsigned, value),
                 Kind::I64 | Kind::Reference => value,
             };
-            let address = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, (offset * WORD) as i32);
-            self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), MemFlagsData::trusted(), value, address, 0);
+            let address = self.slot_address(staged, slot, (offset * WORD) as i32);
+            self.store_word(staged, MemFlagsData::trusted(), value, address, 0);
         }
         let result = (signature.params.len() * WORD) as i32;
-        let args = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, 0);
-        let out = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, result);
+        let args = self.slot_address(staged, slot, 0);
+        let out = self.slot_address(staged, slot, result);
         (args, out)
     }
 
@@ -72,7 +72,7 @@ impl Emitter<'_, '_> {
             CONTEXT_CALL_REFERENCE
         };
         let context = self.body.core.context;
-        let target = self.entry_target(quench_runtime::staged::machine::Staged::hand_emit(),
+        let target = self.entry_target(staged,
             crate::compiled::slow_paths::EngineEntry::WasmTableCallOut,
             invariant(),
             context,
@@ -82,7 +82,7 @@ impl Emitter<'_, '_> {
         let signature_index = self.constant(Width::I64, i64::from(signature_index));
         let site = self.constant(Width::I64, site as i64);
         let roots = self.root();
-        let status = self.call_words(quench_runtime::staged::machine::Staged::hand_emit(),
+        let status = self.call_words(staged,
             target,
             &[context, table, row, signature_index, site, args, out],
         );

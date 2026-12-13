@@ -18,7 +18,7 @@ impl Emitter<'_, '_> {
             block = self.body.core.builder.create_block();
             self.pending.push((block, thread));
         }
-        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), block, &[]);
+        self.goto(staged, block, &[]);
     }
 
     /// A conditional transfer from `pc`. It checks for an interrupt when
@@ -43,13 +43,13 @@ impl Emitter<'_, '_> {
         let taken = self.edge(target);
         let next = self.edge(fallthrough);
         if target >= fallthrough {
-            self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), condition, (taken, &[]), (next, &[]));
+            self.branch_if(staged, condition, (taken, &[]), (next, &[]));
             return;
         }
         let exit = self.body.core.builder.create_block();
-        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), condition, (taken, &[]), (exit, &[]));
+        self.branch_if(staged, condition, (taken, &[]), (exit, &[]));
         self.body.core.builder.switch_to_block(exit);
-        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), next, &[]);
+        self.goto(staged, next, &[]);
     }
 
     /// Whether an edge from `pc` to `target` checks for an interrupt: a back edge does, except
@@ -185,7 +185,7 @@ impl Emitter<'_, '_> {
             return;
         };
         let target = self.block(target);
-        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), target, &[]);
+        self.goto(staged, target, &[]);
     }
 
     /// Emit the instruction at `pc`; returns whether control falls through.
