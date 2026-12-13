@@ -108,6 +108,10 @@ fn residual_status(
             exec_argv.is_empty(),
             crate::aot::run_residual(path, argv.get(GUEST_ARGV_START..).unwrap_or_default()),
         ) {
+            // The differential's engagement line: this leg ran the residual program, not an engine.
+            if quench_runtime::trace::Channel::JsJit.on() {
+                eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
+            }
             return Some(ExitCode::from(status as u8));
         }
     }

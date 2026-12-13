@@ -190,18 +190,14 @@ pub(crate) use lane_unit::{CallTarget, CalleeBinding, InlinedCall};
 /// protocol is no speculation (`forced_miss::exempt`).
 #[inline(always)]
 fn unforced<T>(emit: impl FnOnce() -> T) -> T {
-    #[cfg(test)]
-    return forced_miss::exempt(emit);
-    #[cfg(not(test))]
-    emit()
+    forced_miss::exempt(emit)
 }
 /// The closed-world projection: staged rows over an AOT image's Static facts.
 pub mod closed;
 pub mod closed_code;
 pub mod closed_math;
-/// The forced-deopt switch (R26): a test arms the Nth guard `emit_js_guard` emits on this
-/// thread, which then always leaves through its exit; tests compile on the running thread.
-#[cfg(test)]
+/// The forced-deopt switch (R26): a test, or `QUENCH_DEV=force-guard=N` in a `tier-stress`
+/// process, arms the Nth guard `emit_js_guard` emits on a thread, which then always leaves.
 #[path = "compiled/forced_miss.rs"]
 pub(crate) mod forced_miss;
 pub(crate) mod object_slots;
