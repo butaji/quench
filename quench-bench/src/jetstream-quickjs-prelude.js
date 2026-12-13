@@ -153,7 +153,7 @@ const utf8 = (bytes) => {
     );
   return decodeURIComponent(escape(text));
 };
-const readFile = (file, mode) => {
+const shellReadFile = (file, mode) => {
   const location = resolve(file);
   const bytes =
     !exists(location) && exists(`${location}.z`)
@@ -182,9 +182,9 @@ globalThis.console = {
     if (!condition) printErr("Assertion failed:", ...args);
   }
 };
-globalThis.read = readFile;
-globalThis.readFile = readFile;
-globalThis.load = (file) => evaluate(readFile(file));
+globalThis.read = shellReadFile;
+globalThis.readFile = shellReadFile;
+globalThis.load = (file) => evaluate(shellReadFile(file));
 globalThis.loadString = (source) => evaluate(source);
 globalThis.runString = (source) => {
   evaluate(source);
@@ -201,7 +201,7 @@ globalThis.performance = { timeOrigin: origin, now: () => Date.now() - origin };
 globalThis.arguments = scriptArgs.slice(2);
 const driverLoad = /^load\("([^"]+)"\);$/gm;
 const driverSource = (file) =>
-  readFile(file).replace(driverLoad, (_, inner) => driverSource(inner));
+  shellReadFile(file).replace(driverLoad, (_, inner) => driverSource(inner));
 // The driver keeps the shell console even if a guest replaces the global one.
 evaluate(
   `(function (console) {\n${driverSource("cli.js")}\n})(globalThis.console);`
