@@ -20,6 +20,7 @@ mod compiler;
 mod image_link;
 mod jones;
 mod projection;
+pub(crate) use projection::run as run_image;
 mod variant;
 pub use compiler::{
     CompiledSource, CompiledSources, DeferredSourceSyntaxError, ImageHost, SourceManifest,

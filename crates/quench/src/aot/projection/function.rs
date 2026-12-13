@@ -470,6 +470,13 @@ impl Definer<'_, '_, '_> {
             _ => {}
         }
         let name = || self.module.program.atoms.get(atom as usize).unwrap_or("?").to_owned();
+        // A read or store through `null` or `undefined` raises a TypeError, which no sealed place realizes: the
+        // solve must prove the base a record.
+        let records = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Object)
+            .join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Function));
+        if !base.ty.is_subtype(records) {
+            return Err(format!("a field access of a value that may be no record (`{}`)", name()));
+        }
         let place = self
             .module
             .layouts

@@ -224,6 +224,10 @@ impl AbstractFrame {
     pub fn narrow(&mut self, register: Register, ty: Type) {
         if let Some(slot) = self.slots.get_mut(usize::from(register)) {
             if !ty.is_subtype(slot.ty) {
+                // A set of language types the test left (`!= null` on its other edge): the slot's values among them.
+                if let Some(bits) = ty.language_bits() {
+                    slot.ty = slot.ty.retain_languages(bits);
+                }
                 return;
             }
             slot.ty = ty;

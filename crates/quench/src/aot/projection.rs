@@ -64,6 +64,54 @@ pub(super) fn compile(
     }
 }
 
+/// Runs the script `entry` with `arguments` (`process.argv.slice(2)`) as its image: the process becomes the image
+/// (`exec`), so this returns only where the projection refuses the script (`None`: the engine runs it) or the image
+/// cannot start. The image is linked once per object into the cache directory, which later runs reuse.
+pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
+    use std::os::unix::process::CommandExt;
+    let target = quench_runtime::vm::jit_backend::NativeTarget::host();
+    let (owned, at) = (entry.to_path_buf(), target.clone());
+    let object = std::thread::Builder::new()
+        .name("quench-residual".into())
+        .stack_size(quench_runtime::WORKER_STACK_SIZE)
+        .spawn(move || program_object(&owned, &at, false))
+        .ok()?
+        .join()
+        .ok()?
+        .ok()?;
+    let image = cached_image(&object).ok()?;
+    if quench_runtime::trace::Channel::JsJit.on() {
+        // The differential's engagement line: this run is the image's, not an engine's.
+        eprintln!("QUENCH_TIER_EVENTS {{\"residual\":1}}");
+    }
+    let failed = std::process::Command::new(&image).args(arguments).exec();
+    eprintln!("quench: the image {} could not start: {failed}", image.display());
+    None
+}
+
+/// The image of `object`, linked into the cache directory under the object's digest unless a run linked it before.
+fn cached_image(object: &[u8]) -> Result<std::path::PathBuf, String> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    object.hash(&mut hasher);
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    let directory = base.join("quench").join("images");
+    let image = directory.join(format!("{:016x}-{}", hasher.finish(), object.len()));
+    if image.is_file() {
+        return Ok(image);
+    }
+    let work = directory.join(format!("work-{}", std::process::id()));
+    std::fs::create_dir_all(&work).map_err(|error| error.to_string())?;
+    let staged = work.join("image");
+    let linked = super::image_link::link_object(object, &staged, &work)
+        .and_then(|()| std::fs::rename(&staged, &image).map_err(|error| error.to_string()));
+    let _ = std::fs::remove_dir_all(&work);
+    linked.map(|()| image)
+}
+
 /// The dynamic code one of `files` runs (`ResidualProgram::dynamic_code`), with the file that runs it.
 pub(super) fn dynamic_code<'p>(files: impl IntoIterator<Item = &'p Path>) -> Option<String> {
     files.into_iter().find_map(|file| {

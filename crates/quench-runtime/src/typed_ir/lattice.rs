@@ -111,6 +111,49 @@ impl Type {
     #[cfg(test)]
     pub(crate) const TYPEOF_INDEX: Self = Self(TypeKind::Language(1 << (u16::BITS - 1)));
 
+    /// The values of this type whose language type is among `bits`: what a test that excluded the
+    /// other language types (a `!= null` that went the other way) leaves of it.
+    pub fn retain_languages(self, bits: u16) -> Self {
+        let object = bits & language_bit(ValueType::Object) != 0;
+        let kept = |nullish: u16| nullish & bits;
+        match self.0 {
+            TypeKind::Language(kinds) => Self(TypeKind::Language(kinds & bits)),
+            TypeKind::Int(_) if bits & language_bit(ValueType::Number) != 0 => self,
+            TypeKind::DirectObjectFamily if object => self,
+            TypeKind::NullableDirectObjectFamily(nullish) if object => match kept(nullish) {
+                0 => Self(TypeKind::DirectObjectFamily),
+                nullish => Self(TypeKind::NullableDirectObjectFamily(nullish)),
+            },
+            TypeKind::DirectObjectShape { shape, nullish } if object => {
+                Self(TypeKind::DirectObjectShape { shape, nullish: kept(nullish) })
+            }
+            TypeKind::FunctionIdentity(_) | TypeKind::FunctionBody(_)
+                if bits & language_bit(ValueType::Function) != 0 =>
+            {
+                self
+            }
+            _ => Self(TypeKind::Language(0)),
+        }
+    }
+
+    /// The language types this one's language types leave out, where it is a set of them.
+    #[inline(always)]
+    pub const fn complement_languages(self) -> Self {
+        match self.0 {
+            TypeKind::Language(kinds) => Self(TypeKind::Language(!kinds)),
+            _ => Self::ANY,
+        }
+    }
+
+    /// The bits of this type where it is a set of language types.
+    #[inline(always)]
+    pub const fn language_bits(self) -> Option<u16> {
+        match self.0 {
+            TypeKind::Language(kinds) => Some(kinds),
+            _ => None,
+        }
+    }
+
     #[inline(always)]
     pub const fn language(kind: ValueType) -> Self {
         Self(TypeKind::Language(language_bit(kind)))
