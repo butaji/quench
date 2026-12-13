@@ -19,7 +19,7 @@ pub(super) fn part(stencil: &'static Stencil, holes: [u64; HOLES], exits: Vec<Ex
     }
 }
 
-pub fn spill_part(place: Place, register: Register) -> Result<CallPart, String> {
+pub fn spill_part(place: Place, register: Register) -> Result<CallPart, Refusal> {
     let row = numeric::Row {
         kind: Kind::Spill,
         dst: Place::Mem,
@@ -28,15 +28,15 @@ pub fn spill_part(place: Place, register: Register) -> Result<CallPart, String> 
         speculate: false,
     };
     Ok(part(
-        numeric::stencil(row)?,
+        numeric::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
         padded_holes([slot(register)]),
         Vec::new(),
     ))
 }
 
-pub fn reload_part(place: Place, register: Register) -> Result<CallPart, String> {
+pub fn reload_part(place: Place, register: Register) -> Result<CallPart, Refusal> {
     Ok(part(
-        call::stencil(CallRow::Reload(place))?,
+        call::stencil(CallRow::Reload(place)).map_err(|_| Refusal::Unlowered(None))?,
         padded_holes([slot(register)]),
         Vec::new(),
     ))
@@ -47,9 +47,9 @@ pub(super) fn helper_part(
     call_pc: u32,
     helper: HelperPlace,
     packed: Option<[u64; 2]>,
-) -> Result<CallPart, String> {
+) -> Result<CallPart, Refusal> {
     let (address, symbols) = match helper {
-        HelperPlace::Address(0) => return Err("call: no helper address".to_string()),
+        HelperPlace::Address(0) => return Err(Refusal::NoHelper),
         HelperPlace::Address(address) => (address as u64, NO_SYMBOLS),
         HelperPlace::Symbol(helper) => (
             0,
@@ -68,6 +68,6 @@ pub(super) fn helper_part(
         holes[HelperHole::PackedFirst as usize] = first;
         holes[HelperHole::PackedImm as usize] = imm;
     }
-    let row = part(call::stencil(kind)?, holes, exits);
+    let row = part(call::stencil(kind).map_err(|_| Refusal::Unlowered(None))?, holes, exits);
     Ok(CallPart { symbols, ..row })
 }

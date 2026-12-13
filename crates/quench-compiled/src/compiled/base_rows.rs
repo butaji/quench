@@ -372,12 +372,14 @@ impl HeapRow {
 }
 
 /// The stencil of `row`, built at compile time by rustc; a row the library lacks declines the region.
-pub fn stencil(row: HeapRow) -> Result<&'static Stencil, String> {
+pub fn stencil(row: HeapRow) -> Result<&'static Stencil, crate::compiled::Refusal> {
     static TABLE: quench_bjit::rustc::Memo<library::HeapCode> = std::sync::OnceLock::new();
     let code = row.code();
+    // `memoized` builds in String errors (quench-bjit); the library lacking the row is the only build failure here.
     quench_bjit::rustc::memoized(&TABLE, code, || {
         quench_bjit::rustc::stencil(&library::heap_name(code))
             .ok_or_else(|| format!("no stencil row {row:?}"))
     })
+    .map_err(|_| crate::compiled::Refusal::Unlowered(None))
 }
 

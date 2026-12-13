@@ -346,11 +346,12 @@ impl LoopTier {
     /// code at once.
     fn start(
         &mut self,
-        started: Option<crate::compiled::PendingOsrRegion>,
+        started: Result<crate::compiled::PendingOsrRegion, crate::compiled::Refusal>,
         vm: &mut Vm,
         site: &LoopSite,
     ) {
         self.pending = started
+            .ok()
             .filter(|pending| {
                 let (mut facts, programs) = vm.fact_watch();
                 pending.watch(&mut facts, programs)

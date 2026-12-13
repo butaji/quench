@@ -2,6 +2,7 @@
 //! (`exit_targets`), and the exit stubs and their routines written behind the rows (`exit_addresses`).
 
 use super::*;
+use crate::compiled::Refusal;
 use quench_bjit::{EXIT_STUB_LEN, exit_stub};
 
 /// A leave row of the cold area, behind the body: what it returns and what it writes back first.
@@ -35,14 +36,14 @@ pub struct Leaves(pub Vec<(Leave, Stencil)>);
 impl Leaves {
     /// The leave rows every link starts with, and the index of the failed entry's (nothing to
     /// write back).
-    pub fn open(layout: &Layout) -> Result<(Self, usize), String> {
+    pub fn open(layout: &Layout) -> Result<(Self, usize), Refusal> {
         let mut leaves = Self(Vec::new());
         let failed = leaves.index(layout, Leave::Word(crate::compiled::LaneExit::Entry.word()))?;
         Ok((leaves, failed))
     }
 
     /// The index of `leave` among the rows, which it joins if it is new.
-    pub fn index(&mut self, layout: &Layout, leave: Leave) -> Result<usize, String> {
+    pub fn index(&mut self, layout: &Layout, leave: Leave) -> Result<usize, Refusal> {
         if let Some(found) = self.0.iter().position(|(candidate, _)| *candidate == leave) {
             return Ok(found);
         }
@@ -57,7 +58,9 @@ impl Leaves {
             Leave::Word(word) => {
                 leave_row(leave_chain(&[], &[], ending.tails().0, ending.holes(word))?)
             }
-            Leave::Status => routine(call::LEAVE_STATUS)?.clone(),
+            Leave::Status => routine(call::LEAVE_STATUS)
+                .map_err(|_| Refusal::Unlowered(None))?
+                .clone(),
             Leave::Return { pc, slot } => {
                 let status = u64::from(crate::compiled::LANE_BODY_RETURNED);
                 leave_row(leave_chain(
@@ -85,7 +88,7 @@ fn routine_index(
     layout: &Layout,
     routines: &mut Vec<(Vec<Pin>, Vec<Pin>, Vec<u8>)>,
     pc: u32,
-) -> Result<usize, String> {
+) -> Result<usize, Refusal> {
     let (ints, floats) = layout.live_pinned(pc);
     if let Some(found) = routines
         .iter()
@@ -106,7 +109,7 @@ pub fn exit_targets(
     body: &[&Planned],
     (entry, leaf_base): (usize, usize),
     leaves: &mut Leaves,
-) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), String> {
+) -> Result<(Vec<Vec<Target>>, Vec<Vec<u8>>), Refusal> {
     let mut routines = Vec::new();
     let mut targets = Vec::with_capacity(body.len());
     for (at, row) in body.iter().enumerate() {
@@ -136,9 +139,9 @@ pub fn exit_targets(
 }
 
 /// Writes the exit stub of `pc` at `at`: it pushes the PC and jumps to the routine at `routine_at`.
-fn write_stub(code: &mut [u8], at: usize, pc: u32, routine_at: usize) -> Result<(), String> {
+fn write_stub(code: &mut [u8], at: usize, pc: u32, routine_at: usize) -> Result<(), Refusal> {
     let stub = exit_stub(pc, routine_at as i64 - at as i64)
-        .map_err(|error| format!("exit stub: {error:?}"))?;
+        .map_err(|_| Refusal::Layout)?;
     code[at..at + EXIT_STUB_LEN].copy_from_slice(&stub);
     Ok(())
 }
@@ -166,7 +169,7 @@ pub fn exit_addresses(
     (rows_at, starts): (usize, &[usize]),
     mut at: usize,
     (exits, routine_at): (&[Vec<Target>], &[usize]),
-) -> Result<(Vec<Vec<usize>>, usize), String> {
+) -> Result<(Vec<Vec<usize>>, usize), Refusal> {
     let base = code.as_ptr() as usize;
     let mut addresses: Vec<Vec<usize>> = Vec::with_capacity(exits.len());
     for row_exits in exits {

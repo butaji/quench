@@ -62,7 +62,7 @@ impl Vm {
         inputs: &FoldedInputs,
         (function, registers): (u32, u16),
         generic: &[LaneExit],
-    ) -> Result<Body, String> {
+    ) -> Result<Body, crate::compiled::Refusal> {
         let folds = inputs.folds;
         let reads = |site: u16| self.native_field_read_descriptors(site);
         let instanceofs = |pc: usize| self.instanceof_at(&inputs.site.constructors, pc);
@@ -136,7 +136,7 @@ impl Vm {
         known: Known<'_>,
         inputs: &FoldedInputs,
         generic: &[LaneExit],
-    ) -> Result<Body, String> {
+    ) -> Result<Body, crate::compiled::Refusal> {
         let speculated = widened(generic);
         let typed = self.typed_element_kinds(function, &inputs.region);
         // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result

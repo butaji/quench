@@ -1,5 +1,6 @@
 use super::super::declared::EntryGuard;
 use super::*;
+use crate::compiled::Refusal;
 
 /// An entry row: its stencil and hole values, and where its miss goes. A Number guard's miss is its
 /// taken successor; a declared test's (`Heap::Declared`) is its exit 0. Either leaves to the failed entry.
@@ -73,7 +74,7 @@ fn number_guard(
     dst: Place,
     offset: u64,
     register: Register,
-) -> Result<EntryRow, String> {
+) -> Result<EntryRow, Refusal> {
     let row = |kind| numeric::Row {
         kind,
         dst,
@@ -82,14 +83,18 @@ fn number_guard(
         speculate: true,
     };
     let unbox = match dst {
-        Place::Pin(_) => Some(numeric::stencil(row(Kind::UnboxInt))?),
-        Place::PinF(_) => Some(numeric::stencil(row(Kind::Unbox))?),
+        Place::Pin(_) => Some(
+            numeric::stencil(row(Kind::UnboxInt)).map_err(|_| Refusal::Unlowered(None))?,
+        ),
+        Place::PinF(_) => Some(
+            numeric::stencil(row(Kind::Unbox)).map_err(|_| Refusal::Unlowered(None))?,
+        ),
         _ => None,
     };
     let int32 = dst.holds_int32();
     let guarded = (kind == Kind::Guard).then_some(register);
     Ok(EntryRow {
-        stencil: numeric::stencil(row(kind))?,
+        stencil: numeric::stencil(row(kind)).map_err(|_| Refusal::Unlowered(None))?,
         holes: padded_holes(if kind == Kind::TagInit {
             [offset, 0, 0]
         } else {
@@ -115,7 +120,7 @@ pub fn entry_rows(
     layout: &Layout,
     entered: &[usize],
     at: usize,
-) -> Result<Vec<EntryRow>, String> {
+) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     if let Some(realm) = layout.realm {
         let row = HeapRow {
@@ -126,7 +131,7 @@ pub fn entry_rows(
             entry: false,
         };
         rows.push(EntryRow {
-            stencil: base_rows::stencil(row)?,
+            stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
             holes: padded_holes([0, realm.offset, realm.global]),
             declared: false,
             number: None,
@@ -144,7 +149,7 @@ pub fn entry_rows(
 
 /// The entry rows of the body's Number webs: the pinned int32 and double webs the entry holds, and the frame slots
 /// (`number_guard`), and the entered webs the entry reads as guarded.
-fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, String> {
+fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = pin_rows(layout, entered)?;
     rows.extend(slot_rows(layout, entered)?);
     rows.extend(memory_rows(layout, entered, at)?);
@@ -152,7 +157,7 @@ fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<Entr
 }
 
 /// The guards of the entered pinned integer and float homes, in pin order.
-fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, String> {
+fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for (pin, web) in layout
         .homes
@@ -184,7 +189,7 @@ fn pin_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, String>
 }
 
 /// The guards, or tag initialisers for the unentered ones, of the body's integer slot homes.
-fn slot_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, String> {
+fn slot_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for web in &layout.homes.slots {
         let live = entered.contains(&usize::from(*web));
@@ -199,7 +204,7 @@ fn slot_rows(layout: &Layout, entered: &[usize]) -> Result<Vec<EntryRow>, String
 }
 
 /// The guards of the entered memory homes that the body's entry reads check at `at`.
-fn memory_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, String> {
+fn memory_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for web in entered.iter().map(|web| *web as Register) {
         if layout.homes.place(web) == Place::Mem
@@ -225,14 +230,14 @@ fn home_slot(layout: &Layout, web: Register) -> u64 {
 
 /// The entry rows of the body's objects: the declared guards, the prototypes and shapes it checks, its stores word, and the
 /// captured identities it tests.
-fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
+fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = guard_object_rows(layout)?;
     rows.extend(stores_identity_rows(layout)?);
     Ok(rows)
 }
 
 /// The declared guards of the body's parameters, then the prototype and shape receivers it checks.
-fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
+fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     for EntryGuard {
         register,
@@ -267,7 +272,7 @@ fn guard_object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
 }
 
 /// The stores word the body's entry tests, when its stores are admitted, then the captured identities it tests.
-fn stores_identity_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
+fn stores_identity_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
     if layout.stores {
         rows.push(object_row(Heap::Stores, [0, 0, 0])?);
@@ -282,7 +287,7 @@ fn stores_identity_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
 }
 
 /// A declared object test's entry row: a heap row of `heap` over its memory holes `holes`, which leaves to the failed entry.
-fn object_row<const N: usize>(heap: Heap, holes: [u64; N]) -> Result<EntryRow, String> {
+fn object_row<const N: usize>(heap: Heap, holes: [u64; N]) -> Result<EntryRow, Refusal> {
     let row = HeapRow {
         heap,
         dst: Place::Mem,
@@ -291,7 +296,7 @@ fn object_row<const N: usize>(heap: Heap, holes: [u64; N]) -> Result<EntryRow, S
         entry: false,
     };
     Ok(EntryRow {
-        stencil: base_rows::stencil(row)?,
+        stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
         holes: padded_holes(holes),
         declared: true,
         number: None,

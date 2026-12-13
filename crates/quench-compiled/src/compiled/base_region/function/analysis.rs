@@ -43,7 +43,7 @@ pub(super) fn analyse(
     ctx: &Proofs<'_>,
     rows: Vec<Decoded>,
     (prototypes, shapes): (&[ClassProto], &[ShapeProto]),
-) -> Result<Analysed, String> {
+) -> Result<Analysed, Refusal> {
     let (kinds, reprs, homes, webs, mut decoded) = decode_rows(ctx, rows);
     let stores = prove(ctx, (prototypes, shapes), &homes, &mut decoded);
     check_interpreted(ctx, &decoded)?;
@@ -126,19 +126,17 @@ pub(super) fn prove(
 }
 
 /// A region that interprets a row in its loop is an error.
-pub(super) fn check_interpreted(ctx: &Proofs<'_>, decoded: &[Decoded]) -> Result<(), String> {
+pub(super) fn check_interpreted(ctx: &Proofs<'_>, decoded: &[Decoded]) -> Result<(), Refusal> {
     if ctx.ending == Ending::Region
         && let Some(generic) = decoded
             .iter()
             .enumerate()
             .find(|(k, row)| ctx.reached.contains(*k) && interprets(row))
     {
-        return Err(format!(
-            "interprets in the loop: row {} {:?} origin {:?}",
-            generic.0,
-            generic.1.step,
-            ctx.stitched.origins.get(generic.0)
-        ));
+        return Err(Refusal::Interprets(match ctx.stitched.origins.get(generic.0) {
+            Some(Origin::Caller(pc)) => ctx.function.instructions().nth(*pc as usize).map(|i| i.op()),
+            _ => None,
+        }));
     }
     Ok(())
 }
@@ -170,14 +168,14 @@ pub(super) fn reached_rows(
     span: &Span,
     ending: Ending,
     helpers: LaneHelpers,
-) -> Result<(Vec<Decoded>, Bits), String> {
+) -> Result<(Vec<Decoded>, Bits), Refusal> {
     let reached = reachable(span, stitched_rows)?;
     // An image body covers every function of its program: one whose first record leaves runs it in the lane's interpreter.
     if ending == Ending::Body
         && stitched_rows[0].step == Some(Step::Leave)
         && helpers != LaneHelpers::Ahead
     {
-        return Err("first instruction leaves".to_string());
+        return Err(Refusal::Control);
     }
     let rows = std::mem::take(stitched_rows)
         .into_iter()

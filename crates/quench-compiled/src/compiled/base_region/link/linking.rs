@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled::Refusal;
 
 /// The branch target of each part, in part order (see `branch_target`).
 pub(super) fn branch_targets(
@@ -8,7 +9,7 @@ pub(super) fn branch_targets(
     parts: &[Part],
     n: usize,
     g: usize,
-) -> Result<Vec<Option<usize>>, String> {
+) -> Result<Vec<Option<usize>>, Refusal> {
     parts
         .iter()
         .map(|part| branch_target(layout, leaves, starts, *part, n, g))
@@ -21,7 +22,7 @@ pub(super) fn link_stubs(
     planned: &[Planned],
     g: usize,
     starts: &[usize],
-) -> Result<Vec<Stub>, String> {
+) -> Result<Vec<Stub>, Refusal> {
     if layout.ending == Ending::Region {
         resume_stubs(layout, planned, (g, starts))
     } else {
@@ -35,7 +36,7 @@ pub(super) fn place_proven<'a>(
     rows: &mut Vec<Placed<'a>>,
     holes: &'a [[u64; HOLES]],
     proven_at: usize,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     if let Some(proven) = proven {
         proven.place(rows, holes, proven_at)?;
     }
@@ -55,7 +56,7 @@ pub(super) fn place_linked(
     rows: &[Placed],
     jumps: &[Jump],
     (failed_row, proven_row): (usize, usize),
-) -> Result<Linked, String> {
+) -> Result<Linked, Refusal> {
     let exits = row_exits(entry, body_exits, leaves, stubs, proven, failed_row);
     debug_assert_eq!(exits.len(), rows.len());
     let mut symbols = vec![NO_SYMBOLS; entry.len()];

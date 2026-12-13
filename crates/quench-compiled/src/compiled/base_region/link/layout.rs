@@ -2,6 +2,7 @@
 //! list a leave writes back (`spill_list`).
 
 use super::*;
+use crate::compiled::Refusal;
 use quench_runtime::bitset::BitSet;
 
 /// What the linker needs of the region: its span, the registers live at a row, and the entry
@@ -133,7 +134,7 @@ impl Layout<'_> {
     }
 
     /// The routine a row's exit stub jumps to: it writes the registers `spills` names back and returns the PC the stub pushed.
-    pub fn routine(&self, spills: &[(Place, Register)]) -> Result<Vec<u8>, String> {
+    pub fn routine(&self, spills: &[(Place, Register)]) -> Result<Vec<u8>, Refusal> {
         leave_chain(spills, &[], self.ending.tails().1, self.ending.holes(0))
     }
 }

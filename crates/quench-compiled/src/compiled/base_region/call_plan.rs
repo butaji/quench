@@ -50,6 +50,7 @@ use super::super::direct_callee::DirectCallee;
 use super::super::{LaneHelper, LaneHelpers};
 use super::{Exit, NO_SYMBOLS, SLOT, Symbolic};
 use crate::aot_image::Symbol;
+use crate::compiled::Refusal;
 use builtin::BuiltinCall;
 pub use chain::ChainRead;
 use chain::chained_reads;
@@ -275,16 +276,14 @@ fn argument_places(plan: &CallPlan) -> [u8; PLACED_ARGUMENTS] {
 /// A call of the builtin's arity whose callee is that builtin declines the region: the interpreter runs the call in
 /// place (`lane_call_in_place`), and with the call inside it the region measured slower than the interpreter
 /// (TOD-2211). Any other call is planned as it is.
-fn decline_builtin(shape: &CallShape, builtin: Option<BuiltinCall>) -> Result<(), String> {
+fn decline_builtin(shape: &CallShape, builtin: Option<BuiltinCall>) -> Result<(), Refusal> {
     let Some(BuiltinCall { row }) = builtin else {
         return Ok(());
     };
     if shape.form != CallForm::Plain || shape.returning || shape.argc != row.arguments() {
         return Ok(());
     }
-    Err(format!(
-        "the builtin call {row:?} runs in place in the interpreter"
-    ))
+    Err(Refusal::Unlowered(None))
 }
 
 /// The chain of a helper step at `pc` (any instruction whose operation the helper runs in place):
@@ -295,7 +294,7 @@ pub fn plan_step(
     packed: Option<[u64; 2]>,
     spills: &[(Place, Register)],
     reloads: &[(Place, Register)],
-) -> Result<Vec<CallPart>, String> {
+) -> Result<Vec<CallPart>, Refusal> {
     let mut parts = spills
         .iter()
         .map(|&(place, register)| spill_part(place, register))
@@ -325,7 +324,7 @@ fn direct_parts(
     plan: &CallPlan,
     choices: Vec<(Choice, &DirectFacts)>,
     arguments: [u8; PLACED_ARGUMENTS],
-) -> Result<Vec<(CallPart, Pinned<CallRecord>)>, String> {
+) -> Result<Vec<(CallPart, Pinned<CallRecord>)>, Refusal> {
     let mut directs = Vec::new();
     for (_, facts) in choices
         .into_iter()
@@ -359,7 +358,7 @@ fn push_direct_rows(
 
 /// The spills of the call, then its read of the method's entry when a direct row stands (`direct_count` rows). A miss
 /// takes the helper row behind the direct rows, as a refused direct call does: the spills ran, so the frame is canonical.
-fn leading_parts(plan: &CallPlan, direct_count: usize) -> Result<Vec<CallPart>, String> {
+fn leading_parts(plan: &CallPlan, direct_count: usize) -> Result<Vec<CallPart>, Refusal> {
     let mut parts = Vec::new();
     let read = plan.read.filter(|_| direct_count > 0);
     for &(place, register) in plan.spills {
@@ -382,7 +381,7 @@ fn leading_parts(plan: &CallPlan, direct_count: usize) -> Result<Vec<CallPart>, 
 /// holds one direct row per callee it reached, latest first: each refuses another callee to the next
 /// (NEXT), the last to the helper row, so a site alternating between known callees calls each by its
 /// entry, as the interpreter's own link does, and only an unknown one takes the helper.
-pub fn plan_call(plan: &CallPlan) -> Result<CallChain, String> {
+pub fn plan_call(plan: &CallPlan) -> Result<CallChain, Refusal> {
     if let Some(chain) = chained_reads(plan)? {
         return Ok(chain);
     }

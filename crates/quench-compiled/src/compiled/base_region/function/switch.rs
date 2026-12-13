@@ -60,8 +60,8 @@ pub fn switch_run(
     pc: u32,
     row: &Decoded,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
-    let selector = row.a.ok_or("switch: no selector")?;
+) -> Result<Planned, Refusal> {
+    let selector = row.a.ok_or(Refusal::NoPlan(None))?;
     let targets: Vec<Option<u32>> = (0..=row.hole as usize)
         .map(|slot| {
             rows.get(pc as usize + 1 + slot)

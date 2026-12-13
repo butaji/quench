@@ -1,4 +1,5 @@
 use super::*;
+use crate::compiled::Refusal;
 
 /// The plan of a number row: a jump that polls the interrupt on a backward edge, or the chosen arithmetic row.
 pub(super) fn number_plan(
@@ -7,7 +8,7 @@ pub(super) fn number_plan(
     pc: u32,
     (general, variant, helpers): (bool, Variant, LaneHelpers),
     [(dst, dst_hole), (a, a_hole), (b, b_hole)]: [(Place, u64); 3],
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let polls = decoded.target.is_some_and(|target| target <= pc) && decoded.kind == Kind::Jump;
     let kind = if polls {
         layout.ending.poll()
@@ -77,7 +78,7 @@ pub(super) fn concat_run(
     pc: u32,
     fast: Planned,
     helpers: LaneHelpers,
-) -> Result<Planned, String> {
+) -> Result<Planned, Refusal> {
     let slow = steps::plan_helper(layout, pc, decoded, (concat_miss(decoded), helpers))?;
     let slow_parts = 1 + slow.pre.len() + slow.post.len();
     let mut over = steps::branches::jump_to(pc + 1)?;
