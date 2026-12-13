@@ -15,6 +15,7 @@ members = [
     "crates/quench-runtime",
     "crates/quench-runtime-intl",
     "crates/quench-runtime-engine",
+    "crates/quench-compiled",
     "crates/quench-layers",
     "crates/quench-stack",
     "crates/quench-tier-corpus",
@@ -76,6 +77,9 @@ codegen-units = 256
 [profile.dev.package.quench-runtime-engine]
 codegen-units = 1024
 
+[profile.dev.package.quench-compiled]
+codegen-units = 1024
+
 # The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
 # (JetStream 3, 2 interleaved rounds, 2026-11-07: thin -3.7% no-JIT, -1.0% JIT, RSS +1-2%),
 # and target-cpu=x86-64-v3 measured within noise (-0.4% no-JIT, +1.8% JIT), so the binary
@@ -126,6 +130,9 @@ strip = "none"
 # its 411 modules: merged into 256 units, a staged edit redid 252 of them (887 s at -j2). One unit per module keeps an
 # edit to the units whose modules inline the edited code.
 [profile.experiment.package.quench-runtime-engine]
+codegen-units = 1024
+
+[profile.experiment.package.quench-compiled]
 codegen-units = 1024
 
 [profile.aot-compact]

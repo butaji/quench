@@ -15,16 +15,17 @@ test-support = ["intl", "tzdb", "wasm"]
 default = ["jit", "native-execution", "intl", "tzdb", "wasm"]
 # The same features as quench-runtime's, which quench-layers enables together with the core's.
 lane = ["quench-runtime/lane"]
-jit = ["lane", "quench-runtime/jit"]
+jit = ["lane", "quench-runtime/jit", "quench-compiled/jit"]
 intl = ["quench-runtime/intl"]
 tzdb = ["quench-runtime/tzdb"]
 wasm = ["quench-runtime/wasm"]
-native-execution = ["quench-runtime/native-execution"]
-tier-stress = ["quench-runtime/tier-stress"]
+native-execution = ["quench-runtime/native-execution", "quench-compiled/native-execution"]
+tier-stress = ["quench-runtime/tier-stress", "quench-compiled/tier-stress"]
 
 [dependencies]
 quench-runtime = { path = "../quench-runtime", default-features = false }
 quench-macros = { path = "../quench-macros" }
+quench-compiled = { path = "../quench-compiled", default-features = false }
 quench-bjit = { path = "../quench-bjit" }
 quench-stack = { path = "../quench-stack" }
 oxc_ast = { workspace = true }

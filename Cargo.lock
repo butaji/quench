@@ -2176,6 +2176,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "quench-compiled"
+version = "0.1.0"
+dependencies = [
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-module",
+ "cranelift-object",
+ "libc",
+ "object",
+ "oxc_ast",
+ "quench-bjit",
+ "quench-macros",
+ "quench-regexp",
+ "quench-runtime",
+ "rustc-hash",
+ "smallvec",
+ "wasmparser",
+]
+
+[[package]]
 name = "quench-fuzz"
 version = "0.1.0"
 dependencies = [
@@ -2333,6 +2353,7 @@ dependencies = [
  "object",
  "oxc_ast",
  "quench-bjit",
+ "quench-compiled",
  "quench-macros",
  "quench-regexp",
  "quench-runtime",
