@@ -6,7 +6,6 @@
 //! (`record_kind`, `set_record_row`), through the header word just in front of it.
 
 use super::*;
-use crate::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 
 /// The right to change what a lane record runs. Residual code changes only by a rewrite: the
 /// engine's rewrite module (`dispatch_fast::rewrite`) and the runtime's own retirements
@@ -29,8 +28,8 @@ impl RowAuthority {
 /// The runtime's rewrites: the retirements a lane view makes of its own rows.
 pub(crate) const RUNTIME_REWRITES: RowAuthority = RowAuthority(());
 
-/// The name of a row: its definition and the const parameters of its instance, hashed
-/// (`RowKind::of`). Two rows with one kind are one row.
+/// The name of a row: the combinator it is, packed with the const parameters of its instance
+/// (`RowKind::of`, `row_images`). Two rows with one kind are one row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RowKind(pub u64);
 
@@ -49,14 +48,12 @@ impl RowKind {
     }
 
     const fn of_bytes(name: &[u8], params: &[u64]) -> RowKind {
-        let mut hash = fnv_bytes(FNV_OFFSET_BASIS, name);
-        let mut p = 0;
-        while p < params.len() {
-            hash = fnv_bytes(hash, &params[p].to_le_bytes());
-            p += 1;
-        }
-        // The low bit set keeps every row's kind apart from `NONE`.
-        RowKind(hash | 1)
+        RowKind(super::row_images::image_of(name, params).word())
+    }
+
+    /// The combinator this row is (`row_images`): what its record composes, as data.
+    pub const fn image(self) -> quench_rows::RowImage {
+        quench_rows::RowImage::of(self.0)
     }
 }
 

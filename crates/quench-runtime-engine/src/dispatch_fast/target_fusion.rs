@@ -31,13 +31,13 @@ pub(super) fn target_run_holds<const PREFIX: u16, const COPY: u16, const TEST: u
     after: &dyn Fn(usize) -> RowKind,
 ) -> bool {
     if const { PREFIX == quench_runtime::staged::NO_LINK } {
-        lane_frame::plain_row::<TEST>(target)
+        lane_frame::plain_row(target, TEST)
     } else if const { COPY == quench_runtime::staged::NO_LINK } {
-        lane_frame::plain_row::<PREFIX>(target) && lane_frame::plain_row::<TEST>(after(1))
+        lane_frame::plain_row(target, PREFIX) && lane_frame::plain_row(after(1), TEST)
     } else {
-        lane_frame::plain_row::<PREFIX>(target)
-            && lane_frame::plain_row::<COPY>(after(1))
-            && lane_frame::plain_row::<TEST>(after(COPY_RUN_TEST))
+        lane_frame::plain_row(target, PREFIX)
+            && lane_frame::plain_row(after(1), COPY)
+            && lane_frame::plain_row(after(COPY_RUN_TEST), TEST)
     }
 }
 
@@ -286,7 +286,7 @@ fn fuse_back_edge(
     records: &mut [RecordDraft],
     jump: usize,
     target: usize,
-    pairs: &[(fn(RowKind) -> bool, [TargetForm; 12]); 3],
+    pairs: &[(u16, [TargetForm; 12]); 3],
     lone: &[TargetForm],
     lone_copy: &[TargetForm],
     osr_loop: bool,
@@ -297,26 +297,23 @@ fn fuse_back_edge(
         return;
     };
     let first = records[head].kind();
-    if let Some((_, forms)) = pairs.iter().find(|(first_row, _)| first_row(first)) {
+    if let Some((_, forms)) = pairs.iter().find(|(op, _)| plain_row(first, *op)) {
         fuse_pair_back_edge(records, head, jump, target, forms, osr_loop);
         return;
     }
     // The window pair (`fuse_rows`' `window_pairs`) whose first row is a window local's stores before a jump: leave its jump.
-    if lane_frame::is_window_row::<{ quench_runtime::staged::FUSED_ROWS[WINDOW_STORE_PAIR].0 }>(
-        first,
-    ) {
+    if lane_frame::is_window_row(first, quench_runtime::staged::FUSED_ROWS[WINDOW_STORE_PAIR].0) {
         return;
     }
     fuse_lone_back_edge(records, jump, target, lone, lone_copy);
 }
 
-/// The back edge pairs (`FUSED_ROWS` entries 31, 32 and 37), each with its first row's test and its `FUSED_TARGET` forms.
-fn back_edge_pairs() -> [(fn(RowKind) -> bool, [TargetForm; 12]); 3] {
+/// The back edge pairs (`FUSED_ROWS` entries 31, 32 and 37), each with its first row's opcode and its `FUSED_TARGET` forms.
+fn back_edge_pairs() -> [(u16, [TargetForm; 12]); 3] {
     macro_rules! pair {
         ($pair:literal) => {
             (
-                (|kind| plain_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }>(kind))
-                    as fn(RowKind) -> bool,
+                quench_runtime::staged::FUSED_ROWS[$pair].0,
                 pair_target_forms::<
                     { quench_runtime::staged::FUSED_ROWS[$pair].0 },
                     { quench_runtime::staged::FUSED_ROWS[$pair].1 },
@@ -374,7 +371,7 @@ fn fuse_pair_back_edge(
     forms: &[TargetForm],
     osr_loop: bool,
 ) {
-    let latch = osr_loop && plain_row::<{ quench_runtime::staged::MOVE_ROW }>(records[head].kind());
+    let latch = osr_loop && plain_row(records[head].kind(), quench_runtime::staged::MOVE_ROW);
     if latch {
         return;
     }
@@ -400,15 +397,15 @@ pub(super) fn target_test_word<'a>(
         COMPARE_JUMP_ROW as TEST, FUSED_TARGET_COPY_ROWS as C, FUSED_TARGET_PREFIX_ROWS as P,
     };
     let passes = |kind: RowKind| {
-        plain_row::<{ P[0] }>(kind)
-            || plain_row::<{ P[1] }>(kind)
-            || plain_row::<{ P[LAST_PREFIX_ROW] }>(kind)
-            || plain_row::<{ C[0] }>(kind)
+        plain_row(kind, P[0])
+            || plain_row(kind, P[1])
+            || plain_row(kind, P[LAST_PREFIX_ROW])
+            || plain_row(kind, C[0])
     };
     let test = (0..TEST_RUN_RECORDS)
         .map_while(&run)
         .find(|(kind, _)| !passes(*kind))
-        .filter(|(kind, _)| plain_row::<TEST>(*kind))
+        .filter(|(kind, _)| plain_row(*kind, TEST))
         .map(|(_, record)| record);
     test.and_then(lane_frame::ComparisonCode::target)
         .map_or(0, |cmp| {

@@ -32,8 +32,8 @@ pub(super) fn chain_link_raw(
 /// plain increment and element read rows (`plain_row`), at any flag. Neither jumps nor calls, and a
 /// jump row or a call row never matches these two opcodes' plain rows.
 fn passed_row(kind: RowKind) -> bool {
-    plain_row::<{ quench_runtime::staged::INC_DEC_ROW }>(kind)
-        || plain_row::<{ quench_runtime::staged::ELEMENT_READ_ROW }>(kind)
+    plain_row(kind, quench_runtime::staged::INC_DEC_ROW)
+        || plain_row(kind, quench_runtime::staged::ELEMENT_READ_ROW)
 }
 
 /// The jump targets of a function's decoded instructions, where it has raw results (`raw_results`: no handler in the
@@ -135,7 +135,7 @@ fn raw_pass_consumer(
 /// Whether `kind` is a plain Number binary row's (`staged::BINARY_ROW`, `NUMERIC_ADD_ROW`, `NUMERIC_MULTIPLY_ROW`):
 /// the rows a raw result may feed (`raw_out_link`).
 fn number_binary_row(kind: RowKind) -> bool {
-    plain_row::<{ quench_runtime::staged::BINARY_ROW }>(kind)
-        || plain_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(kind)
-        || plain_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(kind)
+    plain_row(kind, quench_runtime::staged::BINARY_ROW)
+        || plain_row(kind, quench_runtime::staged::NUMERIC_ADD_ROW)
+        || plain_row(kind, quench_runtime::staged::NUMERIC_MULTIPLY_ROW)
 }

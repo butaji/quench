@@ -52,9 +52,6 @@ fn equality_fusion(
 macro_rules! pairs {
     ($(($a:path, $b:path, $mode:path)),* $(,)?) => {
         [$((
-            (|kind| plain_row::<{ $a as u16 }>(kind)) as fn(RowKind) -> bool,
-            (|kind| plain_row::<{ $b as u16 }>(kind)) as fn(RowKind) -> bool,
-            jump_row_backward::<{ $b as u16 }> as fn(RowKind) -> bool,
             $mode,
             // Both rows are Number operators: a raw `A` result is then only a Number's operand.
             const { quench_runtime::staged::number_operator($a)
@@ -70,13 +67,10 @@ macro_rules! pairs {
 // (`FUSED_WINDOW`). The indices name `FUSED_ROWS` (its plain local-read and local-store pairs with a jump).
 macro_rules! window_pairs {
     ($($pair:expr),*) => {
-        [$((
-            (|kind| is_window_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }>(kind)) as fn(RowKind) -> bool,
-            (|kind| plain_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }>(kind)) as fn(RowKind) -> bool,
-            jump_row_backward::<{ quench_runtime::staged::FUSED_ROWS[$pair].1 }> as fn(RowKind) -> bool,
+        [$(
             [fused_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }, { quench_runtime::staged::FUSED_WINDOW }>(false),
-                fused_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }, { quench_runtime::staged::FUSED_WINDOW }>(true)],
-        )),*]
+                fused_row::<{ quench_runtime::staged::FUSED_ROWS[$pair].0 }, { quench_runtime::staged::FUSED_ROWS[$pair].1 }, { quench_runtime::staged::FUSED_WINDOW }>(true)]
+        ),*]
     };
 }
 
@@ -131,10 +125,10 @@ fn window_pair_record(
     first: RowKind,
     second: RowKind,
 ) -> Option<(LaneRow, u64)> {
-    let (_, _, backward, window) = window_pairs
+    let window = window_pairs
         .iter()
-        .find(|(a, b, _, _)| a(first) && b(second))?;
-    let direction = usize::from(backward(second));
+        .find(|window| pair_holds(window[0], first, second, is_window_row))?;
+    let direction = usize::from(jump_row_backward(second));
     let word = if direction == 1 {
         quench_runtime::staged::MODE_BACKWARD
     } else {
@@ -216,9 +210,19 @@ fn fused_pair_record(
     window.flatten().or_else(|| {
         let pair = table_bits(candidates)
             .map(|index| &pairs[index])
-            .find(|(a, b, _, _, _, _, _)| a(first) && b(second))?;
+            .find(|(_, _, _, fused)| pair_holds(fused[0], first, second, plain_row))?;
         pair_settings(records, install, pc, pair)
     })
+}
+
+/// Whether the records `first`, `second` run the two rows the pair record `fused` composes (its image,
+/// `seq(a, b)`): `first` as `a` by `first_row` (a plain or a window row), `second` as `b`'s plain row.
+fn pair_holds(fused: LaneRow, first: RowKind, second: RowKind, first_row: fn(RowKind, u16) -> bool) -> bool {
+    fused
+        .kind()
+        .image()
+        .as_pair()
+        .is_some_and(|(a, b)| first_row(first, a) && plain_row(second, b))
 }
 
 /// The table indices of the set bits of `bits`, in order.
@@ -262,9 +266,9 @@ fn pair_settings(
     pc: usize,
     pair: &FusedPair,
 ) -> Option<(LaneRow, u64)> {
-    let &(_, _, backward, mode, numbers, number_b, fused) = pair;
+    let &(mode, numbers, number_b, fused) = pair;
     let (first, second) = (records[pc].kind(), records[pc + 1].kind());
-    let direction = usize::from(backward(second));
+    let direction = usize::from(jump_row_backward(second));
     if pair_stays_unfused(
         records,
         install.decoded,
@@ -301,8 +305,8 @@ fn pair_stays_unfused(
         .any(|at| super::super::super::uses_plain_operator_row(records[at].kind(), decoded[at]))
         || (osr_loop
             && direction == 1
-            && (plain_row::<{ quench_runtime::staged::MOVE_ROW }>(first)
-                || plain_row::<{ quench_runtime::staged::WASM_I32_ADD_IMMEDIATE_ROW }>(first)))
+            && (plain_row(first, quench_runtime::staged::MOVE_ROW)
+                || plain_row(first, quench_runtime::staged::WASM_I32_ADD_IMMEDIATE_ROW)))
 }
 
 /// The `mode` word of a fused pair record: its backward direction, its fixed-equality constant (`immediate`), and the
