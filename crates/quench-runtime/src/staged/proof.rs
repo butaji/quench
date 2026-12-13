@@ -236,7 +236,7 @@ impl<W: Copy> Float64<W> {
     /// The binary64 a signed 64-bit integer word converts to (every such word is a Number).
     #[inline]
     pub fn of_long<S: super::machine::MachineScalar<Word = W>>(stage: &mut S, word: W) -> Self {
-        Float64(stage.raw_unary(
+        Float64(stage.raw_unary(Staged::WITNESS, 
             super::machine::Unary::FromSigned(super::machine::Lane::F64),
             word,
         ))

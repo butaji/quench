@@ -50,26 +50,26 @@ impl<M: RegexpMachine> Emit<'_, M> {
             return equal;
         }
         // An ASCII unit and its case partner are one character where folding says so.
-        let differ = self.b.raw_binary(Binary::Xor, left, right);
+        let differ = self.b.raw_binary(Staged::WITNESS, Binary::Xor, left, right);
         let partners = self.compare_constant(Relation::Equal, differ, i64::from(CASE_BIT));
         let folds = self.in_mask(self.plan.folds[usize::from(unicode)], left);
-        let folded = self.b.raw_binary(Binary::And, partners, folds);
-        self.b.raw_binary(Binary::Or, equal, folded)
+        let folded = self.b.raw_binary(Staged::WITNESS, Binary::And, partners, folds);
+        self.b.raw_binary(Staged::WITNESS, Binary::Or, equal, folded)
     }
 
     /// Pushes the choice frames of a class run's shorter matches, which `ends` counts, from
     /// the stack `top`; returns whether the run matched at all.
     fn push_class_choices(&mut self, ends: M::Word, top: M::Word) -> M::Word {
         let found = self.compare_constant(Relation::NotEqual, ends, CLASS_NONE as i64);
-        let count = self.b.raw_binary_imm(
+        let count = self.b.raw_binary_imm(Staged::WITNESS, 
             Binary::ShiftRightUnsigned,
             ends,
             i64::from(CLASS_COUNT_SHIFT),
         );
         let zero = self.constant(0);
-        let count = self.b.raw_select(found, count, zero);
-        let pushed = self.b.raw_binary_imm(Binary::Mul, count, FRAME_BYTES);
-        let top = self.b.raw_binary(Binary::Add, top, pushed);
+        let count = self.b.raw_select(Staged::WITNESS, found, count, zero);
+        let pushed = self.b.raw_binary_imm(Staged::WITNESS, Binary::Mul, count, FRAME_BYTES);
+        let top = self.b.raw_binary(Staged::WITNESS, Binary::Add, top, pushed);
         self.b.define_variable(self.top, top);
         found
     }
@@ -102,9 +102,9 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         }
         let reach = self
             .b
-            .raw_binary_imm(Binary::Add, position, i64::from(count));
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, position, i64::from(count));
         let within = self.compare(Relation::UnsignedLess, reach, self.length);
-        self.b.raw_select(within, reach, self.length)
+        self.b.raw_select(Staged::WITNESS, within, reach, self.length)
     }
 
     fn push_restore(&mut self, register: u32, old: M::Word) {
@@ -148,15 +148,15 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
     }
 
     fn pick(&mut self, flag: M::Word, then: M::Word, otherwise: M::Word) -> M::Word {
-        self.b.raw_select(flag, then, otherwise)
+        self.b.raw_select(Staged::WITNESS, flag, then, otherwise)
     }
 
     fn plus(&mut self, left: M::Word, right: M::Word) -> M::Word {
-        self.b.raw_binary(Binary::Add, left, right)
+        self.b.raw_binary(Staged::WITNESS, Binary::Add, left, right)
     }
 
     fn minus(&mut self, left: M::Word, right: M::Word) -> M::Word {
-        self.b.raw_binary(Binary::Sub, left, right)
+        self.b.raw_binary(Staged::WITNESS, Binary::Sub, left, right)
     }
 
     fn reach_back(&mut self, position: M::Word, count: u32) -> M::Word {
@@ -166,8 +166,8 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         }
         let count = Emit::constant(self, i64::from(count));
         let within = self.compare(Relation::UnsignedLess, position, count);
-        let reach = self.b.raw_binary(Binary::Sub, position, count);
-        self.b.raw_select(within, zero, reach)
+        let reach = self.b.raw_binary(Staged::WITNESS, Binary::Sub, position, count);
+        self.b.raw_select(Staged::WITNESS, within, zero, reach)
     }
 
     fn run_start(&mut self, test: UnitTest, from: M::Word, to: M::Word) -> M::Word {
@@ -191,7 +191,7 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
             self.b.block_parameter(head, Lane::I64),
         );
         let same = self.b.block_parameter(done, Lane::I8);
-        let (held, failed) = (self.b.raw_const(Lane::I8, 1), self.b.raw_const(Lane::I8, 0));
+        let (held, failed) = (self.b.raw_const(Staged::WITNESS, Lane::I8, 1), self.b.raw_const(Staged::WITNESS, Lane::I8, 0));
         self.b.goto(head, &[from, at]);
         self.b.enter_open(head);
         let inside = self.compare(Relation::UnsignedLess, expected, to);
@@ -202,8 +202,8 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         self.b.branch_if(equal, (step, &[]), (done, &[failed]));
         self.b.enter_open(step);
         let (expected, actual) = (
-            self.b.raw_binary_imm(Binary::Add, expected, 1),
-            self.b.raw_binary_imm(Binary::Add, actual, 1),
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, expected, 1),
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, actual, 1),
         );
         self.b.goto(head, &[expected, actual]);
         self.b.enter_open(done);
@@ -303,7 +303,7 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         let found = self.push_class_choices(ends, top);
         let end = self
             .b
-            .raw_binary_imm(Binary::And, ends, i64::from(u32::MAX));
+            .raw_binary_imm(Staged::WITNESS, Binary::And, ends, i64::from(u32::MAX));
         (found, end)
     }
 

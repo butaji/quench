@@ -19,10 +19,10 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let low = self.constant(mask[0] as i64);
         let high = self.constant(mask[1] as i64);
         let below = self.compare_constant(Relation::UnsignedLess, byte, WORD_BITS);
-        let word = self.b.raw_select(below, low, high);
-        let shift = self.b.raw_binary_imm(Binary::And, byte, WORD_SHIFT_MASK);
-        let bit = self.b.raw_binary(Binary::ShiftRightUnsigned, word, shift);
-        let bit = self.b.raw_binary_imm(Binary::And, bit, 1);
+        let word = self.b.raw_select(Staged::WITNESS, below, low, high);
+        let shift = self.b.raw_binary_imm(Staged::WITNESS, Binary::And, byte, WORD_SHIFT_MASK);
+        let bit = self.b.raw_binary(Staged::WITNESS, Binary::ShiftRightUnsigned, word, shift);
+        let bit = self.b.raw_binary_imm(Staged::WITNESS, Binary::And, bit, 1);
         self.compare_constant(Relation::NotEqual, bit, 0)
     }
 
@@ -31,7 +31,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
         if first == last {
             return self.compare_constant(Relation::Equal, byte, i64::from(first));
         }
-        let offset = self.b.raw_binary_imm(Binary::Add, byte, -i64::from(first));
+        let offset = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, byte, -i64::from(first));
         self.compare_constant(Relation::UnsignedLess, offset, i64::from(last - first) + 1)
     }
 }
@@ -61,13 +61,13 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
     }
 
     fn offset(&mut self, position: M::Word, delta: isize) -> M::Word {
-        self.b.raw_binary_imm(Binary::Add, position, delta as i64)
+        self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, position, delta as i64)
     }
 
     fn unit_at(&mut self, index: M::Word) -> M::Word {
-        let address = self.b.raw_binary(Binary::Add, self.bytes, index);
+        let address = self.b.raw_binary(Staged::WITNESS, Binary::Add, self.bytes, index);
         self.b
-            .raw_load_extended(Lane::I8, Extend::Zero, Lane::I64, self.flags, address, 0)
+            .raw_load_extended(Staged::WITNESS, Lane::I8, Extend::Zero, Lane::I64, self.flags, address, 0)
     }
 
     /// An ASCII subject's unit: a literal at or past 128 matches none, a set by its ASCII mask.
@@ -76,7 +76,7 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
             UnitTest::Exact(expected) if expected < NATIVE_ASCII_UNITS => {
                 self.compare_constant(Relation::Equal, unit, i64::from(expected))
             }
-            UnitTest::Exact(_) => self.b.raw_const(Lane::I8, 0),
+            UnitTest::Exact(_) => self.b.raw_const(Staged::WITNESS, Lane::I8, 0),
             UnitTest::Set(set) => self.in_mask(self.plan.masks[set as usize], unit),
         }
     }
@@ -97,13 +97,13 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
             }
             return self.in_mask(mask, unit);
         }
-        let mut found = self.b.raw_const(Lane::I8, 0);
+        let mut found = self.b.raw_const(Staged::WITNESS, Lane::I8, 0);
         for &(first, last) in ranges
             .iter()
             .filter(|(first, _)| *first < NATIVE_ASCII_UNITS)
         {
             let hit = self.in_range(unit, (first, last.min(NATIVE_ASCII_UNITS - 1)));
-            found = self.b.raw_binary(Binary::Or, found, hit);
+            found = self.b.raw_binary(Staged::WITNESS, Binary::Or, found, hit);
         }
         found
     }
@@ -112,7 +112,7 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
     fn not(&mut self, flag: M::Word) -> M::Word {
         self.b
             .compare_complement(flag)
-            .unwrap_or_else(|| self.b.raw_binary_imm(Binary::Xor, flag, 1))
+            .unwrap_or_else(|| self.b.raw_binary_imm(Staged::WITNESS, Binary::Xor, flag, 1))
     }
 
     fn differ(&mut self, left: M::Word, right: M::Word) -> M::Word {
@@ -122,7 +122,7 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
     fn guarded(&mut self, condition: M::Word, then: impl FnOnce(&mut Self) -> M::Word) -> M::Word {
         let (run, done) = (self.b.new_block(), self.b.new_block());
         let outcome = self.b.block_parameter(done, Lane::I8);
-        let none = self.b.raw_const(Lane::I8, 0);
+        let none = self.b.raw_const(Staged::WITNESS, Lane::I8, 0);
         self.b.branch_if(condition, (run, &[]), (done, &[none]));
         self.b.enter_open(run);
         let held = then(self);

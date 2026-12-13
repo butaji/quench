@@ -195,7 +195,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
     }
 
     fn constant(&mut self, value: i64) -> M::Word {
-        self.b.raw_const(Lane::I64, value)
+        self.b.raw_const(Staged::WITNESS, Lane::I64, value)
     }
 
     fn position(&mut self) -> M::Word {
@@ -228,20 +228,20 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
     }
 
     fn compare(&mut self, relation: Relation, left: M::Word, right: M::Word) -> M::Word {
-        self.b.raw_compare(relation, left, right)
+        self.b.raw_compare(Staged::WITNESS, relation, left, right)
     }
 
     fn compare_constant(&mut self, relation: Relation, value: M::Word, constant: i64) -> M::Word {
-        self.b.raw_compare_imm(relation, value, constant)
+        self.b.raw_compare_imm(Staged::WITNESS, relation, value, constant)
     }
 
     fn register(&mut self, index: u32) -> M::Word {
         self.b
-            .raw_load(Lane::I64, self.flags, self.registers, index as i32 * WORD)
+            .raw_load(Staged::WITNESS, Lane::I64, self.flags, self.registers, index as i32 * WORD)
     }
 
     fn store_register(&mut self, index: u32, value: M::Word) {
-        self.b.raw_store(
+        self.b.raw_store(Staged::WITNESS, 
             Lane::I64,
             self.flags,
             (value, false),
@@ -254,17 +254,17 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
     /// stack is full.
     fn push_frame(&mut self, id: M::Word, first: M::Word, second: M::Word) {
         let top = self.top();
-        let after = self.b.raw_binary_imm(Binary::Add, top, FRAME_BYTES);
+        let after = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, top, FRAME_BYTES);
         let fits = self.compare(Relation::UnsignedLessEqual, after, self.stack_end);
         let stored = self.b.new_block();
         self.branch(fits, stored, self.overflow);
         self.b.enter_open(stored);
         let flags = self.flags;
-        self.b.raw_store(Lane::I64, flags, (id, false), top, 0);
+        self.b.raw_store(Staged::WITNESS, Lane::I64, flags, (id, false), top, 0);
         self.b
-            .raw_store(Lane::I64, flags, (first, false), top, FIRST_OPERAND);
+            .raw_store(Staged::WITNESS, Lane::I64, flags, (first, false), top, FIRST_OPERAND);
         self.b
-            .raw_store(Lane::I64, flags, (second, false), top, SECOND_OPERAND);
+            .raw_store(Staged::WITNESS, Lane::I64, flags, (second, false), top, SECOND_OPERAND);
         self.b.define_variable(self.top, after);
     }
 
@@ -305,9 +305,9 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         let (restore, barrier) = (self.b.new_block(), self.b.new_block());
         self.b.enter_open(self.backtrack);
         let top = self.top();
-        let top = self.b.raw_binary_imm(Binary::Add, top, -FRAME_BYTES);
+        let top = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, top, -FRAME_BYTES);
         self.b.define_variable(self.top, top);
-        let id = self.b.raw_load(Lane::I64, self.flags, top, 0);
+        let id = self.b.raw_load(Staged::WITNESS, Lane::I64, self.flags, top, 0);
         self.dispatch(id, restore, barrier);
         self.b.enter_open(restore);
         self.restore_frame(top);
@@ -345,7 +345,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         self.b.goto(next, &[]);
         self.b.enter_open(next);
         let start = self.b.read_variable(self.start);
-        let start = self.b.raw_binary_imm(Binary::Add, start, 1);
+        let start = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, start, 1);
         self.b.define_variable(self.start, start);
         let past = self.compare(Relation::UnsignedGreater, start, self.last);
         let candidate = self.b.new_block();
@@ -391,7 +391,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
             entry += 1;
         }
         self.b
-            .raw_store(Lane::I64, self.flags, (start, false), self.found, 0);
+            .raw_store(Staged::WITNESS, Lane::I64, self.flags, (start, false), self.found, 0);
         self.set_position(start);
         let barrier = self.constant(BARRIER);
         let zero = self.constant(0);
@@ -409,7 +409,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         let takes = takes_unit(self, test, at);
         self.branch(takes, step, done);
         self.b.enter_open(step);
-        let after = self.b.raw_binary_imm(Binary::Add, at, 1);
+        let after = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, at, 1);
         self.b.define_variable(self.start, after);
         self.b.goto(scan, &[]);
         self.b.enter_open(done);
@@ -422,7 +422,7 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
         targets.extend(self.resumes.iter().map(|(_, block)| *block));
         // No frame has another id; the search is given back to the interpreter if one did.
         let table = self.b.jump_table(&targets, (self.overflow, &[]));
-        let selector = self.b.raw_unary(Unary::Narrow(Lane::I32), id);
+        let selector = self.b.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), id);
         self.b.dispatch(selector, table);
     }
 
@@ -435,13 +435,13 @@ impl<'a, M: RegexpMachine> Emit<'a, M> {
     /// The register a restore entry at `frame` names gets its old value back.
     fn write_back(&mut self, frame: M::Word) {
         let flags = self.flags;
-        let register = self.b.raw_load(Lane::I64, flags, frame, FIRST_OPERAND);
-        let value = self.b.raw_load(Lane::I64, flags, frame, SECOND_OPERAND);
+        let register = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, frame, FIRST_OPERAND);
+        let value = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, frame, SECOND_OPERAND);
         let offset = self
             .b
-            .raw_binary_imm(Binary::ShiftLeft, register, REGISTER_SHIFT);
-        let address = self.b.raw_binary(Binary::Add, self.registers, offset);
+            .raw_binary_imm(Staged::WITNESS, Binary::ShiftLeft, register, REGISTER_SHIFT);
+        let address = self.b.raw_binary(Staged::WITNESS, Binary::Add, self.registers, offset);
         self.b
-            .raw_store(Lane::I64, flags, (value, false), address, 0);
+            .raw_store(Staged::WITNESS, Lane::I64, flags, (value, false), address, 0);
     }
 }

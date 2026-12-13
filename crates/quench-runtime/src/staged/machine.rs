@@ -89,36 +89,49 @@ pub trait MachineStage: Machine + crate::projection::Sealed {
     fn trap_when(&mut self, flag: Self::Word, trap: WasmTrap) -> Result<(), Self::Exit>;
 }
 
+/// The witness that a machine primitive is called from a staged rule: its constructor is private to the crate that
+/// compiles `staged/` (the runtime, or the stencil crate that mounts it), so a backend can implement the primitives
+/// but no code outside the staged rules can call them. A per-tier handler that emits by hand does not compile; it is
+/// written as a staged rule over the machine traits and runs on every projection.
+#[derive(Clone, Copy)]
+pub struct Staged(());
+
+impl Staged {
+    /// The witness, for the staged rules alone.
+    #[allow(dead_code)]
+    pub(crate) const WITNESS: Staged = Staged(());
+}
+
 /// The scalar primitives: constants, arithmetic, comparison, select and conversion by op row.
 pub trait MachineScalar: Machine {
     /// The lane `value` holds.
-    fn raw_lane(&mut self, value: Self::Word) -> Lane;
+    fn raw_lane(&mut self, staged: Staged, value: Self::Word) -> Lane;
     /// The `lane` constant whose bits are `bits`; a float lane reads them as its IEEE bits.
-    fn raw_const(&mut self, lane: Lane, bits: i64) -> Self::Word;
-    fn raw_binary(&mut self, operation: Binary, a: Self::Word, b: Self::Word) -> Self::Word;
+    fn raw_const(&mut self, staged: Staged, lane: Lane, bits: i64) -> Self::Word;
+    fn raw_binary(&mut self, staged: Staged, operation: Binary, a: Self::Word, b: Self::Word) -> Self::Word;
     /// A signed `Add`, `Sub` or `Mul` of two integers: its wrapped result and the flag that it overflowed.
     fn raw_binary_overflow(
-        &mut self,
+        &mut self, staged: Staged,
         operation: Binary,
         a: Self::Word,
         b: Self::Word,
     ) -> (Self::Word, Self::Word);
-    fn raw_compare(&mut self, relation: Relation, a: Self::Word, b: Self::Word) -> Self::Word;
+    fn raw_compare(&mut self, staged: Staged, relation: Relation, a: Self::Word, b: Self::Word) -> Self::Word;
     /// `raw_compare` against the immediate `bits` at `a`'s own width.
-    fn raw_compare_imm(&mut self, relation: Relation, a: Self::Word, bits: i64) -> Self::Word;
+    fn raw_compare_imm(&mut self, staged: Staged, relation: Relation, a: Self::Word, bits: i64) -> Self::Word;
     /// `raw_binary` with the immediate `bits` at `a`'s own lane.
-    fn raw_binary_imm(&mut self, operation: Binary, a: Self::Word, bits: i64) -> Self::Word {
-        let lane = self.raw_lane(a);
-        let b = self.raw_const(lane, bits);
-        self.raw_binary(operation, a, b)
+    fn raw_binary_imm(&mut self, staged: Staged, operation: Binary, a: Self::Word, bits: i64) -> Self::Word {
+        let lane = self.raw_lane(staged, a);
+        let b = self.raw_const(staged, lane, bits);
+        self.raw_binary(staged, operation, a, b)
     }
     fn raw_select(
-        &mut self,
+        &mut self, staged: Staged,
         cond: Self::Word,
         then: Self::Word,
         otherwise: Self::Word,
     ) -> Self::Word;
-    fn raw_unary(&mut self, operation: Unary, a: Self::Word) -> Self::Word;
+    fn raw_unary(&mut self, staged: Staged, operation: Unary, a: Self::Word) -> Self::Word;
 }
 
 /// A machine that addresses memory and calls code: loads and stores of a lane, or of an `Access`'s
@@ -131,7 +144,7 @@ pub trait MachineAccess: MachineScalar {
     type Flags: Copy;
     /// The `lane` `offset` bytes from `base`.
     fn raw_load(
-        &mut self,
+        &mut self, staged: Staged,
         lane: Lane,
         flags: Self::Flags,
         base: Self::Word,
@@ -139,7 +152,7 @@ pub trait MachineAccess: MachineScalar {
     ) -> Self::Word;
     /// The `from` cell `offset` bytes from `base` extended into the lane `to`.
     fn raw_load_extended(
-        &mut self,
+        &mut self, staged: Staged,
         from: Lane,
         extend: Extend,
         to: Lane,
@@ -150,7 +163,7 @@ pub trait MachineAccess: MachineScalar {
     /// A store of the low `lane` bits of `stored.0`; `stored.1` marks one no other thread observes, which
     /// the backend may defer to an exit.
     fn raw_store(
-        &mut self,
+        &mut self, staged: Staged,
         lane: Lane,
         flags: Self::Flags,
         stored: (Self::Word, bool),
@@ -159,104 +172,104 @@ pub trait MachineAccess: MachineScalar {
     );
     /// The `access` at `address`, narrow bytes extended as the access asks, in its type.
     fn load_access(
-        &mut self,
+        &mut self, staged: Staged,
         access: Access,
         flags: Self::Flags,
         address: Self::Word,
     ) -> Self::Word;
     /// The low bytes of `value` as `access` at `address`.
     fn store_access(
-        &mut self,
+        &mut self, staged: Staged,
         access: Access,
         flags: Self::Flags,
         address: Self::Word,
         value: Self::Word,
     );
     /// An atomic load of the `lane` that `base` addresses: neither merged nor dropped.
-    fn raw_atomic_load(&mut self, lane: Lane, flags: Self::Flags, base: Self::Word) -> Self::Word;
+    fn raw_atomic_load(&mut self, staged: Staged, lane: Lane, flags: Self::Flags, base: Self::Word) -> Self::Word;
     /// The stack pointer.
-    fn stack_pointer(&mut self) -> Self::Word;
+    fn stack_pointer(&mut self, staged: Staged) -> Self::Word;
     /// The `width` word `offset` bytes from `base`.
     fn load_word(
-        &mut self,
+        &mut self, staged: Staged,
         width: Width,
         flags: Self::Flags,
         base: Self::Word,
         offset: i32,
     ) -> Self::Word {
-        self.raw_load(width.into(), flags, base, offset)
+        self.raw_load(staged, width.into(), flags, base, offset)
     }
     /// Stores `value`, a word of its own lane, `offset` bytes from `base`.
-    fn store_word(&mut self, flags: Self::Flags, value: Self::Word, base: Self::Word, offset: i32) {
-        let lane = self.raw_lane(value);
-        self.raw_store(lane, flags, (value, false), base, offset);
+    fn store_word(&mut self, staged: Staged, flags: Self::Flags, value: Self::Word, base: Self::Word, offset: i32) {
+        let lane = self.raw_lane(staged, value);
+        self.raw_store(staged, lane, flags, (value, false), base, offset);
     }
     /// A call of the code at `target` on word `arguments`: its word.
     fn call_words(
-        &mut self,
+        &mut self, staged: Staged,
         target: CallTarget<Self::Word>,
         arguments: &[Self::Word],
     ) -> Self::Word;
     /// A call of the code at `target` whose `signature` is its parameter lanes and its result lane.
     fn call_lanes(
-        &mut self,
+        &mut self, staged: Staged,
         target: CallTarget<Self::Word>,
         signature: (&[Lane], Lane),
         arguments: &[Self::Word],
     ) -> Self::Word;
     /// The entry of the slow path `leaf` as a call target.
-    fn slow_path_target(&mut self, leaf: impl SlowPath) -> CallTarget<Self::Word> {
-        CallTarget(self.raw_const(Lane::I64, leaf.address() as i64))
+    fn slow_path_target(&mut self, staged: Staged, leaf: impl SlowPath) -> CallTarget<Self::Word> {
+        CallTarget(self.raw_const(staged, Lane::I64, leaf.address() as i64))
     }
     /// The call target `source` declares, the word `offset` bytes from `base`. With `slow_path_target`
     /// and `symbol_target`, the only ways to a target: the machine makes the read, so no other word is one.
     fn entry_target(
-        &mut self,
+        &mut self, staged: Staged,
         _source: impl EntrySource,
         flags: Self::Flags,
         base: Self::Word,
         offset: i32,
     ) -> CallTarget<Self::Word> {
-        CallTarget(self.load_word(Width::I64, flags, base, offset))
+        CallTarget(self.load_word(staged, Width::I64, flags, base, offset))
     }
     /// The call target `source` declares at the linked `symbol` (a helper a loader resolves).
     fn symbol_target(
-        &mut self,
+        &mut self, staged: Staged,
         _source: impl EntrySource,
         symbol: Self::Symbol,
     ) -> CallTarget<Self::Word> {
-        CallTarget(self.symbol_address(symbol))
+        CallTarget(self.symbol_address(staged, symbol))
     }
     /// `then` where `cond` holds, else `otherwise`: a target either way.
     fn select_target(
-        &mut self,
+        &mut self, staged: Staged,
         cond: Self::Word,
         then: CallTarget<Self::Word>,
         otherwise: CallTarget<Self::Word>,
     ) -> CallTarget<Self::Word> {
-        CallTarget(self.raw_select(cond, then.0, otherwise.0))
+        CallTarget(self.raw_select(staged, cond, then.0, otherwise.0))
     }
     /// A call of the slow path `leaf` on word `arguments`: its word. A leaf is one its crate's
     /// inventory declares (`slow_paths!`), never a bare address.
-    fn call_leaf(&mut self, leaf: impl SlowPath, arguments: &[Self::Word]) -> Self::Word {
-        let target = self.slow_path_target(leaf);
-        self.call_words(target, arguments)
+    fn call_leaf(&mut self, staged: Staged, leaf: impl SlowPath, arguments: &[Self::Word]) -> Self::Word {
+        let target = self.slow_path_target(staged, leaf);
+        self.call_words(staged, target, arguments)
     }
     /// A call of the slow path `leaf` under `signature` (parameter lanes and result lane).
     fn call_leaf_lanes(
-        &mut self,
+        &mut self, staged: Staged,
         leaf: impl SlowPath,
         signature: (&[Lane], Lane),
         arguments: &[Self::Word],
     ) -> Self::Word {
-        let target = self.slow_path_target(leaf);
-        self.call_lanes(target, signature, arguments)
+        let target = self.slow_path_target(staged, leaf);
+        self.call_lanes(staged, target, signature, arguments)
     }
     /// A function the machine calls directly, linked where the code is placed.
     type Function: Copy;
     /// A call of `target` on `arguments`: all of its results.
     fn call_function(
-        &mut self,
+        &mut self, staged: Staged,
         target: Self::Function,
         arguments: &[Self::Word],
     ) -> Vec<Self::Word>;
@@ -265,16 +278,16 @@ pub trait MachineAccess: MachineScalar {
     /// A linked symbol whose address a caller reads.
     type Symbol: Copy;
     /// The address of `symbol`.
-    fn symbol_address(&mut self, symbol: Self::Symbol) -> Self::Word;
+    fn symbol_address(&mut self, staged: Staged, symbol: Self::Symbol) -> Self::Word;
     /// A stack slot a caller spills words into.
     type Slot: Copy;
     /// The address `offset` bytes into `slot`.
-    fn slot_address(&mut self, slot: Self::Slot, offset: i32) -> Self::Word;
+    fn slot_address(&mut self, staged: Staged, slot: Self::Slot, offset: i32) -> Self::Word;
     /// The low `lane` bits of `value` into `slot`, `offset` bytes in.
-    fn slot_store(&mut self, slot: Self::Slot, lane: Lane, value: Self::Word, offset: i32);
+    fn slot_store(&mut self, staged: Staged, slot: Self::Slot, lane: Lane, value: Self::Word, offset: i32);
     /// A call of the code at `target` under `signature`: all of its results.
     fn call_signature(
-        &mut self,
+        &mut self, staged: Staged,
         signature: Self::Signature,
         target: CallTarget<Self::Word>,
         arguments: &[Self::Word],
@@ -288,32 +301,32 @@ pub trait MachineAccess: MachineScalar {
 pub trait MachineFlow: MachineScalar {
     type Block: Copy;
     /// A block with no parameters, not yet entered.
-    fn new_block(&mut self) -> Self::Block;
+    fn new_block(&mut self, staged: Staged) -> Self::Block;
     /// Continues building at `block`, whose every predecessor has been built.
-    fn enter(&mut self, block: Self::Block);
+    fn enter(&mut self, staged: Staged, block: Self::Block);
     /// Continues building at `block`, which may still gain predecessors until `seal_all`.
-    fn enter_open(&mut self, block: Self::Block);
+    fn enter_open(&mut self, staged: Staged, block: Self::Block);
     /// Declares that every block built has all its predecessors.
-    fn seal_all(&mut self);
+    fn seal_all(&mut self, staged: Staged);
     /// Continues at `block` with `arguments` as its parameters.
-    fn goto(&mut self, block: Self::Block, arguments: &[Self::Word]);
+    fn goto(&mut self, staged: Staged, block: Self::Block, arguments: &[Self::Word]);
     /// What a jump table is: the targets a selector indexes, the last being the default.
     type Table: Copy;
     /// Continues at the target of `table` that `selector` indexes.
-    fn dispatch(&mut self, selector: Self::Word, table: Self::Table);
+    fn dispatch(&mut self, staged: Staged, selector: Self::Word, table: Self::Table);
     /// Leaves the function with `values`.
-    fn leave(&mut self, values: &[Self::Word]);
+    fn leave(&mut self, staged: Staged, values: &[Self::Word]);
     /// A parameter of `lane` added to `block`: the word it holds once `block` is entered.
-    fn block_parameter(&mut self, block: Self::Block, lane: Lane) -> Self::Word;
+    fn block_parameter(&mut self, staged: Staged, block: Self::Block, lane: Lane) -> Self::Word;
     /// The jump table of `cases`, which a selector indexes, past which it takes `default` with its arguments.
     fn jump_table(
-        &mut self,
+        &mut self, staged: Staged,
         cases: &[Self::Block],
         default: (Self::Block, &[Self::Word]),
     ) -> Self::Table;
     /// Continues at `then` where `flag` is nonzero, else at `otherwise`, each with its arguments.
     fn branch_if(
-        &mut self,
+        &mut self, staged: Staged,
         flag: Self::Word,
         then: (Self::Block, &[Self::Word]),
         otherwise: (Self::Block, &[Self::Word]),
@@ -324,11 +337,11 @@ pub trait MachineFlow: MachineScalar {
 #[cfg(not(stencil_build))]
 pub trait MachineVariables: Machine {
     type Variable: Copy;
-    fn declare_variable(&mut self, lane: Lane) -> Self::Variable;
-    fn define_variable(&mut self, variable: Self::Variable, value: Self::Word);
-    fn read_variable(&mut self, variable: Self::Variable) -> Self::Word;
+    fn declare_variable(&mut self, staged: Staged, lane: Lane) -> Self::Variable;
+    fn define_variable(&mut self, staged: Staged, variable: Self::Variable, value: Self::Word);
+    fn read_variable(&mut self, staged: Staged, variable: Self::Variable) -> Self::Word;
     /// The opposite comparison where `flag` is an integer comparison this machine emitted; `None` otherwise.
-    fn compare_complement(&mut self, _flag: Self::Word) -> Option<Self::Word> {
+    fn compare_complement(&mut self, staged: Staged, _flag: Self::Word) -> Option<Self::Word> {
         None
     }
 }
@@ -338,9 +351,9 @@ pub trait MachineVariables: Machine {
 /// tail calls lower through it in every build that emits code, AOT support included.
 #[cfg(not(stencil_build))]
 pub trait MachineTail: MachineAccess + MachineFlow {
-    fn tail_call(&mut self, target: Self::Function, arguments: &[Self::Word]);
+    fn tail_call(&mut self, staged: Staged, target: Self::Function, arguments: &[Self::Word]);
     fn tail_call_indirect(
-        &mut self,
+        &mut self, staged: Staged,
         signature: Self::Signature,
         target: CallTarget<Self::Word>,
         arguments: &[Self::Word],
@@ -355,27 +368,27 @@ pub trait MachineTail: MachineAccess + MachineFlow {
 pub trait MachineVector: MachineAccess {
     /// The row's operation on `left` (and `right`, a vector or a scalar shift count).
     fn operation_in_lane(
-        &mut self,
+        &mut self, staged: Staged,
         native: Native,
         left: Self::Word,
         right: Option<Self::Word>,
     ) -> Self::Word;
     /// `value`, a vector, with the lane shape `shape`: the same bits.
-    fn vector_view(&mut self, shape: Lanes, value: Self::Word) -> Self::Word;
+    fn vector_view(&mut self, staged: Staged, shape: Lanes, value: Self::Word) -> Self::Word;
     /// The vector whose bits are `bits`.
-    fn vector_immediate(&mut self, bits: u128) -> Self::Word;
+    fn vector_immediate(&mut self, staged: Staged, bits: u128) -> Self::Word;
     /// The vector of the byte `lanes` selected from the concatenation of `left` and `right`.
     fn vector_shuffle_lanes(
-        &mut self,
+        &mut self, staged: Staged,
         lanes: [u8; V128_BYTES],
         left: Self::Word,
         right: Self::Word,
     ) -> Self::Word;
     /// An operand into the two words of `slot` at word position `at`: a vector whole, a scalar
     /// in the low word.
-    fn spill_operand(&mut self, slot: Self::Slot, at: usize, value: Self::Word);
+    fn spill_operand(&mut self, staged: Staged, slot: Self::Slot, at: usize, value: Self::Word);
     /// The value of type `ty` the word position `at` of `slot` holds.
-    fn reload_result(&mut self, slot: Self::Slot, at: usize, ty: WasmType) -> Self::Word;
+    fn reload_result(&mut self, staged: Staged, slot: Self::Slot, at: usize, ty: WasmType) -> Self::Word;
 }
 
 /// A slow path compiled code may call (TOD-2194): a helper its crate's inventory declares

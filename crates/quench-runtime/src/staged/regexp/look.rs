@@ -44,7 +44,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let mark = self.mark(look);
         let mark = self.b.read_variable(mark);
         let flags = self.flags;
-        let position = self.b.raw_load(Lane::I64, flags, mark, FIRST_OPERAND);
+        let position = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, mark, FIRST_OPERAND);
         if negative {
             self.undo_to(mark);
             self.b.define_variable(self.top, mark);
@@ -75,7 +75,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
     /// Pops and undoes every entry above `mark`, down to the mark itself.
     fn undo_to(&mut self, mark: M::Word) {
         let (pop, restore, done) = (self.b.new_block(), self.b.new_block(), self.b.new_block());
-        let above = self.b.raw_binary_imm(Binary::Add, mark, FRAME_BYTES);
+        let above = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, mark, FRAME_BYTES);
         self.b.goto(pop, &[]);
         self.b.enter_open(pop);
         let top = self.top();
@@ -83,10 +83,10 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let next = self.b.new_block();
         self.branch(empty, done, next);
         self.b.enter_open(next);
-        let frame = self.b.raw_binary_imm(Binary::Add, top, -FRAME_BYTES);
+        let frame = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, top, -FRAME_BYTES);
         self.b.define_variable(self.top, frame);
         let flags = self.flags;
-        let id = self.b.raw_load(Lane::I64, flags, frame, 0);
+        let id = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, frame, 0);
         let restores = self.compare_constant(Relation::Equal, id, RESTORE);
         self.branch(restores, restore, pop);
         self.b.enter_open(restore);
@@ -108,7 +108,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
             self.b.declare_variable(Lane::I64),
             self.b.declare_variable(Lane::I64),
         );
-        let first = self.b.raw_binary_imm(Binary::Add, mark, FRAME_BYTES);
+        let first = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, mark, FRAME_BYTES);
         self.b.define_variable(from, first);
         self.b.define_variable(to, mark);
         self.b.goto(scan, &[]);
@@ -119,7 +119,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
         self.branch(finished, done, next);
         self.b.enter_open(next);
         let flags = self.flags;
-        let id = self.b.raw_load(Lane::I64, flags, source, 0);
+        let id = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, source, 0);
         let restores = self.compare_constant(Relation::Equal, id, RESTORE);
         self.branch(restores, copy, step);
         self.b.enter_open(copy);
@@ -127,7 +127,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
         self.b.goto(step, &[]);
         self.b.enter_open(step);
         let source = self.b.read_variable(from);
-        let source = self.b.raw_binary_imm(Binary::Add, source, FRAME_BYTES);
+        let source = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, source, FRAME_BYTES);
         self.b.define_variable(from, source);
         self.b.goto(scan, &[]);
         self.b.enter_open(done);
@@ -140,11 +140,11 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let flags = self.flags;
         let (source, target) = (self.b.read_variable(from), self.b.read_variable(to));
         for offset in [0, FIRST_OPERAND, SECOND_OPERAND] {
-            let word = self.b.raw_load(Lane::I64, flags, source, offset);
+            let word = self.b.raw_load(Staged::WITNESS, Lane::I64, flags, source, offset);
             self.b
-                .raw_store(Lane::I64, flags, (word, false), target, offset);
+                .raw_store(Staged::WITNESS, Lane::I64, flags, (word, false), target, offset);
         }
-        let target = self.b.raw_binary_imm(Binary::Add, target, FRAME_BYTES);
+        let target = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, target, FRAME_BYTES);
         self.b.define_variable(to, target);
     }
 }

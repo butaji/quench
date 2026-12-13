@@ -99,7 +99,7 @@ pub fn element<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     base: <S as Stage>::Word,
     index: <S as Stage>::Word,
 ) -> <S as Stage>::Word {
-    let wide = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
+    let wide = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }
 
@@ -111,7 +111,7 @@ pub fn element_signed<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     base: <S as Stage>::Word,
     index: <S as Stage>::Word,
 ) -> <S as Stage>::Word {
-    let wide = stage.raw_unary(Unary::SignExtend(Lane::I64), index);
+    let wide = stage.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), index);
     scaled_address(stage, base, wide)
 }
 

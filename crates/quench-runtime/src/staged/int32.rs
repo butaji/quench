@@ -18,14 +18,14 @@ const LOW_WORD_BITS: i64 = i32::BITS as i64;
 /// (`EXACT_I64_TRUNCATION_LIMIT`); a caller leaves when the range does not hold. Returns `(int32, exact)`.
 #[inline(always)]
 pub fn truncate_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Word, M::Word) {
-    let magnitude = machine.raw_unary(Unary::FloatAbsolute, number);
-    let bound = machine.raw_const(
+    let magnitude = machine.raw_unary(Staged::WITNESS, Unary::FloatAbsolute, number);
+    let bound = machine.raw_const(Staged::WITNESS, 
         Lane::F64,
         crate::value::EXACT_I64_TRUNCATION_LIMIT.to_bits() as i64,
     );
-    let exact = machine.raw_compare(Relation::FloatLess, magnitude, bound);
-    let wide = machine.raw_unary(Unary::ToSignedSaturating(Lane::I64), number);
-    (machine.raw_unary(Unary::Narrow(Lane::I32), wide), exact)
+    let exact = machine.raw_compare(Staged::WITNESS, Relation::FloatLess, magnitude, bound);
+    let wide = machine.raw_unary(Staged::WITNESS, Unary::ToSignedSaturating(Lane::I64), number);
+    (machine.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), wide), exact)
 }
 
 /// ToInt32 of the modular kind: the low 32 bits of the integer mantissa of the binary64 `number` shifted by its
@@ -33,29 +33,29 @@ pub fn truncate_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M:
 /// (`exact` false): magnitudes at or past 2^63, infinities and NaN.
 #[inline(always)]
 pub fn modular_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Word {
-    let bits = machine.raw_unary(Unary::Bitcast(Lane::I64), number);
-    let biased = machine.raw_binary_imm(Binary::ShiftRightUnsigned, bits, FRACTION_BITS as i64);
-    let biased = machine.raw_binary_imm(Binary::And, biased, EXPONENT_FIELD_MASK);
+    let bits = machine.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), number);
+    let biased = machine.raw_binary_imm(Staged::WITNESS, Binary::ShiftRightUnsigned, bits, FRACTION_BITS as i64);
+    let biased = machine.raw_binary_imm(Staged::WITNESS, Binary::And, biased, EXPONENT_FIELD_MASK);
     // The exponent of the mantissa read as an integer: `|number| = mantissa * 2^shift`.
-    let shift = machine.raw_binary_imm(Binary::Sub, biased, MANTISSA_SHIFT_BIAS);
-    let fraction = machine.raw_binary_imm(Binary::And, bits, FRACTION_MASK as i64);
-    let mantissa = machine.raw_binary_imm(Binary::Or, fraction, HIDDEN_BIT as i64);
-    let count = machine.raw_binary_imm(Binary::And, shift, MODULAR_SHIFT_MASK);
-    let shifted = machine.raw_binary(Binary::ShiftLeft, mantissa, count);
-    let zero = machine.raw_const(Lane::I64, 0);
-    let within = machine.raw_compare_imm(Relation::SignedLess, shift, LOW_WORD_BITS);
-    let low = machine.raw_select(within, shifted, zero);
-    let negated = machine.raw_binary(Binary::Sub, zero, low);
-    let negative = machine.raw_compare_imm(Relation::SignedLess, bits, 0);
-    let signed = machine.raw_select(negative, negated, low);
-    machine.raw_unary(Unary::Narrow(Lane::I32), signed)
+    let shift = machine.raw_binary_imm(Staged::WITNESS, Binary::Sub, biased, MANTISSA_SHIFT_BIAS);
+    let fraction = machine.raw_binary_imm(Staged::WITNESS, Binary::And, bits, FRACTION_MASK as i64);
+    let mantissa = machine.raw_binary_imm(Staged::WITNESS, Binary::Or, fraction, HIDDEN_BIT as i64);
+    let count = machine.raw_binary_imm(Staged::WITNESS, Binary::And, shift, MODULAR_SHIFT_MASK);
+    let shifted = machine.raw_binary(Staged::WITNESS, Binary::ShiftLeft, mantissa, count);
+    let zero = machine.raw_const(Staged::WITNESS, Lane::I64, 0);
+    let within = machine.raw_compare_imm(Staged::WITNESS, Relation::SignedLess, shift, LOW_WORD_BITS);
+    let low = machine.raw_select(Staged::WITNESS, within, shifted, zero);
+    let negated = machine.raw_binary(Staged::WITNESS, Binary::Sub, zero, low);
+    let negative = machine.raw_compare_imm(Staged::WITNESS, Relation::SignedLess, bits, 0);
+    let signed = machine.raw_select(Staged::WITNESS, negative, negated, low);
+    machine.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), signed)
 }
 
 /// ToInt32 of a binary64 `number` the caller proved within int32's range (`reals::int32_range` of the residual, where
 /// NaN is 0): its truncation, the saturating conversion, which for such a number is the ToInt32 word with no range or
 /// exactness test.
 pub fn truncated_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Word {
-    machine.raw_unary(Unary::ToSignedSaturating(Lane::I32), number)
+    machine.raw_unary(Staged::WITNESS, Unary::ToSignedSaturating(Lane::I32), number)
 }
 
 /// ToInt32 of the binary64 `number`, which leaves nowhere, as a branch rather than a select: the candidate
