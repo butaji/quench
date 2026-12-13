@@ -82,21 +82,25 @@ pub fn run_cli(args: &[String]) -> Result<ExitCode, String> {
     }
     if entry.is_some() || evals.is_empty() {
         let path = entry.map_or("-", |(path, _)| path.as_str());
-        let bytes = read_source_bytes(path)?;
-        let source_name = if path == "-" {
-            "=stdin".to_owned()
-        } else {
-            format!("@{path}")
-        };
-        execute_chunk(
-            &bytes,
-            &source_name,
-            script_args.to_vec(),
-            mode,
-            Teardown::ProcessExit,
-        )?;
+        execute_file(path, script_args.to_vec(), mode)?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn execute_file(path: &str, script_args: Vec<String>, mode: ExecutionMode) -> Result<(), String> {
+    let bytes = read_source_bytes(path)?;
+    let source_name = if path == "-" {
+        "=stdin".to_owned()
+    } else {
+        format!("@{path}")
+    };
+    execute_chunk(
+        &bytes,
+        &source_name,
+        script_args,
+        mode,
+        Teardown::ProcessExit,
+    )
 }
 
 fn read_source_bytes(path: &str) -> Result<Vec<u8>, String> {

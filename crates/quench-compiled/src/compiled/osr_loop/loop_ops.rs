@@ -88,6 +88,12 @@ impl LoopEntry {
             .map(|word| Value::from_bits(unsafe { word.assume_init() }))
     }
 
+    /// A fixed-length backing cannot grow during this run.
+    pub fn push_slice<T>(&mut self, elements: &[T]) -> Option<()> {
+        let pointer = std::ptr::NonNull::from(elements).cast::<T>();
+        self.push_array(pointer, elements.len(), elements.len())
+    }
+
     /// Arrays follow the fields, in the region's order. An array longer than
     /// `MAX_INDEXED_LENGTH` declines the entry.
     pub fn push_array<T>(

@@ -140,17 +140,8 @@ fn start_region(
     let program = machine.programs.get(machine.active.program);
     let program = program.as_deref();
     let function = site.function();
-    let admitted =
-        crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest {
-            kind: crate::compiled::admission::UnitKind::Region(
-                machine.heap_reads().memory_policy(),
-            ),
-            facts: Default::default(),
-        })
-        .compiled()
-        .is_some();
     let program = program.ok_or(crate::compiled::Refusal::NoUnit)?;
-    if !admitted {
+    if !crate::compiled::loop_tier_compiles(machine.heap_reads().memory_policy()) {
         return Err(crate::compiled::Refusal::NoTier);
     }
     let calls = region_calls(cx, machine, program, function);

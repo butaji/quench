@@ -105,12 +105,10 @@ impl Vm {
         name_override: Option<&str>,
     ) -> Result<Value, JsError> {
         self.embedding_program()?;
-        let (name, length) = self
+        let binding = self
             .host
             .function_descriptor(id.0 as usize)
-            .map(|binding| (binding.name, binding.length))
             .ok_or_else(|| JsError("unknown host function index".into()))?;
-        let name = name_override.unwrap_or(name);
         let environment = self.host_function_environment(id, data, constructible);
         let function = self.native_with_env(Native::HostFunction, environment);
         if !constructible
@@ -119,6 +117,23 @@ impl Vm {
         {
             return Ok(function);
         }
+        self.install_host_metadata(
+            function,
+            name_override.unwrap_or(binding.name),
+            binding.length,
+        )?;
+        if constructible {
+            self.install_constructor_prototype(function)?;
+        }
+        Ok(function)
+    }
+
+    fn install_host_metadata(
+        &mut self,
+        function: Value,
+        name: &str,
+        length: u16,
+    ) -> Result<(), JsError> {
         // A fresh function holds neither key and no cache can name it yet, so its `length`
         // and `name` are plain shape additions.
         let length_key = PropertyKey::string(self.atom.length);
@@ -133,10 +148,7 @@ impl Vm {
         let name_value = self.heap.alloc_string(self.atom_value(name_atom));
         self.create_shape_data_property(function, name_key, name_value, FUNCTION_INFO_ATTRIBUTES)?;
         self.capture_function_name_for_atom(function, name_atom);
-        if constructible {
-            self.install_constructor_prototype(function)?;
-        }
-        Ok(function)
+        Ok(())
     }
 
     /// The environment of a host function that runs operation `id`: the operation number alone for a

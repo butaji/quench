@@ -123,7 +123,7 @@ pub(super) fn push_double_array(
         return None;
     }
     let words = elements.packed_double_values()?;
-    entry.push_array(NonNull::from(words).cast::<f64>(), words.len(), words.len())
+    entry.push_slice(words)
 }
 /// Pushes the record array `value`'s elements; a `written` one must be dense, its backing
 /// owned alone, and no prototype may claim an index of it: a store below the length or an
@@ -143,11 +143,7 @@ pub(super) fn push_dense_array(
             .record_array(value)?
             .elements()
             .wide_values()?;
-        return entry.push_array(
-            NonNull::from(elements).cast::<Value>(),
-            elements.len(),
-            elements.len(),
-        );
+        return entry.push_slice(elements);
     }
     if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
         return None;
