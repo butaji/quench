@@ -71,14 +71,15 @@ impl Vm {
         unit.instructions
             .iter()
             .enumerate()
-            .filter(|(_, instruction)| {
-                quench_runtime::staged::meaning_facts::is_load_name(**instruction)
+            .filter_map(|(pc, instruction)| {
+                let (atom, site) =
+                    quench_runtime::staged::meaning_facts::loaded_name_site(*instruction)?;
+                Some((pc, atom, site))
             })
-            .filter(|(pc, instruction)| {
+            .filter(|(pc, atom, _)| {
                 let function = unit_function(unit, function, *pc);
-                self.reads_global_scope(program, function, instruction.atom_index())
+                self.reads_global_scope(program, function, *atom)
             })
-            .map(|(pc, instruction)| (pc, instruction.atom_index(), instruction.cache_site_index()))
             .collect()
     }
 
@@ -271,14 +272,11 @@ impl Vm {
         ) {
             return captured_callee(program, function, slot, callee);
         }
-        if !quench_runtime::staged::meaning_facts::is_throwing_name_load(load) {
-            return None;
-        }
-        let atom = load.atom_index();
+        let (atom, site) = quench_runtime::staged::meaning_facts::loaded_name_site(load)?;
         if !self.reads_global_scope(program, function, atom) {
             return None;
         }
-        match self.stable_global_read(program, atom, load.cache_site_index()) {
+        match self.stable_global_read(program, atom, site) {
             GlobalRead::Stable { value, fact, .. } if value == callee => Some(Held::Global(fact)),
             _ => None,
         }
@@ -339,13 +337,12 @@ impl Vm {
             return None;
         }
         let load = code[read];
-        if !quench_runtime::staged::meaning_facts::is_throwing_name_load(load)
-            || !self.reads_global_scope(program, function, load.atom_index())
-        {
+        let (global_atom, site) = quench_runtime::staged::meaning_facts::loaded_name_site(load)?;
+        if !self.reads_global_scope(program, function, global_atom) {
             return None;
         }
         let GlobalRead::Stable { value: object, .. } =
-            self.stable_global_read(program, load.atom_index(), load.cache_site_index())
+            self.stable_global_read(program, global_atom, site)
         else {
             return None;
         };

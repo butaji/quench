@@ -46,11 +46,6 @@ pub fn is_receiverless_load_name(instruction: WideInstruction) -> bool {
     )
 }
 
-/// Whether `instruction` is a name read that throws where the name is unbound (`Meaning::ThrowingNameLoad`).
-pub fn is_throwing_name_load(instruction: WideInstruction) -> bool {
-    means(instruction, Meaning::ThrowingNameLoad)
-}
-
 /// The constant range `start..start + count` a string-case selector reads (`StringCaseIndex`: `imm` the start, `b`
 /// the count), where `instruction` is one.
 pub fn string_case_constants(instruction: WideInstruction) -> Option<std::ops::Range<usize>> {

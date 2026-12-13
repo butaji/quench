@@ -31,8 +31,6 @@ pub enum Meaning {
     Binary,
     /// `throw`.
     Throw,
-    /// A name read that throws where the name is unbound (`LoadName` outside `typeof`).
-    ThrowingNameLoad,
     /// A jump taken on a value's truth or a comparison (`JumpIf`, `CompareJump`).
     ConditionalJump,
     /// A named field read or store.
@@ -94,7 +92,6 @@ pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Me
         | Meaning::Call
         | Meaning::Construct
         | Meaning::Throw
-        | Meaning::ThrowingNameLoad
         | Meaning::SetFunctionName
         | Meaning::MethodCall => invocation_means(op, meaning),
         Meaning::NamedFieldAccess
@@ -139,7 +136,6 @@ fn invocation_means(op: Op, meaning: Meaning) -> bool {
         Meaning::Call => op.is_call(),
         Meaning::Construct => op.class() == Class::Construct,
         Meaning::Throw => op.is_throw(),
-        Meaning::ThrowingNameLoad => op.is_throwing_name_load(),
         Meaning::SetFunctionName => op.class() == Class::SetFunctionName,
         Meaning::MethodCall => op.class() == Class::CallMethod,
         _ => unreachable!("`means` routes each meaning to its group"),

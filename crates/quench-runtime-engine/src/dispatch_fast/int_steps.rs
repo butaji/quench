@@ -16,16 +16,11 @@ fn int_counter(
     step: WideInstruction,
     kinds: &int_kinds::IntKinds,
 ) -> Option<(u16, bool)> {
-    let in_place = quench_runtime::staged::meaning_residual::is_inc_dec_opcode(step)
-        && step.numeric_local_target().is_none()
-        && step.boolean_flag() == Some(false)
-        && step.result_flags() == 0
-        && step.result_register() == step.register_b();
-    if !in_place {
+    if step.result_flags() != 0 {
         return None;
     }
-    // Only an in-place IncDec names its counter in field B: any other step's B is no register.
-    let counter = step.register_b();
+    let counter =
+        facts::incremented_in_place(quench_runtime::staged::meaning::performed(step).as_ref())?;
     let kind = kinds.of(pc, counter);
     (kind != int_kinds::Kind::Tagged).then_some((counter, kind == int_kinds::Kind::Speculative))
 }
