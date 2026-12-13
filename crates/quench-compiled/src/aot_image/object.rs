@@ -25,7 +25,7 @@ use cranelift_codegen::{
     isa::{CallConv, TargetIsa},
 };
 use quench_bjit::call_record::CallRecord;
-use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
+use quench_runtime::vm::native_code::relocatable_code::RelocatableCode;
 use std::collections::BTreeMap;
 
 #[path = "object/entry.rs"]
@@ -76,7 +76,7 @@ pub fn emit(
     namespace: &str,
     target: &super::ImageTarget,
 ) -> Result<NativeJsModule, String> {
-    let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    let isa = crate::jit_backend::relocatable_isa(target)?;
     let isa = &*isa;
     let mut functions = vec![NativeFunction::Import {
         name: quench_runtime::NATIVE_JS_ABI_SYMBOL.into(),
@@ -251,7 +251,7 @@ fn definition(
                 targets.of(reloc.namespace, reloc.key, reloc.addend)?;
             Ok(NativeReloc {
                 offset: reloc.offset as u32,
-                kind: reloc.kind,
+                kind: crate::jit_backend::relocatable_code::code_generator_kind(reloc.kind),
                 namespace,
                 index,
                 addend,

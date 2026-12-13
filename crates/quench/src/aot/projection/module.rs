@@ -11,7 +11,7 @@ use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::{self, DecodeContext};
-use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::vm::native_code::NativeTarget;
 
 /// An edge of the support object (`replay_support/edges.rs`) the projection calls: its symbol, parameter and
 /// result types. A value crosses to the host only through one of these. A string is a string value's word: the
@@ -225,7 +225,7 @@ pub(super) fn object(
     target: &NativeTarget,
     entry_path: &str,
 ) -> Result<Vec<u8>, String> {
-    let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    let isa = quench_compiled::jit_backend::relocatable_isa(target)?;
     let entry = module_body(program);
     let constants = |index: usize| constant_at(program, index);
     let context = DecodeContext {

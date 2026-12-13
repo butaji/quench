@@ -21,8 +21,8 @@ mod build_id;
 #[cfg(feature = "jit")]
 pub use quench_compiled::regexp_native;
 pub use quench_compiled::{
-    aot_image, compiled, compiled_ext_traits, compiled_prelude, js_compiled, lifted, native_object,
-    native_program, symbol_words,
+    aot_image, compiled, compiled_ext_traits, compiled_prelude, jit_backend, js_compiled, lifted,
+    native_object, native_program, symbol_words,
 };
 pub mod dispatch_fast;
 pub(crate) mod engine_calls;

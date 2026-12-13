@@ -9,7 +9,7 @@ use super::caller_view::CallerView;
 use super::dispatch_frame::PendingGeneralCall;
 use super::engine_calls::names_dead_callee;
 use super::error::stack_capture::FrameSite;
-use super::jit_backend::relocatable_code::RelocatableCode;
+use super::native_code::relocatable_code::RelocatableCode;
 use super::lane_activations::LaneActivations;
 use super::lane_values::HEAP_WINDOW;
 use super::lane_values::LaneValues;

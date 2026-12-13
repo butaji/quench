@@ -12,9 +12,8 @@ use quench_regexp::backtrack::native::{
     NativeBuild, NativeCode, NativeCompiler, NativeFn, NativePlan,
 };
 use quench_runtime::staged::regexp::{PARAMETERS, emit_search};
-use quench_runtime::vm::jit_backend::{
-    OffThread, builder::build, target_isa,
-};
+use crate::jit_backend::{builder::build, target_isa};
+use quench_runtime::vm::native_code::OffThread;
 use std::task::Poll;
 
 use crate::ext_traits::*;

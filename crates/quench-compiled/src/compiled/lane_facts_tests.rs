@@ -142,7 +142,7 @@ use quench_runtime::vm::engine_types::ReferenceCallTargetCounts;
 use quench_runtime::vm::engine_types::StaticJsOperation;
 use quench_runtime::vm::engine_types::WasmEntry;
 use quench_runtime::vm::engine_types::WasmJitDiagnostics;
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use crate::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::specializer::Specializer as _;
 use quench_runtime::vm::tier_policy;
 use quench_runtime::wasm::trap::COMPILED_TRAPS as TRAPS;

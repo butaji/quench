@@ -1,6 +1,7 @@
 //! Live-linker part: see `live`.
 
 use super::*;
+use quench_runtime::vm::native_code::relocatable_code::RelocKind;
 
 /// The bytes of one local veneer: `ldr x16, #8; br x16; .quad target`.
 pub(super) const VENEER_BYTES: usize = 16;
@@ -51,7 +52,7 @@ pub(super) fn veneers_at(base: u64, out: &mut [u8]) -> Veneers<'_> {
 pub fn stub_bytes_in_lane(code: &RelocatableCode) -> usize {
     code.relocations
         .iter()
-        .filter(|relocation| relocation.kind == cranelift_codegen::binemit::Reloc::Arm64Call)
+        .filter(|relocation| relocation.kind == RelocKind::Arm64Call)
         .count()
         * VENEER_BYTES
 }
@@ -68,7 +69,7 @@ pub(super) fn veneer_bytes(image: &AotImage) -> usize {
                     code.relocations
                         .iter()
                         .filter(|relocation| {
-                            relocation.kind == cranelift_codegen::binemit::Reloc::Arm64Call
+                            relocation.kind == RelocKind::Arm64Call
                         })
                         .count()
                 })

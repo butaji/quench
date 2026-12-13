@@ -34,10 +34,6 @@ smallvec = { version = "1.15.2", features = ["const_generics"] }
 rustc-hash = "2.1"
 object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 wasmparser = "0.247"
-cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
-cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
-cranelift-object = { version = "=0.137.1", default-features = false }
-cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
 quench-regexp = { path = "../quench-regexp" }
 libc = "0.2"
 
@@ -52,6 +48,13 @@ quench-runtime-intl = { path = "../quench-runtime-intl", features = ["test-suppo
 quench-stencils = { path = "../quench-stencils" }
 quench-tier-corpus = { path = "../quench-tier-corpus" }
 quench-runtime = { path = "../quench-runtime", default-features = false, features = ["test-support", "source"] }
+# The engine's tests build Cranelift functions and verify them (`core_tests/vm/jit_backend`, `compiled_tests`).
+cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
+cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
+# The compiled tiers' tests mounted here (`quench-compiled`'s `native_object` and `jit_backend` tests).
+cranelift-object = { version = "=0.137.1", default-features = false }
+cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
+cranelift-native = { version = "=0.137.1", default-features = false }
 # The static Ir predictor (`emit/ir_predict_tests.rs`, S1.12) decodes each row's compiled code to count its fast
 # path; the version and features quench-bjit locks, so Cargo.lock already has it.
 iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "instr_info"] }

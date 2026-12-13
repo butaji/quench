@@ -90,7 +90,7 @@ mod call_sites;
 fn guard_dependencies(
     image: &AotImage,
     vm: &mut Vm,
-    code: &quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode,
+    code: &quench_runtime::vm::native_code::relocatable_code::RelocatableCode,
 ) -> Box<[quench_runtime::code_dependencies::SlotDependency]> {
     let mut keys: Vec<u32> = code
         .relocations
@@ -124,7 +124,7 @@ fn guard_dependencies(
 fn holder_dependencies(
     image: &AotImage,
     vm: &mut Vm,
-    code: &quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode,
+    code: &quench_runtime::vm::native_code::relocatable_code::RelocatableCode,
 ) -> Box<[u32]> {
     let mut keys: Vec<u32> = code
         .relocations

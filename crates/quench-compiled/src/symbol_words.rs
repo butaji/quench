@@ -7,6 +7,6 @@ pub fn symbol_address(
     namespace: u32,
     key: u32,
 ) -> cranelift_codegen::ir::Value {
-    let symbol = quench_runtime::vm::jit_backend::declare_symbol(builder.func, namespace, key);
+    let symbol = crate::jit_backend::declare_symbol(builder.func, namespace, key);
     quench_runtime::staged::emitted_words::symbol_address(crate::compiled::emit_machine::raw(builder), symbol)
 }

@@ -8,7 +8,7 @@ use crate::vm::pinned::Pinned;
 /// (`lower_numeric_region`); loading links it into the artifact the JIT publishes.
 #[derive(Debug)]
 pub struct NumericImage {
-    pub code: crate::vm::jit_backend::relocatable_code::RelocatableCode,
+    pub code: crate::vm::native_code::relocatable_code::RelocatableCode,
     pub params: usize,
     pub number_result: NativeNumberResult,
 }

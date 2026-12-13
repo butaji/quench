@@ -141,7 +141,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use crate::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
@@ -420,9 +420,9 @@ fn compiled_row(
 
 /// The machine code of the finished row function `native`.
 fn compile_row(isa: &dyn cranelift_codegen::isa::TargetIsa, native: ir::Function) -> CodeMemory {
-    quench_runtime::vm::jit_backend::compile_function(native, isa, None, |compiled, _| {
+    crate::jit_backend::compile_function(native, isa, None, |compiled, _| {
         CodeMemory::new(compiled.code_buffer())
-            .ok_or(quench_runtime::vm::jit_backend::NativeCompileRejection::Publish)
+            .ok_or(crate::jit_backend::NativeCompileRejection::Publish)
     })
     .unwrap()
 }
@@ -525,7 +525,7 @@ fn stale_allowances(split_rows: &[bool]) -> Vec<String> {
 /// rows in `WIDEN_ALLOWANCE`, each of which must still show it. Disagreements are all collected.
 #[test]
 fn emitted_number_rows_agree_with_concrete() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let isa = crate::jit_backend::target_isa().unwrap();
     let cases = shared::cases();
     let (mut rows, mut states, mut compiled, mut leaves, mut allowed) = (0, 0, 0, 0, 0);
     let mut mismatches = Vec::new();
