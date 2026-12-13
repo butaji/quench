@@ -142,15 +142,98 @@ const INTRINSIC_PROTOTYPES: usize = PROTOTYPED.len() + 1;
 pub(super) struct Run {
     pub(super) host: super::kinds::Host,
     assumed: std::cell::Cell<bool>,
+    /// The program's bytecodes, which the work budgets are counted per (`fund`).
+    pub(super) instructions: usize,
+    /// The state values the solves may still visit before the compile declines (`spend`).
+    work_left: std::cell::Cell<u64>,
+    /// The most state values one function's solve may hold, a value per slot per pc
+    /// (`tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION`).
+    state_limit: u64,
+    /// The atoms of the names the program reads that no binding of the engine's realm holds (`residual::unbound_atoms`):
+    /// a read of one raises its ReferenceError, and `typeof` of one is `"undefined"`.
+    unbound: Vec<u32>,
+    /// The parameters of the run's kind lattice, which every join reads (`kinds::Lattice`).
+    pub(super) lattice: super::kinds::Lattice,
 }
 
 impl Run {
-    /// The run of an image `host` runs, which has assumed nothing yet.
-    pub(super) fn of(host: super::kinds::Host) -> std::rc::Rc<Self> {
-        std::rc::Rc::new(Self {
+    /// The run of an image `host` runs over a program of `instructions` bytecodes whose unbound names are `unbound`,
+    /// which has assumed nothing yet, with the work budget of a first solve (`fund`).
+    pub(super) fn of(
+        host: super::kinds::Host,
+        instructions: usize,
+        unbound: Vec<u32>,
+        lattice: super::kinds::Lattice,
+    ) -> std::rc::Rc<Self> {
+        let run = Self {
             host,
             assumed: std::cell::Cell::new(false),
-        })
+            instructions,
+            work_left: std::cell::Cell::new(0),
+            state_limit: instructions as u64
+                * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION,
+            unbound,
+            lattice,
+        };
+        run.fund(instructions);
+        std::rc::Rc::new(run)
+    }
+
+    /// Whether global name `atom` is one no binding of the engine's realm holds (`unbound`).
+    pub(super) fn unbound(&self, atom: u32) -> bool {
+        self.unbound.contains(&atom)
+    }
+
+    /// Whether `instruction` reads a name no binding holds outside `typeof`: it raises that name's ReferenceError,
+    /// and nothing runs past it.
+    pub(super) fn raises_unbound(
+        &self,
+        instruction: quench_runtime::bytecode::WideInstruction,
+    ) -> bool {
+        // The throwing name reads are the rows that decode under a proof of the name (`loaded_name_atom`).
+        quench_runtime::staged::meaning_facts::loaded_name_atom(instruction)
+            .is_some_and(|atom| self.unbound(atom))
+    }
+
+    /// Takes `values` from the work budget, or declines the compile once it is spent.
+    pub(super) fn spend(&self, values: usize) -> Result<(), String> {
+        match self.work_left.get().checked_sub(values as u64) {
+            Some(rest) => {
+                self.work_left.set(rest);
+                Ok(())
+            }
+            None => {
+                self.work_left.set(0);
+                Err("the analysis spent its work budget".into())
+            }
+        }
+    }
+
+    /// Sets the work budget of a solve over `instructions` bytecodes (`tier_policy::RESIDUAL_WORK_PER_INSTRUCTION`).
+    pub(super) fn fund(&self, instructions: usize) {
+        self.fund_at(
+            instructions,
+            quench_runtime::vm::tier_policy::RESIDUAL_WORK_PER_INSTRUCTION,
+        );
+    }
+
+    /// Sets the work budget of a solve over `instructions` bytecodes at `per_instruction` units each.
+    pub(super) fn fund_at(&self, instructions: usize, per_instruction: u64) {
+        self.work_left.set(instructions as u64 * per_instruction);
+    }
+
+    /// Whether the run has spent its work budget (`spend`).
+    pub(super) fn exhausted(&self) -> bool {
+        self.work_left.get() == 0
+    }
+
+    /// Refuses a solve whose states would hold `held` values, past the run's budget: the budget is spent with it.
+    pub(super) fn holds(&self, held: u64) -> bool {
+        let holds = held <= self.state_limit;
+        if !holds {
+            self.work_left.set(0);
+        }
+        holds
     }
 
     /// Whether the run has an exact fallback (`kinds::Host::Engine`), where a fact the analysis assumes is checked as
@@ -190,7 +273,6 @@ fn held_integer(run: &Run, range: IntRange, held: bool) -> bool {
         range.min == super::integral::INTEGRAL.min || range.max == super::integral::INTEGRAL.max;
     (held || saturated) && run.assume()
 }
-
 
 impl Facts {
     /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
@@ -247,7 +329,7 @@ impl Facts {
         if locals.len() <= slot {
             locals.resize(slot + 1, Val::Unset);
         }
-        locals[slot] = locals[slot].head_join(&value.as_word());
+        locals[slot] = locals[slot].head_join(&value.as_word(), &self.run.lattice);
     }
 
     /// Makes each environment of `scopes` a shared record.

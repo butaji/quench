@@ -41,7 +41,7 @@ fn interval(kind: &Val) -> Option<(f64, f64, bool, bool)> {
 /// where either holds one. A bound that grew past `left`'s moves out as `widen` moves the integers around it (to a
 /// program constant or a wider power, then to an infinity), so a chain of joins ends as an int32 range's does.
 /// `None` unless one side is an interval.
-pub(super) fn hull(left: &Val, right: &Val, widen: kinds::Widen) -> Option<Val> {
+pub(super) fn hull(left: &Val, right: &Val, widen: kinds::Widen<'_>) -> Option<Val> {
     if !matches!(left, Val::Real(..)) && !matches!(right, Val::Real(..)) {
         return None;
     }
@@ -51,7 +51,7 @@ pub(super) fn hull(left: &Val, right: &Val, widen: kinds::Widen) -> Option<Val> 
         min: low.floor() as i64,
         max: high.ceil() as i64,
     };
-    let widened = widen(integers(a, b), integers(low, high));
+    let widened = widen.ranges(integers(a, b), integers(low, high));
     let low = match low < a {
         true => end(widened.min, f64::NEG_INFINITY).min(low),
         false => low,

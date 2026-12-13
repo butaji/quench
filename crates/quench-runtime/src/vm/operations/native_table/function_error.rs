@@ -1,26 +1,11 @@
 //! The Function, Number, Symbol, constructor, error and call-site natives of
-//! `Vm::call_native_table`.
+//! `TABLE_ROUTES`.
 
 use super::*;
 
 impl Vm {
-    /// Tries the function, number, constructor and error route groups in turn.
-    pub(super) fn call_function_routes(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Routed {
-        self.call_function_native(p, native, this, args)
-            .or_else(|| self.call_number_symbol_native(p, native, this, args))
-            .or_else(|| self.call_constructor_native(p, native, args))
-            .or_else(|| self.call_error_native(p, native, this, args))
-            .or_else(|| self.call_call_site_native(p, native, this))
-    }
-
     /// The `Function.prototype` methods, and `Function.prototype.caller`'s restricted getter.
-    fn call_function_native(
+    pub(super) fn call_function_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -98,7 +83,7 @@ impl Vm {
     }
 
     /// The `Number` functions, the number formats, `Symbol` and its prototype and statics.
-    fn call_number_symbol_native(
+    pub(super) fn call_number_symbol_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -130,10 +115,11 @@ impl Vm {
     }
 
     /// The built-in constructors that construct from `new` and the `RegExp` and `throw` ones.
-    fn call_constructor_native(
+    pub(super) fn call_constructor_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
+        _this: Value,
         args: &[Value],
     ) -> Routed {
         match native {
@@ -155,7 +141,7 @@ impl Vm {
     }
 
     /// The `Error` prototype and statics, the stack accessors and the call-site constructor.
-    fn call_error_native(
+    pub(super) fn call_error_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -180,11 +166,12 @@ impl Vm {
     }
 
     /// The `CallSite` methods.
-    fn call_call_site_native(
+    pub(super) fn call_call_site_native(
         &mut self,
         p: &ResidualProgram,
         native: Native,
         this: Value,
+        _args: &[Value],
     ) -> Routed {
         match native {
             Native::CallSiteGetFileName

@@ -3,25 +3,6 @@
 use super::*;
 use crate::vm::pinned::Pinned;
 
-/// An admitted callee, by its value, in the collection epoch it was admitted in: its native
-/// entry, its closure's dense capture slots and whether they take direct writes, its function
-/// (low 32 bits), register count and parameter count (the next 16 bits each), and
-/// how it binds `this`.
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct FramelessCallEntry {
-    pub callee: u64,
-    pub epoch: u64,
-    pub code: u64,
-    pub capture_values: u64,
-    pub capture_len: u64,
-    pub capture_stores: u64,
-    pub meta: u64,
-    pub this: u64,
-    /// Whether `new` may construct with it in place (`Vm::inline_constructible`).
-    pub constructs: u64,
-}
-
 /// Binding time of a callee: a published closure, whose identity the call compares, or a
 /// static body whose actual closure and environment are admitted at the call. Function
 /// bindings are accepted for verified plain bodies with explicit restart or exact-state

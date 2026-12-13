@@ -132,19 +132,22 @@ pub(super) fn resolved_call_form(
     let Some(target) = vm.resolve_script_call_target(code, callee) else {
         return Some(native_call_form(cx, ip, i, callee));
     };
+    let admits = !vm.lane_stack.refuses() && vm.lane_stack.script_calls_allowed();
     if target.program() == vm.active.program {
         // Under a pending construction no cached target admits a call (`LaneStack::set_refused`): the
         // call leaves the lane, as it would. Nor in a run that makes no script calls (`NO_SCRIPT_CALLS`),
         // whose admission no target carries: the miss would resolve the target again forever
         // (zlib-wasm, tsf-wasm under `--no-jit`).
-        return (!vm.lane_stack.refuses() && vm.lane_stack.script_calls_allowed())
-            .then_some(lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false));
+        return admits.then_some(lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false));
     }
     // Another program's callee that needs a frame takes it by the frame call row.
     if target.entry.takes_frame_across() {
         return frame_call_form(cx, ip, i);
     }
-    requicken(cx, ip, cross);
+    // A cross target admits no call under a refusal or in a run that makes no script calls
+    // (`Admission::admits_across`), so the call leaves the lane as the target's own program's does.
+    // Without this the cross miss resolves the target again and again, never admitted.
+    admits.then(|| requicken(cx, ip, cross))?;
     Some(lane_row!(script_call_cross_miss))
 }
 

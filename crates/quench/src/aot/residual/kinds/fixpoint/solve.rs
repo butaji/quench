@@ -103,8 +103,7 @@ fn check_budget(
     entry_len: usize,
 ) -> Result<(), String> {
     let held = crate::aot::residual::states::States::estimate(code_len, entry_len);
-    if held > STATE_LIMIT.with(std::cell::Cell::get) {
-        WORK_LEFT.with(|left| left.set(0));
+    if !cx.facts.run.holds(held) {
         return Err(format!(
             "function {}'s states would hold {held} values ({} pcs of {} registers, {} locals, {} captures, \
              {} slots in all), past the program's budget",
@@ -192,7 +191,7 @@ impl<'a, 'o> Solver<'a, 'o> {
         if self.held.take() != Some(pc) && !self.states.load(pc, &mut self.state) {
             return Err("an unreached instruction was queued".into());
         }
-        spend(self.state.len())
+        self.cx.facts.run.spend(self.state.len())
     }
 
     /// Transfers the instruction at `pc` from the loaded state: what it may raise goes to its handler, then its
@@ -206,7 +205,7 @@ impl<'a, 'o> Solver<'a, 'o> {
         }
         // A read of an unbound name raises, a field read of `null` or `undefined` faults, and a trap restarts the run as
         // the engine's: nothing runs past any.
-        if raises_unbound(code[pc])
+        if self.cx.facts.run.raises_unbound(code[pc])
             || crate::aot::residual::ops::faults(&self.state, code[pc])
             || crate::aot::residual::ops::traps(&self.cx, &self.state, code[pc])
         {
@@ -274,7 +273,7 @@ impl<'a, 'o> Solver<'a, 'o> {
             crate::aot::residual::heap::publish(&self.cx, &mut self.state, &mut self.out.facts);
         }
         match returned {
-            Some(value) => self.returns = self.returns.join(&value),
+            Some(value) => self.returns = self.returns.join(&value, &self.cx.facts.run.lattice),
             None => self.held = self.advance(pc, &rels)?,
         }
         Ok(())
@@ -326,7 +325,7 @@ impl<'a, 'o> Solver<'a, 'o> {
             None => {
                 let mut leaving = self.state.clone();
                 crate::aot::residual::heap::publish(&self.cx, &mut leaving, &mut self.out.facts);
-                self.throws = self.throws.join(&thrown);
+                self.throws = self.throws.join(&thrown, &self.cx.facts.run.lattice);
                 Ok(())
             }
         }
@@ -357,7 +356,9 @@ impl<'a, 'o> Solver<'a, 'o> {
         if target >= self.states.len() {
             return Err("a handler past the function".into());
         }
-        let (changed, _) = self.states.join(target, &caught, Val::join);
+        let (changed, _) =
+            self.states
+                .join(target, &caught, Widen::widened(&self.cx.facts.run.lattice));
         // A handler is entered from any point its range raises at, so it holds no relation.
         if changed || !self.tables[target].is_empty() {
             self.tables[target] = LeTable::default();

@@ -19,7 +19,7 @@ use quench_runtime::typed_ir::BindingTime;
 use quench_runtime::value::Value;
 #[path = "lane_unit/admission.rs"]
 pub(crate) mod admission;
-use super::admission::{CalleeUse, admit_callee};
+use super::admission::admit_callee;
 pub(crate) use admission::{InlineScope, inlinable};
 use admission::{inline_recovery, returns_or_keeps};
 #[path = "lane_unit/inlining.rs"]

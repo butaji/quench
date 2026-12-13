@@ -63,7 +63,7 @@ impl Native {
         )
     }
 
-    /// The string, RegExp and `Math` functions, which `call_native_table` dispatches
+    /// The string, RegExp and `Math` functions, which `TABLE_ROUTES` dispatches
     /// directly.
     pub(crate) fn is_string_regexp_or_math(self) -> bool {
         self.is_pure_string_method()
