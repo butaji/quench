@@ -3,11 +3,10 @@
 use super::*;
 
 impl Vm {
-    /// Retire weak callee bindings and frameless admissions at their lifetime-changing edge.
+    /// Retire weak callee bindings at their lifetime-changing edge.
     pub(in crate::vm) fn clear_call_targets(&mut self) {
         self.call.targets.clear();
         self.call.construct_targets.clear();
-        self.call.frameless.clear();
     }
 
     /// Makes `global`'s realm current, carrying each realm's global lexical

@@ -28,40 +28,44 @@ pub(crate) fn lowered(
     (instruction, returning): (WideInstruction, bool),
     (facts, helpers): (Facts, LaneHelpers),
 ) -> Decoded {
-    let plain = instruction.result_flags() == 0;
     if instruction.op().raises()
         && let Some(caught) = throws::caught(sites.function, (pc, sites.registers), instruction)
     {
         return caught;
     }
-    if let Some(call) = call_row(sites, pc, instruction, returning) {
-        return call;
+    if let Some(form) = CallForm::of(instruction) {
+        return called(sites, pc, (instruction, form), returning);
     }
-    match () {
-        _ if let Some(source) = quench_runtime::staged::meaning_facts::returned_register(
-            quench_runtime::staged::meaning::performed(instruction).as_ref(),
-        ) && plain
-            && source < sites.registers =>
-        {
-            returned(source)
-        }
-        _ => Decoded {
-            own_step: own_step(instruction),
-            ..locals::fast_row(sites.function, sites.id, instruction, sites.ending)
-                .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
-        },
+    if let Some(source) = returned_source(sites, instruction) {
+        return returned(source);
+    }
+    Decoded {
+        own_step: own_step(instruction),
+        ..locals::fast_row(sites.function, sites.id, instruction, sites.ending)
+            .unwrap_or_else(|| decode(region, (facts, sites.known), pc, instruction, helpers))
     }
 }
 
-/// The row of a call instruction: its call shape, a method call's where the site has one.
-fn call_row(sites: &Sites, pc: u32, instruction: WideInstruction, returning: bool) -> Option<Decoded> {
-    let form = CallForm::of(instruction)?;
-    let shape = CallShape {
+/// The row of a call of `form`: the method chain a window of consecutive registers makes
+/// (`method_call`), else the call's own shape.
+fn called(
+    sites: &Sites,
+    pc: u32,
+    (instruction, form): (WideInstruction, CallForm),
+    returning: bool,
+) -> Decoded {
+    let shape = method_call(sites, pc, instruction, returning).unwrap_or(CallShape {
         returning,
         ..CallShape::of(pc, instruction, form)
-    };
-    let shape = method_call(sites, pc, instruction, returning).unwrap_or(shape);
-    Some(Decoded::step(Step::Call(shape), Some(shape.result)))
+    });
+    Decoded::step(Step::Call(shape), Some(shape.result))
+}
+
+/// The register a `Return` without result flags returns, where it is one of the function's own.
+fn returned_source(sites: &Sites, instruction: WideInstruction) -> Option<Register> {
+    let performed = quench_runtime::staged::meaning::performed(instruction);
+    quench_runtime::staged::meaning_facts::returned_register(performed.as_ref())
+        .filter(|&source| instruction.result_flags() == 0 && source < sites.registers)
 }
 
 /// Whether the row is a fast arm of its instruction: a fast step, a constant written as it is, the value a Stable
