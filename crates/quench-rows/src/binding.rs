@@ -36,9 +36,8 @@ pub struct Stable<T, D: Dependency> {
 
 impl<T, D: Dependency> Stable<T, D> {
     /// `value` under `dependency`, promoted by the fact an edge proved of it.
-    pub fn promote<F: Fact<Subject = T>>(value: Dyn<T>, proof: Proven<'_, F>, dependency: D) -> Self {
-        let _ = proof;
-        Self { value: value.0, dependency }
+    pub fn promote<F: Fact<Subject = T>>(proof: Proven<'_, F>, dependency: D) -> Self {
+        Self { value: proof.subject.0, dependency }
     }
     /// A static value is stable under any dependency.
     pub fn lift(value: Static<T>, dependency: D) -> Self {
@@ -87,15 +86,15 @@ impl<'edge> Edge<'edge> {
         body(&Edge { _scope: PhantomData })
     }
     /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
-    pub fn check<F: Fact>(&self, fact: F, subject: &F::Subject) -> Option<Proven<'edge, F>> {
-        fact.holds(subject).then_some(Proven { fact, _edge: PhantomData })
+    pub fn check<F: Fact>(&self, fact: F, subject: Dyn<F::Subject>) -> Option<Proven<'edge, F>> {
+        fact.holds(subject.get()).then_some(Proven { fact, subject, _edge: PhantomData })
     }
 }
 
-/// A fact an edge proved. It has no public constructor: holding one is the proof.
-#[derive(Clone, Copy)]
+/// Own the checked input so promotion cannot substitute a different value of the same type.
 pub struct Proven<'edge, F: Fact> {
     fact: F,
+    subject: Dyn<F::Subject>,
     _edge: PhantomData<&'edge ()>,
 }
 
@@ -129,11 +128,11 @@ mod tests {
     fn promotion_needs_an_edge_proof() {
         Edge::scope(|edge| {
             let value = Dyn::new(3.0);
-            let proof = edge.check(Int32, value.get()).expect("3 is an int32");
-            let stable = Stable::promote(value, proof, Shape(7));
+            let proof = edge.check(Int32, value).expect("3 is an int32");
+            let stable = Stable::promote(proof, Shape(7));
             assert_eq!(*stable.get(), 3.0);
             assert_eq!(stable.dependency().id(), 7);
-            assert!(edge.check(Int32, &0.5).is_none());
+            assert!(edge.check(Int32, Dyn::new(0.5)).is_none());
         });
     }
 }
