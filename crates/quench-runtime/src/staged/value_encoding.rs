@@ -324,6 +324,19 @@ impl ValueLayout {
     pub const STRING_LENGTH_BYTES: i64 = 8;
     /// The length word's flag of a string with a unit past ASCII.
     pub const STRING_NON_ASCII: u64 = 1 << 63;
+    /// The length word of a string of `length` bytes: `length`, with `STRING_NON_ASCII` set where the string holds a
+    /// unit past ASCII (`string_length` reads the length back).
+    pub const fn string_length_word(length: u64, non_ascii: bool) -> u64 {
+        if non_ascii {
+            length | Self::STRING_NON_ASCII
+        } else {
+            length
+        }
+    }
+    /// The byte length of a string, from its length word: the word without `STRING_NON_ASCII`.
+    pub const fn string_length(word: u64) -> u64 {
+        word & !Self::STRING_NON_ASCII
+    }
     #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
     /// A tag field is the bits at and above this shift.
     pub(crate) const TAG_SHIFT: u32 = TAG_SHIFT;

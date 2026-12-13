@@ -140,7 +140,7 @@ use wasmparser::Operator;
 
 const ITERATIONS: i32 = 200;
 /// A payload whose bits are in the tag space: the interpreter's register boxes it, the slot holds it raw.
-const TAGGED_BITS: u64 = 0x7ffc_0000_0000_0001;
+const TAGGED_BITS: u64 = quench_runtime::staged::value_encoding::ValueLayout::HEAP_TAG | 1;
 const FLOAT_STEP_BITS: i64 = 0x3ff8_0000_0000_0000;
 
 /// A loop that applies `step` to the global `ITERATIONS` times and returns it.

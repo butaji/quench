@@ -86,8 +86,8 @@ pub(super) const ENTRY_PATH: &str = "quench_entry_path";
 
 /// A string's bytes as a string value: its length word, then its bytes (`replay_support::text`'s layout).
 fn string_value(name: String, text: &str) -> NativeData {
-    let flag = if text.is_ascii() { 0 } else { ValueLayout::STRING_NON_ASCII };
-    let mut bytes = (text.len() as u64 | flag).to_le_bytes().to_vec();
+    let word = ValueLayout::string_length_word(text.len() as u64, !text.is_ascii());
+    let mut bytes = word.to_le_bytes().to_vec();
     bytes.extend_from_slice(text.as_bytes());
     NativeData {
         name,

@@ -32,9 +32,6 @@ use std::collections::BTreeMap;
 mod entry;
 use entry::entry_table;
 
-/// The system linker's name of lane helper number `helper`, which the runtime binds.
-/// Every body starts at this alignment in the object.
-const CODE_ALIGNMENT: u64 = 16;
 /// The declaration index of the ABI header import, the object's first symbol.
 const ABI_DECLARATION: u32 = 0;
 /// The image file's data record (`file::to_bytes`), which the executable reads its image from.
@@ -262,7 +259,7 @@ fn definition(
         name,
         signature: ir::Signature::new(targets.conv),
         code: code.code.to_vec(),
-        alignment: CODE_ALIGNMENT,
+        alignment: super::CODE_ALIGNMENT,
         relocations,
     }))
 }
@@ -359,7 +356,7 @@ fn regexp_data(
             name: format!("{namespace}_regexp_{index}"),
             signature: ir::Signature::new(conv),
             code: regexp.code.to_vec(),
-            alignment: CODE_ALIGNMENT,
+            alignment: super::CODE_ALIGNMENT,
             relocations: Vec::new(),
         }));
         function_addresses.push(NativeFunctionAddress {

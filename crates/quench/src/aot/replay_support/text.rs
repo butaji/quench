@@ -135,8 +135,11 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
 
 /// Bytes of a string's length word, before its bytes (`ValueLayout::STRING_LENGTH_BYTES`).
 const STRING_LENGTH_BYTES: usize = super::super::value_encoding::ValueLayout::STRING_LENGTH_BYTES as usize;
-/// The length word's flag of a string with a unit past ASCII (`ValueLayout::STRING_NON_ASCII`).
-const STRING_NON_ASCII: usize = super::super::value_encoding::ValueLayout::STRING_NON_ASCII as usize;
+
+/// A string's byte count, from its length word (`ValueLayout::string_length`).
+fn string_count(word: usize) -> usize {
+    super::super::value_encoding::ValueLayout::string_length(word as u64) as usize
+}
 
 /// Ends the text as a string value: an arena copy of its length word, flagged where a byte lies past ASCII, then its
 /// bytes (`kinds::Val::Str`).
@@ -148,8 +151,8 @@ pub(crate) extern "C" fn text_string() -> *const u8 {
         let (at, written, _) = TEXT;
         let string = super::super::arena::bytes_allocate(STRING_LENGTH_BYTES + written);
         let ascii = is_ascii(core::slice::from_raw_parts(at, written));
-        let flag = if ascii { 0 } else { STRING_NON_ASCII };
-        string.cast::<usize>().write_unaligned(written | flag);
+        let word = super::super::value_encoding::ValueLayout::string_length_word(written as u64, !ascii);
+        string.cast::<usize>().write_unaligned(word as usize);
         if written > 0 {
             core::ptr::copy_nonoverlapping(at, string.add(STRING_LENGTH_BYTES), written);
         }
@@ -189,7 +192,7 @@ pub(crate) unsafe fn string_text<'a>(string: *const u8) -> &'a [u8] {
         UNDEFINED_WORD => b"undefined",
         // SAFETY: the caller's contract.
         _ => unsafe {
-            let count = string.cast::<usize>().read_unaligned() & !STRING_NON_ASCII;
+            let count = string_count(string.cast::<usize>().read_unaligned());
             core::slice::from_raw_parts(string.add(STRING_LENGTH_BYTES), count)
         },
     }
@@ -215,7 +218,7 @@ pub unsafe extern "C" fn quench_text_string_value(string: *const u8) {
 pub unsafe extern "C" fn quench_strings_order(left: *const u8, right: *const u8) -> i32 {
     // SAFETY: the caller's contract.
     unsafe {
-        let count = |string: *const u8| string.cast::<usize>().read_unaligned() & !STRING_NON_ASCII;
+        let count = |string: *const u8| string_count(string.cast::<usize>().read_unaligned());
         let (a, b) = (
             left.add(STRING_LENGTH_BYTES),
             right.add(STRING_LENGTH_BYTES),
@@ -300,7 +303,7 @@ pub unsafe extern "C" fn quench_strings_equal(left: *const u8, right: *const u8)
     // SAFETY: the caller's contract; equal words name the same count of bytes past each.
     unsafe {
         let word = left.cast::<usize>().read_unaligned();
-        let count = word & !STRING_NON_ASCII;
+        let count = string_count(word);
         word == right.cast::<usize>().read_unaligned()
             && core::slice::from_raw_parts(left.add(STRING_LENGTH_BYTES), count)
                 == core::slice::from_raw_parts(right.add(STRING_LENGTH_BYTES), count)

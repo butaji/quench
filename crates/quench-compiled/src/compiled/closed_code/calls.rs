@@ -16,7 +16,7 @@ pub fn call(
 }
 
 /// The alignment of an argument record, as a power of two: its words'.
-const RECORD_ALIGN_SHIFT: u8 = 3;
+const RECORD_ALIGN_SHIFT: u8 = RECORD_WORD_BYTES.trailing_zeros() as u8;
 
 /// What a call of `callee` passes for `arguments`: themselves, or, where `callee` keeps every register (`preserve_all`,
 /// a rare path's row through its trampoline), the address of a frame record of them, its one parameter. Such a call
