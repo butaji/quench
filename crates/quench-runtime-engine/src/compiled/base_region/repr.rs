@@ -1,5 +1,5 @@
 use super::*;
-use crate::dispatch_fast::operand_feedback::{OperandClass, OperandKinds};
+use crate::compiled::lane_interface::{OperandClass, OperandKinds};
 use quench_runtime::typed_ir::{Representation, Type};
 
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else

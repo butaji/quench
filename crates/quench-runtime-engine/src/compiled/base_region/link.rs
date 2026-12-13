@@ -3,7 +3,7 @@ use super::call_plan::DirectFacts;
 use super::declared::EntryGuard;
 use super::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::{HOLES, call, padded_holes};
 
 pub(crate) mod entry;

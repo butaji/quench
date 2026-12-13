@@ -12,7 +12,7 @@
 use super::CONTEXT_MEMORY_LENGTH;
 use super::stitcher::{self, Behind};
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::wasm::{self as codes, WasmCode};
 use quench_bjit::{HOLES, Row, Stencil, padded_holes};
 use quench_runtime::bytecode::{Function, WideInstruction};

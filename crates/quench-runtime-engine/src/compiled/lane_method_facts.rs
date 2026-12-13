@@ -8,7 +8,7 @@ impl LaneMethod {
         self.frame_reach
     }
     #[inline]
-    pub(crate) fn recovery_space(&self) -> crate::dispatch_fast::LaneRecoverySpace {
+    pub(crate) fn recovery_space(&self) -> crate::compiled::lane_interface::LaneRecoverySpace {
         self.recovery_space
     }
     /// The registers of the function it runs, which an inlined callee's follow.

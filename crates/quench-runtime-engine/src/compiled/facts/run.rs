@@ -7,7 +7,7 @@ use super::{
     Contract, Facts, Flow, INLINE_ANALYSIS_ITEMS, Observed, hold_contracts, join_types,
     meet_relations, set, transfer_observed,
 };
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 
 #[path = "run/enter.rs"]
 mod enter;
