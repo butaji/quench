@@ -123,6 +123,14 @@ impl Value {
         ((self.0 & TAG_MASK) == TAG_INT).then_some(self.0 as u32 as i32)
     }
 
+    /// The int32 a Number value denotes, other than -0: `exact_int32` of its number. It reads a double-encoded
+    /// integral value too (a `Float64` constant's, which the loader keeps as a double), where `as_int` reads only
+    /// the int32 encoding. The one classification every tier's constant word asks.
+    #[inline(always)]
+    pub fn number_int32(self) -> Option<i32> {
+        exact_int32(self.as_number()?)
+    }
+
     /// The bits of a slot whose Wasm type is statically f64, for an operator
     /// whose result depends on a NaN operand only through being a NaN (float
     /// arithmetic and comparison). A boxed payload's bits are a quiet NaN, so
