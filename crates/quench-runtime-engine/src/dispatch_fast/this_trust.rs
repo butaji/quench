@@ -203,6 +203,7 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 /// back to the lane (`CompiledAheadLanesVm::load_ahead_images`).
 #[cold]
 #[inline(never)]
+#[unsafe(export_name = "quench_lane_retire_this_trust")]
 pub(crate) fn retire_this_trust(vm: &Vm) {
     vm.lane.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
@@ -213,6 +214,7 @@ pub(crate) fn retire_this_trust(vm: &Vm) {
             .map(|(plain, _)| *plain)
     });
 }
+const _: [fn(&quench_runtime::vm::Vm); 2] = [retire_this_trust, crate::compiled::lane_interface::retire_this_trust];
 
 
 

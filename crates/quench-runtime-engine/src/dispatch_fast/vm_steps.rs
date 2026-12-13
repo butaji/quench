@@ -337,6 +337,7 @@ unsafe fn allocate_into_lane(cx: *mut LaneContext, call_pc: u64) -> u64 {
 ///
 /// # Safety
 /// As `body_general_step`.
+#[unsafe(export_name = "quench_lane_decided_compare_jump")]
 pub(crate) unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) -> Option<u64> {
     // A body entered as a frameless leaf (`enter_cell_body_in_lane`) runs before its activation is made: the
     // running function is still its caller's, whose record at `call_pc` is another instruction
@@ -355,6 +356,7 @@ pub(crate) unsafe fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) ->
         crate::compiled::LANE_CALL_BRANCHED
     })
 }
+const _: [unsafe fn(*mut LaneContext, u64) -> Option<u64>; 2] = [decided_compare_jump, crate::compiled::lane_interface::decided_compare_jump];
 
 /// The record at `call_pc` of `body` where it is a comparison jump with no result (`is_compare_jump`).
 fn compare_jump_record(

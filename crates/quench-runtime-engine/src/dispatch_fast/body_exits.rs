@@ -168,11 +168,13 @@ pub(super) fn frames_resumed_in_lane(
 ///
 /// # Safety
 /// `context` is the running lane's.
+#[unsafe(export_name = "quench_lane_refresh_body_bases")]
 pub(crate) unsafe fn refresh_body_bases(context: u64) {
     let cx = context as usize as *mut LaneContext;
     // SAFETY: the caller's contract.
     unsafe { vm(cx).refresh_body_bases() };
 }
+const _: [unsafe fn(u64); 2] = [refresh_body_bases, crate::compiled::lane_interface::refresh_body_bases];
 
 
 /// The helper a loop region's call row runs (`LaneHelper::RegionCall`): the call at `call_pc` of the
@@ -205,6 +207,7 @@ pub(crate) unsafe extern "C" fn region_call_in_lane(
 ///
 /// # Safety
 /// `context` is the running lane's.
+#[unsafe(export_name = "quench_lane_refresh_region_bases_of")]
 pub(crate) unsafe fn refresh_region_bases_of(context: u64) {
     let cx = context as usize as *mut LaneContext;
     // SAFETY: the caller's contract.
@@ -213,6 +216,7 @@ pub(crate) unsafe fn refresh_region_bases_of(context: u64) {
         unsafe { super::vm(cx).refresh_region_bases(payload, direct_calls_in_lane(cx)) };
     }
 }
+const _: [unsafe fn(u64); 2] = [refresh_region_bases_of, crate::compiled::lane_interface::refresh_region_bases_of];
 
 /// Leaves the lane at `record`, where the running activation's body raised the exception in
 /// `Vm::lane_raised`: the general loop unwinds from there, from the frames frameless

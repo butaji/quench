@@ -63,10 +63,10 @@ pub(crate) fn loop_left(cx: *mut LaneContext, site: &LoopSite, continuation: &Lo
 pub(crate) fn entry_refused(
     cx: *mut LaneContext,
     site: &LoopSite,
-    reason: crate::compiled::lane_interface::RegionDecline,
+    reason: quench_runtime::vm::engine_types::RegionDecline,
 ) -> LoopContinuation {
     if quench_runtime::fallback::on()
-        && reason == crate::compiled::lane_interface::RegionDecline::EntryContract
+        && reason == quench_runtime::vm::engine_types::RegionDecline::EntryContract
     {
         loop_refused(cx, site);
     }
@@ -105,7 +105,7 @@ pub(crate) fn body_left(
     exit: crate::compiled::LaneExit,
 ) {
     use crate::compiled::LaneExit;
-    let function = crate::compiled::lane_interface::running_function_in_lane(cx);
+    let function = super::running_function_in_lane(cx);
     let (function, pc, how) = match exit {
         LaneExit::At(pc) => (function, pc as u32, "left"),
         LaneExit::Inlined { frame, pc } => (
@@ -149,7 +149,7 @@ pub(crate) fn opaque_native(
         format_args!("{native:?}"),
         quench_runtime::fallback::Site::new(
             code,
-            crate::compiled::lane_interface::running_function_in_lane(cx),
+            super::running_function_in_lane(cx),
             pc,
         ),
     );

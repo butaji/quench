@@ -49,6 +49,7 @@ unsafe fn frames_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruc
 /// entered included, and the body leaves for the innermost frame's record (`LANE_CALL_LEFT`), which runs it
 /// again from there. A leave at the record of an activation that is no longer the lane's would resume its
 /// PC in the caller's records.
+#[unsafe(export_name = "quench_lane_raised_step_status")]
 pub(crate) fn raised_step_status(cx: *mut LaneContext, before: Registers, ip: Ip) -> u64 {
     // SAFETY: the running lane's context.
     if unsafe { (*cx).registers }.0 == before.0 {
@@ -57,6 +58,7 @@ pub(crate) fn raised_step_status(cx: *mut LaneContext, before: Registers, ip: Ip
     // SAFETY: as above.
     left_at(cx, ip, Value::UNDEFINED)
 }
+const _: [fn(*mut LaneContext, Registers, Ip) -> u64; 2] = [raised_step_status, crate::compiled::lane_interface::raised_step_status];
 
 /// The record `record` at `call_pc` (`Op::steps_on_owner`: a local, capture or name step) of an activation that
 /// has no frame, made over the activation's window as the general loop makes it over a frame (`Vm::owner_step` over the

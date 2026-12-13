@@ -67,6 +67,7 @@ fn make(
 ///
 /// # Safety
 /// As `body_general_step`; `record` is the record at `call_pc`.
+#[unsafe(export_name = "quench_lane_activation_value_step")]
 pub(crate) unsafe fn activation_value_step(
     cx: *mut LaneContext,
     call_pc: u64,
@@ -91,6 +92,7 @@ pub(crate) unsafe fn activation_value_step(
         .filter(|_| instruction.result_flags() == 0)?;
     Some(unsafe { value_step_in_lane(cx, call_pc, instruction, step) })
 }
+const _: [unsafe fn(*mut LaneContext, u64, WideInstruction) -> Option<u64>; 2] = [activation_value_step, crate::compiled::lane_interface::activation_value_step];
 
 /// The value step `instruction` of `step` at `call_pc` of the innermost activation makes over the registers and the
 /// program's constants, as `activation_value_step` answers it.

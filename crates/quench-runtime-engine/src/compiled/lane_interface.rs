@@ -3,6 +3,12 @@
 //! lane facts the planners read. No other file under `compiled/` names `dispatch_fast`, so this
 //! list is the whole boundary between the two contexts, the seam the crate split cuts along.
 
+use quench_runtime::Value;
+use quench_runtime::bytecode::{Function, WideInstruction};
+use quench_runtime::tier_surface::{Native, TypedArrayKind};
+use quench_runtime::vm::Vm;
+use quench_runtime::vm::engine_types::{Ip, LaneContext, Registers};
+
 // The compiled body's call-outs into the lane's steps, by address (`lane_helpers`) or called: symbols the
 // lane defines (`export_name`) and checks against these signatures, so the two never name each other's code.
 pub(crate) type StepCallOut = unsafe extern "C" fn(u64, u64, u64, u64) -> u64;
@@ -27,34 +33,59 @@ unsafe extern "C" {
     #[link_name = "quench_lane_body_step_packed_in_lane"]
     pub(crate) fn body_step_packed_in_lane(vm: u64, residual: u64, context: u64, call_pc: u64, first: u64, imm: u64) -> u64;
 }
-pub(crate) use crate::dispatch_fast::vm_steps::{decided_compare_jump, raised_step_status};
-pub(crate) use crate::dispatch_fast::value_steps::activation_value_step;
 
-// The running activation, its frame words, captures and bases.
-pub(crate) use crate::dispatch_fast::native_frames::in_innermost_frame;
-pub(crate) use crate::dispatch_fast::{
-    body_locals, context_captures,
-    context_this_in_lane, refresh_body_bases, refresh_region_bases_of,
-    running_body_in_lane, running_function_in_lane, };
-pub(crate) use crate::dispatch_fast::handler_edges::drop_environment_caches;
+// The lane's Rust entries the compiled tiers call, defined in the lane under these symbols.
+unsafe extern "Rust" {
+    #[link_name = "quench_lane_decided_compare_jump"]
+    pub(crate) fn decided_compare_jump(cx: *mut LaneContext, call_pc: u64) -> Option<u64>;
+    #[link_name = "quench_lane_raised_step_status"]
+    pub(crate) safe fn raised_step_status(cx: *mut LaneContext, before: Registers, ip: Ip) -> u64;
+    #[link_name = "quench_lane_activation_value_step"]
+    pub(crate) fn activation_value_step(cx: *mut LaneContext, call_pc: u64, record: WideInstruction) -> Option<u64>;
+    #[link_name = "quench_lane_body_locals"]
+    pub(crate) fn body_locals(cx: *mut (), registers: *mut Value, caller: crate::compiled::lane_types::LocalsOf) -> crate::compiled::lane_types::BodyLocals;
+    #[link_name = "quench_lane_context_captures"]
+    pub(crate) fn context_captures(context: usize, stores: bool) -> Option<((*const Value, usize), bool)>;
+    #[link_name = "quench_lane_context_this_in_lane"]
+    pub(crate) fn context_this_in_lane(context: usize) -> Value;
+    #[link_name = "quench_lane_refresh_body_bases"]
+    pub(crate) fn refresh_body_bases(context: u64);
+    #[link_name = "quench_lane_refresh_region_bases_of"]
+    pub(crate) fn refresh_region_bases_of(context: u64);
+    #[link_name = "quench_lane_running_body_in_lane"]
+    pub(crate) safe fn running_body_in_lane<'a>(cx: *mut LaneContext) -> &'a Function;
+    #[link_name = "quench_lane_drop_environment_caches"]
+    pub(crate) safe fn drop_environment_caches(cx: *mut LaneContext);
+    #[link_name = "quench_lane_refuse_direct_calls_in_leaf"]
+    pub(crate) safe fn refuse_direct_calls_in_leaf(lane_context: *mut (), registers: *mut Value);
+    #[link_name = "quench_lane_retire_this_trust"]
+    pub(crate) safe fn retire_this_trust(vm: &Vm);
+    #[link_name = "quench_lane_site_targets_in_lane"]
+    pub(crate) safe fn site_targets_in_lane(vm: &Vm, view: &LaneView, pc: u32) -> Vec<crate::compiled::CallTarget>;
+    #[link_name = "quench_lane_body_tier_site_targets"]
+    pub(crate) safe fn body_tier_site_targets(vm: &Vm, view: &LaneView, pc: usize) -> Vec<ScriptCallTarget>;
+    #[link_name = "quench_lane_typed_element_kind"]
+    pub(crate) safe fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArrayKind>;
+    #[link_name = "quench_lane_in_place_in_loop"]
+    pub(crate) safe fn in_place_in_loop(native: Native) -> bool;
+    #[link_name = "quench_lane_miss"]
+    pub(crate) safe fn miss(vm: &Vm, reason: Miss) -> u64;
+    #[link_name = "quench_lane_family_admits"]
+    pub(crate) safe fn family_admits(words: [u64; 2], site: Option<OperandKinds>, fields: Option<&dyn Fn(u16) -> bool>) -> bool;
+}
 
 // Loop kernels and continuations.
 pub(crate) use crate::dispatch_fast::loop_kernel::{LoopKernel, enter_kernel, kernel_at};
 
+// The running activation, its frame words, captures and bases.
+pub(crate) use crate::dispatch_fast::native_frames::in_innermost_frame;
+
 // Calls: targets, bodies, construct plans and this-trust.
 pub(crate) use crate::dispatch_fast::call_body_forms::leaf_body;
-pub(crate) use crate::dispatch_fast::{
-    body_tier_in_lane, refuse_direct_calls_in_leaf, retire_this_trust,
-    site_targets_in_lane,
-};
 
 // Facts the planners read from the lane: operand kinds, rows it covers, natives it runs in place.
-pub(crate) use crate::dispatch_fast::family_helpers::admits as family_admits;
-pub(crate) use crate::dispatch_fast::lane_body_stats::{Miss, miss};
-pub(crate) use crate::dispatch_fast::{
-    in_place_in_lane, in_place_in_loop,
-    typed_element_kind,
-};
+pub(crate) use crate::dispatch_fast::lane_body_stats::Miss;
+pub(crate) use crate::dispatch_fast::in_place_in_lane;
 
 // Types the runtime defines and the lane uses too, named at their home.
 pub(crate) use quench_runtime::vm::engine_types::{

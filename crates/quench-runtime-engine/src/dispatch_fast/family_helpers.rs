@@ -17,6 +17,7 @@ use quench_runtime::vm::field_cache::FieldCacheProbe;
 /// Whether the site's feedback admits the direct run of the packed instruction `words` (`Step::Helper` rows
 /// carry them), as the staged feedback of its operation asks (`meaning_fast::direct_feedback`). Other rows
 /// decline the direct run.
+#[unsafe(export_name = "quench_lane_family_admits")]
 pub(crate) fn admits(
     words: [u64; 2],
     site: Option<OperandKinds>,
@@ -43,6 +44,7 @@ pub(crate) fn admits(
         None => false,
     }
 }
+const _: [fn([u64; 2], Option<quench_runtime::vm::engine_types::OperandKinds>, Option<&dyn Fn(u16) -> bool>) -> bool; 2] = [admits, crate::compiled::lane_interface::family_admits];
 
 /// The direct run of the packed instruction `first` and `imm` (`WideInstruction::from_words`) in the running
 /// frame: `Some(status)` where the arm completed it, `None` where the general step must run, which is every

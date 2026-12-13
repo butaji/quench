@@ -4,7 +4,7 @@ use super::*;
 use quench_runtime::tier_surface::EnvironmentSlots;
 
 use crate::compiled::lane_interface::{
-    LaneView, ScriptCallTarget, SkippedForwarder, body_tier_in_lane,
+    LaneView, ScriptCallTarget, SkippedForwarder,
     site_targets_in_lane, ThisBinding,
 };
 use crate::compiled::lane_words::{capture_reads, capture_stores, holding_construct_plan};
@@ -142,7 +142,8 @@ fn callees_at(
         return callees;
     };
     callees.extend(
-        body_tier_in_lane::site_targets(vm, view, pc)
+        crate::compiled::lane_interface::body_tier_site_targets(vm, view, pc)
+            .into_iter()
             .filter(|_| direct)
             .filter_map(|target| direct_callee_in_lane(vm, view, function, pc, argc, target)),
     );

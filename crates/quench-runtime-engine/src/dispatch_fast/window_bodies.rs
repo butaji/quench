@@ -15,6 +15,7 @@ pub(crate) use crate::compiled::lane_types::{BodyLocals, LocalsOf};
 ///
 /// # Safety
 /// `cx` is null or a live `LaneContext`; `registers` is the live register file of the run.
+#[unsafe(export_name = "quench_lane_body_locals")]
 pub(crate) unsafe fn body_locals(
     cx: *mut (),
     registers: *mut Value,
@@ -39,6 +40,7 @@ pub(crate) unsafe fn body_locals(
         LocalsOf::Osr => unsafe { osr_locals(cx, registers) },
     }
 }
+const _: [unsafe fn(*mut (), *mut Value, LocalsOf) -> BodyLocals; 2] = [body_locals, crate::compiled::lane_interface::body_locals];
 
 /// `body_locals` of an OSR loop region (`LocalsOf::Osr`).
 ///
