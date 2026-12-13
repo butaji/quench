@@ -8,8 +8,7 @@ use smallvec::SmallVec;
 
 impl Vm {
     /// Attaches or clears `meta` on `target`, unifying prototype lookup when `Index` is an object.
-    /// A metatable that becomes the prototype (`C` of `C.__index = C`) is named by the layout
-    /// (`Object::set_prototype_metatable`); any other is kept in the target's extras.
+    /// The metatable is a slot of the target's layout (`write_metatable_slot`).
     pub(crate) fn set_meta_descriptor(
         &mut self,
         target: Value,
@@ -19,40 +18,36 @@ impl Vm {
             return Err(JsError("bad argument #1 to set_meta_descriptor".into()));
         }
         let next_meta = (!meta.is_undefined() && !meta.is_null()).then_some(meta);
-        self.object_data_mut(target)
-            .expect("target checked as object")
-            .set_meta_descriptor(None);
-        if let Some(descriptor) = next_meta {
-            // A metatable made for one table (`setmetatable(o, {__index = C})`) is attached once:
-            // its hooks are derived, not kept, so it carries no rare extras. One attached again
-            // keeps them from its second attachment on.
-            let attached_before = self
-                .object_data(descriptor)
-                .is_some_and(Object::is_meta_descriptor);
-            self.mark_descriptor_object(descriptor);
-            let hooks = self.descriptor_hooks(descriptor, attached_before);
-            if hooks.has_newindex {
-                self.record_meta_newindex_installed();
-            }
-            let proto = self.descriptor_prototype(target, hooks.index_table);
-            self.sync_meta_prototype(target, proto);
-            let data = self
-                .object_data_mut(target)
-                .expect("target checked as object");
-            if !(proto.to_bits() == descriptor.to_bits() && data.set_prototype_metatable()) {
-                data.set_meta_descriptor(Some(descriptor));
-            }
-            if self
+        let proto = match next_meta {
+            Some(descriptor) => self.attach_descriptor(target, descriptor),
+            None => Value::NULL,
+        };
+        self.write_metatable_slot(target, next_meta.unwrap_or(Value::NULL));
+        self.sync_meta_prototype(target, proto);
+        if next_meta.is_some()
+            && self
                 .object_data(target)
                 .is_some_and(|data| data.was_used_as_prototype() && data.proto().is_null())
-            {
-                self.invalidate_after_prototype_change(target, false);
-            }
-        } else {
-            self.sync_meta_prototype(target, Value::NULL);
+        {
+            self.invalidate_after_prototype_change(target, false);
         }
         self.purge_shadowing_undefined_properties(target);
         Ok(())
+    }
+
+    /// Marks `descriptor` a metatable and derives the prototype it gives `target`. A metatable
+    /// made for one table (`setmetatable(o, {__index = C})`) is attached once: its hooks are
+    /// derived, not kept. One attached again keeps them from its second attachment on.
+    fn attach_descriptor(&mut self, target: Value, descriptor: Value) -> Value {
+        let attached_before = self
+            .object_data(descriptor)
+            .is_some_and(|data| self.is_metatable(data));
+        self.mark_descriptor_object(descriptor);
+        let hooks = self.descriptor_hooks(descriptor, attached_before);
+        if hooks.has_newindex {
+            self.record_meta_newindex_installed();
+        }
+        self.descriptor_prototype(target, hooks.index_table)
     }
 
     /// Makes `descriptor` the string primitives' metatable, and its `__index` table their
@@ -104,20 +99,6 @@ impl Vm {
         }
         if descriptor == self.proto.number_meta {
             self.proto.number = Value::NULL;
-        }
-    }
-
-    /// Marks `descriptor` a metatable. No cache depends on the mark: a store of a hook the mark
-    /// guards (`is_meta_hook_write_atom`) is never cached, and the prototype a descriptor's
-    /// `__index` gives its target invalidates as a prototype change (`sync_meta_prototype`).
-    pub(in crate::vm) fn mark_descriptor_object(&mut self, descriptor: Value) {
-        if self
-            .object_data(descriptor)
-            .is_some_and(|data| !data.is_meta_descriptor())
-        {
-            self.object_data_mut(descriptor)
-                .expect("descriptor checked as object")
-                .mark_as_meta_descriptor();
         }
     }
 

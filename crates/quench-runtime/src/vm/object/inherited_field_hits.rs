@@ -33,7 +33,7 @@ impl Vm {
         let cache = self.field_cache_entry(site);
         if cache.holder == NO_FIELD_HOLDER
             || (self.proto_mutated_after_nil()
-                && self.heap.object(object).is_some_and(Object::has_meta_descriptor))
+                && self.heap.object(object).is_some_and(|data| self.has_metatable(data)))
         {
             return None;
         }
@@ -57,7 +57,7 @@ impl Vm {
         let cache = self.field_cache_entry(site);
         if cache.receiver != receiver.exact_shape()
             || cache.holder != NO_FIELD_HOLDER
-            || (self.proto_mutated_after_nil() && receiver.has_meta_descriptor())
+            || (self.proto_mutated_after_nil() && self.has_metatable(receiver))
         {
             return None;
         }
@@ -74,7 +74,7 @@ impl Vm {
         let cache = self.field_cache_entry(site);
         if cache.receiver != receiver.exact_shape()
             || cache.holder != NO_FIELD_HOLDER
-            || (self.proto_mutated_after_nil() && receiver.has_meta_descriptor())
+            || (self.proto_mutated_after_nil() && self.has_metatable(receiver))
         {
             return None;
         }
@@ -121,7 +121,7 @@ impl Vm {
     ) -> Option<(Value, u32)> {
         debug_assert!(self.specialized_operations_enabled(p));
         if self.proto_mutated_after_nil()
-            && self.heap.object(object).is_some_and(Object::has_meta_descriptor)
+            && self.heap.object(object).is_some_and(|data| self.has_metatable(data))
         {
             return None;
         }

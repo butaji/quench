@@ -68,7 +68,7 @@ impl Vm {
             match self.property_shape_slot(data.shape(), key) {
                 Some(slot)
                     if !(self.proto_mutated_after_nil()
-                        && data.has_meta_descriptor()
+                        && self.has_metatable(data)
                         && self.slot_data_value(data, slot).is_some_and(Value::is_undefined)) =>
                 {
                     return Some(self.chain_slot_read(object, data, slot));
@@ -97,7 +97,7 @@ impl Vm {
         let Some(data) = self.proved_read_receiver(object, key) else {
             return self.ordinary_chain_read(object, atom);
         };
-        if self.proto_mutated_after_nil() && data.has_meta_descriptor() {
+        if self.proto_mutated_after_nil() && self.has_metatable(data) {
             return self.ordinary_chain_read(object, atom);
         }
         // A proof's shape is an ordinary one; side descriptors could name the key off it.

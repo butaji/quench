@@ -1,6 +1,7 @@
 //! Lane view operations: activation shapes, lane recovery space and the lane view state.
 
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(ActivationShapeOps1)]
 impl ActivationShape {
@@ -173,7 +174,7 @@ impl LaneView {
             && !method.is_published()
         {
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { (*self.prologue.get()).set_detached_handler(*tier_prologue) };
+            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue) };
             self.drop_body(body);
         }
     }

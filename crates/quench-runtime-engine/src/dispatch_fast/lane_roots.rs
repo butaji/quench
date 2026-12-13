@@ -213,7 +213,6 @@ impl Vm {
             inline_calls: start.inline_calls && start.code.kind == ProgramKind::Wasm,
             script_calls: start.script_calls,
             script_constructs: start.script_constructs,
-            tiers_run: self.tiers_run_in_lanes(),
             ahead_rebinds: self.rebinds_ahead(&start),
             returns_script_frame: false, // on only where `inline_calls` is
             instance: Value::DELETED,

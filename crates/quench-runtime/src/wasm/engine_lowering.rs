@@ -211,7 +211,6 @@ impl Engine {
         I: IntoIterator<Item = Result<Operator<'a>, BinaryReaderError>> + Clone,
     {
         Self::lower_wasm_module_for(
-            crate::ExecutionMode::Interpreted,
             name,
             bodies,
             types,
@@ -225,12 +224,10 @@ impl Engine {
         )
     }
 
-    /// Lower a module for the execution mode that will run it: the residual
-    /// shape (which calls are inlined) follows the mode's cost of a call;
-    /// its meaning does not.
+    /// Lower a module. The residual shape (which calls are inlined) follows the
+    /// module's size; its meaning does not.
     #[allow(clippy::too_many_arguments)]
     pub fn lower_wasm_module_for<'a, I>(
-        mode: crate::ExecutionMode,
         name: &str,
         bodies: impl IntoIterator<Item = WasmFunctionBody<I>>,
         types: &WasmTypes,
@@ -256,7 +253,7 @@ impl Engine {
             imports,
             tags,
         };
-        Self::lower_wasm_sources(mode, name, function_types, &sources, None, declarations)
+        Self::lower_wasm_sources(name, function_types, &sources, None, declarations)
     }
 
     /// A module whose functions lower on their first calls, for the interpreter: `code`
@@ -290,7 +287,6 @@ impl Engine {
             tags,
         };
         Self::lower_wasm_sources(
-            crate::ExecutionMode::Interpreted,
             name,
             function_types,
             &sources,
@@ -302,7 +298,6 @@ impl Engine {
     /// `lower_wasm_module_for` over a table of sources; `lazy`, when given, holds the
     /// bytes `sources` reads and the module lowers each function on its first call.
     fn lower_wasm_sources<'a, I>(
-        mode: crate::ExecutionMode,
         name: &str,
         function_types: Vec<WasmCallableType>,
         sources: &dyn inline::SourceTable<'a, I>,
@@ -314,7 +309,7 @@ impl Engine {
     {
         let mut signature_pool = check_module_declarations(name, declarations, function_types)?;
         let mut constants = ConstantPool::with([Constant::Number(0.0), Constant::Undefined]);
-        let plan = leaf_plan(name, mode, sources, declarations, &signature_pool)?;
+        let plan = leaf_plan(name, sources, declarations, &signature_pool)?;
         let bindings = ModuleBindings {
             name,
             globals: declarations.globals,
@@ -403,10 +398,9 @@ fn check_module_declarations(
     Ok(signature_pool)
 }
 
-/// The inlining plan of a module's defined functions, whose budget follows the mode's cost of a call.
+/// The inlining plan of a module's defined functions, whose budget follows the module's size.
 fn leaf_plan<'m, 'a, I: inline::Operators<'a>>(
     name: &'m str,
-    mode: crate::ExecutionMode,
     sources: &'m dyn inline::SourceTable<'a, I>,
     declarations: ModuleDeclarations<'m>,
     signatures: &WasmSignatures,
@@ -419,7 +413,7 @@ fn leaf_plan<'m, 'a, I: inline::Operators<'a>>(
             globals: declarations.globals.len(),
         },
         signatures,
-        inline::leaf_budget(mode, || {
+        inline::leaf_budget(|| {
             (0..sources.count())
                 .map(|index| {
                     sources

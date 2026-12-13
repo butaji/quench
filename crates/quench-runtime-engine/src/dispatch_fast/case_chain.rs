@@ -1,6 +1,7 @@
 //! Case chains: a `switch` whose cases name `const` globals selects in one record, its chain's
 //! first (`case_chain_head`), by one hash of the discriminant instead of a compare per case.
 use super::*;
+use crate::dispatch_fast::rewrite;
 
 // Derivation runs once, as the lane view is derived; only the head runs per selection.
 #[path = "../case_chain_derivation.rs"]
@@ -23,7 +24,7 @@ script_handler! {
         chain.pending.set(chain.pending.get() + 1);
         if chain.pending.get() >= derivation::MAX_PENDING_RUNS {
             // SAFETY: as `requicken_at`; the record holds this chain, in the running view.
-            unsafe { set_record_row((*cx).base, ip, chain.original.get()) };
+            unsafe { rewrite::live((*cx).base, ip, chain.original.get()) };
         }
         sibling!(chain.original.get().dispatch(), r, ip, Carried::script_in(cx, view))
     }

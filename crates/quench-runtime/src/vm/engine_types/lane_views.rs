@@ -87,6 +87,16 @@ pub struct LaneView {
 }
 
 impl LaneView {
+    /// Points the entry back at its tier prologue (`tier_prologue`): the specialized body it ran
+    /// retires, a rewrite of the runtime's own (`RUNTIME_REWRITES`).
+    ///
+    /// # Safety
+    /// As `claim_for_tier`: no lane body or handler of this entry runs.
+    pub unsafe fn restore_prologue(&self, tier_prologue: *const ()) {
+        // SAFETY: the function's contract.
+        unsafe { (*self.prologue.get()).set_detached_handler(tier_prologue, RUNTIME_REWRITES) };
+    }
+
     /// Admits every record as a lane entry: a body compiled ahead (`AheadImages`) leaves at any record it does not
     /// make, and the lane takes the record on there (`ExecutionMode::NativeOnly` has nothing else to run it with). The
     /// derived set keeps only the records a straight-line run from a jump target repays, which an image body need not be.
@@ -149,7 +159,7 @@ impl LaneView {
     pub fn retire_int_speculation(&self) {
         for &(pc, proven, checked) in &self.int_speculating {
             if self.records.kind(pc as usize) == proven.kind() {
-                self.records.set_row(pc as usize, checked);
+                self.records.set_row(pc as usize, checked, RUNTIME_REWRITES);
             }
             for site in &self.loops {
                 if site.header == pc && site.header_row.get().kind() == proven.kind() {
@@ -164,7 +174,7 @@ impl LaneView {
     pub fn rewrite_rows(&self, map: &impl Fn(RowKind) -> Option<LaneRow>) {
         for pc in 0..self.records.len() {
             if let Some(checked) = map(self.records.kind(pc)) {
-                self.records.set_row(pc, checked);
+                self.records.set_row(pc, checked, RUNTIME_REWRITES);
             }
         }
         for site in &self.loops {
@@ -303,7 +313,7 @@ impl LaneView {
             TierEvent::Demote
         };
         // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-        unsafe { (*self.prologue.get()).set_detached_handler(*tier_prologue) };
+        unsafe { self.restore_prologue(*tier_prologue) };
         let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else {
             unreachable!()
         };

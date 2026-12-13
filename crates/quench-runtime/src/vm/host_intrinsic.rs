@@ -109,7 +109,7 @@ impl Vm {
             && (meta.is_undefined() || meta.is_null() || table(meta))
             && self
                 .object_data(target)
-                .is_some_and(|data| !data.has_meta_descriptor());
+                .is_some_and(|data| !self.has_metatable(data));
         if !admitted {
             return None;
         }
@@ -219,7 +219,7 @@ impl Vm {
         }
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
-            || arr.has_meta_descriptor()
+            || self.has_metatable(arr)
             || arr.has_value_keys()
             || arr.has_indexed_descriptors()
             || arr.is_frozen()
@@ -244,7 +244,7 @@ impl Vm {
         let &tbl = args.first()?;
         let arr = self.heap.array(tbl)?;
         if !arr.is_one_based()
-            || arr.has_meta_descriptor()
+            || self.has_metatable(arr)
             || arr.has_value_keys()
             || self.heap.sparse_length(tbl).is_some()
         {

@@ -6,7 +6,6 @@ use super::*;
 impl Vm {
     pub fn set_execution_mode(&mut self, mode: ExecutionMode) {
         self.execution.mode = mode;
-        self.lane.tiers_run = None;
         #[cfg(feature = "jit")]
         crate::regexp_native::enable(
             mode.runs_native(),
@@ -15,7 +14,6 @@ impl Vm {
                 self.programs.tiers().regexp_native_runs,
             ),
         );
-        self.set_narrow_runs(!mode.runs_native());
     }
 
     /// Lets hot functions reach lane bodies by the tier gate (`Runtime` runs for speed).

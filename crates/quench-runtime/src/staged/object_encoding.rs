@@ -24,11 +24,6 @@ pub const NARROW_FORM: u32 = 1 << 27;
 /// Auxiliary bit marking a 1-based inline array (`OBJECT_ARRAY | OBJECT_INLINE_STORAGE`).
 pub(crate) const DENSE_ORIGIN_ONE_SHIFT: u32 = 26;
 pub(crate) const DENSE_ORIGIN_ONE: u32 = 1 << DENSE_ORIGIN_ONE_SHIFT;
-/// Auxiliary bit of a plain object (never an array, whose bit this is `DENSE_ORIGIN_ONE`) whose
-/// metatable is its prototype, as a Lua instance of a class `C` with `C.__index = C` has: the
-/// layout names the metatable through the prototype link, so the object needs no extras for it
-/// (`Object::meta_descriptor`), and objects of one class share one layout.
-pub(crate) const PROTO_METATABLE: u32 = 1 << DENSE_ORIGIN_ONE_SHIFT;
 /// The auxiliary word's meta bits of an object that is not extensible or is frozen.
 pub(crate) const VALUE_VEC_INTEGRITY_BITS: u32 = NON_EXTENSIBLE | FROZEN;
 /// The meta bit of a frozen array's elements (`value_vec::VALUE_VEC_FROZEN`).
