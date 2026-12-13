@@ -61,11 +61,11 @@ impl WasmRoots for Emitter<'_, '_> {
 
     fn native_roots(&mut self) -> ir::Value {
         let context = self.body.core.context;
-        self.load_word(Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS)
+        self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS)
     }
 
     fn root_depth(&mut self, roots: ir::Value) -> ir::Value {
-        self.load_word(
+        self.load_word(quench_runtime::staged::machine::Staged::hand_emit(),
             Width::I64,
             MemFlagsData::trusted(),
             roots,
@@ -74,7 +74,7 @@ impl WasmRoots for Emitter<'_, '_> {
     }
 
     fn root_capacity(&mut self, roots: ir::Value) -> ir::Value {
-        self.load_word(
+        self.load_word(quench_runtime::staged::machine::Staged::hand_emit(),
             Width::I64,
             MemFlagsData::trusted(),
             roots,
@@ -84,14 +84,14 @@ impl WasmRoots for Emitter<'_, '_> {
 
     fn store_root(&mut self, roots: ir::Value, depth: ir::Value, index: usize, value: ir::Value) {
         let flags = MemFlagsData::trusted();
-        let slots = self.load_word(Width::I64, flags, roots, NativeRoots::SLOTS);
+        let slots = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, roots, NativeRoots::SLOTS);
         let size = self.constant(Width::I64, ROOT as i64);
         let offset = self.operate(Binary::Multiply, Width::I64, depth, size);
         let top = self.operate(Binary::Add, Width::I64, slots, offset);
-        self.store_word(flags, value, top, (index * ROOT) as i32);
+        self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), flags, value, top, (index * ROOT) as i32);
     }
 
     fn set_root_depth(&mut self, roots: ir::Value, depth: ir::Value) {
-        self.store_word(MemFlagsData::trusted(), depth, roots, NativeRoots::DEPTH);
+        self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), MemFlagsData::trusted(), depth, roots, NativeRoots::DEPTH);
     }
 }

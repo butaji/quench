@@ -9,5 +9,5 @@ pub fn symbol_address(
 ) -> cranelift_codegen::ir::Value {
     use quench_runtime::staged::machine::MachineAccess;
     let symbol = quench_runtime::vm::jit_backend::declare_symbol(builder.func, namespace, key);
-    crate::compiled::emit_machine::raw(builder).symbol_address(symbol)
+    crate::compiled::emit_machine::raw(builder).symbol_address(quench_runtime::staged::machine::Staged::hand_emit(), symbol)
 }

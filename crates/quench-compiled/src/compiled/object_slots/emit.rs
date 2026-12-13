@@ -117,7 +117,7 @@ impl FlowStage for Emit<'_, '_> {
     type Block = ir::Block;
     type Signature = ir::SigRef;
     fn jump(&mut self, block: ir::Block, args: &[ir::Value]) {
-        self.goto(block, args);
+        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), block, args);
     }
     fn branch(
         &mut self,
@@ -125,7 +125,7 @@ impl FlowStage for Emit<'_, '_> {
         then: (ir::Block, &[ir::Value]),
         otherwise: (ir::Block, &[ir::Value]),
     ) {
-        self.branch_if(cond, then, otherwise);
+        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), cond, then, otherwise);
     }
     fn call_entry(
         &mut self,
@@ -133,11 +133,11 @@ impl FlowStage for Emit<'_, '_> {
         entry: quench_runtime::staged::machine::CallTarget<ir::Value>,
         args: &[ir::Value],
     ) -> (ir::Value, ir::Value) {
-        let results = self.call_signature(signature, entry, args);
+        let results = self.call_signature(quench_runtime::staged::machine::Staged::hand_emit(), signature, entry, args);
         (results[0], results[1])
     }
     fn ret(&mut self, values: &[ir::Value]) {
-        self.leave(values);
+        self.leave(quench_runtime::staged::machine::Staged::hand_emit(), values);
     }
 }
 
@@ -195,21 +195,21 @@ impl NumericStage for Emit<'_, '_> {
         numbers::float_arithmetic(self, operation, left, right)
     }
     fn float_negate(&mut self, value: ir::Value) -> ir::Value {
-        self.raw_unary(Unary::FloatNegate, value)
+        self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::FloatNegate, value)
     }
     /// IEEE equality of two binary64 words: a word of an integer lane is read as its bits.
     fn float_eq(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
-        let left = if self.raw_lane(left) == Lane::F64 {
+        let left = if self.raw_lane(quench_runtime::staged::machine::Staged::hand_emit(), left) == Lane::F64 {
             left
         } else {
             self.f64_from_bits(left)
         };
-        let right = if self.raw_lane(right) == Lane::F64 {
+        let right = if self.raw_lane(quench_runtime::staged::machine::Staged::hand_emit(), right) == Lane::F64 {
             right
         } else {
             self.f64_from_bits(right)
         };
-        self.raw_compare(Relation::FloatEqual, left, right)
+        self.raw_compare(quench_runtime::staged::machine::Staged::hand_emit(), Relation::FloatEqual, left, right)
     }
     fn int_arithmetic(
         &mut self,
@@ -253,37 +253,37 @@ impl NumericStage for Emit<'_, '_> {
         (value, self.i32_constant(0))
     }
     fn int_remainder(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
-        self.raw_binary(Binary::RemainderSigned, left, right)
+        self.raw_binary(quench_runtime::staged::machine::Staged::hand_emit(), Binary::RemainderSigned, left, right)
     }
     fn float_unary(&mut self, operation: FloatUnary, value: ir::Value) -> ir::Value {
         match operation {
-            FloatUnary::Floor => self.raw_unary(Unary::Floor, value),
-            FloatUnary::Ceil => self.raw_unary(Unary::Ceiling, value),
-            FloatUnary::Trunc => self.raw_unary(Unary::Truncate, value),
-            FloatUnary::Abs => self.raw_unary(Unary::FloatAbsolute, value),
-            FloatUnary::Sqrt => self.raw_unary(Unary::SquareRoot, value),
+            FloatUnary::Floor => self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::Floor, value),
+            FloatUnary::Ceil => self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::Ceiling, value),
+            FloatUnary::Trunc => self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::Truncate, value),
+            FloatUnary::Abs => self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::FloatAbsolute, value),
+            FloatUnary::Sqrt => self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::SquareRoot, value),
             FloatUnary::Fround => {
-                let single = self.raw_unary(Unary::Demote, value);
-                self.raw_unary(Unary::Promote, single)
+                let single = self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::Demote, value);
+                self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::Promote, single)
             }
             FloatUnary::Round => quench_runtime::staged::math::round(self, value),
             FloatUnary::Sign => quench_runtime::staged::math::sign(self, value),
         }
     }
     fn int_multiply(&mut self, left: ir::Value, right: ir::Value) -> ir::Value {
-        self.raw_binary(Binary::Mul, left, right)
+        self.raw_binary(quench_runtime::staged::machine::Staged::hand_emit(), Binary::Mul, left, right)
     }
     /// A 64-bit word's low 32 bits are the int32; the count is over those alone.
     fn int_leading_zeros(&mut self, a: ir::Value) -> ir::Value {
-        let a = if self.raw_lane(a) == Lane::I64 {
+        let a = if self.raw_lane(quench_runtime::staged::machine::Staged::hand_emit(), a) == Lane::I64 {
             self.narrow(a)
         } else {
             a
         };
-        self.raw_unary(Unary::LeadingZeros, a)
+        self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::LeadingZeros, a)
     }
     fn float_extreme(&mut self, maximum: bool, left: ir::Value, right: ir::Value) -> ir::Value {
-        self.raw_binary(
+        self.raw_binary(quench_runtime::staged::machine::Staged::hand_emit(),
             if maximum {
                 Binary::FloatMax
             } else {
@@ -294,25 +294,25 @@ impl NumericStage for Emit<'_, '_> {
         )
     }
     fn i32_constant(&mut self, value: i32) -> ir::Value {
-        self.raw_const(Lane::I32, i64::from(value))
+        self.raw_const(quench_runtime::staged::machine::Staged::hand_emit(), Lane::I32, i64::from(value))
     }
     fn f64_constant(&mut self, value: f64) -> ir::Value {
-        self.raw_const(Lane::F64, value.to_bits() as i64)
+        self.raw_const(quench_runtime::staged::machine::Staged::hand_emit(), Lane::F64, value.to_bits() as i64)
     }
     fn narrow(&mut self, a: ir::Value) -> ir::Value {
-        self.raw_unary(Unary::Narrow(Lane::I32), a)
+        self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::Narrow(Lane::I32), a)
     }
     /// An int32 word, whether a 32-bit value or a zero-extended 64-bit one.
     fn i32_to_f64(&mut self, a: ir::Value) -> ir::Value {
-        let a = if self.raw_lane(a) == Lane::I64 {
+        let a = if self.raw_lane(quench_runtime::staged::machine::Staged::hand_emit(), a) == Lane::I64 {
             self.narrow(a)
         } else {
             a
         };
-        self.raw_unary(Unary::FromSigned(Lane::F64), a)
+        self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::FromSigned(Lane::F64), a)
     }
     fn u32_to_f64(&mut self, a: ir::Value) -> ir::Value {
-        self.raw_unary(Unary::FromUnsigned(Lane::F64), a)
+        self.raw_unary(quench_runtime::staged::machine::Staged::hand_emit(), Unary::FromUnsigned(Lane::F64), a)
     }
     fn to_int32(&mut self, number: ir::Value, miss: ir::Block) -> Option<ir::Value> {
         Some(emit_number_to_int32(self.builder, number, miss))
@@ -326,13 +326,13 @@ impl NumericStage for Emit<'_, '_> {
         numbers::int32_bitwise(self, operation, left, right)
     }
     fn i32_is_zero(&mut self, a: ir::Value) -> ir::Value {
-        self.raw_compare_imm(Relation::Equal, a, 0)
+        self.raw_compare_imm(quench_runtime::staged::machine::Staged::hand_emit(), Relation::Equal, a, 0)
     }
     fn i32_is_negative(&mut self, a: ir::Value) -> ir::Value {
-        self.raw_compare_imm(Relation::SignedLess, a, 0)
+        self.raw_compare_imm(quench_runtime::staged::machine::Staged::hand_emit(), Relation::SignedLess, a, 0)
     }
     fn both(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
-        self.raw_binary(Binary::And, a, b)
+        self.raw_binary(quench_runtime::staged::machine::Staged::hand_emit(), Binary::And, a, b)
     }
     fn either(&mut self, a: ir::Value, b: ir::Value) -> ir::Value {
         self.or(a, b)
@@ -353,7 +353,7 @@ impl NumericStage for Emit<'_, '_> {
         } else {
             passed
         };
-        self.branch_if(cond, (miss, &[]), (passed_or_miss, &[]));
+        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), cond, (miss, &[]), (passed_or_miss, &[]));
         self.builder.switch_to_block(passed);
         Some(())
     }

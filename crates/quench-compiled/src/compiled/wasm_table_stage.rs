@@ -94,14 +94,14 @@ impl Emitter<'_, '_> {
     fn table_words(&mut self, table: u32) -> ir::Value {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
-        let array = self.load_word(Width::I64, flags, context, CONTEXT_TABLE_WORDS);
+        let array = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, context, CONTEXT_TABLE_WORDS);
         let offset = (table as usize * size_of::<*const TableWords>()) as i32;
-        self.load_word(Width::I64, flags, array, offset)
+        self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, array, offset)
     }
 
     /// The address of the row of element `index`.
     fn table_row(&mut self, words: ir::Value, index: ir::Value) -> ir::Value {
-        let base = self.load_word(Width::I64, MemFlagsData::trusted(), words, TableWords::BASE);
+        let base = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, MemFlagsData::trusted(), words, TableWords::BASE);
         let size = self.constant(Width::I64, TableTarget::SIZE);
         let offset = self.operate(Binary::Multiply, Width::I64, index, size);
         self.operate(Binary::Add, Width::I64, base, offset)
@@ -139,7 +139,7 @@ impl WasmTable for Emitter<'_, '_> {
     fn table_range_exceeds(&mut self, index: ir::Value, extent: ir::Value) -> ir::Value {
         let end = self.operate(Binary::Add, Width::I64, index, extent);
         let words = self.site().words;
-        let length = self.load_word(
+        let length = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(),
             Width::I64,
             MemFlagsData::trusted(),
             words,
@@ -150,7 +150,7 @@ impl WasmTable for Emitter<'_, '_> {
 
     fn element_signature(&mut self, index: ir::Value) -> ir::Value {
         let row = self.table_row(self.site().words, index);
-        let id = self.load_word(
+        let id = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(),
             Width::I32,
             MemFlagsData::trusted(),
             row,
@@ -191,7 +191,7 @@ impl WasmTable for Emitter<'_, '_> {
         let table = self.constant(Width::I64, i64::from(site.table));
         let expected_type = self.constant(Width::I64, i64::from(site.signature_index));
         let target = crate::compiled::slow_paths::EngineSlowPath::TableAccepts;
-        let related = self.call_leaf(target, &[context, table, reference, expected_type]);
+        let related = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), target, &[context, table, reference, expected_type]);
         let related = self.convert(Conversion::WrapI64, related);
         let mismatch = self.operate_unary(
             quench_runtime::wasm::integer::I64UnaryOperator::EqualZero,
@@ -214,11 +214,11 @@ impl WasmTable for Emitter<'_, '_> {
         let equal = self.operate(Binary::Equal, Width::I64, signature, expected);
         let builder = &mut self.body.core.builder;
         let (relate, join) = (builder.create_block(), builder.create_block());
-        self.branch_if(equal, (join, &[]), (relate, &[]));
+        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), equal, (join, &[]), (relate, &[]));
         self.body.core.builder.set_cold_block(relate);
         self.enter(relate);
         otherwise(self)?;
-        self.goto(join, &[]);
+        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), join, &[]);
         self.enter(join);
         Ok(self.constant(Width::I32, 1))
     }
@@ -328,7 +328,7 @@ impl Emitter<'_, '_> {
         let (args, out) = self.spill_arguments(instruction, signature);
         let status = self.call_through_vm(pc, table, signature_index, row, (args, out));
         let bits = self.result_bits(signature, out);
-        self.goto(done, &[status, bits]);
+        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), done, &[status, bits]);
     }
 }
 

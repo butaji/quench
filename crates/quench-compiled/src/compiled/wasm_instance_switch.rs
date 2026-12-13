@@ -37,20 +37,20 @@ impl Emitter<'_, '_> {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
         let abi = self.constant(Width::I64, self.memory.word() as i64);
-        let published = self.load_word(Width::I64, flags, record, InstanceContext::ABI);
+        let published = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, record, InstanceContext::ABI);
         let same_abi = self.operate(Binary::Equal, Width::I64, published, abi);
-        let roots = self.load_word(Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
-        let depth = self.load_word(Width::I64, flags, roots, NativeRoots::DEPTH);
-        let capacity = self.load_word(Width::I64, flags, roots, NativeRoots::CAPACITY);
+        let roots = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
+        let depth = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, roots, NativeRoots::DEPTH);
+        let capacity = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, roots, NativeRoots::CAPACITY);
         let room = self.operate(Binary::LessUnsigned, Width::I64, depth, capacity);
         let usable = self.operate(Binary::And, Width::I32, same_abi, room);
         let lookup = self.body.core.builder.create_block();
-        self.branch_if(usable, (lookup, &[]), (slow, &[]));
+        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), usable, (lookup, &[]), (slow, &[]));
         self.enter(lookup);
-        let table = self.load_word(Width::I64, flags, record, InstanceContext::TABLE);
+        let table = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, record, InstanceContext::TABLE);
         let body = self.entry_body(table, entry, slow);
         let status = self.call_in_instance(record, body, signature, buffers);
-        self.goto(done, &[status]);
+        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), done, &[status]);
     }
 
     /// The call of `body` with the context switched to the instance at `record` and restored
@@ -66,26 +66,26 @@ impl Emitter<'_, '_> {
         let flags = MemFlagsData::trusted();
         let mut saved = Vec::with_capacity(SWITCHED.len());
         for (at, _, ty) in SWITCHED {
-            saved.push(self.load_word(field_width(*ty), flags, context, *at));
+            saved.push(self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), field_width(*ty), flags, context, *at));
         }
         for (at, from, ty) in SWITCHED {
-            let word = self.load_word(field_width(*ty), flags, record, *from);
-            self.store_word(flags, word, context, *at);
+            let word = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), field_width(*ty), flags, record, *from);
+            self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), flags, word, context, *at);
         }
-        let base = self.load_word(Width::I64, flags, record, InstanceContext::MEMORY_BASE);
+        let base = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, record, InstanceContext::MEMORY_BASE);
         // The record's length is the one its code was last published with: the memory may have
         // grown since (TOD-1790), so the length is read from the memory itself on the way in,
         // and again on the way out, as the callee may have grown a memory the caller shares.
         let leaf = crate::compiled::slow_paths::EngineSlowPath::SwitchedMemoryLength;
-        let length = self.call_leaf(leaf, &[context]);
+        let length = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), leaf, &[context]);
         let depth = self.push_root(record);
         let length = self.memory.length.then_some(length);
         let status = self.call_body(body, signature, buffers, (base, length));
         self.pop_root(depth);
         for ((at, _, _), word) in SWITCHED.iter().zip(saved) {
-            self.store_word(flags, word, context, *at);
+            self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), flags, word, context, *at);
         }
-        self.call_leaf(leaf, &[context]);
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), leaf, &[context]);
         status
     }
 
@@ -93,25 +93,25 @@ impl Emitter<'_, '_> {
     fn push_root(&mut self, record: ir::Value) -> ir::Value {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
-        let roots = self.load_word(Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
-        let depth = self.load_word(Width::I64, flags, roots, NativeRoots::DEPTH);
-        let environment = self.load_word(Width::I64, flags, record, InstanceContext::ENV);
-        let slots = self.load_word(Width::I64, flags, roots, NativeRoots::SLOTS);
+        let roots = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
+        let depth = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, roots, NativeRoots::DEPTH);
+        let environment = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, record, InstanceContext::ENV);
+        let slots = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, flags, roots, NativeRoots::SLOTS);
         let size = self.constant(Width::I64, size_of::<quench_runtime::Value>() as i64);
         let offset = self.operate(Binary::Multiply, Width::I64, depth, size);
         let slot = self.operate(Binary::Add, Width::I64, slots, offset);
-        self.store_word(flags, environment, slot, 0);
+        self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), flags, environment, slot, 0);
         let one = self.constant(Width::I64, 1);
         let deeper = self.operate(Binary::Add, Width::I64, depth, one);
-        self.store_word(flags, deeper, roots, NativeRoots::DEPTH);
+        self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), flags, deeper, roots, NativeRoots::DEPTH);
         depth
     }
 
     /// Releases the roots held since the depth `depth`.
     fn pop_root(&mut self, depth: ir::Value) {
         let context = self.body.core.context;
-        let roots = self.load_word(Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
-        self.store_word(MemFlagsData::trusted(), depth, roots, NativeRoots::DEPTH);
+        let roots = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS);
+        self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), MemFlagsData::trusted(), depth, roots, NativeRoots::DEPTH);
     }
 }
 

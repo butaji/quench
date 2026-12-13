@@ -44,7 +44,7 @@ impl WasmMemory for Emitter<'_, '_> {
             Some(length) if !self.analysis.callouts || !self.grows => length,
             _ => {
                 let context = self.body.core.context;
-                self.load_word(
+                self.load_word(quench_runtime::staged::machine::Staged::hand_emit(),
                     Width::I64,
                     MemFlagsData::trusted(),
                     context,
@@ -61,13 +61,13 @@ impl WasmMemory for Emitter<'_, '_> {
     fn memory_load(&mut self, access: Access, index: ir::Value, offset: u32) -> ir::Value {
         let host = self.host_address(index, offset);
         let flags = self.load_flags();
-        self.load_access(access, flags, host)
+        self.load_access(quench_runtime::staged::machine::Staged::hand_emit(), access, flags, host)
     }
 
     fn memory_load_vector(&mut self, index: ir::Value, offset: u32) -> ir::Value {
         let host = self.host_address(index, offset);
         let flags = self.load_flags();
-        self.raw_load(Lane::V128, flags, host, 0)
+        self.raw_load(quench_runtime::staged::machine::Staged::hand_emit(), Lane::V128, flags, host, 0)
     }
 }
 
@@ -75,7 +75,7 @@ impl WasmMemoryWrite for Emitter<'_, '_> {
     fn memory_store(&mut self, access: Access, index: ir::Value, offset: u32, value: ir::Value) {
         let host = self.host_address(index, offset);
         let flags = self.flags(Region::LinearMemory);
-        self.store_access(access, flags, host, value);
+        self.store_access(quench_runtime::staged::machine::Staged::hand_emit(), access, flags, host, value);
     }
 
     /// A guarded vector store keeps the trap code of a load (`load_flags`): a proven access
@@ -83,13 +83,13 @@ impl WasmMemoryWrite for Emitter<'_, '_> {
     fn memory_store_vector(&mut self, index: ir::Value, offset: u32, value: ir::Value) {
         let host = self.host_address(index, offset);
         let flags = self.load_flags();
-        self.store_word(flags, value, host, 0);
+        self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), flags, value, host, 0);
     }
 
     fn memory_fill(&mut self, index: ir::Value, byte: ir::Value, length: ir::Value) {
         let address = self.operate(Binary::Add, Width::I64, self.base, index);
         let byte = self.convert(Conversion::ExtendI32Unsigned, byte);
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::MemoryFill,
             &[address, byte, length],
         );
@@ -98,7 +98,7 @@ impl WasmMemoryWrite for Emitter<'_, '_> {
     fn memory_copy(&mut self, destination: ir::Value, source: ir::Value, length: ir::Value) {
         let destination = self.operate(Binary::Add, Width::I64, self.base, destination);
         let source = self.operate(Binary::Add, Width::I64, self.base, source);
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::MemoryCopy,
             &[destination, source, length],
         );
@@ -125,7 +125,7 @@ impl WasmMemoryGrow for Emitter<'_, '_> {
         let delta = self.memory_index(pages);
         let context = self.body.core.context;
         let roots = self.root();
-        let before = self.call_leaf(
+        let before = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::MemoryGrow,
             &[context, delta],
         );

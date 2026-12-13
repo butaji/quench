@@ -31,7 +31,7 @@ use quench_runtime::WasmTypes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;
 use quench_runtime::staged::machine::{
-    Extend, Lane, MachineAccess, MachineFlow, MachineScalar, MachineStage, Relation,
+    Extend, Lane, MachineAccess, MachineFlow, MachineStage, Relation,
 };
 use quench_runtime::staged::value_encoding::{
     DIRECT_WASM_GC_HANDLE_BITS, HEAP_FAMILY_MASK, TAG_HEAP,
@@ -76,7 +76,7 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn is_object(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcIsObject,
             &[context, reference],
         )
@@ -84,7 +84,7 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn field_slot(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldSlot,
             &[context, reference, index],
         )
@@ -122,7 +122,7 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn field_slot_for_write(&mut self, reference: ir::Value, index: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldSlotForWrite,
             &[context, reference, index],
         )
@@ -130,7 +130,7 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn field_count(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldCount,
             &[context, reference],
         )
@@ -140,8 +140,8 @@ impl WasmGc for Emitter<'_, '_> {
     /// what the bits are, so no callout, box or tag test stands between the slot and the value.
     fn read_slot(&mut self, slot: ir::Value, field: GcField) -> ir::Value {
         match field_lane(field) {
-            Lane::I64 => self.raw_load(Lane::I64, MemFlagsData::trusted(), slot, 0),
-            cell => self.raw_load_extended(
+            Lane::I64 => self.raw_load(quench_runtime::staged::machine::Staged::hand_emit(), Lane::I64, MemFlagsData::trusted(), slot, 0),
+            cell => self.raw_load_extended(quench_runtime::staged::machine::Staged::hand_emit(),
                 cell,
                 Extend::Zero,
                 Lane::I64,
@@ -154,7 +154,7 @@ impl WasmGc for Emitter<'_, '_> {
 
     /// One store of the word's low bits to the field's storage.
     fn write_slot(&mut self, slot: ir::Value, field: GcField, value: ir::Value) {
-        self.raw_store(
+        self.raw_store(quench_runtime::staged::machine::Staged::hand_emit(),
             field_lane(field),
             MemFlagsData::trusted(),
             (value, false),
@@ -165,7 +165,7 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn array_mutable(&mut self, reference: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcArrayMutable,
             &[context, reference],
         )
@@ -173,7 +173,7 @@ impl WasmGc for Emitter<'_, '_> {
 
     fn storage_admits(&mut self, source: ir::Value, destination: ir::Value) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcStorageAdmits,
             &[context, source, destination],
         )
@@ -186,7 +186,7 @@ impl WasmGc for Emitter<'_, '_> {
         extent: ir::Value,
     ) -> ir::Value {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcFieldsExceed,
             &[context, reference, index, extent],
         )
@@ -200,7 +200,7 @@ impl WasmGc for Emitter<'_, '_> {
         value: ir::Value,
     ) {
         let context = self.body.core.context;
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcFillFields,
             &[context, reference, index, extent, value],
         );
@@ -216,7 +216,7 @@ impl WasmGc for Emitter<'_, '_> {
     ) {
         let context = self.body.core.context;
         let arguments = [context, destination, output, source, input, extent];
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcCopyFields,
             &arguments,
         );
@@ -232,7 +232,7 @@ impl WasmGc for Emitter<'_, '_> {
     ) -> ir::Value {
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(target.tag()));
-        self.call_leaf(
+        self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcAdmits,
             &[context, reference, tag],
         )
@@ -247,16 +247,16 @@ impl WasmGc for Emitter<'_, '_> {
             self.body.core.builder.create_block(),
         );
         self.body.core.builder.set_cold_block(reject);
-        self.branch_if(flag, (reject, &[]), (next, &[]));
+        self.branch_if(quench_runtime::staged::machine::Staged::hand_emit(), flag, (reject, &[]), (next, &[]));
         self.enter(reject);
         let message = self.constant(Width::I64, reason.as_ptr() as usize as i64);
         let length = self.constant(Width::I64, reason.len() as i64);
-        let status = self.call_leaf(
+        let status = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(),
             crate::compiled::slow_paths::EngineSlowPath::GcReject,
             &[context, message, length],
         );
         self.propagate(status);
-        self.goto(next, &[]);
+        self.goto(quench_runtime::staged::machine::Staged::hand_emit(), next, &[]);
         self.enter(next);
         Ok(())
     }

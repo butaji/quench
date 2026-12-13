@@ -161,7 +161,7 @@ impl Emitter<'_, '_> {
         };
         let machine = code::scalar_machine(self.b);
         let is = word::typeof_is(machine, boxed, name, code::UNDEFINED_WORD);
-        Ok(Some(Held::Boolean(machine.raw_binary_imm(
+        Ok(Some(Held::Boolean(machine.raw_binary_imm(quench_runtime::staged::machine::Staged::hand_emit(),
             Binary::Xor,
             is,
             i64::from(negated),
@@ -193,8 +193,8 @@ impl Emitter<'_, '_> {
             .value_test(operator, ((left, &left_kind), (right, &right_kind)))?
             .ok_or("a value test that tests nothing")?;
         let machine = code::scalar_machine(self.b);
-        let set = machine.raw_compare_imm(Relation::NotEqual, asked, 0);
-        Ok(Some(Held::Boolean(machine.raw_binary_imm(
+        let set = machine.raw_compare_imm(quench_runtime::staged::machine::Staged::hand_emit(), Relation::NotEqual, asked, 0);
+        Ok(Some(Held::Boolean(machine.raw_binary_imm(quench_runtime::staged::machine::Staged::hand_emit(),
             Binary::Xor,
             set,
             i64::from(!answer),
@@ -208,10 +208,10 @@ impl Emitter<'_, '_> {
         };
         let class = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
         let machine = code::scalar_machine(self.b);
-        let none = machine.raw_const(Lane::I8, 0);
+        let none = machine.raw_const(quench_runtime::staged::machine::Staged::hand_emit(), Lane::I8, 0);
         Ok(classes.iter().fold(none, |any, member| {
-            let is = machine.raw_compare_imm(Relation::Equal, class, i64::from(*member));
-            machine.raw_binary(Binary::Or, any, is)
+            let is = machine.raw_compare_imm(quench_runtime::staged::machine::Staged::hand_emit(), Relation::Equal, class, i64::from(*member));
+            machine.raw_binary(quench_runtime::staged::machine::Staged::hand_emit(), Binary::Or, any, is)
         }))
     }
 }

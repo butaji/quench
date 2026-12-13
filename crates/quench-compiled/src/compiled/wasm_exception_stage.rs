@@ -257,13 +257,13 @@ impl Emitter<'_, '_> {
         };
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(tag_slot));
-        let operands = self.slot_address(slot, 0);
+        let operands = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, 0);
         let count_word = self.constant(Width::I64, count as i64);
-        let out = self.slot_address(slot, (OPERAND_SECTIONS * count * WORD) as i32);
+        let out = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, (OPERAND_SECTIONS * count * WORD) as i32);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
-        let status = self.call_leaf(target, &[context, tag, operands, count_word, out]);
+        let status = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), target, &[context, tag, operands, count_word, out]);
         self.propagate(status);
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(instruction.a(), Kind::Reference, bits);
     }
 
@@ -286,8 +286,8 @@ impl Emitter<'_, '_> {
                 (count + index, kind_word),
                 (BITS_SECTION * count + index, bits),
             ] {
-                let address = self.slot_address(slot, (word * WORD) as i32);
-                self.store_word(MemFlagsData::trusted(), value, address, 0);
+                let address = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, (word * WORD) as i32);
+                self.store_word(quench_runtime::staged::machine::Staged::hand_emit(), MemFlagsData::trusted(), value, address, 0);
             }
         }
     }
@@ -306,11 +306,11 @@ impl Emitter<'_, '_> {
                 WORD.trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = self.slot_address(slot, 0);
+        let out = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionMatch;
-        let status = self.call_leaf(target, &[context, exception, tag, out]);
+        let status = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), target, &[context, exception, tag, out]);
         self.propagate(status);
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, MemFlagsData::trusted(), out, 0);
         let flag = self.convert(Conversion::WrapI64, bits);
         self.write(instruction.a(), Kind::I32, flag);
     }
@@ -331,12 +331,12 @@ impl Emitter<'_, '_> {
                 WORD.trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = self.slot_address(slot, 0);
+        let out = self.slot_address(quench_runtime::staged::machine::Staged::hand_emit(), slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionPayload;
-        let status = self.call_leaf(target, &[context, exception, index, code, out]);
+        let status = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), target, &[context, exception, index, code, out]);
         self.propagate(status);
         let kind = payload_kind(PayloadType::of_code(instruction.c()).expect("planned"));
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = self.load_word(quench_runtime::staged::machine::Staged::hand_emit(), Width::I64, MemFlagsData::trusted(), out, 0);
         let value = match kind {
             Kind::I32 => self.convert(Conversion::WrapI64, bits),
             Kind::I64 | Kind::Reference => bits,
@@ -350,7 +350,7 @@ impl Emitter<'_, '_> {
         let exception = self.read(instruction.a(), Kind::Reference);
         let context = self.body.core.context;
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionThrow;
-        let status = self.call_leaf(target, &[context, exception]);
+        let status = self.call_leaf(quench_runtime::staged::machine::Staged::hand_emit(), target, &[context, exception]);
         self.propagate(status);
         self.leave_raised(status);
     }
