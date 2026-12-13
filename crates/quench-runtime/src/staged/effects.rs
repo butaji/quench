@@ -76,6 +76,15 @@ impl Effects {
         ..Self::NONE
     };
 
+    /// An opcode row whose step may allocate a heap value or call guest code, so it may make a
+    /// collection due (`note_allocation`). Conservative: every row has it unless its step only moves
+    /// registers, jumps or reads and writes a frame local, or is a Wasm op that is pure or control
+    /// alone.
+    pub(crate) const MAY_ALLOC: Self = Self {
+        may_alloc: true,
+        ..Self::NONE
+    };
+
     /// A transfer of control: a jump, a return, a throw.
     pub(crate) const CONTROL: Self = Self {
         control: true,

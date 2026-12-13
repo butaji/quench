@@ -282,10 +282,6 @@ impl Traits {
     /// A Wasm op whose constant is a V128 lane shuffle. Tagged: `WasmSimdShuffle`.
     pub(crate) const WASM_SHUFFLE_CONSTANT: Self = Self(1 << 58, 0);
 
-    /// An op whose step may allocate a heap value or call guest code, so its step may make a collection due
-    /// (`note_allocation`). Conservative: every op is tagged unless its step only moves registers, jumps or
-    /// reads and writes a frame local, or is a Wasm op whose effect is pure or control alone.
-    pub const MAY_ALLOCATE: Self = Self(0, 1 << 0);
     /// A Wasm opcode (its catalog name begins `Wasm`): its own compiler owns the memory, tables and
     /// typed registers it reads, so the b-jit compiles no function holding one (`base_region::covers`).
     pub const WASM_OPCODE: Self = Self(0, 1 << 1);

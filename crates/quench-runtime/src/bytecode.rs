@@ -232,6 +232,12 @@ macro_rules! opcodes {
                 Self::EFFECTS[self as usize]
             }
 
+            /// Whether the opcode's step may allocate or call guest code, so a collection may be due
+            /// after it (`Effects::MAY_ALLOC`).
+            #[inline(always)] pub const fn may_allocate(self) -> bool {
+                self.effect().may_alloc
+            }
+
             /// Whether the opcode's row may write a record of the heap (its effect class).
             #[inline(always)] pub const fn writes_heap(self) -> bool {
                 self.effect().writes_heap()
