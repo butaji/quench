@@ -298,10 +298,8 @@ impl<const ROW: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
         .then(|| vm.data_view_access_of(native, receiver, args))
         .flatten()
         {
-            if vm.execution.mode.compiles() {
-                vm.programs
-                    .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
-            }
+            vm.programs
+                .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             return Some(value.to_bits());
         }
         vm.in_place_native_value_inline(self.code, native, self.callee, receiver, args)

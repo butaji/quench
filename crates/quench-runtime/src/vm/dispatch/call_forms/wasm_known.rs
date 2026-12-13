@@ -55,9 +55,11 @@ struct GeneralWasmCall<'a> {
 impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
     type Resume = Result<StepResult, JsError>;
 
+    /// Never set aside: every call asks the tiers, and `offer_compiled` is where an interpreted run
+    /// is answered `Interpret`.
     #[inline(always)]
-    fn native_mode(&mut self) -> bool {
-        self.vm.execution.mode.compiles()
+    fn returns_to_register(&self) -> bool {
+        false
     }
 
     /// The tiers' answer to this entry (`Vm::offer_compiled`, which runs `offer_entry` over the

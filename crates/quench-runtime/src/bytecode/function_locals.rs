@@ -67,14 +67,10 @@ impl Function {
     /// register `undefined` and makes no array.
     /// Derived once (`LazyFlag::RestView`): every frame entry of a rest function asks.
     #[inline]
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: checks whether the body reads rest arguments by matching the RestGet, RestLength and CallRest ops itself.
-    // Delete by: a reads query on the staged row (staged/effects.rs) answers this instead of scanning the op list.
     pub fn rest_view(&self) -> bool {
         self.rest
             && self.lazy_flag(LazyFlag::RestView, || {
-                self.instructions_of(|op| matches!(op, Op::RestGet | Op::RestLength | Op::CallRest))
-                    .next()
+                self.instructions_of(Op::reads_rest_values).next()
                     .is_some()
             })
     }
@@ -111,9 +107,6 @@ impl Function {
         self.plain_local_context_ineligibility().is_none()
     }
 
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: decides local-context eligibility by matching the MakeClosure and env-local ops per instruction.
-    // Delete by: an edge fact minted at publish carries the activation split, replacing this per-row scan.
     pub(crate) fn plain_local_context_ineligibility(
         &self,
     ) -> Option<PlainLocalContextIneligibility> {
@@ -123,7 +116,7 @@ impl Function {
         if self.parent.is_none() && !selective {
             return Some(PlainLocalContextIneligibility::RootFunction);
         }
-        let legacy_op = |op: Op| op == Op::MakeClosure || op.addresses_env_local();
+        let legacy_op = |op: Op| op.makes_closure() || op.addresses_env_local();
         let has_legacy_environment_access = !selective
             && (self
                 .code
@@ -330,14 +323,11 @@ impl Function {
         })
     }
 
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: scans for MakeClosure rows and their arrow chains to decide whether the maker reads its bindings.
-    // Delete by: a reads query on the staged row (staged/effects.rs) answers the closure capture question per row.
     pub fn maker_bindings_read(&self, code: &ResidualProgram) -> bool {
         self.lazy_flag(LazyFlag::MakerBindings, || {
             self.activation_binding_reads(code)
                 || self
-                    .instructions_of(|op| op == Op::MakeClosure)
+                    .instructions_of(Op::makes_closure)
                     .any(|instruction| {
                         let id = instruction.closure_function_index();
                         code.function_is_arrow(id as usize)
@@ -347,13 +337,10 @@ impl Function {
         })
     }
 
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: matches MakeClosure rows to see whether an arrow callee makes the activation bindings observable.
-    // Delete by: the staged row effects query plus an edge fact minted at publish replaces this scan.
     pub(super) fn derive_activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
         self.activation_binding_reads(tables)
             || self
-                .instructions_of(|op| op == Op::MakeClosure)
+                .instructions_of(Op::makes_closure)
                 .any(|instruction| {
                     tables
                         .function_is_arrow(instruction.closure_function_index() as usize)
@@ -432,9 +419,6 @@ impl Function {
     /// The implicit bindings (`new.target`, `super`, the home object, a derived constructor's
     /// `this`) the body reads by a hidden name or a scope operation, which a window activation
     /// leaves to the frame it becomes: not those of a direct eval, which its record serves.
-    // HAND-WRITTEN [dispatches per opcode or row]
-    // Why: matches name and scope ops such as DeleteName and StoreVarBinding to decide whether implicit bindings are read.
-    // Delete by: a reads and writes query on the staged row (staged/effects.rs) answers this, not a match on op names.
     pub(super) fn reads_implicit_bindings(&self, tables: &impl FactTables) -> bool {
         self.derived_constructor
             // A field initializer or static block keeps its instance's implicit bindings; an
@@ -444,13 +428,11 @@ impl Function {
             || self.inherited_with_scope
             || self.instructions_of(name_bindings::may_read_binding).any(|instruction| {
                 name_bindings::reads_hidden_name(instruction, tables)
-                    || matches!(
-                        instruction.op(),
-                        Op::DeleteName | Op::StoreResolvedName | Op::StoreVarBinding | Op::InitializeThis | Op::SuperCallCheck
-                    ) && !crate::staged::strict_reference_step(instruction)
+                    || instruction.op().updates_implicit_binding()
+                        && !crate::staged::strict_reference_step(instruction)
             })
             // A direct eval beside names resolved through a scope may declare dynamic bindings, which only
             // a frame (or a suspended record) keeps: the scope's other names the window's handlers serve.
-            || self.evals_in_scope() && self.instructions_of(|op| matches!(op, Op::ResolveName | Op::LoadResolvedName)).next().is_some()
+            || self.evals_in_scope() && self.instructions_of(Op::reads_scope_binding).next().is_some()
     }
 }

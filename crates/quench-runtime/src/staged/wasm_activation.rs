@@ -35,8 +35,8 @@ pub enum NativeCall {
 pub trait WasmNativeEntry {
     /// Where a call continues (the lane's `Resumed`, the general loop's step result).
     type Resume;
-    /// Whether the call may run natively: the execution mode is compiled and the call keeps its result.
-    fn native_mode(&mut self) -> bool;
+    /// Whether the call's result completes its caller (`RETURN_REGISTER`), so the interpreter takes the call.
+    fn returns_to_register(&self) -> bool;
     /// The tiers' answer to this entry of `function` (`offer_entry` over the interpreter's
     /// tiers); `Held` keeps the code for `enter_compiled`.
     fn offer(&mut self, function: u32) -> EntryOffer<()>;
@@ -131,13 +131,13 @@ pub enum NativeEntry<R> {
     Interpret,
 }
 
-/// A known call's native entry, the rule both interpreters make first: where the call may run
-/// natively, the tiers answer the entry (`offer_entry`), native code runs what they hold, and the
-/// caller resumes with its result or leaves. A tier that declines the run leaves the call to the
-/// interpreter: the lane activates it, the general loop pushes its frame.
+/// A known call's native entry, the rule both interpreters make first: a call that keeps its result
+/// is offered to the tiers (`offer_entry`), native code runs what they hold, and the caller resumes
+/// with its result or leaves. A tier that declines the run leaves the call to the interpreter: the
+/// lane activates it, the general loop pushes its frame.
 #[inline(always)]
 pub fn enter_native<S: WasmNativeEntry>(stage: &mut S, function: u32) -> NativeEntry<S::Resume> {
-    if !stage.native_mode() {
+    if stage.returns_to_register() {
         return NativeEntry::Interpret;
     }
     match stage.offer(function) {

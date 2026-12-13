@@ -4,6 +4,48 @@ use super::*;
 
 impl Traits {
     pub(crate) const NONE: Self = Self(0, 0);
+    /// The op that checks its register A holds the private member its immediate atom names. Tagged: `CheckPrivate`.
+    pub(crate) const PRIVATE_BRAND_CHECK: Self = Self(0, 1 << 52);
+    /// The op that tests whether its receiver already holds the constant fields its defines give. Tagged: `ConstantFieldsHeld`.
+    pub(crate) const HELD_FIELDS_TEST: Self = Self(0, 1 << 53);
+    /// A read of a rest parameter's kept values: an index read, its length, or a call spreading them.
+    pub(crate) const REST_VALUES_READ: Self = Self(0, 1 << 24);
+    /// A read of the length of the activation's passed arguments.
+    pub(crate) const ARGUMENTS_LENGTH_READ: Self = Self(0, 1 << 25);
+    /// An op that resolves a binding name at run time through its scope.
+    pub(crate) const NAME_RESOLVE: Self = Self(0, 1 << 26);
+    /// An op that reads an implicit binding through its scope form.
+    pub(crate) const SCOPE_BINDING_READ: Self = Self(0, 1 << 27);
+    /// An op that deletes, stores, binds `this` or checks a `super()` result through an implicit binding's form.
+    pub(crate) const IMPLICIT_BINDING_UPDATE: Self = Self(0, 1 << 28);
+    /// An op that makes a closure over the frame or reaches an environment local, so the frame's locals may be captured.
+    pub(crate) const CAPTURES_FRAME_SLOTS: Self = Self(0, 1 << 32);
+    /// A store to a `var` binding that an Annex B block function declares.
+    pub(crate) const STORES_VAR_BINDING: Self = Self(0, 1 << 33);
+    /// A load of the frame or environment local slot its immediate names (`LocalSlot`) into its result register; the load counterpart of `LOCAL_SLOT_STORE`.
+    pub(crate) const LOCAL_SLOT_LOAD: Self = Self(0, 1 << 40);
+    /// An op whose record holds its i64 and f64 operands and result as raw machine words (the non-GC `*Raw` Wasm rows and a raw return).
+    pub(crate) const RAW_WORD_OPERANDS: Self = Self(0, 1 << 50);
+    /// A Wasm row that fills a register run or binds the instance, setting up a function's frame.
+    pub(crate) const WASM_SETUP_ROW: Self = Self(0, 1 << 51);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const NAME_LOAD_CALL: Self = Self(0, 1 << 48);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const NAME_LOAD_TYPEOF: Self = Self(0, 1 << 49);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const REF_FUNC_CHECK: Self = Self(0, 1 << 41);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const INDIRECT_TARGET_CHECK: Self = Self(0, 1 << 42);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const REF_GET_DESC_CHECK: Self = Self(0, 1 << 43);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const ARRAY_SEGMENT_CHECK: Self = Self(0, 1 << 44);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const ARRAY_NEW_CHECK: Self = Self(0, 1 << 45);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const DESCRIPTOR_REFERENCE_CHECK: Self = Self(0, 1 << 46);
+    /// Record form column (see `Op` accessor).
+    pub(crate) const REFERENCE_TEST_CHECK: Self = Self(0, 1 << 47);
     pub(crate) const LEAF_VALUE: Self = Self(1 << 0, 0);
     pub(crate) const LEAF_JUMP: Self = Self(1 << 1, 0);
     pub(crate) const LEAF_BINARY: Self = Self(1 << 2, 0);

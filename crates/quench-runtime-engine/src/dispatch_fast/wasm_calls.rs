@@ -137,9 +137,8 @@ impl MachineStage for LaneCall<'_> {
 impl WasmNativeEntry for LaneCall<'_> {
     type Resume = Resumed;
     #[inline(always)]
-    fn native_mode(&mut self) -> bool {
-        unsafe { vm(self.cx) }.execution.mode.compiles()
-            && self.i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
+    fn returns_to_register(&self) -> bool {
+        self.i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
     }
 
     /// The lane makes no compile: one an entry makes due leaves for the general loop (`HandoffTiers`).
