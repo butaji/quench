@@ -40,8 +40,6 @@ pub(super) fn unproven_binding_in_lane<const ARGC: u16>(
     if argc > FIXED_ARGUMENT_COPIES || !admits_window_in_lane(vm, target, argc) {
         return None;
     }
-    // A `with` scope refuses every cached target (`LaneStack::refuse_cached_calls`), and only an admitted one reaches here.
-    debug_assert!(!vm.scope.with_entered);
     let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
     if returns && !returning_call_admitted(cx) {
         return Some(Err(Resumed::Exit(exit(ip))));

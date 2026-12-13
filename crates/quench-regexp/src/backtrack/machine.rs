@@ -59,7 +59,7 @@ pub struct Cursor<P = usize> {
 
 impl<P: Copy> Cursor<P> {
     /// The cursor a run starts or resumes at.
-    #[inline(always)]
+    #[inline]
     pub fn at(pc: u32, position: P) -> Self {
         Self { pc, position }
     }
@@ -72,7 +72,7 @@ impl<P: Copy> Cursor<P> {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn jump(self, pc: u32) -> Self {
         Self { pc, ..self }
     }
@@ -103,7 +103,7 @@ pub enum Step<P = usize> {
 type At<M> = Cursor<<M as MatchStage>::Pos>;
 type Next<M> = Step<<M as MatchStage>::Pos>;
 
-#[inline(always)]
+#[inline]
 pub fn start_register(capture: u32) -> u32 {
     capture * CAPTURE_REGISTERS
 }

@@ -116,16 +116,13 @@ fn value_equal_non_number_state<S: NumericStage>(
     stage.select(open, open_bit, apart)
 }
 
-/// The bits of a binary64 below its sign bit: its magnitude (`BINARY64`'s layout).
-const BINARY64_MAGNITUDE_MASK: u64 = !(1 << crate::float_layout::BINARY64.sign_shift());
-
 /// The state of an identical word: `NUMBERS_EQUAL` unless the word is NaN, which equals nothing.
 /// Any NaN double, not only the canonical one: arithmetic keeps the NaN it makes
 /// (`Value::from_float_bits64`), so a NaN is a double word whose magnitude is past infinity's.
 #[inline(always)]
 fn identical_state<S: NumericStage>(stage: &mut S, left: S::Word) -> S::Word {
     let double = is_double(stage, left);
-    let magnitude = stage.and_imm(left, BINARY64_MAGNITUDE_MASK);
+    let magnitude = stage.and_imm(left, crate::float_layout::BINARY64.magnitude_mask());
     let past_infinity = stage.ugt_imm(magnitude, f64::INFINITY.to_bits());
     let unordered = stage.both(double, past_infinity);
     let (equal, apart) = (stage.constant(NUMBERS_EQUAL), stage.constant(NOT_OPEN));

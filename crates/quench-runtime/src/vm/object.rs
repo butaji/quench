@@ -85,12 +85,12 @@ impl AtomClass {
         | Self::RESTRICTED_FUNCTION_PROPERTY
         | Self::VIRTUAL_FIELD;
 
-    #[inline(always)]
+    #[inline]
     pub fn contains(self, bits: u8) -> bool {
         self.0 & bits == bits
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) fn intersects(self, bits: u8) -> bool {
         self.0 & bits != 0
     }

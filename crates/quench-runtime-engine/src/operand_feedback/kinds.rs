@@ -38,12 +38,12 @@ impl OperandKinds {
         Self(self.0 | other.0)
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }

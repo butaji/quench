@@ -41,7 +41,7 @@ pub trait Frame<S: Stage> {
 
     /// The semantic type `register` is proved to have; `None` where the stage keeps none, as the
     /// interpreter does not.
-    #[inline(always)]
+    #[inline]
     fn register_type(&self, _register: Register) -> Option<Type> {
         None
     }
@@ -91,7 +91,7 @@ pub trait Frame<S: Stage> {
     fn constant(&mut self, stage: &mut S, constant: Constant) -> (S::Word, Self::Fact);
 
     /// Store `value` at the dense array element `index`, under the proof.
-    #[inline(always)]
+    #[inline]
     fn index_write(
         &mut self,
         _stage: &mut S,
@@ -106,7 +106,7 @@ pub trait Frame<S: Stage> {
     /// operation that accepts an object but no primitive (`RequireIteratorResult`) and a word the
     /// direct record test does not prove. `None` where the frame keeps no such answer, the operation's
     /// miss.
-    #[inline(always)]
+    #[inline]
     fn object_like(&mut self, _stage: &mut S, _word: S::Word) -> Option<()> {
         None
     }
@@ -114,19 +114,19 @@ pub trait Frame<S: Stage> {
     /// `RequireObjectCoercible`'s miss on a `null` or `undefined` word: the frame raises the TypeError the
     /// VM's `require_object_coercible` raises, where it has a host. The default raises nothing, and the
     /// row's miss is the caller's.
-    #[inline(always)]
+    #[inline]
     fn object_coercion_failed(&mut self, _stage: &mut S, _word: S::Word) {}
 
     /// `Throw`: raises the value in `source` as the frame's completion; `None` where the frame cannot, which
     /// the general step does.
-    #[inline(always)]
+    #[inline]
     fn raise(&mut self, _stage: &mut S, _source: Register) -> Option<Self::Control> {
         None
     }
 
     /// `StringCaseIndex`: the index of the value in `source` among the `count` program constants from
     /// `start`, as the frame's case table answers it; `None` where the frame has none (the general step).
-    #[inline(always)]
+    #[inline]
     fn case_index(
         &mut self,
         _stage: &mut S,
@@ -140,7 +140,7 @@ pub trait Frame<S: Stage> {
     /// `IteratorCleanupPush`: pushes the iterator in register `iterator` with its `done` register on the
     /// running activation's cleanup stack, closed if the loop exits abruptly; `None` where the frame keeps
     /// no such stack (the general step pushes it).
-    #[inline(always)]
+    #[inline]
     fn iterator_push(
         &mut self,
         _stage: &mut S,
@@ -152,7 +152,7 @@ pub trait Frame<S: Stage> {
 
     /// `IteratorCleanupPop`: pops the running activation's top cleanup entry; `None` where the frame
     /// has none to pop (the general step raises it).
-    #[inline(always)]
+    #[inline]
     fn iterator_pop(&mut self, _stage: &mut S) -> Option<()> {
         None
     }
@@ -184,19 +184,19 @@ pub trait Frame<S: Stage> {
     /// The heap's array and object record tables and its collection epoch, where the frame reads
     /// live records (the interpreter's lane); `None` where it does not, leaving a row that needs
     /// them to its call-out.
-    #[inline(always)]
+    #[inline]
     fn heap_records(&mut self, _stage: &mut S) -> Option<(S::Word, S::Word, S::Word)> {
         None
     }
 
     /// The base of the object record table, which prototype reads (an `instanceof` walk) and stores address.
-    #[inline(always)]
+    #[inline]
     fn object_records(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
 
     /// The element store's host helper; `None` where the frame has no helper table.
-    #[inline(always)]
+    #[inline]
     fn index_set_helper(
         &mut self,
         _stage: &mut S,
@@ -209,7 +209,7 @@ pub trait Frame<S: Stage> {
     }
 
     /// The VM's field-store hit (`LaneHelper::FieldSet`).
-    #[inline(always)]
+    #[inline]
     fn field_store_miss(
         &mut self,
         _stage: &mut S,
@@ -224,14 +224,14 @@ pub trait Frame<S: Stage> {
 
     /// Leave the function with the Number register `register`, in the representation its fact
     /// names; `None` where the frame has no numeric completion.
-    #[inline(always)]
+    #[inline]
     fn ret(&mut self, _stage: &mut S, _register: Register) -> Option<Self::Control> {
         None
     }
 
     /// Whether the running record returns a raw word (`staged::raw_representation`, a `WasmReturn64`):
     /// its `Return` completes through `return_raw`, not `ret`. `false` where the frame has no raw records.
-    #[inline(always)]
+    #[inline]
     fn returns_raw(&self) -> bool {
         false
     }
@@ -239,7 +239,7 @@ pub trait Frame<S: Stage> {
     /// Leave the function with the raw word of `register` (a raw return, `returns_raw`): the word is the
     /// returned value, unboxed and untagged; `None` where the frame cannot complete it, which leaves the
     /// row to its miss.
-    #[inline(always)]
+    #[inline]
     fn return_raw(&mut self, _stage: &mut S, _register: Register) -> Option<Self::Control> {
         None
     }
@@ -247,7 +247,7 @@ pub trait Frame<S: Stage> {
     /// The running activation's bound `this`, as a word and the fact the frame keeps of it; `None`
     /// where the frame holds none (an unbound `this`, or a frame that does not hold it), which leaves
     /// the row to its miss edge.
-    #[inline(always)]
+    #[inline]
     fn this_value(&mut self, _stage: &mut S) -> Option<(S::Word, Self::Fact)> {
         None
     }
@@ -255,7 +255,7 @@ pub trait Frame<S: Stage> {
     /// The function the running activation runs (its self binding's value), as a word and the fact
     /// the frame keeps of it; `None` where the frame does not hold it, leaving the read to the
     /// interpreter.
-    #[inline(always)]
+    #[inline]
     fn callee_value(&mut self, _stage: &mut S) -> Option<(S::Word, Self::Fact)> {
         None
     }
@@ -264,7 +264,7 @@ pub trait Frame<S: Stage> {
     /// of the values its activation kept past its first `fixed` parameters; `None` where the
     /// frame keeps none of its own or `key` is no index they hold. The row answers the value and
     /// its runner defines the destination.
-    #[inline(always)]
+    #[inline]
     fn rest_view(
         &mut self,
         _stage: &mut S,
@@ -286,14 +286,14 @@ pub trait Frame<S: Stage> {
     /// The `typeof` kind of the heap value `word`, which its cell decides (a string, a BigInt, a
     /// symbol, an object or a function), where the frame proves it; `None` leaves the row at the
     /// frame's miss edge, where the interpreter names it.
-    #[inline(always)]
+    #[inline]
     fn type_of(&mut self, _stage: &mut S, _word: S::Word) -> Option<TypeofKind> {
         None
     }
 
     /// The interned `typeof` result string of the name `name` (an index in `bytecode::TYPEOF_NAMES`,
     /// as a word), with the fact the frame keeps of it; `None` where the frame holds no such table.
-    #[inline(always)]
+    #[inline]
     fn typeof_string(&mut self, _stage: &mut S, _name: S::Word) -> Option<(S::Word, Self::Fact)> {
         None
     }
@@ -301,7 +301,7 @@ pub trait Frame<S: Stage> {
     /// SetFunctionName: name the function `function` by the program atom `name` through cache
     /// `site`, as the VM does (`Vm::set_function_name`). `None` where the frame has no host, which
     /// leaves the row to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn set_function_name(
         &mut self,
         _stage: &mut S,
@@ -317,7 +317,7 @@ pub trait Frame<S: Stage> {
     /// script's global var or lexical) the walk ends at instead of a function's slots. `None`
     /// where the frame cannot (an uninitialized or shared binding, no captures), leaving the
     /// read to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn capture_slot(
         &mut self,
         _stage: &mut S,
@@ -330,7 +330,7 @@ pub trait Frame<S: Stage> {
 
     /// Store `value` to the capture `slot`, `depth` scopes out; `None` where the binding does
     /// not take the direct store (a `const`, an uninitialized `let`).
-    #[inline(always)]
+    #[inline]
     fn store_capture(
         &mut self,
         _stage: &mut S,
@@ -345,7 +345,7 @@ pub trait Frame<S: Stage> {
     /// chain (the VM's published watch, or an ordinary walk that runs no guest code) or by the words
     /// alone (`object::instanceof_by_words` over the frame's record table and the constructor's proven
     /// prototype); `None` where the frame decides neither, leaving the test to the stage's walk and the VM's callout.
-    #[inline(always)]
+    #[inline]
     fn instance_of(
         &mut self,
         _stage: &mut S,
@@ -357,28 +357,28 @@ pub trait Frame<S: Stage> {
 
     /// Continues where register `source` holds a direct array; `None` where the frame does not
     /// decide it, leaving the row to its miss edge.
-    #[inline(always)]
+    #[inline]
     fn direct_array(&mut self, _stage: &mut S, _source: Register) -> Option<()> {
         None
     }
 
     /// The length of the direct array in register `source` as an int32 and its fact; `None` leaves
     /// the read to the VM.
-    #[inline(always)]
+    #[inline]
     fn array_length(&mut self, _stage: &mut S, _source: Register) -> Option<(S::Word, Self::Fact)> {
         None
     }
 
     /// The length of the typed array in register `source` as an int32 and its fact; `None` leaves
     /// the read to the VM.
-    #[inline(always)]
+    #[inline]
     fn typed_length(&mut self, _stage: &mut S, _source: Register) -> Option<(S::Word, Self::Fact)> {
         None
     }
 
     /// Appends `value` to the array in register `array` where its backing is writable and has room;
     /// `None` leaves the append to the VM, which grows it.
-    #[inline(always)]
+    #[inline]
     fn array_append(&mut self, _stage: &mut S, _array: Register, _value: S::Word) -> Option<()> {
         None
     }
@@ -417,7 +417,7 @@ pub trait Frame<S: Stage> {
     /// Where a branch table's selector `index` (an int32 word) goes among `entries` entries: the entry
     /// it picks, the last one for any selector past the cases (`Edge::Entry`). `None` where this
     /// frame cannot decide the entry, leaving the table to the tier's own lowering.
-    #[inline(always)]
+    #[inline]
     fn branch_table(
         &mut self,
         _stage: &mut S,
@@ -432,7 +432,7 @@ pub trait Frame<S: Stage> {
 
     /// Read local slot `slot` with the fact this stage keeps of it; `None` where this
     /// frame cannot read the activation's locals (the tier then leaves at its exact PC).
-    #[inline(always)]
+    #[inline]
     fn load_local(
         &mut self,
         _stage: &mut S,
@@ -443,7 +443,7 @@ pub trait Frame<S: Stage> {
     }
 
     /// Write `value` to local slot `slot`; `false` where this frame cannot write them.
-    #[inline(always)]
+    #[inline]
     fn store_local(
         &mut self,
         _stage: &mut S,

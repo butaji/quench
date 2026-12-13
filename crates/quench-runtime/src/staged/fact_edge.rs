@@ -38,13 +38,13 @@ pub struct FactEdge<'e>(PhantomData<&'e mut ()>);
 impl FactEdge<'static> {
     /// The edge of `event`, opened only in the files `staged/edge_sites.txt` lists. The event names
     /// the decision that list records; the token carries nothing at run time.
-    #[inline(always)]
+    #[inline]
     pub const fn at(_event: EdgeEvent) -> Self {
         FactEdge(PhantomData)
     }
     /// A fact test still inside the core, per run: debt that `staged/core_check_debt.txt` counts and
     /// that may only shrink, as each test moves to the edge that proves its fact once.
-    #[inline(always)]
+    #[inline]
     pub const fn core_check_debt() -> Self {
         FactEdge(PhantomData)
     }

@@ -127,7 +127,7 @@ impl Fuses {
     }
 
     /// Whether `fuse`'s holder ever changed the slot or layout a proof of it named.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn ever_changed(&self, fuse: IntactFuse) -> bool {
         self.changed >> fuse as usize & 1 != 0
     }

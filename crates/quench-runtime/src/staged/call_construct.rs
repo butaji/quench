@@ -207,7 +207,7 @@ pub fn concrete_complete_construct(window: u64, value: u64, object: bool) -> u64
 /// The completion of a skipped forwarding constructor (`Completion::Forwarder`): its receiver,
 /// whatever the method returned (`_value` is not read). Its body returns `undefined` after the
 /// method, so the receiver is the construction's value.
-#[inline(always)]
+#[inline]
 pub fn concrete_forwarder_value(_value: u64, receiver: u64) -> u64 {
     receiver
 }

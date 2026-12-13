@@ -53,7 +53,7 @@ impl NativeState {
             intrinsics: Vec::new(),
             routes: Box::new([Vm::resolve_native_route as operations::Route; Native::COUNT as usize]),
             default_collation: None,
-            random_state: fresh_random_seed(),
+            random_state: crate::clock::random_seed(),
         }
     }
 }

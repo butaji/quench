@@ -4,13 +4,13 @@ use crate::vm::ExecutionMode;
 
 impl ExecutionMode {
     /// Whether the tiers compile hot code while the program runs.
-    #[inline(always)]
+    #[inline]
     pub fn compiles(self) -> bool {
         self == Self::Compiled
     }
 
     /// Whether any native code runs, linked ahead or compiled on demand.
-    #[inline(always)]
+    #[inline]
     pub fn runs_native(self) -> bool {
         self != Self::Interpreted
     }

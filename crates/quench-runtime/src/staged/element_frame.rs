@@ -17,21 +17,21 @@ use crate::bytecode::{Operand, Register};
 pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// Whether a store row its plan leaves takes the VM's store in place (`field_store`, `element_store`). A frame
     /// that keeps declining answers `false`, and the row stays unresolved.
-    #[inline(always)]
+    #[inline]
     fn general_stores(&self) -> bool {
         false
     }
 
     /// Whether a load row its plan leaves takes the VM's read in place (`field_load`, `element_load`). A frame
     /// that keeps declining answers `false`, and the row stays unresolved.
-    #[inline(always)]
+    #[inline]
     fn general_loads(&self) -> bool {
         false
     }
 
     /// The VM's indexed read of `base[key]` (`Vm::load_element_step`) into `destination`, a symbol key's getter in
     /// place as `field_load`'s. `None` where the frame has no host, or the read raised or pushed its getter.
-    #[inline(always)]
+    #[inline]
     fn element_load(
         &mut self,
         _stage: &mut S,
@@ -43,7 +43,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
 
     /// The VM's keyed store `store`: a placeholder word where it stored. `None` where the frame has no host, or the
     /// store raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn element_store(&mut self, _stage: &mut S, _store: KeyedStore) -> Option<S::Word> {
         None
     }
@@ -51,7 +51,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// The dense view of the array in base register `base` that the frame's array storage proofs
     /// hold, its readable elements, or its writable ones where `writable` (a store replacing in
     /// place). A frame that proves no storage answers `None`, and the access takes its own proof.
-    #[inline(always)]
+    #[inline]
     fn proved_view(
         &mut self,
         _stage: &mut S,
@@ -65,7 +65,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// sealed word, or a value the frame keeps): no view and no guard. `None` where the frame holds no such
     /// plan, and the read takes its view.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[inline]
     fn planned_element(
         &mut self,
         _stage: &mut S,
@@ -88,7 +88,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// array literal's sealed word at an index its key's fact bounds into the literal): one store, no view and
     /// no guard; the stored word. `None` where the frame holds no such plan, and the store takes its view.
     #[cfg(not(stencil_build))]
-    #[inline(always)]
+    #[inline]
     fn planned_element_store(
         &mut self,
         _stage: &mut S,
@@ -103,13 +103,13 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// encoded prototype link of `Array.prototype` while the proof covers its chain, else zero.
     /// An element store that adds an element in place (`elements::store_added`) matches the
     /// array's link against it; a frame that reads none leaves such a store to the VM.
-    #[inline(always)]
+    #[inline]
     fn index_free_chain(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
 
     /// The base of the array record table, which an element access addresses.
-    #[inline(always)]
+    #[inline]
     fn array_records(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
     }
@@ -153,7 +153,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// Whether a read with no kept view reads every backing of a direct array in place
     /// (`elements::any_backing_element`: wide, narrow and double), as the interpreter's frame
     /// does; a frame that keeps views proves the wide one alone (`prove_view`).
-    #[inline(always)]
+    #[inline]
     fn reads_any_backing(&self) -> bool {
         false
     }
@@ -162,14 +162,14 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     /// than its Number's `f64` word (`typed_read`): a frame whose registers hold values (the
     /// interpreter's lane) takes the value, so an int32 element stays an int32; a tier that keeps
     /// the Number unboxed takes the `f64`.
-    #[inline(always)]
+    #[inline]
     fn typed_values(&self) -> bool {
         false
     }
 
     /// The view of the array `base` an earlier access proved, or its loop's entering edge did for
     /// a typed array, which no storage change has retired; a view proved writable answers a read too.
-    #[inline(always)]
+    #[inline]
     fn kept_view(
         &mut self,
         _stage: &mut S,
@@ -192,7 +192,7 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
 
     /// Continues where a store of `value` into the array `base` needs no barrier log, for a
     /// value whose type the frame did not prove immediate; a frame with no gate leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn array_store_gate(
         &mut self,
         _stage: &mut S,

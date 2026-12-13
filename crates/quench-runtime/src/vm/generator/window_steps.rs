@@ -35,11 +35,10 @@ impl Vm {
         }
     }
 
-    /// Starts a windowed run of `generator`, which `lane_resume_generator` admitted with its
-    /// suspended frame and the register that takes `sent` (`GeneratorRecord::suspended_frame`):
-    /// the frame stays in its record, `sent` is the value the suspending `yield` evaluates to,
-    /// and the native activation roots the generator while the run lasts.
-    /// `record` is `generator`'s, which its cell keeps boxed while the generator lives.
+    /// Starts a windowed run of `generator`, admitted with its suspended frame and the register that
+    /// takes `sent` (`GeneratorRecord::suspended_frame`): the frame stays in its record, `sent` is the
+    /// value the suspending `yield` evaluates to, and the native activation roots the generator while
+    /// the run lasts. `record` is `generator`'s, which its cell keeps boxed while the generator lives.
     #[inline(always)]
     pub fn resume_generator_window(
         &mut self,

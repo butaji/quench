@@ -125,14 +125,14 @@ impl LaneValues {
 
 impl std::ops::Deref for LaneValues {
     type Target = [Value];
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &[Value] {
         &self.stack
     }
 }
 
 impl std::ops::DerefMut for LaneValues {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut [Value] {
         &mut self.stack
     }

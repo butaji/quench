@@ -11,7 +11,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// by the interpreter's own definition: the word it defines (a placeholder where it defines none) with
     /// the fact the frame keeps of it. `None` where the frame has no host or no fast arm of the step, or the
     /// step raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn protocol(
         &mut self,
         _stage: &mut S,
@@ -24,7 +24,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// `source` where it has one: the word it defines (a placeholder where it defines none) with the fact the
     /// frame keeps of it. `None` where the frame has no host, or the step raised, leaving the instruction to
     /// the interpreter.
-    #[inline(always)]
+    #[inline]
     fn global_name(
         &mut self,
         _stage: &mut S,
@@ -51,7 +51,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// `operand` where it takes one (a stored value, an `arguments` index): the word it defines (a
     /// placeholder where it defines none) with the fact the frame keeps of it. `None` where the frame has no
     /// host or does not hold the locals, or the step raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn local_step(
         &mut self,
         _stage: &mut S,
@@ -64,7 +64,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// The call `call` whose arguments the VM gathers (a spread call, a `super(...)` construction): the
     /// value it returns with the fact the frame keeps of it. `None` where the frame has no host, or the call
     /// raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn gathered_call(
         &mut self,
         _stage: &mut S,
@@ -76,7 +76,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// `base[key]` of a for-in's enumerated read whose state's memo did not answer, by the VM's element read:
     /// the value with the fact the frame keeps of it. `None` where the frame has no host, or the read raised,
     /// leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn enumerated_get(
         &mut self,
         _stage: &mut S,
@@ -90,7 +90,7 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// object), which refuses by throwing where `strict` or the running function is strict: the boolean it
     /// defines with the fact the frame keeps of it. `None` where the frame has no host, or the deletion raised,
     /// leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn delete_reference(
         &mut self,
         _stage: &mut S,
@@ -104,14 +104,14 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// The next key of the for-in state in register `state`, `Value::DELETED` once none is left (which takes the
     /// loop's exit), with the fact the frame keeps of it. `None` where the frame has no host or its fast arm does
     /// not prove the snapshot current, or the step raised, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn for_in_next(&mut self, _stage: &mut S, _state: Register) -> Option<(S::Word, Self::Fact)> {
         None
     }
     /// ToPropertyKey of the register `source` where its word is no direct string (a row decides those): the key
     /// the frame defines with the fact it keeps of it. `None` where the frame has no host, or the conversion
     /// raised or would run guest code the frame does not run, leaving the instruction to the interpreter.
-    #[inline(always)]
+    #[inline]
     fn property_key(&mut self, _stage: &mut S, _source: Register) -> Option<(S::Word, Self::Fact)> {
         None
     }

@@ -293,12 +293,12 @@ impl ImmediateLayout {
         imm & Self::LANE_CALL_RESULT_AWAITED_FLAG != 0
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn direct_eval(imm: u32) -> bool {
         imm & Self::DIRECT_EVAL_FLAG != 0
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn parameter_eval(imm: u32) -> bool {
         imm & Self::PARAMETER_EVAL_FLAG != 0
     }

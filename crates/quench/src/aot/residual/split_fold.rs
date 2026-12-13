@@ -119,6 +119,17 @@ fn text(program: &ResidualProgram, load: WideInstruction) -> Option<String> {
     }
 }
 
+/// Whether every path from `pc` writes `slot` before reading it.
+pub(in crate::aot::residual) fn dead_at(
+    program: &ResidualProgram,
+    code: &[WideInstruction],
+    pc: usize,
+    slot: Register,
+) -> bool {
+    pc.checked_sub(1)
+        .is_some_and(|before| dead_after(program, code, before, slot))
+}
+
 /// Whether every path past `pc` writes `register` before it reads it (or ends), each instruction's reads and writes as
 /// the compiler's liveness has them (`liveness::transfer`: a call's argument window included). A register past the
 /// masks' width may be read.

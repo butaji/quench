@@ -337,19 +337,19 @@ impl Registers {
 
 impl ActivationView {
     /// The function it runs.
-    #[inline(always)]
+    #[inline]
     pub fn function(&self) -> u32 {
         self.function
     }
     /// What kind of activation it is (a plain header is a `Script` activation that completes
     /// plainly, returns to a native through the callback trampoline, or steps an array
     /// iteration through the array steps' trampoline).
-    #[inline(always)]
+    #[inline]
     pub fn kind(&self) -> ActivationKind {
         self.kind
     }
     /// Its prefix's WINDOW word, heap mark included (`Activation::window_word`).
-    #[inline(always)]
+    #[inline]
     pub fn window_word(&self) -> usize {
         self.window
     }
@@ -402,27 +402,27 @@ impl ActivationView {
 
 impl Activation {
     /// The function it runs.
-    #[inline(always)]
+    #[inline]
     pub fn function(&self) -> u32 {
         self.function
     }
     /// The caller's records base, which its return makes the lane's again.
-    #[inline(always)]
+    #[inline]
     pub fn caller_base(&self) -> Ip {
         self.caller_base
     }
     /// The caller's registers, which its return makes the lane's again.
-    #[inline(always)]
+    #[inline]
     pub fn caller_registers(&self) -> Registers {
         self.caller_registers
     }
     /// The program its caller runs (`caller_program` field).
-    #[inline(always)]
+    #[inline]
     pub fn caller_program(&self) -> ProgramId {
         self.caller_program
     }
     /// What kind of activation it is.
-    #[inline(always)]
+    #[inline]
     pub fn kind(&self) -> &ActivationKind {
         &self.kind
     }
@@ -442,12 +442,12 @@ impl Activation {
 
 impl ActivationView {
     /// The caller's registers.
-    #[inline(always)]
+    #[inline]
     pub fn caller_registers(&self) -> Registers {
         self.caller_registers
     }
     /// The program its caller runs.
-    #[inline(always)]
+    #[inline]
     pub fn caller_program(&self) -> ProgramId {
         self.caller_program
     }
@@ -470,7 +470,7 @@ impl Registers {
 
 impl Activation {
     /// The caller's call record, which its return completes.
-    #[inline(always)]
+    #[inline]
     pub fn call(&self) -> Ip {
         self.call
     }

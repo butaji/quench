@@ -247,7 +247,7 @@ macro_rules! opcodes {
                 Self::IMMEDIATE_LAYOUTS[self as usize]
             }
 
-            #[inline(always)]
+            #[inline]
             pub const fn result_layout(self) -> ResultLayout {
                 Self::RESULT_LAYOUTS[self as usize]
             }

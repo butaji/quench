@@ -16,7 +16,7 @@ pub trait PrologueFrame<S: Stage>: Frame<S> {
     /// The tier prologue of a frameless activation of `function`, which has `parameters` parameters: the
     /// JavaScript tier enters the function (its compiled body where it runs one), and the activation
     /// continues where that completes it. `None` where the frame does not enter it.
-    #[inline(always)]
+    #[inline]
     fn tier_prologue(
         &mut self,
         _stage: &mut S,
@@ -29,7 +29,7 @@ pub trait PrologueFrame<S: Stage>: Frame<S> {
     /// The prologue of `function`'s specialized body: the body runs on the activation's registers (binding
     /// the receiver where `binds_this`), and the activation continues where the body leaves. `None` where the
     /// frame does not run it.
-    #[inline(always)]
+    #[inline]
     fn body_entry(
         &mut self,
         _stage: &mut S,

@@ -139,14 +139,14 @@ pub struct MemoryView {
 
 impl std::ops::Deref for InstanceRecord {
     type Target = InstanceContext;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &InstanceContext {
         &self.0
     }
 }
 
 impl std::ops::DerefMut for InstanceRecord {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut InstanceContext {
         &mut self.0
     }

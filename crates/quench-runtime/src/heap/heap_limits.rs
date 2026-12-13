@@ -26,7 +26,7 @@ pub(super) fn dense_storage_fits(present: usize, length: usize) -> bool {
 /// whose allocations alternate (array literals and objects in one request handler), so one
 /// remembered prototype would look the other up on nearly every allocation.
 pub(super) const MARKED_PROTOTYPE_WAYS: usize = 2;
-#[inline(always)]
+#[inline]
 pub(super) fn payload_unit() -> usize {
     PAYLOAD_BYTES_PER_ALLOCATION
 }

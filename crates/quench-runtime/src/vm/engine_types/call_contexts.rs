@@ -134,10 +134,9 @@ pub struct LaneContext {
     /// an image record serves (`proven_callees::rebind_body_call`). Decided once when the run starts: a
     /// program with no image has no record to rebind, so its calls skip the rebind.
     pub ahead_rebinds: bool,
-    /// Whether a return completes a script frame the run entered from a Wasm export
-    /// (`lane_return_script_frame`): script calls on and inline calls off, kept by
-    /// `lane_set_script_calls`, which every switch of the two makes after setting
-    /// `inline_calls`. A return reads this one flag.
+    /// Whether a return completes a script frame the run entered from a Wasm export: script calls on and
+    /// inline calls off, kept there by every switch of the two after setting `inline_calls`. A return
+    /// reads this one flag.
     pub returns_script_frame: bool,
     /// The running activation's `this`, or `DELETED` when the frame's binding decides
     /// it (`Vm::current_this`).
@@ -195,7 +194,7 @@ pub struct LaneWalks {
     /// The last outer capture walk an activation read through (`Reads::of_captures`).
     /// One walk measured better than one per depth parity on closure-heavy code.
     pub outer: OuterWalk,
-    /// The last walk a root binding read took (`lane_root_slots`): from the running
+    /// The last walk a root binding read took: from the running
     /// activation's environment word, or its frame's, out to the root environment's slots.
     pub root_walk: OuterWalk,
     /// The storage of the environment a frame run's captured locals live in, once a local
@@ -238,8 +237,8 @@ pub struct CalleeLeave {
     /// form, which the run's code fixes, so a loop's repeated call or construction decodes
     /// its instruction once per run.
     pub body_site: Option<(*const ResidualProgram, u32, u64, crate::staged::Invocation)>,
-    /// The call record whose caller's late calls last counted past the threshold
-    /// (`lane_note_late_call`), which counts nothing more for it in this run.
+    /// The call record whose caller's late calls last counted past the threshold, which counts nothing
+    /// more for it in this run.
     pub late_settled: Ip,
 }
 
@@ -362,14 +361,14 @@ pub const NATIVE_ROOT_CAPACITY: usize = 65536;
 
 impl std::ops::Deref for CallContext {
     type Target = CallContextFields;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &CallContextFields {
         &self.head
     }
 }
 
 impl std::ops::DerefMut for CallContext {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut CallContextFields {
         &mut self.head
     }

@@ -253,7 +253,10 @@ mod tests {
             declared.declared_field_elements(p, "w"),
             Some(crate::typed_ir::Languages::of(V::String).bits())
         );
-        assert_eq!(declared.declared_field(p, "v"), None);
+        assert_eq!(
+            declared.declared_field(p, "v"),
+            Some(crate::staged::value::language::ARRAY)
+        );
     }
 
     #[test]

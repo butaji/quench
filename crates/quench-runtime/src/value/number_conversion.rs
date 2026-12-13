@@ -1,16 +1,13 @@
 //! Number to 32-bit integer conversions: ToUint32 and the truncation the value encoding uses.
 
 #[cfg(not(stencil_build))]
-use crate::float_layout::binary64_parts;
+use crate::float_layout::{BINARY64, binary64_parts};
 // The stencil build mounts the same file (`float_layout.rs`), which the runtime's root names `crate::float_layout`.
 #[cfg(stencil_build)]
 #[path = "../float_layout.rs"]
 mod float_layout;
 #[cfg(stencil_build)]
-use float_layout::binary64_parts;
-
-/// The bits of a binary64 below its sign bit: its magnitude.
-const BINARY64_MAGNITUDE_MASK: u64 = !(1 << 63);
+use float_layout::{BINARY64, binary64_parts};
 
 /// `value` truncated toward zero when it fits `i32`; any other result is some `i32` whose
 /// conversion back differs from `value`. x86-64 truncates directly (out-of-range and NaN
@@ -27,7 +24,7 @@ pub(super) fn truncate_to_i32(value: f64) -> i32 {
 }
 
 #[cfg(not(target_arch = "x86_64"))]
-#[inline(always)]
+#[inline]
 pub(super) fn truncate_to_i32(value: f64) -> i32 {
     value as i32
 }
@@ -67,7 +64,7 @@ fn truncate_to_i64(value: f64) -> i64 {
 }
 
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-#[inline(always)]
+#[inline]
 fn truncate_to_i64(value: f64) -> i64 {
     value as i64
 }
@@ -88,7 +85,7 @@ pub(crate) fn exact_int32(value: f64) -> Option<i32> {
 /// the bits, so it is one integer compare and needs no float constant.
 #[inline(always)]
 pub(crate) fn exact_uint32(value: f64) -> Option<u32> {
-    let magnitude = value.to_bits() & BINARY64_MAGNITUDE_MASK;
+    let magnitude = value.to_bits() & BINARY64.magnitude_mask();
     (magnitude < EXACT_I64_TRUNCATION_LIMIT_BITS).then(|| truncate_to_i64(value) as u32)
 }
 

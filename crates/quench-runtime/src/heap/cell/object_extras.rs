@@ -37,14 +37,14 @@ pub(super) struct ObjectExtras {
 
 impl std::ops::Deref for ObjectExtras {
     type Target = ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &Self::Target {
         &self.head
     }
 }
 
 impl std::ops::DerefMut for ObjectExtras {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.head
     }
