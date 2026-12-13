@@ -209,6 +209,8 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
 fn fitted(slot: Slot, rep: Rep) -> Slot {
     match (rep, slot.ty.int_range()) {
         (Rep::Float64, Some(range)) => Slot::of_reals(Reals::of_ints(range)),
+        // An int32 is what both its type and its word prove: a branch's refinement may narrow one alone.
+        (Rep::Int32, Some(range)) => Slot::of_ints(range.intersect(slot.value.ints).unwrap_or(range)),
         // A Number the solve proved integral within int32 is the int32 its home holds.
         (Rep::Int32, None) => slot.value.reals().int32().map_or(slot, Slot::of_ints),
         _ => slot,

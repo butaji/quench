@@ -136,9 +136,13 @@ impl<'a> Flow<'a> {
             frame.bounds.clear();
             frame.compared = super::abstract_frame::NOTHING_COMPARED;
             self.stage.get_mut().take_pending();
+            self.stage.get_mut().missed();
             frame.at.1 = pc as u32;
             self.before[pc] = Some(frame.clone());
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
+            if self.stage.get_mut().missed() {
+                self.missed_int(frame, pc);
+            }
             if let (Some(site), Some((program, caller, calls))) =
                 (frame.called.take(), self.program.as_mut())
             {
@@ -151,6 +155,24 @@ impl<'a> Flow<'a> {
             }
         }
         control
+    }
+
+    /// A row whose int32 path ran a guard the words did not decide (an overflow) may leave at its
+    /// miss, where the VM's general operation defines the result as any Number: an int32 it
+    /// defined is that Number too.
+    #[cold]
+    fn missed_int(&mut self, frame: &mut AbstractFrame, pc: usize) {
+        let Some(register) = self.code[pc].defined_register() else {
+            return;
+        };
+        let at = usize::from(register);
+        let Some(&slot) = frame.slots.get(at) else {
+            return;
+        };
+        if slot.ty != crate::typed_ir::Type::NEVER && slot.ty.is_int32() {
+            let general = Slot::of_type(crate::typed_ir::Type::NUMBER);
+            frame.slots[at] = slot.join(self.stage.get_mut(), general);
+        }
     }
 
     /// The edges `block` sends `out` along after ending in `control`: a decided branch only its
