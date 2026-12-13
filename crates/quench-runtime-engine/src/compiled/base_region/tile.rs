@@ -178,14 +178,18 @@ fn tile_at(
     if !caller_run(layout, at, NODES) {
         return None;
     }
+    let [first, second] = [&singles[at], &singles[at + 1]];
     candidates.iter().find_map(|&index| {
-        fuse(
+        let tile = fuse(
             at as u32,
-            &singles[at],
-            &singles[at + 1],
+            first,
+            second,
             fed,
             &supernodes::SUPERNODES[index],
-        )
+        )?;
+        // Price the straight-line path after the stitcher drops adjacent jumps.
+        let hot = |row: &Planned| row.stencil.hot_bytes(|edge| edge == quench_bjit::NEXT);
+        (hot(&tile) < hot(first) + hot(second)).then_some(tile)
     })
 }
 

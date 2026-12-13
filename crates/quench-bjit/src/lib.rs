@@ -92,15 +92,21 @@ pub struct Stencil {
     pub relocs: Vec<Reloc>,
     /// The code's 32-bit hole fields.
     pub imm32: Vec<Imm32>,
-    /// Where the trailing jump to the next row starts when it ends the hot part, so adjacency drops it.
-    pub next_jump: Option<usize>,
-    /// Bytes of that tail.
-    pub tail_len: usize,
-    /// Bytes of the code.
-    pub raw_len: usize,
+    /// The unconditional successor of the hot part and its encoded length.
+    pub tail: Option<(u32, usize)>,
     /// Bytes of the hot part, which `code` starts with; the rest is the cold part, which the
     /// stitcher places after every hot part (`LOCAL` relocations reach across).
     pub hot_len: usize,
+}
+
+impl Stencil {
+    /// Hot bytes left when the given successor is adjacent.
+    pub fn hot_bytes(&self, follows: impl FnOnce(u32) -> bool) -> usize {
+        match self.tail {
+            Some((successor, bytes)) if follows(successor) => self.hot_len - bytes,
+            _ => self.hot_len,
+        }
+    }
 }
 
 /// One row of a program: its stencil, hole values and branch target row.
@@ -128,24 +134,16 @@ fn layout(rows: &[Row]) -> Layout {
         .filter(|&k| !rows[k].cold)
         .chain((0..n).filter(|&k| rows[k].cold))
         .collect();
-    let mut follows = vec![None; n];
-    for pair in order.windows(ORDER_WINDOW) {
-        follows[pair[0]] = Some(pair[1]);
-    }
     let (mut hot, mut hot_sizes, mut len) = (vec![0; n], vec![0; n], 0);
-    for &k in &order {
+    for (position, &k) in order.iter().enumerate() {
         hot[k] = len;
-        let stencil = rows[k].stencil;
-        let drop = match trailing_jump(&stencil.code, &stencil.relocs, stencil.hot_len) {
-            Some((NEXT, tail)) if k + 1 < n && follows[k] == Some(k + 1) => tail,
-            Some((TAKEN, tail))
-                if follows[k].is_some() && follows[k] == Some(rows[k].taken.unwrap_or(k + 1)) =>
-            {
-                tail
-            }
-            _ => 0,
-        };
-        hot_sizes[k] = rows[k].stencil.hot_len - drop;
+        hot_sizes[k] = rows[k].stencil.hot_bytes(|successor| {
+            let next = match successor {
+                TAKEN => rows[k].taken.unwrap_or(k + 1),
+                _ => k + 1,
+            };
+            order.get(position + 1) == Some(&next)
+        });
         len += hot_sizes[k];
     }
     let mut cold = vec![0; n];
@@ -165,8 +163,7 @@ fn layout(rows: &[Row]) -> Layout {
 /// the jump is the hot part's last bytes, so it starts `len` bytes before `hot_len`. A rel32 counts
 /// only after the `0xE9` opcode and a `b` only with the branch encoding, so a rel32 that is the tail
 /// of some other instruction (a `jcc rel32`) is never taken for a jump and its bytes are never
-/// dropped. The stitcher drops it where the row it names is placed right behind; `rustc` uses the
-/// same check for a stencil's `next_jump`.
+/// dropped. The stitcher drops it where the row it names is placed right behind.
 fn trailing_jump(code: &[u8], relocs: &[Reloc], hot_len: usize) -> Option<(u32, usize)> {
     relocs
         .iter()
@@ -224,8 +221,6 @@ impl Layout {
 
 /// Bytes a 32-bit immediate or pc-relative patch writes.
 pub const IMM32_WIDTH: usize = 4;
-/// The consecutive pairs of a row order (`layout`'s windows).
-const ORDER_WINDOW: usize = 2;
 /// A branch26 instruction's top byte (little-endian): its index in the code, the bits of its opcode field, and the
 /// value those bits take for a `b` or `bl`.
 const BRANCH26_TOP_BYTE: usize = 3;
