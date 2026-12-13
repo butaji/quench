@@ -84,8 +84,10 @@ fn input_refusal(print: bool, input_type_module: bool, input: &SharedInput) -> O
 }
 
 /// The status of a script the residual analysis runs in this process, when it runs one: the
-/// default and UltraJIT modes run a script as its compiled program (the Cranelift specializer
-/// over the whole closed program), before any engine starts (`aot::run_residual`).
+/// UltraJIT mode runs a script as its compiled program (the Cranelift specializer over the whole
+/// closed program), before any engine starts (`aot::run_residual`). The default mode does not: the
+/// analysis solves the whole program before it can refuse, and it refused every V8 v7 fixture after
+/// paying up to 0.8 s (earley-boyer 1.46 s against b-jit 0.63 s), so the default's pick is the engine.
 #[cfg(feature = "native-execution")]
 fn residual_status(
     input: &SharedInput,
@@ -94,7 +96,7 @@ fn residual_status(
     argv: &[String],
 ) -> Option<ExitCode> {
     if let (
-        None | Some(quench_runtime::JitMode::UltraOnly),
+        Some(quench_runtime::JitMode::UltraOnly),
         false,
         SharedInput::File {
             path,
