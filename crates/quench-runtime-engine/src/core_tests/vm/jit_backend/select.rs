@@ -1,3 +1,3 @@
-//! The runtime's `vm::jit_backend::select`, re-exported so the moved tests' `super::` paths read it.
-pub(crate) use quench_runtime::vm::jit_backend::select::*;
+//! The code generator's `jit_backend::select` (`quench-compiled`), re-exported so the moved tests' `super::` paths read it.
+pub(crate) use quench_compiled::jit_backend::select::*;
 mod tests;

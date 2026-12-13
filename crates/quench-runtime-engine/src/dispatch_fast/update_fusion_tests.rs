@@ -6,8 +6,8 @@ use quench_runtime::bytecode::index as opc;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::{Engine, ExecutionMode, JitMode};
 
-/// The loop makes a closure each trip, which no region holds and no loop kernel models: its site is
-/// declined, and retires at its first hot jump.
+/// The loop makes a closure each trip, which no region holds: its site is declined, and retires at its
+/// first hot jump.
 const SOURCE: &str =
     "function f(n) { let s = 0; for (let i = 0; i < n; i++) { const g = () => i; s = (s + i) | 0; } return s; }
     let t = 0; for (let k = 0; k < 64; k++) { t = (t + f(500)) | 0; } globalThis.answer = t;";
@@ -97,7 +97,7 @@ fn an_update_fuses_with_the_jump_after_it() {
     let base = records.base();
     // SAFETY: `base` and the record after it are the two records of the view `records`.
     let (update, jump) = unsafe { (&*base, &*base.add(1)) };
-    let fused = update_fusion(base, update, jump, None).map(|(row, mode)| (row.kind(), mode));
+    let fused = update_fusion(base, update, jump).map(|(row, mode)| (row.kind(), mode));
     assert_eq!(
         fused,
         Some((
@@ -111,7 +111,7 @@ fn an_update_fuses_with_the_jump_after_it() {
         ))
     );
     assert!(
-        update_fusion(base, jump, jump, None).is_none(),
+        update_fusion(base, jump, jump).is_none(),
         "only an `IncDec` fuses with the jump after it"
     );
 }

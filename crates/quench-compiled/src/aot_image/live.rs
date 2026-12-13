@@ -26,7 +26,7 @@ use quench_runtime::bitset::BitSet;
 use quench_runtime::code_dependencies::Invalidation;
 use quench_runtime::folded_roots::FoldedRoots;
 use quench_runtime::vm::Vm;
-use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
+use quench_runtime::vm::native_code::relocatable_code::RelocatableCode;
 use std::cell::UnsafeCell;
 
 /// Every body starts at this alignment in the block.
@@ -304,7 +304,7 @@ pub fn require_placed(
     unresolved: &[(u32, u32)],
 ) -> Result<(), String> {
     use super::super::compiled::RelocKind;
-    let names = |relocation: &quench_runtime::vm::jit_backend::relocatable_code::Relocation,
+    let names = |relocation: &quench_runtime::vm::native_code::relocatable_code::Relocation,
                  (namespace, key): (u32, u32)| {
         (relocation.namespace == namespace && relocation.key == key)
             || (namespace == RelocKind::Shape as u32

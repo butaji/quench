@@ -36,11 +36,8 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     fn admits(&mut self) -> bool {
         // SAFETY: a call's primitives run with its record.
         let (cx, i) = (self.cx, unsafe { &*self.i });
-        let vm = unsafe { vm(cx) };
         let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
-        (unsafe { (*cx).script_calls })
-            && (!returns || returning_call_admitted(cx))
-            && !vm.execution.mode.compiles()
+        (unsafe { (*cx).script_calls }) && (!returns || returning_call_admitted(cx))
     }
     #[inline(always)]
     fn export(&mut self) -> Option<LaneExport> {
@@ -58,6 +55,10 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         if !vm.admits_in_lane(program, &callee_code)
             || !vm.call_may_derive_in_lane(program, function)
         {
+            return None;
+        }
+        // A tier's prologue is entered by the calls of its view; the lane's activation skips it.
+        if super::inlined_views::prologue_claimed(export_view(vm, program, function)?) {
             return None;
         }
         Some(callee_code)
@@ -179,15 +180,24 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     }
 }
 
+/// The derived lane view of `function` of `program`, where it has one.
+#[inline]
+fn export_view(
+    vm: &Vm,
+    program: ProgramId,
+    function: u32,
+) -> Option<&quench_runtime::vm::engine_types::LaneView> {
+    vm.programs
+        .views_in_lane(program)?
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+}
+
 /// The activation shape of `function` of `program` in its lane view, with the record base the lane
 /// runs it from, where the view has an activation.
 #[inline]
 fn export_shape(vm: &Vm, program: ProgramId, function: u32) -> Option<(ActivationShape, Ip)> {
-    let view = vm
-        .programs
-        .views_in_lane(program)?
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    let view = export_view(vm, program, function)?;
     Some((view.activation?, view.records()))
 }
 

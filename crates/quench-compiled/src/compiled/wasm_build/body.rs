@@ -8,7 +8,7 @@ pub(super) fn build_body(request: BodyRequest<'_>) -> Option<ir::Function> {
     let function = &analysis.code.function(index);
     let memory = MemoryArguments::of(request.fixed_base, request.guarded);
     let mut func = body_function(index, memory, plan);
-    let mut builder_context = quench_runtime::vm::jit_backend::builder::take_context();
+    let mut builder_context = crate::jit_backend::builder::take_context();
     let mut builder = FunctionBuilder::new(&mut func, &mut builder_context);
     let (parameters, base, length) = enter_body(&mut builder, memory, request.fixed_base);
     let (instructions, selectors, unrolled) = body_instructions(function, plan, analysis.unrolls);
@@ -35,7 +35,7 @@ pub(super) fn build_body(request: BodyRequest<'_>) -> Option<ir::Function> {
         return None;
     }
     finish_body(emitter, function, request.isa);
-    quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
+    crate::jit_backend::builder::keep_context(builder_context);
     #[cfg(feature = "test-support")]
     BUILT_BODIES.with(|built| built.borrow_mut().push((index, func.display().to_string())));
     Some(func)

@@ -164,7 +164,7 @@ fn named_symbols(named: Vec<(usize, u64)>, symbols: Vec<Symbol>) -> Option<Vec<(
 /// callee is callable and has a cell.
 fn patch_wasm_relocation(
     image: &crate::aot_image::AotImage,
-    relocation: &quench_runtime::vm::jit_backend::relocatable_code::Relocation,
+    relocation: &quench_runtime::vm::native_code::relocatable_code::Relocation,
     (cells, callable): (&[std::cell::Cell<usize>], &BitSet),
     code: &mut [u8],
 ) -> Option<()> {
@@ -173,7 +173,7 @@ fn patch_wasm_relocation(
     else {
         return None;
     };
-    if relocation.kind != cranelift_codegen::binemit::Reloc::Abs8
+    if relocation.kind != quench_runtime::vm::native_code::relocatable_code::RelocKind::Abs8
         || !callable.contains(callee as usize)
     {
         return None;

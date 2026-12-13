@@ -12,9 +12,10 @@ use quench_runtime::vm::in_presence::InPresence;
 /// The operator of a comparison that is a `Binary`, which writes a boolean to a register, or a `JumpBinaryFalse`, which branches
 /// where the comparison fails.
 fn comparison_operator(instruction: WideInstruction) -> Option<u32> {
-    if super::super::meaning_compiled::is_binary(instruction) {
+    let row = quench_runtime::staged::row_facts::RowFacts::of(instruction);
+    if row.binary {
         Some(instruction.binary_operator())
-    } else if super::super::meaning_compiled::is_jump_binary_false(instruction) {
+    } else if row.compare_jump_operation {
         Some(instruction.binary_operator_field())
     } else {
         None

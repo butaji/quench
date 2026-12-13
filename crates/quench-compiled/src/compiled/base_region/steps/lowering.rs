@@ -81,10 +81,10 @@ fn empty_array_arm(instruction: WideInstruction) -> Option<Heap> {
 /// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
 /// binary with a Number constant operand has no staged binary for (it takes registers only), so both ask the staged meaning.
 fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
-    use quench_runtime::staged::meaning_facts::{denotes_set_function_name, is_binary_instruction};
+    use quench_runtime::staged::meaning_facts::denotes_set_function_name;
     if denotes_set_function_name(instruction) {
         names::of(known, instruction).map(names::Name::heap)
-    } else if is_binary_instruction(instruction) {
+    } else if quench_runtime::staged::row_facts::RowFacts::of(instruction).binary_meaning {
         staged_binary_arm(instruction, known)
     } else {
         None
@@ -174,7 +174,7 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
 fn fast_right(instruction: WideInstruction, fast: Heap, known: Known) -> Option<Source> {
     match fast {
         Heap::Staged(_)
-            if quench_runtime::staged::meaning_facts::is_binary_instruction(instruction) =>
+            if quench_runtime::staged::row_facts::RowFacts::of(instruction).binary_meaning =>
         {
             instruction
                 .operand_c()

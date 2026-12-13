@@ -69,8 +69,6 @@ impl Vm {
         if crate::compiled::jit_route_table::jit().is_none() {
             return LaneBodyOutcome::Declined;
         }
-        // A refusal noted while the body plans happened in this function (`quench_runtime::fallback`).
-        let _focus = quench_runtime::fallback::focus(program, function, entry.unwrap_or(0));
         let LaneBodyStart {
             generic, caller, ..
         } = work;
@@ -115,7 +113,7 @@ impl LaneMethod {
             .function_get(inlined.target.function as usize)
             .and_then(|body| body.instructions().nth(pc as usize))
             .is_some_and(|instruction| {
-                quench_runtime::staged::meaning_residual::is_construct_opcode(instruction)
+                quench_runtime::staged::row_facts::RowFacts::of(instruction).construct_record
             });
         if !calls_here && !constructs_here {
             return exit;

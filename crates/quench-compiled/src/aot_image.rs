@@ -56,7 +56,7 @@ pub use quench_runtime::vm::engine_types::LaneImage;
 
 /// What a lowering of the image is for: its CPU baseline and target triple
 /// (`jit_backend::NativeTarget`, never the build host's CPU unless asked for by name).
-pub use quench_runtime::vm::jit_backend::NativeTarget as ImageTarget;
+pub use quench_runtime::vm::native_code::NativeTarget as ImageTarget;
 
 /// Lowers every function of `program` under `facts` for `target`.
 #[cfg(feature = "jit")]
@@ -192,8 +192,8 @@ fn wasm_rows(
 fn relocatable_wasm_rows(
     rows: crate::compiled::wasm_image::WasmImageRows,
     symbols: &mut symbols::SymbolTable,
-) -> quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode {
-    use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};
+) -> quench_runtime::vm::native_code::relocatable_code::RelocatableCode {
+    use quench_runtime::vm::native_code::relocatable_code::{RelocatableCode, Relocation};
     let relocations = rows
         .symbols
         .iter()
@@ -201,7 +201,7 @@ fn relocatable_wasm_rows(
             let (namespace, key) = symbols.intern(symbol);
             Relocation {
                 offset,
-                kind: cranelift_codegen::binemit::Reloc::Abs8,
+                kind: quench_runtime::vm::native_code::relocatable_code::RelocKind::Abs8,
                 namespace,
                 key,
                 addend: 0,
@@ -233,7 +233,7 @@ fn interpreted_functions(program: &ResidualProgram) -> Vec<AotFunction> {
     (0..program.function_count() as u32)
         .map(|function| {
             let records = program.function(function as usize).instructions().count() as u32;
-            let code = quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode {
+            let code = quench_runtime::vm::native_code::relocatable_code::RelocatableCode {
                 code: Box::default(),
                 relocations: Box::default(),
             };

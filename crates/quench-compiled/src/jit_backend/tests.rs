@@ -1,5 +1,7 @@
-//! The tests of `vm::jit_backend`: the lowering of a probe function, the code budget and publication failures.
-use super::*;
+//! The tests of `jit_backend`: the lowering of a probe function, the code budget and publication failures.
+use quench_compiled::jit_backend::*;
+
+type TargetIsa = dyn cranelift_codegen::isa::TargetIsa;
 use cranelift_codegen::ir::{self, AbiParam, InstBuilder, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 

@@ -6,36 +6,6 @@ use super::*;
 /// handler returns to the lane loop, which carries no accumulator.
 pub(super) const ACCUMULATOR: bool = cfg!(quench_lane_tail_calls);
 
-/// The `FUSED_ROWS` pairs whose second row is `Jump`, by their index in that table: a row followed
-/// by a backward jump, which `FUSED_TARGET` may fuse with the target run at the jump's target.
-/// `(StoreLocalPlain, Jump)`, `(Move, Jump)` and `(IncDec, Jump)` are the pairs (the check names each one's second row);
-/// not `(WasmI32AddImmediate, Jump)`: only a Wasm body has that add, and a target run's rows are JavaScript rows.
-pub(super) const BACK_EDGE_PAIRS: [usize; 3] = [31, 32, 37];
-
-const _: () = {
-    let mut k = 0;
-    while k < BACK_EDGE_PAIRS.len() {
-        assert!(
-            quench_runtime::staged::FUSED_ROWS[BACK_EDGE_PAIRS[k]].1
-                == quench_runtime::staged::JUMP_ROW,
-            "a BACK_EDGE_PAIRS entry is not a Jump pair"
-        );
-        k += 1;
-    }
-};
-
-/// One `FUSED_TARGET` form of a back edge: whether its target run holds (`holds(target, after)`, where
-/// `target` is the target record's row kind and `after(k)` the kind of the record `k` places after it,
-/// read only by a form with a prefix row), the row the back edge's record takes for it, and whether
-/// that record is the `(IncDec, Jump)` pair's run of the loop's test alone, whose comparison the fusion
-/// fixes (`fixed_comparison`).
-#[derive(Clone, Copy)]
-pub(super) struct TargetForm {
-    pub(super) holds: fn(RowKind, &dyn Fn(usize) -> RowKind) -> bool,
-    pub(super) handler: LaneRow,
-    pub(super) fixes_comparison: bool,
-}
-
 /// An environment-window record's immediate: its own (a local slot or closure function, at
 /// most `ENVIRONMENT_WINDOW_FIELD`) below, the function's register count above.
 pub(super) const ENVIRONMENT_WINDOW_SHIFT: u32 = u16::BITS;

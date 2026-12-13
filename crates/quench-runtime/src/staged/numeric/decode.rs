@@ -132,7 +132,7 @@ fn binary64_bitwise_value<S: NumericStage>(
 /// The Number `operator`'s `binary_operation` row (an arithmetic, the remainder or a bitwise) computes of two
 /// proved binary64s, as its binary64 word and whether the row is exact (boxed as `box_float`, not `box_number`).
 /// A relation, or an operator with no Number row (`**`), leaves at `miss`. The unboxed core of `binary64_value`
-/// and `binary64_operator`: every binary64 Number value takes its composition here.
+/// and `binary64_value`: every binary64 Number value takes its composition here.
 #[inline(always)]
 pub(crate) fn binary64_number<S: NumericStage>(
     stage: &mut S,
@@ -188,21 +188,6 @@ pub(crate) fn binary64_value<S: NumericStage>(
     })
 }
 
-/// The binary64 value of `operator`'s Number row (`binary64_number`) over two binary64s, on the
-/// interpreter's stage: the engine's loop kernels take every Number operator's value here. `None` for a
-/// relation, or an operator with no Number row (`**`).
-#[inline]
-pub fn binary64_operator(operator: u32, left: f64, right: f64) -> Option<f64> {
-    let mut stage = super::super::Concrete::new(std::ptr::null());
-    binary64_number(
-        &mut stage,
-        operator,
-        Float64::of_row(left.to_bits()),
-        Float64::of_row(right.to_bits()),
-        (),
-    )
-    .map(|(word, _)| f64::from_bits(word))
-}
 
 /// `binary_operation` for two operands an int32 constant decides: add, subtract and multiply in
 /// `Int32`, leaving at an overflow and at a negative zero (or ignoring negative zero under `Exact`),

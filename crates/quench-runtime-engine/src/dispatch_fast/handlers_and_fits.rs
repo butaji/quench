@@ -43,7 +43,7 @@ pub(super) const fn handler_for<const OP: u16, const BACKWARD: bool, const ACC: 
     })
 }
 
-/// The jump row of opcode `OP`, backward or forward; none of its links is read.
+/// The jump row of opcode `OP`, backward or forward.
 const fn jump_handler<const OP: u16, const BACKWARD: bool>() -> LaneHandler {
     LaneHandler {
         handler: lane_row!(
@@ -51,9 +51,6 @@ const fn jump_handler<const OP: u16, const BACKWARD: bool>() -> LaneHandler {
             OP,
             BACKWARD,
             FLAG_UNREAD,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK,
-            quench_runtime::staged::NO_LINK
         ),
         produces: false,
     }

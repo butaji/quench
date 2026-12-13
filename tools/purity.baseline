@@ -1,7 +1,6 @@
 derivation_debt 104
 other_debt 24
-mode_gates 38
-hand_written 22
+hand_written 3
 direct_emitters 220
 aot_hand_ops 0
 tier_order 25

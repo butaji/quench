@@ -42,10 +42,11 @@ impl NativeCallBinding {
         match self {
             Self::Published(method) => stands(method.upgrade(), |method| {
                 method
-                    .direct
+                    .calls
+                    .callees()
                     .iter()
                     .for_each(|direct| direct.bound.unbind_dead(live));
-                crate::vm::engine_calls::names_dead_callee(&method.inlined, &method.direct, live)
+                crate::vm::engine_calls::names_dead_callee(&method.inlined, method.calls.callees(), live)
                     || method
                         .constructors
                         .iter()
@@ -111,7 +112,7 @@ impl ProgramStore {
         mut method: LaneMethod,
         facts: &mut crate::vm::tier_queries::FactWatch<'_>,
     ) -> Option<Rc<PublishedLaneMethod>> {
-        let calls = !method.inlined.is_empty() || !method.direct.is_empty();
+        let calls = !method.inlined.is_empty() || !method.calls.callees().is_empty();
         method.reserve_scratch();
         method.trim_published();
         let invalidation = method.invalidation.clone();

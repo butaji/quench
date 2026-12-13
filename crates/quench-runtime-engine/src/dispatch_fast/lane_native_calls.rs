@@ -92,10 +92,8 @@ pub(super) fn in_place_lane_native(
         Native::DataViewGetFloat64 | Native::DataViewSetFloat64 => {
             let vm = unsafe { vm(cx) };
             let value = vm.data_view_access_of(native, receiver, args)?;
-            if vm.execution.mode.compiles() {
-                vm.programs
-                    .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
-            }
+            vm.programs
+                .note_js_jit_dataview_float64(native == Native::DataViewSetFloat64);
             Some(value)
         }
         // `with (object)` and its exit, in a frameless activation: its scope chain is the lane stack's.

@@ -40,7 +40,7 @@ pub(super) type Built = Result<Vec<u8>, String>;
 /// The object of the script `entry` lowered for `target`.
 pub(super) fn program_object(
     entry: &Path,
-    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    target: &quench_runtime::vm::native_code::NativeTarget,
     _stdin_alone: bool,
 ) -> Built {
     if !BARE {
@@ -86,7 +86,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
         return None;
     }
     if !cached.image.is_file() {
-        let target = quench_runtime::vm::jit_backend::NativeTarget::host();
+        let target = quench_runtime::vm::native_code::NativeTarget::host();
         let (owned, at) = (entry.to_path_buf(), target.clone());
         let built = std::thread::Builder::new()
             .name("quench-residual".into())

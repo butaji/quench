@@ -404,7 +404,7 @@ pub use lane_method_ext::*;
 
 /// Eager publication has no code-cache admission budget: all requested bodies
 /// must compile or the whole program fails. Owners release code and operands together.
-use quench_runtime::vm::jit_backend::NativeCompileRejection;
+use crate::jit_backend::NativeCompileRejection;
 
 pub use quench_runtime::vm::engine_types::CompiledJsFunction;
 

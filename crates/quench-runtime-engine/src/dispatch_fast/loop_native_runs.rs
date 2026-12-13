@@ -40,7 +40,7 @@ pub(super) fn loop_run_native_in_lane(
     // The tier's state is borrowed only here, so the dispatch after it holds no borrow.
     let continuation = loop_run_in_lane(cx, r, site, region, entry, views, site.header);
     count_continuation(cx, &continuation);
-    note_run_continuation(cx, site, &continuation);
+    note_run_continuation(site, &continuation);
     Some(continuation)
 }
 
@@ -61,11 +61,8 @@ fn decline_entry(site: &LoopSite, decline: RegionDecline) {
     site.note_decline();
 }
 
-/// Notes a run's continuation at its site: under the fallback sites' diagnostics, and a taken jump declines.
-fn note_run_continuation(cx: *mut LaneContext, site: &LoopSite, continuation: &LoopContinuation) {
-    if quench_runtime::fallback::on() {
-        crate::dispatch_fast::fallback_sites::loop_left(cx, site, continuation);
-    }
+/// Notes a run's continuation at its site: a taken jump declines.
+fn note_run_continuation(site: &LoopSite, continuation: &LoopContinuation) {
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
     }
@@ -323,10 +320,9 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     }
     requicken(cx, ip, jump_row::<JUMP>(true));
     // The site kept the update before the jump from fusing with it (`install_loop_sites`
-    // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now, with the
-    // `FUSED_TARGET` record where the header's target run holds (`update_fusion`'s `target`).
+    // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now.
     if site.backedge > site.header {
-        refuse_fused_back_edge(cx, site, ip, header);
+        refuse_fused_back_edge(cx, ip, header);
     }
 }
 
@@ -365,10 +361,10 @@ fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
 
 /// Retires the fusion of a retired loop's forward-written back edge at `ip` to its header at `header`:
 /// the header's comparison goes back to its plain row, and the update before the back edge fuses again.
-fn refuse_fused_back_edge(cx: *mut LaneContext, site: &LoopSite, ip: Ip, header: Ip) {
-    // A header comparison that ran while the site held its loop took its formed instance (`row_jump`),
-    // which no target run names: it goes back to its plain row (and its record's `mode` to the zero of an
-    // unfused record), as the loader's `fuse_rows` saw it, so the back edge fuses the test again.
+fn refuse_fused_back_edge(cx: *mut LaneContext, ip: Ip, header: Ip) {
+    // A header comparison that ran while the site held its loop took its formed instance (`row_jump`):
+    // it goes back to its plain row (and its record's `mode` to the zero of an unfused record), as the
+    // loader's `fuse_rows` saw it.
     // SAFETY: the header is a record of the running view, on this thread.
     let kind = unsafe { record_kind((*cx).base, header) };
     if let Some(plain) = lane_frame::unformed_compare_jump(kind) {
@@ -377,15 +373,57 @@ fn refuse_fused_back_edge(cx: *mut LaneContext, site: &LoopSite, ip: Ip, header:
     }
     // SAFETY: the record before the backedge is the loop body's, in the same view as the jump.
     let update = unsafe { ip.sub(1) };
-    if let Some((fused, mode)) = update_fusion(unsafe { (*cx).base }, unsafe { &*update }, unsafe { &*ip }, Some(header)) {
+    if let Some((fused, mode)) = update_fusion(unsafe { (*cx).base }, unsafe { &*update }, unsafe { &*ip }) {
         // SAFETY: the record is the running view's, on this thread; its handler is requickened next.
         unsafe { (*update.cast_mut()).mode = mode };
-        requicken(
-            cx,
-            update,
-            int_steps::retired_step(cx, site, update, unsafe { &*header }, fused),
-        );
+        requicken(cx, update, fused);
     }
+}
+
+/// The handler of the `IncDec` record `update` that the record `jump` follows, where `jump` is an
+/// unconditional jump: the generated pair of `IncDec` and `Jump` (`fused_row`, the `staged::FUSED_ROWS`
+/// entry of that pair, `FUSED_PLAIN`). `None` for any other pair. A loop site that retires
+/// (`refuse_fused_back_edge`) fuses by it, so a declined loop runs what the interpreter's own does.
+///
+/// Returns the row and the record's `mode` word (`target_word`), which the caller writes with it. `update` and
+/// `jump` are records of the view whose first record is `base`.
+pub(super) fn update_fusion(
+    base: Ip,
+    update: &LaneInstruction,
+    jump: &LaneInstruction,
+) -> Option<(LaneRow, u64)> {
+    update_direction(base, update)?;
+    // SAFETY: `jump` is a record of the view whose first record is `base`.
+    let jump_kind = unsafe { record_kind(base, jump) };
+    let backward = match jump_kind {
+        kind if kind == jump_row::<JUMP>(true).kind() => true,
+        kind if kind == jump_row::<JUMP>(false).kind() => false,
+        _ => return None,
+    };
+    let pair = lane_frame::fused_row::<
+        { quench_runtime::staged::INC_DEC_ROW },
+        { quench_runtime::staged::JUMP_ROW },
+        { quench_runtime::staged::FUSED_PLAIN },
+    >(backward);
+    Some((pair, target_word(jump)))
+}
+
+/// The `mode` word of a `FUSED_ROWS` pair record whose second row is the jump `jump`:
+/// its direction (`MODE_BACKWARD` where the jump's distance is not positive, as `fused_rows` reads it).
+fn target_word(jump: &LaneInstruction) -> u64 {
+    if jump.jump() <= 0 {
+        quench_runtime::staged::MODE_BACKWARD
+    } else {
+        0
+    }
+}
+
+/// Whether `record`, an `IncDec` running its row (`generated_row`), decrements (its immediate flag);
+/// `None` for any other record. `record` is a record of the view whose first record is `base`.
+fn update_direction(base: Ip, record: &LaneInstruction) -> Option<bool> {
+    // SAFETY: `record` is a record of the view whose first record is `base`.
+    let kind = unsafe { record_kind(base, record) };
+    is_row::<{ quench_runtime::staged::INC_DEC_ROW }>(kind).then(|| record.imm() != 0)
 }
 
 pub(super) fn loop_release_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {

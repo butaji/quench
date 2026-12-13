@@ -2,25 +2,22 @@
 //!
 //! Frontends retain their own bytecode semantics, but all tiers request a
 //! target ISA from this cache and publish code through the same W^X memory
-//! implementation in `compiled.rs`.
+//! implementation in `compiled.rs`. The plain data it reads and builds (the CPU baselines,
+//! the code generator's thread, relocatable code) is the runtime's (`quench_runtime::vm::native_code`).
 
 use cranelift_codegen::settings::{self, Configurable};
+use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 
+pub mod builder;
 pub mod code_sites;
 mod isa;
 pub mod relocatable_code;
 #[quench_macros::test_visible]
 #[cfg(feature = "jit")]
 mod select;
-pub mod site_layout;
-mod worker;
-pub use isa::{IsaBaseline, NativeTarget};
-pub mod builder;
-#[allow(unused_imports)]
-pub use worker::{OffThread, run_in_background};
 
 type TargetIsa = dyn cranelift_codegen::isa::TargetIsa;
 
@@ -244,7 +241,7 @@ fn build_isa_verified(
         let value = if verify { "true" } else { "false" };
         flags.set(check, value).map_err(|error| error.to_string())?;
     }
-    target.isa(settings::Flags::new(flags))
+    isa::isa_of(target, settings::Flags::new(flags))
 }
 
 /// Compilation failures shared by the native publishers. Relocation admission
@@ -259,7 +256,6 @@ pub enum NativeCompileRejection {
 }
 
 impl NativeCompileRejection {
-
     pub const fn reason(self) -> &'static str {
         match self {
             Self::Cranelift => "cranelift-compile-error",
@@ -305,7 +301,7 @@ pub fn compile_function_reading<T>(
     if !cfg!(feature = "jit") {
         return Err(NativeCompileRejection::Cranelift);
     }
-    crate::vm::engine_calls::declare_regions(&mut function);
+    crate::compiled::regions::declare_regions(&mut function);
     #[cfg(feature = "jit")]
     select::convert(&mut function);
     let mut context = COMPILE_CONTEXT
@@ -367,24 +363,4 @@ thread_local! {
 /// period. The thread calls this when its queue drains, so the next burst allocates them anew.
 pub fn release_compile_context() {
     drop(COMPILE_CONTEXT.with(std::cell::Cell::take));
-}
-
-#[cfg(all(test, feature = "jit", target_arch = "x86_64"))]
-mod vendor_patch_tests;
-
-#[cfg(all(test, feature = "jit"))]
-mod branch_shape_tests;
-
-#[cfg(all(test, feature = "jit"))]
-#[path = "jit_backend/tests.rs"]
-mod tests;
-
-#[cfg(all(test, not(feature = "jit")))]
-mod execution_only_tests {
-    #[test]
-    fn executable_code_publication_is_unavailable_without_jit() {
-        for level in ["none", "speed", "speed_and_size"] {
-            assert!(super::target_isa_at(level).is_none());
-        }
-    }
 }

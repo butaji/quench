@@ -53,8 +53,7 @@ pub enum UnitKind {
 /// request so proven facts can flow through the same path.
 #[derive(Clone, Copy, Default)]
 pub struct UnitFacts {
-    /// The body's rows cover the stencil tier (`base_region::covers`). A loop with an interpreter
-    /// kernel runs the kernel on its entry edge (`base_region::kernel_entries`).
+    /// The body's rows cover the stencil tier (`base_region::covers`).
     pub covers: bool,
     /// The body amortizes its b-jit entry (`body_may_amortize` for `Tier::Base`).
     pub amortizes: bool,
@@ -210,18 +209,15 @@ pub fn tier_runs(tiers: &[Tier]) -> bool {
 /// interpreter's own projection of the function, decided here as every compiled unit is.
 #[derive(Clone, Copy)]
 pub struct RecordPlan {
-    /// Loop records keep tier sites (`install_loop_sites`) and their jumps stay visible to them.
-    pub loop_sites: bool,
     /// The int32 kinds may speculate: the interpreter retires a speculation whose `IncDec`
     /// overflows, and the lane retires them once native code, whose updates retire nothing,
     /// hands it an activation (`retire_after_native`).
     pub speculates: bool,
 }
 
-/// The record plan of a function whose tiers may run (`tiers_run`: `Vm::tier_may_run`, any tier).
-pub fn record_plan(tiers_run: bool) -> RecordPlan {
+/// The record plan of every function, whatever the execution mode: the records never differ by mode.
+pub fn record_plan() -> RecordPlan {
     RecordPlan {
-        loop_sites: tiers_run,
         speculates: crate::compiled::lane_words::speculation_allowed(),
     }
 }
@@ -239,7 +235,7 @@ pub fn retire_after_native(vm: &quench_runtime::vm::Vm, handed: impl FnOnce() ->
 
 /// Whether `callee` may run inlined into a lane unit under the call's `binding`. A callee bound
 /// by identity is admitted by its call's guard; a function-bound one must be a plain activation
-/// the compiled tier takes. A refusal is counted.
+/// the compiled tier takes.
 pub fn admit_callee(
     program: &ResidualProgram,
     callee: &Function,
@@ -250,7 +246,6 @@ pub fn admit_callee(
     if admitted {
         Ok(())
     } else {
-        record(Refusal::CalleeNotEligible);
         Err(Refusal::CalleeNotEligible)
     }
 }

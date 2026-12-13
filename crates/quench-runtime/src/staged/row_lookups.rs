@@ -67,17 +67,19 @@ pub const fn window_base(imm: u32) -> u16 {
 
 /// The row that runs a window's local access `op` (a load, store or initialization of a frame local
 /// or an environment slot), or `None` where `op` is no local access.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: maps load, store and init opcodes to their local row constants by hand, a per-opcode choice the row should make.
-// Delete by: a local access field on the staged row (staged/operation.rs) should answer this, so no opcode list lives here.
 pub const fn local_access_row(op: Op) -> Option<u16> {
-    match op {
-        Op::LoadLocal | Op::LoadEnvLocal => Some(LOCAL_LOAD_ROW),
-        Op::LoadLocalPlain => Some(LOAD_LOCAL_PLAIN_ROW),
-        Op::StoreLocal | Op::StoreEnvLocal => Some(LOCAL_STORE_ROW),
-        Op::StoreLocalPlain => Some(STORE_LOCAL_PLAIN_ROW),
-        Op::InitializeTdz => Some(LOCAL_INITIALIZE_ROW),
-        _ => None,
+    if op.loads_local_slot() {
+        Some(LOCAL_LOAD_ROW)
+    } else if op.traits().has(Traits::PLAIN_LOCAL_LOAD) {
+        Some(LOAD_LOCAL_PLAIN_ROW)
+    } else if op.traits().has(Traits::LOCAL_SLOT_STORE) {
+        Some(LOCAL_STORE_ROW)
+    } else if op.traits().has(Traits::PLAIN_LOCAL_STORE) {
+        Some(STORE_LOCAL_PLAIN_ROW)
+    } else if op.traits().has(Traits::TDZ_INITIALIZE) {
+        Some(LOCAL_INITIALIZE_ROW)
+    } else {
+        None
     }
 }
 
@@ -114,15 +116,14 @@ pub const fn row_writes_result(op: Op) -> bool {
 
 /// The truthiness on which `op` jumps, for a jump on its register's truthiness
 /// (`Operation::JumpIf`'s `taken`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: reads the truthiness an opcode jumps on from the opcode itself, not from the staged jump row.
-// Delete by: the staged jump row should carry its taken truthiness (Operation JumpIf taken), decoded from the instruction.
 #[inline]
 pub const fn truth_jump(op: Op) -> Option<bool> {
-    match op {
-        Op::JumpFalse => Some(false),
-        Op::JumpTrue => Some(true),
-        _ => None,
+    if op.traits().has(Traits::JUMPS_ON_FALSE) {
+        Some(false)
+    } else if op.traits().has(Traits::JUMPS_ON_TRUE) {
+        Some(true)
+    } else {
+        None
     }
 }
 

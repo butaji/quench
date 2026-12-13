@@ -2,8 +2,8 @@
 //! (`aot::residual::unwind`), in the words `site_layout` names: the spans a throw or a fault reads, then each call
 //! site that catches, in its function's order. A site names no address of its own, being its span's. The collector
 //! reads no site: it scans the stack (`replay_support::collector`), so a call that may collect needs no entry.
-use super::site_layout::{FRAMED, HEADER_BYTES, SITE_BYTES, SPAN_BYTES};
 use cranelift_codegen::{CompiledCode, MachExceptionHandler};
+use quench_runtime::vm::native_code::site_layout::{FRAMED, HEADER_BYTES, SITE_BYTES, SPAN_BYTES};
 
 /// What a function's compiled code says of its frames.
 #[derive(Clone, Debug, Default)]

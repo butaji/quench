@@ -61,7 +61,7 @@ mod utf8;
 mod number_text;
 
 /// The words of the site table the build writes (one definition with the build's).
-#[path = "../../../quench-runtime/src/vm/jit_backend/site_layout.rs"]
+#[path = "../../../quench-runtime/src/vm/native_code/site_layout.rs"]
 mod site_layout;
 /// Where a throw resumes (one definition with the process's own residual run).
 #[path = "unwind.rs"]

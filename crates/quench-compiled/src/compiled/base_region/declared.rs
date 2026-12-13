@@ -338,14 +338,15 @@ pub fn branch_fold(
     pc: u32,
     instruction: WideInstruction,
 ) -> Option<Decoded> {
-    use quench_runtime::staged::meaning_facts::{is_compare_jump, jump_if_parts};
+    use quench_runtime::staged::meaning_facts::jump_if_parts;
+    use quench_runtime::staged::row_facts::RowFacts;
     let operation = crate::compiled::decoded(instruction);
     let taken = if let Some((register, taken, truth)) = jump_if_parts(operation.as_ref()) {
         if truth != quench_runtime::staged::TruthRule::Coercive {
             return None;
         }
         constant_truth(guard_languages(function, register)?)? == taken
-    } else if is_compare_jump(instruction) {
+    } else if RowFacts::of(instruction).compare_jump {
         !nullish_result(function, constants, instruction)?
     } else {
         return None;

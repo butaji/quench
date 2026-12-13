@@ -1,109 +1,9 @@
-//! Loop steps the registers' int32 kinds prove (`int_kinds`): an `i++` back edge over a fixed test of two registers or
-//! a register and an int32 constant takes
-//! its `PROVEN_STEP` form, at load (`prove_loop_steps`) or when the loop site holding it retires (`retired_step`);
-//! and what native code hands back that retires speculative kinds (`native_handed_doubles`).
-use super::{
-    Ip, LaneContext, LaneInstruction, LoopSite, Operand, checked_step, int_kinds, proven_step_forms,
-};
+//! Comparison jumps the registers' int32 kinds prove (`int_kinds`) take their proven instance at load
+//! (`prove_compare_jumps`), and what native code hands back that retires speculative kinds
+//! (`native_handed_doubles`).
+use super::{LaneContext, LoopSite, int_kinds};
 use crate::dispatch_fast::rewrite;
-use crate::ext_traits::*;
-use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::meaning_facts as facts;
 use quench_runtime::vm::engine_types::{LaneRow, LaneView, RecordDraft};
-
-/// The counter of `step` where it is a flagless `i++` in place, and its kind where that is an int32 one.
-fn int_counter(
-    pc: usize,
-    step: WideInstruction,
-    kinds: &int_kinds::IntKinds,
-) -> Option<(u16, bool)> {
-    if step.result_flags() != 0 {
-        return None;
-    }
-    let counter =
-        facts::incremented_in_place(quench_runtime::staged::meaning::performed(step).as_ref())?;
-    let kind = kinds.of(pc, counter);
-    (kind != quench_runtime::typed_ir::BindingTime::Dynamic).then_some((
-        counter,
-        kind == quench_runtime::typed_ir::BindingTime::Stable,
-    ))
-}
-
-/// Gives each `(IncDec, Jump)` back edge over an int32 counter that its target's test compares its `PROVEN_STEP` form; a
-/// speculative one joins `speculating` with its checked form. Returns the counters before a backward jump, which a loop
-/// site holds and which fuse only once it retires (`retired_step`).
-pub(crate) fn prove_loop_steps(
-    decoded: &[WideInstruction],
-    constants: &[quench_runtime::value::Value],
-    records: &mut [RecordDraft],
-    kinds: &int_kinds::IntKinds,
-    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
-) -> Vec<(u32, u16, bool)> {
-    let mut held = Vec::new();
-    for head in 0..decoded.len().saturating_sub(1) {
-        let Some((counter, speculative)) = int_counter(head, decoded[head], kinds) else {
-            continue;
-        };
-        if quench_runtime::staged::jumps(decoded[head + 1].op())
-            && decoded[head + 1].jump_target() <= head as u32 + 1
-        {
-            if speculative {
-                speculating.extend(
-                    proven_step_forms()
-                        .into_iter()
-                        .map(|(checked, proven)| (head as u32, proven, checked)),
-                );
-            }
-            held.push((head as u32, counter, speculative));
-        }
-        prove_counter_step(
-            head,
-            counter,
-            speculative,
-            decoded,
-            records,
-            constants,
-            speculating,
-        );
-    }
-    held
-}
-
-/// Fuses the back edge at `head` into its proven step form where the jump's test at its target
-/// compares the same counter; a speculative counter joins `speculating` with its checked form.
-fn prove_counter_step(
-    head: usize,
-    counter: u16,
-    speculative: bool,
-    decoded: &[WideInstruction],
-    records: &mut [RecordDraft],
-    constants: &[quench_runtime::value::Value],
-    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
-) {
-    let record = std::mem::size_of::<LaneInstruction>() as isize;
-    let Some((checked, proven)) = checked_step(records[head].kind()) else {
-        return;
-    };
-    let Ok(target) = usize::try_from((head + 1) as isize + records[head + 1].jump() / record)
-    else {
-        return;
-    };
-    if !decoded
-        .get(target)
-        .is_some_and(|&test| facts::is_compare_jump(test))
-        || Operand(records[target].b).register_index() != Some(counter)
-    {
-        return;
-    }
-    let Some(word) = super::lane_frame::proven_step_word(&records[target], constants) else {
-        return;
-    };
-    if speculative {
-        speculating.push((head as u32, proven, checked));
-    }
-    records[head].mode |= word;
-    rewrite::draft(&mut records[head], proven);
-}
 
 /// The view of `site`'s function, where it has one.
 fn site_view(cx: *mut LaneContext, site: &LoopSite) -> Option<&'static LaneView> {
@@ -113,44 +13,40 @@ fn site_view(cx: *mut LaneContext, site: &LoopSite) -> Option<&'static LaneView>
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
 }
 
-/// `fused`, the step retiring `site` gives its `update` record, in its proven form where the loader held that counter
-/// (`prove_loop_steps`, a speculative one while speculation stands) and the loop's `test` compares it.
-pub(crate) fn retired_step(
-    cx: *mut LaneContext,
-    site: &LoopSite,
-    update: Ip,
-    test: &LaneInstruction,
-    fused: LaneRow,
-) -> LaneRow {
-    let Some(view) = site_view(cx, site) else {
-        return fused;
-    };
-    let Some((_, proven)) = checked_step(fused.kind()) else {
-        return fused;
-    };
-    // SAFETY: the update is a record of the view.
-    let Ok(pc) = u32::try_from(unsafe { crate::dispatch_fast::pc_in_view(view.records(), update) })
-    else {
-        return fused;
-    };
-    let proved = view
-        .proven_counters
-        .iter()
-        .any(|&(at, counter, speculative)| {
-            at == pc
-                && (!speculative || int_kinds::speculation_allowed())
-                && Operand(test.b).register_index() == Some(counter)
-        });
-    // SAFETY: the context's constants are the running program's.
-    let Some(word) = proved
-        .then(|| super::lane_frame::proven_step_word(test, unsafe { &*(*cx).constants }))
-        .flatten()
-    else {
-        return fused;
-    };
-    // SAFETY: the update is a record of the running view, on this thread; the caller requickens it with the result.
-    unsafe { (*update.cast_mut()).mode |= word };
-    proven
+/// The comparison jumps whose operands the int32 kinds prove (`lane_frame::proven_compare_jump`): each takes its proven
+/// instance, which reads its register operands untagged. One that reads a speculative register is listed in
+/// `speculating` with its formed instance (`LaneView::retire_int_speculation`), which it takes back once an update
+/// overflows that register. A pair the kinds do not prove keeps its plain row, whose first run forms it
+/// (`compare_jump_row`). Runs after fusion, so the fused runs keep the plain rows they were built on.
+pub(super) fn prove_compare_jumps(
+    constants: &[quench_runtime::value::Value],
+    records: &mut [RecordDraft],
+    kinds: &int_kinds::IntKinds,
+    speculating: &mut Vec<(u32, LaneRow, LaneRow)>,
+) {
+    use quench_runtime::bytecode::Operand;
+    for (pc, record) in records.iter_mut().enumerate() {
+        let proven = |operand: Operand| {
+            operand
+                .register_index()
+                .is_some_and(|register| kinds.proven(pc, register))
+        };
+        let speculative = |operand: Operand| {
+            operand.register_index().is_some_and(|register| {
+                kinds.of(pc, register) == quench_runtime::typed_ir::BindingTime::Stable
+            })
+        };
+        let (left, right) = (Operand(record.b), Operand(record.c));
+        let Some((proven_handler, formed)) =
+            super::lane_frame::proven_compare_jump(record, constants, proven)
+        else {
+            continue;
+        };
+        if speculative(left) || speculative(right) {
+            speculating.push((pc as u32, proven_handler, formed));
+        }
+        rewrite::draft(record, proven_handler);
+    }
 }
 
 /// Whether `site`'s native code, ending at `exit`, handed back doubles (`admission::retire_after_native`): native frames it

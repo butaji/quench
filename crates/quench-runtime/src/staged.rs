@@ -164,6 +164,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
+pub mod row_facts;
 pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
@@ -293,7 +294,6 @@ mod allocation;
 pub use allocation::{Allocation, InlineEmpty};
 pub mod plan_fields;
 pub mod property;
-pub mod case_select;
 mod property_write;
 pub use property::{NoPlans, PropertyFrame};
 mod apart;

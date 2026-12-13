@@ -31,9 +31,9 @@ pub(super) fn enter_cell_body_in_lane(
     let window = admit_cell_window(cx, method, target, passed, argc)?;
     begin_cell_leaf_in_lane(cx, ip, r, target, argc, this, window);
     // Only a body that names direct callees reads whether the run may make them (`BodyRun::direct_calls`).
-    let direct_calls =
-        (!method.direct.is_empty() || method.proven_calls) && direct_calls_in_lane(cx);
-    let materialized = direct_calls && !method.direct.is_empty();
+    let direct_calls = method.calls.binds_frames() && direct_calls_in_lane(cx);
+    let materialized =
+        direct_calls && matches!(method.calls, quench_runtime::vm::engine_types::BodyCalls::Direct(_));
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
     }

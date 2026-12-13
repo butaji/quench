@@ -43,15 +43,13 @@ pub(crate) fn view_in_lane<'a>(
         kind,
         live,
         sites,
-        crate::compiled::admission::record_plan(
-            vm.tier_may_run(crate::compiled::admission::Tier::ANY),
-        ),
+        crate::compiled::admission::record_plan(),
         vm.programs.reports_on_drop(),
         vm.execution.proper_tail_calls,
         vm.programs.tiers(),
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
-    if image && !vm.execution.mode.allows_dynamic_execution() {
+    if image && !vm.execution.interprets() {
         view.admit_every_record();
     }
     view
@@ -100,7 +98,6 @@ fn ahead_lane_view(
         loops: Box::new([]),
         loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
-        _loop_kernels: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),
         tier_direct: std::cell::Cell::new(None),
         tier: std::cell::OnceCell::new(),
@@ -111,7 +108,6 @@ fn ahead_lane_view(
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
-        proven_counters: Box::new([]),
         speculative_registers: Box::new([]),
     }
 }

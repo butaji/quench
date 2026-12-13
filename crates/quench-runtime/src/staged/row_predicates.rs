@@ -62,22 +62,25 @@ pub(crate) enum WasmRecordCheck {
 
 /// The validation form of `op` (`WasmRecordCheck`): the Wasm GC and reference records whose
 /// immediate and registers the module's declarations must admit.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: lists the Wasm opcodes that need a record check and chooses each validation form by hand.
-// Delete by: the staged row should carry its record check form from decode (staged/decode.rs), with declarations proven at publish.
 pub(crate) const fn wasm_record_check(op: Op) -> WasmRecordCheck {
-    match op {
-        Op::WasmRefFunc => WasmRecordCheck::RefFunc,
-        Op::WasmIndirectTarget => WasmRecordCheck::IndirectTarget,
-        Op::WasmRefGetDesc => WasmRecordCheck::RefGetDesc,
-        Op::WasmArrayNewData | Op::WasmArrayNewElem => WasmRecordCheck::ArraySegment,
-        Op::WasmArrayNew | Op::WasmArrayNewDefault | Op::WasmArrayNewFixed => {
-            WasmRecordCheck::ArrayNew
+    const FORMS: [(Traits, WasmRecordCheck); 7] = [
+        (Traits::REF_FUNC_CHECK, WasmRecordCheck::RefFunc),
+        (Traits::INDIRECT_TARGET_CHECK, WasmRecordCheck::IndirectTarget),
+        (Traits::REF_GET_DESC_CHECK, WasmRecordCheck::RefGetDesc),
+        (Traits::ARRAY_SEGMENT_CHECK, WasmRecordCheck::ArraySegment),
+        (Traits::ARRAY_NEW_CHECK, WasmRecordCheck::ArrayNew),
+        (Traits::DESCRIPTOR_REFERENCE_CHECK, WasmRecordCheck::DescriptorReference),
+        (Traits::REFERENCE_TEST_CHECK, WasmRecordCheck::ReferenceTest),
+    ];
+    let traits = op.traits();
+    let mut i = 0;
+    while i < FORMS.len() {
+        if traits.has(FORMS[i].0) {
+            return FORMS[i].1;
         }
-        Op::WasmDescriptorTest | Op::WasmDescriptorCast => WasmRecordCheck::DescriptorReference,
-        Op::WasmRefTest | Op::WasmRefCast => WasmRecordCheck::ReferenceTest,
-        _ => WasmRecordCheck::Other,
+        i += 1;
     }
+    WasmRecordCheck::Other
 }
 
 /// Whether `op` builds a defaulted Wasm array (`array.new_default`), whose element type must be
@@ -136,43 +139,3 @@ pub const fn binary(op: Op) -> bool {
 pub(crate) const fn conditional_jump(op: Op) -> bool {
     op.traits().has(Traits::CONDITIONAL_JUMP)
 }
-
-/// Whether `op` is a conditional test a backward jump may run in its target's place
-/// (`FUSED_TARGET`): a truthiness jump, or a comparison jump (`JumpBinaryFalse`, whose
-/// comparison may be the nullish test of `x == null`). Wasm jumps are not admitted.
-pub(crate) const fn jump_target_test(op: Op) -> bool {
-    conditional_jump(op)
-}
-
-/// Whether `op` reads a variable's value into a register (a plain local or a capture read), the prefix
-/// a back edge's target run may begin with (`FUSED_TARGET_PREFIX_ROWS`).
-#[inline]
-pub(crate) const fn reads_variable(op: Op) -> bool {
-    op.traits().has(Traits::READS_VARIABLE)
-}
-
-/// Whether `op` may begin a back edge's target run (`FUSED_TARGET`): a variable read the test after it
-/// reads, or an update the test after it reads (`increments`).
-pub(crate) const fn target_prefix(op: Op) -> bool {
-    reads_variable(op) || increments(op)
-}
-
-/// The conditional tests `FUSED_TARGET` instantiates a fused back edge for. `fuse_target_backedges`
-/// matches a target record's handler against each one's row; a target outside the list keeps its own row.
-/// Each entry passes `jump_target_test` (checked at compile time below).
-pub const FUSED_TARGET_ROWS: [u16; 3] = [
-    Op::JumpFalse as u16,
-    Op::JumpTrue as u16,
-    Op::JumpBinaryFalse as u16,
-];
-
-const _: () = {
-    let mut k = 0;
-    while k < FUSED_TARGET_ROWS.len() {
-        assert!(
-            jump_target_test(row_op(FUSED_TARGET_ROWS[k])),
-            "a FUSED_TARGET_ROWS entry is not a conditional test"
-        );
-        k += 1;
-    }
-};

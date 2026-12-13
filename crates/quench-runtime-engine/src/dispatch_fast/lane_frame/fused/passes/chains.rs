@@ -16,13 +16,6 @@ macro_rules! link {
 macro_rules! chains {
     ($([$l0:expr, $l1:expr, $l2:expr, $l3:expr]),* $(,)?) => {
         [$((
-            [
-                (|kind| plain_row::<{ $l0 }>(kind)) as fn(RowKind) -> bool,
-                (|kind| plain_row::<{ $l1 }>(kind)) as fn(RowKind) -> bool,
-                (|kind| plain_row::<{ $l2 }>(kind)) as fn(RowKind) -> bool,
-                (|kind| if const { $l3 == quench_runtime::staged::NO_LINK } { true } else { plain_row::<{ $l3 }>(kind) }) as fn(RowKind) -> bool,
-            ],
-            if $l3 == quench_runtime::staged::NO_LINK { 3usize } else { 4 },
             chain_row::<{ $l0 }, { $l1 }, { $l2 }, { $l3 }, { quench_runtime::staged::FUSED_PLAIN }>(),
             quench_runtime::staged::chain_raw_eligible([$l0, $l1, $l2, $l3]),
             quench_runtime::staged::chain_keyed_links([$l0, $l1, $l2, $l3]),
@@ -35,13 +28,6 @@ macro_rules! chains {
 macro_rules! window_chains {
     ($($chain:literal),*) => {
         [$((
-            [
-                (|kind| is_window_row::<{ link!($chain, 0) }>(kind)) as fn(RowKind) -> bool,
-                (|kind| plain_row::<{ link!($chain, 1) }>(kind)) as fn(RowKind) -> bool,
-                (|kind| plain_row::<{ link!($chain, 2) }>(kind)) as fn(RowKind) -> bool,
-                (|kind| if const { link!($chain, 3) == quench_runtime::staged::NO_LINK } { true } else { plain_row::<{ link!($chain, 3) }>(kind) }) as fn(RowKind) -> bool,
-            ],
-            if link!($chain, 3) == quench_runtime::staged::NO_LINK { 3usize } else { 4 },
             chain_row::<{ link!($chain, 0) }, { link!($chain, 1) }, { link!($chain, 2) }, { link!($chain, 3) }, { quench_runtime::staged::FUSED_WINDOW }>(),
             quench_runtime::staged::chain_raw_eligible(quench_runtime::staged::FUSED_CHAINS[$chain]),
             quench_runtime::staged::chain_keyed_links(quench_runtime::staged::FUSED_CHAINS[$chain]),
@@ -58,6 +44,12 @@ fn plain_chain_table() -> [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()]
 /// The window chains' install table (`window_chains!`).
 fn window_chain_table() -> [ChainRow; 2] {
     window_chains!(0, 1)
+}
+
+/// The opcodes a chain record runs, in order: the links of its image (`seq` of leaves), up to its last.
+fn chain_links(row: LaneRow) -> ([u16; quench_rows::image::CHAIN_LINKS], usize) {
+    let links = row.kind().image().as_chain().unwrap_or([quench_rows::image::NO_OP; quench_rows::image::CHAIN_LINKS]);
+    (links, links.iter().take_while(|op| **op != quench_rows::image::NO_OP).count())
 }
 
 /// The raw mask of the chain of `length` records at `pc`: each eligible link whose producer's register the next
@@ -100,23 +92,24 @@ fn matching_chain<'a>(
     let ops = decoded.get(pc..pc + quench_runtime::staged::CHAIN_FIXED_LINKS)?;
     let ops = std::array::from_fn(|link| ops[link].op());
     let candidates = u128::from(quench_runtime::staged::chain_candidates(ops));
-    let matches = |(links, length, ..): &&ChainRow| {
-        pc + length <= records.len()
-            && (0..*length).all(|k| {
-                links[k](records[pc + k].kind())
-                    && !super::super::super::uses_plain_operator_row(
-                        records[pc + k].kind(),
-                        decoded[pc + k],
-                    )
-            })
+    let matches = |first_row: fn(RowKind, u16) -> bool| {
+        move |(row, ..): &&ChainRow| {
+            let (links, length) = chain_links(*row);
+            pc + length <= records.len()
+                && links[..length].iter().enumerate().all(|(k, op)| {
+                    let kind = records[pc + k].kind();
+                    let row_holds = if k == 0 { first_row(kind, *op) } else { plain_row(kind, *op) };
+                    row_holds && !super::super::super::uses_plain_operator_row(kind, decoded[pc + k])
+                })
+        }
     };
     let plain_match = table_bits(candidates)
         .map(|index| &plain[index])
-        .find(matches);
+        .find(matches(plain_row));
     plain_match.or_else(|| {
         table_bits(candidates)
             .filter_map(|index| window.get(index))
-            .find(matches)
+            .find(matches(is_window_row))
     })
 }
 
@@ -144,7 +137,7 @@ pub(crate) fn fuse_chains(
         let Some(chain) = matching_chain(&chains, &window_chains, records, decoded, pc) else {
             continue;
         };
-        let &(_, length, row, ..) = chain;
+        let (row, (_, length)) = (chain.0, chain_links(chain.0));
         let mode = chain_mode_word(
             records,
             decoded,
@@ -172,7 +165,8 @@ fn chain_mode_word(
     pc: usize,
     chain: &ChainRow,
 ) -> u64 {
-    let &(_, length, _, eligible, keyed, last_row) = chain;
+    let &(row, eligible, keyed, last_row) = chain;
+    let (_, length) = chain_links(row);
     // The raw mask: each eligible link whose producer's register the next record takes raw.
     let raw = if raw_results {
         chain_raw_mask(records, decoded, live, targets, pc, length, eligible, keyed)

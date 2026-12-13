@@ -19,7 +19,6 @@ mod conformance;
 mod cparity;
 mod debug;
 mod differential;
-mod fallbacks;
 mod ir_budget;
 mod ir_floor;
 mod ir_predict;
@@ -50,7 +49,7 @@ use step::{Outcome, Step};
 /// The exit status of a run that was asked for something it cannot do.
 const USAGE_ERROR: u8 = 2;
 
-const STEPS: [Step; 19] = [
+const STEPS: [Step; 18] = [
     Step {
         name: "build",
         quick: false,
@@ -80,12 +79,6 @@ const STEPS: [Step; 19] = [
         quick: true,
         blocking: false,
         run: census::run,
-    },
-    Step {
-        name: "fallbacks",
-        quick: false,
-        blocking: false,
-        run: fallbacks::run,
     },
     Step {
         name: "library",

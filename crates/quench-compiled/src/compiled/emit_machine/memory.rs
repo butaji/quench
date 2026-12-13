@@ -107,7 +107,7 @@ crate::compiled::emit_machine::for_each_builder!(MachineAccess {
         let builder = self.function_builder();
         let parameters: Vec<ir::Type> = parameters.iter().map(|lane| machine_type(*lane)).collect();
         let signature = crate::compiled::call_signature::typed_signature(call_conv, &parameters, &[machine_type(result)]);
-        let signature = quench_runtime::vm::jit_backend::signature_ref(builder.func, signature);
+        let signature = crate::jit_backend::signature_ref(builder.func, signature);
         self.call_signature(staged, signature, target, arguments)[0]
     }
 

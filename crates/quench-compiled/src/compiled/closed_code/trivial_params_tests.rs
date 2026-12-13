@@ -35,7 +35,7 @@ fn looping(changes: bool) -> ir::Function {
     builder.ins().return_(&[held]);
     builder.seal_all_blocks();
     builder.finalize(
-        quench_runtime::vm::jit_backend::target_isa()
+        crate::jit_backend::target_isa()
             .unwrap()
             .frontend_config(),
     );

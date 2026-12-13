@@ -238,7 +238,7 @@ fn between(
             {
                 between.reads.push(source)
             }
-            _ if quench_runtime::staged::meaning_residual::is_load_const_opcode(next)
+            _ if quench_runtime::staged::row_facts::RowFacts::of(next).load_constant
                 && next.result_flags() == 0 => {}
             _ => {
                 leaving_row(region, next, j, &mut between)?;

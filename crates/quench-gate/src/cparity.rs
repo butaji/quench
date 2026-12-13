@@ -40,7 +40,7 @@ const RATCHET: &str = "crates/quench-tier-corpus/cparity.txt";
 const DUMPS: [&str; 2] = ["quench-gate", "cparity"];
 const JAVASCRIPT: &str = "js";
 const TRACE_VARIABLE: &str = "QUENCH_TRACE";
-const TRACE_CHANNELS: &str = "js-jit,loop-kernel,jit-dump=";
+const TRACE_CHANNELS: &str = "js-jit,jit-dump=";
 const DEV_VARIABLE: &str = "QUENCH_DEV";
 const SYNCHRONOUS_COMPILE: &str = "sync-compile";
 /// The longest one kernel run may take before it counts as hung.
@@ -154,9 +154,6 @@ fn hottest(directory: &Path, stderr: &str, hot: Option<Hot>) -> Result<Measured,
             |site| matches!(site, Site::Body { function, .. } if function == hot.function),
         )? {
             return Ok(Measured::Code(fields));
-        }
-        if stats::kernel_runs(stderr, hot.header) {
-            return Ok(Measured::Kernel);
         }
     }
     // A tier that reports no loop statistics (b-jit) has its regions' dumps alone.

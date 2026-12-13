@@ -34,32 +34,34 @@ pub enum NameLoad {
     Typeof,
 }
 
-/// The by-name load `op` is, or `None` for any other opcode.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: matches the three by-name load opcodes to pick the NameLoad kind, deciding which name read a row is by hand.
-// Delete by: a name-load field on the staged row (staged/meaning.rs) should answer this, so the match on the opcode goes away.
+/// The by-name load `op` is, or `None` for any other opcode: read from the catalog's
+/// `NAME_LOAD` column and its call and `typeof` forms.
 #[inline]
 pub const fn name_load(op: Op) -> Option<NameLoad> {
-    match op {
-        Op::LoadName => Some(NameLoad::Read),
-        Op::LoadNameCall => Some(NameLoad::Call),
-        Op::LoadNameTypeof => Some(NameLoad::Typeof),
-        _ => None,
+    let traits = op.traits();
+    if !op.loads_name() {
+        None
+    } else if traits.has(Traits::NAME_LOAD_CALL) {
+        Some(NameLoad::Call)
+    } else if traits.has(Traits::NAME_LOAD_TYPEOF) {
+        Some(NameLoad::Typeof)
+    } else {
+        Some(NameLoad::Read)
     }
 }
 
 /// The row of `op`'s miss route (`Miss`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: maps each opcode to its miss route by hand, with its own arms for capture, name store and jump-compare rows.
-// Delete by: the staged row's miss route should be a field set by staged/decode.rs, so this per-opcode match is no longer needed.
 pub const fn miss(op: Op) -> Miss {
-    match op {
-        Op::LoadCapture => Miss::WalkScopes,
-        Op::StoreName => Miss::StoreNameFirst,
-        Op::JumpBinaryFalse => Miss::CompareChain,
-        _ => match name_load(op) {
+    if op.traits().has(Traits::CAPTURE_LOAD) {
+        Miss::WalkScopes
+    } else if op.stores_name() {
+        Miss::StoreNameFirst
+    } else if op.compares_and_jumps() {
+        Miss::CompareChain
+    } else {
+        match name_load(op) {
             Some(load) => Miss::NameLoad(load),
             None => Miss::General,
-        },
+        }
     }
 }

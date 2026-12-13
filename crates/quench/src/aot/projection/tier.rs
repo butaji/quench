@@ -7,7 +7,7 @@ use quench_rows::region::{BlockId, Edge, FunctionId, Program, Region};
 use quench_rows::{Combinator, Projection, RowRef, Tier};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{ControlFlowLayout, WideInstruction, instruction_successors};
-use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::vm::native_code::NativeTarget;
 
 /// The fact every AOT residual assumes: the program is the whole world (no `eval`, no code loaded later), so the
 /// solve's facts of it hold everywhere it runs.

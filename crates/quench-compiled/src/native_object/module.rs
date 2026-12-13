@@ -60,7 +60,7 @@ pub fn lower_native_js_module(
     lower_native_js_module_for(
         program,
         namespace,
-        &quench_runtime::vm::jit_backend::NativeTarget::default(),
+        &quench_runtime::vm::native_code::NativeTarget::default(),
     )
 }
 
@@ -69,7 +69,7 @@ pub fn lower_native_js_module(
 pub fn lower_native_js_module_for(
     program: &ResidualProgram,
     namespace: &str,
-    target: &quench_runtime::vm::jit_backend::NativeTarget,
+    target: &quench_runtime::vm::native_code::NativeTarget,
 ) -> Result<NativeJsModule, String> {
     if program.kind == ProgramKind::Wasm {
         return Err("JavaScript native graph requires a JS or TS program".into());

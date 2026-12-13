@@ -20,12 +20,10 @@ impl Vm {
             .unwrap_or(std::ptr::null())
     }
 
-    /// Whether a lane run of `program` credits its functions' loop work: a Wasm program in
-    /// compiled execution without an eager artifact (selective tiering) promotes its functions
-    /// one by one, by calls and by loop work.
+    /// Whether a lane run of `program` credits its functions' loop work: a Wasm program without
+    /// an eager artifact (selective tiering) promotes its functions one by one, by calls and by loop work.
     fn credits_backedges_in_lane(&self, code: &ResidualProgram, program: ProgramId) -> bool {
         code.kind == quench_runtime::bytecode::ProgramKind::Wasm
-            && self.execution.mode.compiles()
             && matches!(self.programs.compiled(program), Some(None))
             && self.programs.wasm_module_selective(program)
     }
@@ -172,7 +170,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution.mode.allows_dynamic_execution() {
+        if !self.execution.interprets() {
             return None;
         }
         let site = self.lane.native?;
@@ -231,7 +229,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        if !self.execution.mode.allows_dynamic_execution() {
+        if !self.execution.interprets() {
             return None;
         }
         let deferred = self.lane.deferred?;

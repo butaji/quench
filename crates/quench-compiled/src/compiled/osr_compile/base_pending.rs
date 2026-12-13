@@ -7,7 +7,7 @@ use crate::compiled::Refusal;
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
 pub fn loop_pending(mut input: LoopCompile<'_>) -> Result<PendingOsrRegion, Refusal> {
     // No run-time compile without the JIT: only image bodies run natively.
-    if !cfg!(feature = "jit") || quench_runtime::vm::jit_backend::target_isa().is_none() {
+    if !cfg!(feature = "jit") || crate::jit_backend::target_isa().is_none() {
         return Err(Refusal::NoJit);
     }
     let facts = LoopFacts::of(&mut input);
@@ -238,8 +238,8 @@ fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> O
 fn ready_lowered(
     rows: String,
     code: Vec<u8>,
-) -> quench_runtime::vm::jit_backend::OffThread<Option<LoopLowered>> {
-    quench_runtime::vm::jit_backend::OffThread::ready(Some(LoopLowered {
+) -> quench_runtime::vm::native_code::OffThread<Option<LoopLowered>> {
+    quench_runtime::vm::native_code::OffThread::ready(Some(LoopLowered {
         plan: 0,
         stable: StableFacts::default(),
         roots: Default::default(),

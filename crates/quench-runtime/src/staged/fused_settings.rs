@@ -4,9 +4,9 @@
 use super::*;
 
 /// The runtime settings word of a fused record, `LaneInstruction::mode`. The fusion passes
-/// (`fuse_rows`, `fuse_chains`, `fuse_target_backedges`, `update_fusion`) write it with the record's
+/// (`fuse_rows`, `fuse_chains`, `update_fusion`) write it with the record's
 /// handler, and the handler reads it at run time. A fused handler's const parameters are its step
-/// family only (`FUSED_PLAIN`, `FUSED_WINDOW`, `FUSED_TARGET`) and its rows; the bits below are the
+/// family only (`FUSED_PLAIN`, `FUSED_WINDOW`) and its rows; the bits below are the
 /// settings of one record of that family.
 ///
 /// Bit 0 (`MODE_DEAD_FIRST`): a pair's `A` register write is skipped, which liveness proves.
@@ -57,9 +57,6 @@ pub const fn chain_raw_eligible(chain: [u16; 4]) -> u8 {
 /// Its operands are read as Numbers (`numeric::binary_operation`), so a raw double operand is one. These
 /// are the only rows a raw result (`MODE_RAW_OUT`) may feed: a Unary's operand reads as an int32 first.
 pub const BINARY_ROW: u16 = Op::Binary as u16;
-/// The truth jumps a `Binary` equality fuses with into one fixed-equality record (`FUSED_ROWS`' `Binary` pairs),
-/// false-jump first: the lane names their rows from here, never by opcode.
-pub const EQUALITY_JUMP_ROWS: [u16; 2] = [Op::JumpFalse as u16, Op::JumpTrue as u16];
 /// The row of `NumericAdd`, a Number binary operator (see `BINARY_ROW`).
 pub const NUMERIC_ADD_ROW: u16 = Op::NumericAdd as u16;
 /// The row of `NumericMultiply`, a Number binary operator (see `BINARY_ROW`).
@@ -118,52 +115,3 @@ pub const FUSED_RAW: u8 = 2;
 /// The mode of a window pair or chain `fuse_rows` installs for a window local's (`FLAG_WINDOW`) first row: both
 /// rows run at the window's flag, reading the window's locals. Not a table mode; `fuse_rows` names it.
 pub const FUSED_WINDOW: u8 = 3;
-/// The mode of a backward jump's record whose target run holds (`FUSED_TARGET` forms): the record runs,
-/// in the one dispatch, the back edge's fuel check, then the target run, then continues at the test's
-/// taken or fall-through edge. The target run is an optional prefix row (`FUSED_TARGET_PREFIX_ROWS`,
-/// or none: `NO_LINK`) at the target, then a conditional test (`FUSED_TARGET_ROWS`) at the record
-/// after the prefix (or at the target, with no prefix). The target record keeps its own row for every
-/// other entry. Forms, by what precedes the back jump:
-/// - a `FUSED_ROWS` pair whose second row is the jump (`fuse_target_backedges`): the pair, the jump and
-///   the target run in one record. Subsumes `lane_inc_dec_loop` and `lane_inc_dec_small_loop` (an update
-///   pair into a register or constant test), `lane_inc_dec_load_loop` (an update pair into a loaded bound
-///   then its test), and an update pair into an update then its test;
-/// - a lone back jump with no pair before it (`row_jump`'s target run, `lone_target_form`). Subsumes
-///   `lane_jump_back_nullish` and `specialize_nullish_back_edges` (a nullish test), and
-///   `lane_jump_back_update_small` for an update then a test directly;
-/// - a lone back jump whose target run is a prefix row, a copy (`FUSED_TARGET_COPY_ROWS`) and the test
-///   (`lone_copy_target_form`). The copy runs its register write as its own row does, so the test reads
-///   the copied value from its register; the form is taken only where the test names the copy's
-///   destination. Subsumes `lane_jump_back_update_small`'s copy-then-test variant.
-///
-/// The back edge's fuel check runs before the prefix, as the jump's own does (`take_jump`).
-pub const FUSED_TARGET: u8 = 4;
-
-/// The rows a back edge's target run may begin with (`FUSED_TARGET`): a plain local or capture read,
-/// or an update, each a value row whose result the test after it reads. A target with no prefix is
-/// the test itself (`NO_LINK`).
-pub const FUSED_TARGET_PREFIX_ROWS: [u16; 3] =
-    [LOAD_LOCAL_PLAIN_ROW, LOAD_CAPTURE_ROW, INC_DEC_ROW];
-
-/// The row a back edge's target run may carry between its prefix row and its test (`FUSED_TARGET`'s second
-/// prefix slot): a register copy (`Op::copies_register`), whose destination the test reads.
-pub const FUSED_TARGET_COPY_ROWS: [u16; 1] = [MOVE_ROW];
-
-const _: () = {
-    let mut k = 0;
-    while k < FUSED_TARGET_PREFIX_ROWS.len() {
-        assert!(
-            target_prefix(row_op(FUSED_TARGET_PREFIX_ROWS[k])),
-            "a FUSED_TARGET_PREFIX_ROWS entry is not a target prefix"
-        );
-        k += 1;
-    }
-    let mut k = 0;
-    while k < FUSED_TARGET_COPY_ROWS.len() {
-        assert!(
-            row_op(FUSED_TARGET_COPY_ROWS[k]).copies_register(),
-            "a FUSED_TARGET_COPY_ROWS entry is not a register copy"
-        );
-        k += 1;
-    }
-};

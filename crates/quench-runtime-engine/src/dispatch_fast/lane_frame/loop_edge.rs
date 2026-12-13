@@ -1,11 +1,10 @@
-//! A loop's edges as the staged `BackEdge` row over the lane's frame: a loop site's backward jump, the
-//! arrival at the header record a site holds, and the arrival at a head record holding a kernel. The row's
-//! poll (`Frame::safepoint`) spends the lane's fuel at the jump and tests the stack floor at an arrival; its
-//! count (`Frame::count_edge`) takes the loop's tier turn, and where that takes none the edge continues
-//! plainly: the jump to the header, the arriving record's own handler.
+//! A loop's edges as the staged `BackEdge` row over the lane's frame: a loop site's backward jump and the
+//! arrival at the header record a site holds. The row's poll (`Frame::safepoint`) spends the lane's fuel at
+//! the jump and tests the stack floor at an arrival; its count (`Frame::count_edge`) takes the loop's tier
+//! turn, and where that takes none the edge continues plainly: the jump to the header, the arriving record's
+//! own handler.
 
 use super::*;
-use crate::dispatch_fast::loop_kernel::{LoopKernel, enter_kernel};
 
 /// Which loop edge a `BackEdge` row runs at, and the tier that takes its turn.
 #[derive(Clone, Copy)]
@@ -14,8 +13,6 @@ pub(crate) enum EdgeAt {
     Jump(*const LoopSite),
     /// The arrival at a loop site's held header (`loop_header_miss`).
     Header(*const LoopSite),
-    /// The arrival at a head record holding its kernel (`loop_kernel_head`).
-    Kernel(*const LoopKernel),
 }
 
 /// The loop edge a `BackEdge` row polls and counts at, and the turn its count took where the edge does not
@@ -57,25 +54,20 @@ impl<const ACC: u8> LaneFrame<ACC> {
         };
         let stopped = match edge.at {
             EdgeAt::Jump(_) => script_fuel_out(edge.cx),
-            EdgeAt::Header(_) | EdgeAt::Kernel(_) => script_below_floor(edge.cx),
+            EdgeAt::Header(_) => script_below_floor(edge.cx),
         };
         (!stopped).then_some(())
     }
 
-    /// The edge's count: the loop's tier turn (`jump_turn`, `header_turn`, `enter_kernel`), `Some` where it
-    /// takes none. A kernel's run continues plainly: the loop's own records go on from where it left them.
+    /// The edge's count: the loop's tier turn (`jump_turn`, `header_turn`), `Some` where it takes none.
     pub(super) fn edge_count(&mut self) -> Option<()> {
         let r = self.registers;
         let edge = self.edge.as_mut()?;
         let (cx, ip) = (edge.cx, edge.ip);
-        // SAFETY: the site or kernel is the running record's, which outlives the row.
+        // SAFETY: the site is the running record's, which outlives the row.
         edge.turn = match edge.at {
             EdgeAt::Jump(site) => jump_turn(cx, r, ip, unsafe { &*site }),
             EdgeAt::Header(site) => header_turn(cx, r, ip, unsafe { &*site }),
-            EdgeAt::Kernel(kernel) => {
-                unsafe { enter_kernel(&*kernel, cx, r, ip) };
-                None
-            }
         };
         edge.turn.is_none().then_some(())
     }
@@ -167,9 +159,6 @@ fn rejected_turn(
     site: &LoopSite,
 ) -> Option<LoopAttempt> {
     if !loop_body::offer_body(cx, r, site) {
-        if quench_runtime::fallback::on() {
-            crate::dispatch_fast::fallback_sites::loop_rejected(cx, site);
-        }
         loop_retire_in_lane(cx, ip, site);
     }
     None

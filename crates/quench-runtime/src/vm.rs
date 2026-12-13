@@ -1,7 +1,8 @@
 pub mod builtin_table;
 pub mod engine_types;
+pub mod rewrite;
 pub mod fact_edge;
-pub mod jit_backend;
+pub mod native_code;
 mod host_intrinsic;
 pub mod lazy_table;
 #[cfg(feature = "native-execution")]
@@ -39,7 +40,7 @@ pub mod specialize;
 pub mod specializer;
 #[cfg(unix)]
 pub use engine_types::NativeFaultHandler;
-pub use jit_backend::{IsaBaseline, NativeTarget};
+pub use native_code::{IsaBaseline, NativeTarget};
 pub mod shape_stability;
 pub mod shape_transitions;
 pub mod snapshot;

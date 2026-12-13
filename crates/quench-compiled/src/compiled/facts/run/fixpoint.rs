@@ -107,7 +107,7 @@ impl FactFlow<'_, '_, '_> {
         let instruction = text.instructions[pc];
         let conditional =
             instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump;
-        let comparison = quench_runtime::staged::meaning_facts::is_compare_jump(instruction);
+        let comparison = quench_runtime::staged::row_facts::RowFacts::of(instruction).compare_jump;
         // Only a comparison refines its edges apart; any other conditional jump sends one state
         // both ways.
         let refines = conditional && comparison;
