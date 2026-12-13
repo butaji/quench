@@ -147,14 +147,31 @@ const fn code_ceiling(kind: UnitKind) -> usize {
     }
 }
 
+/// Base stencils distinguish an uncovered body from one whose entry cost is too high.
+const fn base_decision(facts: UnitFacts) -> Decision<CompiledUnit> {
+    if !facts.covers {
+        return Decision::Declined;
+    }
+    if !facts.amortizes && !facts.called_by_bodies {
+        return Decision::Short;
+    }
+    decide(UnitKind::Base, !facts.indexes_typed)
+}
+
+const fn decide(kind: UnitKind, cleared: bool) -> Decision<CompiledUnit> {
+    if cleared {
+        Decision::Compile(CompiledUnit { ceiling: code_ceiling(kind) })
+    } else {
+        Decision::Declined
+    }
+}
+
 /// The one specializer for every language and tier. Const evaluation forbids consulting the
 /// running process, mutating the VM or installing code while deciding the request.
 pub const fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
     let UnitRequest { kind, facts } = request;
     let cleared = match kind {
-        UnitKind::Base if !facts.covers => false,
-        UnitKind::Base if !facts.amortizes && !facts.called_by_bodies => return Decision::Short,
-        UnitKind::Base => !facts.indexes_typed,
+        UnitKind::Base => return base_decision(facts),
         UnitKind::WasmEager => facts.wasm_first_entry,
         UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
         UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
@@ -162,13 +179,7 @@ pub const fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
         UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
         UnitKind::Ahead | UnitKind::Wasm | UnitKind::Regexp => true,
     };
-    if cleared {
-        Decision::Compile(CompiledUnit {
-            ceiling: code_ceiling(kind),
-        })
-    } else {
-        Decision::Declined
-    }
+    decide(kind, cleared)
 }
 
 /// The tiers of the JIT mode, as the specializer names them.
