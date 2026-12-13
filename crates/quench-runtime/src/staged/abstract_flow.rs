@@ -7,6 +7,7 @@
 
 use super::abstract_calls::realize;
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Slot, TableEntries};
+use super::int32_facts::Int32Facts;
 use super::abstract_program::Calls;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
@@ -24,9 +25,10 @@ use std::cell::RefCell;
 /// reaches it) and the join of every word it returns.
 pub struct Solved {
     pub entries: Vec<Option<AbstractFrame>>,
-    /// The frame before each instruction, at the fixpoint (`None` where no path reaches it): what
-    /// the projection's homes read there.
-    pub before: Vec<Option<AbstractFrame>>,
+    /// Which registers hold an int32 before each instruction at the fixpoint, and which
+    /// instructions a path reaches. Bits, not frames: a frame per instruction is the solve's
+    /// largest allocation by far and its readers want only these.
+    pub int32: Int32Facts,
     pub returned: Slot,
     /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
     /// solve derived through them holds until the interpreter retires the speculation.
@@ -96,7 +98,7 @@ fn solve_code<'a>(
     speculated.dedup();
     Solved {
         entries,
-        before: flow.before,
+        int32: flow.int32,
         returned: flow.returned,
         speculated,
     }
@@ -132,9 +134,9 @@ struct Flow<'a> {
     edges: Vec<Vec<usize>>,
     sent: Vec<Vec<AbstractFrame>>,
     returned: Slot,
-    /// The frame before each instruction at the block's last transfer, which at the fixpoint ran
-    /// from the block's final entry.
-    before: Vec<Option<AbstractFrame>>,
+    /// The int32 facts before each instruction at the block's last transfer, which at the
+    /// fixpoint ran from the block's final entry.
+    int32: Int32Facts,
     /// The program, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
     /// The instructions whose rows took a Stable fact (`Solved::speculated`).
@@ -155,6 +157,7 @@ impl<'a> Flow<'a> {
             block_of[range.clone()].fill(block);
         }
         let count = blocks.ranges.len();
+        let int32 = Int32Facts::new(code.len(), entry.slots.len());
         Self {
             code,
             context,
@@ -165,7 +168,7 @@ impl<'a> Flow<'a> {
             edges: vec![Vec::new(); count],
             sent: vec![Vec::new(); count],
             returned: Slot::UNSET,
-            before: vec![None; code.len()],
+            int32,
             program: None,
             speculated: Vec::new(),
         }
@@ -182,7 +185,7 @@ impl<'a> Flow<'a> {
             frame.compared = super::abstract_frame::NOTHING_COMPARED;
             self.stage.get_mut().take_pending();
             frame.at.1 = pc as u32;
-            self.before[pc] = Some(frame.clone());
+            self.int32.record(pc, frame);
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
             if self.stage.get_mut().speculated() {
                 self.speculated.push(pc as u32);
@@ -450,11 +453,13 @@ impl Dataflow for Flow<'_> {
     /// word that grows again widens to any word, so each block's frame settles in finitely many
     /// rounds.
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
-        let before = into.clone();
+        // Only a growth past `WIDENING_ROUNDS` widens, so only then is the frame before it kept.
+        let widens = into.rounds >= u32::from(WIDENING_ROUNDS);
+        let before = widens.then(|| into.slots.clone());
         let grew = into.join(&mut self.stage.borrow_mut(), incoming);
         if grew {
             into.rounds += 1;
-            if into.rounds > u32::from(WIDENING_ROUNDS) {
+            if let Some(before) = before {
                 into.widen(&before);
             }
         }
@@ -468,5 +473,14 @@ impl Dataflow for Flow<'_> {
     }
     fn transfer_edge_at(&self, block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
         self.sent[block][index].clone()
+    }
+    fn join_edge_at(
+        &self,
+        block: usize,
+        index: usize,
+        _out: &AbstractFrame,
+        into: &mut AbstractFrame,
+    ) -> bool {
+        self.join(into, &self.sent[block][index])
     }
 }

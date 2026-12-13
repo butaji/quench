@@ -184,7 +184,11 @@ impl AbstractFrame {
         let this = self.this.join(stage, other.this);
         let mut grew = this != self.this;
         self.this = this;
+        // A slot joined with itself is itself: only the slots that differ reach the stage.
         for (slot, incoming) in self.slots.iter_mut().zip(&other.slots) {
+            if *slot == *incoming {
+                continue;
+            }
             let joined = slot.join(stage, *incoming);
             grew |= joined != *slot;
             *slot = joined;
@@ -193,8 +197,8 @@ impl AbstractFrame {
     }
 
     /// Widens every word that grew since `before` to any word (its type widens in `join`).
-    pub fn widen(&mut self, before: &Self) {
-        for (slot, old) in self.slots.iter_mut().zip(&before.slots) {
+    pub fn widen(&mut self, before: &[Slot]) {
+        for (slot, old) in self.slots.iter_mut().zip(before) {
             *slot = slot.widened(*old);
         }
     }
