@@ -173,6 +173,38 @@ fn returning_calls_preserve_captures_receivers_and_exceptions() {
     assert_interpreter_output(source, &["400610000", "ok"]);
 }
 
+#[test]
+fn prototype_reads_survive_full_hint_slots_and_replacement() {
+    let source = r#"
+        const parents = [], items = [];
+        for (let k = 0; k < 6; k++) {
+            const parent = { m() { return this.x + k; } };
+            parents.push(parent);
+            const item = Object.create(parent);
+            item.x = 10;
+            items.push(item);
+        }
+        function read(o) { return o.m(); }
+        function round() {
+            let sum = 0;
+            for (let n = 0; n < 300; n++) {
+                for (const item of items) sum += read(item);
+            }
+            return sum;
+        }
+        print(round());
+        parents[3].m = function () { return 100; };
+        print(round());
+        let reads = 0;
+        Object.defineProperty(parents[1], 'm', {get() { reads++; return parents[0].m; }});
+        Object.setPrototypeOf(items[4], parents[3]);
+        items[2].m = function () { return -1; };
+        print(round());
+        print(reads);
+    "#;
+    assert_interpreter_output(source, &["22500", "48600", "70200", "300"]);
+}
+
 fn assert_interpreter_output(source: &str, expected: &[&str]) {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));

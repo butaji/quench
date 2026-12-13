@@ -2,11 +2,6 @@
 #![allow(unused_imports)]
 use super::*;
 
-/// The arms a polymorphic holder hint keeps, each a 16-bit field of the record's `mode` (`hold_holder_arm`).
-const HOLDER_ARMS: u32 = 4;
-const ARM_BITS: u32 = 16;
-const ARM_MASK: u64 = 0xffff;
-
 /// Makes the own field entry `entry` the hint of the field read/store record at `ip`
 /// (`LaneInstruction::field_hint`). A held loop header's `call_link` names its site
 /// (`header_site_in_lane`), and such a record keeps no hint: an empty hint's link is
@@ -101,11 +96,8 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
     let vm = unsafe { vm(cx) };
     let i = unsafe { &*ip };
     let holds_holder = unsafe { i.operand.field.shape } == HOLDER_HINT;
-    if holds_holder && let Some(value) = vm.holder_hint_hit(i.call_link.get(), i.imm(), object) {
-        return Some(value);
-    }
-    // The other receivers' prototype hints, held in the record's `mode` (`hold_holder_arm`).
-    if let Some(value) = vm.holder_arms_hit(i.mode, i.imm(), object) {
+    let primary = holds_holder.then(|| i.call_link.get());
+    if let Some(value) = vm.holder_hint_hit(primary, i.mode, i.imm(), object) {
         return Some(value);
     }
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
@@ -116,7 +108,7 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
             }
         }
         PolymorphicHit::Holder(_) => {
-            hold_prototype_answer(vm, ip, i, holds_holder, (object, value));
+            hold_prototype_answer(vm, ip, i, primary, (object, value));
         }
         PolymorphicHit::Hint => {}
     }
@@ -125,58 +117,24 @@ pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> 
 
 /// Holds the prototype's answer `value` of `object`, which the polymorphic record at `ip` read past its own entries:
 /// the record's prototype hint, unless a live hint another receiver of this site answers stays.
+#[cold]
+#[inline(never)]
 fn hold_prototype_answer(
     vm: &mut Vm,
     ip: Ip,
     i: &LaneInstruction,
-    holds_holder: bool,
+    primary: Option<u16>,
     (object, value): (Value, Value),
 ) {
-    // A live hint another receiver of this site answers stays: rewriting it at every
-    // receiver switch re-marked and re-watched the prototype each time (V8-v7 Richards:
-    // 0.71M rewrites, 5% of its run).
-    if !(holds_holder && vm.holder_hint_live(i.call_link.get())) {
+    if primary.is_some_and(|index| vm.holder_hint_live(index)) {
+        if let Some(mode) = vm.hold_holder_arm(i.mode, i.imm(), object, value) {
+            // SAFETY: the primary holder excludes a loop header. Only this row uses mode.
+            unsafe { (*ip.cast_mut()).mode = mode };
+        }
+    } else {
         set_prototype_hint(ip, |owned| {
-            if owned.is_some_and(|index| vm.holder_hint_live(index)) {
-                return None;
-            }
             vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)
         });
-    } else {
-        hold_holder_arm(vm, ip, object, value);
-    }
-}
-
-/// Holds the prototype's answer `value` for `object`, a receiver the record's own prototype hint
-/// does not name, as one of the up to four arms of the polymorphic record at `ip` (its `mode`,
-/// sixteen bits each, a hint index plus one): an empty arm or one whose watch retired takes it;
-/// with all four live it holds none. Out of line, as `set_prototype_hint`.
-#[cold]
-#[inline(never)]
-pub(super) fn hold_holder_arm(vm: &mut Vm, ip: Ip, object: Value, value: Value) {
-    if holds_loop_site(ip) {
-        return;
-    }
-    // SAFETY: `ip` is a `GetField` record of a live view.
-    let i = unsafe { &*ip };
-    let mode = i.mode;
-    let Some(k) = (0..HOLDER_ARMS).find(|k| {
-        let arm = (mode >> (ARM_BITS * k)) as u16;
-        arm == 0 || !vm.holder_hint_live(arm - 1)
-    }) else {
-        return;
-    };
-    let arm = (mode >> (ARM_BITS * k)) as u16;
-    if let Some(index) = vm.hold_holder_hint(
-        (arm != 0).then(|| arm - 1),
-        i.imm(),
-        object,
-        value,
-        NO_CALL_LINK - 1,
-    ) {
-        let mode = (mode & !(ARM_MASK << (ARM_BITS * k))) | u64::from(index + 1) << (ARM_BITS * k);
-        // SAFETY: as `set_record_hint`; the polymorphic row reads `mode` only as its arms.
-        unsafe { (*ip.cast_mut()).mode = mode };
     }
 }
 
