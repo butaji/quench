@@ -197,7 +197,9 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         let step = if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
             let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, false);
             compare_form!(operator);
-            operator.step::<OP>(operation)
+            // A comparison instance's operation is a `CompareJump` by its decode (`compare_jump_with`): its
+            // step is that kind's alone, not every operator's.
+            operator.step_of::<OP, { compare_jump_kind(FLAG) }>(operation)
         } else {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);
@@ -226,5 +228,15 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             Step::Control(LaneControl::Edge(Edge::Following)) | Step::Value(_) => next!(cx, r, following(ip), carried),
             Step::Unresolved => sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view),
         }
+    }
+}
+
+/// The operation kind a comparison-jump instance with flag `flag` steps: `COMPARE_JUMP` where its decode keeps
+/// only a `CompareJump` (a nullish, Boolean or relational flag), else any.
+const fn compare_jump_kind(flag: u8) -> u16 {
+    if nullish_flag(flag).is_some() || boolean_flag(flag).is_some() || compare_flag(flag).is_some() {
+        quench_runtime::staged::op_kind::COMPARE_JUMP
+    } else {
+        quench_runtime::staged::op_kind::ANY
     }
 }
