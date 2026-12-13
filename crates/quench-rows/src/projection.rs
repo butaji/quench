@@ -53,6 +53,12 @@ impl sealed::Input for Combinator {}
 impl sealed::Input for Region {}
 impl sealed::Input for Program {}
 
+/// A whole program in its source representation. The projection fixes the exact
+/// source type, so an emitter can borrow it without materializing a second CFG.
+pub struct ProgramRef<'a, Source>(pub &'a Source);
+
+impl<Source> sealed::Input for ProgramRef<'_, Source> {}
+
 /// Each projection chooses its input shape once. A whole-program emitter cannot be
 /// asked to project a lone row. Installation is outside this read-only interface.
 pub trait Projection: Sealed {
