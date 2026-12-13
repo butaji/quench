@@ -3,7 +3,7 @@ use super::super::homes::{self, Registers};
 use super::super::module::Edge;
 use super::Definer;
 use quench_layers::engine::closed::{Homes, Rep};
-use quench_layers::engine::closed_code::{self as code, ir, ir::types};
+use quench_layers::engine::closed_code::{self as code, ir};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::AbstractFrame;
