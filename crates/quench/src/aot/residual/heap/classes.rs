@@ -20,7 +20,7 @@ impl Facts {
             }
         };
         let field = (class, atom);
-        *joined = match joined.join(value) {
+        *joined = match joined.join(value, &self.run.lattice) {
             Val::Integer(range)
                 if held_integer(&self.run, range, self.checked.contains(&field)) =>
             {
@@ -39,7 +39,7 @@ impl Facts {
             return;
         };
         match fields.iter_mut().find(|(field, _)| *field == atom) {
-            Some((_, kind)) => *kind = kind.join(value),
+            Some((_, kind)) => *kind = kind.join(value, &self.run.lattice),
             None => fields.push((atom, *value)),
         }
     }
@@ -81,7 +81,7 @@ impl Facts {
             return;
         };
         match methods.iter_mut().find(|(method, _)| *method == atom) {
-            Some((_, kind)) => *kind = kind.join(value),
+            Some((_, kind)) => *kind = kind.join(value, &self.run.lattice),
             None => methods.push((atom, *value)),
         }
     }
@@ -207,7 +207,7 @@ impl Facts {
         let Some(proto) = self.protos.get_mut(class as usize) else {
             return Err("a prototype of no class".into());
         };
-        let joined = proto.join(value);
+        let joined = proto.join(value, &self.run.lattice);
         match joined {
             Val::Unset | Val::Object(_) | Val::Prototype(_) => {
                 *proto = joined;

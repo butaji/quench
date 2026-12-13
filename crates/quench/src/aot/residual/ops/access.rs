@@ -12,10 +12,10 @@ pub(in crate::aot::residual) fn load_name(
     let realm = Realm::of(cx.program);
     match name.and_then(|name| realm.name(name)) {
         Some(value) => Ok(value),
-        None if super::super::kinds::unbound(atom) && instruction.op().loads_name_for_typeof() => {
+        None if cx.facts.run.unbound(atom) && instruction.op().loads_name_for_typeof() => {
             Ok(Val::Undefined)
         }
-        None if super::super::kinds::unbound(atom) => Ok(Val::Failure),
+        None if cx.facts.run.unbound(atom) => Ok(Val::Failure),
         None => Err(format!("the global {name:?}")),
     }
 }
@@ -173,20 +173,21 @@ fn array_element(
         Val::Int(_) | Val::Number | Val::Real(..) | Val::Integer(_)
             if cx.facts.grown(site).is_some() =>
         {
-            Ok(cx.facts.values(site).join(&Val::Undefined))
+            Ok(or_undefined(cx, cx.facts.values(site)))
         }
         // An int32 in the literal's bounds, or absent (`undefined`, `null`: no element's name), reads one of the
         // elements it may name, or `undefined` (`Val::Optional`).
-        Val::Optional(range, _) if cx.facts.grown(site).is_none() => Ok(
-            super::super::union::masked_element(cx, site, masked(range)?)?.join(&Val::Undefined),
-        ),
+        Val::Optional(range, _) if cx.facts.grown(site).is_none() => Ok(or_undefined(
+            cx,
+            super::super::union::masked_element(cx, site, masked(range)?)?,
+        )),
         // An array of no element yet, which a later round may find a push grows: nothing so far.
         Val::Int(_) if cx.facts.element(site, 0).is_none() => Ok(Val::Unset),
         Val::Int(range) => int_key_element(cx, state, instruction, site, range),
         // A Number key names an element where it is an integer inside the literal, else no element: `undefined`
         // (`Emitter::unbounded_element_plan` tests both).
         Val::Number | Val::Real(..) | Val::Integer(_) if cx.facts.grown(site).is_none() => {
-            Ok(cx.facts.values(site).join(&Val::Undefined))
+            Ok(or_undefined(cx, cx.facts.values(site)))
         }
         Val::Unset => Ok(Val::Unset),
         index => Err(format!(
@@ -194,6 +195,11 @@ fn array_element(
             Val::Array(site.0, site.1)
         )),
     }
+}
+
+/// `kind`, or `undefined`: a read that may find no element.
+fn or_undefined(cx: &Context<'_>, kind: Val) -> Val {
+    kind.join(&Val::Undefined, &cx.facts.run.lattice)
 }
 
 /// The element of the literal at `site` that an int32 key in `range` names: the fixed element where the key is
@@ -213,7 +219,7 @@ fn int_key_element(
         }
         // A key no fact bounds into the literal reads one of its elements where it lies inside, and `undefined` past
         // it (`Emitter::unbounded_element_plan` tests it against the length).
-        None => Ok(cx.facts.values(site).join(&Val::Undefined)),
+        None => Ok(or_undefined(cx, cx.facts.values(site))),
     }
 }
 

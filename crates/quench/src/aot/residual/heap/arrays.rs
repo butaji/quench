@@ -19,7 +19,7 @@ impl Facts {
             value => *value,
         };
         match self.grown.iter_mut().find(|(at, _)| *at == site) {
-            Some((_, kind)) => *kind = kind.join(value),
+            Some((_, kind)) => *kind = kind.join(value, &self.run.lattice),
             None => self.grown.push((site, *value)),
         }
     }
@@ -51,7 +51,9 @@ impl Facts {
                     elements
                         .iter()
                         // The elements side by side, not a chain of joins: their hull, no bound widened.
-                        .fold(Val::Unset, |kind, element| kind.hull(element))
+                        .fold(Val::Unset, |kind, element| {
+                            kind.hull(element, &self.run.lattice)
+                        })
                 },
             ),
         }
@@ -97,10 +99,11 @@ pub(in crate::aot::residual) fn sized_holes(facts: &mut Facts, site: (u32, u32),
     if !facts.sized.contains(&(site, length)) {
         facts.sized.push((site, length));
     }
+    let run = facts.run.clone();
     let elements = elements_at(facts, site);
     elements.resize(length.max(elements.len()), Val::Unset);
     for element in elements.iter_mut() {
-        *element = element.join(&Val::Undefined);
+        *element = element.join(&Val::Undefined, &run.lattice);
     }
 }
 
@@ -123,11 +126,12 @@ pub(in crate::aot::residual) fn define_element(
         return Ok(());
     }
     let index = instruction.imm() as usize;
+    let run = facts.run.clone();
     let elements = elements_at(facts, (function, pc));
     if elements.len() <= index {
         elements.resize(index + 1, Val::Unset);
     }
-    elements[index] = elements[index].join(&value);
+    elements[index] = elements[index].join(&value, &run.lattice);
     Ok(())
 }
 
@@ -290,12 +294,13 @@ fn join_span(
     if !facts.stored.contains(&site) {
         facts.stored.push(site);
     }
+    let run = facts.run.clone();
     let elements = elements_at(facts, site);
     if elements.len() < length {
         elements.resize(length, Val::Unset);
     }
     for element in &mut elements[low..=high] {
-        *element = element.join(value);
+        *element = element.join(value, &run.lattice);
     }
 }
 
@@ -313,6 +318,7 @@ pub(in crate::aot::residual) fn define_constants(
         return Err("an element of an array literal a push grows".into());
     }
     let count = usize::from(count);
+    let run = facts.run.clone();
     let elements = elements_at(facts, site);
     if elements.len() < count {
         elements.resize(count, Val::Unset);
@@ -322,7 +328,7 @@ pub(in crate::aot::residual) fn define_constants(
             Val::Bool(_) => Val::Boolean,
             kind => kind,
         };
-        *element = element.join(&kind);
+        *element = element.join(&kind, &run.lattice);
     }
     Ok(())
 }

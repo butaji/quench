@@ -73,10 +73,10 @@ pub(super) fn solve_round(
 
 /// A late round widens what a function answers against its last answer, as it widens its joins: a recursion whose
 /// result grows a step a round (`1 + f(tail)`) would otherwise never settle.
-fn widen_signature(solved: &mut FunctionKinds, current: &FunctionKinds) {
-    if WIDENING.with(std::cell::Cell::get) != Widening::Every {
-        solved.returns = current.returns.join(&solved.returns);
-        solved.throws = current.throws.join(&solved.throws);
+fn widen_signature(solved: &mut FunctionKinds, current: &FunctionKinds, lattice: &Lattice) {
+    if lattice.stage() != Widening::Every {
+        solved.returns = current.returns.join(&solved.returns, lattice);
+        solved.throws = current.throws.join(&solved.throws, lattice);
     }
 }
 
@@ -102,7 +102,7 @@ pub(super) fn solve_pass(
         crate::aot::residual::reuse::take_reads();
         let mut solved = solve((program, bodies), index, current, functions, facts, out)?;
         let reads = crate::aot::residual::reuse::take_reads();
-        widen_signature(&mut solved, current);
+        widen_signature(&mut solved, current, &facts.run.lattice);
         // The solve read the signatures as they stood before its own: a change of its own is one it did not read.
         let signed = (&solved.returns, &solved.throws) != (&current.returns, &current.throws);
         reuse.keep(
@@ -160,7 +160,7 @@ pub(super) fn reach_callees(
 
 impl Reach {
     /// Notes that round `round` starts with `functions` reached, and sets its widening stage.
-    pub(super) fn observe(&mut self, round: usize, functions: usize) {
+    pub(super) fn observe(&mut self, round: usize, functions: usize, lattice: &Lattice) {
         use quench_runtime::vm::tier_policy::{RESIDUAL_THRESHOLD_ROUNDS, RESIDUAL_WIDTH_ROUNDS};
         if functions != self.functions {
             (self.functions, self.since) = (functions, round);
@@ -170,7 +170,7 @@ impl Reach {
             past if past < RESIDUAL_WIDTH_ROUNDS => Widening::Compared,
             _ => Widening::Width,
         };
-        WIDENING.with(|cell| cell.set(stage));
+        lattice.set_stage(stage);
     }
 }
 
