@@ -323,8 +323,10 @@ fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> O
                 instruction.c(),
                 instruction.imm(),
             );
-        } else if crate::compiled::meaning_compiled::is_get_field(instruction)
-            && instruction.b() == quench_runtime::bytecode::FieldBase::NESTED
+        } else if let Some(quench_runtime::bytecode::FieldLookup::Site(_)) =
+            quench_runtime::staged::meaning_facts::read_field_lookup(
+                quench_runtime::staged::meaning::performed(instruction).as_ref(),
+            )
         {
             // A site's base is the callee's: no inlined view reads through one.
             return None;

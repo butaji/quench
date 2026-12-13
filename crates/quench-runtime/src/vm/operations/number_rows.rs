@@ -459,10 +459,8 @@ pub fn integral_remainder(left: f64, right: f64) -> Option<f64> {
 
 /// Number remainder after operand conversion, the slow path compiled code calls
 /// (`RuntimeSlowPath::NumberRemainder`): no VM state, allocation, collection, guest effects, or
-/// integer traps. Never inlined, so it is one symbol, and its address is the same wherever it is
-/// taken: an image names a slow path by matching that address against the lane helpers'
-/// (`compiled::slow_path_symbol`), which an inlined function's per-unit copies defeat. Rust
-/// callers take `remainder`, which inlines.
+/// integer traps. Never inlined, so it is one symbol whose address is the same wherever it is
+/// taken. Rust callers take `remainder`, which inlines.
 #[inline(never)]
 pub extern "C" fn number_remainder(left: f64, right: f64) -> f64 {
     remainder(left, right)

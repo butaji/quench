@@ -47,11 +47,20 @@ pub(super) const THIS_FIELD_STORE: u16 = field_store_opcode(StoreReceiver::This,
 pub(super) const THIS_FIELD_STORE_STRICT: u16 = field_store_opcode(StoreReceiver::This, true);
 
 /// The storage forms a store's own-field instance fixes, as `own_site` form indexes that `own_site_form`
-/// decodes: the flat run (`0`) and packed inline values (`INLINE_FORM`). Their sites (41 to 44) are below
+/// decodes: the flat run (`0`), packed inline values (`INLINE_FORM`) and values behind extras
+/// (`STORE_EXTRAS`). The first two's sites (41 to 44) are below
 /// the returning sites and clash with no `FLAG_*` value, and no other site fact uses these indexes.
 pub(super) const STORE_FLAT: usize = OWN_FORMS.len() + 11;
 
 pub(super) const STORE_INLINE: usize = OWN_FORMS.len() + 12;
+
+/// The store instance of values behind extras (`EXTRAS_FORM`), as a Lua object with a metatable
+/// keeps them: sites 45 and 46, a free form index next to the other store forms.
+pub(super) const STORE_EXTRAS: usize = OWN_FORMS.len() + 13;
+
+/// The store instance of packed inline values extras displaced (`EXTRAS_FORM | INLINE_FORM`), as a
+/// Lua object literal keeps them once it takes a metatable: sites 57 and 58, a free form index.
+pub(super) const STORE_EXTRAS_INLINE: usize = OWN_FORMS.len() + 19;
 
 /// The storage forms an own-field read's hint fixes, by index: the generated row's site fact
 /// (`own_site`) names one, so the row folds the layout it reads (`concrete_hinted_own_field_hit`).

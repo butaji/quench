@@ -44,11 +44,6 @@ pub fn is_for_in_start_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_for_in_start()
 }
 
-/// Whether `instruction` is a `ForInNext` record (a `for-in`'s next key, or its exit).
-pub fn is_for_in_next_opcode(instruction: WideInstruction) -> bool {
-    instruction.op().is_for_in_next()
-}
-
 /// Whether `instruction` is a `GetEnumerated` record (`object[key]` of a key its `for-in` enumerates).
 pub fn is_get_enumerated_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_get_enumerated()
@@ -57,11 +52,6 @@ pub fn is_get_enumerated_opcode(instruction: WideInstruction) -> bool {
 /// Whether `instruction` is a `MakeObject` record (an empty object literal, whose `DefineField`s follow).
 pub fn is_make_object_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_make_object()
-}
-
-/// Whether `instruction` is a `DefineField` record (a literal's key defined on the object in `b`).
-pub fn is_define_field_opcode(instruction: WideInstruction) -> bool {
-    instruction.op().is_define_field()
 }
 
 /// Whether `instruction` makes a call or a construction, which runs code that may reach any object it holds.

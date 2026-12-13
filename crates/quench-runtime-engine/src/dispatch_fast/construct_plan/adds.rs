@@ -10,6 +10,7 @@ use super::*;
 pub(crate) fn add_initializer_fields_in_lane(
     vm: &mut Vm,
     code: &ResidualProgram,
+    env: Value,
     this: Value,
     function: u32,
     argument: impl Fn(u16) -> Value,
@@ -22,20 +23,34 @@ pub(crate) fn add_initializer_fields_in_lane(
     else {
         return false;
     };
-    add_stores_in_lane(vm, code, this, stores, argument, nested, each)
+    add_stores_in_lane(vm, code, env, this, stores, argument, nested, each)
 }
 
-/// `add_initializer_fields_in_lane` of `stores`, a body's or a class chain's (`chain_stores`).
+/// `add_initializer_fields_in_lane` of `stores`, a body's or a class chain's (`chain_stores`),
+/// whose private fields' home the callee's closure environment `env` holds.
 #[inline(always)]
 pub(crate) fn add_stores_in_lane(
     vm: &mut Vm,
     code: &ResidualProgram,
+    env: Value,
     this: Value,
     stores: &[quench_runtime::bytecode::InitializerStore],
     argument: impl Fn(u16) -> Value,
     mut nested: impl FnMut(&mut Vm, &quench_runtime::bytecode::NestedConstruct) -> Option<Value>,
     mut each: impl FnMut(&quench_runtime::bytecode::InitializerStore, Value),
 ) -> bool {
+    // A body's private field stores (`InitializerStore::home`) add all or none
+    // (`Vm::define_private_fields`): the body, activated after a partial add, would define an
+    // added field again and throw. The home and every value are found before the first add.
+    if let Some(capture) = stores.first().and_then(|store| store.home) {
+        let home = super::nested::capture_value(vm, env, capture);
+        let fields: Option<smallvec::SmallVec<[_; CONSTRUCT_PLAN_FIELDS]>> =
+            stores.iter().map(|store| Some((store.atom, initializer_store_value(vm, store, &argument)?))).collect();
+        let (Some(home), Some(fields)) = (home, fields) else { return false };
+        let added = vm.define_private_fields(this, home, &fields);
+        stores.iter().zip(fields).filter(|_| added).for_each(|(store, (_, value))| each(store, value));
+        return added;
+    }
     for store in stores {
         let value = match &store.value {
             quench_runtime::bytecode::InitializerValue::Construct(construct) => {

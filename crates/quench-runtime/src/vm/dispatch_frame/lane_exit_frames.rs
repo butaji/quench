@@ -261,26 +261,29 @@ impl Vm {
             self.frames[frame].pc_is_resume = true;
             return Some(FrameOutcome::Complete(value));
         }
-        if !crate::staged::meaning::is_yield(instruction) {
+        let Some((source, destination)) = crate::staged::meaning_facts::yield_parts(
+            crate::staged::meaning::performed(instruction).as_ref(),
+        ) else {
             return asynchronous
                 .then(|| self.stop_awaits_in_lane(p, frame, Some(instruction), pc))
                 .flatten();
-        }
-        self.yield_outcome_in_lane(p, frame, instruction, pc, asynchronous)
+        };
+        self.yield_outcome_in_lane(p, frame, source, destination, pc, asynchronous)
     }
 
-    /// The suspension of frame `frame`, whose lane run stopped at its plain `yield` `instruction` at `pc`:
-    /// the yielded value, which an async generator's `yield` resolves to a promise. Where that resolution
-    /// would run guest code, `None` leaves the stop to the general loop.
+    /// The suspension of frame `frame`, whose lane run stopped at its plain `yield` at `pc`, reading the yielded
+    /// value from `source` into `destination`: the value, which an async generator's `yield` resolves to a promise.
+    /// Where that resolution would run guest code, `None` leaves the stop to the general loop.
     fn yield_outcome_in_lane(
         &mut self,
         p: &ResidualProgram,
         frame: usize,
-        instruction: WideInstruction,
+        source: crate::bytecode::Register,
+        destination: crate::bytecode::Register,
         pc: usize,
         asynchronous: bool,
     ) -> Option<FrameOutcome> {
-        let value = self.read(frame, instruction.register_b());
+        let value = self.read(frame, source);
         // An async generator's `yield` resolves a promise for the value, as the general step
         // does (`promise_for_value`), where that observes nothing.
         let value = if asynchronous {
@@ -293,7 +296,7 @@ impl Vm {
         Some(FrameOutcome::Suspend(
             Suspended::Yield {
                 value,
-                destination: instruction.result_register(),
+                destination,
                 delegated_result: None,
             },
             None,

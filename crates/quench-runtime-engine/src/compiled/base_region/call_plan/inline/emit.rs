@@ -79,9 +79,11 @@ impl Emitter<'_> {
     /// A loose test of a register against `null` or `undefined` that jumps where it fails (`x == null`, `x != null`): the
     /// nullish jump row, as a function's own does (`decode::test_row`).
     fn nullish_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !crate::compiled::meaning_compiled::is_jump_binary_false(renamed) {
+        let Some((_, left, right)) = quench_runtime::staged::meaning_facts::compared_operands(
+            crate::compiled::decoded(renamed).as_ref(),
+        ) else {
             return None;
-        }
+        };
         let nullish = |operand: quench_runtime::bytecode::Operand| {
             (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
                 .then(|| {
@@ -94,7 +96,6 @@ impl Emitter<'_> {
                 .flatten()
                 .filter(|value| value.is_null() || value.is_undefined())
         };
-        let (left, right) = (renamed.operand_b(), renamed.operand_c());
         let source = nullish(right)
             .and_then(|_| left.register_index())
             .or_else(|| nullish(left).and_then(|_| right.register_index()))?;
@@ -167,12 +168,12 @@ impl Emitter<'_> {
     /// A plain named field read through a register (a `this` base the unfolding made the receiver register): the site
     /// read with no facts. A nested field lookup names the program's sites, which an inlined callee does not carry.
     fn field_row(&self, instruction: WideInstruction) -> Option<Decoded> {
-        if instruction.result_flags() != 0
-            || !crate::compiled::meaning_compiled::is_get_field(instruction)
-        {
+        if instruction.result_flags() != 0 {
             return None;
         }
-        match instruction.field_lookup()? {
+        match quench_runtime::staged::meaning_facts::read_field_lookup(
+            crate::compiled::decoded(instruction).as_ref(),
+        )? {
             FieldLookup::Atom {
                 base, cache_site, ..
             } => Some(site_read_row(

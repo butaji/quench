@@ -32,12 +32,39 @@ pub(crate) fn own_store<S: Stage>(
 ) -> Option<()> {
     let payload = admitted_payload(stage, record, record_id, shape, hinted, value, miss)?;
     if hinted {
-        // The hint is a layout id the record's matched: its form, packed or a flat run, is a
-        // fact of the id (`ic::layout_form`), so the store takes its arm with no flag test.
-        let packed = super::ic::layout_form(shape) & OBJECT.inline_form != 0;
+        // The hint is a layout id the record's matched: its form, packed, a flat run or values
+        // behind extras, is a fact of the id (`ic::layout_form`), so the store takes its arm
+        // with no flag test.
+        let form = super::ic::layout_form(shape);
+        if form & OBJECT.extras_form != 0 {
+            return own_store_behind_extras(stage, record, form, slot, value);
+        }
+        let packed = form & OBJECT.inline_form != 0;
         return own_store_formed(stage, (record, payload, slot), value, packed, miss);
     }
     own_store_with(stage, (record, payload, slot), (value, Type::ANY), miss)
+}
+
+/// The store of `value` at `slot` of the record at `record` whose layout id, of storage-form
+/// bits `form` with extras, a guard matched: the flat run the extras address
+/// (`object::proved_own_layout`, the read's layout), the word at the slot.
+#[inline(always)]
+fn own_store_behind_extras<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    form: u32,
+    slot: u16,
+    value: S::Word,
+) -> Option<()> {
+    let shaped = super::proof::Shaped::of_guard(record);
+    let layout = super::object::proved_own_layout(stage, shaped, form, usize::from(slot) + 1)?;
+    let super::object::Slots::Flat(run) = layout.slots else {
+        return None;
+    };
+    let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);
+    let address = stage.add_imm(run, offset);
+    super::slot_store::store_word(stage, address, value, Representation::Tagged);
+    Some(())
 }
 
 /// `own_store_with` of a record whose form the caller knows and of a value nothing is proved
@@ -248,8 +275,14 @@ unsafe fn hinted_own_store(
     if form == OBJECT.inline_form {
         return packed_own_store(heap, record, record_id, slot, value);
     }
+    if form & OBJECT.extras_form != 0 {
+        // Values behind extras: the staged hinted store addresses the run the extras hold.
+        let mut stage = super::Concrete::storing(heap);
+        return own_store(&mut stage, record as u64, u64::from(record_id), shape, true, slot, value.to_bits(), ())
+            .is_some();
+    }
     if form != 0 {
-        // Extras or a narrow run: the general store.
+        // A narrow run: the general store.
         return false;
     }
     // The arena form: the payload is the run's start (`Object::plain_arena_start`).

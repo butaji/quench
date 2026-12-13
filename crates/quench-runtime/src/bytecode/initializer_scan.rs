@@ -11,6 +11,9 @@ pub(super) struct InitializerScan {
     /// The register a base class constructor loaded its receiver into, which its field defines
     /// name (`receiver_load`).
     pub(super) receiver: Option<Register>,
+    /// The register its class's private-name home was loaded into, with the `LoadCapture`
+    /// immediate that loaded it (`home_load`), which its private field defines name.
+    pub(super) home: Option<(Register, u32)>,
 }
 
 /// The records an initializer scan reads from `pc` on, with what they are read against.
@@ -73,16 +76,23 @@ impl InitializerScan {
             .or_else(|| self.conditional_store(cursor))
             .or_else(|| self.initializer_store(cursor))
             .or_else(|| self.field_define(cursor))
+            .or_else(|| self.private_field_define(cursor))
+            .or_else(|| self.private_field_store(cursor))
             .or_else(|| self.held_fields_skip(cursor))
             .or_else(|| self.receiver_load(cursor))
             .or_else(|| self.temporary_writes(cursor))
+            .or_else(|| self.home_load(cursor))
     }
 
     /// Adds `store` to the stores in order, or, where an earlier store gave its field, gives that
     /// field the later value in place: a field a define or store made is an own writable data
     /// property of the fresh receiver, which a later store of it overwrites without moving it.
     fn record(&mut self, store: InitializerStore) {
-        match self.stores.iter_mut().find(|stored| stored.atom == store.atom) {
+        match self
+            .stores
+            .iter_mut()
+            .find(|stored| stored.atom == store.atom && stored.home == store.home)
+        {
             Some(stored) => stored.value = store.value,
             None => self.stores.push(store),
         }
@@ -92,6 +102,104 @@ impl InitializerScan {
     fn receiver_register(&self) -> Option<Register> {
         self.receiver
             .filter(|register| self.temporaries.value(*register).is_none())
+    }
+
+    /// The private-name home's register while it still holds the home: nothing wrote it since.
+    fn home_register(&self) -> Option<(Register, u32)> {
+        self.home
+            .filter(|(register, _)| self.temporaries.value(*register).is_none())
+    }
+
+    /// A base class constructor's load of its private names' home from its closure, after its
+    /// receiver's, which its private field defines name (`private_field_define`). A capture load
+    /// a nested construction reads through takes that step first (`temporary_writes`); the home's
+    /// register holds no temporary's value, so any other read of it ends the scan.
+    pub(super) fn home_load(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [load] = cursor.window::<1>()?;
+        let register = load.result_register();
+        let loads = load.op() == Op::LoadCapture
+            && load.result_flags() == 0
+            && register >= cursor.params
+            && self.home.is_none()
+            && self.receiver_register().is_some_and(|receiver| receiver != register);
+        loads.then(|| {
+            self.temporaries.forget(register);
+            self.home = Some((register, load.imm()));
+            1
+        })
+    }
+
+    /// A private field define on the receiver, under the home `home_load` read, of the value a
+    /// temporary holds.
+    pub(super) fn private_field_define(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [define] = cursor.window::<1>()?;
+        if define.op() != Op::DefinePrivateField
+            || Some(define.register_b()) != self.receiver_register()
+        {
+            return None;
+        }
+        let (home, capture) = self.home_register()?;
+        if define.register_in(InstructionField::C) != Some(home)
+            || self
+                .stores
+                .iter()
+                .any(|stored| stored.atom == define.imm() && stored.home.is_some())
+        {
+            return None;
+        }
+        let value = self.temporaries.value(define.register_a())?;
+        self.record(InitializerStore {
+            atom: define.imm(),
+            site: 0,
+            value,
+            home: Some(capture),
+        });
+        Some(1)
+    }
+
+    /// `this.#f = v` of a private field the body defined: the receiver's load, the brand check
+    /// it passes (the receiver holds the field) and the store, of a parameter or a temporary.
+    pub(super) fn private_field_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
+        let [load, check, set] = cursor.window::<3>()?;
+        let register = load.result_register();
+        if !load.op().traits().has(Traits::THIS_LEAF)
+            || load.result_flags() != 0
+            || register < cursor.params
+            || check.op() != Op::CheckPrivate
+            || check.register_in(InstructionField::A) != Some(register)
+            || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
+            || set.register_b() != register
+            || set.imm() != check.imm()
+            || set.register_a() == register
+        {
+            return None;
+        }
+        let atom = set.imm();
+        let home = self
+            .stores
+            .iter()
+            .find(|stored| stored.atom == atom && stored.home.is_some())?
+            .home;
+        let value = match cursor.parameter(set.register_a()) {
+            Some(p) => InitializerValue::Parameter {
+                parameter: p,
+                fallback: self.fallbacks[usize::from(p)],
+            },
+            None => self.temporaries.value(set.register_a())?,
+        };
+        // The load wrote the receiver into its register, which then holds no temporary's
+        // value, nor the home.
+        self.temporaries.forget(register);
+        if self.home.is_some_and(|(home, _)| home == register) {
+            self.home = None;
+        }
+        self.record(InitializerStore {
+            atom,
+            site: 0,
+            value,
+            home,
+        });
+        Some(3)
     }
 
     /// A base class constructor's load of its receiver, before any store, which its field
@@ -145,6 +253,7 @@ impl InitializerScan {
             atom: define.imm(),
             site: define.c(),
             value,
+            home: None,
         });
         Some(1)
     }
@@ -213,6 +322,7 @@ impl InitializerScan {
                 parameter: p,
                 fallback: Some(k),
             },
+            home: None,
         });
         Some(CONDITIONAL_STORE_RECORDS)
     }
@@ -234,6 +344,7 @@ impl InitializerScan {
             atom: set.imm(),
             site: set.c(),
             value,
+            home: None,
         });
         Some(1)
     }

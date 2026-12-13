@@ -1,6 +1,7 @@
 //! dispatch_fast: this trust.
 #![allow(unused_imports)]
 use super::*;
+use case_chain::requicken_chain;
 
 /// Odd multiplier that spreads a callee's function index over the noted slots.
 const NOTED_SLOT_MIX: usize = 0x9E37;
@@ -111,7 +112,7 @@ pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow) {
             (*site).header_row.set(row);
             return;
         }
-        if loop_kernel::requicken_kernel(base, ip, row) {
+        if loop_kernel::requicken_kernel(current, ip, row) || requicken_chain(current, ip, row) {
             return;
         }
         // A record whose result carries flags keeps its edge's general step (`derive_lane_view`).
