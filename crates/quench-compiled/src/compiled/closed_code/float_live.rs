@@ -41,9 +41,7 @@ fn outlived_calls(function: &ir::Function, plain: ir::FuncRef) -> Vec<ir::Inst> 
             if calls_plain(inst) {
                 outlived.push((inst, live.clone()));
             } else if function.dfg.call_signature(inst).is_some() {
-                live.iter().for_each(|value| {
-                    clobbered.insert(value);
-                });
+                clobbered.union_with(&live);
             }
             uses(function, inst, |value| {
                 live.insert(value);
@@ -67,53 +65,9 @@ fn live_out(function: &ir::Function) -> Vec<BitSet> {
             predecessors[successor.as_u32() as usize].push(block.as_u32() as usize);
         }
     }
-    let mut flow = Liveness {
-        function,
-        predecessors,
-        values,
-    };
-    quench_runtime::dataflow::solve(&mut flow)
-        .into_iter()
-        .map(|live| live.unwrap_or_else(|| BitSet::new(values)))
-        .collect()
-}
-
-/// Backward liveness of the float values: a block's state is its live-out set, and it sends its
-/// live-in set to its predecessors.
-struct Liveness<'a> {
-    function: &'a ir::Function,
-    predecessors: Vec<Vec<usize>>,
-    values: usize,
-}
-
-impl quench_runtime::dataflow::Dataflow for Liveness<'_> {
-    type State = BitSet;
-
-    fn blocks(&self) -> usize {
-        self.predecessors.len()
-    }
-
-    fn edges(&self, block: usize) -> &[usize] {
-        &self.predecessors[block]
-    }
-
-    fn entry_state(&self, _block: usize) -> Option<BitSet> {
-        Some(BitSet::new(self.values))
-    }
-
-    fn join(&self, into: &mut BitSet, incoming: &BitSet) -> bool {
-        incoming
-            .iter()
-            .fold(false, |grew, value| into.insert(value) | grew)
-    }
-
-    fn transfer(&mut self, block: usize, live_out: &BitSet) -> BitSet {
-        block_live_in(
-            self.function,
-            ir::Block::from_u32(block as u32),
-            live_out.clone(),
-        )
-    }
+    quench_runtime::dataflow::live_out(predecessors, values, |block, live| {
+        block_live_in(function, ir::Block::from_u32(block as u32), live)
+    })
 }
 
 /// The float values live into `block`, whose live-out ones are `live`.
