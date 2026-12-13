@@ -17,7 +17,7 @@ use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineVector
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_memory::effective_address;
 use quench_runtime::staged::wasm_memory_vector::{load_vector, store_vector};
-use quench_runtime::staged::wasm_simd::{Lanes, Native, Simd, WasmSimd, simd, simd_scalar};
+use quench_runtime::staged::wasm_simd::{Lanes, Native, Simd, WasmSimd, native_of, simd, simd_scalar};
 use quench_runtime::wasm::V128_BYTES;
 use quench_runtime::wasm::simd::SimdKernel;
 
@@ -196,7 +196,7 @@ impl Emitter<'_, '_> {
             .map(|ty| self.simd_operand(instruction.c(), ty));
         match kernel.result_type(lane) {
             WasmType::V128 => {
-                let value = simd(self, selector, left, right);
+                let value = simd(self, selector, native_of(selector), left, right);
                 self.write_vector(instruction.a(), value);
             }
             ty => {

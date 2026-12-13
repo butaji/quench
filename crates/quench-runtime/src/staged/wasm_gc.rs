@@ -68,6 +68,16 @@ pub trait WasmGc: MachineStage {
     /// `field_slot` for a store into the field: the same address, past the write barrier a store
     /// into the object requires. Reads never take it, so a read of a field is barrier-free.
     fn field_slot_for_write(&mut self, reference: Self::Word, index: Self::Word) -> Self::Word;
+    /// `field_slot_for_write` for a struct field store, at the field's static payload `offset` where
+    /// the lowering carried it, as `struct_slot` does for a read. The default is `field_slot_for_write`.
+    fn struct_slot_for_write(
+        &mut self,
+        reference: Self::Word,
+        index: Self::Word,
+        _offset: Option<u32>,
+    ) -> Self::Word {
+        self.field_slot_for_write(reference, index)
+    }
     /// The number of fields of the object `reference`.
     fn field_count(&mut self, reference: Self::Word) -> Self::Word;
     /// The Wasm bits stored at the field address `slot` (`field_slot`, checked nonzero), typed by
@@ -380,7 +390,8 @@ impl GcStep {
     }
 
     /// The aggregate and the access of a field step (`struct.get`/`set`, `array.get`/`set`), `None`
-    /// for any other step.
+    /// for any other step. Inlined, so a row of one opcode folds its step to the one arm.
+    #[inline(always)]
     pub const fn field(self) -> Option<(Aggregate, GcFieldAccess)> {
         Some(match self {
             Self::StructGet { signed } => (Aggregate::Struct, read_access(signed)),

@@ -169,6 +169,21 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         }
     }
 
+    /// The array's barrier for a store into its own fields (`StorePlan::Cell`): the array records'
+    /// log, as an element store's (`array_store_gate`).
+    #[inline(always)]
+    fn cell_store_gate(
+        &mut self,
+        _stage: &mut Concrete,
+        object: u64,
+        value: u64,
+        _miss: (),
+    ) -> Option<()> {
+        let heap = unsafe { &*self.plan?.other? }.heap_reads();
+        heap.array_store_unlogged(Value::from_bits(object), Value::from_bits(value))
+            .then_some(())
+    }
+
     /// The store through the record's hint, tracked or narrow (`StorePlan::Hinted`).
     #[inline(always)]
     fn field_store_hinted(
