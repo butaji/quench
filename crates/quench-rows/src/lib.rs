@@ -15,6 +15,11 @@
 //!
 //! This crate depends on nothing of the runtime: facts, rows, projections and the runtime depend inward on it.
 
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
 pub mod binding;
 pub mod combinator;
 pub mod cost;

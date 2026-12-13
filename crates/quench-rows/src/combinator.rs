@@ -2,6 +2,9 @@
 //! kernel is `kernel`; each carries the cost and effects of its parts, so fusion is specialize(compose(rows)) and
 //! never a hand-written body.
 
+use alloc::{boxed::Box, vec::Vec};
+#[cfg(test)]
+use alloc::vec;
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
 use crate::{Cost, Effects};

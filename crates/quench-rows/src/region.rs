@@ -2,6 +2,7 @@
 //! program's functions under AOT). A region is a graph of blocks, each a combinator, with branch and join edges; a
 //! `Program` is the regions of a closed world, so a projection takes a whole program and the facts per program point.
 
+use alloc::{vec, vec::Vec};
 use crate::row::RowTable;
 use crate::{Combinator, Cost, Effects};
 

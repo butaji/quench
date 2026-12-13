@@ -1,8 +1,6 @@
-//! AOT as the closed-world `Projection` of the row algebra (`quench_rows`): `Tier::Aot` is the `Emit` projection of a
-//! closed program, its one entry `project_program`. The program it takes names each function's control flow over
-//! its rows (`regions`); the facts it assumes are the closed world (`ClosedWorld`), from which the one abstract solver
-//! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
-//! closed world, so `project` and `project_region` refuse.
+//! The closed-world projection accepts a whole program. Its graph, target and facts
+//! are immutable inputs. Only the caller may link, install or execute the object.
+use quench_rows::projection::Facts;
 use quench_rows::region::{BlockId, Edge, FunctionId, Program, Region};
 use quench_rows::{Combinator, Projection, RowRef, Tier};
 use quench_runtime::ResidualProgram;
@@ -13,15 +11,6 @@ use quench_runtime::vm::jit_backend::NativeTarget;
 /// solve's facts of it hold everywhere it runs.
 pub(super) const CLOSED_WORLD: u32 = 0;
 
-/// The facts of a closed program: the closed world itself, at every point.
-struct ClosedWorld;
-
-impl quench_rows::projection::Facts for ClosedWorld {
-    fn holds(&self, fact: u32) -> bool {
-        fact == CLOSED_WORLD
-    }
-}
-
 /// Derive the graph once and lend it to the projection for the lifetime of its source.
 pub(super) fn project_closed(
     program: &ResidualProgram,
@@ -29,8 +18,8 @@ pub(super) fn project_closed(
     path: &str,
 ) -> super::Built {
     let graph = regions(program);
-    let mut aot = Aot { program, graph: &graph, target, path };
-    aot.project_program(&graph, &ClosedWorld)
+    let aot = Aot { program, graph: &graph, target, path };
+    aot.project(&graph, Facts { global: &[CLOSED_WORLD], local: &[] })
 }
 
 struct Aot<'a> {
@@ -49,19 +38,9 @@ impl Projection for Aot<'_> {
     /// Why the projection refuses the program: the first row or fact it could not project.
     type Refusal = String;
 
-    fn project(&mut self, _rows: &Combinator, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
-        Err("a combinator alone is no closed program".into())
-    }
+    type Input = Program;
 
-    fn project_region(&mut self, _region: &Region, _facts: &impl quench_rows::projection::Facts) -> Result<Vec<u8>, String> {
-        Err("a region alone is no closed program".into())
-    }
-
-    fn project_program(
-        &mut self,
-        program: &Program,
-        facts: &impl quench_rows::projection::Facts,
-    ) -> Result<Vec<u8>, String> {
+    fn project(&self, program: &Program, facts: Facts<'_>) -> super::Built {
         if !facts.holds(CLOSED_WORLD) {
             return Err("an open world".into());
         }
@@ -91,7 +70,7 @@ fn region(program: &ResidualProgram, index: usize) -> Region {
         let rows = code[start..end]
             .iter()
             .map(|instruction| Combinator::leaf(RowRef::new(instruction.op() as u16, 0)))
-            .fold(Combinator::id(), Combinator::seq);
+            .rfold(Combinator::id(), |rest, row| Combinator::seq(row, rest));
         region.push(rows, edge(&code, end - 1, block_of));
     }
     region
