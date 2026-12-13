@@ -353,14 +353,7 @@ impl Value {
 
     #[inline(always)]
     pub(crate) fn is_tagged(self) -> bool {
-        Self::tagged_field((self.0 >> TAG_SHIFT) as u32)
-    }
-
-    /// Whether a tag field (`bits >> TAG_SHIFT`) lies in the tag range: one small range test.
-    #[inline(always)]
-    fn tagged_field(field: u32) -> bool {
-        field.wrapping_sub((FIRST_TAG >> TAG_SHIFT) as u32)
-            <= ((LAST_TAG - FIRST_TAG) >> TAG_SHIFT) as u32
+        !is_double_bits(self.0)
     }
 
 }

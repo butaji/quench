@@ -238,6 +238,48 @@ const _: () = assert!(NARROW_UPPER_WORDS[NARROW_HEAP_FAMILIES + 1] == TAG_NULL);
 const _: () =
     assert!(NARROW_UPPER_WORDS[DIRECT_OBJECT_NARROW_CODE as usize] == DIRECT_OBJECT_UPPER);
 
+/// The word of the int32 `value`: the int tag over its 32 bits (`Value::integer`).
+#[inline(always)]
+pub(crate) const fn int_bits(value: i32) -> u64 {
+    TAG_INT | value as u32 as u64
+}
+
+/// Whether `word` is an int32's: its tag field is the int tag's (a shift, so no 64-bit mask constant).
+#[inline(always)]
+pub(crate) const fn is_int_bits(word: u64) -> bool {
+    word >> TAG_SHIFT == TAG_INT >> TAG_SHIFT
+}
+
+/// Whether `word` is a double's: no tag claims it, its tag field outside the tag fields' one range (a shift and a
+/// 32-bit range test, no 64-bit constant).
+#[inline(always)]
+pub(crate) const fn is_double_bits(word: u64) -> bool {
+    ((word >> TAG_SHIFT) as u32).wrapping_sub(FIRST_TAG_FIELD as u32) > TAG_FIELD_SPAN as u32
+}
+
+/// The word of Number `value` (`Value::number`), with `integer` its truncation toward zero by the caller's own
+/// conversion (`cvttsd2si`, `fcvtzs`): any int32 whose conversion back differs from `value` where it has none.
+/// An int32 other than -0 takes the int tag, NaN the canonical NaN, any other double its own bits. The tests are
+/// ordered for the boxing's branches: a fraction leaves first, then NaN, then -0.
+#[inline(always)]
+pub(crate) fn number_bits(value: f64, integer: i32) -> u64 {
+    let back = integer as f64;
+    // Ordered and unequal (`fcmp one`): a non-integral double, never NaN. `!=` would be unordered-or-unequal
+    // (`fcmp une`) and store a NaN's own bits, which may be a tag word.
+    if back < value || back > value {
+        return value.to_bits();
+    }
+    if value.is_nan() {
+        core::hint::cold_path();
+        return CANONICAL_NAN;
+    }
+    // Integral; -0 (which equals +0) keeps its sign as a double.
+    if integer != 0 || value.to_bits() == 0 {
+        return int_bits(integer);
+    }
+    value.to_bits()
+}
+
 /// The encoding facts compiled code tests and builds values with (`Value::number`, `Value::is_tagged`).
 pub struct ValueLayout;
 

@@ -64,7 +64,7 @@ impl Emitter<'_> {
             Some(register) => Source::Register(register),
             None => {
                 let at = renamed.operand_c().constant_index()?;
-                Source::Constant(number_word((self.callee.numbers)(usize::from(at))?).to_bits())
+                Source::Constant(Value::number((self.callee.numbers)(usize::from(at))?).to_bits())
             }
         };
         Some(Decoded::heap(
@@ -141,7 +141,7 @@ impl Emitter<'_> {
             Some(register) => Source::Register(register),
             None => {
                 let index = renamed.operand_c().constant_index()?;
-                Source::Constant(number_word((self.callee.numbers)(usize::from(index))?).to_bits())
+                Source::Constant(Value::number((self.callee.numbers)(usize::from(index))?).to_bits())
             }
         };
         let fast = Heap::Staged(code);

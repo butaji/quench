@@ -26,7 +26,7 @@ use crate::staged::{
     Operation, PropertyFrame, Stage, Step, entry, lexical_read, step_names_of,
 };
 use crate::typed_ir::Representation;
-use crate::words::{HOLE_A, HOLE_B, S, hole64, is_double, is_int};
+use crate::words::{HOLE_A, HOLE_B, S, hole64, is_double_bits, is_int_bits};
 
 /// Bits in a method-cache bitset word, as a shift.
 
@@ -358,7 +358,7 @@ fn field_tables(s: &S) -> (u64, u64) {
 /// shape its entry holds. Nothing is written where it leaves.
 #[inline(always)]
 fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -> Option<()> {
-    if !(is_int(value) || is_double(value)) || (int && !is_int(value)) {
+    if !(is_int_bits(value) || is_double_bits(value)) || (int && !is_int_bits(value)) {
         return None;
     }
     let base = payload(s);

@@ -3,11 +3,7 @@
 //! Value representation only: what a Number operation computes is `staged::numeric`'s.
 
 use crate::layout::CALL_CONTEXT_ADAPTER_PAYLOAD;
-use crate::layout::words::{CANONICAL_NAN, FIRST_TAG_FIELD, INT_TAG, TAG_FIELD_SPAN, TAG_SHIFT};
 
-pub(crate) const FIRST_TAG: u64 = FIRST_TAG_FIELD << TAG_SHIFT;
-/// The tag fields are `TAG_FIELD_SPAN + 1` values from the first tag's field on.
-pub(crate) const TAG_SPAN: u64 = (TAG_FIELD_SPAN + 1) << TAG_SHIFT;
 pub(crate) const HIGH_SHIFT: u32 = 32;
 /// A word's size in bytes, and the width, shift and mask of a packed operand's field.
 pub(crate) const WORD_BYTES: usize = 8;
@@ -200,20 +196,8 @@ pub(crate) fn junk_f64() -> f64 {
     word
 }
 
-#[inline(always)]
-pub(crate) fn is_int(x: u64) -> bool {
-    x >> TAG_SHIFT == INT_TAG >> TAG_SHIFT
-}
-
-#[inline(always)]
-pub(crate) fn is_double(x: u64) -> bool {
-    x.wrapping_sub(FIRST_TAG) >= TAG_SPAN
-}
-
-#[inline(always)]
-pub(crate) fn int_word(v: i32) -> u64 {
-    u64::from(v as u32) | INT_TAG
-}
+// The tag tests and the int32 word are the encoding's own (`value_encoding`), which the runtime's `Value` reads too.
+pub(crate) use crate::layout::value_encoding::{int_bits, is_double_bits, is_int_bits};
 
 /// `bits`, held in an integer register the optimizer cannot see through: a Number constant made from it reaches its
 /// use as a move from that register (`movabs` + `movq`, `mov` + `fmov`), never as a constant-pool load, which a
@@ -250,18 +234,10 @@ pub(crate) fn truncate32(f: f64) -> i32 {
     out
 }
 
-/// `Value::number(f)`.
+/// `Value::number(f)`: the encoding's one rule (`value_encoding::number_bits`) over the stencils' truncation.
 #[inline(always)]
 pub(crate) fn canonical(f: f64) -> u64 {
-    let i = truncate32(f);
-    let back = i as f64;
-    if back.to_bits() == f.to_bits() {
-        int_word(i)
-    } else if f.is_nan() {
-        CANONICAL_NAN
-    } else {
-        f.to_bits()
-    }
+    crate::layout::value_encoding::number_bits(f, truncate32(f))
 }
 
 /// The machine word at `base + offset`, a layout offset of a live record or of the dispatch payload.

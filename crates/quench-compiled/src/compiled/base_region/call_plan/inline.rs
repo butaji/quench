@@ -317,16 +317,6 @@ fn reads_plain_receiver(instruction: WideInstruction) -> bool {
             || matches!(instruction.field_lookup(), Some(FieldLookup::Atom { .. })))
 }
 
-/// The tagged word of Number `value` as a constant operand: an int32 word where it is one (not `-0`), else a double.
-fn number_word(value: f64) -> Value {
-    let int = value as i32;
-    if f64::from(int) == value && !(value == 0.0 && value.is_sign_negative()) {
-        Value::integer(int)
-    } else {
-        Value::number(value)
-    }
-}
-
 /// Whether `row` reads the register it writes.
 fn rereads(row: &Decoded) -> bool {
     [row.a, row.b]
