@@ -1,5 +1,6 @@
 //! Value-word reads every tier shares: which heap family a value names.
 
+use super::machine::Staged;
 use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::narrow::UPPER_WORD;

@@ -1,6 +1,7 @@
 //! The code unit of a flat string at an index, as a staged read of its units: the one read the interpreter's string
 //! builtins (`builtins::char_code_at`, `char_at_ascii`) and the b-jit's string rows (`heap_rows`) both run.
 
+use super::machine::Staged;
 use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::region::Region;

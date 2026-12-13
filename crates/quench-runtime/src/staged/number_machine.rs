@@ -4,6 +4,7 @@
 //! (`vm/compiled/emit_machine`). A Number is a binary64 word, or an int32 word where `Domain`
 //! says so.
 
+use super::machine::Staged;
 use super::machine::{Binary, Lane, MachineAccess, MachineScalar, Relation, Unary};
 use super::Domain;
 
@@ -31,7 +32,7 @@ pub fn number_relation<M: MachineScalar>(
         NumberRelation::GreaterThan => (Relation::SignedGreater, Relation::FloatGreater),
         NumberRelation::GreaterEqual => (Relation::SignedGreaterEqual, Relation::FloatGreaterEqual),
     };
-    machine.raw_compare(Staged::WITNESS, 
+    machine.raw_compare(Staged::WITNESS,
         match domain {
             Domain::Int32 => integer,
             Domain::Float64 => float,
@@ -148,7 +149,7 @@ pub fn integral_remainder_operands<M: MachineScalar>(
         let back = machine.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), integer);
         let exact = machine.raw_compare(Staged::WITNESS, Relation::FloatEqual, back, value);
         let shifted = machine.raw_binary_imm(Staged::WITNESS, Binary::Add, integer, limit);
-        let small = machine.raw_compare_imm(Staged::WITNESS, 
+        let small = machine.raw_compare_imm(Staged::WITNESS,
             Relation::UnsignedLessEqual,
             shifted,
             UNSIGNED_RANGE_FACTOR * limit,
@@ -187,7 +188,7 @@ pub fn float_remainder<M: MachineAccess>(
     left: M::Word,
     right: M::Word,
 ) -> M::Word {
-    machine.call_leaf_lanes(
+    machine.call_leaf_lanes(Staged::WITNESS,
         super::machine::RuntimeSlowPath::NumberRemainder,
         (REMAINDER_PARAMETERS.as_slice(), Lane::F64),
         &[left, right],

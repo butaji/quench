@@ -1,5 +1,6 @@
 //! ToInt32 of a binary64 word, the one home of the conversion the residual and closed code emit: an exact
 //! truncation where the magnitude lies inside the exact I64 range, else the modular conversion.
+use super::machine::Staged;
 use super::machine::{Binary, Lane, MachineFlow, MachineScalar, Relation, Unary};
 use crate::number_format::{FRACTION_BITS, FRACTION_MASK, HIDDEN_BIT};
 
@@ -19,7 +20,7 @@ const LOW_WORD_BITS: i64 = i32::BITS as i64;
 #[inline(always)]
 pub fn truncate_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Word, M::Word) {
     let magnitude = machine.raw_unary(Staged::WITNESS, Unary::FloatAbsolute, number);
-    let bound = machine.raw_const(Staged::WITNESS, 
+    let bound = machine.raw_const(Staged::WITNESS,
         Lane::F64,
         crate::value::EXACT_I64_TRUNCATION_LIMIT.to_bits() as i64,
     );
@@ -65,17 +66,17 @@ pub fn truncated_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> M:
 pub fn int32_of_double<M: MachineFlow>(machine: &mut M, number: M::Word) -> M::Word {
     let (small, exact) = truncate_int32(machine, number);
     let (exact_block, modular_block, join) = (
-        machine.new_block(),
-        machine.new_block(),
-        machine.new_block(),
+        machine.new_block(Staged::WITNESS),
+        machine.new_block(Staged::WITNESS),
+        machine.new_block(Staged::WITNESS),
     );
-    let word = machine.block_parameter(join, Lane::I32);
-    machine.branch_if(exact, (exact_block, &[]), (modular_block, &[]));
-    machine.enter(exact_block);
-    machine.goto(join, &[small]);
-    machine.enter(modular_block);
+    let word = machine.block_parameter(Staged::WITNESS, join, Lane::I32);
+    machine.branch_if(Staged::WITNESS, exact, (exact_block, &[]), (modular_block, &[]));
+    machine.enter(Staged::WITNESS, exact_block);
+    machine.goto(Staged::WITNESS, join, &[small]);
+    machine.enter(Staged::WITNESS, modular_block);
     let large = modular_int32(machine, number);
-    machine.goto(join, &[large]);
-    machine.enter(join);
+    machine.goto(Staged::WITNESS, join, &[large]);
+    machine.enter(Staged::WITNESS, join);
     word
 }

@@ -1,6 +1,7 @@
 //! Int32 and Float64 proofs read from a machine word: the interpreter's checked forms, the pair and
 //! exact conversions a stencil or a specializer takes.
 
+use super::super::machine::Staged;
 use super::*;
 
 #[cfg(not(stencil_build))]

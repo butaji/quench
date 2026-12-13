@@ -1,6 +1,7 @@
 //! `MatchStage` on the emitter: the matcher's operations of `quench_regexp::backtrack::matcher`
 //! as Cranelift IR over an ASCII subject. A position or unit is an `i64` value, a flag an `i8`
 //! one, and a guarded operation a pair of blocks that join on the flag.
+use crate::staged::machine::Staged;
 use super::{Emit, RegexpMachine};
 use crate::staged::machine::{Binary, Extend, Lane, Relation};
 use quench_regexp::backtrack::UnitTest;
@@ -111,7 +112,7 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
     /// The complement of a comparison is the opposite comparison, which a branch fuses with.
     fn not(&mut self, flag: M::Word) -> M::Word {
         self.b
-            .compare_complement(flag)
+            .compare_complement(Staged::WITNESS, flag)
             .unwrap_or_else(|| self.b.raw_binary_imm(Staged::WITNESS, Binary::Xor, flag, 1))
     }
 
@@ -120,25 +121,25 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
     }
 
     fn guarded(&mut self, condition: M::Word, then: impl FnOnce(&mut Self) -> M::Word) -> M::Word {
-        let (run, done) = (self.b.new_block(), self.b.new_block());
-        let outcome = self.b.block_parameter(done, Lane::I8);
+        let (run, done) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
+        let outcome = self.b.block_parameter(Staged::WITNESS, done, Lane::I8);
         let none = self.b.raw_const(Staged::WITNESS, Lane::I8, 0);
-        self.b.branch_if(condition, (run, &[]), (done, &[none]));
-        self.b.enter_open(run);
+        self.b.branch_if(Staged::WITNESS, condition, (run, &[]), (done, &[none]));
+        self.b.enter_open(Staged::WITNESS, run);
         let held = then(self);
-        self.b.goto(done, &[held]);
-        self.b.enter_open(done);
+        self.b.goto(Staged::WITNESS, done, &[held]);
+        self.b.enter_open(Staged::WITNESS, done);
         outcome
     }
 
     fn or_else(&mut self, first: M::Word, otherwise: impl FnOnce(&mut Self) -> M::Word) -> M::Word {
-        let (probe, done) = (self.b.new_block(), self.b.new_block());
-        let outcome = self.b.block_parameter(done, Lane::I8);
-        self.b.branch_if(first, (done, &[first]), (probe, &[]));
-        self.b.enter_open(probe);
+        let (probe, done) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
+        let outcome = self.b.block_parameter(Staged::WITNESS, done, Lane::I8);
+        self.b.branch_if(Staged::WITNESS, first, (done, &[first]), (probe, &[]));
+        self.b.enter_open(Staged::WITNESS, probe);
         let held = otherwise(self);
-        self.b.goto(done, &[held]);
-        self.b.enter_open(done);
+        self.b.goto(Staged::WITNESS, done, &[held]);
+        self.b.enter_open(Staged::WITNESS, done);
         outcome
     }
 }

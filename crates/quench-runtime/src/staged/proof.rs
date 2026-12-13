@@ -10,6 +10,7 @@
 //!   No test runs, and none is needed: the fact is the proof.
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
+use super::machine::Staged;
 use super::{FactEdge, NumericStage, Stage};
 use crate::typed_ir::{Representation, Type};
 
@@ -236,7 +237,7 @@ impl<W: Copy> Float64<W> {
     /// The binary64 a signed 64-bit integer word converts to (every such word is a Number).
     #[inline]
     pub fn of_long<S: super::machine::MachineScalar<Word = W>>(stage: &mut S, word: W) -> Self {
-        Float64(stage.raw_unary(Staged::WITNESS, 
+        Float64(stage.raw_unary(Staged::WITNESS,
             super::machine::Unary::FromSigned(super::machine::Lane::F64),
             word,
         ))

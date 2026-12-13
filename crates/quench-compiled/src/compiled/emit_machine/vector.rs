@@ -1,6 +1,7 @@
 //! The vector family of the specializer's machine: `MachineVector` as Cranelift vector
 //! instructions; a vector loads and stores as `Lane::V128` (`MachineAccess`). A vector shift reduces its count modulo the lane width, as Wasm does.
 
+use quench_runtime::staged::machine::Staged;
 use super::super::{Emitter, Kind, VECTOR_IR};
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use quench_runtime::WasmType;
@@ -53,12 +54,12 @@ impl Emitter<'_, '_> {
 
 impl MachineVector for Emitter<'_, '_> {
     fn operation_in_lane(
-        &mut self,
+        &mut self, staged: Staged,
         native: Native,
         left: ir::Value,
         right: Option<ir::Value>,
     ) -> ir::Value {
-        let left = self.vector_view(native.lanes, left);
+        let left = self.vector_view(staged, native.lanes, left);
         match (native.op, right) {
             (NativeOp::Not, _) => self.body.core.builder.ins().bnot(left),
             (
@@ -66,14 +67,14 @@ impl MachineVector for Emitter<'_, '_> {
                 Some(count),
             ) => self.shift_in_lane(native.op, left, count),
             (op, Some(right)) => {
-                let right = self.vector_view(native.lanes, right);
+                let right = self.vector_view(staged, native.lanes, right);
                 self.binary_in_lane(op, left, right)
             }
             (op, None) => unreachable!("{op:?} takes a second operand"),
         }
     }
 
-    fn vector_view(&mut self, shape: Lanes, value: ir::Value) -> ir::Value {
+    fn vector_view(&mut self, _staged: Staged, shape: Lanes, value: ir::Value) -> ir::Value {
         let ty = type_in_lane(shape);
         if self.body.core.builder.func.dfg.value_type(value) == ty {
             return value;
@@ -82,7 +83,7 @@ impl MachineVector for Emitter<'_, '_> {
         self.body.core.builder.ins().bitcast(ty, flags, value)
     }
 
-    fn vector_immediate(&mut self, bits: u128) -> ir::Value {
+    fn vector_immediate(&mut self, _staged: Staged, bits: u128) -> ir::Value {
         let constant = self
             .body
             .core
@@ -95,7 +96,7 @@ impl MachineVector for Emitter<'_, '_> {
     }
 
     fn vector_shuffle_lanes(
-        &mut self,
+        &mut self, _staged: Staged,
         lanes: [u8; V128_BYTES],
         left: ir::Value,
         right: ir::Value,
@@ -111,12 +112,12 @@ impl MachineVector for Emitter<'_, '_> {
         self.body.core.builder.ins().shuffle(left, right, mask)
     }
 
-    fn spill_operand(&mut self, slot: ir::StackSlot, at: usize, value: ir::Value) {
+    fn spill_operand(&mut self, staged: Staged, slot: ir::StackSlot, at: usize, value: ir::Value) {
         let word = types::I64.bytes();
         let offset = (at as u32 * word) as i32;
         let ty = self.body.core.builder.func.dfg.value_type(value);
         let (low, high) = if ty.is_vector() {
-            let value = self.vector_view(Lanes::I64x2, value);
+            let value = self.vector_view(staged, Lanes::I64x2, value);
             let builder = &mut self.body.core.builder;
             (
                 builder.ins().extractlane(value, 0),
@@ -138,7 +139,7 @@ impl MachineVector for Emitter<'_, '_> {
             .stack_store(types::I64, high, slot, offset + word as i32);
     }
 
-    fn reload_result(&mut self, slot: ir::StackSlot, at: usize, ty: WasmType) -> ir::Value {
+    fn reload_result(&mut self, _staged: Staged, slot: ir::StackSlot, at: usize, ty: WasmType) -> ir::Value {
         let result = (at as u32 * types::I64.bytes()) as i32;
         let builder = &mut self.body.core.builder;
         if ty == WasmType::V128 {

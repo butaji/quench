@@ -3,6 +3,7 @@
 //! written over the operators (traps, their order, NaN canonicalization) is the interpreter's
 //! (`staged::wasm`, `staged::wasm_float`); this file only says what one operator is on the machine.
 
+use quench_runtime::staged::machine::Staged;
 use super::super::{Emitter, scalar_ir};
 use super::{Builds, machine_type, of_in_lane};
 use cranelift_codegen::ir::{
@@ -383,26 +384,26 @@ fn float_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value
 }
 
 crate::compiled::emit_machine::for_each_builder!(MachineScalar {
-    fn raw_lane(&mut self, value: ir::Value) -> Lane {
+    fn raw_lane(&mut self, _staged: Staged, value: ir::Value) -> Lane {
         of_in_lane(self.function_builder().func.dfg.value_type(value))
     }
-    fn raw_const(&mut self, lane: Lane, bits: i64) -> ir::Value { constant(self.function_builder(), lane, bits) }
-    fn raw_binary(&mut self, operation: Binary, a: ir::Value, b: ir::Value) -> ir::Value {
+    fn raw_const(&mut self, _staged: Staged, lane: Lane, bits: i64) -> ir::Value { constant(self.function_builder(), lane, bits) }
+    fn raw_binary(&mut self, _staged: Staged, operation: Binary, a: ir::Value, b: ir::Value) -> ir::Value {
         binary(self.function_builder(), operation, a, b)
     }
-    fn raw_binary_overflow(&mut self, operation: Binary, a: ir::Value, b: ir::Value) -> (ir::Value, ir::Value) {
+    fn raw_binary_overflow(&mut self, _staged: Staged, operation: Binary, a: ir::Value, b: ir::Value) -> (ir::Value, ir::Value) {
         overflowing(self.function_builder(), operation, a, b)
     }
-    fn raw_compare(&mut self, relation: Relation, a: ir::Value, b: ir::Value) -> ir::Value {
+    fn raw_compare(&mut self, _staged: Staged, relation: Relation, a: ir::Value, b: ir::Value) -> ir::Value {
         compare(self.function_builder(), relation, a, b)
     }
-    fn raw_compare_imm(&mut self, relation: Relation, a: ir::Value, bits: i64) -> ir::Value {
+    fn raw_compare_imm(&mut self, _staged: Staged, relation: Relation, a: ir::Value, bits: i64) -> ir::Value {
         compare_imm(self.function_builder(), relation, a, bits)
     }
     /// The immediate forms, as `Stage::add_imm` and its siblings: a constant an operand of the
     /// instruction, where the trait's default materializes a register holding it. A power-of-two
     /// product is a shift, which the backend folds into the addressing of the access it feeds.
-    fn raw_binary_imm(&mut self, operation: Binary, a: ir::Value, bits: i64) -> ir::Value {
+    fn raw_binary_imm(&mut self, staged: Staged, operation: Binary, a: ir::Value, bits: i64) -> ir::Value {
         let ins = self.function_builder().ins();
         match operation {
             Binary::Add => ins.iadd_imm_s(a, bits),
@@ -417,16 +418,16 @@ crate::compiled::emit_machine::for_each_builder!(MachineScalar {
             Binary::Or => ins.bor_imm_s(a, bits),
             Binary::Xor => ins.bxor_imm_s(a, bits),
             _ => {
-                let lane = self.raw_lane(a);
-                let b = self.raw_const(lane, bits);
-                self.raw_binary(operation, a, b)
+                let lane = self.raw_lane(staged, a);
+                let b = self.raw_const(staged, lane, bits);
+                self.raw_binary(staged, operation, a, b)
             }
         }
     }
-    fn raw_select(&mut self, cond: ir::Value, then: ir::Value, otherwise: ir::Value) -> ir::Value {
+    fn raw_select(&mut self, _staged: Staged, cond: ir::Value, then: ir::Value, otherwise: ir::Value) -> ir::Value {
         self.function_builder().ins().select(cond, then, otherwise)
     }
-    fn raw_unary(&mut self, operation: Unary, a: ir::Value) -> ir::Value {
+    fn raw_unary(&mut self, _staged: Staged, operation: Unary, a: ir::Value) -> ir::Value {
         unary(self.function_builder(), operation, a)
     }
 });

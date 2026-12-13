@@ -98,7 +98,6 @@ pub struct Staged(());
 
 impl Staged {
     /// The witness, for the staged rules alone.
-    #[allow(dead_code)]
     pub(crate) const WITNESS: Staged = Staged(());
 }
 
@@ -341,7 +340,7 @@ pub trait MachineVariables: Machine {
     fn define_variable(&mut self, staged: Staged, variable: Self::Variable, value: Self::Word);
     fn read_variable(&mut self, staged: Staged, variable: Self::Variable) -> Self::Word;
     /// The opposite comparison where `flag` is an integer comparison this machine emitted; `None` otherwise.
-    fn compare_complement(&mut self, staged: Staged, _flag: Self::Word) -> Option<Self::Word> {
+    fn compare_complement(&mut self, _staged: Staged, _flag: Self::Word) -> Option<Self::Word> {
         None
     }
 }

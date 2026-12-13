@@ -11,6 +11,7 @@
 //! - a string value is its address plus `STRING_TAG`, inside its length word;
 //! - `null` is 0, `undefined` the residual's absent object word (`closed_code::UNDEFINED_WORD`), `false` and `true` `FALSE_WORD` and `TRUE_WORD`: constants below
 //!   `SMALL_WORDS`, which no address reaches (the first page is never mapped).
+use super::machine::Staged;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use crate::value::ValueLayout;
 
