@@ -2,13 +2,6 @@
 
 use super::*;
 
-// The boxes `emit_js_box_number` made while a lowering records them (`record_boxed_numbers`):
-// each tagged result with the binary64 word it boxed, which dominates it. A lowering that reads
-// the Number back takes that word (`State::proofs.numbers`) instead of unboxing.
-thread_local! {
-    static BOXED_NUMBERS: std::cell::RefCell<Option<Vec<(ir::Value, quench_runtime::staged::Float64<ir::Value>)>>> = const { std::cell::RefCell::new(None) };
-}
-
 /// Encode a Number result with `Value::number`'s integer, double and NaN
 /// representations. A double with a fraction is its own bits, after one compare
 /// with its truncation; a whole, signed-zero or NaN result takes the cold encoding.
@@ -16,28 +9,7 @@ pub(crate) fn emit_js_box_number(
     builder: &mut FunctionBuilder<'_>,
     proof: quench_runtime::staged::Float64<ir::Value>,
 ) -> ir::Value {
-    let number = proof.word();
-    let recording = BOXED_NUMBERS.with(|boxed| boxed.borrow().is_some());
-    if !recording {
-        return emit_js_box_number_word(builder, number);
-    }
-    // A recorded box is pure (no branch), so a lowering that reads the Number back leaves it
-    // unread and it folds away.
-    let result = emit_js_box_number_pure(builder, number);
-    BOXED_NUMBERS.with(|boxed| {
-        if let Some(boxed) = boxed.borrow_mut().as_mut() {
-            boxed.push((result, proof));
-        }
-    });
-    result
-}
-
-/// `emit_js_box_number` with no branch: the integer, double and NaN encodings, selected.
-pub(super) fn emit_js_box_number_pure(
-    builder: &mut FunctionBuilder<'_>,
-    number: ir::Value,
-) -> ir::Value {
-    quench_runtime::staged::value::number_word(&mut object_slots::emit(builder), number)
+    emit_js_box_number_word(builder, proof.word())
 }
 
 pub(super) fn emit_js_box_number_word(

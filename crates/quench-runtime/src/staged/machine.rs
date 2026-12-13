@@ -206,14 +206,7 @@ pub trait MachineAccess: MachineScalar {
     ) -> Self::Word;
     /// The entry of the slow path `leaf` as a call target.
     fn slow_path_target(&mut self, leaf: impl SlowPath) -> CallTarget<Self::Word> {
-        match self.slow_path_symbol(leaf.address()) {
-            Some(symbol) => CallTarget(self.symbol_address(symbol)),
-            None => CallTarget(self.raw_const(Lane::I64, leaf.address() as i64)),
-        }
-    }
-    /// The linked symbol code that holds no process address calls the slow path at `address` by.
-    fn slow_path_symbol(&mut self, _address: usize) -> Option<Self::Symbol> {
-        None
+        CallTarget(self.raw_const(Lane::I64, leaf.address() as i64))
     }
     /// The call target `source` declares, the word `offset` bytes from `base`. With `slow_path_target`
     /// and `symbol_target`, the only ways to a target: the machine makes the read, so no other word is one.
