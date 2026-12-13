@@ -5,9 +5,9 @@ use quench_runtime::tier_surface::EnvironmentSlots;
 
 use crate::compiled::lane_interface::{
     LaneView, ScriptCallTarget, SkippedForwarder, body_tier_in_lane,
-    holding_construct_plan, site_targets_in_lane, ThisBinding,
+    site_targets_in_lane, ThisBinding,
 };
-use crate::compiled::lane_words::{capture_reads, capture_stores};
+use crate::compiled::lane_words::{capture_reads, capture_stores, holding_construct_plan};
 use quench_runtime::bytecode::ImmediateLayout;
 pub(crate) use quench_runtime::vm::engine_types::DirectCallee;
 

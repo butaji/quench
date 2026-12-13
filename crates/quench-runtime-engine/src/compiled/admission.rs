@@ -222,7 +222,7 @@ pub(crate) struct RecordPlan {
 pub(crate) fn record_plan(tiers_run: bool) -> RecordPlan {
     RecordPlan {
         loop_sites: tiers_run,
-        speculates: crate::compiled::lane_interface::speculation_allowed(),
+        speculates: crate::compiled::lane_words::speculation_allowed(),
     }
 }
 
@@ -232,7 +232,7 @@ pub(crate) fn record_plan(tiers_run: bool) -> RecordPlan {
 /// retirement (a widened stencil row, a Cranelift float increment), so the records reading it take their checked forms first.
 #[inline(always)]
 pub(crate) fn retire_after_native(vm: &quench_runtime::vm::Vm, handed: impl FnOnce() -> bool) {
-    if crate::compiled::lane_interface::speculation_allowed() && handed() {
+    if crate::compiled::lane_words::speculation_allowed() && handed() {
         vm.retire_int_speculation();
     }
 }

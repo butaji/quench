@@ -24,19 +24,17 @@ pub(crate) use crate::dispatch_fast::loop_kernel::{LoopKernel, enter_kernel, ker
 
 // Calls: targets, bodies, construct plans and this-trust.
 pub(crate) use crate::dispatch_fast::call_body_forms::leaf_body;
-pub(crate) use crate::dispatch_fast::construct_plan::holding_construct_plan;
 pub(crate) use crate::dispatch_fast::{
     body_tier_in_lane, refuse_direct_calls_in_leaf, retire_this_trust,
     site_targets_in_lane,
 };
 
 // Facts the planners read from the lane: operand kinds, rows it covers, natives it runs in place.
-pub(crate) use crate::dispatch_fast::family_helpers::{admits as family_admits, covers as family_covers};
-pub(crate) use crate::dispatch_fast::int_kinds::speculation_allowed;
+pub(crate) use crate::dispatch_fast::family_helpers::admits as family_admits;
 pub(crate) use crate::dispatch_fast::lane_body_stats::{Miss, miss};
 pub(crate) use crate::dispatch_fast::{
-    fields_fit_in_lane, in_place_in_lane, in_place_in_loop,
-    memory_register, typed_element_kind,
+    in_place_in_lane, in_place_in_loop,
+    typed_element_kind,
 };
 
 // Types the runtime defines and the lane uses too, named at their home.
