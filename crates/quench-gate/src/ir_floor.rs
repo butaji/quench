@@ -1,6 +1,6 @@
 //! The C floor of the ir-budget step: C-shaped code runs as C. The interpreter may spend on an
 //! op only its C twin's instructions plus a fixed dispatch and decode allowance per record it
-//! dispatches (`DISPATCH_ALLOWANCE`); every instruction above that floor is waste, and the report
+//! dispatches (`crate::cost_law::DISPATCH`); every instruction above that floor is waste, and the report
 //! names the layer that owns it. The JIT tiers' target is the op's budget in `ir_budget.txt`
 //! (C parity: max(C + 1, 1.25x C), the same budget the interpreter rows are held to); their ceilings ratchet toward it.
 //!
@@ -18,9 +18,6 @@ use crate::ir_budget::SAME_COUNT;
 use crate::ir_budget::SAME_FRACTION;
 
 pub const FLOORS: &str = "crates/quench-tier-corpus/ir_floor.txt";
-/// Instructions per dispatched record the interpreter may add to C: the next record's handler
-/// load and jump (2) and its operands' decode and register-file reads and write (4).
-pub const DISPATCH_ALLOWANCE: f64 = 6.0;
 /// A records count within this of its recorded value is the same count.
 const SAME_RECORDS: f64 = 0.5;
 /// The scale a ratcheted count rounds to: one decimal place.
@@ -176,7 +173,7 @@ pub fn interpreter(
         let floor_row = floors.entry(op.name.to_owned()).or_default();
         let measured = (op.records * TENTHS).round() / TENTHS;
         let records = settle_records(floor_row, op, measured, every_op, &mut grown);
-        let floor = c + records * DISPATCH_ALLOWANCE;
+        let floor = c + records * crate::cost_law::DISPATCH;
         let waste = (op.count - floor).max(0.0);
         total += op.count;
         waste_total += waste;
@@ -192,7 +189,8 @@ pub fn interpreter(
         "op", "Ir/iter", "C", "records", "floor", "waste", "x", "owner", "largest handler"
     );
     let summary = format!(
-        "C floor: interpreter = C + records x {DISPATCH_ALLOWANCE} (dispatch and decode); {waste_total:.0} of {total:.0} Ir/iter summed over ops is above it"
+        "C floor: interpreter = C + records x {} (dispatch and decode); {waste_total:.0} of {total:.0} Ir/iter summed over ops is above it",
+        crate::cost_law::DISPATCH
     );
     (table_text(summary, head, rows), grown)
 }

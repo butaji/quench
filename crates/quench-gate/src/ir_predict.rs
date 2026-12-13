@@ -165,7 +165,7 @@ fn correlation(pairs: &[(f64, f64)]) -> Option<f64> {
 fn line(joined: &Joined<'_>) -> String {
     let number =
         |value: Option<f64>| value.map_or_else(|| "-".to_owned(), |value| format!("{value:.1}"));
-    let bound = joined.c.map(c_bound::bound);
+    let bound = joined.c.map(crate::cost_law::row_bound);
     let verdict = match bound {
         Some(bound) if joined.predicted > bound => "over",
         Some(_) => "within",
@@ -192,7 +192,7 @@ fn report(joined: &[Joined<'_>], unpredicted: &[&str]) -> String {
         .filter(|joined| {
             joined
                 .c
-                .is_some_and(|c| joined.predicted > c_bound::bound(c))
+                .is_some_and(|c| joined.predicted > crate::cost_law::row_bound(c))
         })
         .count();
     let pairs: Vec<(f64, f64)> = joined
