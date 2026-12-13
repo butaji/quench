@@ -43,15 +43,13 @@ pub(crate) fn view_in_lane<'a>(
         kind,
         live,
         sites,
-        crate::compiled::admission::record_plan(
-            vm.tier_may_run(crate::compiled::admission::Tier::ANY),
-        ),
+        crate::compiled::admission::record_plan(),
         vm.programs.reports_on_drop(),
         vm.execution.proper_tail_calls,
         vm.programs.tiers(),
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
-    if image && !vm.execution.mode.allows_dynamic_execution() {
+    if image && !vm.execution.interprets() {
         view.admit_every_record();
     }
     view

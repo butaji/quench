@@ -29,7 +29,7 @@ impl Vm {
         lane: bool,
     ) -> GeneralCodeCursor {
         let function_code = program.function(function as usize);
-        let interprets = self.execution.mode.allows_dynamic_execution();
+        let interprets = self.execution.interprets();
         let admitted = lane && self.admits_in_lane(program_id, program);
         let view = if admitted {
             self.entry_lane_view(program_id, function)

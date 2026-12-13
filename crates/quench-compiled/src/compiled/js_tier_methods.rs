@@ -5,10 +5,10 @@ use super::*;
 #[quench_macros::ext(CompiledJsTierVm)]
 impl Vm {
     pub fn set_execution_mode(&mut self, mode: ExecutionMode) {
-        self.execution.mode = mode;
+        self.execution.set_mode(mode);
         #[cfg(feature = "jit")]
         crate::regexp_native::enable(
-            mode.runs_native(),
+            self.execution.runs_native(),
             (
                 self.programs.tiers().regexp_stitch_runs(),
                 self.programs.tiers().regexp_native_runs,
@@ -36,7 +36,7 @@ impl Vm {
     }
 
     pub fn execution_mode(&self) -> ExecutionMode {
-        self.execution.mode
+        self.execution.mode()
     }
 
     /// Whether the entry paths claim `function`: a numeric candidate that pays for a native
@@ -284,9 +284,6 @@ impl Vm {
         program: &ResidualProgram,
         frame: usize,
     ) -> Option<usize> {
-        if !self.execution.mode.compiles() {
-            return None;
-        }
         if std::mem::take(&mut self.frames[frame].js_jit_skip_entry_once) {
             return None;
         }

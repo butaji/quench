@@ -190,20 +190,9 @@ pub const fn leaf_binary_operation(op: Op) -> bool {
 /// `*Raw` Wasm classes, `compile::liveness::raw_webs`, and a raw i64 return). Its row reads and
 /// writes those registers as they are (`WasmFrame::raw_read`, `WasmFrame::raw_write`): no tag check and
 /// no boxing, so a word a tag claims is an ordinary operand.
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the opcode's class to decide raw machine words for i64 and f64 operands, instead of asking the row.
-// Delete by: a raw representation flag on the staged row, set at decode (staged/decode.rs), should replace this class test.
 #[inline]
 pub const fn raw_representation(op: Op) -> bool {
-    matches!(
-        op.class(),
-        crate::bytecode::Class::WasmI64BinaryRaw
-            | crate::bytecode::Class::WasmI64BinaryImmediateRaw
-            | crate::bytecode::Class::WasmI64UnaryRaw
-            | crate::bytecode::Class::WasmFloatBinary64Raw
-            | crate::bytecode::Class::WasmFloatUnary64Raw
-            | crate::bytecode::Class::WasmReturn64
-    )
+    op.holds_raw_words()
 }
 /// Computes a Wasm f64 unary operator (`WasmF64Unary`).
 #[inline]
@@ -381,24 +370,12 @@ pub const fn jump_family(op: Op) -> bool {
     matches!(op.class(), crate::bytecode::Class::Jump)
 }
 /// The local read family (`Class::LoadLocal`, `Class::LoadLocalPlain`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the opcode's class to group the local read rows, a family test the row should answer for itself.
-// Delete by: a local read query on the staged row (staged/effects.rs) should answer this, so the class test is removed.
 #[inline]
 pub const fn local_read_family(op: Op) -> bool {
-    matches!(
-        op.class(),
-        crate::bytecode::Class::LoadLocal | crate::bytecode::Class::LoadLocalPlain
-    )
+    op.loads_frame_local()
 }
 /// The Wasm register-fill and instance-binding family (`Class::WasmFillRegisters`, `Class::WasmInstanceBinding`).
-// HAND-WRITTEN [dispatches per opcode or row]
-// Why: tests the opcode's class to group the register-fill and instance-binding rows by hand.
-// Delete by: the staged row's setup role (staged/wasm_operation.rs) should answer this, replacing the family class test.
 #[inline]
 pub const fn wasm_setup_family(op: Op) -> bool {
-    matches!(
-        op.class(),
-        crate::bytecode::Class::WasmFillRegisters | crate::bytecode::Class::WasmInstanceBinding
-    )
+    op.is_wasm_setup()
 }
