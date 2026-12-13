@@ -3,6 +3,7 @@
 use super::super::super::run::safe_int32;
 use super::part::Part;
 use super::*;
+use quench_runtime::staged::int_math::{int_add, int_multiply};
 
 impl Chain {
     /// The chunk's value of an integer chain from `entry` (`run_wrap`): the composed pair of the
@@ -221,7 +222,7 @@ fn sequence<const WRITE: bool>(
     unsigned: bool,
 ) -> i32 {
     for (k, slot) in out.iter_mut().enumerate().take(len) {
-        value = last(value.wrapping_mul(a(k)).wrapping_add(b(k)), k);
+        value = last(int_add(int_multiply(value, a(k)), b(k)), k);
         if WRITE {
             *slot = word_number(value, unsigned);
         }
@@ -268,8 +269,8 @@ fn scale_by_column(
         .zip(b_column.iter_mut())
         .zip(x.iter())
         .for_each(|((a, b), &x)| {
-            *a = a.wrapping_mul(x);
-            *b = b.wrapping_mul(x);
+            *a = int_multiply(*a, x);
+            *b = int_multiply(*b, x);
         });
     (Part::Column, Part::Column)
 }
