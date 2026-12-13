@@ -22,7 +22,7 @@ use quench_layers::engine::closed_code::frontend::{
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
-    Op, Operand, Register, WideInstruction, falls_into_next, for_each_instruction_successor,
+    Operand, Register, WideInstruction, falls_into_next, for_each_instruction_successor,
 };
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged;
@@ -78,10 +78,10 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Regist
         });
         if let Some(slot) = defined {
             let at = usize::from(register);
-            let op = Op::NAMES[instruction.op() as usize];
+            let op = instruction.op();
             let rep =
-                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op}: {why}"))?;
-            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
+                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
+            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op:?}: {why}"))?;
         }
     }
     let wraps = match function.handlers.is_empty() {
@@ -313,7 +313,7 @@ impl Definer<'_, '_, '_> {
                 continue;
             };
             open = self.instruction(pc, instruction, before).map_err(|why| {
-                format!("pc {pc} {}: {why}", Op::NAMES[instruction.op() as usize])
+                format!("pc {pc} {:?}: {why}", instruction.op())
             })?;
         }
         if open {
