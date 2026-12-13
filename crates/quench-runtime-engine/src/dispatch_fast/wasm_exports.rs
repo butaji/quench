@@ -36,7 +36,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     fn admits(&mut self) -> bool {
         // SAFETY: a call's primitives run with its record.
         let (cx, i) = (self.cx, unsafe { &*self.i });
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = i.returns_from_frame();
         (unsafe { (*cx).script_calls }) && (!returns || returning_call_admitted(cx))
     }
     #[inline(always)]
@@ -105,7 +105,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         let Some((program, function, env, ref encoded, result)) = self.call else {
             unreachable!("the call resolved its export")
         };
-        let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let returns = i.returns_from_frame();
         let (caller, call_pc) = note_export_call_site(vm, cx, ip);
         // The callee runs in its own program, which its frame belongs to and the loop's executing
         // one sets aside as a frame call into another program does (`push_frame_call_in_lane`).

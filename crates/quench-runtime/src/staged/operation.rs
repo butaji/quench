@@ -317,10 +317,3 @@ const MAX_FIELD_CACHE_SITES: usize = 3;
 #[cfg(not(stencil_build))]
 pub type FieldCacheSites = smallvec::SmallVec<[(u16, bool); MAX_FIELD_CACHE_SITES]>;
 
-// Queries the runtime's profile and VM ask of the rows.
-#[cfg(not(stencil_build))]
-impl Operation<u64, ()> {
-    /// The row that completes the activation (`Return`). `decode_flow` decodes it as its fallback arm
-    /// (`Self::Return`, `invoke::ret`); the profile's tests name a second physical row by it.
-    pub const RETURN_ROW: u16 = Op::Return as u16;
-}

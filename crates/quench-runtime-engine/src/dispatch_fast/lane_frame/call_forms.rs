@@ -225,7 +225,7 @@ fn entered_body_of<'a>(
     target: &'a ScriptCallTarget,
     i: &LaneInstruction,
 ) -> Option<&'a crate::compiled::LaneMethod> {
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+    if i.returns_from_frame() {
         return None;
     }
     // SAFETY: the target's view is kept alive with its program.

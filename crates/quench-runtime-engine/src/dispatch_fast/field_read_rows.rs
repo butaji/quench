@@ -294,7 +294,7 @@ script_handler! {
         }
         // A read the caches answer continues in the lane; only a read they do not answer takes
         // the general step, which makes the activations beside the frame frames.
-        if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
+        if !i.returns_from_frame()
             && let Some(value) = unsafe { field_value_in_lane(cx, r, i) } {
                 r.set(i.a, value);
                 next!(cx, r, following(ip), Carried::script_in(cx, view))

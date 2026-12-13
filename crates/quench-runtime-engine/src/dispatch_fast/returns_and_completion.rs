@@ -63,7 +63,7 @@ pub(super) fn return_from_in_lane<
     }
     // SAFETY: the call record belongs to the caller's live view.
     let destination = unsafe { (*top.call()).a };
-    if !INTO_BODY && destination & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+    if !INTO_BODY && quench_runtime::vm::engine_types::returns_from_frame_bits(destination) {
         return chain_return::<CROSSES, CONSTRUCTS, SETTLES>(cx, value);
     }
     let (caller_registers, next) = pop_returning_frame::<CROSSES>(cx, top);
@@ -204,7 +204,7 @@ fn chain_outer_frame(stack: &LaneStack) -> Option<(ActivationView, u16, usize)> 
         }
         // SAFETY: the call record belongs to the caller's live view.
         let destination = unsafe { (*frame.call()).a };
-        if destination & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+        if !quench_runtime::vm::engine_types::returns_from_frame_bits(destination) {
             return Some((frame, destination, above));
         }
         above += 1;
@@ -265,7 +265,7 @@ fn complete_caller_chain(
             Err(resumed) => return Some(resumed),
         };
         // SAFETY: the call record belongs to the caller's live view.
-        if unsafe { (*frame.call()).a } & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+        if !unsafe { (*frame.call()).returns_from_frame() } {
             return Some(resume_after_call_in_lane(&frame, caller_memory, value));
         }
         // The call returns its callee's completion: its caller completes in turn, an activation here or the frame

@@ -173,7 +173,7 @@ impl AccessorCall {
         let vm = unsafe { vm(self.cx) };
         // SAFETY: `ip` is a record of the running view.
         let i = unsafe { &*ip };
-        if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0
+        if i.returns_from_frame()
             || i.b == quench_runtime::bytecode::FieldBase::NESTED
             || vm.is_private_name(atom)
         {

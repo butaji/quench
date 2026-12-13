@@ -18,7 +18,7 @@ pub(in crate::dispatch_fast) fn frame_construct_in_lane(
 ) -> Ip {
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     if !construct_admitted(cx, vm, callee, returns) {
         return exit(ip);
     }

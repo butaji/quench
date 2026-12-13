@@ -223,7 +223,7 @@ pub(crate) fn spread_native_call_in_lane(
 ) -> Option<Resumed> {
     let vm = unsafe { vm(cx) };
     let native = spread_native_in_lane(vm, callee)?;
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
+    if i.returns_from_frame() && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
     }
     let args = vm
@@ -273,7 +273,7 @@ pub(crate) fn spread_set_native_call_in_lane(
     if vm.intact_iteration_kind(list) != Some(quench_runtime::vm::iterators::IterationSource::Set) {
         return None;
     }
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 && !returning_call_admitted(cx) {
+    if i.returns_from_frame() && !returning_call_admitted(cx) {
         return Some(Resumed::Exit(exit(ip)));
     }
     let args: smallvec::SmallVec<[Value; INLINE_ARGUMENTS]> =

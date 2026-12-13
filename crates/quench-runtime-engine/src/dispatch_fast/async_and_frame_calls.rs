@@ -28,7 +28,7 @@ pub(super) fn start_async_call_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    if !unsafe { (*cx).script_calls } || i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
+    if !unsafe { (*cx).script_calls } || i.returns_from_frame() {
         return None;
     }
     let (program, function, env) = vm.in_loop_settling_target(code, callee)?;

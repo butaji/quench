@@ -219,7 +219,7 @@ impl Emitter<'_> {
             let source = self.callee.code[pc as usize];
             let first = index == 0 || unfolded.origin[index - 1] != Some(pc);
             let returning = unfold::returns_result(source);
-            let completes = quench_runtime::staged::returns(source.op()) || (returning && !first);
+            let completes = source.op().is_return() || (returning && !first);
             let decoded = self.row(pc, *instruction)?;
             // A leave between the computation and the return resumes at the instruction, which a row
             // reading what it wrote would apply twice.

@@ -246,7 +246,7 @@ pub(super) fn forwarded_cell_entry_in_lane(
         .filter(|argc| *argc <= target.params)?;
     (target.entry == CallEntry::Activates
         && !crosses_in_lane::<true>(cx, target)
-        && i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
+        && !i.returns_from_frame()
         && activation_room_in_lane(vm, target))
     .then_some(())?;
     let method = unsafe { (*target.view).entered_cell_body() }?;
@@ -325,7 +325,7 @@ pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
     let vm = unsafe { vm(cx) };
     let argc = u16::try_from(passed.len()).unwrap_or(u16::MAX);
     // SAFETY: `ip` is a record of the running view.
-    let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = unsafe { (*ip).returns_from_frame() };
     if !target.forwards()
         && (argc <= target.params || target.drops_extra_arguments())
         && (!returns || returning_call_admitted(cx))
@@ -385,7 +385,7 @@ pub(super) fn passed_frame_call_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     if !unsafe { (*cx).script_calls } || returns && !returning_call_admitted(cx) {
         return Resumed::Exit(exit(ip));
     }
@@ -428,7 +428,7 @@ pub(super) fn native_call_value_in_lane(
 ) -> Result<Option<Value>, Resumed> {
     // A call that returns its result completes its caller: an activation in the lane, or
     // the frame in the general loop (`frame_return`).
-    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    let returns = i.returns_from_frame();
     // The running function is the same activation or, once the call made activations
     // frames (`lane_call_native`), the frame it became.
     // SAFETY: the call's window is registers of the running function, which the native

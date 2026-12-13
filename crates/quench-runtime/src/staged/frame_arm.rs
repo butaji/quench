@@ -4,7 +4,7 @@
 //! built once at compile time from `frame_arm`, so the loop never decodes a record to pick its
 //! arm. Each variant names the arm's opcodes exactly as the loop's former opcode arms did.
 
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{ControlFlowLayout, Op, Traits, WideInstruction};
 
 /// The arm of the frame loop an opcode takes; `Other` is every opcode no arm names.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -81,13 +81,18 @@ const fn frame_arm_past_fields(op: Op) -> FrameArm {
     }
 }
 
-/// `frame_arm` of the jump, return and call rows; every other opcode is `Other`.
+/// `frame_arm` of the jump, return and call rows; every other opcode is `Other`. A jump is the row
+/// whose flow is `Jump`, and the call is the row carrying `CALL_INVOKE` (its flow `Call` is shared
+/// with the spreading and construction forms, which are other arms).
 const fn frame_arm_control(op: Op) -> FrameArm {
-    match op {
-        Op::Jump => FrameArm::Jump,
-        Op::Return => FrameArm::Return,
-        Op::Call => FrameArm::Call,
-        _ => FrameArm::Other,
+    if op.is_return() {
+        FrameArm::Return
+    } else if matches!(op.control_flow_layout(), ControlFlowLayout::Jump) {
+        FrameArm::Jump
+    } else if op.traits().has(Traits::CALL_INVOKE) {
+        FrameArm::Call
+    } else {
+        FrameArm::Other
     }
 }
 

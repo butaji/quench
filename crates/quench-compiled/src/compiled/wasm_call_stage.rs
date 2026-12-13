@@ -36,7 +36,7 @@ use quench_runtime::staged::{
 /// Whether `instruction` is a Wasm call whose destination is flagged as a return: a tail call,
 /// after which the function returns (nothing follows it on its path).
 pub fn is_tail_call(instruction: WideInstruction) -> bool {
-    instruction.result_flags() & quench_runtime::bytecode::RETURN_REGISTER != 0
+    instruction.returns_from_frame()
         && matches!(
             Step::of(instruction.op(), instruction.imm()),
             Some(Step::Call(_))

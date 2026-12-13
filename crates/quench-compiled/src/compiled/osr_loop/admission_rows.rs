@@ -372,7 +372,7 @@ pub fn admit_control_row(
         // A return leaves the loop: the lane resumes at it with the state written back, and
         // runs it.
         opcode
-            if quench_runtime::staged::returns(opcode) || quench_runtime::staged::jumps(opcode) =>
+            if opcode.is_return() || quench_runtime::staged::jumps(opcode) =>
         {
             Some(())
         }

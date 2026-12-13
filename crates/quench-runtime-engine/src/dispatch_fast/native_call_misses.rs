@@ -180,7 +180,7 @@ script_handler! {
             // reads to keep the receiver as its field values (`scalar_construct_plan`).
             vm.note_site_callee(unsafe { &(*ip).call_link }, crate::compiled::CallTarget {
                 callee: crate::compiled::CalleeBinding::Identity(callee), function: target.function });
-            if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+            if !i.returns_from_frame() {
                 requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT as u16 }>());
                 r.set(i.a, this);
                 next!(cx, r, following(ip), Carried::script_in(cx, view))
@@ -214,7 +214,7 @@ script_handler! {
         note_allocation(vm);
         if initialized {
             // The body completed with `undefined`, so [[Construct]] yields the receiver.
-            if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+            if !i.returns_from_frame() {
                 r.set(i.a, this);
                 next!(cx, r, following(ip), Carried::script_in(cx, view))
             }
@@ -340,7 +340,7 @@ script_handler! {
                 Err(next) => next,
             },
             Ok(KeepingConstruction::Finished(this)) => {
-                if i.a & quench_runtime::bytecode::RETURN_REGISTER == 0 {
+                if !i.returns_from_frame() {
                     r.set(i.a, this);
                     next!(cx, r, following(ip), Carried::script_in(cx, view))
                 }
