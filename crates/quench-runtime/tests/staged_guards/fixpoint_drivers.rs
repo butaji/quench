@@ -2,14 +2,21 @@
 //! fixpoint (SSOT 5, TOD-2235). A hand-written worklist loop beside it is a second driver, with its own
 //! visiting order and termination argument, which can drift from the shared one.
 //!
-//! A driver is found by its shape, not its name. A worklist loop is a
-//! `while let Some(x) = W.pop()` head (or `pop_front`, `pop_back`, `pop_first`, `pop_last`, or
-//! `W.iter().next()`, the bit-set form `solve` uses). It counts as a fixpoint driver when the function that
-//! holds it, after that head, both puts work back on the same `W` (`W.push(`, `W.push_back(`,
-//! `W.push_front(` or `W.insert(`) and joins lattice states: it calls a function or method named
-//! `meet`, `join`, `merge` or `widen`, or one whose name starts with one of these and an underscore
-//! (`join_from`, `meet_rows`); a worklist held in `self` counts when its file refills it and joins. A traversal that only marks nodes visited (reachability, a DFS) joins
-//! nothing and does not count; neither does a join with no worklist. Each loop head counts once.
+//! A driver is found by its shape, not its name. A worklist loop head is one of:
+//! - `while let Some(x) = W.pop()` (or `pop_front`, `pop_back`, `pop_first`, `pop_last`, or
+//!   `W.iter().next()`, the bit-set form `solve` uses);
+//! - a `loop` whose first statement is a let-else pop, `let Some(x) = W.pop() else { .. }`;
+//! - a round loop, `while !W.is_empty()`, whose body replaces the worklist with the next round's
+//!   (`W = ..`) and tracks whether a round changed anything (`changed |= `): `solve_round` in the AOT's
+//!   residual kinds, which solves a pass and then the functions the pass reached.
+//!
+//! The head counts as a fixpoint driver when the function that holds it, after the head, both refills
+//! the worklist (`W.push(`, `W.push_back(`, `W.push_front(` or `W.insert(`, or a round's `W = `) and
+//! joins lattice states: it calls a function or method named `meet`, `join`, `merge` or `widen`, or one
+//! whose name starts with one of these and an underscore (`join_from`, `meet_rows`), or, for a round loop,
+//! it tracks a change (`changed |= `). A worklist held in `self` counts when its file refills it and joins.
+//! A traversal that only marks nodes visited (reachability, a DFS) joins nothing and does not count; neither
+//! does a join with no worklist. Each loop head counts once.
 //!
 //! `staged/fixpoint_debt.txt` holds the count per file; counts may only shrink, and a new file fails.
 //! `QUENCH_FIXPOINT_WRITE=1` rewrites it after a driver moves onto `dataflow::solve`.
@@ -33,7 +40,7 @@ const HOME: &str = "quench-runtime/src/dataflow.rs";
 
 const DEBT_FILE: &str = include_str!("../../src/staged/fixpoint_debt.txt");
 
-/// The worklist pops a loop head may take.
+/// The worklist pops a loop head may take, `while let` or let-else.
 const POPS: &[&str] = &[
     ".pop()",
     ".pop_front()",
@@ -45,6 +52,12 @@ const POPS: &[&str] = &[
 
 /// The ways a driver puts work back on its worklist, after the worklist's name.
 const REFILLS: &[&str] = &[".push(", ".push_back(", ".push_front(", ".insert("];
+
+/// How a round loop's body (`while !W.is_empty()`) starts the next round: by replacing `W`.
+const ROUND_REFILL: &str = " = ";
+
+/// How a round loop tracks whether a round changed anything, the convergence test a fixpoint round needs.
+const ROUND_CHANGE: &str = "changed |= ";
 
 /// The names of a lattice join; a call of one of them, or of one of them followed by `_` and more.
 const JOINS: &[&str] = &["meet", "join", "merge", "widen"];
@@ -164,22 +177,54 @@ fn joins_states(code: &str) -> bool {
     })
 }
 
+/// The worklist a loop head at `at` pops in a let-else (`loop { let Some(x) = W.pop() else { .. }`), if the loop
+/// starts so.
+fn let_else_worklist(code: &str, at: usize) -> Option<&str> {
+    let body = code[at..].strip_prefix("loop {")?;
+    let first = body.trim_start().split('\n').next()?.trim_start();
+    let (_, expression) = first.strip_prefix("let Some(")?.split_once(") = ")?;
+    let (expression, _) = expression.split_once(" else {")?;
+    let worklist = POPS.iter().find_map(|pop| expression.strip_suffix(pop))?;
+    (!worklist.is_empty() && worklist.chars().all(|c| ident_char(c) || c == '.')).then_some(worklist)
+}
+
+/// The worklist a round loop at `at` tests (`while !W.is_empty() {`), if the head is one.
+fn round_worklist(code: &str, at: usize) -> Option<&str> {
+    let rest = code[at..].strip_prefix("while !")?;
+    let (worklist, _) = rest.split_once(".is_empty() {")?;
+    (!worklist.is_empty() && worklist.chars().all(|c| ident_char(c) || c == '.')).then_some(worklist)
+}
+
+/// The worklist loop heads of `code` (`while let` pops, let-else `loop` pops and round loops), each with its
+/// worklist and whether it is a round loop.
+fn loop_heads(code: &str) -> Vec<(usize, &str, bool)> {
+    ["while let Some(", "loop {", "while !"]
+        .iter()
+        .flat_map(|head| code.match_indices(head).map(|(at, _)| at))
+        .filter(|&at| !code[..at].ends_with(ident_char))
+        .filter_map(|at| {
+            if let Some(worklist) = popped_worklist(code, at) {
+                Some((at, worklist, false))
+            } else if let Some(worklist) = let_else_worklist(code, at) {
+                Some((at, worklist, false))
+            } else {
+                round_worklist(code, at).map(|worklist| (at, worklist, true))
+            }
+        })
+        .collect()
+}
+
 /// The fixpoint drivers of `code` (the production code of one file): the worklist loop heads whose
-/// innermost enclosing function refills the worklist after the head and joins states, or, for a worklist held in
-/// `self`, whose file does.
+/// innermost enclosing function refills the worklist after the head and joins states (or tracks a change, for
+/// a round loop), or, for a worklist held in `self`, whose file does.
 fn drivers(code: &str) -> usize {
     let bodies = function_bodies(code);
-    code.match_indices("while let Some(")
-        .filter(|(at, _)| {
-            if code[..*at].ends_with(ident_char) {
-                return false;
-            }
-            let Some(worklist) = popped_worklist(code, *at) else {
-                return false;
-            };
+    loop_heads(code)
+        .into_iter()
+        .filter(|&(at, worklist, round)| {
             let Some(&(_, end)) = bodies
                 .iter()
-                .filter(|(open, end)| open < at && at < end)
+                .filter(|(open, end)| *open < at && at < *end)
                 .min_by_key(|(open, end)| end - open)
             else {
                 return false;
@@ -189,12 +234,17 @@ fn drivers(code: &str) -> usize {
             let after = if worklist.starts_with("self.") {
                 code
             } else {
-                &code[*at..end]
+                &code[at..end]
             };
-            REFILLS
-                .iter()
-                .any(|refill| after.contains(&format!("{worklist}{refill}")))
-                && joins_states(after)
+            let refilled = if round {
+                after.contains(&format!("{worklist}{ROUND_REFILL}"))
+            } else {
+                REFILLS
+                    .iter()
+                    .any(|refill| after.contains(&format!("{worklist}{refill}")))
+            };
+            let converges = joins_states(after) || (round && after.contains(ROUND_CHANGE));
+            refilled && converges
         })
         .count()
 }
@@ -299,8 +349,13 @@ fn a_fixpoint_driver_refills_its_worklist_and_joins_states() {
     let bits = "fn solve() {\n    while let Some(block) = work.iter().next() {\n        \
         if analysis.join(known, &edge) { work.insert(target); }\n    }\n}\n";
     let widened = "fn plan() {\n    while let Some(k) = work.pop() {\n        let x = f.widened(p);\n        work.push(k);\n    }\n}\n";
+    let let_else = "fn prove() {\n    let mut pending = vec![0];\n    loop {\n        let Some(k) = pending.pop() else { break };\n        \
+        let joined = meet(&a, &b);\n        if changed { pending.push(next); }\n    }\n}\n";
+    let rounds = "fn solve_round() {\n    let mut pass = vec![0];\n    while !pass.is_empty() {\n        \
+        changed |= solve_pass(&pass);\n        pass = reach_callees(&out);\n        changed |= !pass.is_empty();\n    }\n}\n";
+    let unchanged_rounds = "fn walk() {\n    let mut pass = vec![0];\n    while !pass.is_empty() {\n        pass = next(&pass);\n    }\n}\n";
     assert_eq!(
-        [driver, traversal, drain, bits, widened].map(drivers),
-        [1, 0, 0, 1, 0]
+        [driver, traversal, drain, bits, widened, let_else, rounds, unchanged_rounds].map(drivers),
+        [1, 0, 0, 1, 0, 1, 1, 0]
     );
 }
