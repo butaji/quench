@@ -16,7 +16,6 @@
 use super::repr::{Variant, variant_of};
 use super::*;
 use quench_runtime::bitset::BitSet;
-use quench_runtime::dataflow::Dataflow;
 
 /// The frame slots (original registers) that hold a Number on every path into a row.
 type Held = BitSet;
