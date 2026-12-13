@@ -33,14 +33,14 @@ struct Header {
 
 impl std::ops::Deref for Header {
     type Target = ArrayHeaderHead;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &ArrayHeaderHead {
         &self.head
     }
 }
 
 impl std::ops::DerefMut for Header {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut ArrayHeaderHead {
         &mut self.head
     }
@@ -165,7 +165,7 @@ static EMPTY_ONE_BASED: Header = Header {
 /// Whether backings may take the double kind (`DOUBLE_LEN`): in production always; in a test
 /// only where it asks (`TEST_DOUBLES`), as tests slice backings as wide values.
 #[cfg(not(any(test, feature = "test-support")))]
-#[inline(always)]
+#[inline]
 fn double_elements() -> bool {
     true
 }
@@ -360,7 +360,7 @@ static EMPTY_ELEMENTS: EmptyElements = EmptyElements(ArrayElements {
 
 impl ArrayElements {
     /// The shared empty backing, owned by no object.
-    #[inline(always)]
+    #[inline]
     pub(super) fn empty_ref() -> &'static ArrayElements {
         &EMPTY_ELEMENTS.0
     }

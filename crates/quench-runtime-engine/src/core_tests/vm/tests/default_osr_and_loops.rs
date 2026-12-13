@@ -251,6 +251,7 @@ fn fallback_descriptor_edges_follow_their_owner_lifetime() {
     use quench_runtime::heap::Cell;
     let program = Engine::specialize("", "descriptor-owner.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
+    vm.initialize(&program).unwrap();
     let (owner, setter, key) = accessor_descriptor_owner(&mut vm);
     let owner_weak = vm.heap.weak_handle(owner).unwrap();
     let setter_weak = vm.heap.weak_handle(setter).unwrap();

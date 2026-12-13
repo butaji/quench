@@ -85,7 +85,7 @@ pub(in crate::heap) fn warm_array_elements(array: &ArrayObject) {
 /// Whether an object sweep must show its survivors: to list the owners of young runs, or to
 /// rewrite property storage for a compaction. With neither, the visit reads every live
 /// record for nothing.
-#[inline(always)]
+#[inline]
 pub(in crate::heap) fn objects_visited(
     young_runs: crate::value_vec::YoungRuns,
     compacts: bool,

@@ -196,7 +196,7 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
 #[cfg(feature = "jit")]
 fn take_planning_state(body: &mut LoopBody) -> Option<(LaneLeaves, u8)> {
     match std::mem::replace(body, LoopBody::Declined) {
-        // The idle body's waiting is counted at its header dispatch (`lane_loop_enter_body`): here its wait is over.
+        // The idle body's waiting is counted at its header dispatch: here its wait is over.
         LoopBody::Idle { stuck, attempts } => Some((stuck, attempts)),
         settled => {
             *body = settled;

@@ -12,14 +12,14 @@ impl<T> Pinned<T> {
         Self(Box::new(value))
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn into_box(self) -> Box<T> {
         self.0
     }
 }
 
 impl<T> From<Box<T>> for Pinned<T> {
-    #[inline(always)]
+    #[inline]
     fn from(value: Box<T>) -> Self {
         Self(value)
     }
@@ -28,14 +28,14 @@ impl<T> From<Box<T>> for Pinned<T> {
 impl<T> std::ops::Deref for Pinned<T> {
     type Target = T;
 
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &T {
         &self.0
     }
 }
 
 impl<T> std::ops::DerefMut for Pinned<T> {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut T {
         &mut self.0
     }

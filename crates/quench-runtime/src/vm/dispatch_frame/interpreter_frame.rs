@@ -97,7 +97,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     type Fact = InterpreterFact;
     type Control = InterpreterControl;
 
-    #[inline(always)]
+    #[inline]
     fn fact(&self, _register: Register) -> InterpreterFact {
         InterpreterFact::Value
     }
@@ -198,7 +198,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         })
     }
 
-    #[inline(always)]
+    #[inline]
     fn jump(&mut self, _stage: &mut Concrete) -> InterpreterControl {
         InterpreterControl::Edge(Edge::Target)
     }

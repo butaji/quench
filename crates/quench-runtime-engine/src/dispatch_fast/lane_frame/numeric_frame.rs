@@ -201,18 +201,18 @@ macro_rules! lane_arith_frame {
                 Value::integer(word as u32 as i32).to_bits()
             }
 
-            #[inline(always)]
+            #[inline]
             fn miss(&self) {}
-            #[inline(always)]
+            #[inline]
             fn int_fact(&self) -> Boxing {
                 Boxing::Value
             }
             /// The lane's registers hold tagged words, so a Number is defined as its boxed word.
-            #[inline(always)]
+            #[inline]
             fn tagged_number_fact(&self) -> Option<Boxing> {
                 Some(Boxing::Value)
             }
-            #[inline(always)]
+            #[inline]
             fn number_fact(&self) -> Boxing {
                 Boxing::Double
             }

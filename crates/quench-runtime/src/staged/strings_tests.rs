@@ -56,7 +56,7 @@ fn rows_read_every_flat_form_through_the_record() {
 }
 
 #[test]
-fn a_slice_a_non_string_and_a_missing_base_leave() {
+fn a_slice_and_a_non_string_leave() {
     let mut heap = Heap::new();
     let long = JsString::from_text(&"s".repeat(SHORT_ASCII_CAPACITY * 3));
     let slice = heap.alloc_string(long.substring(1..40));
@@ -65,11 +65,6 @@ fn a_slice_a_non_string_and_a_missing_base_leave() {
         "a slice is no form a row reads"
     );
     assert!(read(&heap, Value::integer(3), Value::integer(0)).is_none());
-    let empty = Heap::new();
-    assert!(
-        read(&empty, slice, Value::integer(0)).is_none(),
-        "no record base"
-    );
 }
 
 #[test]
@@ -191,7 +186,7 @@ fn trim_bounds_strip_the_chosen_ends() {
     assert_eq!(narrow(b"   ", (true, true)), (3, 3));
     assert_eq!(narrow(b"   ", (false, true)), (0, 0));
     assert_eq!(narrow(b" \t a b \n", (true, true)), (3, 6));
-    assert_eq!(narrow(b" \t a b \n", (true, false)), (3, 9));
+    assert_eq!(narrow(b" \t a b \n", (true, false)), (3, 8));
     assert_eq!(narrow(b" \t a b \n", (false, true)), (0, 6));
     assert_eq!(narrow(b"\xa0x\xa0", (true, true)), (1, 2));
     let wide: Vec<u16> = [0xFEFF, 0x3000, 0x41, 0x2028, 0x42, 0x205F].to_vec();

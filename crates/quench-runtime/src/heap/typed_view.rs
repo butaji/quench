@@ -32,14 +32,14 @@ pub struct NativeView {
 
 impl std::ops::Deref for NativeView {
     type Target = NativeViewHead;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &NativeViewHead {
         &self.head
     }
 }
 
 impl std::ops::DerefMut for NativeView {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut NativeViewHead {
         &mut self.head
     }

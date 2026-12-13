@@ -247,7 +247,6 @@ pub(super) fn forwarded_cell_entry_in_lane(
     (target.entry == CallEntry::Activates
         && !crosses_in_lane::<true>(cx, target)
         && i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
-        && !vm.scope.with_entered
         && activation_room_in_lane(vm, target))
     .then_some(())?;
     let method = unsafe { (*target.view).entered_cell_body() }?;
@@ -330,7 +329,6 @@ pub(super) fn activate_kept_in_lane<const MAY_CROSS: bool>(
     if !target.forwards()
         && (argc <= target.params || target.drops_extra_arguments())
         && (!returns || returning_call_admitted(cx))
-        && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
     {
         let entry = LanePlainEntry::<MAY_CROSS, false>::new(

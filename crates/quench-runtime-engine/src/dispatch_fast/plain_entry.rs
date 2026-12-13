@@ -151,7 +151,7 @@ impl<'a> ActivationCall<Concrete> for LanePlainActivation<'a> {
         } = self.entry;
         // SAFETY: `ip` is a record of the running view.
         let argc = ImmediateLayout::argument_count(unsafe { (*ip).imm() });
-        if plain_activation_refused(cx, unsafe { vm(cx) }, ip) {
+        if plain_activation_refused(cx, ip) {
             return Err(Err(exit(ip)));
         }
         if keeps_passed_values(target, argc) {
@@ -199,13 +199,12 @@ pub(super) fn lane_room(vm: &Vm, needed: usize) -> [(u64, u64); 2] {
 
 /// Whether the lane refuses the plain activation of the call record `ip`: a call that returns its callee's
 /// completion completes its caller too, which only an activation's return does in the lane (a host permitting
-/// proper tail calls sends strict terminal calls to the general dispatch path), and no call runs under an open
-/// `with` scope.
+/// proper tail calls sends strict terminal calls to the general dispatch path).
 #[inline]
-pub(super) fn plain_activation_refused(cx: *mut LaneContext, vm: &Vm, ip: Ip) -> bool {
+pub(super) fn plain_activation_refused(cx: *mut LaneContext, ip: Ip) -> bool {
     // SAFETY: `ip` is a record of the running view.
     let returns = unsafe { (*ip).a } & quench_runtime::bytecode::RETURN_REGISTER != 0;
-    (returns && !returning_call_admitted(cx)) || vm.scope.with_entered
+    returns && !returning_call_admitted(cx)
 }
 
 /// Whether a call of `target` passed `argc` values keeps the values past its parameters: those stay observable

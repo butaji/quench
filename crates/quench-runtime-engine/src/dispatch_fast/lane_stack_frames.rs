@@ -270,7 +270,7 @@ impl LaneStack {
     }
 
     /// Whether the lane's admission admits script calls (`set_script_calls`).
-    #[inline(always)]
+    #[inline]
     pub(crate) fn script_calls_allowed(&self) -> bool {
         self.refused & Admission::NO_SCRIPT_CALLS == 0
     }
@@ -286,7 +286,7 @@ impl LaneStack {
     }
 
     /// Whether any condition refuses every unlinked activation (`Admission::CONDITIONS`).
-    #[inline(always)]
+    #[inline]
     fn refuses_any(&self) -> bool {
         self.refused & Admission::CONDITIONS != 0
     }
@@ -316,7 +316,7 @@ impl LaneStack {
     }
 
     /// Whether cached calls are refused (`set_refused`).
-    #[inline(always)]
+    #[inline]
     fn refuses(&self) -> bool {
         self.refused & Admission::REFUSED != 0
     }

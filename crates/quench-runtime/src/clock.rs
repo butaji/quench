@@ -1,4 +1,4 @@
-//! The clocks the engine and its host read, in one place (M6, P6 work clock).
+//! The clocks the engine and its host read, and the seed of `Math.random`, in one place (M6, P6 work clock).
 //!
 //! By default every reader gets the operating system's clocks. Under `QUENCH_DEV=virtual-clock`
 //! the JavaScript-visible clocks (`Date.now`, `performance.now`, `process.hrtime`, timers) read
@@ -190,7 +190,13 @@ pub fn skip_to(due: Instant) -> bool {
     true
 }
 
-/// The fixed `Math.random` seed under the virtual clock.
-pub fn fixed_random_seed() -> Option<u64> {
-    is_virtual().then_some(VIRTUAL_RANDOM_SEED)
+/// The seed of a VM's `Math.random` xorshift state: fixed under the virtual clock, else drawn
+/// from the process's random hash keys (which the standard library takes from the OS), so each
+/// VM, like each Node process, has its own sequence. Never zero, which xorshift never leaves.
+pub fn random_seed() -> u64 {
+    use std::hash::BuildHasher as _;
+    if is_virtual() {
+        return VIRTUAL_RANDOM_SEED;
+    }
+    std::collections::hash_map::RandomState::new().hash_one(system_now()) | 1
 }

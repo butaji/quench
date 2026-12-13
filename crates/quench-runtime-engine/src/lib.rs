@@ -37,6 +37,11 @@ extern crate quench_stencils;
 /// The core's staged forms, at the path the stencil layout files the tests mount name them by.
 #[cfg(test)]
 pub(crate) use quench_runtime::staged;
+/// The binary64 fields those layout files read, mounted as the stencils mount them (`facade.rs`).
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../quench-runtime/src/float_layout.rs"]
+pub(crate) mod float_layout;
 /// The core's tests that run programs, which need the engine linked (`core_tests`).
 #[cfg(test)]
 mod core_tests;

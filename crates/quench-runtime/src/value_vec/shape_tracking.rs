@@ -8,7 +8,7 @@ impl ValueArena {
         self.prototype_shape_mutations = self.prototype_shape_mutations.wrapping_add(1);
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) fn prototype_shape_mutations(&self) -> u64 {
         self.prototype_shape_mutations
     }
@@ -134,7 +134,7 @@ impl ValueArena {
     }
 
     /// The epoch of the owners' types (`owner_epoch`): an `encodings_match` proof holds while it is current.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn owner_epoch(&self) -> u64 {
         self.owner_epoch
     }
@@ -161,7 +161,7 @@ impl ValueArena {
     }
 
     /// The shape that added `slot` of `shape`'s objects, whose representation it shares.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn slot_owner(&self, shape: u32, slot: usize) -> u32 {
         self.chain_owners[self.shape_chains[shape as usize] as usize + slot]
     }

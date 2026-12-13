@@ -40,18 +40,18 @@ impl std::hash::Hash for PropertyKey {
 }
 
 impl PropertyKey {
-    #[inline(always)]
+    #[inline]
     pub fn string(atom: Atom) -> Self {
         Self::String(atom)
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn symbol(value: Value) -> Self {
         Self::Symbol(value)
     }
 
     #[quench_macros::test_visible]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn private(home: Value, atom: Atom) -> Self {
         Self::Private(home, atom)
     }

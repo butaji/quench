@@ -78,17 +78,17 @@ impl LaneRow {
     };
 
     /// Row `kind`, run by `handler`.
-    #[inline(always)]
+    #[inline]
     pub const fn new(handler: *const (), kind: RowKind) -> Self {
         Self { handler, kind }
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn handler(self) -> *const () {
         self.handler
     }
 
-    #[inline(always)]
+    #[inline]
     pub const fn kind(self) -> RowKind {
         self.kind
     }
@@ -128,7 +128,7 @@ impl RecordDraft {
         LaneRow::new(self.record.handler, self.kind)
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn kind(&self) -> RowKind {
         self.kind
     }
@@ -143,14 +143,14 @@ impl RecordDraft {
 impl std::ops::Deref for RecordDraft {
     type Target = LaneInstruction;
 
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &LaneInstruction {
         &self.record
     }
 }
 
 impl std::ops::DerefMut for RecordDraft {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut LaneInstruction {
         &mut self.record
     }

@@ -300,7 +300,7 @@ impl EntryCell {
 pub const JIT_NATIVE_ENTRY_SAMPLE_INTERVAL: u64 = 256;
 
 impl EntryCell {
-    #[inline(always)]
+    #[inline]
     pub fn stub() -> usize {
         entry_stub_in_lane as BodyEntry as usize
     }

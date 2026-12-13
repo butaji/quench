@@ -38,7 +38,7 @@ pub(crate) trait CollectionEntry: Copy {
 }
 
 impl CollectionEntry for Value {
-    #[inline(always)]
+    #[inline]
     fn key(&self) -> Value {
         *self
     }
@@ -48,7 +48,7 @@ impl CollectionEntry for Value {
 }
 
 impl CollectionEntry for (Value, Value) {
-    #[inline(always)]
+    #[inline]
     fn key(&self) -> Value {
         self.0
     }

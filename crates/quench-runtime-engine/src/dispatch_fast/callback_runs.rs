@@ -122,7 +122,7 @@ impl Vm {
         cx: *mut LaneContext,
         args: &[Value],
     ) -> Option<Ip> {
-        // SAFETY: as `lane_native_callback`'s.
+        // SAFETY: as `native_callback_in_lane`'s.
         unsafe {
             (*cx).pending = &mut prepared.pending;
             (*cx).executing = &mut prepared.executing;

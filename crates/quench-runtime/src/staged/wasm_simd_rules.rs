@@ -205,7 +205,7 @@ const fn native_rows_by_operator() -> [Option<Native>; SimdOperator::ALL.len()] 
 }
 
 /// The native row of `operator`, or none where its kernel runs.
-#[inline(always)]
+#[inline]
 pub fn native(operator: SimdOperator) -> Option<Native> {
     NATIVE_BY_OPERATOR[operator as usize]
 }
@@ -285,7 +285,7 @@ pub fn vector_constant<S: WasmSimd>(stage: &mut S, bits: u128) -> S::Value {
 
 /// A vector moved from one bank to another: the value itself, so the move is the copy of the
 /// stage's word and nothing else.
-#[inline(always)]
+#[inline]
 pub fn vector_move<S: WasmSimd>(_: &mut S, source: S::Value) -> S::Value {
     source
 }

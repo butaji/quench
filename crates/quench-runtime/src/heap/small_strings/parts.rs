@@ -155,7 +155,7 @@ impl SmallParts {
     }
 
     /// Whether its text has been made.
-    #[inline(always)]
+    #[inline]
     pub(super) fn is_written(&self) -> bool {
         self.head & WRITTEN != 0
     }

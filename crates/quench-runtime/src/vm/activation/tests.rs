@@ -56,13 +56,14 @@ fn continuation_roots_include_frame_and_completion_values() {
             Value::heap(7)
         ]
     );
-    // The resumed frame keeps the suspended state and starts its own run anew.
+    // The resumed frame keeps the suspended state, its call's `this` decision included, and starts
+    // its own run anew.
     let frame = continuation.frame.into_frame(0);
     assert_eq!(frame.original_arguments, [Value::heap(10)]);
     assert_eq!(frame.with_objects, [Value::heap(11)]);
     assert_eq!((frame.function, frame.pc, frame.with_base), (3, 7, 0));
     assert_eq!(frame.initialized_registers, frame.registers.len());
-    assert!(frame.pc_is_resume && !frame.fixed_this);
+    assert!(frame.pc_is_resume && frame.fixed_this);
 }
 
 fn assert_collection_clears_dead(mut collected: Continuation) {

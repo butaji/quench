@@ -218,14 +218,14 @@ impl JitTierManager {
                 work: observed,
                 first,
             }) => {
-                let first = *first.get_or_insert_with(std::time::Instant::now);
+                let first = *first.get_or_insert_with(crate::clock::instant_now);
                 let before = *observed;
                 *observed = observed.saturating_add(work);
                 // A passed time bound counts as the work bound from then on, so every later
                 // entry, whichever path observes it, finds the compile due.
                 if *observed / WASM_JIT_MODULE_CLOCK_INTERVAL
                     != before / WASM_JIT_MODULE_CLOCK_INTERVAL
-                    && policy.due(0, first.elapsed())
+                    && policy.due(0, crate::clock::instant_now().saturating_duration_since(first))
                 {
                     *observed = (*observed).max(policy.work);
                 }

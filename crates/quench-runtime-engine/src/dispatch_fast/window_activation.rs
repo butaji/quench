@@ -119,7 +119,7 @@ impl<const GENERAL: bool> ActivationCall<Concrete> for LaneWindowCall<'_, GENERA
     type Declined = Ip;
 
     fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
-        if plain_activation_refused(self.cx, unsafe { vm(self.cx) }, self.ip) {
+        if plain_activation_refused(self.cx, self.ip) {
             return Err(Err(exit(self.ip)));
         }
         Ok((self.argc, ()))
