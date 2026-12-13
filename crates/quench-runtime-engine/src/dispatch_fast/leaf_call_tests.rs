@@ -77,3 +77,27 @@ fn a_leaf_returning_construction_completes() {
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["65"]);
 }
+
+#[test]
+fn leaf_plan_follows_record_changes() {
+    use quench_runtime::vm::engine_types::{
+        LaneRow, LeafReadClass, RecordDraft, Records, set_record_row,
+    };
+    for feedback in [false, true] {
+        let records = Records::new(
+            Box::new(std::array::from_fn::<_, 3, _>(|_| RecordDraft::blank())),
+            feedback,
+        );
+        let rejected = LeafReadClass::None;
+        let accepted = LeafReadClass::ForwardOwnHolder;
+        assert_eq!(records.leaf_class(|| rejected), rejected);
+        records.set_row(2, LaneRow::NONE);
+        assert_eq!(records.leaf_class(|| panic!("unrelated change")), rejected);
+        records.set_row(1, LaneRow::NONE);
+        assert_eq!(records.leaf_class(|| accepted), accepted);
+        assert_eq!(records.leaf_class(|| panic!("unchanged plan")), accepted);
+        // SAFETY: the first record belongs to this view and has no live handler references.
+        unsafe { set_record_row(records.base(), records.base(), LaneRow::NONE) };
+        assert_eq!(records.leaf_class(|| rejected), rejected);
+    }
+}

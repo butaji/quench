@@ -71,7 +71,7 @@ pub(crate) mod native_frames;
 use quench_runtime::vm::lane_activations::LaneActivations;
 use quench_runtime::vm::lane_values::{self, HEAP_WINDOW};
 pub(crate) mod this_binding;
-use this_binding::{LeafReadClass, TargetBinding, ThisBinding};
+use this_binding::{LeafReadClass, ThisBinding};
 pub(crate) mod loop_fields;
 use loop_fields::loop_field_stores;
 pub(crate) mod construct_plan;

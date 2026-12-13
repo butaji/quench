@@ -60,7 +60,7 @@ unsafe fn returning_read_forward(
     target: &ScriptCallTarget,
     object: Value,
 ) -> Option<AccessorForward> {
-    match unsafe { LeafRead::of(vm, target) }? {
+    match unsafe { LeafRead::of(target) }? {
         LeafRead::Field {
             base,
             kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,

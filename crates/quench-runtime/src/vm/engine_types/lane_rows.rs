@@ -156,9 +156,19 @@ impl std::ops::DerefMut for RecordDraft {
     }
 }
 
-/// The bytes in front of the first record that hold the address of the view's kinds
-/// (`record_kind`); the feedback bytes lie in front of them.
-pub const KIND_HEADER_BYTES: usize = std::mem::size_of::<usize>();
+/// Only the first read and its forwarded method can determine a leaf plan.
+const LEAF_PREFIX: usize = 2;
+type LeafState = std::cell::Cell<Option<LeafReadClass>>;
+/// Before the first record sit the kind pointer and the leaf classification, then feedback.
+pub const KIND_HEADER_BYTES: usize = size_of::<usize>() + size_of::<LeafState>();
+
+/// `base` must be the first record of a view allocated by `Records::new`.
+#[inline(always)]
+unsafe fn leaf_state(base: Ip) -> *mut LeafState {
+    const _: () = assert!(align_of::<LeafState>() == 1);
+    // SAFETY: the front records reserve KIND_HEADER_BYTES before base.
+    unsafe { base.cast_mut().byte_sub(KIND_HEADER_BYTES).cast() }
+}
 
 /// The size of one record, which the front of a view's records is counted in.
 const RECORD_BYTES: usize = std::mem::size_of::<LaneInstruction>();
@@ -186,6 +196,7 @@ impl Records {
         // SAFETY: the header's bytes lie in the front records, which nothing else reads; the boxed
         // kinds never move.
         unsafe {
+            leaf_state(first).write(LeafState::new(None));
             first
                 .cast::<*const std::cell::Cell<RowKind>>()
                 .cast_mut()
@@ -223,9 +234,21 @@ impl Records {
     /// Gives the record at `pc` row `row`.
     #[inline]
     pub fn set_row(&self, pc: usize, row: LaneRow) {
-        // SAFETY: as `row`.
-        unsafe { (*self[pc].get()).handler = row.handler };
-        self.kinds[pc].set(row.kind);
+        let ip = self[pc].get();
+        // SAFETY: the index belongs to this view and the lane owns the handler.
+        unsafe { set_record_row(self.first, ip, row) };
+    }
+
+    /// All closures of a body share its read plan, including an ineligible result.
+    #[inline(always)]
+    pub fn leaf_class(&self, classify: impl FnOnce() -> LeafReadClass) -> LeafReadClass {
+        // SAFETY: the header cell lives with the records, on their owning thread.
+        let state = unsafe { &*leaf_state(self.first) };
+        state.get().unwrap_or_else(|| {
+            let class = classify();
+            state.set(Some(class));
+            class
+        })
     }
 }
 
@@ -276,5 +299,8 @@ pub unsafe fn set_record_row(base: Ip, ip: Ip, row: LaneRow) {
     unsafe {
         (*ip.cast_mut()).handler = row.handler;
         kind_cell(base, ip).set(row.kind);
+        if ip.offset_from_unsigned(base) < LEAF_PREFIX {
+            (*leaf_state(base)).set(None);
+        }
     }
 }
