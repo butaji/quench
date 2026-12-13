@@ -188,10 +188,12 @@ impl FunctionHeader {
         }
     }
 
-    /// `template`, a stub record its program's stubs of one kind share, as this header's own:
-    /// those stubs differ in nothing else (`compile::first_call::template`).
-    pub(super) fn own(self, mut template: Function, name_bindings: NameBindings) -> Function {
-        template.name_bindings = name_bindings;
+    /// `stub`'s shared record as this header's own: the program's stubs of one kind differ in
+    /// nothing else (`compile::first_call::template`).
+    pub(super) fn own(self, stub: super::function_slots::StubRecord) -> Function {
+        let mut template = std::rc::Rc::unwrap_or_clone(stub.template);
+        template.name_bindings = stub.name_bindings;
+        template.declared_captures = stub.declared_captures;
         template.parent = self.parent;
         template.name = self.name;
         template.inferred_name = self.inferred_name;

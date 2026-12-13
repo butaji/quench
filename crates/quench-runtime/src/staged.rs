@@ -45,6 +45,8 @@ pub mod abstract_stage;
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
 pub mod guided;
+#[cfg(not(stencil_build))]
+pub mod region_facts;
 mod concrete;
 pub mod numeric;
 pub mod proof;

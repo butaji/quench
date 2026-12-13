@@ -96,21 +96,38 @@ impl WasmConstantExpression {
         declarations: Option<&super::WasmTypes>,
         mut dependency: impl FnMut(WasmInitializerEffect<'_>) -> Result<WasmValue, Diagnostic>,
     ) -> Result<WasmValue, Diagnostic> {
-        let expected = &self.expected;
         let operators = match &self.representation {
             ConstantExpression::Known(value) => return Ok(*value),
             ConstantExpression::Dependent { operators } => operators,
         };
-        let mut stack = Vec::new();
-        for operator in operators.iter() {
-            let value = operator_value(operator, name, declarations, &mut stack, &mut dependency)?;
-            stack.push(value);
-        }
-        // The validator checks that the expression leaves one value of the declared type.
-        let value = stack.pop().expect("validated: constant expression result");
-        debug_assert!(stack.is_empty() && value.fits_type(*expected));
-        Ok(value)
+        let stack = run_operators(operators, name, declarations, &mut dependency)?;
+        // Lowering proved the expression leaves one value of the declared type.
+        debug_assert!(leaves_one_of(&stack, self.expected));
+        Ok(stack[0])
     }
+}
+
+/// The stack a constant expression's operators leave.
+fn run_operators<D>(
+    operators: &[ConstantOperator],
+    name: &str,
+    declarations: Option<&super::WasmTypes>,
+    dependency: &mut D,
+) -> Result<Vec<WasmValue>, Diagnostic>
+where
+    D: FnMut(WasmInitializerEffect<'_>) -> Result<WasmValue, Diagnostic>,
+{
+    let mut stack = Vec::new();
+    for operator in operators {
+        let value = operator_value(operator, name, declarations, &mut stack, dependency)?;
+        stack.push(value);
+    }
+    Ok(stack)
+}
+
+/// Whether a constant expression's stack is the one value of type `expected` it must leave.
+fn leaves_one_of(stack: &[WasmValue], expected: WasmType) -> bool {
+    matches!(stack, [value] if value.fits_type(expected))
 }
 
 /// The value one operator of a constant expression produces, popping its operands off the stack.
@@ -337,23 +354,34 @@ fn finish_expression(
                 | ConstantOperator::Null(_)
         )
     });
-    let expression = WasmConstantExpression {
-        expected,
-        representation: ConstantExpression::Dependent {
-            operators: admitted.into(),
-        },
-    };
     if dependent {
-        return Ok(expression);
-    }
-    expression
-        .evaluate(name, None, |_| {
-            unreachable!("static initializer has no instance dependencies")
-        })
-        .map(|value| WasmConstantExpression {
+        return Ok(WasmConstantExpression {
             expected,
-            representation: ConstantExpression::Known(value),
-        })
+            representation: ConstantExpression::Dependent {
+                operators: admitted.into(),
+            },
+        });
+    }
+    fold_static(name, expected, &admitted)
+}
+
+/// A static expression's value: folding is where its result is proved, so anything but one value
+/// of the declared type is an invalid module.
+fn fold_static(
+    name: &str,
+    expected: WasmType,
+    operators: &[ConstantOperator],
+) -> Result<WasmConstantExpression, Diagnostic> {
+    let stack = run_operators(operators, name, None, &mut |_| {
+        unreachable!("static initializer has no instance dependencies")
+    })?;
+    if !leaves_one_of(&stack, expected) {
+        return Err(Diagnostic::unsupported(name, "Wasm initializer of another type"));
+    }
+    Ok(WasmConstantExpression {
+        expected,
+        representation: ConstantExpression::Known(stack[0]),
+    })
 }
 
 fn admit_operator(

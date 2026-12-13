@@ -39,8 +39,8 @@ pub(in crate::aot::residual) fn checked_int32(
     checked && int32_words(kinds) && run.assume()
 }
 
-/// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
-/// reads each operand's integers.
+/// The integers an integer `+`, `-` or `*` of two kinds may be, by `IntRange::arithmetic`, where `operand` reads each
+/// operand's integers.
 pub(in crate::aot::residual) fn integer_range(
     operation: NumberArithmetic,
     (left, right): (&Val, &Val),
@@ -48,12 +48,7 @@ pub(in crate::aot::residual) fn integer_range(
     operand: fn(&Val, Option<f64>) -> Option<IntRange>,
 ) -> Option<IntRange> {
     let (a, b) = (operand(left, constants[0])?, operand(right, constants[1])?);
-    match operation {
-        NumberArithmetic::Add => a.checked_add(b),
-        NumberArithmetic::Subtract => a.subtract(b),
-        NumberArithmetic::Multiply => a.multiply(b),
-        _ => None,
-    }
+    IntRange::arithmetic(operation, a, b)
 }
 
 /// The integers an operand may be: its constant where it is a whole one, else its kind's.

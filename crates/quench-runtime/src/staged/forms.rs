@@ -250,7 +250,7 @@ impl Invocation {
 
     /// Whether the call allocates its callee's receiver (a construction) instead of binding the
     /// `this` of a receiver.
-    #[inline(always)]
+    #[inline]
     pub fn constructs(&self) -> bool {
         self.receiver == Receiver::Allocated
     }

@@ -37,6 +37,10 @@ pub(crate) const VALUE_VEC_FROZEN: u32 = FROZEN;
 pub const INDEXED_DESCRIPTORS_FACT: u8 = 1 << 0;
 /// The extras head's element fact of an object used as a prototype (`ElementFacts::PROTOTYPE`).
 pub const PROTOTYPE_FACT: u8 = 1 << 4;
+/// The extras head's element fact of an object whose values the dependency registry has
+/// readers of (a prototype's inheritors, a read global object's code): a store to it notes the
+/// write (`Object::note_value_write`), which a staged store does not (`ElementFacts::OBSERVED_VALUES`).
+pub const OBSERVED_VALUES_FACT: u8 = 1 << 5;
 /// Properties an object keeps in its record (`value_vec::INLINE_PROPERTY_COUNT`).
 pub const INLINE_PROPERTY_COUNT: usize = 2;
 

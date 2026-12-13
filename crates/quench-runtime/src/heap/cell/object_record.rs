@@ -102,14 +102,14 @@ pub struct Object {
 
 impl std::ops::Deref for Object {
     type Target = ObjectHead;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &ObjectHead {
         &self.head
     }
 }
 
 impl std::ops::DerefMut for Object {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut ObjectHead {
         &mut self.head
     }

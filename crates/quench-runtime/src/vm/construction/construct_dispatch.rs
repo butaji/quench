@@ -356,7 +356,7 @@ impl Vm {
     }
 
     /// Whether `derived_construct_value` of `value` and `this` completes without an error, so a
-    /// lane may finish the construction itself (`lane_return_script_frame`).
+    /// lane may finish the construction itself.
     pub fn derived_construct_completes(&self, value: Value, this: Value) -> bool {
         self.is_object_like(value) || value.is_undefined() && !this.is_deleted()
     }

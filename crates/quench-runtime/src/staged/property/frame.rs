@@ -23,14 +23,14 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// nothing, which a frame that knows no static facts (the interpreter) always answers. A
     /// store folds what the type decides (the barrier of an immediate, the narrow encoder of an
     /// int32) and tests the rest dynamically.
-    #[inline(always)]
+    #[inline]
     fn value_fact(&self, _register: Register) -> Type {
         Type::ANY
     }
 
     /// The binary64 word of `register`, a Number by its fact, which a binary64 sealed place stores;
     /// `None` where the frame keeps no such view, so the store leaves.
-    #[inline(always)]
+    #[inline]
     fn stored_number(
         &mut self,
         _stage: &mut S,
@@ -70,13 +70,13 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// The base object of a nested lookup `a.b.c`, which the frame's record names: the first
     /// link reads from it. A frame that names none leaves.
-    #[inline(always)]
+    #[inline]
     fn nested_base(&mut self, _stage: &mut S, _miss: S::Miss) -> Option<S::Word> {
         None
     }
 
     /// The exact shape `owner`'s object is proved to have, which makes a guard of it redundant.
-    #[inline(always)]
+    #[inline]
     fn proven_shape(&mut self, _stage: &mut S, _owner: Owner) -> Option<(u32, ShapeFact)> {
         None
     }
@@ -94,7 +94,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     }
 
     /// The layout proved of `owner`'s object of exact `shape`, which a read reuses.
-    #[inline(always)]
+    #[inline]
     fn kept_layout(&self, _owner: Owner, _shape: u32) -> Option<Layout<S::Word, S::Cond>> {
         None
     }
@@ -111,32 +111,32 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// Holds the values of the prototypes of exact shape `shape` as constants, under a code
     /// dependency. A frame that takes none answers `None`.
-    #[inline(always)]
+    #[inline]
     fn hold_prototype(&mut self, _stage: &mut S, _shape: u32, _miss: S::Miss) -> Option<()> {
         None
     }
 
     /// The word of local slot `slot` a field read's base names (`FieldBase::local`), which a
     /// frame that holds no readable local answers `None` (the read leaves at its miss).
-    #[inline(always)]
+    #[inline]
     fn local_base(&mut self, _stage: &mut S, _slot: u16, _miss: S::Miss) -> Option<S::Word> {
         None
     }
 
     /// The value an earlier read of `owner`'s field proved, which no write has retired.
-    #[inline(always)]
+    #[inline]
     fn known_value(&mut self, _stage: &mut S, _owner: Owner) -> Option<S::Word> {
         None
     }
 
     /// The value a loop's entry read of `lookup` holds, for an access the loop repeats unchanged.
-    #[inline(always)]
+    #[inline]
     fn hoisted(&mut self, _stage: &mut S, _lookup: FieldLookup) -> Option<S::Word> {
         None
     }
 
     /// The value the field `lookup` named held in the entry record of an OSR region.
-    #[inline(always)]
+    #[inline]
     fn entry_field(&mut self, _stage: &mut S, _lookup: FieldLookup) -> Option<S::Word> {
         None
     }
@@ -177,7 +177,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// The intrinsic geometry getter of `atom` on the receiver `object` (`FieldPlan::Geometry`),
     /// where the VM's pure native read answers it; a receiver that shadows the name, or any
     /// other, leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn geometry_read(
         &mut self,
         _stage: &mut S,
@@ -191,7 +191,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// The `length` of a receiver that is no array or string (`FieldPlan::Length`): an
     /// arguments object's or a user function's own data `length`, or a typed view's geometry;
     /// any other receiver leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn length_read(&mut self, _stage: &mut S, _object: S::Word, _miss: S::Miss) -> Option<S::Word> {
         None
     }
@@ -215,7 +215,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// The VM's entry lookup of `kind` for `owner`'s `object` (`EntryKind`), a host call whose
     /// answer the frame's record keeps where the VM keeps a hint for it; a miss leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn field_entry(
         &mut self,
         _stage: &mut S,
@@ -229,7 +229,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// The VM's cached read of `atom` of `object` through `site` (`LaneHelper::FieldGet`); a
     /// miss leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn field_get_host(
         &mut self,
         _stage: &mut S,
@@ -244,7 +244,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// The private field `atom` of `object` at the frame's record, under the brand its
     /// environment finds (`FieldPlan::Private`); an object without the field, or a private
     /// method or accessor, leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn private_field(
         &mut self,
         _stage: &mut S,
@@ -257,7 +257,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// The VM's store of `value` to `atom` of `object` through `site`, which may add the
     /// property (`LaneHelper::FieldAdd`); a failure leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn field_add(
         &mut self,
         _stage: &mut S,
@@ -271,7 +271,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     }
 
     /// The VM's own-field store hit (`LaneHelper::FieldSet`); a failure leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn field_store_host(
         &mut self,
         _stage: &mut S,
@@ -287,7 +287,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// The store of `value` into `object` through the record's own hint `(id, slot)`, in a
     /// tracked store (`narrow` false) or a narrow one (`narrow`) (`StorePlan::Hinted`); `None`
     /// where the VM declines, which leaves to the plan's join.
-    #[inline(always)]
+    #[inline]
     fn field_store_hinted(
         &mut self,
         _stage: &mut S,
@@ -303,7 +303,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// The store of `value` to `atom` of `object` through the record's own hint, then the site's
     /// polymorphic entries, then the proved add (`StorePlan::Polymorphic`); a refusal leaves at the
     /// miss edge.
-    #[inline(always)]
+    #[inline]
     fn field_store_polymorphic(
         &mut self,
         _stage: &mut S,
@@ -319,7 +319,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// function of Numbers, `number::math_inline_call`), which runs no guest code: the value, or
     /// `None` where the call is not one the frame computes in place. The callee's identity is
     /// the VM's, read from the function record, so no row names the native.
-    #[inline(always)]
+    #[inline]
     fn math_call(
         &mut self,
         _stage: &mut S,
@@ -333,7 +333,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// The VM's own-field store of `value` on `this` through `site`, the store a read
     /// that stores its value to `this` makes after the read (`primary_own_field_store_hit`
     /// without widening); `None` leaves the store to the general path.
-    #[inline(always)]
+    #[inline]
     fn sink_store(&mut self, _stage: &mut S, _site: u16, _value: S::Word) -> Option<()> {
         None
     }
@@ -356,7 +356,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// Stores `value` through the slot a loop's entry projected for the access at `site`, which
     /// a frame that made the projection (`StorePlan::Entry`) addresses; a failure leaves at `miss`.
-    #[inline(always)]
+    #[inline]
     fn entry_slot_store(
         &mut self,
         _stage: &mut S,
@@ -394,7 +394,7 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     /// `delete base[key]` where the frame's own deletion answers it (an ordinary object's
     /// configurable property, which runs no guest code): the boolean word with its fact; `None`
     /// leaves the deletion to the host (`HostStepFrame::delete_reference`), which refuses by `strict`.
-    #[inline(always)]
+    #[inline]
     fn delete_property(
         &mut self,
         _stage: &mut S,
@@ -408,14 +408,14 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
 
     /// Whether the frame answers `index_get_host` at all. Only a concrete frame may answer `false`:
     /// the read then leaves with no code made for its miss.
-    #[inline(always)]
+    #[inline]
     fn reads_index_host(&self) -> bool {
         true
     }
 
     /// `base[key]` where no dense or typed element read answers it: a hole read through the
     /// prototype chain, an index past a typed array, a string's character, a keyed own read.
-    #[inline(always)]
+    #[inline]
     fn index_get_host(
         &mut self,
         _stage: &mut S,

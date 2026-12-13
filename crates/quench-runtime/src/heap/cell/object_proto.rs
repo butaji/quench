@@ -85,7 +85,7 @@ impl ProtoLink {
     }
 
     /// The link as the object header encodes it (`OBJECT.proto_mask`).
-    #[inline(always)]
+    #[inline]
     pub fn bits(self) -> u32 {
         self.0
     }

@@ -84,7 +84,7 @@ impl<W: Copy> Int32<W> {
         Int32(word)
     }
     /// The proved word.
-    #[inline(always)]
+    #[inline]
     pub fn word(self) -> W {
         self.0
     }
@@ -124,12 +124,12 @@ impl<W: Copy> Float64<W> {
         Float64(word)
     }
     /// A word a staged row computed as a binary64.
-    #[inline(always)]
+    #[inline]
     pub(crate) fn of_row(word: W) -> Self {
         Float64(word)
     }
     /// The proved word.
-    #[inline(always)]
+    #[inline]
     pub fn word(self) -> W {
         self.0
     }

@@ -78,7 +78,7 @@ impl WasmTable for ConcreteTable<'_> {
 
     type Row = TableTarget;
 
-    #[inline(always)]
+    #[inline]
     fn element_row(&mut self, index: u64) -> TableTarget {
         self.targets[index as usize]
     }
@@ -178,7 +178,7 @@ macro_rules! readable_memory {
             }
 
             /// A concrete 32-bit word is already its zero-extended index.
-            #[inline(always)]
+            #[inline]
             fn memory_index(&mut self, address: u64) -> u64 {
                 address
             }

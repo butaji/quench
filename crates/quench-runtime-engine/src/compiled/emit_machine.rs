@@ -74,14 +74,14 @@ pub(crate) fn raw<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> &'a mut Raw<'
 
 impl<'b> std::ops::Deref for Raw<'b> {
     type Target = FunctionBuilder<'b>;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &FunctionBuilder<'b> {
         &self.0
     }
 }
 
 impl<'b> std::ops::DerefMut for Raw<'b> {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut FunctionBuilder<'b> {
         &mut self.0
     }

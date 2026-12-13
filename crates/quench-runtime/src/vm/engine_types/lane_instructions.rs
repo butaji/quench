@@ -12,14 +12,6 @@ pub struct StringCaseFilter {
     pub cases: Box<[Case]>,
 }
 
-/// A register's kind, ordered by the join: a larger kind admits more values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Kind {
-    Int32,
-    Speculative,
-    Tagged,
-}
-
 /// What a suspended frame's windowed resumes derive from its function and environment alone,
 /// kept on its record (`FrameRecord::window_plan`) while its key holds (`PlanKey`). Each resume
 /// of a generator or async body re-derived them. The key and the locals lie flat, their flags
@@ -263,7 +255,7 @@ pub type Ip = *const LaneInstruction;
 
 impl LaneInstruction {
     /// The handler the lane dispatches the record to.
-    #[inline(always)]
+    #[inline]
     pub fn handler(&self) -> *const () {
         self.handler
     }
@@ -277,7 +269,12 @@ impl LaneInstruction {
 
     /// A record outside every view (`set_detached_handler`) that runs `handler`.
     #[inline]
-    pub const fn detached(handler: *const (), a: u16, operand: LaneOperand, call_link: u16) -> Self {
+    pub const fn detached(
+        handler: *const (),
+        a: u16,
+        operand: LaneOperand,
+        call_link: u16,
+    ) -> Self {
         Self {
             handler,
             a,
@@ -403,14 +400,14 @@ impl Miss {
 /// Reads and writes of the head's fields go through the head (`JsStepDispatch::head`).
 impl Deref for JsStepDispatch {
     type Target = JsStepHead<Value>;
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &JsStepHead<Value> {
         &self.head
     }
 }
 
 impl DerefMut for JsStepDispatch {
-    #[inline(always)]
+    #[inline]
     fn deref_mut(&mut self) -> &mut JsStepHead<Value> {
         &mut self.head
     }

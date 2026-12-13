@@ -40,12 +40,51 @@ pub(crate) fn engine_absent(name: &str) -> ! {
     )
 }
 
+/// What a layer entry answers in the core's library tests (`layer_hooks!`).
+#[cfg(test)]
+pub(crate) trait Absent {
+    fn absent(name: &str) -> Self;
+}
+
+#[cfg(test)]
+impl Absent for () {
+    fn absent(_: &str) {}
+}
+
+#[cfg(test)]
+impl Absent for u64 {
+    fn absent(name: &str) -> Self {
+        engine_absent(name)
+    }
+}
+
+#[cfg(test)]
+impl<T> Absent for Result<T, String> {
+    fn absent(name: &str) -> Self {
+        engine_absent(name)
+    }
+}
+
 macro_rules! layer_hooks {
     ($($(#[$meta:meta])* $safety:ident fn $name:ident => $symbol:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         unsafe extern "Rust" {
             $($safety fn $symbol($($arg: $ty),*) -> $ret;)*
         }
         $(layer_hooks!(@entry $safety [$(#[$meta])*] $name $symbol ($($arg: $ty),*) $ret);)*
+        /// The layer's symbols in the core's library tests, which link no engine: an entry with
+        /// no result has nothing to do there (no engine made code, views or a lane run), and
+        /// one with a result fails by name (`engine_absent`).
+        #[cfg(test)]
+        mod layer_absent {
+            #[allow(unused_imports)]
+            use super::*;
+            $(
+                #[unsafe(no_mangle)]
+                fn $symbol($(_: $ty),*) -> $ret {
+                    <$ret as crate::vm::layer_hooks::Absent>::absent(stringify!($symbol))
+                }
+            )*
+        }
         /// The type of each layer entry, which its definition is checked against.
         pub mod signatures {
             use super::*;

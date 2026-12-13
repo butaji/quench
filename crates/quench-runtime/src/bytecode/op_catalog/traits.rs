@@ -11,7 +11,7 @@ impl Traits {
     pub const NAME_LEAF: Self = Self(1 << 4, 0);
     pub const FIELD_LEAF: Self = Self(1 << 5, 0);
     pub(crate) const NAME_OPERATION: Self = Self(1 << 6, 0);
-    pub(crate) const MAKES_CLOSURE: Self = Self(1 << 7, 0);
+    pub const MAKES_CLOSURE: Self = Self(1 << 7, 0);
     pub const RETURNING_FIELD: Self = Self(1 << 8, 0);
     pub const RETURNING_UNARY: Self = Self(1 << 9, 0);
     pub const RETURNING_BINARY: Self = Self(1 << 10, 0);
@@ -20,8 +20,6 @@ impl Traits {
     pub const RETURNING_LITERAL: Self = Self(1 << 13, 0);
     /// An op an inlined OSR callee may hold.
     pub const INLINABLE: Self = Self(1 << 14, 0);
-    /// An op a call's argument setup may run with no repeatable effect.
-    pub const PURE_SETUP: Self = Self(1 << 15, 0);
     /// A Wasm memory access through the function's memory register.
     pub(crate) const WASM_MEMORY: Self = Self(1 << 16, 0);
     /// An op reading nothing of its activation (environment, `this`, captures, names), making no closure or call.
@@ -349,7 +347,7 @@ impl Traits {
     /// the interpreter into native code. Tagged: `TierPrologue`, `BodyEntry`.
     pub(crate) const LANE_RECORD: Self = Self(0, 1 << 23);
 
-    #[inline(always)]
+    #[inline]
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0 || self.1 & other.1 != 0
     }

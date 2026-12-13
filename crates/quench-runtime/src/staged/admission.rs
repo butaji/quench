@@ -216,7 +216,6 @@ mod tests {
             Jump,
             JumpFalse,
             JumpTrue,
-            WasmBranchTable,
             LoadThis,
         ]
     };

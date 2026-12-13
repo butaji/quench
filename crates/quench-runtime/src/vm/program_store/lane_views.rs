@@ -21,7 +21,7 @@ impl ProgramStore {
     }
 
     /// The epoch program contexts are derived at (`context_epoch`).
-    #[inline(always)]
+    #[inline]
     pub fn context_epoch(&self) -> u64 {
         self.context_epoch
     }

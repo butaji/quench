@@ -250,7 +250,7 @@ pub(super) fn stack_pointer() -> usize {
 /// stack cannot grow; this address lies above every stack floor and below
 /// the due-collection floor.
 #[cfg(not(quench_lane_tail_calls))]
-#[inline(always)]
+#[inline]
 pub(super) fn stack_pointer() -> usize {
     COLLECTION_DUE_FLOOR - 1
 }

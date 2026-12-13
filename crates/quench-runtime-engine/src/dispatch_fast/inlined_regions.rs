@@ -363,7 +363,6 @@ pub(super) fn inlined_target_in_lane(
         && target.entry.activates()
         && target.program() == unsafe { (*cx).program }
         && unsafe { (*cx).script_calls }
-        && !vm.scope.with_entered
         && activation_room_in_lane(vm, target)
         && call_this_in_lane(vm, target, receiver).is_some_and(|bound| {
             bound == receiver

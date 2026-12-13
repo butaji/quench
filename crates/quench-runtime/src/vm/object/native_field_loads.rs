@@ -35,6 +35,7 @@ impl Vm {
             function_shape: false,
             formed: None,
             holder_id: None,
+            absent: false,
         })
     }
 
@@ -165,6 +166,7 @@ impl Vm {
             function_shape: false,
             formed: None,
             holder_id: None,
+            absent: matches!(cache.answer, InheritedFieldAnswer::Absent),
         }
     }
 
@@ -258,6 +260,7 @@ impl Vm {
             function_shape: false,
             formed: None,
             holder_id,
+            absent: false,
         })
     }
 

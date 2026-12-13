@@ -169,7 +169,7 @@ impl Value {
     pub const TRUE: Self = Self(TAG_TRUE);
 
     /// The Boolean `value`.
-    #[inline(always)]
+    #[inline]
     pub const fn boolean(value: bool) -> Self {
         if value { Self::TRUE } else { Self::FALSE }
     }
@@ -346,7 +346,7 @@ impl Value {
 
     /// Whether this is any `TAG_DELETED` marker: `DELETED`, a shared environment slot, an
     /// environment index or unmaterialized arguments. None is a value a program observes.
-    #[inline(always)]
+    #[inline]
     pub fn is_internal_marker(self) -> bool {
         self.0 & TAG_MASK == TAG_DELETED
     }

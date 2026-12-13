@@ -43,19 +43,19 @@ impl ScriptCallTarget {
     }
 
     /// `new` may activate it too (`Vm::inline_constructible`).
-    #[inline(always)]
+    #[inline]
     fn constructs(&self) -> bool {
         self.forms & TARGET_CONSTRUCTS != 0
     }
 
     /// `new` activates it over an environment window.
-    #[inline(always)]
+    #[inline]
     fn constructs_in_environment(&self) -> bool {
         self.forms & TARGET_CONSTRUCTS_IN_ENVIRONMENT != 0
     }
 
     /// `new` may run its body as the stores alone (`Function::only_initializes_this_fields`).
-    #[inline(always)]
+    #[inline]
     fn initializes(&self) -> bool {
         self.forms & TARGET_INITIALIZES != 0
     }
@@ -87,13 +87,13 @@ impl ScriptCallTarget {
     }
 
     /// Its activation's return settles its call's promise (`Completion::SettlesPromise`).
-    #[inline(always)]
+    #[inline]
     fn settles(&self) -> bool {
         self.entry == CallEntry::Settles
     }
 
     /// Its settling activation holds an environment window (`TARGET_SETTLES_IN_ENVIRONMENT`).
-    #[inline(always)]
+    #[inline]
     fn settles_in_environment(&self) -> bool {
         self.forms & TARGET_SETTLES_IN_ENVIRONMENT != 0
     }

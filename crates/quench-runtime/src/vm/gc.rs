@@ -284,8 +284,8 @@ impl Vm {
         self.call
             .constructed_shapes
             .fill(super::provenance::ConstructedShape::EMPTY);
-        // Atom strings are not kept, so a collection may free a cached key string.
-        self.shape.enumerable_key_value_lists.clear();
+        // Atom strings are not kept, so a collection may free a cached key string. The atoms stay.
+        self.shape.enumerable_key_table.clear_values();
         self.call.preshaped_receivers.clear();
         // The sampled receivers may be freed; the counts stay as hints.
         self.forget_learned_receiver_samples();

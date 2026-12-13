@@ -106,10 +106,31 @@ pub struct FunctionSlot {
 pub(super) enum Unlowered {
     Record(std::rc::Rc<Function>),
     Packed(Box<binary::PackedUnlowered>),
-    /// A first-call stub's: the record its program's stubs of one kind share, which the
-    /// slot's header and the stub's own name bindings, which share its scopes, make its own
-    /// (`FunctionHeader::own`).
-    Template(Box<(std::rc::Rc<Function>, NameBindings)>),
+    /// A first-call stub's: the record its program's stubs of one kind share, with the parts
+    /// that are the stub's own (`StubRecord`).
+    Template(Box<StubRecord>),
+}
+
+/// A first-call stub's unlowered record: the record its program's stubs of one kind share, and
+/// what the slot's header and these parts make its own (`FunctionHeader::own`).
+#[derive(Clone, Debug)]
+pub(super) struct StubRecord {
+    pub(super) template: std::rc::Rc<Function>,
+    /// The stub's own name bindings, which share its scopes.
+    pub(super) name_bindings: NameBindings,
+    /// The stub's own captures of its parent's declarations (`capture_layout::inputs`): a
+    /// declaration's stub captures the slot that declares it, which differs per stub.
+    pub(super) declared_captures: crate::heap::ThinBoxSlice<u16>,
+}
+
+impl StubRecord {
+    fn of(function: &Function, template: std::rc::Rc<Function>) -> Self {
+        Self {
+            template,
+            name_bindings: function.name_bindings.clone(),
+            declared_captures: function.declared_captures.clone(),
+        }
+    }
 }
 
 impl Unlowered {
@@ -118,9 +139,7 @@ impl Unlowered {
         match self {
             Self::Record(function) => Function::clone(function),
             Self::Packed(packed) => binary::unpack_unlowered(packed, &header),
-            Self::Template(template) => {
-                header.own(Function::clone(&template.0), template.1.clone())
-            }
+            Self::Template(stub) => header.own(StubRecord::clone(stub)),
         }
     }
 
@@ -129,7 +148,7 @@ impl Unlowered {
         match self {
             Self::Record(function) => std::rc::Rc::unwrap_or_clone(function),
             Self::Packed(packed) => binary::unpack_unlowered(&packed, &header),
-            Self::Template(template) => header.own(Function::clone(&template.0), template.1),
+            Self::Template(stub) => header.own(*stub),
         }
     }
 }
@@ -229,21 +248,15 @@ impl FunctionSlot {
     /// A first-call stub's slot: `function`'s header over `template`, the record of its kind,
     /// unlowered and shared with its program's other stubs of that kind.
     pub(crate) fn unlowered_template(function: &Function, template: std::rc::Rc<Function>) -> Self {
+        let stub = StubRecord::of(function, template);
         debug_assert!(
-            binary::packs_alike(
-                &FunctionHeader::of(function)
-                    .own(Function::clone(&template), function.name_bindings.clone()),
-                function
-            ),
+            binary::packs_alike(&FunctionHeader::of(function).own(stub.clone()), function),
             "a stub's record is its template's under its own header",
         );
         Self::new(
             FunctionHeader::of(function),
             None,
-            Some(Unlowered::Template(Box::new((
-                template,
-                function.name_bindings.clone(),
-            )))),
+            Some(Unlowered::Template(Box::new(stub))),
         )
     }
 

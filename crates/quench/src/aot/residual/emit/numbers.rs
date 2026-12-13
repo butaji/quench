@@ -414,7 +414,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         matches!(
             Operation::<u64, ()>::number_of(instruction),
             Some(NumberOperation::Bitwise(
-                quench_runtime::staged::numeric::BitwiseOperation { .. }
+                quench_runtime::staged::numeric::BitwiseOperation {
+                    mode: quench_runtime::staged::numeric::ArithmeticMode::Canonical,
+                    ..
+                }
             ))
         ) && [instruction.operand_b(), instruction.operand_c()]
             .into_iter()

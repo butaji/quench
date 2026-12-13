@@ -17,6 +17,7 @@ struct RowFacts<'a> {
     loose: bool,
     null_zero: bool,
     text_numbers: bool,
+    undefined_nan: bool,
     record: Option<(usize, ir::Value)>,
     converted: Option<(usize, ir::Value, Rep)>,
     after: &'a [Val],
@@ -98,6 +99,7 @@ impl Emitter<'_, '_> {
             loose: loosely(instruction),
             null_zero: self.null_zero(state, instruction),
             text_numbers: binary_operator_of(instruction).is_some_and(ops::reads_text_as_number),
+            undefined_nan: self.undefined_nan(state, instruction),
             record,
             converted,
             after,
@@ -138,6 +140,7 @@ impl Emitter<'_, '_> {
             loose,
             null_zero: facts.null_zero,
             text_numbers: facts.text_numbers,
+            undefined_nan: facts.undefined_nan,
         };
         closed::step(self.b, &mut homes, plans, instruction, context)
             .map_err(|_| self.residue_error(pc, state, instruction))
@@ -227,6 +230,28 @@ impl Emitter<'_, '_> {
             return false;
         };
         ops::null_relation(operator, &left, &right)
+    }
+
+    /// Whether `instruction` reads an `undefined` operand as its Number, NaN: its kinds' numeric pair
+    /// (`ops::numeric_pair`) reads that operand as a Number.
+    pub(super) fn undefined_nan(&self, state: &[Val], instruction: WideInstruction) -> bool {
+        // A specialized numeric row (`NumericAdd`, `NumericMultiply`) is a `Binary` of its operator (`ops::arithmetic`).
+        let operator = binary_operator_of(instruction)
+            .or_else(|| ops::arithmetic(instruction).then(|| instruction.binary_operator()));
+        let Some(operator) = operator else {
+            return false;
+        };
+        let cx = self.context();
+        let (Ok(left), Ok(right)) = (
+            kinds::operand(&cx, state, instruction.operand_b()),
+            kinds::operand(&cx, state, instruction.operand_c()),
+        ) else {
+            return false;
+        };
+        let (read_left, read_right) = ops::numeric_pair(&cx.facts.run, operator, &left, &right);
+        [(left, read_left), (right, read_right)]
+            .iter()
+            .any(|(kind, read)| *kind == Val::Undefined && read.rank().is_some())
     }
 
     /// Realizes the control a row ended in at `pc`.

@@ -68,7 +68,9 @@ pub struct RelationValueOperation {
 
 /// Bitwise `operation` of two operands' ToInt32, defining the int32 it makes in `destination`
 /// (a `Binary` of a bitwise operator). A zero-fill shift of a negative dividend by a zero count
-/// is above `i32::MAX`, which no int32 holds: it leaves.
+/// is above `i32::MAX`, which no int32 holds: it leaves. In `Exact` mode (an integer operator
+/// over 64-bit integers, Lua's `&`, `|`, `~`) only int32 operands are its own, whose result is
+/// the int32 one; any other operand leaves to the VM's exact integers.
 #[derive(Clone, Copy)]
 #[repr(C, align(8))]
 pub struct BitwiseOperation {
@@ -76,6 +78,7 @@ pub struct BitwiseOperation {
     pub left: Operand,
     pub right: Operand,
     pub operation: NumberBitwise,
+    pub mode: ArithmeticMode,
 }
 
 /// `left % right` with both operands in `domain`. An int32 result that is no int32 (a

@@ -119,9 +119,7 @@ impl MethodCacheTable {
     /// Empties every site, keeping the site count.
     pub(in crate::vm) fn clear_all(&mut self) {
         self.slots.reset();
-        self.entries.clear();
-        self.entry_sets.clear();
-        self.free.clear();
+        self.forget_entries();
     }
 
     /// Empties the sites in `sites`, whose program was reclaimed.
@@ -142,6 +140,11 @@ impl MethodCacheTable {
     /// Drops every site.
     pub(in crate::vm) fn clear(&mut self) {
         self.slots.clear();
+        self.forget_entries();
+    }
+
+    /// Forgets every recorded entry, which both `clear_all` and `clear` do.
+    fn forget_entries(&mut self) {
         self.entries.clear();
         self.entry_sets.clear();
         self.free.clear();

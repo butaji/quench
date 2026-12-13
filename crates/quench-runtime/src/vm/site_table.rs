@@ -170,7 +170,7 @@ impl<T: SiteEntry> CacheSiteTable<T> {
         table
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) fn len(&self) -> usize {
         self.len
     }

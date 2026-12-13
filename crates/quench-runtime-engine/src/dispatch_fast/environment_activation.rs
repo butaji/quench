@@ -156,9 +156,6 @@ fn environment_arguments<'a>(
         return Err(exit(ip));
     }
     let extra = extra_arguments_kept(vm, ip, target, argc, rest)?;
-    if vm.scope.with_entered {
-        return Err(exit(ip));
-    }
     Ok(if extra {
         (&passed[..usize::from(target.params)], target.params)
     } else {

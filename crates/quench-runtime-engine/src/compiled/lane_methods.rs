@@ -10,7 +10,7 @@ use crate::compiled::lane_types::OperandClass;
 
 #[quench_macros::ext(AdmissionOps1)]
 impl Admission {
-    #[inline(always)]
+    #[inline]
     const fn generation(self) -> ScriptGeneration {
         self.0 as u32
     }
@@ -77,12 +77,12 @@ impl OperandKinds {
         Self(self.0 | other.0)
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }

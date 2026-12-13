@@ -4,8 +4,9 @@ use super::*;
 use crate::bytecode::{Operand, OperandKind};
 use crate::staged::NumberOperation;
 use crate::staged::numeric::{
-    ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
-    IncDecOperation, MathOperation, RemainderOperation, ToNumericOperation, UnaryOperation,
+    ArithmeticMode, ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation,
+    ImulOperation, IncDecOperation, MathOperation, RemainderOperation, ToNumericOperation,
+    UnaryOperation,
 };
 use crate::vm::operations::binary_operator as op;
 
@@ -75,6 +76,11 @@ fn number_result(state: &[Fact], number: NumberOperation, operands: &[Fact]) -> 
         | NumberOperation::Unary(UnaryOperation { .. })
         | NumberOperation::Math(MathOperation { .. })
         | NumberOperation::IncDec(IncDecOperation { .. }) => Fact::of(Type::NUMBER),
+        // An exact (64-bit integer) bitwise of Numbers is an integer past int32's range.
+        NumberOperation::Bitwise(BitwiseOperation {
+            mode: ArithmeticMode::Exact,
+            ..
+        }) => Fact::of(Type::NUMBER),
         NumberOperation::Bitwise(BitwiseOperation { .. })
         | NumberOperation::Imul(ImulOperation { .. })
         | NumberOperation::BitwiseNot(BitwiseNotOperation { .. }) => Fact::of(Type::INT32),

@@ -13,14 +13,14 @@ const TRUNCATION_BITS_64: u32 = 64;
 /// The bit an unsigned int64 truncation above 2^63 counts from.
 const TRUNCATION_SIGN_INDEX: u32 = 63;
 
-const SIGN32: u64 = 0x8000_0000;
-const SIGN64: u64 = 1 << 63;
+const SIGN32: u64 = crate::float_layout::BINARY32.sign_bit();
+const SIGN64: u64 = crate::float_layout::BINARY64.sign_bit();
 /// The mask of an i32 or u32 word, zero-extended: the bits a 32-bit result keeps.
 const WORD32: u64 = u32::MAX as u64;
 /// The exponent bias and the stored mantissa bits of an f64: `2^e` has the biased exponent `e +
 /// BIAS` in its field and no mantissa.
-const EXPONENT_BIAS: u64 = (f64::MAX_EXP - 1) as u64;
-const MANTISSA_BITS: u32 = f64::MANTISSA_DIGITS - 1;
+const EXPONENT_BIAS: u64 = crate::float_layout::BINARY64.bias() as u64;
+const MANTISSA_BITS: u32 = crate::float_layout::BINARY64.fraction_bits;
 
 /// `2^exponent` as f64 bits.
 #[inline]

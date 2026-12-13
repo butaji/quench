@@ -16,15 +16,15 @@ pub trait LaneWords<S: Stage> {
 }
 
 impl<S: Stage> LaneWords<S> for LaneTops<S::Word> {
-    #[inline(always)]
+    #[inline]
     fn values_at(&self, _stage: &mut S) -> S::Word {
         self.values_at
     }
-    #[inline(always)]
+    #[inline]
     fn plain_at(&self, _stage: &mut S) -> S::Word {
         self.plain_at
     }
-    #[inline(always)]
+    #[inline]
     fn body_top_at(&self, _stage: &mut S) -> S::Word {
         self.body_top_at
     }

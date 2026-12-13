@@ -337,16 +337,33 @@ impl DeclaredTypes {
 
     /// Moves `other`'s declarations after these, each kind in its own order.
     pub(crate) fn append(&mut self, other: DeclaredTypes) {
-        self.declared.extend(other.declared);
-        self.enum_constants.extend(other.enum_constants);
-        self.fields.extend(other.fields);
-        self.signatures.extend(other.signatures);
-        self.locals.extend(other.locals);
-        self.members.extend(other.members);
-        self.parameter_classes.extend(other.parameter_classes);
-        self.parameters.extend(other.parameters);
-        self.layouts.extend(other.layouts);
-        for doc in other.docs {
+        // Destructured whole, so a table added to `DeclaredTypes` cannot be left out here (the
+        // local members were, and a body parsed alone lost its locals' members).
+        let DeclaredTypes {
+            type_names: _,
+            declared,
+            enum_constants,
+            fields,
+            signatures,
+            locals,
+            members,
+            local_members,
+            parameter_classes,
+            parameters,
+            layouts,
+            docs,
+        } = other;
+        self.declared.extend(declared);
+        self.enum_constants.extend(enum_constants);
+        self.fields.extend(fields);
+        self.signatures.extend(signatures);
+        self.locals.extend(locals);
+        self.members.extend(members);
+        self.local_members.extend(local_members);
+        self.parameter_classes.extend(parameter_classes);
+        self.parameters.extend(parameters);
+        self.layouts.extend(layouts);
+        for doc in docs {
             self.document(doc.function, doc.start, doc.end);
         }
     }

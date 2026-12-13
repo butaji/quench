@@ -49,20 +49,20 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     /// What is known of the global the read under `proof` names: the tier's facts about it (an
     /// immutable value, a cell a code dependency holds, a frozen program's value); `Dynamic`
     /// where nothing is, which the interpreter's frames always answer.
-    #[inline(always)]
+    #[inline]
     fn global_binding(&mut self, _proof: S::Proof) -> GlobalBinding {
         GlobalBinding::Dynamic
     }
 
     /// Define `destination` as the ReferenceError the read of the unbound name `atom` raises
     /// (`GlobalBinding::Unbound`), which the row then raises; `None` calls out.
-    #[inline(always)]
+    #[inline]
     fn global_unbound(&mut self, _stage: &mut S, _destination: Register, _atom: u32) -> Option<()> {
         None
     }
 
     /// Define `destination` as the immutable global's `value`.
-    #[inline(always)]
+    #[inline]
     fn global_constant(
         &mut self,
         _stage: &mut S,
@@ -73,7 +73,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     }
 
     /// Define `destination` as the word of the global lexical binding at `address`, which is initialized; `None` calls out.
-    #[inline(always)]
+    #[inline]
     fn global_lexical(
         &mut self,
         _stage: &mut S,
@@ -110,7 +110,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     }
 
     /// Define `destination` as the `value` of type `ty` a dependency holds.
-    #[inline(always)]
+    #[inline]
     fn global_held(
         &mut self,
         _stage: &mut S,
@@ -123,7 +123,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
 
     /// Read the global once, require the closed program's `value`, and define `destination`
     /// as it; a changed binding leaves at the proof's edge.
-    #[inline(always)]
+    #[inline]
     fn global_frozen(
         &mut self,
         _stage: &mut S,
@@ -138,7 +138,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     }
 
     /// The lane's own global-name read (`LaneHelper::GlobalGet`), whose value has type `ty`.
-    #[inline(always)]
+    #[inline]
     fn global_read(
         &mut self,
         _stage: &mut S,
@@ -154,7 +154,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     /// The global-name store of register `source`, whose word is `value`, to its global name through
     /// cache `site`, an initialization where `initialize`: a direct write to the global's slot
     /// where the frame holds it (`GlobalSlot`) and the value's type fits it; `None` calls out.
-    #[inline(always)]
+    #[inline]
     fn global_write(
         &mut self,
         _stage: &mut S,
@@ -169,7 +169,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     /// Define `destination` with the value of the global `atom` that a `typeof` names (its load,
     /// `LoadNameTypeof`, never throws); `None` calls out, where the VM answers (`undefined`
     /// where the name is unresolvable).
-    #[inline(always)]
+    #[inline]
     fn global_typeof(
         &mut self,
         _stage: &mut S,

@@ -103,9 +103,6 @@ impl Needle {
     }
 }
 
-/// The bit pattern of negative zero, which is a double word.
-const NEGATIVE_ZERO_BITS: u64 = 0x8000_0000_0000_0000;
-
 /// The int32 a Number equals, when it is integral and within `i32`.
 fn integer_of(number: f64) -> Option<i32> {
     let int = number as i32;
@@ -133,7 +130,7 @@ fn number_kind(number: f64, mode: Match) -> Kind {
         return Kind::Three([
             Value::integer(0).to_bits(),
             0.0_f64.to_bits(),
-            NEGATIVE_ZERO_BITS,
+            (-0.0_f64).to_bits(),
         ]);
     }
     let double = number.to_bits();

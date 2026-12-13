@@ -91,13 +91,14 @@ impl TableOp {
     /// The registers of the word operands, in the order `Vm::wasm_table_op` takes them: an
     /// index, a length, a delta, or a destination, a source and a length. Each is a 32-bit word.
     pub fn words(self, instruction: WideInstruction) -> [Option<u16>; 3] {
-        let (first, second) = instruction.register_pair();
+        let pair = || instruction.register_pair();
         match self {
             Self::Size | Self::SegmentDrop => [None, None, None],
             Self::Get | Self::Set => [Some(instruction.c()), None, None],
-            Self::Grow => [Some(first), None, None],
-            Self::Fill => [Some(first), Some(instruction.c()), None],
+            Self::Grow => [Some(pair().0), None, None],
+            Self::Fill => [Some(pair().0), Some(instruction.c()), None],
             Self::Copy | Self::Init | Self::MemoryInit => {
+                let (first, second) = pair();
                 [Some(first), Some(second), Some(instruction.c())]
             }
         }

@@ -90,7 +90,7 @@ impl Vm {
     }
 
     /// Reports whether any descriptor with `MetaHook::NewIndex` has been attached or written.
-    #[inline(always)]
+    #[inline]
     pub fn meta_newindex_installed(&self) -> bool {
         self.atom.meta_hooks.newindex_installed
     }
@@ -171,8 +171,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn clear_meta_assumptions(&mut self) {
-        self.invalidate_field_caches();
-        self.invalidate_method_caches();
+        self.invalidate_site_caches();
         self.proof.symbol_load.clear();
         self.programs.clear_field_hints();
     }

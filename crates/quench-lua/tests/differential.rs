@@ -1,4 +1,4 @@
-//! Differential integration tests comparing `quench-lua --no-jit` byte-for-byte against `/usr/bin/lua5.4`.
+//! Differential integration tests comparing `quench-lua` in every JIT mode byte-for-byte against `/usr/bin/lua5.4`.
 
 use std::process::{Command, Output};
 
@@ -12,23 +12,26 @@ fn run_bin(bin: &str, args: &[&str]) -> Output {
         .unwrap_or_else(|e| panic!("failed to execute {bin}: {e}"))
 }
 
+/// Every tier agrees with the oracle: the case runs once per flagged JIT mode.
 fn assert_matches_lua(case_name: &str, script: &str) {
     let ref_out = run_bin(LUA_ORACLE, &["-e", script]);
-    let test_out = run_bin(QUENCH_LUA, &["--no-jit", "-e", script]);
-    assert_eq!(
-        ref_out.status.success(),
-        test_out.status.success(),
-        "[{case_name}] status mismatch\nref stderr: {}\ntest stderr: {}",
-        String::from_utf8_lossy(&ref_out.stderr),
-        String::from_utf8_lossy(&test_out.stderr),
-    );
-    assert_eq!(
-        test_out.stdout,
-        ref_out.stdout,
-        "[{case_name}] stdout mismatch\nexpected:\n{}\ngot:\n{}",
-        String::from_utf8_lossy(&ref_out.stdout),
-        String::from_utf8_lossy(&test_out.stdout),
-    );
+    for (_, flag) in quench_runtime::JitMode::FLAGGED {
+        let test_out = run_bin(QUENCH_LUA, &[flag, "-e", script]);
+        assert_eq!(
+            ref_out.status.success(),
+            test_out.status.success(),
+            "[{case_name} {flag}] status mismatch\nref stderr: {}\ntest stderr: {}",
+            String::from_utf8_lossy(&ref_out.stderr),
+            String::from_utf8_lossy(&test_out.stderr),
+        );
+        assert_eq!(
+            test_out.stdout,
+            ref_out.stdout,
+            "[{case_name} {flag}] stdout mismatch\nexpected:\n{}\ngot:\n{}",
+            String::from_utf8_lossy(&ref_out.stdout),
+            String::from_utf8_lossy(&test_out.stdout),
+        );
+    }
 }
 
 #[test]

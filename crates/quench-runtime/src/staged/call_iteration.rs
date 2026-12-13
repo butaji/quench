@@ -45,7 +45,7 @@ pub struct StepReads {
 /// Whether a step whose result goes to register `result` (the call record's A operand) may
 /// resume its generator as an activation: a returning call completes its caller, which a
 /// generator's step does not. A site operand, so a tier decides it at decode, no row.
-#[inline(always)]
+#[inline]
 pub const fn resumes_at_site(result: Register) -> bool {
     result & RETURN_REGISTER == 0
 }

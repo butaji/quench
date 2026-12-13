@@ -3,8 +3,8 @@
 //! decides (no side-table descriptors). Such a shape never changes, so the answer holds
 //! for the shape's life, as V8's enum cache lives on its map: only shape compaction, which
 //! renumbers shapes, clears the entries (`Vm::invalidate_field_caches`). Its keys are string
-//! atoms, which outlive every collection. Key strings live in the per-shape value memo
-//! (`Vm::own_enumerable_key_values_cached`).
+//! atoms, which outlive every collection. Key strings live in the per-shape key table
+//! (`object_keys::ShapeKeyTable`, read by `Vm::own_enumerable_key_values_cached`).
 
 use super::Atom;
 use std::cell::RefCell;

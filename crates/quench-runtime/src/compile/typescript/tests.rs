@@ -193,7 +193,7 @@ fn assert_checked_declared_parameters(source: &str, program: &crate::bytecode::R
     );
     assert_eq!(
         declared(Some("plain")).unwrap(),
-        vec![bit(V::Object) | bit(V::Function)]
+        vec![bit(V::Object) | bit(V::Function) | crate::staged::value::language::OBJECT_PLAIN | crate::staged::value::language::ARRAY]
     );
     assert_eq!(declared(None).unwrap(), vec![bit(V::Number)]);
     // Another text compiles without them.

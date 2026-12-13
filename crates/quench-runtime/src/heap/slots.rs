@@ -204,7 +204,7 @@ impl SlotArena {
         Self::default()
     }
 
-    #[inline(always)]
+    #[inline]
     fn base(&self) -> *mut Slot {
         self.base
     }
@@ -296,7 +296,7 @@ impl SlotArena {
         self.base = std::ptr::NonNull::dangling().as_ptr();
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) const fn len(&self) -> usize {
         self.len
     }
@@ -426,7 +426,7 @@ impl SlotArena {
         self.len = 0;
     }
 
-    #[inline(always)]
+    #[inline]
     pub(super) const fn len(&self) -> usize {
         self.len
     }

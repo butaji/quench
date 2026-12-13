@@ -62,7 +62,6 @@ mod substitution;
 mod symbol_match;
 mod symbol_replace;
 mod symbol_split;
-use matcher_cache::LAZY_MATCHERS;
 pub(super) use matcher_cache::RegExpMatcherCache;
 use source_text::{escape_regexp_source, regexp_parser_source};
 const REGEXP_ESCAPE: u16 = b'\\' as u16;
@@ -380,17 +379,17 @@ impl RegExpFlags {
         Self::of(text).expect("compiled RegExp flags are valid")
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 
-    #[inline(always)]
+    #[inline]
     pub(crate) const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }

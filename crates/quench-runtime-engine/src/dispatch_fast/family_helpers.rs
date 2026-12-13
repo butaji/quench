@@ -1,7 +1,7 @@
 //! The direct runs of the packed step helper (`vm_steps::body_step_packed_in_lane`). The helper decodes the
 //! instruction's staged operation (`Operation::direct_helper`) and runs its direct arm, which reads the running
 //! frame and declines, before any effect, where the general step decides. A declined row runs the general step
-//! (`lane_body_step`) from its PC; a completed one skips the frame bookkeeping and base refreshes, which only
+//! from its PC; a completed one skips the frame bookkeeping and base refreshes, which only
 //! guest code or an allocation need. The arm is the one `Vm::step` runs (`write_binary_result`), so both paths
 //! share their semantics. The planner admits a row only where its site's feedback makes a decline rare
 //! (`function::feedback_admits`).
@@ -60,7 +60,7 @@ pub(crate) unsafe fn direct(cx: *mut LaneContext, first: u64, imm: u64) -> Optio
     }
     let instruction = raw.without_return();
     let operation = direct_operation(instruction)?;
-    // SAFETY: the running lane's context; the VM, frame and program are the ones `lane_in_place` dispatches.
+    // SAFETY: the running lane's context.
     let (vm, frame, program) = unsafe { (&mut *(*cx).vm, (*cx).frame(), &*(*cx).code) };
     if let Some((value, base, ..)) = direct_run::set_field_store(Some(&operation)) {
         return unsafe { set_field(cx, program, instruction, value, base) };

@@ -3,7 +3,7 @@
 
 use super::*;
 
-#[inline(always)]
+#[inline]
 fn int32(word: u64) -> i32 {
     word as u32 as i32
 }
@@ -34,8 +34,7 @@ macro_rules! wrapping_int32_arithmetic {
 }
 crate::vm::operations::number_arithmetic_rows!(wrapping_int32_arithmetic);
 
-/// The sign bit of a binary64 word.
-const F64_SIGN_BIT: u64 = 1 << (u64::BITS - 1);
+const F64_SIGN_BIT: u64 = crate::float_layout::BINARY64.sign_bit();
 
 impl NumericStage for super::super::Concrete {
     #[inline(always)]
@@ -189,11 +188,11 @@ impl NumericStage for super::super::Concrete {
     fn i32_is_negative(&mut self, value: u64) -> bool {
         int32(value) < 0
     }
-    #[inline(always)]
+    #[inline]
     fn both(&mut self, a: bool, b: bool) -> bool {
         a && b
     }
-    #[inline(always)]
+    #[inline]
     fn either(&mut self, a: bool, b: bool) -> bool {
         a || b
     }

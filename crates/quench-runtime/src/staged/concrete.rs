@@ -79,7 +79,7 @@ impl Stage for Concrete {
     type Miss = ();
     type Imm = u64;
 
-    #[inline(always)]
+    #[inline]
     fn site(&mut self, v: u64) -> u64 {
         v
     }
@@ -114,7 +114,7 @@ impl Stage for Concrete {
     ) -> [u64; N] {
         super::stage::run_words_loop(self, init, body)
     }
-    #[inline(always)]
+    #[inline]
     fn uextend32(&mut self, a: u64) -> u64 {
         a
     }
@@ -185,7 +185,7 @@ impl Stage for Concrete {
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {
         cond.then_some(())
     }
-    #[inline(always)]
+    #[inline]
     fn known(&self, cond: bool) -> Option<bool> {
         Some(cond)
     }
@@ -214,7 +214,7 @@ impl Stage for Concrete {
                 )
             }
     }
-    #[inline(always)]
+    #[inline]
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true

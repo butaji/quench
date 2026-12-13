@@ -6,6 +6,59 @@ pub(super) type EnumerableKeys<T> = smallvec::SmallVec<[T; INLINE_ENUMERABLE_KEY
 /// Object literals and class instances mostly hold up to eight properties.
 const INLINE_ENUMERABLE_KEYS: usize = 8;
 
+/// One shape's own enumerable string keys, memoized in `ShapeKeyTable`.
+pub(super) struct ShapeKeys {
+    /// The keys as atoms, in OrdinaryOwnPropertyKeys order. Atoms outlive every collection, so
+    /// the entry holds until the table is cleared.
+    atoms: std::rc::Rc<[Atom]>,
+    /// The same keys as string values, made on first use. The heap does not keep an atom's
+    /// string, so a collection drops them (`ShapeKeyTable::clear_values`).
+    values: Option<std::rc::Rc<[Value]>>,
+}
+
+/// The per-shape key memo, by shape id. It is not bounded: an entry holds for the shape's life,
+/// and only compaction or `invalidate_field_caches` clears the table.
+#[derive(Default)]
+pub(super) struct ShapeKeyTable {
+    entries: Vec<Option<ShapeKeys>>,
+}
+
+impl ShapeKeyTable {
+    fn get(&self, shape: u32) -> Option<&ShapeKeys> {
+        self.entries.get(shape as usize)?.as_ref()
+    }
+
+    /// Records `atoms` as `shape`'s keys, with no values made yet.
+    fn insert(&mut self, shape: u32, atoms: std::rc::Rc<[Atom]>) {
+        let index = shape as usize;
+        if self.entries.len() <= index {
+            self.entries.resize_with(index + 1, || None);
+        }
+        self.entries[index] = Some(ShapeKeys {
+            atoms,
+            values: None,
+        });
+    }
+
+    /// Records the string values of `shape`'s keys, which `insert` recorded first.
+    fn set_values(&mut self, shape: u32, values: std::rc::Rc<[Value]>) {
+        if let Some(Some(keys)) = self.entries.get_mut(shape as usize) {
+            keys.values = Some(values);
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// Drops every entry's string values, which a collection may free. The atoms stay.
+    pub(super) fn clear_values(&mut self) {
+        for keys in self.entries.iter_mut().flatten() {
+            keys.values = None;
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EnumerableOwnPropertyKind {
     Key,
@@ -101,8 +154,8 @@ impl Vm {
     }
 
     /// The own enumerable string keys of `object` as atoms, in OrdinaryOwnPropertyKeys order,
-    /// memoized per shape (`enumerable_key_lists`). Shapes never change, so an entry holds for
-    /// the shape's life; compaction and `invalidate_field_caches` clear the list. `None` for
+    /// memoized per shape (`enumerable_key_table`). Shapes never change, so an entry holds for
+    /// the shape's life; compaction and `invalidate_field_caches` clear the table. `None` for
     /// every object `shape_enumerable_slots` declines (Proxy, array, typed array, String
     /// wrapper, module namespace, side descriptors, dictionary shapes), which keep the general path.
     pub(crate) fn own_enumerable_keys_cached(
@@ -120,28 +173,22 @@ impl Vm {
         if data.has_side_descriptors() || self.shape_is_dictionary(shape) {
             return None;
         }
-        if let Some(Some(keys)) = self.shape.enumerable_key_lists.get(shape as usize) {
-            return Some(keys.clone());
+        if let Some(keys) = self.shape.enumerable_key_table.get(shape) {
+            return Some(keys.atoms.clone());
         }
-        let keys: std::rc::Rc<[Atom]> = self
+        let atoms: std::rc::Rc<[Atom]> = self
             .shape_enumerable_slots(object)?
             .iter()
             .map(|&(atom, _)| atom)
             .collect();
-        let index = shape as usize;
-        if self.shape.enumerable_key_lists.len() <= index {
-            self.shape.enumerable_key_lists.resize(index + 1, None);
-        }
-        self.shape.enumerable_key_lists[index] = Some(keys.clone());
-        Some(keys)
+        self.shape.enumerable_key_table.insert(shape, atoms.clone());
+        Some(atoms)
     }
 
-    /// The same keys as `own_enumerable_keys_cached`, as string values, memoized per shape
-    /// (`enumerable_key_value_lists`). The heap does not keep an atom's string, so the memo
-    /// holds no string across a collection: `collect_inner` clears it with the constructed-shape
-    /// memo, as do compaction, `invalidate_field_caches` and program reset. A value is valid
-    /// until the next collection, and a caller that holds one across a collection roots it as
-    /// it would any other value. `None` wherever `own_enumerable_keys_cached` is `None`.
+    /// The same keys as `own_enumerable_keys_cached`, as string values, memoized per shape in
+    /// the same `enumerable_key_table` entry. The heap does not keep an atom's string, so
+    /// `begin_collection` drops the values; a caller that holds one across a collection roots it
+    /// as it would any other value. `None` wherever `own_enumerable_keys_cached` is `None`.
     pub(crate) fn own_enumerable_key_values_cached(
         &mut self,
         object: Value,
@@ -167,19 +214,18 @@ impl Vm {
         if self.holds_index_keys(object) {
             return None;
         }
-        if let Some(Some(values)) = self.shape.enumerable_key_value_lists.get(shape as usize) {
-            return Some(values.clone());
+        if let Some(values) = self
+            .shape
+            .enumerable_key_table
+            .get(shape)
+            .and_then(|keys| keys.values.clone())
+        {
+            return Some(values);
         }
-        let keys = self.own_enumerable_keys_cached(object)?;
+        let atoms = self.own_enumerable_keys_cached(object)?;
         let values: std::rc::Rc<[Value]> =
-            keys.iter().map(|&atom| self.atom_string(atom)).collect();
-        let index = shape as usize;
-        if self.shape.enumerable_key_value_lists.len() <= index {
-            self.shape
-                .enumerable_key_value_lists
-                .resize(index + 1, None);
-        }
-        self.shape.enumerable_key_value_lists[index] = Some(values.clone());
+            atoms.iter().map(|&atom| self.atom_string(atom)).collect();
+        self.shape.enumerable_key_table.set_values(shape, values.clone());
         Some(values)
     }
 

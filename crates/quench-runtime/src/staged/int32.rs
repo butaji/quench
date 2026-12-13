@@ -4,9 +4,10 @@ use super::machine::{Binary, Lane, MachineFlow, MachineScalar, Relation, Unary};
 use crate::number_format::{FRACTION_BITS, FRACTION_MASK, HIDDEN_BIT};
 
 /// The mask of a binary64's biased exponent field, which holds the bits between the sign and the fraction.
-const EXPONENT_FIELD_MASK: i64 = (1_i64 << (u64::BITS - 1 - FRACTION_BITS)) - 1;
+const EXPONENT_FIELD_MASK: i64 = crate::float_layout::BINARY64.exponent_mask() as i64;
 /// The bias a binary64's biased exponent carries, past the fraction's bits: `|number| = mantissa * 2^(biased - this)`.
-const MANTISSA_SHIFT_BIAS: i64 = (f64::MAX_EXP - 1) as i64 + FRACTION_BITS as i64;
+const MANTISSA_SHIFT_BIAS: i64 = crate::float_layout::BINARY64.bias() as i64
+    + crate::float_layout::BINARY64.fraction_bits as i64;
 /// The mask of a shift count within the 64-bit word.
 const MODULAR_SHIFT_MASK: i64 = i64::BITS as i64 - 1;
 /// The width of the low word a modular ToInt32 keeps, in bits.

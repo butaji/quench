@@ -43,7 +43,7 @@ pub struct KeepingWindow {
 
 /// The words a keeping window covers past its context: its registers, then the `argc` kept
 /// values where it keeps them. The tier rounds it to its fill block for the room.
-#[inline(always)]
+#[inline]
 pub const fn keeping_window_words(registers: u16, argc: usize, keeps: bool) -> usize {
     registers as usize + if keeps { argc } else { 0 }
 }

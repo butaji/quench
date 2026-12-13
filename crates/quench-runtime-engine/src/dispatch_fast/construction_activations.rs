@@ -20,8 +20,7 @@ fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
 
 /// Whether a construction at `i` may complete in the lane with a receiver its body finished
 /// without an activation: into a register, into the activation that returns it, or from the
-/// frame's own returning construct where `returning_call_admitted` admits it, as
-/// `lane_script_construct` completes one.
+/// frame's own returning construct where `returning_call_admitted` admits it.
 #[inline(always)]
 pub(super) fn finishes_construction_in_lane(cx: *mut LaneContext, i: &LaneInstruction) -> bool {
     i.a & quench_runtime::bytecode::RETURN_REGISTER == 0
