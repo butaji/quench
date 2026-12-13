@@ -1,16 +1,8 @@
 //! operand_feedback: the operand-kind lattice a site's byte holds, and the kind of one operand.
 use super::*;
 
-/// The kinds of a site's operands ordered by how much a specialization must allow: a site never
-/// declined (`Unseen`), only int32s, Numbers whose int32 step failed, anything else.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum OperandClass {
-    Unseen,
-    Int32,
-    Number,
-    Any,
-}
 
+pub(crate) use crate::compiled::lane_types::OperandClass;
 #[quench_macros::ext(OperandKindsOps1)]
 impl OperandKinds {
     /// A site that never declined its int32 handler.

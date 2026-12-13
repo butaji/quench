@@ -3,35 +3,9 @@
 //! environment-owned ones live in the storage its slots word names.
 use super::*;
 
-/// What a body entered on a lane context reads of its function's locals.
-#[derive(Clone, Copy)]
-pub(crate) struct BodyLocals {
-    /// The locals' address and count (`JsStepDispatch::native_locals`).
-    pub(crate) locals: *mut Value,
-    pub(crate) count: usize,
-    /// The word of the storage the environment-owned ones live in (`JsStepDispatch::environment_storage`).
-    pub(crate) environment: u64,
-}
 
-/// Which caller's rows `body_locals` resolves the locals for. The two callers answer alike for an activation with
-/// a window and for a frame whose storage covers its function; they differ in the shapes named on each variant. The
-/// difference is kept here, as each caller's rows were compiled against it, rather than merged unchecked.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LocalsOf {
-    /// A lane body's rows (`Vm::bind_body_entry`). The top activation's window where its function has a window layout
-    /// and the context's environment is made (`activation_window`); else the VM frame's storage, counted by its length,
-    /// with no environment storage. A pending run (`CALLEE_ACTIVATION_PENDING`, whose activation is not pushed yet) is
-    /// resolved the same way, from the activations pushed so far, as it always was. The OSR answer for such a run is
-    /// nothing, which differs; no OSR caller binds a pending run, so the two never meet.
-    Body,
-    /// An OSR loop region's rows (`osr_lane::bind_frame`). The top activation's window where it is an environment
-    /// activation (`script.environment`), made or not; nothing where the top activation is not one. Without an
-    /// activation, the VM frame's own storage where it covers the function, else, where the function addresses a
-    /// local, the window past the register file the run binds, and nothing where it addresses none. A loop region
-    /// has no environment rows, so it takes no environment storage.
-    Osr,
-}
 
+pub(crate) use crate::compiled::lane_types::{BodyLocals, LocalsOf};
 /// The locals the body entered on lane context `cx` reads, as `caller` names: the window where its function's
 /// activation runs one, else the VM frame's, with storage that holds no slot (`heap::absent_environment_storage`),
 /// which every environment row misses at. None of either where there is no context (a test's entry).

@@ -2,6 +2,7 @@
 
 use super::*;
 
+pub(crate) use crate::compiled::lane_types::CAPTURE_STORES;
 const _: () = {
     use quench_runtime::staged::call_leaf::{
         LEAF_ARGC_AT, LEAF_CALL_AT, LEAF_CALLER_BASE_AT, LEAF_CALLER_REGISTERS_AT, LEAF_FORM_AT,
@@ -70,11 +71,6 @@ pub(super) const NO_CALLEE_LEAVE: CalleeLeave = CalleeLeave {
     late_settled: std::ptr::null(),
 };
 
-/// The tag of a `LaneContext::capture` whose every dense slot a store may write directly:
-/// its environment admits every direct store (`Vm::admits_every_direct_store`) and is in the
-/// remembered set already, so a write needs no barrier until the next collection, which
-/// retires the target that tagged it.
-pub(crate) const CAPTURE_STORES: usize = 1;
 
 const _: () = assert!(std::mem::align_of::<usize>() > CAPTURE_STORES);
 

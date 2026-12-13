@@ -68,6 +68,9 @@ pub(crate) fn decoded_completed(
     .map(|(operation, _)| operation)
 }
 
+/// Plain data the lane and the compiled tiers both speak, owned below both.
+#[path = "compiled/lane_types.rs"]
+pub(crate) mod lane_types;
 /// Everything the compiled tiers take from the lane, named once (the boundary of the two contexts).
 #[path = "compiled/lane_interface.rs"]
 pub(crate) mod lane_interface;

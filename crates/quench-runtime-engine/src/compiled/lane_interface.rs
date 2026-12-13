@@ -14,7 +14,6 @@ pub(crate) use crate::dispatch_fast::value_steps::activation_value_step;
 // The running activation, its frame words, captures and bases.
 pub(crate) use crate::dispatch_fast::native_frames::in_innermost_frame;
 pub(crate) use crate::dispatch_fast::{
-    BodyLocals, CAPTURE_STORES, LaneStackEntry, LaneStackStorage, LaneStackWords, LocalsOf,
     body_locals, capture_reads, capture_stores, capture_view, context_captures,
     context_this_in_lane, frame_word, refresh_body_bases, refresh_region_bases_of,
     region_payload_in_lane, running_body_in_lane, running_function_in_lane, set_frame_word, vm,
@@ -38,7 +37,6 @@ pub(crate) use crate::dispatch_fast::{
 pub(crate) use crate::dispatch_fast::family_helpers::{admits as family_admits, covers as family_covers};
 pub(crate) use crate::dispatch_fast::int_kinds::speculation_allowed;
 pub(crate) use crate::dispatch_fast::lane_body_stats::{Miss, miss};
-pub(crate) use crate::dispatch_fast::operand_feedback::OperandClass;
 pub(crate) use crate::dispatch_fast::{
     direct_memory, direct_memory_and_guard, fields_fit_in_lane, in_place_in_lane, in_place_in_loop,
     memory_register, typed_element_kind,

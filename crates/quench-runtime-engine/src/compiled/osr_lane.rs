@@ -143,7 +143,7 @@ pub(crate) unsafe fn bind_frame(
             crate::compiled::lane_interface::body_locals(
                 lane_context as *mut (),
                 registers,
-                crate::compiled::lane_interface::LocalsOf::Osr,
+                crate::compiled::lane_types::LocalsOf::Osr,
             )
         }
         .locals;

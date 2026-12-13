@@ -1,7 +1,7 @@
 //! One run of a lane body: the words an entry binds in the thread's lane frame, and the call
 //! through the body's entry word.
 
-use crate::compiled::lane_interface::{LaneStackEntry, LaneStackStorage, LaneStackWords};
+use crate::compiled::lane_types::{LaneStackEntry, LaneStackStorage, LaneStackWords};
 use super::entry_protocol::{self, EntryDescriptor, EntryKind};
 use super::*;
 use quench_runtime::vm::tier_events::Event;
@@ -34,7 +34,7 @@ pub(crate) struct BodyRun<'a> {
     /// The locals the entry already knows its function reads, bound as they are: a lane call's
     /// cell entry knows its callee's (`enter_cell_body_in_lane`). `None`: the binding resolves them
     /// from the lane context (`dispatch_fast::body_locals`).
-    pub(crate) locals: Option<crate::compiled::lane_interface::BodyLocals>,
+    pub(crate) locals: Option<crate::compiled::lane_types::BodyLocals>,
 }
 
 impl LaneStackEntry {
@@ -125,7 +125,7 @@ unsafe fn bind_body_locals(dispatch: *mut JsStepDispatch, run: &BodyRun) {
         crate::compiled::lane_interface::body_locals(
             run.lane_context,
             run.registers,
-            crate::compiled::lane_interface::LocalsOf::Body,
+            crate::compiled::lane_types::LocalsOf::Body,
         )
     });
     // SAFETY: as the caller promises.
