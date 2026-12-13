@@ -48,14 +48,22 @@ pub(super) struct PrototypeHints {
     /// Own constants (`Vm::own_constant_hint_hit`): a `HolderHint` whose holder is the receiver
     /// itself and whose guard is its record's address.
     pub(super) own: Vec<HolderHint>,
-    /// The own reads probed for an own-constant hint, by record address: the direct object the
-    /// site read first, or `OWN_CONSTANT_REFUSED` for a site that met another object or whose
-    /// hint retired (`Vm::probe_own_constant`).
-    pub(super) probes: rustc_hash::FxHashMap<usize, u64>,
+    /// First direct receiver per program field site. Views of the same site share
+    /// evidence. A value is folded only under the resulting hint's own guard and watch.
+    pub(super) probes: site_table::CacheSiteTable<u32>,
 }
 
-/// A probed site that never takes an own-constant hint again.
-const OWN_CONSTANT_REFUSED: u64 = u64::MAX;
+// A zero-filled CacheSiteTable<u32> decodes to u32::MAX. Reserve its neighbor
+// for refusal. An object whose index would collide stays on the ordinary row.
+const UNSEEN: u32 = u32::MAX;
+const REFUSED: u32 = UNSEEN - 1;
+
+/// The next specialization after a register's own-field hit.
+pub enum OwnConstantProbe {
+    ObserveAgain,
+    Constant(u16),
+    Ordinary,
+}
 
 impl PrototypeHints {
     pub(super) fn clear(&mut self) {
@@ -236,65 +244,54 @@ impl Vm {
         ))
     }
 
-    /// The own read of the record at `site` probing for an own-constant hint, which met the
-    /// direct object `object` answering `value` for `atom`: the hint's index once the site met
-    /// the same object twice; `None` the first time, and for a site that met another object or
-    /// was refused (`refuse_own_constant`), which never probes again.
+    /// Demand-map the probe column only once a register read needs it.
+    fn own_probe(&mut self, site: u16) -> (&mut site_table::CacheSiteTable<u32>, usize) {
+        let index = self.field_cache_index(site);
+        let probes = &mut self.field.holder_hints.probes;
+        if index >= probes.len() {
+            probes.extend_empty(self.field.caches.len() - probes.len());
+        }
+        (probes, index)
+    }
+
+    /// The second hit consumes the probe. Only an object already watched as a
+    /// prototype qualifies: marking an ordinary object would slow all its stores.
     #[cold]
     pub fn probe_own_constant(
         &mut self,
-        site: usize,
+        site: u16,
         atom: Atom,
-        object: Value,
+        id: u32,
         value: Value,
         limit: u16,
-    ) -> Option<u16> {
-        let bits = object.to_bits();
-        match self.field.holder_hints.probes.get(&site).copied() {
-            None => {
-                self.field.holder_hints.probes.insert(site, bits);
-                None
-            }
-            Some(seen) if seen == bits => {
-                self.refuse_own_constant(site);
-                // Only an object already watched as a prototype: admitting any direct object (the
-                // CONSTANT_FORM mark) still sends a read-and-written object's stores to the slow
-                // path (`st.count = st.count + st.step`: 219 -> 931 Ir per iteration).
-                let watched = self.heap.object_record(object).is_some_and(|record| {
-                    record.was_used_as_prototype() && record.watched_subject().is_some()
-                });
-                if !watched {
-                    return None;
-                }
-                self.hold_own_constant_hint(None, atom, object, value, limit)
-            }
-            Some(_) => {
-                self.refuse_own_constant(site);
-                None
-            }
+    ) -> OwnConstantProbe {
+        use OwnConstantProbe::*;
+        let (probes, index) = self.own_probe(site);
+        let previous = probes.get(index);
+        if previous == REFUSED {
+            return Ordinary;
         }
+        if previous == UNSEEN && id < REFUSED {
+            probes.set(index, id);
+            return ObserveAgain;
+        }
+        probes.set(index, REFUSED);
+        if previous != id || id >= REFUSED {
+            return Ordinary;
+        }
+        let record = self.heap.object_record_by_id(id);
+        if !record.was_used_as_prototype() || record.watched_subject().is_none() {
+            return Ordinary;
+        }
+        self.hold_own_constant_hint(None, atom, Value::direct_object(id), value, limit)
+            .map_or(Ordinary, Constant)
     }
 
-    /// Whether the record at `site` has probed: it met an object, or was refused.
-    #[inline(always)]
-    pub fn own_constant_probed(&self, site: usize) -> bool {
-        self.field.holder_hints.probes.contains_key(&site)
-    }
-
-    /// Makes the record at `site` refuse own-constant hints from now on: it met another object,
-    /// or the object it read was written.
+    /// A missed constant goes back to the ordinary row, even if the site was reset.
     #[cold]
-    pub fn refuse_own_constant(&mut self, site: usize) {
-        self.field
-            .holder_hints
-            .probes
-            .insert(site, OWN_CONSTANT_REFUSED);
-    }
-
-    /// Whether the record at `site` may still probe for an own-constant hint.
-    #[inline(always)]
-    pub fn probes_own_constant(&self, site: usize) -> bool {
-        self.field.holder_hints.probes.get(&site) != Some(&OWN_CONSTANT_REFUSED)
+    pub fn refuse_own_constant(&mut self, site: u16) {
+        let (probes, index) = self.own_probe(site);
+        probes.set(index, REFUSED);
     }
 
     /// Whether own-constant hint `index` is held and its watch still published.
@@ -307,7 +304,6 @@ impl Vm {
             .get(usize::from(index))
             .is_some_and(|hint| hint.watch.is_published())
     }
-
 }
 
 thread_local! {

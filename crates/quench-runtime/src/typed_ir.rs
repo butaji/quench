@@ -8,6 +8,7 @@
 
 use crate::{Value, ValueType};
 
+mod exact_ranges;
 mod int_range;
 mod int_type;
 mod lattice;
@@ -17,6 +18,7 @@ mod representation;
 pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
 pub use representation::Representation;
 mod slot_type;
+pub use exact_ranges::ExactRanges;
 pub use int_range::{IntRange, WIDENING_ROUNDS};
 pub use slot_type::SlotType;
 

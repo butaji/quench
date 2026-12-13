@@ -19,3 +19,10 @@ pub fn int_add(left: i32, right: i32) -> i32 {
 pub fn int_subtract(left: i32, right: i32) -> i32 {
     left.wrapping_sub(right)
 }
+
+/// The wrapping negation of an int32 word: an int32 negate a range proved in bounds, the unary
+/// counterpart of `int_subtract`.
+#[inline]
+pub fn int_negate(word: i32) -> i32 {
+    word.wrapping_neg()
+}

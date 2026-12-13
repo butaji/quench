@@ -11,13 +11,17 @@ impl Vm {
         flags: &str,
         pattern: PatternValidity,
     ) -> Result<Rc<quench_regexp::Regex>, JsError> {
-        if let Some(matcher) = self.regexp.matchers.find(source, flags) {
+        // Flags that do not compile (`uv`) are never entered, so their lookup only misses.
+        if let Some(matcher) =
+            RegExpFlags::of(flags).and_then(|key| self.regexp.matchers.find(source, key))
+        {
             return Ok(matcher);
         }
         let matcher = Rc::new(Self::compile_regexp(source, flags, pattern)?);
+        // Compilation validated `flags`, so the key exists.
         self.regexp
             .matchers
-            .insert(source, flags, Rc::clone(&matcher));
+            .insert(source, RegExpFlags::validated(flags), &matcher);
         Ok(matcher)
     }
 
@@ -380,26 +384,24 @@ impl Vm {
     /// `meta`'s matcher, compiled now if it has none (`RegExpMatcher`): the pattern compiled
     /// when the record was first made, so it compiles again.
     pub(in crate::vm) fn regexp_matcher(
+        matchers: &mut RegExpMatcherCache,
         meta: &crate::heap::RegExpMeta,
     ) -> Result<Rc<quench_regexp::Regex>, JsError> {
         if let Some(matcher) = meta.matcher.0.get() {
             return Ok(Rc::clone(matcher));
         }
-        let matcher =
-            match LAZY_MATCHERS.with_borrow(|matchers| matchers.find(&meta.source, meta.flags)) {
-                Some(matcher) => matcher,
-                None => {
-                    let matcher = Rc::new(Self::compile_regexp(
-                        &meta.source,
-                        &meta.flags.text(),
-                        PatternValidity::EarlyChecked,
-                    )?);
-                    LAZY_MATCHERS.with_borrow_mut(|matchers| {
-                        matchers.insert(&meta.source, meta.flags, &matcher)
-                    });
-                    matcher
-                }
-            };
+        let matcher = match matchers.find(&meta.source, meta.flags) {
+            Some(matcher) => matcher,
+            None => {
+                let matcher = Rc::new(Self::compile_regexp(
+                    &meta.source,
+                    &meta.flags.text(),
+                    PatternValidity::EarlyChecked,
+                )?);
+                matchers.insert_weak(&meta.source, meta.flags, &matcher);
+                matcher
+            }
+        };
         Ok(Rc::clone(meta.matcher.0.get_or_init(|| matcher)))
     }
 

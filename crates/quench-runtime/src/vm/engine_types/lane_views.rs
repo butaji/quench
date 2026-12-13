@@ -9,7 +9,7 @@ use super::*;
 /// register exactly.
 pub struct LaneView {
     /// A record's handler may change while the lane runs (`requicken`); its other fields do not.
-    pub records: Records,
+    pub records: SpecializedRegion,
     /// Per instruction, whether the general loop enters the lane there: the
     /// straight-line lane run from it is long enough to repay the lane's
     /// entry cost, and its record does not read the accumulator. Kept apart
@@ -77,7 +77,7 @@ pub struct LaneView {
     /// The by-name records past its sites' loop headers, whose global-object hints (`name_row`, `global_name_store`) a shape
     /// compaction clears, and a change of the global lexical names they answer past (`LaneView::clear_name_hints`).
     pub name_records: Box<[u32]>,
-    /// The operator records whose proven form reads a `Kind::Speculative` register, each with that proven handler and its
+    /// The operator records whose proven form reads a register whose int32 fact is Stable (`BindingTime::Stable`), each with that proven handler and its
     /// checked form: what `retire_int_speculation` restores once an update overflowed one.
     pub int_speculating: Box<[(u32, LaneRow, LaneRow)]>,
     /// The held back edges' `IncDec` records whose counter the kinds prove, with it and whether it is speculative (`int_steps`).

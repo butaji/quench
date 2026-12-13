@@ -122,7 +122,7 @@ impl Vm {
             .and_then(quench_runtime::vm::program_store::derived_lane_view)
             .map(|view| {
                 (region.header as usize..=region.backedge as usize)
-                    .map(|pc| crate::dispatch_fast::typed_element_kind(view, pc))
+                    .map(|pc| crate::compiled::lane_interface::typed_element_kind(view, pc))
                     .collect()
             })
             .unwrap_or_default()

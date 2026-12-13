@@ -12,7 +12,7 @@ use hazards::{hazard, plain_served};
 use quench_runtime::bitset::BitSet;
 use state::{FunctionFacts, Specialized};
 use view_facts::{
-    fresh_prologue, has_operand_feedback_in, hinted_records, loop_backedge_index,
+    has_operand_feedback_in, hinted_records, loop_backedge_index,
     kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
 };
 
@@ -199,7 +199,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The int32 kinds of the registers and the operator records they prove.
-    pub(super) fn specialize_operators(&mut self) {
+    pub(super) fn specialize_operators(&mut self, function_id: u32) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
         // A loop kernel or vector region writes its registers from its own code, under no kind.
         self.spec.int_kinds = (!self.facts.wasm
@@ -207,6 +207,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             && self.spec.vector_regions.is_empty())
         .then(|| {
             int_kinds::analyze(
+                (self.facts.function, function_id),
                 &self.facts.decoded,
                 self.facts.constants,
                 live_masks(self.facts.live),
@@ -367,12 +368,16 @@ impl<'a, 'live> Lane<'a, 'live> {
         &mut self,
         heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
     ) -> (
-        Records,
+        SpecializedRegion,
         Box<[quench_runtime::vm::engine_types::StringCaseFilter]>,
         Vec<Box<case_chain::CaseChain>>,
     ) {
         // Last, so each chain's head keeps its final row as its own (`install_case_chains`).
-        let facts = (&self.facts.decoded[..], self.facts.function, &self.facts.entered);
+        let facts = (
+            &self.facts.decoded[..],
+            self.facts.function,
+            &self.facts.entered,
+        );
         let live = live_masks(self.facts.live);
         let chains = case_chain::install_case_chains(facts, live, &mut self.scanned.records);
         let filters = string_case_filter::specialize(
@@ -381,7 +386,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             &self.facts.decoded,
             &mut self.scanned.records,
         );
-        let records = Records::new(
+        let records = SpecializedRegion::new(
             std::mem::take(&mut self.scanned.records).into_boxed_slice(),
             has_operand_feedback_in(&self.facts.decoded),
         );
@@ -412,7 +417,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             tiers,
             target_body: std::cell::OnceCell::new(),
             _string_case_filters: string_case_filters,
-            prologue: fresh_prologue(),
+            prologue: SpecializedRegion::fresh_prologue(),
             tier_direct: std::cell::Cell::new(None),
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),

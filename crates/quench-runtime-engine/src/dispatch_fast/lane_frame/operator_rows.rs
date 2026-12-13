@@ -308,7 +308,8 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
     use quench_runtime::staged::numeric::kind;
     use quench_runtime::vm::operations::{
         BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB, BINARY_OP_FLOAT_DIV,
-        BINARY_OP_FLOOR_REMAINDER, binary_operator as code,
+        BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR,
+        binary_operator as code,
     };
     macro_rules! arithmetic {
         ($($operation:ident => $operator:ident, $a:ident, $b:ident, $c:tt, $d:ident, $e:ident, $f:ident;)+) => { false $(|| operator == code::$operator)+ };
@@ -328,7 +329,12 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
         kind::ARITHMETIC
     } else if operator == code::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
         kind::REMAINDER
-    } else if quench_runtime::number_bitwise_rows!(bitwise) {
+    } else if quench_runtime::number_bitwise_rows!(bitwise)
+        || matches!(
+            operator,
+            BINARY_OP_INT64_AND | BINARY_OP_INT64_OR | BINARY_OP_INT64_XOR
+        )
+    {
         kind::BITWISE
     } else if quench_runtime::number_relation_rows!(relation) {
         kind::RELATION_VALUE

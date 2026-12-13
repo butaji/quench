@@ -47,7 +47,8 @@ pub(crate) fn own_store<S: Stage>(
 
 /// The store of `value` at `slot` of the record at `record` whose layout id, of storage-form
 /// bits `form` with extras, a guard matched: the flat run the extras address
-/// (`object::proved_own_layout`, the read's layout), the word at the slot.
+/// (`object::proved_own_layout`, the read's layout), the word at the slot. `admitted_word` left
+/// a record whose values the registry has readers of (`object::values_unobserved`).
 #[inline(always)]
 fn own_store_behind_extras<S: Stage>(
     stage: &mut S,

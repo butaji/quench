@@ -14,6 +14,22 @@ use osr_report::write_osr;
 /// A JSON object's number members: each name with the value it prints.
 type Members<'a> = &'a [(&'a str, &'a dyn Display)];
 
+/// What the tiers did, the line the Futamura-law differential reads to tell an engaged leg
+/// from an idle one (`quench-bench --tier-differential`).
+fn write_tier_events(out: &mut impl Write, events: &crate::vm::tier_events::TierEvents) -> io::Result<()> {
+    use crate::vm::tier_events::Event;
+    writeln!(
+        out,
+        "QUENCH_TIER_EVENTS {{\"published\":{},\"entered\":{},\"completed\":{},\"left\":{},\"osr_entered\":{},\"osr_left\":{}}}",
+        events.count(Event::Published),
+        events.count(Event::Entered),
+        events.count(Event::Completed),
+        events.leaves(),
+        events.count(Event::OsrEntered),
+        events.count(Event::OsrLeft),
+    )
+}
+
 fn write_separator(out: &mut impl Write, index: usize) -> io::Result<()> {
     if index == 0 { Ok(()) } else { write!(out, ",") }
 }
@@ -431,6 +447,7 @@ impl ProgramStore {
     }
 
     fn write_totals(&self, out: &mut impl Write) -> io::Result<()> {
+        write_tier_events(out, self.tier_events())?;
         writeln!(
             out,
             "QUENCH_JS_JIT_DATAVIEW_FLOAT64 {{\"get_entries\":{},\"set_entries\":{}}}",

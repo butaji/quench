@@ -87,13 +87,13 @@ fn lane_code(
 /// The dependencies and the recovery space the lane body's `facts` name.
 fn lane_dependencies(
     facts: &LaneMethodFacts,
-) -> (LaneDependencies, super::dispatch_fast::LaneRecoverySpace) {
+) -> (LaneDependencies, crate::compiled::lane_interface::LaneRecoverySpace) {
     (
         LaneDependencies::of(
             facts.fields.iter().flatten().flatten().copied(),
             &facts.direct,
         ),
-        super::dispatch_fast::LaneRecoverySpace::inlined(&facts.unit.frames),
+        crate::compiled::lane_interface::LaneRecoverySpace::inlined(&facts.unit.frames),
     )
 }
 

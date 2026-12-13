@@ -43,7 +43,11 @@ pub fn number_bitwise_operator<W, P>(
 ) -> Option<crate::vm::operations::NumberBitwise> {
     match operation {
         Some(Operation::Number(NumberOperation::Bitwise(
-            crate::staged::numeric::BitwiseOperation { operation, .. },
+            crate::staged::numeric::BitwiseOperation {
+                operation,
+                mode: crate::staged::numeric::ArithmeticMode::Canonical,
+                ..
+            },
         ))) => Some(*operation),
         _ => None,
     }

@@ -14,7 +14,7 @@
 // Read through `Vm::root_slot_written_once`, whose caller is the u-jit's root constant fold
 // (`FactTables::root_constants`); the interpreter's root-constant load is not part of it.
 
-use super::{Effect, Function, ImmediateRole, Op, ResidualProgram, WideInstruction, may_repeat};
+use super::{Function, ImmediateRole, Op, ResidualProgram, WideInstruction, may_repeat};
 use crate::bitset::BitSet;
 
 /// What the root body writes to one slot, in code order (`root_written_once_slots`).
@@ -47,7 +47,7 @@ impl RootSlotWrites {
 /// Whether `instruction` may run guest code (a call, a getter, a resumption): any op that can
 /// throw but `MakeClosure`, which only allocates.
 fn runs_guest_code(instruction: WideInstruction) -> bool {
-    instruction.op() != Op::MakeClosure && instruction.op().effect().contains(Effect::THROWS)
+    instruction.op() != Op::MakeClosure && instruction.op().effect().may_throw
 }
 
 /// Whether `op`, which addresses a local slot, only reads it.

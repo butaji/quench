@@ -1,45 +1,14 @@
-//! Refusal naming for compile admission: each refusal's report name, by its slot in `NAMES`.
+//! Refusal naming for compile admission: each refusal's report name.
 
 use super::*;
 
 impl Refusal {
-    /// The report's names, in `slot` order.
-    pub(super) const NAMES: [&'static str; 11] = [
-        "not-amortized",
-        "callee-not-eligible",
-        "region-too-large",
-        "unsupported-instruction",
-        "register-limit",
-        "capture-limit",
-        "array-limit",
-        "field-limit",
-        "field-store-limit",
-        "field-mutation",
-        "array-redefined",
-    ];
-
-    /// The counter this refusal counts in (`NAMES`).
-    pub(super) fn slot(self) -> usize {
+    /// The refusal's report name.
+    pub(super) fn name(self) -> &'static str {
         match self {
-            Self::NotAmortized => SLOT_NOT_AMORTIZED,
-            Self::CalleeNotEligible => SLOT_CALLEE_NOT_ELIGIBLE,
-            _ => self.later_slot(),
-        }
-    }
-
-    /// The counter of a refusal from the region-size group on (`NAMES`).
-    pub(super) fn later_slot(self) -> usize {
-        match self {
-            Self::RegionTooLarge => SLOT_REGION_TOO_LARGE,
-            Self::UnsupportedInstruction(_) => SLOT_UNSUPPORTED_INSTRUCTION,
-            Self::RegisterLimit => SLOT_REGISTER_LIMIT,
-            Self::CaptureLimit => SLOT_CAPTURE_LIMIT,
-            Self::ArrayLimit => SLOT_ARRAY_LIMIT,
-            Self::FieldLimit => SLOT_FIELD_LIMIT,
-            Self::FieldStoreLimit => SLOT_FIELD_STORE_LIMIT,
-            Self::FieldMutation => SLOT_FIELD_MUTATION,
-            Self::ArrayRedefined => SLOT_ARRAY_REDEFINED,
-            _ => unreachable!("a refusal before the region-size group has an early slot"),
+            Self::NotAmortized => "not-amortized",
+            Self::CalleeNotEligible => "callee-not-eligible",
+            Self::Region(reason) => region_name(reason),
         }
     }
 
@@ -60,9 +29,9 @@ impl Refusal {
 
     /// The refusal's report name, with the operation an unsupported instruction names.
     pub(crate) fn describe(self) -> String {
-        let name = Self::NAMES[self.slot()];
+        let name = self.name();
         match self {
-            Self::UnsupportedInstruction(op) => {
+            Self::Region(super::super::osr_loop::RegionRejection::UnsupportedInstruction(op)) => {
                 match quench_runtime::bytecode::Op::from_index(usize::from(op)) {
                     Some(op) => format!("{name} {op:?}"),
                     None => format!("{name} {op}"),
@@ -70,6 +39,22 @@ impl Refusal {
             }
             _ => name.to_owned(),
         }
+    }
+}
+
+/// The report name of an OSR region's reason.
+fn region_name(reason: super::super::osr_loop::RegionRejection) -> &'static str {
+    use super::super::osr_loop::RegionRejection as R;
+    match reason {
+        R::RegionTooLarge => "region-too-large",
+        R::UnsupportedInstruction(_) => "unsupported-instruction",
+        R::RegisterLimit => "register-limit",
+        R::CaptureLimit => "capture-limit",
+        R::ArrayLimit => "array-limit",
+        R::FieldLimit => "field-limit",
+        R::FieldStoreLimit => "field-store-limit",
+        R::FieldMutation => "field-mutation",
+        R::ArrayRedefined => "array-redefined",
     }
 }
 

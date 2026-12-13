@@ -1,5 +1,7 @@
 //! An integer chain's composed pair part (`Part`): a constant, an induction or a column of words.
 
+use quench_runtime::staged::int_math::{int_add, int_multiply, int_negate};
+
 /// A part of an integer chain's per-iteration pair `v -> v * a + b` (`Chain::run_wrap`): the same
 /// word every iteration, an induction's `start + step * k`, or a column of words.
 #[derive(Clone, Copy)]
@@ -14,10 +16,7 @@ impl Part {
     pub(super) fn at(self, k: usize, column: &[i32]) -> i32 {
         match self {
             Self::Const(c) => c,
-            Self::Linear { start, step } => quench_runtime::staged::int_math::int_add(
-                start,
-                quench_runtime::staged::int_math::int_multiply(step, k as i32),
-            ),
+            Self::Linear { start, step } => int_add(start, int_multiply(step, k as i32)),
             Self::Column => column[k],
         }
     }
@@ -37,13 +36,13 @@ impl Part {
 
     pub(super) fn neg(self, column: &mut [i32]) -> Self {
         match self {
-            Self::Const(c) => Self::Const(c.wrapping_neg()),
+            Self::Const(c) => Self::Const(int_negate(c)),
             Self::Linear { start, step } => Self::Linear {
-                start: start.wrapping_neg(),
-                step: step.wrapping_neg(),
+                start: int_negate(start),
+                step: int_negate(step),
             },
             Self::Column => {
-                column.iter_mut().for_each(|o| *o = o.wrapping_neg());
+                column.iter_mut().for_each(|o| *o = int_negate(*o));
                 Self::Column
             }
         }
@@ -51,13 +50,13 @@ impl Part {
 
     pub(super) fn scale(self, c: i32, column: &mut [i32]) -> Self {
         match self {
-            Self::Const(v) => Self::Const(v.wrapping_mul(c)),
+            Self::Const(v) => Self::Const(int_multiply(v, c)),
             Self::Linear { start, step } => Self::Linear {
-                start: start.wrapping_mul(c),
-                step: step.wrapping_mul(c),
+                start: int_multiply(start, c),
+                step: int_multiply(step, c),
             },
             Self::Column => {
-                column.iter_mut().for_each(|o| *o = o.wrapping_mul(c));
+                column.iter_mut().for_each(|o| *o = int_multiply(*o, c));
                 Self::Column
             }
         }
@@ -66,10 +65,10 @@ impl Part {
     /// `self + other`, with a column part's words in `column` (self's) and `x` (other's).
     pub(super) fn add(self, other: Self, column: &mut [i32], x: &[i32]) -> Self {
         match (self, other) {
-            (Self::Const(a), Self::Const(b)) => Self::Const(a.wrapping_add(b)),
+            (Self::Const(a), Self::Const(b)) => Self::Const(int_add(a, b)),
             (Self::Const(c), Self::Linear { start, step })
             | (Self::Linear { start, step }, Self::Const(c)) => Self::Linear {
-                start: start.wrapping_add(c),
+                start: int_add(start, c),
                 step,
             },
             (
@@ -82,13 +81,13 @@ impl Part {
                     step: t2,
                 },
             ) => Self::Linear {
-                start: s1.wrapping_add(s2),
-                step: t1.wrapping_add(t2),
+                start: int_add(s1, s2),
+                step: int_add(t1, t2),
             },
             _ => {
                 self.fill(column);
                 for (k, o) in column.iter_mut().enumerate() {
-                    *o = o.wrapping_add(other.at(k, x));
+                    *o = int_add(*o, other.at(k, x));
                 }
                 Self::Column
             }

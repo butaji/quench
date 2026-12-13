@@ -1,7 +1,7 @@
 use super::*;
 use crate::staged::typed_elements::{
-    NATIVE_LITTLE_ENDIAN, element_integer, element_number, find_number_element, native_word,
-    store_double_element, store_element_number, store_number_element,
+    NATIVE_LITTLE_ENDIAN, NativeKind, element_integer, element_number, find_number_element,
+    native_word, store_double_element, store_element_number, store_number_element,
 };
 
 mod element_get;
@@ -351,7 +351,7 @@ impl Vm {
 pub struct TypedSpan {
     /// The first element's byte.
     pub first: *mut u8,
-    pub kind: TypedArrayKind,
+    pub kind: NativeKind,
     pub length: usize,
     /// Whether a store may write the elements in place: the buffer's bytes are this
     /// buffer's alone and mutable.
@@ -376,12 +376,7 @@ impl Vm {
         };
         let (kind, offset, buffer, length) =
             (view.native.kind(), view.offset, *buffer, length.get()?);
-        if matches!(
-            kind,
-            TypedArrayKind::BigInt64 | TypedArrayKind::BigUint64 | TypedArrayKind::Float16
-        ) {
-            return None;
-        }
+        let native = NativeKind::new(kind)?;
         let (store, store_length, writable) = self.span_store_of(buffer)?;
         if offset.checked_add(length.checked_mul(kind.width())?)? > store_length {
             return None;
@@ -390,7 +385,7 @@ impl Vm {
         let first = unsafe { store.add(offset) };
         Some(TypedSpan {
             first,
-            kind,
+            kind: native,
             length,
             writable,
             store: (store as usize, store_length),

@@ -106,7 +106,7 @@ impl Vm {
             return Some(None);
         };
         Some(
-            Self::regexp_matcher(meta)
+            Self::regexp_matcher(&mut self.regexp.matchers, meta)
                 .ok()
                 .map(|matcher| (matcher, flags)),
         )

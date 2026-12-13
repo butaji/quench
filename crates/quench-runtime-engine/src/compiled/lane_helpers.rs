@@ -91,30 +91,30 @@ pub(crate) fn symbol_of_lane_helper(index: usize) -> Option<String> {
         .map(|name| format!("quench_lane_helper_{name}"))
 }
 lane_helper_inventory! {
-    Call => crate::dispatch_fast::body_call_helper,
+    Call => crate::compiled::lane_interface::body_call_helper,
     /// A loop region's call (`dispatch_fast::region_call_in_lane`).
-    RegionCall => crate::dispatch_fast::region_call_in_lane,
+    RegionCall => crate::compiled::lane_interface::region_call_in_lane,
     /// A construction of the body's own, by the call protocol (`dispatch_fast::body_construct_helper`).
-    ConstructCall => crate::dispatch_fast::body_construct_helper,
+    ConstructCall => crate::compiled::lane_interface::body_construct_helper,
     /// `+` of strings (`dispatch_fast::body_string_concat`), named by the b-jit call planner
     /// (`base_region::call_plan`), which the whole-function planner will consume.
     #[allow(dead_code)]
-    StringConcat => crate::dispatch_fast::body_string_concat,
+    StringConcat => crate::compiled::lane_interface::body_string_concat,
     /// A VM operation a staged row calls out for (`dispatch_fast::vm_operation_step`).
-    VmStep => crate::dispatch_fast::vm_operation_step,
+    VmStep => crate::compiled::lane_interface::vm_operation_step,
     /// A fixed-shape object the record defines, made by the lane's allocator (`dispatch_fast::allocate_step_in_lane`).
-    AllocateStep => crate::dispatch_fast::allocate_step_in_lane,
+    AllocateStep => crate::compiled::lane_interface::allocate_step_in_lane,
     /// An instruction whose general step runs in place (`dispatch_fast::body_general_step`), which the b-jit's
     /// helper steps and stepped calls make (`base_region::steps`).
-    Step => crate::dispatch_fast::body_general_step,
-    /// `Step` for an instruction the planner decoded (`CallRow::HelperPacked`): a covered family runs it directly
+    Step => crate::compiled::lane_interface::body_general_step,
+    /// `Step` for an instruction the planner decoded (packed `CallRow::Helper`): a covered family runs it directly
     /// (`dispatch_fast::body_step_packed_in_lane`).
-    StepPacked => crate::dispatch_fast::body_step_packed_in_lane,
+    StepPacked => crate::compiled::lane_interface::body_step_packed_in_lane,
     /// A loop's interpreter kernel on the loop's entry edge, which the b-jit plans before its head (`base_region::kernel_entries`).
     KernelStep => base_body::kernel_step_in_lane,
     /// A local, capture or name access's step over the running window or frame (`dispatch_fast::owner_step`): the owner
     /// step alone, which a helper row or slow arm of such an instruction makes in place of the general step.
-    OwnerStep => crate::dispatch_fast::owner_step,
+    OwnerStep => crate::compiled::lane_interface::owner_step,
     /// A constant's load into its register (`base_body::constant_step`): the running program's materialized constant,
     /// which an image body cannot fold (a string's address is the run's), in place of the general step.
     ConstantStep => base_body::constant_step,

@@ -90,7 +90,7 @@ fn admitted_gated<S: Stage, const HELD: bool>(
 /// reader sees a shape without its slot; the transition retires no shape reader because only an
 /// object with extras, which a prototype or holder has, is read through one.
 #[inline(always)]
-fn write_added<S: Stage>(
+pub(super) fn write_added<S: Stage>(
     stage: &mut S,
     record: S::Word,
     payload: S::Word,

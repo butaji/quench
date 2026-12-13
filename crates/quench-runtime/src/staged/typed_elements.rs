@@ -51,6 +51,7 @@ pub struct NativeKind {
 
 impl NativeKind {
     /// `kind` as a native kind; `None` for Float16 and the BigInt kinds, which stay on the general path.
+    #[inline]
     pub fn new(kind: TypedArrayKind) -> Option<Self> {
         native_kind_index(kind).map(native_kind_at)
     }
@@ -121,49 +122,41 @@ enum Element {
     Float64,
 }
 
-/// The kinds whose elements native code reads and writes in place, in the order a kind word is
-/// tried. Float16 and BigInt elements stay on the general path.
-/// How many kinds are native (`ELEMENTS`).
-pub const NATIVE_KINDS: usize = 9;
+/// One catalog for staged kind dispatch and for specializing a whole run at
+/// entry. Each arm passes a constant so its element conversion folds away.
+macro_rules! native_elements {
+    ($($kind:ident => $element:expr),+ $(,)?) => {
+        const ELEMENTS: &[NativeKind] = &[
+            $(NativeKind { kind: TypedArrayKind::$kind, element: $element }),+
+        ];
+        pub const NATIVE_KINDS: usize = ELEMENTS.len();
 
-const ELEMENTS: [NativeKind; NATIVE_KINDS] = [
-    NativeKind {
-        kind: TypedArrayKind::Float64,
-        element: Element::Float64,
-    },
-    NativeKind {
-        kind: TypedArrayKind::Int32,
-        element: Element::Integer(Integer::Signed32),
-    },
-    NativeKind {
-        kind: TypedArrayKind::Uint8,
-        element: Element::Integer(Integer::Unsigned8),
-    },
-    NativeKind {
-        kind: TypedArrayKind::Float32,
-        element: Element::Float32,
-    },
-    NativeKind {
-        kind: TypedArrayKind::Uint32,
-        element: Element::Integer(Integer::Unsigned32),
-    },
-    NativeKind {
-        kind: TypedArrayKind::Int16,
-        element: Element::Integer(Integer::Signed16),
-    },
-    NativeKind {
-        kind: TypedArrayKind::Uint16,
-        element: Element::Integer(Integer::Unsigned16),
-    },
-    NativeKind {
-        kind: TypedArrayKind::Int8,
-        element: Element::Integer(Integer::Signed8),
-    },
-    NativeKind {
-        kind: TypedArrayKind::Uint8Clamped,
-        element: Element::Integer(Integer::Clamped8),
-    },
-];
+        #[cfg(not(stencil_build))]
+        impl NativeKind {
+            #[inline]
+            fn specialize<R>(self, project: impl FnOnce(Self) -> R) -> R {
+                match self.kind {
+                    $(TypedArrayKind::$kind => project(Self {
+                        kind: TypedArrayKind::$kind, element: $element,
+                    }),)+
+                    _ => unreachable!("only native kinds have a staged element"),
+                }
+            }
+        }
+    };
+}
+
+native_elements! {
+    Float64 => Element::Float64,
+    Int32 => Element::Integer(Integer::Signed32),
+    Uint8 => Element::Integer(Integer::Unsigned8),
+    Float32 => Element::Float32,
+    Uint32 => Element::Integer(Integer::Unsigned32),
+    Int16 => Element::Integer(Integer::Signed16),
+    Uint16 => Element::Integer(Integer::Unsigned16),
+    Int8 => Element::Integer(Integer::Signed8),
+    Uint8Clamped => Element::Integer(Integer::Clamped8),
+}
 
 /// The position of each kind among `ELEMENTS`, by the kind's discriminant; `None` for the kinds
 /// without a native element.
@@ -182,6 +175,7 @@ const fn native_index_table() -> [Option<u32>; TypedArrayKind::COUNT] {
 
 /// The position of `kind` among the native kinds: the index a typed element record keeps in its
 /// immediate, which `native_kind_at` reads back (`None` for Float16 and the BigInt kinds).
+#[inline]
 pub fn native_kind_index(kind: TypedArrayKind) -> Option<u32> {
     NATIVE_INDEX_OF_KIND[kind as usize]
 }

@@ -34,14 +34,14 @@ fn by_word<S: Stage>(
 
 /// The Number at element `index` of `values` for `native`.
 #[inline(always)]
-fn read_element<S: NumericStage>(
+pub(super) fn read_element<S: NumericStage>(
     stage: &mut S,
     values: S::Word,
     index: S::Word,
     native: NativeKind,
-) -> Option<S::Word> {
+) -> S::Word {
     let address = element_address(stage, values, index, native.kind);
-    Some(load_number(stage, native.element, address))
+    load_number(stage, native.element, address)
 }
 
 /// The `Value` word of element `index` of `values` for `native`: an int32-ranged integer element
@@ -62,13 +62,13 @@ fn read_element_value<S: NumericStage>(
         let payload = stage.uextend32(word);
         return Some(super::super::value::int_word(stage, payload));
     }
-    let number = read_element(stage, values, index, native)?;
+    let number = read_element(stage, values, index, native);
     Some(stage.box_number(super::super::Float64::of_row(number)))
 }
 
 /// Stores `number` at element `index` of `values` for `native`.
 #[inline(always)]
-fn write_element<S: NumericStage>(
+pub(super) fn write_element<S: NumericStage>(
     stage: &mut S,
     access: (S::Word, S::Word, S::Word),
     native: NativeKind,
@@ -106,12 +106,12 @@ pub(crate) fn typed_read<S: NumericStage>(
 ) -> Option<S::Word> {
     bounded(stage, view, index, miss)?;
     match view.kind {
-        ViewKind::Static(native) => read_element(stage, view.values, index, native),
+        ViewKind::Static(native) => Some(read_element(stage, view.values, index, native)),
         ViewKind::Dynamic(word) => by_word(
             stage,
             word,
             &#[inline(always)]
-            |stage, native| read_element(stage, view.values, index, native),
+            |stage, native| Some(read_element(stage, view.values, index, native)),
             miss,
         ),
     }

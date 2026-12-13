@@ -60,13 +60,11 @@ pub(super) fn helper_part(
     let mut holes = [0; HOLES];
     holes[HelperHole::CallPc as usize] = u64::from(call_pc);
     holes[HelperHole::Helper as usize] = address;
-    let row = match packed {
-        None => part(call::stencil(CallRow::Helper)?, holes, exits),
-        Some([first, imm]) => {
-            holes[HelperHole::PackedFirst as usize] = first;
-            holes[HelperHole::PackedImm as usize] = imm;
-            part(call::stencil(CallRow::HelperPacked)?, holes, exits)
-        }
-    };
+    let kind = CallRow::helper(packed.is_some(), matches!(helper, HelperPlace::Symbol(_)));
+    if let Some([first, imm]) = packed {
+        holes[HelperHole::PackedFirst as usize] = first;
+        holes[HelperHole::PackedImm as usize] = imm;
+    }
+    let row = part(call::stencil(kind)?, holes, exits);
     Ok(CallPart { symbols, ..row })
 }
