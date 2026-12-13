@@ -9,7 +9,7 @@ pub fn native_entry_signature(
     pointer: ir::Type,
     call_conv: cranelift_codegen::isa::CallConv,
 ) -> Signature {
-    call_signature::typed_signature(
+    quench_emit::call_signature::typed_signature(
         call_conv,
         &[pointer, types::I64, types::I64, pointer, pointer],
         &[types::I32],

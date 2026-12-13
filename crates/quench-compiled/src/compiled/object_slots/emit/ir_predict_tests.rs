@@ -15,10 +15,10 @@
 
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::object_slots::*;
-use crate::compiled::regions;
+use quench_emit::regions;
 use quench_runtime::staged::flow::FlowStage;
 use quench_runtime::staged::machine::{
     Binary, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Unary,
@@ -142,7 +142,7 @@ use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
-use crate::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
@@ -464,7 +464,7 @@ fn compiled(
     let mut native =
         ir::Function::with_name_signature(UserFuncName::user(0, 0), harness_signature(isa, kinds));
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let mut builder = Builder::new(&mut native, &mut context);
     let entry = builder.create_block();
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);
@@ -489,7 +489,7 @@ fn compiled(
     builder.ins().trap(ir::TrapCode::unwrap_user(LEAVE_TRAP));
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
-    crate::jit_backend::compile_function(native, isa, None, |compiled, _| {
+    quench_emit::jit_backend::compile_function(native, isa, None, |compiled, _| {
         Ok(compiled.code_buffer().to_vec())
     })
     .map_err(|rejection| format!("{rejection:?}"))
@@ -576,7 +576,7 @@ fn named_rows(text: &str) -> BTreeSet<&str> {
 /// host of other CPU features prints the difference and keeps the file: the counts are that ISA's).
 #[test]
 fn ir_predict_number_rows_are_predicted_from_their_emit_projection() {
-    let isa = crate::jit_backend::target_isa().unwrap();
+    let isa = quench_emit::jit_backend::target_isa().unwrap();
     let text = render(&*isa);
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let rows = std::fs::read_to_string(directory.join(ROWS)).unwrap();

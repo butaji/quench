@@ -19,7 +19,7 @@ impl Emitter<'_, '_> {
             block = self.body.core.builder.create_block();
             self.pending.push((block, thread));
         }
-        rules::goto(self, block, &[]);
+        rules::goto(self.machine(), block, &[]);
     }
 
     /// A conditional transfer from `pc`. It checks for an interrupt when
@@ -44,13 +44,13 @@ impl Emitter<'_, '_> {
         let taken = self.edge(target);
         let next = self.edge(fallthrough);
         if target >= fallthrough {
-            rules::branch_if(self, condition, (taken, &[]), (next, &[]));
+            rules::branch_if(self.machine(), condition, (taken, &[]), (next, &[]));
             return;
         }
         let exit = self.body.core.builder.create_block();
-        rules::branch_if(self, condition, (taken, &[]), (exit, &[]));
+        rules::branch_if(self.machine(), condition, (taken, &[]), (exit, &[]));
         self.body.core.builder.switch_to_block(exit);
-        rules::goto(self, next, &[]);
+        rules::goto(self.machine(), next, &[]);
     }
 
     /// Whether an edge from `pc` to `target` checks for an interrupt: a back edge does, except
@@ -186,7 +186,7 @@ impl Emitter<'_, '_> {
             return;
         };
         let target = self.block(target);
-        rules::goto(self, target, &[]);
+        rules::goto(self.machine(), target, &[]);
     }
 
     /// Emit the instruction at `pc`; returns whether control falls through.

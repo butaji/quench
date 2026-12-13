@@ -23,22 +23,22 @@ impl Emit<'_, '_> {
         match second {
             Some(second) => {
                 let check = self.builder.create_block();
-                emit_stage_rules::branch_if(self, first, (check, &[]), (cold_block, &[]));
+                emit_stage_rules::branch_if(self.machine(), first, (check, &[]), (cold_block, &[]));
                 self.builder.switch_to_block(check);
                 self.builder.seal_block(check);
                 let second = second(self);
-                emit_stage_rules::branch_if(self, second, (then_block, &[]), (cold_block, &[]));
+                emit_stage_rules::branch_if(self.machine(), second, (then_block, &[]), (cold_block, &[]));
             }
-            None => emit_stage_rules::branch_if(self, first, (then_block, &[]), (cold_block, &[])),
+            None => emit_stage_rules::branch_if(self.machine(), first, (then_block, &[]), (cold_block, &[])),
         }
         self.builder.switch_to_block(then_block);
         self.builder.seal_block(then_block);
         then(self);
-        emit_stage_rules::goto(self, join, &[]);
+        emit_stage_rules::goto(self.machine(), join, &[]);
         self.builder.switch_to_block(cold_block);
         self.builder.seal_block(cold_block);
         cold(self);
-        emit_stage_rules::goto(self, join, &[]);
+        emit_stage_rules::goto(self.machine(), join, &[]);
         self.builder.switch_to_block(join);
         self.builder.seal_block(join);
     }

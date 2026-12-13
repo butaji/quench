@@ -192,7 +192,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
 /// `homes`, its word (a relation's condition, which defines no register): `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller
 /// must not keep (it declines the function, whose builder then holds a jump to a miss with no code).
 pub fn number(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     homes: &mut impl Homes,
     operation: NumberOperation,
 ) -> Result<ir::Value, Residue> {

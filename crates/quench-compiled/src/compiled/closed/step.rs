@@ -23,7 +23,7 @@ pub enum Stepped {
 /// the row read a register no word holds, reached the miss, or left the step unresolved. A field read
 /// defines the instruction's result register with the word its plan names.
 pub fn step(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     homes: &mut impl Homes,
     (plans, facts): (ClosedPlans, &RefCell<Abstract>),
     instruction: WideInstruction,
@@ -46,7 +46,7 @@ pub fn step(
 /// The staged row of `operation` emitted into `builder` over the caller's `homes`: its step and the call
 /// site it decoded, or `Err(Residue)` where the row read no word or reached the `miss` (`miss_block`).
 fn run_row(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     homes: &mut impl Homes,
     (plans, facts): (ClosedPlans, &RefCell<Abstract>),
     miss: (ir::Block, usize),
@@ -63,7 +63,7 @@ fn run_row(
 /// The row's step over `homes`, with the call site it decoded and whether it read a register no word holds
 /// or reached the `miss` block (the residue, which `run_row` turns into `Err`).
 fn execute(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     homes: &mut impl Homes,
     (plans, facts): (ClosedPlans, &RefCell<Abstract>),
     miss: ir::Block,
@@ -183,7 +183,7 @@ fn decoded_operation<W>(
 /// The outcome of an admitted step: its word defines the instruction's result register in the representation its plan
 /// names, a control transfer is the caller's to realize, and a step left unresolved is residue.
 fn settle(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     homes: &mut impl Homes,
     plans: ClosedPlans,
     instruction: WideInstruction,

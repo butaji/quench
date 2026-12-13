@@ -204,7 +204,7 @@ pub(super) unsafe extern "C" fn compiled_memory_fill(address: u64, byte: u64, le
 }
 
 /// The machine type compiled code holds a Wasm vector in (`Slot::Vector`).
-pub(super) const VECTOR_IR: ir::Type = types::I8X16;
+pub(super) use quench_emit::types::VECTOR_IR;
 
 /// The words of a SIMD kernel callout (`compiled_simd_kernel`), by position: each operand
 /// and the result take two, low then high; a scalar sits in the low word.

@@ -10,7 +10,7 @@ use super::{
     SIMD_KERNEL_RIGHT, SIMD_KERNEL_WORDS, Slot, VECTOR_IR,
 };
 use cranelift_codegen::ir::{self, types};
-use cranelift_frontend::Variable;
+use quench_emit::Variable;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::wasm_table_rules;
@@ -25,7 +25,7 @@ impl WasmSimd for Emitter<'_, '_> {
     type Scalar = ir::Value;
 
     fn constant_vector(&mut self, bits: u128) -> ir::Value {
-        wasm_table_rules::vector_immediate(self, bits)
+        wasm_table_rules::vector_immediate(self.machine(), bits)
     }
 
     /// One machine instruction with exactly the row's semantics.
@@ -35,7 +35,7 @@ impl WasmSimd for Emitter<'_, '_> {
         left: ir::Value,
         right: Option<ir::Value>,
     ) -> ir::Value {
-        wasm_table_rules::operation_in_lane(self, native, left, right)
+        wasm_table_rules::operation_in_lane(self.machine(), native, left, right)
     }
 
     /// The operator's own kernel (`SimdKernel::apply_bits`), which the interpreter runs too.
@@ -63,7 +63,7 @@ impl WasmSimd for Emitter<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        wasm_table_rules::vector_shuffle_lanes(self, lanes, left, right)
+        wasm_table_rules::vector_shuffle_lanes(self.machine(), lanes, left, right)
     }
 }
 
@@ -72,14 +72,14 @@ impl Emitter<'_, '_> {
     /// result comes back typed by the kernel (a vector, or a scalar of its result type).
     fn kernel(&mut self, selector: u32, left: ir::Value, right: Option<ir::Value>) -> ir::Value {
         let slot = self.kernel_words();
-        let signature = crate::compiled::call_signature::typed_signature(
+        let signature = quench_emit::call_signature::typed_signature(
             self.call_conv,
             &[types::I64, types::I64],
             &[],
         );
         let signature = self.body.core.builder.import_signature(signature);
         wasm_table_rules::kernel_call(
-            self,
+            self.machine(),
             crate::compiled::slow_paths::EngineSlowPath::SimdKernel,
             signature,
             slot,
@@ -110,7 +110,7 @@ impl Emitter<'_, '_> {
 
     /// Define `register` as the vector `value`, of any lane shape.
     pub fn write_vector(&mut self, register: u16, value: ir::Value) {
-        let value = wasm_table_rules::vector_view(self, Lanes::Bits, value);
+        let value = wasm_table_rules::vector_view(self.machine(), Lanes::Bits, value);
         let variable = self.vector(register);
         self.known.retain(|(known, _)| *known != register);
         self.body.core.builder.def_var(variable, value);

@@ -2,8 +2,9 @@
 //! `Access` of Wasm memory is a lane, an extension and a result lane over the primitives.
 
 use quench_runtime::staged::machine::Staged;
-use super::super::{Kind, scalar_ir};
-use super::{Builds, machine_type, of_in_lane};
+use crate::types::{Kind, scalar_ir};
+use super::{machine_type, of_in_lane};
+use crate::builder::Builder;
 use cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::machine::{CallTarget, Extend, Lane, MachineAccess};
@@ -43,7 +44,7 @@ fn extended_load(
     }
 }
 
-crate::compiled::emit_machine::for_each_builder!(MachineAccess {
+impl<'b> MachineAccess for Builder<'b> {
     type Flags = MemFlagsData;
     type Function = ir::FuncRef;
     type Signature = ir::SigRef;
@@ -104,10 +105,9 @@ crate::compiled::emit_machine::for_each_builder!(MachineAccess {
 
     fn call_lanes(&mut self, staged: Staged, target: CallTarget<ir::Value>, (parameters, result): (&[Lane], Lane), arguments: &[ir::Value]) -> ir::Value {
         let call_conv = self.callout_call_conv();
-        let builder = self.function_builder();
         let parameters: Vec<ir::Type> = parameters.iter().map(|lane| machine_type(*lane)).collect();
-        let signature = crate::compiled::call_signature::typed_signature(call_conv, &parameters, &[machine_type(result)]);
-        let signature = crate::jit_backend::signature_ref(builder.func, signature);
+        let signature = crate::call_signature::typed_signature(call_conv, &parameters, &[machine_type(result)]);
+        let signature = self.signature_ref(signature);
         self.call_signature(staged, signature, target, arguments)[0]
     }
 
@@ -135,4 +135,4 @@ crate::compiled::emit_machine::for_each_builder!(MachineAccess {
         let call = builder.ins().call_indirect(signature, target.word(), arguments);
         builder.inst_results(call).to_vec()
     }
-});
+}

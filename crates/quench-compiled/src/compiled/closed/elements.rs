@@ -28,7 +28,7 @@ fn optional_element(
 /// An element `word` in the type of the hole `absent` it meets: an int32 element read as int32-or-absent is its
 /// sign-extended word (`closed_code::ABSENT_INT32`'s encoding); any other element already has the hole's type.
 fn held_as_absent(stage: &mut Emit<'_, '_>, word: ir::Value, absent: Absent) -> ir::Value {
-    match (stage.builder.func.dfg.value_type(word), absent.ty()) {
+    match (stage.builder.func().dfg.value_type(word), absent.ty()) {
         (ir::types::I32, ir::types::I64) => closed_code::sign_extended(stage.builder, word),
         _ => word,
     }
@@ -47,15 +47,15 @@ fn element_or_absent(
         stage.builder.create_block(),
     );
     let word = stage.builder.append_block_param(join, absent.ty());
-    quench_runtime::staged::emitted_words::branch_if(stage, present, (loaded, &[]), (missing, &[]));
+    quench_runtime::staged::emitted_words::branch_if(stage.machine(), present, (loaded, &[]), (missing, &[]));
     stage.builder.switch_to_block(loaded);
     stage.builder.seal_block(loaded);
     let element = load(stage);
-    quench_runtime::staged::emitted_words::goto(stage, join, &[element]);
+    quench_runtime::staged::emitted_words::goto(stage.machine(), join, &[element]);
     stage.builder.switch_to_block(missing);
     stage.builder.seal_block(missing);
     let hole = absent.materialize(stage.builder);
-    quench_runtime::staged::emitted_words::goto(stage, join, &[hole]);
+    quench_runtime::staged::emitted_words::goto(stage.machine(), join, &[hole]);
     stage.builder.switch_to_block(join);
     stage.builder.seal_block(join);
     word

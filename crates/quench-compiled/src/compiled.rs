@@ -29,7 +29,7 @@ use crate::compiled_prelude::*;
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
 use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
-use cranelift_frontend::{FunctionBuilder, Variable};
+use quench_emit::{Builder, Variable};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
 };
@@ -88,7 +88,6 @@ pub mod slow_paths;
 pub mod refusal;
 pub use refusal::Refusal;
 
-pub mod call_signature;
 pub mod entry_protocol;
 pub mod exit_protocol;
 #[path = "compiled/osr_loop.rs"]
@@ -210,7 +209,6 @@ pub mod closed_math;
 #[path = "compiled/forced_miss.rs"]
 pub mod forced_miss;
 pub mod object_slots;
-pub mod regions;
 pub use object_slots::NativeFieldLoad;
 pub mod code_heap;
 pub mod residuals;
@@ -404,7 +402,7 @@ pub use lane_method_ext::*;
 
 /// Eager publication has no code-cache admission budget: all requested bodies
 /// must compile or the whole program fails. Owners release code and operands together.
-use crate::jit_backend::NativeCompileRejection;
+use quench_emit::jit_backend::NativeCompileRejection;
 
 pub use quench_runtime::vm::engine_types::CompiledJsFunction;
 

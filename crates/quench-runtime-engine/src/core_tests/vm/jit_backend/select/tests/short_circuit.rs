@@ -32,7 +32,7 @@ fn short_circuit_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Fu
     let mut function =
         typed_fixture_function(isa, &[ir::types::I32, ir::types::I32], ir::types::I32);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let mut builder = Builder::new(&mut function, &mut context);
     let [entry, forward, second, add, skip, join] = [(); 6].map(|()| builder.create_block());
     builder.append_block_params_for_function_params(entry);
     builder.append_block_param(join, ir::types::I32);
@@ -72,7 +72,7 @@ fn a_link_with_an_effect_stays_a_branch() {
     let mut function =
         typed_fixture_function(&*isa, &[ir::types::I64, ir::types::I64], ir::types::I64);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let mut builder = Builder::new(&mut function, &mut context);
     let [entry, second, add, join] = [(); 4].map(|()| builder.create_block());
     builder.append_block_params_for_function_params(entry);
     builder.append_block_param(join, ir::types::I64);
@@ -111,7 +111,7 @@ fn a_short_circuit_that_would_still_branch_stays_two_tests() {
     let mut function =
         typed_fixture_function(&*isa, &[ir::types::I64, ir::types::I64], ir::types::I64);
     let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let mut builder = Builder::new(&mut function, &mut context);
     let [entry, second, store, join] = [(); 4].map(|()| builder.create_block());
     builder.append_block_params_for_function_params(entry);
     builder.switch_to_block(entry);

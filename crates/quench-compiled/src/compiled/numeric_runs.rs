@@ -6,7 +6,7 @@ use super::*;
 /// Bind the activation's stable interrupt capability. The pointer is invariant;
 /// the byte it addresses remains atomic and must be read at every safepoint.
 pub(super) fn native_interrupt_pointer(
-    builder: &mut FunctionBuilder<'_>,
+    builder: &mut Builder<'_>,
     context: ir::Value,
     fault_poll: bool,
 ) -> ir::Value {
@@ -17,7 +17,7 @@ pub(super) fn native_interrupt_pointer(
     };
     let mut stage = object_slots::emit(builder);
     quench_runtime::staged::emitted_words::load(
-        &mut stage,
+        stage.machine(),
         quench_runtime::staged::machine::Lane::I64,
         invariant(),
         context,
