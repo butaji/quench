@@ -7,6 +7,8 @@
 //! with its reason: nothing here lowers an instruction by hand.
 //!
 //! Owner: the AOT projection driver (TOD-2740).
+#[path = "projection/dates.rs"]
+mod dates;
 #[path = "projection/function.rs"]
 mod function;
 #[path = "projection/homes.rs"]

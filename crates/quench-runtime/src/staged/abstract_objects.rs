@@ -36,6 +36,9 @@ pub enum Position {
 /// table is indexed below its length.
 pub const ELEMENTS: u32 = u32::MAX;
 
+/// The cell key of a Date record's time value (its `[[DateValue]]` slot), which no atom names.
+pub const TIME_VALUE: u32 = u32::MAX - 2;
+
 /// The program's objects as the solve knows them.
 #[derive(Default)]
 pub struct Objects {
@@ -44,7 +47,7 @@ pub struct Objects {
     pub(super) links: HashMap<Site, Slot>,
     /// The atoms every record of a site holds as its own from its making on (a literal's shape,
     /// its definitions): a read of one is its own cell's alone.
-    definite: Vec<(Site, u32)>,
+    pub(super) definite: Vec<(Site, u32)>,
     /// The sites whose records code the solve does not see may hold (`Abstract::release`): their
     /// cells read any value.
     pub(super) released: Vec<Site>,
@@ -57,6 +60,8 @@ pub struct Objects {
     /// The atoms `undefined` and `null` name as keys.
     pub(super) nullish: [u32; 2],
     pub(super) length: u32,
+    /// The atom `valueOf`: what a conversion of an object to a Number calls.
+    pub(super) value_of: u32,
     /// The program's atom texts, by atom: what a realm member's row names.
     pub(super) names: Vec<std::rc::Rc<str>>,
 }
@@ -77,6 +82,7 @@ impl Objects {
         };
         let (prototype, length) = (atom("prototype"), atom("length"));
         let nullish = [atom("undefined"), atom("null")];
+        let value_of = atom("valueOf");
         Self {
             literals: (&program.object_sites)
                 .into_iter()
@@ -85,6 +91,7 @@ impl Objects {
             prototype,
             length,
             nullish,
+            value_of,
             names,
             ..Self::default()
         }

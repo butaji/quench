@@ -210,6 +210,19 @@ impl Abstract {
         Some(self.holder_object(holder))
     }
 
+    /// Whether every value `slot` holds is the realm's own object (a realm holder or a native's
+    /// function), which a closed build holds whole.
+    pub fn realm_held(&self, slot: Slot) -> bool {
+        let sites = self.sites(slot.value);
+        !sites.is_empty()
+            && sites.iter().all(|&site| {
+                matches!(
+                    self.sites[site as usize].0,
+                    Position::Intrinsic(_) | Position::Native(_)
+                )
+            })
+    }
+
     /// The realm natives every site `callee` names is, where each is one.
     #[cold]
     pub fn natives(&self, callee: Slot) -> Option<Vec<Native>> {

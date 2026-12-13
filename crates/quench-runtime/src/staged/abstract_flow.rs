@@ -22,6 +22,7 @@ use std::cell::RefCell;
 
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
 /// reaches it) and the join of every word it returns.
+#[derive(Clone)]
 pub struct Solved {
     pub entries: Vec<Option<AbstractFrame>>,
     /// The frame before each instruction, at the fixpoint (`None` where no path reaches it): what

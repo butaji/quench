@@ -126,6 +126,9 @@ pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
     rounds: HashMap<Binding, u8>,
+    /// The function the solve enters once from its edge, while no call enters it again: its
+    /// environment's slots are one instance each, as a script's globals are.
+    once: Option<u32>,
 }
 
 impl Bindings {
@@ -147,10 +150,35 @@ impl Abstract {
         self.bind(binding, value);
     }
 
-    /// What `binding` may hold: its start joined with every store to it; any value once a step
-    /// the stage does not run may have written it.
+    /// Marks function `entry` as entered once, from the solve's edge (`Bindings::once`).
+    pub(super) fn enter_once(&mut self, entry: u32) {
+        self.bindings_mut().once = Some(entry);
+    }
+
+    /// A call entered `callee`: where it is the function entered once, its activations are no
+    /// longer one, and every read that took its slots as one runs again.
+    pub(super) fn entered_again(&mut self, callee: u32) {
+        if self.bindings().once == Some(callee) {
+            self.bindings_mut().once = None;
+            self.mark_grown();
+        }
+    }
+
+    /// Whether `binding` has one instance: a script's global, or a slot of the function entered
+    /// once. A store to such a binding is the store every later read on its path reads.
+    fn single(&self, binding: Binding) -> bool {
+        match binding {
+            Binding::Name(_) => true,
+            Binding::Slot { owner, .. } => self.bindings().once == Some(owner),
+        }
+    }
+
+    /// What `binding` may hold where a read finds it, `initialized` where every path to the read
+    /// stored it first: its start joined with every store to it (only the stores where
+    /// `initialized`, since no read then sees its start); any value once a step the stage does not run may have
+    /// written it.
     #[cold]
-    fn binding(&mut self, binding: Binding) -> Slot {
+    fn binding(&mut self, binding: Binding, initialized: bool) -> Slot {
         let stored = self.bindings().cells.get(&binding).copied();
         let start = match self.bindings().scopes.initial(binding) {
             _ if self.escaped() => return Slot::ANY,
@@ -159,6 +187,7 @@ impl Abstract {
                 Binding::Slot { .. } => return Slot::ANY,
             },
             Initial::Nothing => Slot::UNSET,
+            Initial::Undefined if initialized && self.single(binding) => Slot::UNSET,
             Initial::Undefined => {
                 let (value, ty) = constant_word(Constant::untyped(Value::UNDEFINED));
                 Slot { value, ty }
@@ -191,12 +220,26 @@ impl Abstract {
 }
 
 impl AbstractFrame {
+    /// What `binding` holds where this frame reads it.
+    fn read(&self, stage: &mut Abstract, binding: Binding) -> Slot {
+        stage.binding(binding, self.stored.contains(&binding))
+    }
+
+    /// Stores `value` to `binding`: the program's store, and, for a binding of one instance, a
+    /// fact of every path on from here.
+    fn store(&mut self, stage: &mut Abstract, binding: Binding, value: Slot) {
+        stage.bind(binding, value);
+        if stage.single(binding) && !self.stored.contains(&binding) {
+            self.stored.push(binding);
+        }
+    }
+
     /// The capture `slot`, `depth` scopes out of the running function, as the stage holds it.
     #[cold]
     pub(super) fn capture(&self, stage: &mut Abstract, depth: u16, slot: u16) -> Option<Slot> {
         let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
         let binding = stage.bindings().scopes.slot(owner, slot);
-        Some(stage.binding(binding))
+        Some(self.read(stage, binding))
     }
 
     /// The running function's local `slot`: its binding, as an environment slot's is (one cell
@@ -204,7 +247,7 @@ impl AbstractFrame {
     #[cold]
     pub(super) fn local(&self, stage: &mut Abstract, slot: u16) -> Slot {
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
-        stage.binding(binding)
+        self.read(stage, binding)
     }
 
     /// Stores `value` to the running function's local `slot`.
@@ -217,7 +260,7 @@ impl AbstractFrame {
         }
         let binding = stage.bindings().scopes.slot(self.at.0, slot);
         let stored = self.tagged_slot(value);
-        stage.bind(binding, stored);
+        self.store(stage, binding, stored);
     }
 
     /// Stores `value` to the capture `slot`, `depth` scopes out of the running function.
@@ -231,7 +274,7 @@ impl AbstractFrame {
         let owner = stage.bindings().scopes.capture(self.at.0, depth)?;
         let binding = stage.bindings().scopes.slot(owner, slot);
         let stored = self.tagged_slot(value);
-        stage.bind(binding, stored);
+        self.store(stage, binding, stored);
         Some(())
     }
 
@@ -288,10 +331,10 @@ impl HostStepFrame<Abstract> for AbstractFrame {
             GlobalName::Typeof { .. } => return answer(Slot::ANY),
         };
         if !store {
-            return answer(stage.binding(binding));
+            return answer(self.read(stage, binding));
         }
         let value = self.operand(source);
-        stage.bind(binding, value);
+        self.store(stage, binding, value);
         answer(value)
     }
 
@@ -321,7 +364,7 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         atom: u32,
         _site: u16,
     ) -> Option<[(AbstractValue, Type); 2]> {
-        let callee = stage.binding(Binding::Name(atom));
+        let callee = self.read(stage, Binding::Name(atom));
         let this = constant_word(Constant::untyped(Value::UNDEFINED));
         Some([(callee.value, callee.ty), this])
     }
@@ -369,11 +412,11 @@ impl HostStepFrame<Abstract> for AbstractFrame {
         match step {
             LocalStep::Load { slot } => {
                 let binding = at(slot);
-                answer(stage.binding(binding))
+                answer(self.read(stage, binding))
             }
             LocalStep::Store { slot, .. } => {
                 let (binding, value) = (at(slot), self.operand(operand));
-                stage.bind(binding, value);
+                self.store(stage, binding, value);
                 answer(value)
             }
             _ => None,

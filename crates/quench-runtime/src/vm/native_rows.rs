@@ -97,6 +97,9 @@ pub(super) const FORWARDS: u8 = 1 << 5;
 /// Calls its receiver with its first argument as `this` and the elements of its second as
 /// arguments (`Native::forwards_list`).
 pub(super) const FORWARDS_LIST: u8 = 1 << 6;
+/// Answers its receiver's time value (a Date's), running no guest code
+/// (`Native::answers_time_value`).
+pub(super) const TIME_VALUE_OUT: u8 = 1 << 7;
 
 /// A row's `length`: stated, or shared with an Array native. The `%TypedArray%.prototype` callbacks
 /// run the Array method of the same name, which the spec gives the same length: `SameAs` names it.
@@ -436,6 +439,12 @@ impl Native {
     #[inline]
     pub const fn forwards_list(self) -> bool {
         NATIVE_FLAGS[self as usize] & FORWARDS_LIST != 0
+    }
+
+    /// `Date.prototype.valueOf` and `getTime`: the receiver's time value (`TIME_VALUE_OUT`).
+    #[inline]
+    pub const fn answers_time_value(self) -> bool {
+        NATIVE_FLAGS[self as usize] & TIME_VALUE_OUT != 0
     }
 
     /// The functions of the `Math` object: the natives of `Math`'s rows (`MATH_FUNCTIONS`).

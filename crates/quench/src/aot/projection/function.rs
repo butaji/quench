@@ -289,6 +289,9 @@ impl Definer<'_, '_, '_> {
         instruction: WideInstruction,
         before: &quench_runtime::staged::abstract_frame::AbstractFrame,
     ) -> Result<bool, String> {
+        if let Some(why) = self.module.misread_dates.get(&(self.index, pc)) {
+            return Err(why.clone());
+        }
         if let Some(path) = self.host_defs[pc]
             .clone()
             .filter(|path| path != &[HOST_RESULT])
@@ -789,6 +792,9 @@ impl Definer<'_, '_, '_> {
                 return self.host_call(&path, &arguments, before);
             }
         }
+        if let Some(falls) = self.realm_construction(site, before)? {
+            return Ok(falls);
+        }
         let callee = match site.callee {
             Callee::Known(function) => u32::from(function),
             Callee::Register(register) => {
@@ -855,6 +861,29 @@ impl Definer<'_, '_, '_> {
             return Ok(false);
         }
         Ok(true)
+    }
+
+    /// A construction of a realm constructor the build holds whole: `new Date()`, the time value the clock edge reads
+    /// (`dates`). `None` where the call is no such construction.
+    fn realm_construction(&mut self, site: Invocation, before: &AbstractFrame) -> Result<Option<bool>, String> {
+        use quench_runtime::staged::Receiver;
+        use quench_runtime::vm::native_rows::Made;
+        let (Receiver::Allocated, Callee::Register(callee)) = (site.receiver, site.callee) else {
+            return Ok(None);
+        };
+        if self.module.stage().made(before.slots[usize::from(callee)]) != Some(Made::Time) {
+            return Ok(None);
+        }
+        if !matches!(site.arguments, Arguments::Window { count: 0, .. }) {
+            return Err("a Date of arguments".into());
+        }
+        let time = self.edge(Edge::TimeValue, &[])[0];
+        self.write(site.result, time, Rep::Float64, before)?;
+        if site.returns {
+            self.ret(site.result, before)?;
+            return Ok(Some(false));
+        }
+        Ok(Some(true))
     }
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields

@@ -17,7 +17,7 @@ pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String
     if slot == Slot::UNSET {
         return Ok(None);
     }
-    if closure(stage, slot).is_some() || host(stage, slot).is_some() {
+    if closure(stage, slot).is_some() || host(stage, slot).is_some() || stage.realm_held(slot) {
         return Ok(Some(Rep::Static));
     }
     let integral = slot.ty.is_subtype(Type::NUMBER) && slot.value.reals().int32().is_some();

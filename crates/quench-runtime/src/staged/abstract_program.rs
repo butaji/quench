@@ -104,6 +104,7 @@ pub fn solve(
     let mut calls = Calls::new(functions);
     calls.prefix = (0..functions).map(|index| receiver_prefix(program, index, context)).collect();
     stage.bind_program(program);
+    stage.enter_once(entry);
     let mut solved: Vec<Option<Solved>> = (0..functions).map(|_| None).collect();
     calls.enter(stage, entry, frame);
     while let Some(index) = calls.next() {

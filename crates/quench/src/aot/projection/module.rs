@@ -31,12 +31,13 @@ pub(super) enum Edge {
     TextNumber,
     TextValue,
     Allocate,
+    TimeValue,
 }
 
 const WORD: ir::Type = types::I64;
 
 impl Edge {
-    pub(super) const ALL: [Edge; 13] = [
+    pub(super) const ALL: [Edge; 14] = [
         Edge::LineInteger,
         Edge::LineNumber,
         Edge::LineString,
@@ -50,6 +51,7 @@ impl Edge {
         Edge::TextNumber,
         Edge::TextValue,
         Edge::Allocate,
+        Edge::TimeValue,
     ];
 
     /// The edge's symbol, parameter types and result types.
@@ -68,6 +70,7 @@ impl Edge {
             Edge::TextNumber => ("quench_text_number", &[types::F64], &[]),
             Edge::TextValue => ("quench_text_string", &[], &[WORD]),
             Edge::Allocate => ("quench_arena_allocate", &[WORD], &[WORD]),
+            Edge::TimeValue => ("quench_time_value", &[], &[types::F64]),
         }
     }
 
@@ -118,6 +121,8 @@ pub(super) struct Module<'a> {
     /// The one function each reached method call (`Callee::Method`) calls, by (function, pc): what the receiver's
     /// method atom reads where the solve proves it one closure.
     pub(super) methods: std::collections::HashMap<(u32, usize), u32>,
+    /// Why each instruction that reads a Date as other than its time value refuses (`dates`).
+    pub(super) misread_dates: std::collections::HashMap<(u32, usize), String>,
     /// The records of each allocation site (`objects`).
     pub(super) layouts: super::objects::Layouts,
     /// The image's data: the entry's path, then each string constant a function reads, by first read.
@@ -232,10 +237,12 @@ pub(super) fn object(
     let mut stage = Abstract::default();
     let solved = abstract_program::solve(&mut stage, program, context, (entry, frame));
     let methods = method_callees(&mut stage, program, &solved, context);
+    let viewed = super::dates::view(&stage, program, context, &solved);
     let facts = std::cell::RefCell::new(stage);
     let mut module = Module {
         program,
-        solved: &solved,
+        solved: &viewed.solved,
+        misread_dates: viewed.refused,
         facts: &facts,
         declared: vec![None; solved.len()],
         entry,

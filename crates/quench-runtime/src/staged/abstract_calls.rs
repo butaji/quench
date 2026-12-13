@@ -4,7 +4,7 @@
 //! names entered with the call's frame.
 
 use super::abstract_frame::{AbstractFrame, Slot};
-use super::abstract_objects::{ELEMENTS, Position};
+use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
 use super::abstract_program::Calls;
 use super::abstract_stage::Abstract;
 use super::{Allocation, Arguments, Callee, Frame, Invocation, Receiver};
@@ -51,6 +51,8 @@ struct Call {
     callee: Slot,
     known: Option<u32>,
     this: Option<Slot>,
+    /// The bindings of one instance every path to the call stored (`AbstractFrame::stored`).
+    stored: Vec<super::abstract_bindings::Binding>,
 }
 
 /// Realizes the call `site` the row of function `caller` reached on `frame`: what its callee
@@ -73,6 +75,7 @@ pub(super) fn realize(
         },
         this: (site.receiver != Receiver::Allocated)
             .then(|| receiver_slot(stage, frame, site.receiver)),
+        stored: frame.stored.clone(),
     };
     let passed = passed(stage, calls, program, (caller, frame), &site);
     let result = invoke((stage, calls), program, call, passed);
@@ -107,11 +110,13 @@ fn enter(
     (stage, calls): (&mut Abstract, &mut Calls),
     program: &ResidualProgram,
     (caller, this, passed): (u32, Slot, &Passed),
-    callees: Vec<u32>,
+    (callees, stored): (Vec<u32>, &[super::abstract_bindings::Binding]),
 ) -> Slot {
     let mut returned = Slot::UNSET;
     for callee in callees {
-        let entry = entered(stage, program, (this, passed), callee);
+        stage.entered_again(callee);
+        let mut entry = entered(stage, program, (this, passed), callee);
+        entry.stored = stored.to_vec();
         calls.enter(stage, callee, entry);
         calls.pass_extras(stage, program, callee, passed);
         let callers = &mut calls.callers[callee as usize];
@@ -125,9 +130,14 @@ fn enter(
 
 /// A call or construction of a realm constructor that runs no guest code: a fresh record of the
 /// call's site, linked to the constructor's prototype, holding the values passed as its
-/// elements (`Array`); or, for `Object`, its object argument where it may be one.
+/// elements (`Array`); for `Object`, its object argument where it may be one; for `Date`, a
+/// record holding its time value, a Number (called, a String).
 #[cold]
 fn realm_construction(stage: &mut Abstract, call: &Call, (made, passed): (Made, &Passed)) -> Slot {
+    // `Date()` called answers a String of the time now, its arguments unread.
+    if made == Made::Time && call.this.is_some() {
+        return Slot::of_type(Type::language(crate::ValueType::String));
+    }
     let record = stage.constructed(call.at, call.callee);
     match made {
         Made::Elements => {
@@ -144,6 +154,13 @@ fn realm_construction(stage: &mut Abstract, call: &Call, (made, passed): (Made, 
                 ty: objects,
                 ..joined
             }
+        }
+        Made::Time => {
+            stage.converted(passed.values());
+            let number = Slot::of_type(Type::NUMBER);
+            stage.named_store(record, TIME_VALUE, number);
+            stage.definite_fields(record, &[TIME_VALUE]);
+            record
         }
         Made::Wraps | Made::Opaque => record,
     }
@@ -184,7 +201,7 @@ fn script_call(
         (stage, calls),
         program,
         (call.caller, this, &passed),
-        callees,
+        (callees, &call.stored),
     );
     let made = match call.this {
         Some(_) => returned,
@@ -266,6 +283,9 @@ fn native_effect(
         for argument in passed.listed.iter().copied() {
             stage.named_store(receiver, ELEMENTS, argument);
         }
+        return Some(number);
+    }
+    if all(Native::answers_time_value) && stage.time_value(receiver) {
         return Some(number);
     }
     all(Native::takes_element).then(|| stage.element_of(receiver))

@@ -122,6 +122,9 @@ pub struct AbstractFrame {
     pub compared: Compared,
     /// The Numbers rows proved of binary64 registers along the edges of their jump.
     pub bounds: Vec<(Register, Reals, Edge)>,
+    /// The bindings of one instance (`Abstract::single`) every path here stored before reaching
+    /// it, its callers' paths included: a read of one sees no `undefined` it started as.
+    pub stored: Vec<super::abstract_bindings::Binding>,
 }
 
 /// A function's constant operands, indexed by pool index, shared by every frame of its solve.
@@ -138,7 +141,7 @@ impl std::fmt::Debug for Constants {
 /// the driver's bookkeeping, not facts.
 impl PartialEq for AbstractFrame {
     fn eq(&self, other: &Self) -> bool {
-        self.slots == other.slots && self.this == other.this
+        self.slots == other.slots && self.this == other.this && self.stored == other.stored
     }
 }
 
@@ -156,6 +159,7 @@ impl AbstractFrame {
             tagged: None,
             compared: NOTHING_COMPARED,
             bounds: Vec::new(),
+            stored: Vec::new(),
         }
     }
 
@@ -205,6 +209,10 @@ impl AbstractFrame {
         let this = self.this.join(stage, other.this);
         let mut grew = this != self.this;
         self.this = this;
+        // A binding is stored on every path here only where it is on each joined one.
+        let before = self.stored.len();
+        self.stored.retain(|binding| other.stored.contains(binding));
+        grew |= self.stored.len() != before;
         for (slot, incoming) in self.slots.iter_mut().zip(&other.slots) {
             let joined = slot.join(stage, *incoming);
             grew |= joined != *slot;
