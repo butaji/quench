@@ -67,7 +67,7 @@ struct FactFlow<'t, 'a, 's> {
     /// How often a join changed each block's row: past `WIDENING_ROUNDS` a range that grows widens,
     /// at a loop header alone (`headers`): a block inside the loop follows the header's finite rows
     /// exactly, so the branch that guards it keeps the bound it proves.
-    rounds: Vec<Cell<u8>>,
+    rounds: std::cell::RefCell<quench_runtime::dataflow::Widening<usize>>,
     /// The blocks a backward edge reaches, each marked as its edge is taken.
     headers: Vec<Cell<bool>>,
     reached: quench_runtime::bitset::BitSet,
@@ -151,8 +151,7 @@ impl FactFlow<'_, '_, '_> {
         if !changed {
             return;
         }
-        let rounds = &self.rounds[row.block];
-        rounds.set(rounds.get().saturating_add(1));
+        self.rounds.borrow_mut().visit(row.block);
         if self
             .seeds
             .model
@@ -206,7 +205,7 @@ impl quench_runtime::dataflow::Dataflow for FactFlow<'_, '_, '_> {
 
     fn join(&self, into: &mut Row, incoming: &Row) -> bool {
         let block = into.block;
-        let widening = self.headers[block].get() && self.rounds[block].get() >= WIDENING_ROUNDS;
+        let widening = self.headers[block].get() && self.rounds.borrow().widens_next(&block);
         let mut changed = join_types(&mut into.types, &incoming.types, widening);
         changed |= meet_relations(
             [
@@ -287,7 +286,7 @@ pub fn analyze_text(text: &Text<'_>, initial: &[Type], seeds: Seeds<'_>) -> Fact
         text,
         seeds,
         entry: (text.entry < length).then(|| Point::entering(initial, seeds)),
-        rounds: (0..blocks).map(|_| Cell::new(0)).collect(),
+        rounds: Default::default(),
         headers: (0..blocks).map(|_| Cell::new(false)).collect(),
         reached: quench_runtime::bitset::BitSet::new(length),
         backedge: smallvec::SmallVec::new(),

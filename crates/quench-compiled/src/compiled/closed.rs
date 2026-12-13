@@ -167,18 +167,10 @@ pub enum Flow {
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
-    match value.as_number() {
-        Some(number)
-            if number == f64::from(number as i32)
-                && !(number == 0.0 && number.is_sign_negative()) =>
-        {
-            (
-                stage.raw_const(Lane::I32, i64::from(number as i32)),
-                Rep::Int32,
-            )
-        }
-        Some(number) => (
-            stage.raw_const(Lane::F64, number.to_bits() as i64),
+    match value.number_int32() {
+        Some(int) => (stage.raw_const(Lane::I32, i64::from(int)), Rep::Int32),
+        None if value.as_number().is_some() => (
+            stage.raw_const(Lane::F64, value.to_bits() as i64),
             Rep::Float64,
         ),
         None if value.is_null() => (stage.constant(0), Rep::Word),

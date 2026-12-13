@@ -13,7 +13,7 @@ tier_policy_constants 49
 entry_kinds 0
 untagged_memory_accesses 32
 stencil_opcodes 0
-fact_homes 44
+fact_homes 45
 epoch_fields 25
 guest_reentries 147
 wall_clock_reads 31
@@ -31,4 +31,4 @@ lane_dispatch_code_lines 46545
 slow_paths 516
 semantics_debt_lines 54
 opcode_name_debt 0
-fixpoint_drivers 3
+fixpoint_drivers 6

@@ -222,17 +222,15 @@ impl AbstractFrame {
 /// frame holds it; any other constant as its value's bits, typed as its value alone types it where
 /// the constant keeps no type.
 pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
-    match constant.value.as_number() {
-        Some(number)
-            if number == f64::from(number as i32)
-                && !(number == 0.0 && number.is_sign_negative()) =>
-        {
-            (
-                AbstractValue::constant(u64::from(number as i32 as u32)),
-                Type::int(IntRange::singleton(number as i32)),
-            )
-        }
-        Some(number) => (AbstractValue::constant(number.to_bits()), Type::NUMBER),
+    match constant.value.number_int32() {
+        Some(int) => (
+            AbstractValue::constant(u64::from(int as u32)),
+            Type::int(IntRange::singleton(int)),
+        ),
+        None if constant.value.as_number().is_some() => (
+            AbstractValue::constant(constant.value.to_bits()),
+            Type::NUMBER,
+        ),
         None => {
             let ty = match constant.ty.is_any() {
                 true => Type::immediate(constant.value),

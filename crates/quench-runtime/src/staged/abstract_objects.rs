@@ -37,7 +37,7 @@ pub const ELEMENTS: u32 = u32::MAX;
 #[derive(Default)]
 pub struct Objects {
     pub(super) cells: HashMap<(Site, u32), Slot>,
-    rounds: HashMap<(Site, u32), u8>,
+    rounds: crate::dataflow::Widening<(Site, u32)>,
     pub(super) links: HashMap<Site, Slot>,
     /// The atoms every record of a site holds as its own from its making on (a literal's shape,
     /// its definitions): a read of one is its own cell's alone.
@@ -257,9 +257,7 @@ impl Abstract {
         if new == old {
             return;
         }
-        let rounds = self.objects.rounds.entry(key).or_default();
-        *rounds += 1;
-        if *rounds > crate::typed_ir::WIDENING_ROUNDS {
+        if self.objects.rounds.visit(key) {
             new = new.widened(old);
         }
         self.objects.cells.insert(key, new);
