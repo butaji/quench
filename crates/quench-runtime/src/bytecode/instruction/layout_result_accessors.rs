@@ -57,11 +57,13 @@ macro_rules! layout_result_accessors {
             /// a register fill writes (`REGISTER_FILL`), and the pair a `yield*` resumes into
             /// (`DEFINES_REGISTER_PAIR`). Windows, counts and construct arguments are reads.
             #[inline]
-            pub fn written_registers(self) -> impl Iterator<Item = Register> {
-                let fields = InstructionField::ALL
-                    .iter()
-                    .copied()
-                    .filter_map(move |field| match self.op().field_layout(field) {
+            pub fn written_registers(self) -> WrittenRegisters {
+                let op = self.op();
+                let mut single = [None; WrittenRegisters::SINGLE];
+                let mut index = 0;
+                while index < InstructionField::ALL.len() {
+                    let field = InstructionField::ALL[index];
+                    single[index] = match op.field_layout(field) {
                         FieldLayout::ResultRegister => self.defined_register(),
                         FieldLayout::OptionalRegister => {
                             debug_assert_eq!(
@@ -76,22 +78,21 @@ macro_rules! layout_result_accessors {
                             .map(|target| target.register),
                         layout if layout.writes_register() => Some(self.field_value(field)),
                         _ => None,
-                    });
-                let fill = self
-                    .op()
-                    .traits()
-                    .has(Traits::REGISTER_FILL)
-                    .then(|| self.register_window())
-                    .into_iter()
-                    .flat_map(|window| window.base..window.base.saturating_add(window.count));
-                let pair = self
-                    .op()
-                    .traits()
-                    .has(Traits::DEFINES_REGISTER_PAIR)
-                    .then(|| self.register_pair())
-                    .into_iter()
-                    .flat_map(|(first, second)| [first, second]);
-                fields.chain(fill).chain(pair)
+                    };
+                    index += 1;
+                }
+                if op.traits().has(Traits::DEFINES_REGISTER_PAIR) {
+                    let (first, second) = self.register_pair();
+                    single[InstructionField::ALL.len()] = Some(first);
+                    single[InstructionField::ALL.len() + 1] = Some(second);
+                }
+                let fill = if op.traits().has(Traits::REGISTER_FILL) {
+                    let window = self.register_window();
+                    window.base..window.base.saturating_add(window.count)
+                } else {
+                    0..0
+                };
+                WrittenRegisters { single, next: 0, fill }
             }
 
             #[inline(always)]
