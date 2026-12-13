@@ -144,6 +144,11 @@ impl Config {
         self.built(&self.target.join(AOT_TARGET), name)
     }
 
+    /// The binary `name` a build into the target subdirectory `directory` produces.
+    pub fn binary_in(&self, directory: &str, name: &str) -> Result<PathBuf, String> {
+        self.built(&self.target.join(directory), name)
+    }
+
     fn built(&self, target: &Path, name: &str) -> Result<PathBuf, String> {
         let path = target.join(PROFILE).join(name);
         if path.exists() {

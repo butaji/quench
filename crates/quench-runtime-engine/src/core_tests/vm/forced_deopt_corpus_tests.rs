@@ -1,7 +1,8 @@
 //! Forced deopt (R26) over the generated tier corpus (`quench-tier-corpus`): every guard of every
 //! generated program, forced to leave once, must end with the interpreter's digest. The forced-miss
-//! hook is test-only, so this is the corpus's forced-deopt driver:
-//! `cargo test -p quench-runtime --lib forced_deopt_corpus`.
+//! hook is in-process here; a `tier-stress` binary runs it per process (`quench-bench
+//! --tier-differential --force-guards`). In-process driver:
+//! `cargo test -p quench-runtime-engine --lib forced_deopt_corpus`.
 
 use super::forced_deopt_tests::forced_everywhere;
 use quench_tier_corpus::{Options, Sink, generate, program_seed};
