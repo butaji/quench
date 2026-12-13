@@ -19,13 +19,9 @@ use super::wasm_stage::infallible;
 use super::{CONTEXT_NATIVE_ROOTS, Emitter, Kind, invariant};
 use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData};
-use quench_runtime::staged::machine::{MachineAccess, MachineStage};
 use quench_runtime::staged::wasm::Width;
+use quench_runtime::staged::wasm_gc_rules as rules;
 use quench_runtime::staged::wasm_roots::{WasmRoots, push, restore};
-use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
-
-/// The bytes of one native root.
-const ROOT: usize = size_of::<quench_runtime::Value>();
 
 impl Emitter<'_, '_> {
     /// Holds the reference registers the instruction being emitted holds (`Emitter::roots`) in the
@@ -61,11 +57,12 @@ impl WasmRoots for Emitter<'_, '_> {
 
     fn native_roots(&mut self) -> ir::Value {
         let context = self.body.core.context;
-        self.load_word(staged, Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS)
+        rules::load_word(self, Width::I64, invariant(), context, CONTEXT_NATIVE_ROOTS)
     }
 
     fn root_depth(&mut self, roots: ir::Value) -> ir::Value {
-        self.load_word(staged,
+        rules::load_word(
+            self,
             Width::I64,
             MemFlagsData::trusted(),
             roots,
@@ -74,7 +71,8 @@ impl WasmRoots for Emitter<'_, '_> {
     }
 
     fn root_capacity(&mut self, roots: ir::Value) -> ir::Value {
-        self.load_word(staged,
+        rules::load_word(
+            self,
             Width::I64,
             MemFlagsData::trusted(),
             roots,
@@ -83,15 +81,24 @@ impl WasmRoots for Emitter<'_, '_> {
     }
 
     fn store_root(&mut self, roots: ir::Value, depth: ir::Value, index: usize, value: ir::Value) {
-        let flags = MemFlagsData::trusted();
-        let slots = self.load_word(staged, Width::I64, flags, roots, NativeRoots::SLOTS);
-        let size = self.constant(Width::I64, ROOT as i64);
-        let offset = self.operate(Binary::Multiply, Width::I64, depth, size);
-        let top = self.operate(Binary::Add, Width::I64, slots, offset);
-        self.store_word(staged, flags, value, top, (index * ROOT) as i32);
+        rules::store_root(
+            self,
+            MemFlagsData::trusted(),
+            roots,
+            depth,
+            NativeRoots::SLOTS,
+            index,
+            value,
+        );
     }
 
     fn set_root_depth(&mut self, roots: ir::Value, depth: ir::Value) {
-        self.store_word(staged, MemFlagsData::trusted(), depth, roots, NativeRoots::DEPTH);
+        rules::store_word(
+            self,
+            MemFlagsData::trusted(),
+            depth,
+            roots,
+            NativeRoots::DEPTH,
+        );
     }
 }

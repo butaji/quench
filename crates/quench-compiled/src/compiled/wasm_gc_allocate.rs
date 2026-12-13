@@ -22,9 +22,10 @@ use super::{
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
-use quench_runtime::staged::machine::{MachineAccess, MachineStage};
+use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_gc::{ArrayConstruction, GcStep};
+use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION, OPERAND_SECTIONS};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::gc::ArraySegmentInput;
 use quench_runtime::wasm::i31::I31Operator;
@@ -36,10 +37,6 @@ const FIELD_BITS: u32 = 16;
 /// The packed fields an instruction's operands `b` and `c` occupy (field 0 is its opcode).
 const OPERAND_B_FIELD: u32 = 2;
 const OPERAND_C_FIELD: u32 = 3;
-/// The operand sections of a gc allocation: register, kind, then bits, each `count` words long.
-pub const OPERAND_SECTIONS: usize = 3;
-/// The bits section's index among the operand sections.
-pub const BITS_SECTION: usize = 2;
 /// The bit at which a frame's meta word stores its operand count.
 const META_COUNT_SHIFT: u32 = 32;
 /// The mask of the operand count within a frame's meta word.
@@ -297,29 +294,36 @@ impl Analysis<'_> {
 }
 
 impl Emitter<'_, '_> {
-    /// Stores the operand block of `reads` in `slot`: each register, its kind's code and its Wasm
-    /// bits, one word each per operand, in three runs (`gc_allocate` unpacks them so).
-    fn spill_operands(&mut self, slot: ir::StackSlot, reads: &[(u16, Kind)]) {
-        let operand_count = reads.len();
-        for (index, (register, kind)) in reads.iter().enumerate() {
-            let bits = match kind {
-                Kind::I32 => {
-                    let value = self.read(*register, Kind::I32);
-                    self.zero_extend(value)
-                }
-                Kind::I64 | Kind::Reference => self.read(*register, *kind),
-            };
-            let register_word = self.constant(Width::I64, i64::from(*register));
-            let kind_word = self.constant(Width::I64, *kind as i64);
-            for (word, value) in [
-                (index, register_word),
-                (operand_count + index, kind_word),
-                (BITS_SECTION * operand_count + index, bits),
-            ] {
-                let address = self.slot_address(staged, slot, (word * WORD) as i32);
-                self.store_word(staged, MemFlagsData::trusted(), value, address, 0);
-            }
-        }
+    /// The stack slot of an operand block of `count` operands: the operand sections, then the result word.
+    pub(super) fn operand_block(&mut self, count: usize) -> ir::StackSlot {
+        self.body
+            .core
+            .builder
+            .create_sized_stack_slot(ir::StackSlotData::new(
+                ir::StackSlotKind::ExplicitSlot,
+                ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
+                WORD.trailing_zeros() as u8,
+            ))
+    }
+
+    /// Each read register's `[register, kind, bits]` words, the operands `operand_callout` spills: its index,
+    /// its kind's code and its Wasm bits (an `I32` zero-extended).
+    pub(super) fn operand_words(&mut self, reads: &[(u16, Kind)]) -> Vec<[ir::Value; 3]> {
+        reads
+            .iter()
+            .map(|(register, kind)| {
+                let bits = match kind {
+                    Kind::I32 => {
+                        let value = self.read(*register, Kind::I32);
+                        self.zero_extend(value)
+                    }
+                    Kind::I64 | Kind::Reference => self.read(*register, *kind),
+                };
+                let register_word = self.constant(Width::I64, i64::from(*register));
+                let kind_word = self.constant(Width::I64, *kind as i64);
+                [register_word, kind_word, bits]
+            })
+            .collect()
     }
 
     /// Lowers an allocating step as the callout `gc_allocate`, whose status propagates. Each read
@@ -327,28 +331,23 @@ impl Emitter<'_, '_> {
     pub fn gc_allocate(&mut self, pc: usize, instruction: WideInstruction) {
         let plan = self.plan;
         let reads = &plan.gc_reads[pc];
-        let operand_count = reads.len();
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                ((OPERAND_SECTIONS * operand_count + 1) * WORD) as u32,
-                WORD.trailing_zeros() as u8,
-            ));
-        self.spill_operands(slot, reads);
+        let slot = self.operand_block(reads.len());
+        let operands = self.operand_words(reads);
         let context = self.body.core.context;
         let packed = self.constant(Width::I64, pack(instruction));
         let imm = self.constant(Width::I64, i64::from(instruction.imm()));
-        let operands = self.slot_address(staged, slot, 0);
-        let count = self.constant(Width::I64, operand_count as i64);
-        let out = self.slot_address(staged, slot, (OPERAND_SECTIONS * operand_count * WORD) as i32);
         let target = crate::compiled::slow_paths::EngineSlowPath::GcAllocate;
-        let status = self.call_leaf(staged, target, &[context, packed, imm, operands, count, out]);
+        let (status, out) = rules::operand_callout(
+            self,
+            target,
+            &[context, packed, imm],
+            slot,
+            MemFlagsData::trusted(),
+            &operands,
+        );
         self.propagate(status);
         if let Some(kind) = allocating_result(instruction) {
-            let bits = self.load_word(staged, Width::I64, MemFlagsData::trusted(), out, 0);
+            let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
             let value = match kind {
                 Kind::I32 => self.convert(Conversion::WrapI64, bits),
                 Kind::I64 | Kind::Reference => bits,
