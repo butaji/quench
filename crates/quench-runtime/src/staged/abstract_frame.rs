@@ -41,7 +41,8 @@ impl Slot {
     }
 
     pub fn join(self, stage: &mut Abstract, other: Self) -> Self {
-        let mut value = stage.join(self.value, other.value);
+        let (left, right) = (self.beside(other), other.beside(self));
+        let mut value = stage.join(left.value, right.value);
         let immediate = |slot: Self| slot.ty != Type::NEVER && slot.ty.is_subtype(Type::IMMEDIATE);
         match (immediate(self), immediate(other)) {
             (true, false) => value.points = other.value.points,
@@ -51,6 +52,26 @@ impl Slot {
         Self {
             value,
             ty: self.ty.join(other.ty),
+        }
+    }
+
+    /// `self` as a join with `other` reads it: an int32's word is its low 32 bits, which mean
+    /// nothing beside a binary64's word, so where `other` holds a Number that is no int32 the int32
+    /// side joins as the binary64s of its range.
+    fn beside(self, other: Self) -> Self {
+        let defined = !other.value.word.is_bottom();
+        match self.ty.int_range() {
+            Some(range) if self.ty.is_int32() && defined && !other.ty.is_int32() => {
+                let range = range.intersect(self.value.ints).unwrap_or(range);
+                Self {
+                    value: AbstractValue {
+                        points: self.value.points,
+                        ..AbstractValue::number(Reals::of_ints(range))
+                    },
+                    ty: self.ty,
+                }
+            }
+            _ => self,
         }
     }
 

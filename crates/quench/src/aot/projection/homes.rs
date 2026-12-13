@@ -19,13 +19,17 @@ pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String
     if closure(stage, slot).is_some() {
         return Ok(Some(Rep::Static));
     }
-    if slot.ty.int_range().is_some() {
+    let integral = slot.ty.is_subtype(Type::NUMBER) && slot.value.reals().int32().is_some();
+    if slot.ty.int_range().is_some() || integral {
         return Ok(Some(Rep::Int32));
     }
     if slot.ty.is_subtype(Type::NUMBER) {
         return Ok(Some(Rep::Float64));
     }
-    if slot.ty.is_subtype(Type::language(quench_runtime::ValueType::Boolean)) {
+    if slot
+        .ty
+        .is_subtype(Type::language(quench_runtime::ValueType::Boolean))
+    {
         return Ok(Some(Rep::Byte));
     }
     if slot.value.word.as_constant().is_some() || slot.ty.body_index().is_some() {
@@ -37,12 +41,17 @@ pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String
 /// The one function a value names where the solve proves it a closure of one function alone: the build holds it
 /// whole (its environment is the program's own), so no word carries it.
 pub(super) fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
-    let mut functions = stage.sites(slot.value).iter().map(|&site| match stage.allocation(site) {
-        quench_runtime::staged::Allocation::Closure { function } => Some(function),
-        _ => None,
-    });
+    let mut functions = stage
+        .sites(slot.value)
+        .iter()
+        .map(|&site| match stage.allocation(site) {
+            quench_runtime::staged::Allocation::Closure { function } => Some(function),
+            _ => None,
+        });
     let first = functions.next()??;
-    functions.all(|function| function == Some(first)).then_some(first)
+    functions
+        .all(|function| function == Some(first))
+        .then_some(first)
 }
 
 /// The representation holding both `a` and `b`: an int32 widens to a binary64; a value the build holds whole
@@ -71,6 +80,8 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
 fn fitted(slot: Slot, rep: Rep) -> Slot {
     match (rep, slot.ty.int_range()) {
         (Rep::Float64, Some(range)) => Slot::of_reals(Reals::of_ints(range)),
+        // A Number the solve proved integral within int32 is the int32 its home holds.
+        (Rep::Int32, None) => slot.value.reals().int32().map_or(slot, Slot::of_ints),
         _ => slot,
     }
 }
@@ -94,25 +105,38 @@ impl Registers<'_> {
     }
 
     /// The word and representation of the program's constant `index`.
-    fn constant(&self, builder: &mut FunctionBuilder<'_>, index: usize) -> Option<(ir::Value, Rep)> {
+    fn constant(
+        &self,
+        builder: &mut FunctionBuilder<'_>,
+        index: usize,
+    ) -> Option<(ir::Value, Rep)> {
         let constant = super::module::constant_at(self.program, index)?;
         let value = constant.value;
         if let Some(number) = value.as_number() {
             let int = number as i32;
             if f64::from(int) == number && !(number == 0.0 && number.is_sign_negative()) {
-                return Some((code::constant(builder, types::I32, i64::from(int)), Rep::Int32));
+                return Some((
+                    code::constant(builder, types::I32, i64::from(int)),
+                    Rep::Int32,
+                ));
             }
             return Some((code::number(builder, number), Rep::Float64));
         }
         if let Some(boolean) = value.as_bool() {
-            return Some((code::constant(builder, types::I8, i64::from(boolean)), Rep::Byte));
+            return Some((
+                code::constant(builder, types::I8, i64::from(boolean)),
+                Rep::Byte,
+            ));
         }
         if value.is_null() {
             return Some((code::constant(builder, types::I64, 0), Rep::Word));
         }
-        value
-            .is_undefined()
-            .then(|| (code::constant(builder, types::I64, code::UNDEFINED_WORD as i64), Rep::Word))
+        value.is_undefined().then(|| {
+            (
+                code::constant(builder, types::I64, code::UNDEFINED_WORD as i64),
+                Rep::Word,
+            )
+        })
     }
 }
 
@@ -162,7 +186,9 @@ impl Homes for Registers<'_> {
             (rep, home) if rep == home => value,
             (Rep::Int32, Rep::Float64) => code::widen(builder, value),
             (rep, home) => {
-                self.refused = Some(format!("register {register} holds {home:?}, written {rep:?}"));
+                self.refused = Some(format!(
+                    "register {register} holds {home:?}, written {rep:?}"
+                ));
                 return;
             }
         };
@@ -193,7 +219,11 @@ impl Homes for Registers<'_> {
         self.refused = Some("a growing array".into());
     }
 
-    fn grown_values(&mut self, builder: &mut FunctionBuilder<'_>, _register: Register) -> ir::Value {
+    fn grown_values(
+        &mut self,
+        builder: &mut FunctionBuilder<'_>,
+        _register: Register,
+    ) -> ir::Value {
         self.refused = Some("a growing array".into());
         code::constant(builder, types::I64, 0)
     }
@@ -206,5 +236,7 @@ pub(super) fn constant_is_int32(program: &ResidualProgram, operand: Operand) -> 
     }
     super::module::constant_at(program, usize::from(operand.payload()))
         .and_then(|constant| constant.value.as_number())
-        .is_some_and(|number| f64::from(number as i32) == number && !(number == 0.0 && number.is_sign_negative()))
+        .is_some_and(|number| {
+            f64::from(number as i32) == number && !(number == 0.0 && number.is_sign_negative())
+        })
 }

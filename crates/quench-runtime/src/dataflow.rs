@@ -20,6 +20,18 @@ pub trait Dataflow {
     fn entry_state(&self, block: usize) -> Option<Self::State>;
     /// Joins `incoming` into `into`; true when `into` changed.
     fn join(&self, into: &mut Self::State, incoming: &Self::State) -> bool;
+    /// Joins what block `from` sends into the input of block `to`. An analysis that widens does
+    /// so here, where the edge is known: only an edge that runs back (`to <= from`) closes a
+    /// cycle, so widening there alone settles every cycle. The default is `join`.
+    fn join_edge(
+        &self,
+        _from: usize,
+        _to: usize,
+        into: &mut Self::State,
+        incoming: &Self::State,
+    ) -> bool {
+        self.join(into, incoming)
+    }
     /// The output of `block` for the input `state`. May record per-instruction states.
     fn transfer(&mut self, block: usize, state: &Self::State) -> Self::State;
     /// The state `block` sends to its edge `target`, given its output `out`. Analyses that refine
@@ -65,7 +77,7 @@ pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
             let target = analysis.edges(block)[index];
             let edge = analysis.transfer_edge_at(block, index, &out);
             let changed = match &mut states[target] {
-                Some(known) => analysis.join(known, &edge),
+                Some(known) => analysis.join_edge(block, target, known, &edge),
                 slot => {
                     *slot = Some(analysis.admit(target, edge));
                     true

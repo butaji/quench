@@ -63,8 +63,16 @@ impl Module<'_> {
     /// The ABI signature of a reached function's `signature`: the entry is `main`, returning its status.
     pub(super) fn abi(&self, signature: &Signature) -> ir::Signature {
         let mut abi = ir::Signature::new(self.call_conv);
-        abi.params = signature.params.iter().map(|&ty| AbiParam::new(ty)).collect();
-        abi.returns = signature.returns.iter().map(|&ty| AbiParam::new(ty)).collect();
+        abi.params = signature
+            .params
+            .iter()
+            .map(|&ty| AbiParam::new(ty))
+            .collect();
+        abi.returns = signature
+            .returns
+            .iter()
+            .map(|&ty| AbiParam::new(ty))
+            .collect();
         abi
     }
 
@@ -99,7 +107,9 @@ fn module_body(program: &ResidualProgram) -> u32 {
 pub(super) fn constant_at(program: &ResidualProgram, index: usize) -> Option<staged::Constant> {
     let value = match program.constants.get(index)? {
         Constant::Number(number) => quench_runtime::Value::number(*number),
-        Constant::ExactInt64(integer) => quench_runtime::Value::integer(i32::try_from(*integer).ok()?),
+        Constant::ExactInt64(integer) => {
+            quench_runtime::Value::integer(i32::try_from(*integer).ok()?)
+        }
         Constant::Float64(float) => quench_runtime::Value::from_float_bits64(float.to_bits()),
         Constant::Boolean(boolean) => quench_runtime::Value::boolean(*boolean),
         Constant::Null => quench_runtime::Value::NULL,
@@ -118,7 +128,10 @@ pub(super) fn object(program: &ResidualProgram, target: &NativeTarget) -> Result
         constant_at: Some(&constants),
         ..DecodeContext::of(program)
     };
-    let mut frame = AbstractFrame::new(usize::from(program.function(entry as usize).registers), Slot::ANY);
+    let mut frame = AbstractFrame::new(
+        usize::from(program.function(entry as usize).registers),
+        Slot::ANY,
+    );
     frame.slots.fill(Slot::ANY);
     let mut stage = Abstract::default();
     let solved = abstract_program::solve(&mut stage, program, context, (entry, frame));
@@ -182,5 +195,8 @@ fn function_name(program: &ResidualProgram, index: u32) -> String {
         .name
         .or(function.inferred_name)
         .and_then(|atom| program.atoms.get(atom as usize))
-        .map_or_else(|| format!("function {index}"), |name| format!("function {index} ({name})"))
+        .map_or_else(
+            || format!("function {index}"),
+            |name| format!("function {index} ({name})"),
+        )
 }

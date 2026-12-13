@@ -390,13 +390,24 @@ impl Dataflow for Flow<'_> {
     fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
         (block == 0).then(|| self.entry.clone())
     }
-    /// The join of the frames reaching a block; once it has grown `WIDENING_ROUNDS` times, every
-    /// word that grows again widens to any word, so each block's frame settles in finitely many
-    /// rounds.
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
-        let before = into.clone();
-        let grew = into.join(&mut self.stage.borrow_mut(), incoming);
-        if grew {
+        into.join(&mut self.stage.borrow_mut(), incoming)
+    }
+    /// The join of the frames reaching a block. An edge running back (`to <= from`) closes a
+    /// cycle: once the join there has grown `WIDENING_ROUNDS` times, every word that grows again
+    /// widens to any word, so each cycle settles in finitely many rounds. A forward join only
+    /// hulls, so a range a branch proved on each arm survives where the arms meet.
+    fn join_edge(
+        &self,
+        from: usize,
+        to: usize,
+        into: &mut AbstractFrame,
+        incoming: &AbstractFrame,
+    ) -> bool {
+        let back = to <= from;
+        let before = back.then(|| into.clone());
+        let grew = self.join(into, incoming);
+        if let (true, Some(before)) = (grew, before) {
             into.rounds += 1;
             if into.rounds > u32::from(WIDENING_ROUNDS) {
                 into.widen(&before);
