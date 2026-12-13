@@ -6,15 +6,13 @@ use super::meaning::{Meaning, means};
 pub use super::meaning_instructions::*;
 pub use super::meaning_parts::*;
 use super::protocol_classes::ClassStep;
-use super::{Comparison, NumberOperation, Operation, Passing, Protocol};
-use crate::bytecode::{FieldLookup, Operand, Register, Traits, WideInstruction};
-use crate::staged::numeric::{
-    ArithmeticMode, ArithmeticOperation, BitwiseOperation, IncDecOperation, IntCaseOperation,
-    RemainderOperation, ToNumericOperation,
-};
-use crate::vm::operations::{NumberArithmetic, NumberBitwise};
+use super::{NumberOperation, Operation, Passing, Protocol};
+use crate::bytecode::{Register, WideInstruction};
+use crate::staged::numeric::{IncDecOperation, ToNumericOperation};
 
+mod operands;
 mod value_body;
+pub use operands::*;
 pub use value_body::{ValueStep, value_step};
 
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
@@ -27,21 +25,6 @@ pub fn is_compare_jump_operation<W, P>(operation: Option<&Operation<W, P>>) -> b
     matches!(operation, Some(Operation::CompareJump { .. }))
 }
 
-/// The comparison and operands a decoded comparison jump (`CompareJump`) makes, where `operation` is one.
-pub fn compared_operands<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(Comparison, Operand, Operand)> {
-    match operation {
-        Some(Operation::CompareJump {
-            comparison,
-            left,
-            right,
-            ..
-        }) => Some((*comparison, *left, *right)),
-        _ => None,
-    }
-}
-
 /// Whether the decoded `operation` loads a constant (`LoadConst`).
 pub fn is_load_const_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::LoadConst { .. }))
@@ -50,16 +33,6 @@ pub fn is_load_const_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
 /// Whether the decoded `operation` copies a register (`Move`).
 pub fn is_move_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::Move { .. }))
-}
-
-/// The case slot a dense switch's `IntCase` writes, where `operation` is one.
-pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation {
-            destination, ..
-        }))) => Some(*destination),
-        _ => None,
-    }
 }
 
 /// Whether the decoded `operation` is a Number increment or decrement (`IncDec`).
@@ -82,96 +55,9 @@ pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> boo
     )
 }
 
-/// The register a Number conversion to a numeric value reads (`ToNumeric`), where `operation` is one.
-pub fn to_numeric_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation {
-            source, ..
-        }))) => Some(*source),
-        _ => None,
-    }
-}
-
-/// The destination, source, `TYPEOF_NAMES` index and negation of a decoded `typeof` test (`TypeofTest`).
-pub fn typeof_test_parts<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Register, u64, bool)> {
-    match operation {
-        Some(Operation::TypeofTest {
-            destination,
-            source,
-            index,
-            negated,
-        }) => Some((*destination, *source, *index, *negated)),
-        _ => None,
-    }
-}
-
-/// The operator, destination and operands of a decoded Number arithmetic row, where `operation` is one.
-pub fn numeric_arithmetic_operands<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(NumberArithmetic, Register, Operand, Operand)> {
-    match operation {
-        Some(Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
-            operation,
-            destination,
-            left,
-            right,
-            ..
-        }))) => Some((*operation, *destination, *left, *right)),
-        _ => None,
-    }
-}
-
-/// The operator, destination and operands of a decoded Number bitwise row, where `operation` is one.
-pub fn numeric_bitwise_operands<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(NumberBitwise, Register, Operand, Operand)> {
-    match operation {
-        Some(Operation::Number(NumberOperation::Bitwise(BitwiseOperation {
-            operation,
-            destination,
-            left,
-            right,
-        }))) => Some((*operation, *destination, *left, *right)),
-        _ => None,
-    }
-}
-
-/// The left and right operands of a decoded canonical remainder (`%`, not its floor form), where `operation` is one.
-pub fn canonical_remainder_operands<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(Operand, Operand)> {
-    match operation {
-        Some(Operation::Number(NumberOperation::Remainder(RemainderOperation {
-            left,
-            right,
-            mode: ArithmeticMode::Canonical,
-            ..
-        }))) => Some((*left, *right)),
-        _ => None,
-    }
-}
-
 /// Whether the decoded `operation` throws its operand (`Throw`).
 pub fn is_throw_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::Throw { .. }))
-}
-
-/// The register an iterator result check reads (`RequireIteratorResult`), where `operation` is one.
-pub fn iterator_result_checked<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::RequireIteratorResult { register }) => Some(*register),
-        _ => None,
-    }
-}
-
-/// The iterator a loop's cleanup entry holds (`IteratorCleanupPush`), where `operation` is one.
-pub fn iterator_cleanup_pushed<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::IteratorCleanupPush { iterator, .. }) => Some(*iterator),
-        _ => None,
-    }
 }
 
 /// Whether the decoded `operation` suspends its activation on an `await`.
@@ -216,34 +102,6 @@ pub fn keeps_object_shape_operation<W, P>(operation: Option<&Operation<W, P>>) -
                 | Operation::ElementWrite { .. }
         )
     )
-}
-
-/// The register a decoded Number decrement steps in place (`register--`, its destination the source), where
-/// `operation` is one.
-pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation {
-            destination,
-            source,
-            decrement: true,
-            ..
-        }))) if destination == source => Some(*destination),
-        _ => None,
-    }
-}
-
-/// The register a decoded Number increment steps in place (`register++`, its destination the source), where
-/// `operation` is one.
-pub fn incremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Number(NumberOperation::IncDec(IncDecOperation {
-            destination,
-            source,
-            decrement: false,
-            ..
-        }))) if destination == source => Some(*destination),
-        _ => None,
-    }
 }
 
 /// Whether the decoded `operation` is an unconditional jump (`Jump`).
@@ -325,171 +183,6 @@ pub fn is_branch_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 /// Whether the decoded `operation` is a `super(...)` call (`SuperCall`).
 pub fn is_super_call_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
     matches!(operation, Some(Operation::SuperCall { .. }))
-}
-
-/// The register an `await` reads its value from, where `operation` is one.
-pub fn awaited_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Suspend {
-            kind: super::Suspension::Await,
-            value,
-            ..
-        }) => Some(*value),
-        _ => None,
-    }
-}
-
-/// The register a decoded `Return` returns, where `operation` is one.
-pub fn returned_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Return { source }) => Some(*source),
-        _ => None,
-    }
-}
-
-/// The constant-pool index a `LoadConst` record loads, where `instruction` is one: decoding it
-/// needs the tier's pool (`Operation::LoadConst`), so an analysis without one reads the index.
-pub fn loaded_constant_index(instruction: WideInstruction) -> Option<usize> {
-    means(instruction, Meaning::LoadConst).then(|| instruction.constant_index())
-}
-
-/// The atom and cache site of a by-name global read (`LoadName`, `LoadNameCall`), where `instruction` is one.
-pub fn loaded_name_site(instruction: WideInstruction) -> Option<(u32, u16)> {
-    match Operation::<(), ()>::decode_load_name(instruction, ())? {
-        Operation::LoadName { atom, site, .. } => Some((atom, site)),
-        _ => None,
-    }
-}
-
-/// The function a `MakeClosure` record makes a closure of, where `instruction` is one.
-pub fn made_closure_function(instruction: WideInstruction) -> Option<u32> {
-    instruction
-        .op()
-        .traits()
-        .has(Traits::MAKES_CLOSURE)
-        .then(|| instruction.closure_function_index())
-}
-
-/// The lookup a decoded `GetField` reads, where `operation` is one.
-pub fn read_field_lookup<W, P>(operation: Option<&Operation<W, P>>) -> Option<FieldLookup> {
-    match operation {
-        Some(Operation::GetField { lookup, .. }) => Some(*lookup),
-        _ => None,
-    }
-}
-
-/// The record a `Jump` continues at, where `instruction` is one.
-pub fn jump_destination(instruction: WideInstruction) -> Option<usize> {
-    jump_target_of(instruction, Meaning::Jump)
-}
-
-/// The record a comparison jump (`CompareJump`) takes its jump to, where `instruction` is one.
-pub fn compare_jump_target(instruction: WideInstruction) -> Option<usize> {
-    jump_target_of(instruction, Meaning::CompareJump)
-}
-
-fn jump_target_of(instruction: WideInstruction, meaning: Meaning) -> Option<usize> {
-    means(instruction, meaning).then(|| instruction.jump_target() as usize)
-}
-
-/// The register a decoded increment or decrement reads (`IncDec`, into a register or a numeric
-/// local), where `operation` is one.
-pub fn inc_dec_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(
-            Operation::Number(NumberOperation::IncDec(IncDecOperation { source, .. }))
-            | Operation::IncDecLocal { source, .. },
-        ) => Some(*source),
-        _ => None,
-    }
-}
-
-/// The destination, base and key registers of a decoded for-in element read (`EnumeratedGet`), where it is one.
-pub fn enumerated_read_registers<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Register, Register)> {
-    match operation {
-        Some(Operation::EnumeratedGet {
-            destination,
-            base,
-            key,
-            ..
-        }) => Some((*destination, *base, *key)),
-        _ => None,
-    }
-}
-
-/// The object register, value register and atom of a decoded field definition (`DefineField`), where it is one.
-pub fn defined_field<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Register, u32)> {
-    match operation {
-        Some(Operation::Protocol {
-            step: Protocol::Class(ClassStep::DefineField { atom, .. }),
-            operands: [Some(value), Some(object)],
-            ..
-        }) => Some((*object, *value, *atom)),
-        _ => None,
-    }
-}
-
-/// The stored value and base registers of a named field store (`SetField`), where `instruction` is one.
-pub fn field_store_registers(instruction: WideInstruction) -> Option<(Register, Register)> {
-    instruction
-        .op()
-        .is_set_field()
-        .then(|| (instruction.register_a(), instruction.register_b()))
-}
-
-/// The register a decoded `Move` copies, where `operation` is one.
-pub fn copied_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Move { source, .. }) => Some(*source),
-        _ => None,
-    }
-}
-
-/// The register a truth jump (`JumpTrue`, `JumpFalse`) tests, where `operation` is one.
-pub fn jump_tested_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::JumpIf { register, .. }) => Some(*register),
-        _ => None,
-    }
-}
-
-/// The base and key operands of an element read (`ElementRead`, `ElementReadOperand`).
-pub fn element_read_operands<W, P>(
-    operation: Option<&Operation<W, P>>,
-) -> Option<(Operand, Operand)> {
-    match operation {
-        Some(Operation::ElementRead { base, key, .. }) => Some((Operand::register(*base), *key)),
-        Some(Operation::ElementReadOperand { base, key, .. }) => Some((*base, *key)),
-        _ => None,
-    }
-}
-
-/// The object register a `ForInStart` reads its key iterator from, where `operation` is one.
-pub fn for_in_started_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Protocol {
-            step: Protocol::ForInStart,
-            operands: [_, object],
-            ..
-        }) => *object,
-        _ => None,
-    }
-}
-
-/// The register a `GetAsyncIterator` reads its value from, where `operation` is one.
-pub fn async_iterable_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(Operation::Protocol {
-            step: Protocol::Value(crate::staged::protocol_values::ValueStep::GetAsyncIterator),
-            operands: [_, source],
-            ..
-        }) => *source,
-        _ => None,
-    }
 }
 
 /// Whether `instruction` is an operator or a comparison jump, whose B and C operands it reads as values

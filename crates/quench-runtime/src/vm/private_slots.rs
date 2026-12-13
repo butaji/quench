@@ -51,6 +51,27 @@ impl Vm {
         self.heap.property_get(data, slot)
     }
 
+    /// The private field `atom` of `object` a `GetField` record's hint names (`FieldCache::own`):
+    /// the receiver's shape is the hint's and the name belongs to a class evaluated once, so the
+    /// shape's key proves the brand. `None` sends the read on to the site's entries.
+    #[inline(always)]
+    pub fn hinted_private_field(&self, hint: FieldCache, object: Value, atom: Atom) -> Option<Value> {
+        let data = self.object_data(object)?;
+        if data.shape() != hint.receiver || !self.private.classes.unique_name(atom) {
+            return None;
+        }
+        self.heap.property_get(data, usize::from(hint.slot))
+    }
+
+    /// Defines each private field of `fields` under `home` on `object`, all or none: `false`,
+    /// nothing written, unless `object` may gain private elements and carries none of them, as
+    /// a fresh receiver of an initializing body does (an add then made again would throw).
+    pub fn define_private_fields(&mut self, object: Value, home: Value, fields: &[(Atom, Value)]) -> bool {
+        let fresh = self.object_data(object).is_some_and(|data| self.private_element_addable(data))
+            && fields.iter().all(|&(name, _)| !self.has_private_name(object, PrivateBrand { home, name }));
+        fresh && fields.iter().all(|&(atom, value)| self.defined_private_field(object, home, atom, value))
+    }
+
     /// Whether `object` carries private name `brand`, a field or a method's or accessor's.
     pub fn has_private_name(&self, object: Value, brand: PrivateBrand) -> bool {
         self.object_data(object).is_some_and(|data| {

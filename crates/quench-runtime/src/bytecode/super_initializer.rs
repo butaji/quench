@@ -310,6 +310,7 @@ fn this_stores(
             atom: record.imm(),
             site: record.c(),
             value: temporaries.value(record.register_a())?,
+            home: None,
         });
     }
 }

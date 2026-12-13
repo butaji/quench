@@ -24,23 +24,17 @@ script_handler! {
                 // record's hint holds the field's shape and slot (`hint_private_field`), the
                 // site's entry a method's or accessor's brand.
                 let vm = unsafe { vm(cx) };
-                if vm.private.classes.unique_name(i.imm()) {
-                    let data = vm.object_data(object)?;
-                    let shape = data.shape();
-                    let hint = i.field_hint();
-                    if shape == hint.receiver {
-                        return vm.heap_reads().property_get(data, usize::from(hint.slot)).map(PrivateRead::Value);
-                    }
-                    if let Some(element) = vm.private.site_homes.unique_element(ip.addr(), shape) {
-                        return Some(element_read(element, object));
-                    }
+                if let Some(value) = vm.hinted_private_field(i.field_hint(), object, i.imm()) {
+                    return Some(PrivateRead::Value(value));
+                }
+                if vm.private.classes.unique_name(i.imm())
+                    && let Some(element) = vm.private.site_homes.unique_element(ip.addr(), vm.object_data(object)?.shape())
+                {
+                    return Some(element_read(element, object));
                 }
             }
-            if let Some(slot) = private_field_slot_in_lane(cx, ip, code, object, i.imm()) {
-                let vm = unsafe { vm(cx) };
-                let data = vm.object_data(object)?;
-                hint_private_field(vm, ip, i.imm(), data.shape(), slot);
-                return vm.heap_reads().property_get(data, slot).map(PrivateRead::Value);
+            if let Some(value) = hinting_private_field(cx, ip, code, object, i.imm()) {
+                return Some(PrivateRead::Value(value));
             }
             let brand = private_brand_in_lane(cx, ip, code, i.imm())?;
             let vm = unsafe { vm(cx) };
