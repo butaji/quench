@@ -6,8 +6,8 @@ use quench_runtime::bytecode::index as opc;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::{Engine, ExecutionMode, JitMode};
 
-/// The loop makes a closure each trip, which no region holds and no loop kernel models: its site is
-/// declined, and retires at its first hot jump.
+/// The loop makes a closure each trip, which no region holds: its site is declined, and retires at its
+/// first hot jump.
 const SOURCE: &str =
     "function f(n) { let s = 0; for (let i = 0; i < n; i++) { const g = () => i; s = (s + i) | 0; } return s; }
     let t = 0; for (let k = 0; k < 64; k++) { t = (t + f(500)) | 0; } globalThis.answer = t;";

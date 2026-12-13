@@ -4,7 +4,7 @@
 //! builder emits a primitive by hand. Every primitive call passes `Staged::WITNESS`.
 
 use super::machine::{
-    Binary, CallTarget, EntrySource, Extend, Lane, MachineAccess, MachineFlow, MachineScalar,
+    Binary, CallTarget, EntrySource, Lane, MachineAccess, MachineFlow, MachineScalar,
     Relation, SlowPath, Staged, Unary,
 };
 use super::wasm::Width;
@@ -269,58 +269,14 @@ pub fn select<M: MachineScalar>(
     m.raw_select(Staged::WITNESS, cond, taken, otherwise)
 }
 
-/// The `lane` word `value` stored `offset` bytes from `base` under `flags`.
-pub fn store<M: MachineAccess>(
-    m: &mut M,
-    lane: Lane,
-    flags: M::Flags,
-    stored: (M::Word, bool),
-    base: M::Word,
-    offset: i32,
-) {
-    m.raw_store(Staged::WITNESS, lane, flags, stored, base, offset);
-}
-
-/// Stores `value`, a word of its own lane, `offset` bytes from `base`.
-pub fn store_word<M: MachineAccess>(
-    m: &mut M,
-    flags: M::Flags,
-    value: M::Word,
-    base: M::Word,
-    offset: i32,
-) {
-    m.store_word(Staged::WITNESS, flags, value, base, offset);
-}
-
 /// The address `offset` bytes into `slot`.
 pub fn slot_address<M: MachineAccess>(m: &mut M, slot: M::Slot, offset: i32) -> M::Word {
     m.slot_address(Staged::WITNESS, slot, offset)
 }
 
-/// The low `lane` bits of `value` into `slot`, `offset` bytes in.
-pub fn slot_store<M: MachineAccess>(
-    m: &mut M,
-    slot: M::Slot,
-    lane: Lane,
-    value: M::Word,
-    offset: i32,
-) {
-    m.slot_store(Staged::WITNESS, slot, lane, value, offset);
-}
-
 /// The address of the linked `symbol`.
 pub fn symbol_address<M: MachineAccess>(m: &mut M, symbol: M::Symbol) -> M::Word {
     m.symbol_address(Staged::WITNESS, symbol)
-}
-
-/// A call of the code at `target` under `signature`: all of its results.
-pub fn call_signature<M: MachineAccess>(
-    m: &mut M,
-    signature: M::Signature,
-    target: CallTarget<M::Word>,
-    arguments: &[M::Word],
-) -> Vec<M::Word> {
-    m.call_signature(Staged::WITNESS, signature, target, arguments)
 }
 
 /// A call of the slow path `leaf` on `arguments`: its word.
@@ -422,19 +378,6 @@ fn bitset_membership<M: MachineScalar>(
     let bit = binary_imm(m, Binary::And, bit, 1);
     let member = compare_imm(m, Relation::NotEqual, bit, 0);
     binary(m, Binary::And, in_span, member)
-}
-
-/// The `lane` word of `from` extended into `to`, `offset` bytes from `base` under `flags`.
-pub fn load_extended<M: MachineAccess>(
-    m: &mut M,
-    from: Lane,
-    extend: Extend,
-    to: Lane,
-    flags: M::Flags,
-    base: M::Word,
-    offset: i32,
-) -> M::Word {
-    m.raw_load_extended(Staged::WITNESS, from, extend, to, flags, base, offset)
 }
 
 /// An atomic load of the `lane` that `base` addresses.

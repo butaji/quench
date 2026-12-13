@@ -199,33 +199,29 @@ pub(crate) fn row_at_flag<const OP: u16, const FLAG: u8>(kind: RowKind) -> Optio
         .position(|row| row.kind() == kind)
         .map(|position| kept[position])
 }
-/// Whether `kind` is opcode `OP`'s plain row's in any direction: its value row with no
-/// accumulator field, or its jump row.
-pub(crate) fn plain_row<const OP: u16>(kind: RowKind) -> bool {
-    if const { jumps_by_row(LaneFields::<OP>::OPCODE) } {
-        return kind == jump_row::<OP>(false).kind() || kind == jump_row::<OP>(true).kind();
-    }
-    is_row_flagged_plain::<OP>(kind)
+/// Whether opcode index `op` runs its jumps by row (`jumps_by_row`).
+fn jumps_by_row_at(op: u16) -> bool {
+    Op::from_index(usize::from(op)).is_some_and(jumps_by_row)
 }
 
-/// Whether `kind` is opcode `OP`'s row with no accumulator field at any flag.
-pub(super) fn is_row_flagged_plain<const OP: u16>(kind: RowKind) -> bool {
-    [
-        lane_row!(generated_row; OP, ACC_NONE, FLAG_UNREAD),
-        lane_row!(generated_row; OP, ACC_NONE, FLAG_CLEAR),
-        lane_row!(generated_row; OP, ACC_NONE, FLAG_SET),
-    ]
-    .iter()
-    .any(|row| row.kind() == kind)
+/// Whether `kind` is opcode `op`'s plain row in any direction, read from its image (`RowKind::leaf`): its jump
+/// row with no target run, where `op` jumps by row; else its value row with no accumulator field at an unread,
+/// clear or set flag.
+pub(crate) fn plain_row(kind: RowKind, op: u16) -> bool {
+    use quench_runtime::vm::engine_types::LeafRow;
+    match kind.leaf() {
+        Some(LeafRow::Jump { op: row, flag: FLAG_UNREAD, plain: true, .. }) => row == op && jumps_by_row_at(op),
+        Some(LeafRow::Generated { op: row, acc: ACC_NONE, flag: FLAG_UNREAD | FLAG_CLEAR | FLAG_SET }) => {
+            row == op && !jumps_by_row_at(op)
+        }
+        _ => false,
+    }
 }
 
-/// Whether `kind` is opcode `OP`'s backward jump row's.
-pub(super) fn jump_row_backward<const OP: u16>(kind: RowKind) -> bool {
-    if const { jumps_by_row(LaneFields::<OP>::OPCODE) } {
-        kind == jump_row::<OP>(true).kind()
-    } else {
-        false
-    }
+/// Whether `kind` is a plain backward jump row (`plain_row` of its opcode, taken backward).
+pub(super) fn jump_row_backward(kind: RowKind) -> bool {
+    use quench_runtime::vm::engine_types::LeafRow;
+    matches!(kind.leaf(), Some(LeafRow::Jump { backward: true, flag: FLAG_UNREAD, plain: true, .. }))
 }
 
 /// Opcode `OP`'s steady row for a register pair no accumulator stands for (`specialize_register_operands`):

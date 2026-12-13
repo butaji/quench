@@ -80,7 +80,7 @@ pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow) {
             (*site).header_row.set(row);
             return;
         }
-        if loop_kernel::requicken_kernel(current, ip, row) || requicken_chain(current, ip, row) {
+        if requicken_chain(current, ip, row) {
             return;
         }
         // A record whose result carries flags keeps its edge's general step (`derive_lane_view`).

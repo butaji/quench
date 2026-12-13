@@ -2,7 +2,6 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::bitset::BitSet;
 use quench_runtime::vm::engine_types::{LoopRefusal, LoopSiteCounters};
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
@@ -98,8 +97,7 @@ pub(super) fn install_loop_sites<'live>(
         tiers,
     };
     let (sites, rejections) = collect_loop_sites(&ctx, &live);
-    let parked = parked_sites(&ctx, &sites, &live);
-    let sites = finish_sites(records, sites, &parked);
+    let sites = finish_sites(records, sites);
     (sites, rejections)
 }
 
@@ -128,27 +126,6 @@ fn collect_loop_sites<'live>(
     (sites, rejections)
 }
 
-/// Which of `sites` are parked. The tiers run a loop the interpreter's kernel takes slower than the
-/// kernel does (`Recurrence::beats_rows`): in every mode that loop's site is parked, its jump a plain
-/// jump, so its kernel runs it (`install_loop_kernels`). The kernel places the site where it stands
-/// down (`LoopKernel::stand_down`), and the tiers take the loop from there.
-fn parked_sites<'live>(
-    ctx: &SiteContext<'_>,
-    sites: &[(usize, LoopSite)],
-    live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-) -> BitSet {
-    BitSet::from_fn(sites.len(), |index| {
-        let (pc, site) = &sites[index];
-        loop_kernel::LoopKernel::beats_rows(
-            ctx.decoded,
-            ctx.constants,
-            ctx.function,
-            (site.header as usize, *pc),
-            live().map(|masks| &**masks),
-        )
-    })
-}
-
 fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize) -> bool {
     // A fused record ahead of a jump runs that jump itself, reading its offset from the jump's
     // record: a site there would replace the offset those records read with the site (the eslint
@@ -163,22 +140,14 @@ fn fused_into(records: &[RecordDraft], table_entries: &InstructionSet, pc: usize
 }
 
 /// Settles the sites' hookable flags, encloses each in the admitted loops around it and places
-/// each in `records` (`place_loop_site`), those `parked` parked (`park_loop_site`).
-fn finish_sites(
-    records: &mut [RecordDraft],
-    mut sites: Vec<(usize, LoopSite)>,
-    parked: &BitSet,
-) -> Box<[LoopSite]> {
+/// each in `records` (`place_loop_site`).
+fn finish_sites(records: &mut [RecordDraft], mut sites: Vec<(usize, LoopSite)>) -> Box<[LoopSite]> {
     settle_hookable(&mut sites);
     let sites: Box<[LoopSite]> = sites.into_iter().map(|(_, site)| site).collect();
     set_enclosing(&sites);
-    for (index, site) in sites.iter().enumerate() {
+    for site in &sites {
         let (head, tail) = records.split_at_mut(site.backedge as usize);
-        if parked.contains(index) {
-            park_loop_site(&mut tail[0], site);
-        } else {
-            place_loop_site(&mut tail[0], &head[site.header as usize], site);
-        }
+        place_loop_site(&mut tail[0], &head[site.header as usize], site);
     }
     sites
 }
@@ -370,32 +339,4 @@ fn hook_header(header: &LaneInstruction, site: &LoopSite) {
     if site.hookable {
         header.call_link.set((site.backedge - site.header) as u16);
     }
-}
-
-/// `LoopSite::needed` of a parked site: its warm-up never ends, so its jump row takes the jump.
-const PARKED: u32 = u32::MAX;
-
-/// Parks `site` at its jump's record `jump` (`install_loop_sites`): the loop jump row and the site's
-/// address, as a placed site's, so no fusion runs the jump from another record, but a warm-up that
-/// never ends, and the header's `call_link` left to the loop's kernel (`install_loop_kernels`). The
-/// jump row takes the jump until the site is unparked (`unpark_loop_site`).
-fn park_loop_site(jump: &mut RecordDraft, site: &LoopSite) {
-    rewrite::draft(jump, loop_jump_row());
-    let placed = jump.set_loop_site(site);
-    debug_assert!(placed, "the site's address fits 48 bits");
-    site.needed.set(PARKED);
-}
-
-/// Unparks `site`, whose loop's header record is `header`: its warm-up starts now, and the header
-/// names its jump where it is hookable. The tiers take the loop from here on.
-pub(super) fn unpark_loop_site(header: &LaneInstruction, site: &LoopSite) {
-    site.taken.set(0);
-    site.needed.set(site.tiers.loops.warmup_taken);
-    hook_header(header, site);
-}
-
-/// Whether `site` is parked (`park_loop_site`): its loop's kernel runs it, and its jump takes the jump
-/// until the kernel stands down (`LoopKernel::stand_down`) or no kernel takes the loop.
-pub(super) fn site_parked(site: &LoopSite) -> bool {
-    site.needed.get() == PARKED
 }

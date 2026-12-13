@@ -110,8 +110,6 @@ lane_helper_inventory! {
     /// `Step` for an instruction the planner decoded (packed `CallRow::Helper`): a covered family runs it directly
     /// (`dispatch_fast::body_step_packed_in_lane`).
     StepPacked => crate::compiled::lane_interface::body_step_packed_in_lane,
-    /// A loop's interpreter kernel on the loop's entry edge, which the b-jit plans before its head (`base_region::kernel_entries`).
-    KernelStep => base_body::kernel_step_in_lane,
     /// A local, capture or name access's step over the running window or frame (`dispatch_fast::owner_step`): the owner
     /// step alone, which a helper row or slow arm of such an instruction makes in place of the general step.
     OwnerStep => crate::compiled::lane_interface::owner_step,

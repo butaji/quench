@@ -329,10 +329,11 @@ pub(crate) const fn chain_row<
     lane_row!(chain_rows; L0, L1, L2, L3, FAMILY)
 }
 
-/// Whether `kind` is opcode `OP`'s window row's (`FLAG_WINDOW`): a local record of a plain slot in
-/// an environment window's function, which `window_local_handler` gives its row.
-pub(crate) fn is_window_row<const OP: u16>(kind: RowKind) -> bool {
-    kind == lane_row!(generated_row; OP, ACC_NONE, FLAG_WINDOW).kind()
+/// Whether `kind` is opcode `op`'s window row (`FLAG_WINDOW`): a local record of a plain slot in an
+/// environment window's function, which `window_local_handler` gives its row.
+pub(crate) fn is_window_row(kind: RowKind, op: u16) -> bool {
+    use quench_runtime::vm::engine_types::LeafRow;
+    kind.leaf() == Some(LeafRow::Generated { op, acc: ACC_NONE, flag: FLAG_WINDOW })
 }
 
 /// Opcode pair `(A, B)`'s fused record handler for `B`'s jump direction `backward`. Only a branch table

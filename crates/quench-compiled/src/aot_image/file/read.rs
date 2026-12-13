@@ -76,12 +76,7 @@ pub(super) fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     let sites = read_sites(words)?;
-    let crossings = (0..sites.len()).map(|_| std::cell::Cell::new(0)).collect();
-    Ok(ExitTable {
-        sigs,
-        sites,
-        crossings,
-    })
+    Ok(ExitTable { sigs, sites })
 }
 
 fn read_sites(words: &mut Words<'_>) -> Result<Vec<ExitSite>, String> {

@@ -57,8 +57,7 @@ pub enum UnitKind {
 /// request so proven facts can flow through the same path.
 #[derive(Clone, Copy, Default)]
 pub struct UnitFacts {
-    /// The body's rows cover the stencil tier (`base_region::covers`). A loop with an interpreter
-    /// kernel runs the kernel on its entry edge (`base_region::kernel_entries`).
+    /// The body's rows cover the stencil tier (`base_region::covers`).
     pub covers: bool,
     /// The body amortizes its b-jit entry (`body_may_amortize` for `Tier::Base`).
     pub amortizes: bool,
@@ -222,7 +221,7 @@ pub fn retire_after_native(vm: &quench_runtime::vm::Vm, handed: impl FnOnce() ->
 
 /// Whether `callee` may run inlined into a lane unit under the call's `binding`. A callee bound
 /// by identity is admitted by its call's guard; a function-bound one must be a plain activation
-/// the compiled tier takes. A refusal is counted.
+/// the compiled tier takes.
 pub fn admit_callee(
     program: &ResidualProgram,
     callee: &Function,
@@ -233,7 +232,6 @@ pub fn admit_callee(
     if admitted {
         Ok(())
     } else {
-        record(Refusal::CalleeNotEligible);
         Err(Refusal::CalleeNotEligible)
     }
 }

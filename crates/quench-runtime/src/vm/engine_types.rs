@@ -73,6 +73,8 @@ pub use lane_frames::*;
 mod lane_instructions;
 pub use lane_instructions::*;
 mod lane_rows;
+mod row_images;
+pub use row_images::LeafRow;
 pub use lane_rows::*;
 mod lane_methods;
 pub use lane_methods::*;

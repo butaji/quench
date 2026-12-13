@@ -230,7 +230,6 @@ pub(crate) mod int_kinds;
 pub(crate) mod int_steps;
 pub(crate) mod lane_dispatch;
 pub(crate) mod case_chain;
-pub(crate) mod loop_kernel;
 use lane_dispatch::dispatch_in_lane;
 #[cfg(test)]
 pub(crate) mod instruction_set_tests;
@@ -396,8 +395,6 @@ mod lane_thread_state;
 mod lane_views;
 mod leaf_reads;
 mod loop_continuation;
-/// The expensive fallbacks a run takes, noted where the fallback switch is on.
-pub(crate) mod fallback_sites;
 /// The lane entries the compiled tiers call over plain types (`compiled::lane_interface`).
 mod compiled_entries;
 mod materialization;

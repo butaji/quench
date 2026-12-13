@@ -13,8 +13,8 @@ use hazards::{hazard, plain_served};
 use quench_runtime::bitset::BitSet;
 use state::{FunctionFacts, Specialized};
 use view_facts::{
-    has_operand_feedback_in, hinted_records, loop_backedge_index,
-    kernel_handles, osr_table, plain_backward_jump_count, reads_through_this,
+    case_chain_handles, has_operand_feedback_in, hinted_records, loop_backedge_index,
+    osr_table, plain_backward_jump_count, reads_through_this,
 };
 
 /// The farthest a fused record's reach may lie before a reader of the accumulator.
@@ -171,7 +171,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         )
     }
 
-    /// The script handlers of a JavaScript body, then its loop kernels.
+    /// The script handlers of a JavaScript body.
     pub(super) fn specialize_script_handlers(&mut self) {
         // The fused records are script handlers; Wasm bodies run none.
         if !self.facts.wasm {
@@ -183,32 +183,13 @@ impl<'a, 'live> Lane<'a, 'live> {
             );
             specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records);
         }
-        // Loop kernels take their test records last, keeping each record's final handler.
-        // Every mode runs them: a loop a kernel takes parks its tier site (`install_loop_sites`), since
-        // the compiled tiers project the interpreter's fastest form of the loop, its kernel; the kernel
-        // places the site where it stands down (`LoopKernel::stand_down`).
-        self.spec.loop_kernels = if self.facts.wasm {
-            Box::default()
-        } else {
-            let masks = live_masks(self.facts.live);
-            loop_kernel::install_loop_kernels(
-                &self.facts.decoded,
-                self.facts.constants,
-                self.facts.function,
-                &self.scanned.exits,
-                (&mut *self.scanned.records, &*self.spec.loops),
-                masks,
-            )
-        };
     }
 
     /// The int32 kinds of the registers and the operator records they prove.
     pub(super) fn specialize_operators(&mut self, function_id: u32) {
         // The int32 kinds of the registers (`int_kinds`), which pick the operator records' proven forms.
-        // A loop kernel or vector region writes its registers from its own code, under no kind.
-        self.spec.int_kinds = (!self.facts.wasm
-            && self.spec.loop_kernels.is_empty()
-            && self.spec.vector_regions.is_empty())
+        // A vector region writes its registers from its own code, under no kind.
+        self.spec.int_kinds = (!self.facts.wasm && self.spec.vector_regions.is_empty())
         .then(|| {
             int_kinds::analyze(
                 (self.facts.function, function_id),
@@ -426,7 +407,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
-            _loop_kernels: kernel_handles(self.spec.loop_kernels, case_chains),
+            _case_chains: case_chain_handles(case_chains),
             osr_rejections: osr_table(self.spec.osr_rejections),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
             proven_counters: self.spec.proven_counters.into_boxed_slice(),

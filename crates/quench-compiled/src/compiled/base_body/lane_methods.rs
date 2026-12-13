@@ -75,8 +75,7 @@ fn base_lane_method(
         caller_registers: registers,
         frame_reach: body.scratch,
         amortizes,
-        direct,
-        proven_calls: false,
+        calls: quench_runtime::vm::engine_types::BodyCalls::of(direct, false),
         closed,
         _records: body.records,
         constructors: body.constructors,
@@ -167,8 +166,7 @@ impl LaneMethod {
             caller_registers: registers,
             frame_reach: scratch,
             amortizes: true,
-            direct: Box::new([]),
-            proven_calls: false,
+            calls: quench_runtime::vm::engine_types::BodyCalls::None,
             closed: false,
             _records: Vec::new(),
             constructors: Box::default(),
@@ -314,7 +312,7 @@ impl Vm {
             refuse(self, Refusal::NotAmortized);
             return LaneBodyOutcome::Short;
         }
-        bind_callees(&method.direct, caller);
+        bind_callees(method.calls.callees(), caller);
         self.publish_lane_method_outcome(method)
     }
 
@@ -440,8 +438,6 @@ impl Vm {
                 .function_get(function as usize)
                 .map_or(0, |body| body.instructions().count())
         });
-        // What the body's rows leave to helpers is noted at this function's instructions (`quench_runtime::fallback`).
-        let _focus = quench_runtime::fallback::focus(program, function, 0);
         let Some(body) = program.function_get(function as usize) else {
             return LaneBodyOutcome::Declined;
         };

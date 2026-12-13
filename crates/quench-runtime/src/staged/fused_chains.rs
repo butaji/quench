@@ -92,7 +92,7 @@ pub const FUSED_CHAINS: [[u16; 4]; FUSED_CHAIN_COUNT] = with_fused_chains!(build
 /// Whether every `FUSED_ROWS` pair and `FUSED_CHAINS` chain joins rows of one representation
 /// (`raw_representation`): a raw word is not a boxed value, so no fused record mixes them.
 /// The links a fused chain's record holds: `FUSED_CHAINS` rows and `chain` arguments are this long.
-pub(super) const CHAIN_LINKS: usize = 4;
+pub(super) const CHAIN_LINKS: usize = quench_rows::image::CHAIN_LINKS;
 
 pub(super) const fn fused_links_share_representation() -> bool {
     let mut pair = 0;
