@@ -1,0 +1,15 @@
+[package]
+name = "quench-rows"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The row algebra every Quench tier projects: binding times, facts as witnesses, rows, combinators, cost, effects, projections"
+
+[lib]
+doctest = false
+
+[dependencies]
+quench-stack = { path = "../quench-stack" }
+
+[lints]
+workspace = true
