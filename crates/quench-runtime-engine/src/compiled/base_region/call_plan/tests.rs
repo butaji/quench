@@ -1,7 +1,7 @@
 use super::shape::Method;
 use super::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::call_record as protocol;
 
 const SHAPE: CallShape = CallShape {

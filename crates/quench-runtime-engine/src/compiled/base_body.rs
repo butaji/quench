@@ -13,7 +13,7 @@ use super::lane_facts::bind_callees;
 use super::region_facts::StableFacts;
 use super::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::bytecode::{Atom, FieldLookup, Register, WideInstruction};
 #[cfg_attr(not(feature = "jit"), allow(unused_imports))]
 use quench_runtime::code_dependencies::{InstanceofFact, Invalidation};

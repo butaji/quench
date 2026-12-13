@@ -49,3 +49,26 @@ pub(crate) use quench_runtime::vm::engine_types::{
     LaneRecoverySpace, LaneView, LoopSite, OperandKinds, RegionDecline, ScriptCallTarget,
     SkippedForwarder, ThisBinding, WINDOW_LOCALS,
 };
+
+/// The lane's extension traits whose methods the compiled tiers call (`compiled_ext_traits`).
+#[allow(unused_imports)]
+pub(crate) mod traits {
+    pub(crate) use crate::dispatch_fast::AdmissionOps1 as _;
+    pub(crate) use crate::dispatch_fast::DispatchFastScriptCalls as _;
+    pub(crate) use crate::dispatch_fast::DispatchFastStackAccess as _;
+    pub(crate) use crate::dispatch_fast::DispatchFastVm2 as _;
+    pub(crate) use crate::dispatch_fast::LaneRecoverySpaceOps1 as _;
+    pub(crate) use crate::dispatch_fast::LaneStackOps2 as _;
+    pub(crate) use crate::dispatch_fast::LaneViewOps2 as _;
+    pub(crate) use crate::dispatch_fast::LoopSiteOps1 as _;
+    pub(crate) use crate::dispatch_fast::LoopSiteOps2 as _;
+    pub(crate) use crate::dispatch_fast::ScriptCallTargetOps1 as _;
+    pub(crate) use crate::dispatch_fast::body_tier_in_lane::LaneViewOpsX1 as _;
+    pub(crate) use crate::dispatch_fast::call_entry::CallEntryOps1 as _;
+    pub(crate) use crate::dispatch_fast::lane_frames::LaneStackOps3 as _;
+    pub(crate) use crate::dispatch_fast::lane_roots::LaneContextOps1 as _;
+    pub(crate) use crate::dispatch_fast::loop_kernel::LoopKernelOps1 as _;
+    pub(crate) use crate::dispatch_fast::operand_feedback::OperandFeedbackVm as _;
+    pub(crate) use crate::dispatch_fast::operand_feedback::OperandKindsOps1 as _;
+    pub(crate) use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm as _;
+}

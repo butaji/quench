@@ -24,9 +24,9 @@
 //! the VM makes the call exactly as the interpreter would (`import_callout`).
 
 use crate::compiled::lane_interface::{frame_word, set_frame_word};
-use crate::engine_prelude::*;
+use crate::compiled_prelude::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
 use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
 #[cfg(test)]

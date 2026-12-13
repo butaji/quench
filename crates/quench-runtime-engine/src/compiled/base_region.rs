@@ -19,7 +19,7 @@ use super::lane_unit::{InlinedCall, Origin};
 use super::osr_loop::LoopRegion;
 use super::{ElementViews, NativeFieldLoad};
 use crate::compiled::lane_interface::OperandKinds;
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use oxc_ast::ast::{BinaryOperator, UnaryOperator};
 use quench_bjit::numeric::{self, Kind, Place};
 use quench_bjit::{PINNED, PINNED_F, Row as Placed, Stencil};

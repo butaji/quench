@@ -2,7 +2,7 @@
 //! header that dispatches the body a tier-up published.
 
 use crate::compiled::lane_interface::{LaneView, LoopSite, vm};
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::engine_types::{LaneContext, LoopBody, RowKind};
 

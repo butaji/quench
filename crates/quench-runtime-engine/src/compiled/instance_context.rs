@@ -11,7 +11,7 @@ use super::{
     diagnostic_reference_callout, displacement_base,
 };
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use quench_runtime::Value;
 use quench_runtime::tier_surface::{Cell, TableWords};
