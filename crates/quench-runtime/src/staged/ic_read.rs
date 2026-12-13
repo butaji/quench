@@ -261,8 +261,12 @@ pub fn layout_form(id: u32) -> u32 {
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
 pub fn layout_shape(id: u32) -> u32 {
-    crate::heap::layouts::auxiliary(id) & !FORM_BITS
+    crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS
 }
+
+/// The auxiliary bits an exact shape leaves out: the storage form, and the bit above the shapes
+/// (`PROTO_METATABLE` of a plain object), a fact of the layout that no field read or store asks.
+pub(crate) const UNSHAPED_BITS: u32 = FORM_BITS | crate::heap::PROTO_METATABLE;
 
 /// Every storage-form bit of an auxiliary word.
 pub(crate) const FORM_BITS: u32 = OBJECT.inline_form | OBJECT.extras_form | OBJECT.narrow_form;
