@@ -94,9 +94,11 @@ fn finished_jobs_release_their_values_while_the_queue_keeps_draining() {
 #[test]
 fn promise_record_edges_follow_promise_and_resolver_lifetime() {
     let mut vm = Vm::new(TestHost::default());
+    // The realm's atoms (`length`, `name`) exist once a program initializes the VM.
+    let program = Engine::specialize("print(0);", "realm-promises.js").unwrap();
+    vm.initialize(&program).unwrap();
     let promise = vm.promise_object().unwrap();
     let result = vm.object();
-    let program = Engine::specialize("print(0);", "realm-promises.js").unwrap();
     let owner_atom = vm.intern_atom("owner");
     vm.set_property(result, owner_atom, promise).unwrap();
     vm.promise_settle(
