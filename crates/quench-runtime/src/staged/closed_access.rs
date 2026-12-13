@@ -6,7 +6,6 @@
 //! calls these keeps the plumbing that is Cranelift alone (blocks, stack slots, exception tables).
 #![cfg(not(stencil_build))]
 
-use super::closed_numbers::UNDEFINED_WORD;
 use super::machine::{
     Binary, EntrySource, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Staged,
     Unary,
@@ -133,12 +132,6 @@ pub fn string_bytes<M: MachineScalar>(m: &mut M, string: M::Word) -> M::Word {
     m.raw_binary_imm(Staged::WITNESS, Binary::Add, string, STRING_LENGTH_BYTES)
 }
 
-/// Whether the word `string` of a string that may be absent addresses one: `null`'s 0 and `undefined`'s word lie below
-/// every string value's address.
-pub fn string_present<M: MachineScalar>(m: &mut M, string: M::Word) -> M::Word {
-    m.raw_compare_imm(Staged::WITNESS, Relation::UnsignedGreater, string, UNDEFINED_WORD)
-}
-
 /// The length word of the string value at `string`, its flag included. `flags` are the caller's proof of the
 /// access (a string is immutable: trusted).
 pub fn string_word<M: MachineAccess>(m: &mut M, flags: M::Flags, string: M::Word) -> M::Word {
@@ -179,17 +172,6 @@ pub fn ascii_unit<M: MachineAccess>(m: &mut M, flags: M::Flags, string: M::Word,
         at,
         STRING_LENGTH_BYTES as i32,
     )
-}
-
-/// The word `lane` reads at `address`: a frame slot's (an out parameter, trusted: the frame owns it).
-pub fn slot_word<M: MachineAccess>(m: &mut M, flags: M::Flags, lane: Lane, address: M::Word) -> M::Word {
-    m.raw_load(Staged::WITNESS, lane, flags, address, 0)
-}
-
-/// The word of a closure set's member (`tag` in 1..=`CLOSURE_TAG_MASK`): the record address `word`
-/// (`CLOSURE_RECORD_ALIGN`-aligned, 0 for a closure with no record) with the member's tag in its low bits.
-pub fn tagged<M: MachineScalar>(m: &mut M, word: M::Word, tag: i64) -> M::Word {
-    m.raw_binary_imm(Staged::WITNESS, Binary::Or, word, tag)
 }
 
 /// A closure set's word as its member's tag and its record's address.
