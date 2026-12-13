@@ -26,6 +26,11 @@ pub mod abstract_frame;
 pub mod closed_access;
 pub mod closed_numbers;
 pub mod emitted_words;
+pub mod emit_stage_rules;
+pub mod scalar_stage_rules;
+pub mod wasm_instance_rules;
+pub mod wasm_gc_rules;
+pub mod wasm_table_rules;
 #[cfg(not(stencil_build))]
 pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
