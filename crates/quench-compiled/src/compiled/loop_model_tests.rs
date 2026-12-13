@@ -138,36 +138,45 @@ fn stencil_admission_and_retirement_ignore_other_backends() {
     assert_eq!(spare_ns(&other, &LOOPS, 10, 500, 800), spare_ns(&PRIORS, &LOOPS, 10, 500, 800));
 }
 
-/// A process read or mutable runtime dependency anywhere in admission must fail compilation.
-#[test]
-fn admission_requires_only_the_supplied_facts() {
+/// A process read or mutable VM dependency in admission must fail compilation.
+mod static_admission {
     use crate::compiled::admission::{CompiledUnit, Decision, UnitFacts, UnitKind, UnitRequest, specialize};
+
+    const EMPTY: UnitFacts = UnitFacts {
+        covers: false,
+        amortizes: false,
+        called_by_bodies: false,
+        indexes_typed: false,
+        wasm_first_entry: false,
+        wasm_program: false,
+        root_ok: false,
+        base_lane_allowed: false,
+    };
 
     const fn plan(kind: UnitKind, facts: UnitFacts) -> Decision<CompiledUnit> {
         specialize(UnitRequest { kind, facts })
     }
 
-    const {
-        let empty = UnitFacts {
-            covers: false,
-            amortizes: false,
-            called_by_bodies: false,
-            indexes_typed: false,
-            wasm_first_entry: false,
-            wasm_program: false,
-            root_ok: false,
-            base_lane_allowed: false,
-        };
-        let covered = UnitFacts { covers: true, ..empty };
-        let ready = UnitFacts { amortizes: true, ..covered };
-        let indexed = UnitFacts { indexes_typed: true, ..ready };
-        let wasm = UnitFacts { wasm_program: true, root_ok: true, ..empty };
-        assert!(matches!(plan(UnitKind::Base, empty), Decision::Declined));
-        assert!(matches!(plan(UnitKind::Base, covered), Decision::Short));
-        assert!(matches!(plan(UnitKind::Base, ready), Decision::Compile(_)));
-        assert!(matches!(plan(UnitKind::Base, indexed), Decision::Declined));
-        assert!(matches!(plan(UnitKind::Ahead, empty), Decision::Compile(_)));
-        assert!(matches!(plan(UnitKind::WasmModule, empty), Decision::Declined));
-        assert!(matches!(plan(UnitKind::WasmModule, wasm), Decision::Compile(_)));
+    #[test]
+    fn stencil_coverage_precedes_amortization() {
+        const {
+            let covered = UnitFacts { covers: true, ..EMPTY };
+            let ready = UnitFacts { amortizes: true, ..covered };
+            let indexed = UnitFacts { indexes_typed: true, ..ready };
+            assert!(matches!(plan(UnitKind::Base, EMPTY), Decision::Declined));
+            assert!(matches!(plan(UnitKind::Base, covered), Decision::Short));
+            assert!(matches!(plan(UnitKind::Base, ready), Decision::Compile(_)));
+            assert!(matches!(plan(UnitKind::Base, indexed), Decision::Declined));
+        }
+    }
+
+    #[test]
+    fn module_requires_a_wasm_root_and_ahead_is_unconditional() {
+        const {
+            let wasm = UnitFacts { wasm_program: true, root_ok: true, ..EMPTY };
+            assert!(matches!(plan(UnitKind::Ahead, EMPTY), Decision::Compile(_)));
+            assert!(matches!(plan(UnitKind::WasmModule, EMPTY), Decision::Declined));
+            assert!(matches!(plan(UnitKind::WasmModule, wasm), Decision::Compile(_)));
+        }
     }
 }
