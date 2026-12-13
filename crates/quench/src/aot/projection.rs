@@ -19,6 +19,8 @@ mod module;
 mod objects;
 #[path = "projection/statics.rs"]
 mod statics;
+#[path = "projection/tier.rs"]
+mod tier;
 #[path = "projection/wraps.rs"]
 mod wraps;
 
@@ -44,9 +46,12 @@ pub(super) fn program_object(
     if !BARE {
         return Err("no bare support object on this target".into());
     }
+    use quench_rows::Projection;
     let program = specialized(entry)?;
     let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
-    module::object(&program, target, &path.display().to_string())
+    let regions = tier::regions(&program);
+    let mut aot = tier::Aot { program: &program, target, path: path.display().to_string() };
+    aot.project_program(&regions, &tier::ClosedWorld)
 }
 
 /// Links the projection's object `built` to an image at `output`: whether it did; `report` names why not.
