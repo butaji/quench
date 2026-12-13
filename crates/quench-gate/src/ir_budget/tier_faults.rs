@@ -61,12 +61,12 @@ pub(super) fn tier_fault_against(
     node_jit: Option<f64>,
 ) -> TierFault {
     TierFault {
-        b_jit_over_no_jit: baseline > interpreter + tolerance(interpreter),
-        default_over_b_jit: optimized > baseline + tolerance(baseline),
+        b_jit_over_no_jit: above(interpreter, baseline),
+        default_over_b_jit: above(baseline, optimized),
         // The design target: the default mode within the op's budget.
         default_over_budget: budget.is_some_and(|budget| optimized > budget + SAME_COUNT),
         // The competitive bar: the default mode no costlier than Node's optimizing JIT on the op.
-        default_over_node_jit: node_jit.is_some_and(|node| optimized > node + tolerance(node)),
+        default_over_node_jit: node_jit.is_some_and(|node| above(node, optimized)),
     }
 }
 
