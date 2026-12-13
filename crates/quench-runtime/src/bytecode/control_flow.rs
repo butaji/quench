@@ -301,6 +301,7 @@ impl Successors {
     }
 
     /// The successors of the instruction at `pc`, with how control reaches each.
+    #[inline]
     pub(crate) fn at(&self, pc: usize) -> impl Iterator<Item = (usize, ControlEdge)> + '_ {
         let range = self.starts[pc] as usize..self.starts[pc + 1] as usize;
         self.targets[range.clone()]

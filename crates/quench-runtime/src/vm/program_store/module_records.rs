@@ -51,34 +51,36 @@ impl ProgramStore {
         let Some(entry) = self.entry(id) else {
             return RootSlotRule::Import;
         };
-        let import = |slot: usize| {
-            entry
-                .module_imports
-                .iter()
-                .any(|(local, _)| usize::from(*local) == slot)
-        };
-        let rules = entry.root_slots.get_or_init(|| {
-            let locals = entry
-                .residual
-                .functions
-                .first()
-                .map_or(0, |root| root.local_atoms.len());
-            (0..locals)
-                .map(|slot| {
-                    if import(slot) {
-                        RootSlotRule::Import
-                    } else {
-                        entry.residual.root_slot_rule(slot)
-                    }
-                })
-                .collect()
-        });
-        match rules.get(usize::from(slot)) {
-            Some(rule) => *rule,
+        match root_slot_table(entry).get(usize::from(slot)) {
+            Some(root) => root.rule,
             // A slot past the root's named locals is a temporary, the binding itself.
-            None if import(usize::from(slot)) => RootSlotRule::Import,
+            None if imports_slot(entry, usize::from(slot)) => RootSlotRule::Import,
             None => RootSlotRule::Binding,
         }
+    }
+
+    /// The cached binding of root slot `slot` of `id` (`RootBindingHint`): `Unknown` where no
+    /// read has filled it, and for a slot past the root's named locals.
+    pub(in crate::vm) fn root_binding_hint(&self, id: ProgramId, slot: u16) -> RootBindingHint {
+        self.root_slot_cell(id, slot)
+            .map_or(RootBindingHint::Unknown, |root| root.hint.get())
+    }
+
+    /// Fills the cached binding of root slot `slot` of `id` (`root_binding_hint`).
+    pub(in crate::vm) fn set_root_binding_hint(
+        &self,
+        id: ProgramId,
+        slot: u16,
+        hint: RootBindingHint,
+    ) {
+        if let Some(root) = self.root_slot_cell(id, slot) {
+            root.hint.set(hint);
+        }
+    }
+
+    fn root_slot_cell(&self, id: ProgramId, slot: u16) -> Option<&RootSlot> {
+        let entry = self.entry(id)?;
+        root_slot_table(entry).get(usize::from(slot))
     }
 
     /// Whether every slot of `id`'s root environment is the binding itself
@@ -250,4 +252,36 @@ impl ProgramStore {
             entry.views_in_lane = LaneViews::default();
         }
     }
+}
+
+/// `entry`'s root slots, each with its rule and binding hint, derived on first use.
+fn root_slot_table(entry: &ProgramEntry) -> &[RootSlot] {
+    entry.root_slots.get_or_init(|| {
+        let locals = entry
+            .residual
+            .functions
+            .first()
+            .map_or(0, |root| root.local_atoms.len());
+        (0..locals)
+            .map(|slot| {
+                let rule = if imports_slot(entry, slot) {
+                    crate::bytecode::RootSlotRule::Import
+                } else {
+                    entry.residual.root_slot_rule(slot)
+                };
+                RootSlot {
+                    rule,
+                    hint: std::cell::Cell::new(RootBindingHint::Unknown),
+                }
+            })
+            .collect()
+    })
+}
+
+/// Whether `entry`'s module imports bind `slot`.
+fn imports_slot(entry: &ProgramEntry, slot: usize) -> bool {
+    entry
+        .module_imports
+        .iter()
+        .any(|(local, _)| usize::from(*local) == slot)
 }

@@ -8,12 +8,14 @@ use super::pacing::{release_once_per_interval, CompileRelease};
 use super::segments::{release_segments, ReleasedSegment};
 use super::*;
 
-/// The host's action at a compilation's phase boundaries (`set_compile_phase_boundary`), each
-/// at most once per its interval (`LOAD_RELEASE_INTERVAL`). Code generation pages code and data out
-/// (`release_read_only_code_and_data`); compilations that follow it quickly (functions a
-/// program builds at run time with `new Function`, `eval` or `vm`) run the same parser and
-/// code generator, which a release would only refault, and each release reads the whole
-/// mapping table (7% of the `@testing-library/dom` npm scenario's instructions). First calls
+/// The host's action at a compilation's phase boundaries (`set_compile_phase_boundary`). Code
+/// generation pages code and data out (`release_read_only_code_and_data`), at most once per
+/// `LOAD_RELEASE_INTERVAL`: compilations that follow it quickly (functions a program builds at
+/// run time with `new Function`, `eval` or `vm`) run the same parser and code generator, which
+/// a release would only refault, and each release reads the whole mapping table (7% of the
+/// `@testing-library/dom` npm scenario's instructions). The encoding boundary (the
+/// `finish_embedding_script` of a `load` or `loadString` compile) releases at every compile,
+/// unpaced, so compile-only text leaves as soon as the program is encoded. First calls
 /// and lane derivations release nothing: a run's code refaulted after each release, and
 /// JetStream 3 without those releases faulted about half as often, ran 5-12% less CPU on its
 /// startup tests (prismjs-startup-es6 0.43 -> 0.38 s, crypto 0.24 -> 0.21) and peaked at most
@@ -30,9 +32,7 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
             }
         }
         quench_runtime::CompilePhase::CodeGeneration => at_code_generation(),
-        quench_runtime::CompilePhase::Encoding => {
-            release_once_per_interval(CompileRelease::Encoding, release_read_only_code_and_data)
-        }
+        quench_runtime::CompilePhase::Encoding => release_read_only_code_and_data(),
         quench_runtime::CompilePhase::NativeCodeBegin =>
         {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

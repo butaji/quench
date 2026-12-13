@@ -78,12 +78,11 @@ impl Layout<'_> {
     /// The word a leave at `row` returns: the caller's PC, or the callee's inside its inlined frame.
     pub(crate) fn exit_word(&self, row: u32) -> u64 {
         match self.origin(row) {
-            Some(Origin::Caller(pc)) => u64::from(pc),
-            Some(Origin::Inlined { frame, pc }) => {
-                crate::compiled::LaneExit::Inlined { frame, pc }.word()
-            }
-            None => u64::from(row),
+            Some(Origin::Caller(pc)) => crate::compiled::LaneExit::At(pc as usize),
+            Some(Origin::Inlined { frame, pc }) => crate::compiled::LaneExit::Inlined { frame, pc },
+            None => crate::compiled::LaneExit::At(row as usize),
         }
+        .word()
     }
 
     /// The caller's record the instruction of `row` is: where a helper row names it and a
