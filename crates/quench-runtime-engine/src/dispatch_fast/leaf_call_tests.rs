@@ -205,6 +205,37 @@ fn prototype_reads_survive_full_hint_slots_and_replacement() {
     assert_interpreter_output(source, &["22500", "48600", "70200", "300"]);
 }
 
+#[test]
+fn own_reads_follow_changes_to_a_watched_prototype() {
+    let source = r#"
+        const proto = {field: 7};
+        const twin = {field: 11};
+        const inherited = Object.create(proto);
+        function sum(obj) {
+            let s = 0;
+            for (let i = 0; i < 500; i++) {
+                const x = obj.field;
+                s += x;
+            }
+            return s;
+        }
+        function warm(o) { return o.field; }
+        for (let i = 0; i < 500; i++) warm(inherited);
+        print(sum(proto));
+        print(sum(twin));
+        proto.field = 5;
+        print(sum(proto));
+        let hits = 0;
+        Object.defineProperty(proto, "field", {
+            get() { hits++; return this === proto ? 2 : 3; }
+        });
+        print(sum(proto));
+        print(sum(inherited));
+        print(hits);
+    "#;
+    assert_interpreter_output(source, &["3500", "5500", "2500", "1000", "1500", "1000"]);
+}
+
 fn assert_interpreter_output(source: &str, expected: &[&str]) {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));
