@@ -1,6 +1,6 @@
 # Engine machine code (bytes of text, experiment profile, tools/build-cost.py): shrink-only ceilings.
 # A push that grows a family pays for it elsewhere in the same family; lower a line when it shrinks.
-10457123 total
+10452666 total
 994459 quench_runtime_engine::dispatch_fast::lane_frame::operator_rows::returning_operator_row
 831046 quench_runtime_engine::dispatch_fast::lane_frame::generated_shards::generated_rows_#
 750872 quench_runtime_engine::dispatch_fast::lane_frame::fused::fused_rows_shards
