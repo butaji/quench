@@ -1,6 +1,7 @@
 //! The common native region core: the region builder, its call context and interrupt check, and the body that frontends build on it.
 
 use super::*;
+use quench_runtime::staged::emitted_words;
 
 /// The common native region core: builder, call context, interrupt check and its
 /// termination block. Frontends keep their own state representation and exit semantics.
@@ -43,7 +44,8 @@ impl<'b> RegionCore<'b> {
         if let Some(poll) = self.poll {
             // The read faults once termination is requested, and the fault resumes as the
             // termination (`guard_fault`). Atomic, so it is neither merged nor dropped.
-            self.raw_atomic_load(
+            emitted_words::atomic_load(
+                self,
                 quench_runtime::staged::machine::Lane::I8,
                 MemFlagsData::trusted(),
                 poll,
@@ -150,7 +152,7 @@ impl<'b> Body<'b> {
         if ty != quench_runtime::WasmType::I32 || self.int32_extension == Int32Extension::Sign {
             return stored;
         }
-        let value = self.raw_unary(Unary::Narrow(Lane::I32), stored);
+        let value = emitted_words::unary(self, Unary::Narrow(Lane::I32), stored);
         self.extended[value] = stored.into();
         value
     }
@@ -162,8 +164,12 @@ impl<'b> Body<'b> {
         match self.extended[value].expand() {
             Some(wide) if extension == self.int32_extension => wide,
             _ => match extension {
-                Int32Extension::Zero => self.raw_unary(Unary::ZeroExtend(Lane::I64), value),
-                Int32Extension::Sign => self.raw_unary(Unary::SignExtend(Lane::I64), value),
+                Int32Extension::Zero => {
+                    emitted_words::unary(self, Unary::ZeroExtend(Lane::I64), value)
+                }
+                Int32Extension::Sign => {
+                    emitted_words::unary(self, Unary::SignExtend(Lane::I64), value)
+                }
             },
         }
     }
@@ -191,7 +197,8 @@ impl<'b> Body<'b> {
     pub(super) fn write(&mut self, register: u16, ty: quench_runtime::WasmType, value: ir::Value) {
         use quench_runtime::staged::machine::Unary;
         let other = counterpart(ty);
-        let converted = self.raw_unary(
+        let converted = emitted_words::unary(
+            self,
             Unary::Bitcast(emit_machine::of_in_lane(scalar_ir(other))),
             value,
         );

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::compiled::regions;
+use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::flow::FlowStage;
 use quench_runtime::staged::machine::{
     Binary, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Unary,
@@ -64,7 +65,7 @@ impl Emit<'_, '_> {
             watch,
             quench_runtime::staged::layout_offsets::STORE_WATCH_COUNTS,
         );
-        self.raw_compare_imm(Relation::Equal, counts, 0)
+        quench_runtime::staged::emitted_words::compare_imm(self, Relation::Equal, counts, 0)
     }
 
     /// `imm` as an operand: Cranelift folds a constant operand back into the instruction's immediate.
@@ -84,13 +85,13 @@ impl Emit<'_, '_> {
         }
     }
     fn compare(&mut self, relation: Relation, a: ir::Value, b: ir::Value) -> ir::Value {
-        self.raw_compare(relation, a, b)
+        emitted_words::compare(self, relation, a, b)
     }
     /// `a` against an immediate at `a`'s own width (`icmp_imm`): a record's 32-bit shape word
     /// against a shape id is a 32-bit test, where an `i64` constant would not verify.
     fn compare_imm(&mut self, relation: Relation, a: ir::Value, imm: EmitImm) -> ir::Value {
         match imm {
-            EmitImm::Const(bits) => self.raw_compare_imm(relation, a, bits as i64),
+            EmitImm::Const(bits) => emitted_words::compare_imm(self, relation, a, bits as i64),
             EmitImm::Shape(_) | EmitImm::Image(..) => {
                 let symbol = self.word(imm);
                 let b = if self.builder.func.dfg.value_type(a) == ir::types::I32 {
@@ -98,12 +99,12 @@ impl Emit<'_, '_> {
                 } else {
                     symbol
                 };
-                self.raw_compare(relation, a, b)
+                emitted_words::compare(self, relation, a, b)
             }
         }
     }
     fn widen(&mut self, a: ir::Value) -> ir::Value {
-        self.raw_unary(Unary::ZeroExtend(Lane::I64), a)
+        emitted_words::zero_extend(self, a)
     }
 }
 
@@ -156,18 +157,18 @@ impl Emit<'_, '_> {
         if cold_then {
             self.builder.set_cold_block(then_block);
         }
-        self.branch_if(cond, (then_block, &[]), (else_block, &[]));
+        emitted_words::branch_if(self, cond, (then_block, &[]), (else_block, &[]));
         self.builder.switch_to_block(then_block);
         self.builder.seal_block(then_block);
         let taken = then(self);
         // The arms' words share one type: an address or a tagged word, or a Number's `f64`.
         let kind = self.builder.func.dfg.value_type(taken);
         let value = self.builder.append_block_param(join, kind);
-        self.goto(join, &[taken]);
+        emitted_words::goto(self, join, &[taken]);
         self.builder.switch_to_block(else_block);
         self.builder.seal_block(else_block);
         let other = otherwise(self);
-        self.goto(join, &[other]);
+        emitted_words::goto(self, join, &[other]);
         self.builder.switch_to_block(join);
         self.builder.seal_block(join);
         value
@@ -347,7 +348,11 @@ impl NumericStage for Emit<'_, '_> {
         }
         let passed = self.builder.create_block();
         // The forced-deopt switch counts this guard too: both successors leave.
-        let passed_or_miss = if crate::compiled::forced_miss::next() { miss } else { passed };
+        let passed_or_miss = if crate::compiled::forced_miss::next() {
+            miss
+        } else {
+            passed
+        };
         self.branch_if(cond, (miss, &[]), (passed_or_miss, &[]));
         self.builder.switch_to_block(passed);
         Some(())

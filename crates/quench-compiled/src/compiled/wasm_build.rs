@@ -1,9 +1,7 @@
 //! Building Wasm functions: the Cranelift function of each planned function, ready to compile.
 
 use super::*;
-#[path = "wasm_build/helpers.rs"]
-mod helpers;
-use helpers::*;
+use quench_runtime::staged::emitted_words;
 #[path = "wasm_build/body.rs"]
 mod body;
 use body::*;
@@ -101,7 +99,11 @@ fn enter_body(
     // A constant base folds into each access's addressing mode and
     // frees the register a parameter would occupy.
     let base = match fixed_base {
-        Some(fixed) => object_slots::emit(builder).raw_const(Lane::I64, i64::from(fixed)),
+        Some(fixed) => emitted_words::constant(
+            &mut object_slots::emit(builder),
+            Lane::I64,
+            i64::from(fixed),
+        ),
         None => passed.next().expect("a passed base"),
     };
     let length = memory
@@ -303,10 +305,8 @@ fn write_parameters(
 
 /// Checks the stack an activation that calls may still use, trapping when it is exhausted.
 fn stack_check(emitter: &mut Emitter<'_, '_>, context: ir::Value) {
-    use quench_runtime::staged::machine::{Lane, Relation};
-    let stack_pointer = emitter.stack_pointer();
-    let limit = emitter.raw_load(Lane::I64, invariant(), context, CONTEXT_STACK_LIMIT);
-    let exhausted = emitter.raw_compare(Relation::UnsignedLess, stack_pointer, limit);
+    let exhausted =
+        emitted_words::stack_exhausted(emitter, invariant(), context, CONTEXT_STACK_LIMIT);
     emitter.trap_if(exhausted, quench_runtime::WasmTrap::CallStackExhausted);
 }
 
@@ -364,7 +364,7 @@ fn emit_instructions(
             emitter.known.clear();
             let block = emitter.block(pc);
             if open {
-                emitter.goto(block, &[]);
+                emitted_words::goto(emitter, block, &[]);
             }
             emitter.body.core.builder.switch_to_block(block);
         }
@@ -378,7 +378,7 @@ fn emit_instructions(
         // now so falling into it stays explicit.
         if open && emitter.blocks.get(pc + 1).is_some_and(Option::is_some) {
             let next = emitter.block(pc + 1);
-            emitter.goto(next, &[]);
+            emitted_words::goto(emitter, next, &[]);
             open = false;
         }
     }
@@ -409,7 +409,7 @@ fn emit_entry(
     memory: MemoryArguments,
     (context, base, length, args, out): (ir::Value, ir::Value, ir::Value, ir::Value, ir::Value),
 ) {
-    use quench_runtime::staged::machine::{Lane, Unary};
+    use quench_runtime::staged::machine::Lane;
     let target_signature = builder.import_signature(internal_signature(
         memory,
         &plan.params,
@@ -421,43 +421,46 @@ fn emit_entry(
     let context = if wide_context {
         context
     } else {
-        stage.raw_unary(Unary::ZeroExtend(Lane::I64), context)
+        emitted_words::zero_extend(&mut stage, context)
     };
+    let lanes: Vec<Lane> = plan
+        .params
+        .iter()
+        .map(|ty| Kind::of(*ty).expect("planned").lane())
+        .collect();
     let mut call_args = vec![context];
     call_args.extend(memory.select(base, length));
-    call_args.extend(load_arguments(&mut stage, plan, args));
-    let table = stage.raw_load(Lane::I64, MemFlagsData::trusted(), context, CONTEXT_TABLE);
-    let target = stage.entry_target(
-        crate::compiled::slow_paths::EngineEntry::WasmFunctionEntry,
+    call_args.extend(emitted_words::load_arguments(
+        &mut stage,
         MemFlagsData::trusted(),
-        table,
-        (index * ENTRY_WORD_BYTES) as i32,
+        args,
+        ENTRY_WORD_BYTES as i32,
+        &lanes,
+    ));
+    let table = emitted_words::load(
+        &mut stage,
+        Lane::I64,
+        MemFlagsData::trusted(),
+        context,
+        CONTEXT_TABLE,
     );
-    let results = stage.call_signature(target_signature, target, &call_args);
-    store_entry_result(&mut stage, plan, &results, out);
-    let status = stage.raw_unary(Unary::Narrow(Lane::I32), results[0]);
-    stage.leave(&[status]);
-}
-
-/// The parameters of `plan`, loaded from the argument words at `args` and narrowed to their kinds.
-fn load_arguments(
-    stage: &mut object_slots::Emit<'_, '_>,
-    plan: &Plan,
-    args: ir::Value,
-) -> Vec<ir::Value> {
-    use quench_runtime::staged::machine::{Lane, Unary};
-    let mut values = Vec::new();
-    for (offset, ty) in plan.params.iter().enumerate() {
-        let raw = stage.raw_load(
-            Lane::I64,
+    let results = emitted_words::body_results(
+        &mut stage,
+        target_signature,
+        table,
+        MemFlagsData::trusted(),
+        crate::compiled::slow_paths::EngineEntry::WasmFunctionEntry,
+        (index * ENTRY_WORD_BYTES) as i32,
+        &call_args,
+    );
+    if let Some(ty) = plan.result {
+        emitted_words::store_result(
+            &mut stage,
             MemFlagsData::trusted(),
-            args,
-            (offset * ENTRY_WORD_BYTES) as i32,
+            out,
+            results[1],
+            Kind::of(ty).expect("planned") == Kind::I32,
         );
-        values.push(match Kind::of(*ty).expect("planned") {
-            Kind::I32 => stage.raw_unary(Unary::Narrow(Lane::I32), raw),
-            Kind::I64 | Kind::Reference => raw,
-        });
     }
-    values
+    emitted_words::leave_narrowed_status(&mut stage, results[0]);
 }
