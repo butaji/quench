@@ -1,0 +1,40 @@
+[package]
+name = "quench-compiled"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+description = "The Quench runtime's compiled tiers: a layer crate between the VM core and the lane"
+
+[lib]
+doctest = false
+# The compiled tiers' tests run programs through the lane, so they build in the engine's test binary.
+test = false
+
+[features]
+default = ["jit", "native-execution"]
+# The same features as quench-runtime's, which quench-runtime-engine enables together with its own.
+jit = ["quench-runtime/jit"]
+native-execution = ["quench-runtime/native-execution"]
+tier-stress = ["quench-runtime/tier-stress"]
+# The test-only hooks and helpers the engine's test build calls (the compiled tiers' tests run there).
+test-support = []
+
+[dependencies]
+quench-runtime = { path = "../quench-runtime", default-features = false }
+quench-macros = { path = "../quench-macros" }
+quench-bjit = { path = "../quench-bjit" }
+oxc_ast = { workspace = true }
+smallvec = { version = "1.15.2", features = ["const_generics"] }
+rustc-hash = "2.1"
+object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
+wasmparser = "0.247"
+cranelift-codegen = { version = "=0.137.1", default-features = false, features = ["std", "host-arch", "x86", "arm64"] }
+cranelift-frontend = { version = "=0.137.1", default-features = false, features = ["std"] }
+cranelift-object = { version = "=0.137.1", default-features = false }
+cranelift-module = { version = "=0.137.1", default-features = false, features = ["std"] }
+quench-regexp = { path = "../quench-regexp" }
+libc = "0.2"
+
+[lints]
+workspace = true

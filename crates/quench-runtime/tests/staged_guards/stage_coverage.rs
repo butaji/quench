@@ -18,9 +18,10 @@ const REQUIRED: [(&str, &[&str]); 4] = [
 ];
 const DEBT: &str = include_str!("../../src/staged/stage_debt.txt");
 /// The source trees tiers are written in, from this crate's manifest.
-const TREES: [&str; 3] = [
+const TREES: [&str; 4] = [
     "src",
     "../quench-runtime-engine/src",
+    "../quench-compiled/src",
     "../quench-bjit/stencils",
 ];
 

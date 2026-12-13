@@ -202,18 +202,20 @@ impl Function {
         self.caches().declared_atom_sets.get_or_init(|| {
             let global_lexical = atom_set(self.global_lexical_atoms());
             let global_var = atom_set(self.global_var_atoms());
+            let global_immutable = atom_set(self.global_immutable_atoms());
             let slots = self
                 .local_atoms
                 .iter()
                 .map(|atom| SlotDeclaration {
                     global_var: global_var.contains(*atom as usize),
                     global_lexical: global_lexical.contains(*atom as usize),
+                    global_immutable: global_immutable.contains(*atom as usize),
                 })
                 .collect();
             Box::new(DeclaredAtomSets {
                 global_lexical,
                 global_var,
-                global_immutable: atom_set(self.global_immutable_atoms()),
+                global_immutable,
                 environment: atom_set(&self.environment_atoms),
                 slots,
                 local_slots: (self.local_atoms.len() > LOCAL_SLOT_SCAN).then(|| {

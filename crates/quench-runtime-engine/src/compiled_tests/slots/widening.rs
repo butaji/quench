@@ -1,5 +1,7 @@
 //! Compiled runtime tests: slots: widening.
 
+use crate::compiled_ext_traits::*;
+
 use super::*;
 
 #[test]

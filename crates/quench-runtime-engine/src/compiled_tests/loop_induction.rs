@@ -1,4 +1,11 @@
 //! Compiled-tier regressions: loop induction.
+use crate::compiled::CallContext;
+use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
+use cranelift_codegen::ir::{self, UserFuncName};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use crate::compiled::guard_setup::poll_address;
+
+use crate::compiled_ext_traits::*;
 
 use cranelift_codegen::ir::InstBuilder;
 use super::*;
