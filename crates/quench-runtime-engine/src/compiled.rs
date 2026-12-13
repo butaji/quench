@@ -83,7 +83,6 @@ pub(crate) mod slow_paths;
 pub(crate) mod call_signature;
 pub(crate) mod entry_protocol;
 pub(crate) mod exit_protocol;
-pub(crate) mod fallback_sites;
 #[path = "compiled/osr_loop.rs"]
 pub(crate) mod osr_loop;
 pub(crate) mod region_lend;

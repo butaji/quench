@@ -32,7 +32,7 @@ pub(super) fn record_end_in_lane(
     method: &crate::compiled::LaneMethod,
     exit: crate::compiled::LaneExit,
 ) {
-    crate::compiled::fallback_sites::body_ended(cx, method, exit);
+    crate::dispatch_fast::fallback_sites::body_ended(cx, method, exit);
     method.exits.cross(exit);
     if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
         own.tier().body_stats.ended(

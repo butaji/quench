@@ -22,10 +22,8 @@ pub(crate) use crate::dispatch_fast::handler_edges::drop_environment_caches;
 
 // Loop kernels and continuations.
 pub(crate) use crate::dispatch_fast::loop_kernel::{LoopKernel, enter_kernel, kernel_at};
-pub(crate) use crate::dispatch_fast::{LoopContinuation, RETIRED_HEADER};
 
 // Calls: targets, bodies, construct plans and this-trust.
-pub(crate) use crate::dispatch_fast::body_forms::BodyCall;
 pub(crate) use crate::dispatch_fast::call_body_forms::leaf_body;
 pub(crate) use crate::dispatch_fast::construct_plan::holding_construct_plan;
 pub(crate) use crate::dispatch_fast::{

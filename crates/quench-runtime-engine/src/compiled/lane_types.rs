@@ -82,3 +82,9 @@ pub(crate) enum OperandClass {
 /// remembered set already, so a write needs no barrier until the next collection, which
 /// retires the target that tagged it.
 pub(crate) const CAPTURE_STORES: usize = 1;
+
+/// Restore the semantic header at the event that replaces its native owner.
+/// `LoopSite::header_row` of a retired site (`loop_retire_in_lane`): no record, so the site
+/// never holds its header again.
+pub(crate) const RETIRED_HEADER: quench_runtime::vm::engine_types::LaneRow =
+    quench_runtime::vm::engine_types::LaneRow::new(std::ptr::null(), quench_runtime::vm::engine_types::RowKind::of("retired_header", &[]));

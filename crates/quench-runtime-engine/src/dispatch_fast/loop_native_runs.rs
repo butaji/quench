@@ -63,7 +63,7 @@ fn decline_entry(site: &LoopSite, decline: RegionDecline) {
 /// Notes a run's continuation at its site: under the fallback sites' diagnostics, and a taken jump declines.
 fn note_run_continuation(cx: *mut LaneContext, site: &LoopSite, continuation: &LoopContinuation) {
     if quench_runtime::fallback::on() {
-        crate::compiled::fallback_sites::loop_left(cx, site, continuation);
+        crate::dispatch_fast::fallback_sites::loop_left(cx, site, continuation);
     }
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();

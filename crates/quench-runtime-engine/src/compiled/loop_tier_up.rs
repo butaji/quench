@@ -78,7 +78,7 @@ pub(crate) fn header_for_tier_up(cx: *mut LaneContext, own: &LaneView, pc: usize
         site.backedge,
         pc,
         site.header_row.get().kind() != RowKind::NONE
-            && site.header_row.get().kind() != crate::compiled::lane_interface::RETIRED_HEADER.kind(),
+            && site.header_row.get().kind() != crate::compiled::lane_types::RETIRED_HEADER.kind(),
         ready,
     )
     .map(|header| header as usize)

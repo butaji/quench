@@ -2,8 +2,8 @@
 //! (`quench_runtime::fallback`): a loop no region runs, a region or body that left its code, and a body's call of a
 //! native no staged row runs. Each is cold, called only where the switch is on.
 
-use crate::compiled::lane_interface::LoopContinuation;
-use crate::compiled_ext_traits::*;
+use super::LoopContinuation;
+use crate::ext_traits::*;
 use quench_runtime::tier_surface::Native;
 use quench_runtime::vm::engine_types::LaneContext;
 use quench_runtime::vm::engine_types::LoopSite;
@@ -138,7 +138,7 @@ pub(crate) fn body_left(
 #[cold]
 pub(crate) fn opaque_native(
     cx: *mut LaneContext,
-    call: &crate::compiled::lane_interface::BodyCall,
+    call: &super::body_forms::BodyCall,
     code: &quench_runtime::ResidualProgram,
     native: Native,
 ) {
