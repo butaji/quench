@@ -266,7 +266,7 @@ impl Object {
             super::array_proofs::retire_array_storage_proofs();
             self.note_global_layout_change();
             self.extras_mut().prototype_lookup = PrototypeLookupState::Setup;
-            self.mark_element_fact(ElementFacts::PROTOTYPE);
+            self.mark_element_fact(ElementFacts::PROTOTYPE | ElementFacts::OBSERVED_VALUES);
         }
     }
 
