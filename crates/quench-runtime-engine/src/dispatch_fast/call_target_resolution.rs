@@ -352,7 +352,7 @@ impl Vm {
             registers: body.registers,
             room: window_room(body, facts.environment)?,
             params: body.params,
-            binding: build_target_binding(lexical_this, body, entry, view),
+            this_binding: this_binding(lexical_this, body.strict),
             lexical_this: self.lexical_value(lexical_this, body.strict),
             forms: call_forms(code, body, plan, site, shape, facts, lexical_this),
             fill: u8::try_from(code.entry_fill(body)).unwrap_or(u8::MAX),
@@ -453,16 +453,4 @@ impl Vm {
         }
         capture
     }
-}
-
-fn build_target_binding(
-    lexical_this: Option<Option<Value>>,
-    body: &quench_runtime::bytecode::Function,
-    entry: CallEntry,
-    view: *const LaneView,
-) -> TargetBinding {
-    TargetBinding::new(
-        this_binding(lexical_this, body.strict),
-        classify_target_leaf(entry, view),
-    )
 }

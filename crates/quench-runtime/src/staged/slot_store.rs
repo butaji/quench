@@ -37,11 +37,17 @@ fn admitted_word<S: Stage>(
         stage.guard(same, miss)?;
         // A hint of a narrow run admits no store here: the form is the id's fact, read once the
         // id matched (a cleared hint names no layout). Values behind extras are a flat run the
-        // caller addresses through the extras (`store::own_store`, `proved_own_layout`).
-        if super::ic::layout_form(shape) & OBJECT.narrow_form != 0 {
-            let never = stage.constant(0);
-            let refused = stage.ne_imm(never, 0u32);
-            stage.guard(refused, miss)?;
+        // caller addresses through the extras (`store::own_store`, `proved_own_layout`), unless
+        // the registry has readers of them (`object::values_unobserved`): the VM's store retires them.
+        let form = super::ic::layout_form(shape);
+        if form & (OBJECT.narrow_form | OBJECT.extras_form) != 0 {
+            let admitted = if form & OBJECT.narrow_form != 0 {
+                let never = stage.constant(0);
+                stage.ne_imm(never, 0u32)
+            } else {
+                super::object::values_unobserved(stage, record)
+            };
+            stage.guard(admitted, miss)?;
         }
         return Some(id);
     }

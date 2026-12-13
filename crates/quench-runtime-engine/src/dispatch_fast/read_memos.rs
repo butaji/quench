@@ -28,10 +28,7 @@ pub(super) unsafe fn call_read_in_lane(
     // kinds reach one leaf read, which the call handler then holds once.
     let (target, arguments, this) = if target.entry == CallEntry::ForwardsRead {
         // SAFETY: `target` is a forwarding target of the running program.
-        match unsafe { forwarded_read_target(vm, code, target, arguments, this) } {
-            Some(forwarded) => forwarded,
-            None => return clear_leaf_on_miss(vm, target),
-        }
+        unsafe { forwarded_read_target(vm, code, target, arguments, this) }?
     } else {
         (*target, arguments, this)
     };
@@ -41,20 +38,8 @@ pub(super) unsafe fn call_read_in_lane(
         // SAFETY: a capture-read target of the running program.
         CallEntry::ReadsCapture => unsafe { read_capture_in_lane(vm, &target) },
         // SAFETY: as for `LeafRead::of`.
-        _ => {
-            let answer = unsafe { LeafRead::of(vm, &target) }?.run(vm, code, arguments, this);
-            answer.or_else(|| clear_leaf_on_miss(vm, &target))
-        }
+        _ => unsafe { LeafRead::of(&target) }?.run(vm, code, arguments, this),
     }
-}
-
-#[cold]
-#[inline(never)]
-fn clear_leaf_on_miss(vm: &mut Vm, target: &ScriptCallTarget) -> Option<Value> {
-    if target.leaf_class() != LeafReadClass::None {
-        clear_leaf_class(vm, target.callee);
-    }
-    None
 }
 
 /// The leaf read a forwarding read (`CallEntry::ForwardsRead`) answers with: the method it
@@ -73,8 +58,8 @@ unsafe fn forwarded_read_target(
 ) -> Option<(ScriptCallTarget, ReadArguments, Value)> {
     // SAFETY: as for `ForwardRead::of`.
     let (callee, receiver) =
-        unsafe { ForwardRead::of(vm, target) }?.method(vm, code, arguments, this)?;
-    // SAFETY: as `Vm::script_call_entry`; copy before any leaf class refresh touches `script_targets`.
+        unsafe { ForwardRead::of(target) }?.method(vm, code, arguments, this)?;
+    // SAFETY: as `Vm::script_call_entry`.
     let inner = unsafe { *vm.script_call_entry(callee)? };
     if !inner.entry.reads() {
         return None;
@@ -155,7 +140,7 @@ pub(super) unsafe fn read_answer_in_lane(
     unsafe { call_read_in_lane(cx, target, arguments, this) }
 }
 
-/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.  // AUDIT(TOD-2538 #55) open work order (do it, then delete this comment; never delete it unfixed): classify each bound handler once at link time into the class stored in ScriptCallTarget; delete this per-call scan.
+/// Every bound own-field read (`own_formed_handler`), of `this` and of a register.
 pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len()] {
     if cfg!(not(feature = "lane")) {
         return [LaneRow::NONE; OWN_FORMS.len() + OWN_FORMS.len()];
@@ -461,9 +446,12 @@ pub(super) fn field_return_row<const LEAF: u8>(kind: u8) -> LaneRow {
             lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD, L) as u16)),
         RETURNING_FIELD_OWN =>
             lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_OWN, L) as u16)),
-        RETURNING_FIELD_POLYMORPHIC => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_POLYMORPHIC, L) as u16)),
-        RETURNING_FIELD_HOLDER => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_HOLDER, L) as u16)),
-        RETURNING_FIELD_INHERITED => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_INHERITED, L) as u16)),
+        RETURNING_FIELD_POLYMORPHIC =>
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_POLYMORPHIC, L) as u16)),
+        RETURNING_FIELD_HOLDER =>
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_HOLDER, L) as u16)),
+        RETURNING_FIELD_INHERITED =>
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_INHERITED, L) as u16)),
         _ => field_return_special::<L>(kind),
     })
 }
@@ -472,9 +460,12 @@ pub(super) fn field_return_row<const LEAF: u8>(kind: u8) -> LaneRow {
 /// `LEAF` (`field_return_row`).
 fn field_return_special<const LEAF: u8>(kind: u8) -> LaneRow {
     by_leaf!(LEAF, |L| match kind {
-        RETURNING_FIELD_NESTED => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_NESTED, L) as u16)),
-        RETURNING_FIELD_PRIVATE => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_PRIVATE, L) as u16)),
-        RETURNING_FIELD_GETTER => lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_GETTER, L) as u16)),
+        RETURNING_FIELD_NESTED =>
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_NESTED, L) as u16)),
+        RETURNING_FIELD_PRIVATE =>
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_PRIVATE, L) as u16)),
+        RETURNING_FIELD_GETTER =>
+            lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD_GETTER, L) as u16)),
         _ => unreachable!("a returning GetField's kind is a field kind"),
     })
 }

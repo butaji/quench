@@ -127,7 +127,7 @@ impl BodyRunContext {
         run: LaneRun,
         interrupt: &quench_runtime::ExecutionInterrupt,
         field_entries: impl FnOnce() -> usize,
-        storage: impl FnOnce() -> crate::dispatch_fast::LaneStackStorage,
+        storage: impl FnOnce() -> crate::compiled::lane_interface::LaneStackStorage,
     ) -> bool {
         let owner = std::ptr::from_ref(interrupt);
         // The lane context is the entry's own activation, written by every entry; the other

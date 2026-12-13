@@ -11,7 +11,7 @@ use quench_runtime::vm::pinned::Pinned;
 pub(crate) fn rebind_closure(
     cx: *mut quench_runtime::vm::engine_types::LaneContext,
     ip: quench_runtime::vm::engine_types::Ip,
-    target: &crate::dispatch_fast::ScriptCallTarget,
+    target: &crate::compiled::lane_interface::ScriptCallTarget,
     argc: u16,
 ) -> bool {
     // SAFETY: the running region's code (and its `CallCode`) outlives its run, which named it.
@@ -31,7 +31,7 @@ pub(crate) fn rebind_closure(
         return false;
     };
     rebind_sites(sites, word, || {
-        crate::dispatch_fast::direct_callee_in_lane(
+        crate::compiled::direct_callee::direct_callee_in_lane(
             vm,
             caller,
             function,

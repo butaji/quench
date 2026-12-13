@@ -33,7 +33,6 @@ pub(crate) mod machine;
 pub(crate) mod recur;
 pub(crate) mod run;
 pub(crate) mod shape;
-pub(crate) mod typed;
 
 use recur::Recurrence;
 use run::State;

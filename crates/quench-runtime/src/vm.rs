@@ -32,6 +32,7 @@ mod holder_hints;
 pub mod shape_lookup;
 mod string_wrapper;
 use holder_hints::PrototypeHints;
+pub use holder_hints::OwnConstantProbe;
 #[cfg(feature = "native-execution")]
 pub use native_operands::NativeJsOperands;
 pub mod specialize;

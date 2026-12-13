@@ -11,7 +11,7 @@ use super::{
     diagnostic_reference_callout, displacement_base,
 };
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use quench_runtime::Value;
 use quench_runtime::tier_surface::{Cell, TableWords};
@@ -266,7 +266,7 @@ impl Vm {
             });
         };
         let binding = self.heap_reads().environment_slot(env, slot as usize)?;
-        let ((base, length), guard) = super::dispatch_fast::direct_memory_and_guard(self, binding)?;
+        let ((base, length), guard) = crate::compiled::lane_interface::direct_memory_and_guard(self, binding)?;
         // Code compiled without bounds checks needs this memory's guard, and code compiled for a
         // base needs this memory's.
         if compiled.guarded && guard.is_none()

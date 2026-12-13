@@ -1,7 +1,7 @@
 use super::shape::Method;
 use super::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::call_record as protocol;
 
 const SHAPE: CallShape = CallShape {
@@ -321,7 +321,7 @@ fn call_protocol_matches_the_runtime() {
         mirror::FRAME_CONTEXT_WORDS,
         quench_runtime::vm::register_file::FRAME_CONTEXT
     );
-    use crate::dispatch_fast::LaneRecoverySpace;
+    use crate::compiled::lane_interface::LaneRecoverySpace;
     assert_eq!(
         [
             std::mem::offset_of!(EntryCell, entry),

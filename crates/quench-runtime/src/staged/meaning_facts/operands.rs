@@ -97,6 +97,7 @@ pub fn numeric_bitwise_operands<W, P>(
             destination,
             left,
             right,
+            mode: ArithmeticMode::Canonical,
         }))) => Some((*operation, *destination, *left, *right)),
         _ => None,
     }

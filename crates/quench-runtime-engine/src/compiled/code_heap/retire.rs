@@ -8,7 +8,7 @@
 //! idles (`flush`). Until then the written pages are counted twice, at most the batch.
 
 use super::views::{Views, page_bytes};
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use std::sync::{Mutex, PoisonError};
 
 /// Written bytes that wait before a flush. A publication averages a few KiB, so this is

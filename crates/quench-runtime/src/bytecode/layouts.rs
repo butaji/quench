@@ -50,27 +50,6 @@ pub enum Constant {
 }
 const _: () = assert!(size_of::<Constant>() == 24);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Effect(pub(super) u8);
-
-impl Effect {
-    pub(super) const PURE: Self = Self(0);
-    pub(super) const READS_HEAP: Self = Self(1 << 0);
-    pub(super) const WRITES_HEAP: Self = Self(1 << 1);
-    pub(super) const THROWS: Self = Self(1 << 2);
-    pub(super) const CONTROL: Self = Self(1 << 3);
-
-    #[inline]
-    pub(crate) const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    #[inline]
-    pub(crate) const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImmediateLayout {
     Scalar,
     CaptureDepthAndSlot,

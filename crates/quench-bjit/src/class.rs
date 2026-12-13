@@ -20,6 +20,9 @@ pub const MOVW: u8 = BRANCH14 + 1;
 /// Groups of 16 bits in a 64-bit value.
 pub const MOVW_GROUPS: u8 = (u64::BITS / u16::BITS) as u8;
 
+/// A value hole encoded as a branch to a symbol. Only the image linker binds it.
+pub const CALL26: u8 = MOVW + MOVW_GROUPS;
+
 /// Bytes of a rel32 field.
 pub const REL32_BYTES: usize = (i32::BITS / u8::BITS) as usize;
 /// `jmp rel32`.

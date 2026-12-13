@@ -1,4 +1,4 @@
-use super::{Imm32, NEXT, Reloc, Stencil, class, trailing_jump};
+use super::{Imm32, Reloc, Stencil, class, trailing_jump};
 
 /// One CPU variant's stencils, and what `build.rs` counted over them (`build/checks.rs`).
 #[doc(hidden)]
@@ -146,17 +146,12 @@ pub fn stencil(name: &str) -> Option<Stencil> {
     let code = &library.code[entry_field(entry, CODE_START)..][..entry_field(entry, CODE_LEN)];
     let hot_len = entry_field(entry, HOT_LEN_FIELD);
     let (relocs, imm32) = entry_patches(library, entry);
-    let (next_jump, tail_len) = match trailing_jump(code, &relocs, hot_len) {
-        Some((NEXT, tail)) => (Some(hot_len - tail), tail),
-        _ => (None, 0),
-    };
+    let tail = trailing_jump(code, &relocs, hot_len);
     Some(Stencil {
         code: code.to_vec(),
         relocs,
         imm32,
-        next_jump,
-        tail_len,
-        raw_len: code.len(),
+        tail,
         hot_len,
     })
 }

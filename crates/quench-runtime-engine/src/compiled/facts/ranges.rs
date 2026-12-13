@@ -27,17 +27,6 @@ pub(crate) fn lookup<'a>(
     }
 }
 
-/// The exact range of an int32 `operation` over operands of ranges `left` and `right`: it may
-/// leave int32 (`IntRange::fits_int32`), which is where the operation overflows.
-fn arithmetic(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
-    match operation {
-        NumberArithmetic::Add => left.checked_add(right),
-        NumberArithmetic::Subtract => left.subtract(right),
-        NumberArithmetic::Multiply => left.multiply(right),
-        _ => None,
-    }
-}
-
 /// Whether a product of operands in these ranges may be negative zero, which no integer type
 /// holds: zero is a product of an operand that may be zero, and negative where the other may be.
 fn negative_zero(operation: NumberArithmetic, left: IntRange, right: IntRange) -> bool {
@@ -107,13 +96,14 @@ pub(crate) fn exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<
         return stepped(lookup, instruction);
     }
     let (operation, left, right) = operation(lookup, instruction)?;
-    arithmetic(operation, left, right)
+    // The exact range of the int32 operation (`IntRange::arithmetic`): it may leave int32.
+    IntRange::arithmetic(operation, left, right)
 }
 
 /// The range of the binary64 Numbers an add, subtract or multiply of integers in ranges `left`
 /// and `right` makes (`IntRange::rounded`), where it stays within `IntRange::WORD`.
 fn word_range(operation: NumberArithmetic, left: IntRange, right: IntRange) -> Option<IntRange> {
-    arithmetic(operation, left, right)
+    IntRange::arithmetic(operation, left, right)
         .map(IntRange::rounded)
         .filter(|range| IntRange::WORD.contains(*range))
 }

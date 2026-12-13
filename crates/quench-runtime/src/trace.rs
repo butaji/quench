@@ -120,6 +120,9 @@ setting! {
         /// `=report` lists them all at exit instead, `=deopt+helper-call` stops at those kinds
         /// only (`crate::fallback`). Not an experiment: the development check that keeps them out.
         StrictFallback = "strict-fallback",
+        /// `force-guard=N`: in a `tier-stress` build, the Nth guard each thread's compiles emit
+        /// always leaves (`compiled::forced_miss`): the differential's forced-deopt legs.
+        ForceGuard = "force-guard",
     }
 }
 

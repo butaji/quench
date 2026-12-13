@@ -1,3 +1,4 @@
+
 /// Joins at one program point before a range that keeps growing widens (`IntRange::widen`).
 pub const WIDENING_ROUNDS: u8 = 6;
 

@@ -119,8 +119,7 @@ impl Vm {
         self.shape.promise_then_memo.take();
         self.heap.dependencies_mut().retire_all();
         self.shape.enumerable_keys.clear();
-        self.shape.enumerable_key_lists.clear();
-        self.shape.enumerable_key_value_lists.clear();
+        self.shape.enumerable_key_table.clear();
         self.heap.clear_string_atoms();
         self.atom.concat_memo.clear();
     }

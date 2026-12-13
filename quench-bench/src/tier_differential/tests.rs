@@ -1,0 +1,95 @@
+use super::*;
+
+fn outcome(code: i32, stdout: &str) -> Outcome {
+    Outcome {
+        code: Some(code),
+        stdout: stdout.into(),
+        stderr: String::new(),
+        engaged: None,
+    }
+}
+
+fn leg(label: &str, outcome: Outcome) -> Run {
+    Run {
+        label: label.into(),
+        checked: true,
+        outcome,
+    }
+}
+
+#[test]
+fn modes_agree_on_exit_and_stdout_only() {
+    let reference = outcome(0, "digest 5\n");
+    assert!(
+        Outcome {
+            stderr: "noise".into(),
+            engaged: Some(false),
+            ..outcome(0, "digest 5\n")
+        }
+        .agrees_with(&reference)
+    );
+    assert!(!outcome(0, "digest 6\n").agrees_with(&reference));
+    assert!(!outcome(1, "digest 5\n").agrees_with(&reference));
+}
+
+#[test]
+fn the_reference_mode_is_first() {
+    assert_eq!(MODES[0].0, REFERENCE);
+}
+
+#[test]
+fn own_flags_parse() {
+    let args = [FLAG, "--seed", "9", "--count", "3", "--quench", "bin"].map(String::from);
+    let config = parse(&args);
+    assert_eq!(
+        (config.seed, config.count, config.quench),
+        (9, 3, PathBuf::from("bin"))
+    );
+}
+
+#[test]
+fn fixtures_flag_parses() {
+    let args = [FLAG, "--quench", "bin", "--fixtures", "d"].map(String::from);
+    assert_eq!(parse(&args).fixtures, Some(PathBuf::from("d")));
+}
+
+#[test]
+fn stress_flags_parse() {
+    let args = [
+        FLAG,
+        "--quench",
+        "bin",
+        "--stress-bin",
+        "x",
+        "--force-guards",
+        "3",
+    ]
+    .map(String::from);
+    let config = parse(&args);
+    assert_eq!(
+        (config.stress_bin, config.force_guards),
+        (Some(PathBuf::from("x")), 3)
+    );
+}
+
+#[test]
+fn tier_events_line_reports_engagement() {
+    let line = |entered: u32| {
+        format!(
+            "noise\nQUENCH_TIER_EVENTS {{\"entered\":{entered},\"osr_entered\":0,\"osr_left\":0}}\n"
+        )
+    };
+    assert_eq!(parse_engaged(&line(0)), Some(false));
+    assert_eq!(parse_engaged(&line(2)), Some(true));
+    assert_eq!(parse_engaged("no trace here\n"), None);
+}
+
+#[test]
+fn mismatching_modes_are_named() {
+    let runs = vec![
+        leg(REFERENCE, outcome(0, "a")),
+        leg("b-jit", outcome(0, "b")),
+        leg("default", outcome(0, "a")),
+    ];
+    assert_eq!(mismatches(&runs), ["b-jit"]);
+}

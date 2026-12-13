@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
-use crate::dispatch_fast::LaneRecoverySpace;
+use crate::compiled::lane_interface::LaneRecoverySpace;
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -138,9 +138,12 @@ fn base_stable(body: &mut Body) -> StableFacts {
 
 /// Whether a base body of `body` pays for its entry: it loops, covers enough instructions, or makes direct calls.
 fn base_amortizes(tiers: &Tiers, body: &Body, direct: &[DirectCallee]) -> bool {
-    body.loops
-        || body.covered >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
-        || !direct.is_empty()
+    crate::compiled::lane_facts::EntryWork {
+        loops: body.loops,
+        calls: !direct.is_empty(),
+        length: body.covered,
+    }
+    .amortizes(tiers, crate::compiled::admission::Tier::Base)
 }
 
 /// Whether any direct callee of a base body is a body that polls by fault.
@@ -169,7 +172,7 @@ impl LaneMethod {
             invalidation,
             _code: None,
             entry,
-            recovery_space: crate::dispatch_fast::LaneRecoverySpace::inlined(&[]).reaching(scratch),
+            recovery_space: crate::compiled::lane_interface::LaneRecoverySpace::inlined(&[]).reaching(scratch),
             fault_poll: false,
             names_shapes: false,
             exits: ExitTable::default(),
@@ -296,10 +299,10 @@ impl Vm {
         (function, registers): (u32, u16),
         callees: Callees,
         (code, invalidation): (&[WideInstruction], Invalidation),
-        caller: &crate::dispatch_fast::LaneView,
+        caller: &crate::compiled::lane_interface::LaneView,
     ) -> LaneBodyOutcome {
         let closed = callees.closed(code, |pc| {
-            crate::dispatch_fast::site_targets_in_lane(self, caller, pc as u32).is_empty()
+            crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32).is_empty()
         });
         // A body proves its realm at entry (`base_region::function::assemble`); its inlined callees are that
         // realm's (`inlinable_callee`), and so must its direct ones be for a realm switch to leave it standing.
@@ -349,7 +352,7 @@ impl Vm {
         program: &ResidualProgram,
         function: u32,
         parameters: &[Value],
-        caller: &crate::dispatch_fast::LaneView,
+        caller: &crate::compiled::lane_interface::LaneView,
     ) -> Result<super::admission::CompiledUnit, LaneBodyOutcome> {
         // An execution-only build (no `jit`) runs no stencil tier.
         #[cfg(not(feature = "jit"))]
@@ -368,7 +371,7 @@ impl Vm {
         body: &quench_runtime::bytecode::Function,
         code: &[quench_runtime::bytecode::WideInstruction],
         parameters: &[Value],
-        caller: &crate::dispatch_fast::LaneView,
+        caller: &crate::compiled::lane_interface::LaneView,
     ) -> super::admission::UnitFacts {
         super::admission::UnitFacts {
             covers: super::base_region::covers(code),
@@ -393,7 +396,7 @@ impl Vm {
         program: &ResidualProgram,
         function: u32,
         parameters: &[Value],
-        caller: &crate::dispatch_fast::LaneView,
+        caller: &crate::compiled::lane_interface::LaneView,
     ) -> Result<super::admission::CompiledUnit, LaneBodyOutcome> {
         let Some(body) = program.function_get(function as usize) else {
             return Err(LaneBodyOutcome::Declined);
@@ -421,7 +424,7 @@ impl Vm {
         function: u32,
         generic: &[LaneExit],
         parameters: &[Value],
-        caller: &crate::dispatch_fast::LaneView,
+        caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
     ) -> LaneBodyOutcome {
         // An execution-only build (no `jit`) stitches no stencil body.
@@ -442,7 +445,7 @@ impl Vm {
         function: u32,
         generic: &[LaneExit],
         parameters: &[Value],
-        caller: &crate::dispatch_fast::LaneView,
+        caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
     ) -> LaneBodyOutcome {
         let _ = unit;

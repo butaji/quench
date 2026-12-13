@@ -20,18 +20,6 @@ pub trait Dataflow {
     fn entry_state(&self, block: usize) -> Option<Self::State>;
     /// Joins `incoming` into `into`; true when `into` changed.
     fn join(&self, into: &mut Self::State, incoming: &Self::State) -> bool;
-    /// Joins what block `from` sends into the input of block `to`. An analysis that widens does
-    /// so here, where the edge is known: only an edge that runs back (`to <= from`) closes a
-    /// cycle, so widening there alone settles every cycle. The default is `join`.
-    fn join_edge(
-        &self,
-        _from: usize,
-        _to: usize,
-        into: &mut Self::State,
-        incoming: &Self::State,
-    ) -> bool {
-        self.join(into, incoming)
-    }
     /// The output of `block` for the input `state`. May record per-instruction states.
     fn transfer(&mut self, block: usize, state: &Self::State) -> Self::State;
     /// The state `block` sends to its edge `target`, given its output `out`. Analyses that refine
@@ -45,6 +33,19 @@ pub trait Dataflow {
     /// `transfer_edge` to the edge's target.
     fn transfer_edge_at(&self, block: usize, index: usize, out: &Self::State) -> Self::State {
         self.transfer_edge(block, self.edges(block)[index], out)
+    }
+    /// Joins the state `block` sends along its `index`th edge, read right after its `transfer`, into
+    /// `into`; true when `into` changed. The default joins `transfer_edge_at`'s copy; an analysis whose
+    /// edge state is stored in its own rows joins those rows without the copy.
+    fn join_edge_at(
+        &self,
+        block: usize,
+        index: usize,
+        out: &Self::State,
+        into: &mut Self::State,
+    ) -> bool {
+        let edge = self.transfer_edge_at(block, index, out);
+        self.join(into, &edge)
     }
     /// The input of `block` when the first output reaches it, from that output `incoming`. An
     /// analysis that adjusts a block's input whenever it joins (a contract it keeps, a widening it
@@ -75,10 +76,10 @@ pub fn solve<D: Dataflow>(analysis: &mut D) -> Vec<Option<D::State>> {
         let out = analysis.transfer(block, state);
         for index in 0..analysis.edges(block).len() {
             let target = analysis.edges(block)[index];
-            let edge = analysis.transfer_edge_at(block, index, &out);
             let changed = match &mut states[target] {
-                Some(known) => analysis.join_edge(block, target, known, &edge),
+                Some(known) => analysis.join_edge_at(block, index, &out, known),
                 slot => {
+                    let edge = analysis.transfer_edge_at(block, index, &out);
                     *slot = Some(analysis.admit(target, edge));
                     true
                 }

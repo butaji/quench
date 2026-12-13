@@ -230,6 +230,9 @@ pub struct NativeFieldLoad {
     /// kept one: a guard of it proves the holder's whole header, which names `holder` as its
     /// shape, so it replaces the holder's shape guard (`IcOp::GuardLayout`, `field_plans`).
     pub holder_id: Option<u32>,
+    /// For a holder read, whether the proved chain holds no member of the name: the read answers
+    /// `undefined` (its `inherited` value) and `slot` names nothing to load.
+    pub absent: bool,
 }
 
 /// An inherited read's values, each fixed by the receiver's prototype link that names its

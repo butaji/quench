@@ -10,7 +10,7 @@
 //! runs the instruction.
 
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::Stencil;
 use quench_bjit::numeric::{Place, library};
 use quench_runtime::staged::Form;

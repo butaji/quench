@@ -10,10 +10,15 @@ LOCK=/tmp/quench-build.lock
 LOG=$(mktemp -d)
 fail() { echo "PUSH GATE FAIL: $*"; exit 1; }
 
-flock "$LOCK" cargo build --profile experiment -p quench -j3 > "$LOG/build.log" 2>&1 || { cat "$LOG/build.log"; fail "quench build"; }
+flock "$LOCK" env RUSTC_WRAPPER="$ROOT/tools/build-cost.py" BUILD_COST_LOG="$LOG/cost.log" \
+  cargo build --profile experiment -p quench -j3 > "$LOG/build.log" 2>&1 || { cat "$LOG/build.log"; fail "quench build"; }
 # Compiler warnings fail; a build script's own notes (`warning: crate@version: ...`, such as a stencil shard
 # compiled again after the kernel killed it) are cargo replaying its output, not a diagnostic of the code.
 grep -E "^(warning|error)" "$LOG/build.log" | grep -vE "^warning: [a-z0-9_-]+@[0-9.]+: " && fail "quench build warnings"
+
+# Build cost (tools/build-cost.py): each rebuilt crate's time and peak memory, and the engine's machine code
+# by row family, which only shrinks (tools/build-cost.baseline).
+tools/build-cost.py report --profile experiment --log "$LOG/cost.log" --baseline tools/build-cost.baseline || fail "engine text rose"
 
 flock "$LOCK" cargo test --profile test-cycle -j3 -p quench-runtime --test staged_guards > "$LOG/guards.log" 2>&1
 grep -q "test result: ok" "$LOG/guards.log" || { cat "$LOG/guards.log"; fail "staged_guards"; }

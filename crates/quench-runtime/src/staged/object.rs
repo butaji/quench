@@ -177,10 +177,7 @@ pub(crate) fn aux_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// `exact_shape` of an auxiliary word already loaded.
 #[inline(always)]
 pub(crate) fn recorded_shape<S: Stage>(stage: &mut S, word: S::Word) -> S::Word {
-    stage.and_imm(
-        word,
-        u64::from(!(OBJECT.inline_form | OBJECT.extras_form | OBJECT.narrow_form)),
-    )
+    stage.and_imm(word, u64::from(!super::ic_read::UNSHAPED_BITS))
 }
 
 /// Whether the storage-form bit `bit` (`OBJECT.inline_form`, `OBJECT.extras_form`) is set in
@@ -338,6 +335,22 @@ fn flat_slots<S: Stage>(
     let wide = stage.not(narrow);
     stage.guard(wide, miss)?;
     Some(Slots::Flat(arena_run(stage, payload)))
+}
+
+/// Whether no reader in the dependency registry holds the values of the record at `record`,
+/// whose payload a guard proved an extras word: its extras' element facts lack
+/// `OBSERVED_VALUES_FACT` (`Object::observes_value_writes`).
+#[inline(always)]
+pub(crate) fn values_unobserved<S: Stage>(stage: &mut S, record: S::Word) -> S::Cond {
+    let payload = payload_word(stage, record);
+    let extras = extras_pointer(stage, payload);
+    let facts = stage.load_u8(
+        Region::Payload.mutable(),
+        extras,
+        OBJECT.extras_element_facts_offset as i32,
+    );
+    let observed = stage.and_imm(facts, u64::from(OBJECT.observed_values_fact));
+    stage.eq_imm(observed, 0u32)
 }
 
 /// The payload word of the record at `record` (`Object::payload`), read where a layout needs it.

@@ -33,11 +33,9 @@ pub struct ShapeLayouts {
     /// The `then` a resolution read from promises of one layout (`Vm::memoized_resolution_then`).
     pub(super) promise_then_memo: std::cell::RefCell<Option<promise::PromiseThenMemo>>,
     pub(super) enumerable_keys: enumerable_key_memo::EnumerableKeyMemo,
-    /// Each shape's own enumerable string keys as atoms, by shape id (`Vm::own_enumerable_keys_cached`).
-    pub(super) enumerable_key_lists: Vec<Option<std::rc::Rc<[Atom]>>>,
-    /// Each shape's own enumerable string keys as string values, by shape id
-    /// (`Vm::own_enumerable_key_values_cached`). Not kept by the heap: cleared at every collection.
-    pub(super) enumerable_key_value_lists: Vec<Option<std::rc::Rc<[Value]>>>,
+    /// Each shape's own enumerable string keys: their atoms (`Vm::own_enumerable_keys_cached`)
+    /// and, once made, their string values (`Vm::own_enumerable_key_values_of_shape`).
+    pub(super) enumerable_key_table: object_keys::ShapeKeyTable,
     /// The slots of a bound function's target, receiver and arguments in the shape its
     /// environment object has (`Vm::bound_function_parts`): every `bind` gives its environment
     /// the three in one order, so they share it. Shape compaction renumbers shapes and empties it.
@@ -90,8 +88,7 @@ impl ShapeLayouts {
             json_plain: Default::default(),
             promise_then_memo: Default::default(),
             enumerable_keys: Default::default(),
-            enumerable_key_lists: Vec::new(),
-            enumerable_key_value_lists: Vec::new(),
+            enumerable_key_table: Default::default(),
             bound_parts_layout: std::cell::Cell::new(None),
             json_parse_cache: Default::default(),
             closure: [None; CLOSURE_SHAPE_SLOTS],
