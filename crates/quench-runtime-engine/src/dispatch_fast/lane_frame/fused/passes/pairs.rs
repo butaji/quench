@@ -4,6 +4,7 @@
 use super::*;
 
 use super::raw::{jump_targets, raw_out_link};
+use crate::dispatch_fast::rewrite;
 
 /// The row of `Binary` then the truth jump `jump` with fixed equality `code` (`equality_fusion`).
 fn equality_handler(jump: u16, code: ComparisonCode) -> Option<LaneRow> {
@@ -186,7 +187,7 @@ pub(crate) fn fuse_rows(
         else {
             continue;
         };
-        records[pc].set_row(row);
+        rewrite::draft(&mut records[pc], row);
         records[pc].mode = word;
         fused_records.push((pc, pc + 1));
     }

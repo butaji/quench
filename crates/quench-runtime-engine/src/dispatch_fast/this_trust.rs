@@ -3,6 +3,7 @@
 pub(crate) use crate::compiled::lane_words::{frame_word, set_frame_word, entry_fill};
 use super::*;
 use case_chain::requicken_chain;
+use crate::dispatch_fast::rewrite;
 
 /// Odd multiplier that spreads a callee's function index over the noted slots.
 const NOTED_SLOT_MIX: usize = 0x9E37;
@@ -112,10 +113,10 @@ pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow) {
         // A numeric local target's row (`FLAG_LOCAL_RESULT`) is the only row that reads such an `a`: any other
         // row the record would take is the general step.
         if is_local_result_row(current.kind()) && !is_local_result_row(row.kind()) {
-            set_record_row(base, ip, lane_row!(general_step_in_lane));
+            rewrite::live(base, ip, lane_row!(general_step_in_lane));
             return;
         }
-        set_record_row(base, ip, trusted_this_handler(row));
+        rewrite::live(base, ip, trusted_this_handler(row));
     }
 }
 
@@ -207,7 +208,7 @@ pub(super) fn note_frame_this(cx: *mut LaneContext, vm: &Vm, frame: usize, this:
 pub(crate) fn retire_this_trust(vm: &Vm) {
     vm.lane.this_trust.set(THIS_RETIRED);
     quench_runtime::tier_surface::retire_this_holders();
-    vm.programs.rewrite_lane_rows(&|kind| {
+    rewrite::every_view(&vm.programs, &|kind| {
         TRUSTED_THIS_ROWS
             .iter()
             .find(|(_, trusted)| trusted.kind() == kind)

@@ -54,7 +54,7 @@ pub(crate) use quench_runtime::vm::engine_types::{
     JsImportPlan, KIND_OFFSET, LaneInstruction, LaneNativeCall, LaneRecoverySpace, LaneStack,
     LaneView, LoopSite, PlainFrames, PreparedLaneCallback, RegionDecline, ScriptCallTarget,
     SkippedForwarder, ToWasmCall, WINDOW_ENVIRONMENT, WINDOW_SLOTS, WINDOW_LOCALS, WINDOW_STORAGE,
-    LaneRow, RecordDraft, RowKind, SpecializedRegion, record_kind, record_row, set_record_row,
+    LaneRow, RecordDraft, RowKind, SpecializedRegion, record_kind, record_row,
 };
 use quench_runtime::vm::tier_events::Event;
 #[cfg(feature = "lane")]
@@ -63,6 +63,7 @@ use quench_runtime::wasm::integer::I32BinaryOperator;
 use quench_runtime::wasm::memory::{MemoryLoad, MemoryStore};
 use smallvec::SmallVec;
 pub(crate) mod closure_targets;
+pub(crate) mod rewrite;
 use closure_targets::target_entry;
 pub(crate) mod window_records;
 use window_records::{WindowRecord, window_local_handler, window_record};
