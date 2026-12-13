@@ -22,11 +22,15 @@ pub enum Refusal {
     Region(super::osr_loop::RegionRejection),
 }
 
-/// The kinds of unit whose tier gate `may_compile` decides.
+/// A snapshot of the process decision, captured once at the lane entry.
+#[derive(Clone, Copy)]
+pub struct BodyPolicy(bool);
+
+/// The kinds of unit the specializer decides.
 #[derive(Clone, Copy)]
 pub enum UnitKind {
     /// A function's lane body: u-jit under the Cranelift tiers, or b-jit stencils under `--b-jit`.
-    Body,
+    Body(BodyPolicy),
     /// A loop region, under its memory policy's loop tier.
     Region(quench_runtime::MemoryPolicy),
     /// An ahead image's body, lowered at build time or installed at run time: the one AOT kind. No JIT
@@ -72,18 +76,10 @@ pub struct UnitFacts {
     pub base_lane_allowed: bool,
 }
 
-/// Whether a unit of `kind` may compile at all, under the process's JIT mode and, for a loop
-/// region, its memory policy. Only `specialize` asks this.
-fn may_compile(kind: UnitKind) -> bool {
-    match kind {
-        UnitKind::Body => {
-            quench_runtime::jit_mode::tiers_allowed(&[quench_runtime::jit_mode::Tier::Base])
-        }
-        UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
-        UnitKind::Wasm | UnitKind::Base | UnitKind::Regexp | UnitKind::Ahead => true,
-        UnitKind::WasmEager | UnitKind::WasmModule | UnitKind::Claim => {
-            unreachable!("facts decide these kinds, in `specialize`")
-        }
+impl UnitKind {
+    /// The imperative edge. The request that crosses it contains only data.
+    pub fn body() -> Self {
+        Self::Body(BodyPolicy(tier_runs(&[Tier::Base])))
     }
 }
 
@@ -139,7 +135,7 @@ impl CompiledUnit {
 
 /// The code-size policy of a unit of `kind`: a regexp program's search, or a lane body or region
 /// (every other kind).
-fn code_ceiling(kind: UnitKind) -> usize {
+const fn code_ceiling(kind: UnitKind) -> usize {
     use quench_runtime::vm::tier_policy::{
         AHEAD_BODY_MAX_CODE_BYTES, LANE_BODY_MAX_CODE_BYTES, REGEXP_NATIVE_MAX_CODE_BYTES,
     };
@@ -151,41 +147,20 @@ fn code_ceiling(kind: UnitKind) -> usize {
     }
 }
 
-/// Whether the gates of `kind` clear it, each in the order its entry always ran them. A base
-/// unit the base gates refuse early is `Err` with that refusal.
-fn gates_clear(kind: UnitKind, facts: &UnitFacts) -> Result<bool, Decision<CompiledUnit>> {
-    Ok(match kind {
-        UnitKind::Base => base_gates(facts)?,
+/// The one specializer for every language and tier. Const evaluation forbids consulting the
+/// running process, mutating the VM or installing code while deciding the request.
+pub const fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
+    let UnitRequest { kind, facts } = request;
+    let cleared = match kind {
+        UnitKind::Base if !facts.covers => false,
+        UnitKind::Base if !facts.amortizes && !facts.called_by_bodies => return Decision::Short,
+        UnitKind::Base => !facts.indexes_typed,
         UnitKind::WasmEager => facts.wasm_first_entry,
         UnitKind::Claim => facts.base_lane_allowed && !facts.wasm_program,
         UnitKind::WasmModule => facts.wasm_program && facts.root_ok,
-        UnitKind::Body
-        | UnitKind::Region(_)
-        | UnitKind::Ahead
-        | UnitKind::Wasm
-        | UnitKind::Regexp => may_compile(kind),
-    })
-}
-
-/// The base unit's gates: a function it does not cover is declined, one too short to amortize
-/// its compile is short, and the rest clear unless their typed indexes refuse.
-fn base_gates(facts: &UnitFacts) -> Result<bool, Decision<CompiledUnit>> {
-    if !facts.covers {
-        return Err(Decision::Declined);
-    }
-    if !facts.amortizes && !facts.called_by_bodies {
-        return Err(Decision::Short);
-    }
-    Ok(!facts.indexes_typed)
-}
-
-/// The one specializer entry: whether the request's unit may compile, under the process's JIT
-/// mode and memory policy. Every compile entry obtains its unit here.
-pub fn specialize(request: UnitRequest) -> Decision<CompiledUnit> {
-    let UnitRequest { kind, facts } = request;
-    let cleared = match gates_clear(kind, &facts) {
-        Ok(cleared) => cleared,
-        Err(refusal) => return refusal,
+        UnitKind::Body(BodyPolicy(allowed)) => allowed,
+        UnitKind::Region(policy) => quench_runtime::vm::tier_policy::by_policy(policy).loop_tier,
+        UnitKind::Ahead | UnitKind::Wasm | UnitKind::Regexp => true,
     };
     if cleared {
         Decision::Compile(CompiledUnit {

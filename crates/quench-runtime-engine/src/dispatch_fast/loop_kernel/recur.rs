@@ -50,7 +50,7 @@ impl ChainCost {
     const KERNEL: Self = Self { link: 23, load: 12, store: 30 };
     const ROWS: Self = Self { link: 12, load: 46, store: 96 };
 
-    fn of(&self, links: usize, (loads, stores): (usize, usize)) -> usize {
+    const fn of(&self, links: usize, (loads, stores): (usize, usize)) -> usize {
         self.link * links + self.load * loads + self.store * stores
     }
 }
@@ -231,7 +231,7 @@ impl Recurrence {
     /// chain of at most `MAX_CHEAP_LINKS` links (v_obj_literal's 7-link chain: 90 Ir an iteration
     /// against the rows' 64), or an arithmetic chain whose element accesses outweigh its links
     /// (`ChainCost`).
-    pub(crate) fn beats_rows(&self, shape: &Shape) -> bool {
+    pub(crate) const fn beats_rows(&self, shape: &Shape) -> bool {
         const MAX_CHEAP_LINKS: usize = 3;
         match &self.pass {
             Pass::None => true,
@@ -251,7 +251,7 @@ impl Recurrence {
             Pass::Machine(_) => false,
         }
     }
-    pub(crate) fn word_fold(&self) -> bool {
+    pub(crate) const fn word_fold(&self) -> bool {
         matches!(&self.pass, Pass::Fold(fold) if fold.exact.is_some())
     } // the exact fold sums integer words
     /// The pass of a single recurrence whose cycle is a chain (`cycle`), whose other nodes
