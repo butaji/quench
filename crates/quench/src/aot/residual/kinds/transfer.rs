@@ -1,5 +1,6 @@
 //! The transfer of one instruction over a kinds state: what each opcode's operands and results are.
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 use quench_runtime::staged::meaning_facts::made_closure_function;
 #[path = "transfer/state.rs"]
 mod state;
@@ -11,19 +12,12 @@ pub(in crate::aot::residual) fn operand(
     state: &[Val],
     operand: Operand,
 ) -> Result<Val, String> {
-    match operand.kind() {
-        Some(OperandKind::Register) => {
-            let register = usize::from(
-                operand
-                    .register_index()
-                    .ok_or("a register operand without its register")?,
-            );
-            state
-                .get(register)
-                .cloned()
-                .ok_or_else(|| "a register past the frame".into())
-        }
-        Some(OperandKind::Constant) => Ok(constant(cx.program, usize::from(operand.payload()))),
+    match operand.decode() {
+        Some(OperandRef::Register(register)) => state
+            .get(usize::from(register))
+            .cloned()
+            .ok_or_else(|| "a register past the frame".into()),
+        Some(OperandRef::Constant(index)) => Ok(constant(cx.program, usize::from(index))),
         _ => Err("an operand that is neither a register nor a constant".into()),
     }
 }

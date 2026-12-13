@@ -24,7 +24,7 @@ use oxc_ast::ast::{BinaryOperator, UnaryOperator};
 use quench_bjit::numeric::{self, Kind, Place};
 use quench_bjit::{PINNED, PINNED_F, Row as Placed, Stencil};
 use quench_runtime::bytecode::{
-    Atom, FieldBase, FieldLookup, OperandKind, Register, ResidualProgram, WideInstruction,
+    Atom, FieldBase, FieldLookup, Register, ResidualProgram, WideInstruction,
 };
 use quench_runtime::code_dependencies::InstanceofFact;
 use quench_runtime::typed_ir::{Representation, Type};

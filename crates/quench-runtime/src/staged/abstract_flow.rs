@@ -13,7 +13,7 @@ use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
 use crate::bytecode::{
-    ControlEdge, Decoder, OperandKind, ResidualProgram, Successors, WideInstruction,
+    ControlEdge, Decoder, ResidualProgram, Successors, WideInstruction,
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
@@ -111,8 +111,8 @@ fn constants(code: &[WideInstruction], context: DecodeContext<'_>) -> Constants 
         .iter()
         .flat_map(|instruction| [instruction.operand_b(), instruction.operand_c()]);
     let pooled: Vec<usize> = operands
-        .filter(|operand| operand.kind() == Some(OperandKind::Constant))
-        .map(|operand| usize::from(operand.payload()))
+        .filter_map(|operand| operand.constant_index())
+        .map(usize::from)
         .collect();
     let mut typed = vec![None; pooled.iter().max().map_or(0, |&last| last + 1)];
     for index in pooled {

@@ -23,9 +23,9 @@ pub(super) fn compared_constants(program: &ResidualProgram) -> Vec<i64> {
         .flat_map(|index| program.function(index).instructions().collect::<Vec<_>>())
         .filter(|instruction| instruction.op().value_step() == Some(ValueStep::CompareJump))
         .flat_map(|instruction| [instruction.operand_b(), instruction.operand_c()])
-        .filter(|operand| operand.kind() == Some(OperandKind::Constant))
+        .filter_map(|operand| operand.constant_index())
         .filter_map(
-            |operand| match program.constants.get(usize::from(operand.payload())) {
+            |index| match program.constants.get(usize::from(index)) {
                 Some(Constant::Number(number)) if is_int32(*number) => Some(*number as i64),
                 _ => None,
             },

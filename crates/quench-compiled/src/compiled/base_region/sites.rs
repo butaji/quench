@@ -5,6 +5,7 @@
 //! register, a name another scope binds) costs the row's fast arm and nothing else.
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::in_presence::InPresence;
 
@@ -75,10 +76,10 @@ fn membership_keys(code: &[WideInstruction], constants: &[Value]) -> Vec<Option<
     (0..code.len())
         .map(|pc| {
             let instruction = Some(code[pc]).filter(|instruction| is_membership(*instruction))?;
-            let key = match instruction.operand_b().kind()? {
-                OperandKind::Constant => usize::from(instruction.operand_b().payload()),
-                OperandKind::Register => {
-                    match origin(code, &joins, pc, instruction.operand_b().register_index()?) {
+            let key = match instruction.operand_b().decode()? {
+                OperandRef::Constant(index) => usize::from(index),
+                OperandRef::Register(register) => {
+                    match origin(code, &joins, pc, register) {
                         Origin::Written(load) => {
                             quench_runtime::staged::Operation::<(), ()>::decode_constant_load(load)
                                 .map(|(_, index)| index)?

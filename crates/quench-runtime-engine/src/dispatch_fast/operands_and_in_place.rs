@@ -1,6 +1,7 @@
 //! dispatch_fast: operands and in place.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 use quench_runtime::bytecode::RETURN_REGISTER;
 use quench_runtime::vm::call_out::CallSite;
 
@@ -16,15 +17,14 @@ pub(super) fn operand_value_in_lane(
     r: Registers,
     encoded: u16,
 ) -> Option<Value> {
-    let operand = quench_runtime::bytecode::Operand(encoded);
-    match operand.kind()? {
-        quench_runtime::bytecode::OperandKind::Register => Some(r.get(operand.payload())),
+    match quench_runtime::bytecode::Operand(encoded).decode()? {
+        OperandRef::Register(register) => Some(r.get(register)),
         // SAFETY: the run's program keeps its constants (`LaneContext::constants`).
-        quench_runtime::bytecode::OperandKind::Constant => unsafe { &*(*cx).constants }
-            .get(usize::from(operand.payload()))
+        OperandRef::Constant(index) => unsafe { &*(*cx).constants }
+            .get(usize::from(index))
             .copied(),
-        quench_runtime::bytecode::OperandKind::Local => plain_local_operand(cx, operand.payload()),
-        _ => None,
+        OperandRef::Local(slot) => plain_local_operand(cx, slot),
+        OperandRef::Field(_) => None,
     }
 }
 

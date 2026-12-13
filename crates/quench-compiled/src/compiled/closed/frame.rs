@@ -38,11 +38,11 @@ impl<H: Homes> ClosedFrame<'_, H> {
         stage: &mut Emit<'_, '_>,
         operand: Operand,
     ) -> Option<(ir::Value, Rep)> {
-        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant)
+        if let Some(index) = operand.constant_index()
             && let Some(constant) = self
                 .context
                 .constant_at
-                .and_then(|at| at(usize::from(operand.payload())))
+                .and_then(|at| at(usize::from(index)))
         {
             return Some(constant_word(stage, constant.value))
                 .filter(|(_, rep)| *rep != Rep::Static);
@@ -53,11 +53,11 @@ impl<H: Homes> ClosedFrame<'_, H> {
     /// `null`. A constant `undefined` is another word, which a loose equality reads as `null`
     /// (`staged::compare::loosely_nullish`), so its compare is no words' identity.
     pub(super) fn object_or_null(&self, operand: Operand) -> bool {
-        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
+        if let Some(index) = operand.constant_index() {
             return self
                 .context
                 .constant_at
-                .and_then(|at| at(usize::from(operand.payload())))
+                .and_then(|at| at(usize::from(index)))
                 .is_some_and(|constant| constant.value.is_null());
         }
         let Some(register) = operand.register_index() else {

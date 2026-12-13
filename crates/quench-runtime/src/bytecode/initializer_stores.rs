@@ -1,5 +1,5 @@
 //! The stores of a constructor body that only initializes `this` (`Function::initializer_stores`).
-use super::{Constant, FieldLookup, OperandKind, Register, Traits, WideInstruction};
+use super::{Constant, FieldLookup, Register, Traits, WideInstruction};
 use smallvec::SmallVec;
 
 /// A store of an initializing body (`Function::initializer_stores`): the field `atom`, at
@@ -185,10 +185,10 @@ impl Temporaries {
             .operand_b()
             .register_index()
             .filter(|p| *p < params && fallbacks[usize::from(*p)].is_none())?;
-        let operand = binary.operand_c();
-        let Some(Constant::Number(constant)) = constants
-            .get(usize::from(operand.payload()))
-            .filter(|_| operand.kind() == Some(OperandKind::Constant))
+        let Some(Constant::Number(constant)) = binary
+            .operand_c()
+            .constant_index()
+            .and_then(|index| constants.get(usize::from(index)))
         else {
             return None;
         };

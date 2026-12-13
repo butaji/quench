@@ -63,9 +63,7 @@ impl Emitter<'_> {
         let index = match renamed.operand_c().register_index() {
             Some(register) => Source::Register(register),
             None => {
-                let operand = renamed.operand_c();
-                let at = (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-                    .then_some(operand.payload())?;
+                let at = renamed.operand_c().constant_index()?;
                 Source::Constant(number_word((self.callee.numbers)(usize::from(at))?).to_bits())
             }
         };
@@ -86,15 +84,9 @@ impl Emitter<'_> {
             return None;
         };
         let nullish = |operand: quench_runtime::bytecode::Operand| {
-            (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-                .then(|| {
-                    self.callee
-                        .values
-                        .get(usize::from(operand.payload()))
-                        .copied()
-                        .flatten()
-                })
-                .flatten()
+            operand
+                .constant_index()
+                .and_then(|index| self.callee.values.get(usize::from(index)).copied().flatten())
                 .filter(|value| value.is_null() || value.is_undefined())
         };
         let source = nullish(right)
@@ -148,10 +140,7 @@ impl Emitter<'_> {
         let right = match renamed.operand_c().register_index() {
             Some(register) => Source::Register(register),
             None => {
-                let operand = renamed.operand_c();
-                let index = (operand.kind()
-                    == Some(quench_runtime::bytecode::OperandKind::Constant))
-                .then_some(operand.payload())?;
+                let index = renamed.operand_c().constant_index()?;
                 Source::Constant(number_word((self.callee.numbers)(usize::from(index))?).to_bits())
             }
         };

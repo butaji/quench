@@ -7,7 +7,7 @@ use super::held::{Held, Ids};
 use super::trails::{self, LeTable};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{
-    Constant, Operand, OperandKind, Traits, ValueStep, WideInstruction,
+    Constant, Operand, Traits, ValueStep, WideInstruction,
 };
 use quench_runtime::staged::meaning_residual::{
     is_call_opcode, is_construct_opcode, is_define_array_element_opcode, is_forwarding_call_opcode,

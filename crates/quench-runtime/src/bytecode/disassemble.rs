@@ -1,8 +1,9 @@
 mod immediates;
 mod named_fields;
 use super::ResidualProgram;
+use crate::bytecode::OperandRef;
 use super::instruction::WideInstruction;
-use super::{FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Operand, OperandKind};
+use super::{FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Operand};
 use immediates::write_wasm_tag_value;
 use named_fields::write_named_field;
 use std::fmt::{self, Write};
@@ -452,11 +453,11 @@ struct DisplayOperand(Operand);
 impl fmt::Display for DisplayOperand {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         let operand = self.0;
-        match operand.kind() {
-            Some(OperandKind::Register) => write!(output, "r{}", operand.payload()),
-            Some(OperandKind::Constant) => write!(output, "constant:{}", operand.payload()),
-            Some(OperandKind::Field) => write!(output, "field:{}", operand.payload()),
-            Some(OperandKind::Local) => write!(output, "local:{}", operand.payload()),
+        match operand.decode() {
+            Some(OperandRef::Register(register)) => write!(output, "r{register}"),
+            Some(OperandRef::Constant(index)) => write!(output, "constant:{index}"),
+            Some(OperandRef::Field(index)) => write!(output, "field:{index}"),
+            Some(OperandRef::Local(slot)) => write!(output, "local:{slot}"),
             None => write!(output, "invalid:{}", operand.0),
         }
     }

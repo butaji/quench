@@ -1,6 +1,6 @@
 //! What a constant or immediate denotes, the one reading every tier uses.
 
-use quench_runtime::bytecode::{Constant, Operand, OperandKind};
+use quench_runtime::bytecode::{Constant, Operand};
 use quench_runtime::typed_ir::{IntRange, Type};
 use quench_runtime::value::Value;
 
@@ -20,9 +20,8 @@ pub fn immediate(constant: &Constant) -> Option<Value> {
 
 /// A numeric constant is a static semantic value, regardless of machine view.
 pub fn constant_number(constants: &[Constant], operand: Operand) -> Option<f64> {
-    (operand.kind() == Some(OperandKind::Constant)).then_some(())?;
     constants
-        .get(usize::from(operand.payload()))
+        .get(usize::from(operand.constant_index()?))
         .and_then(immediate)
         .and_then(Value::as_number)
 }

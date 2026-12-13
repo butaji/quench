@@ -90,9 +90,10 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             // A register-constant form's constant is a static fact of the record: it moves into the
             // record's `mode` (zero on an unfused record), which the formed instance reads it from.
             let right = Operand(i.c);
-            let constant = (right.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
-                .then(|| unsafe { &*(*cx).constants }.get(usize::from(right.payload())).copied()).flatten();
-            let formable = right.kind() != Some(quench_runtime::bytecode::OperandKind::Constant) || constant.is_some();
+            let constant = right
+                .constant_index()
+                .and_then(|index| unsafe { &*(*cx).constants }.get(usize::from(index)).copied());
+            let formable = right.constant_index().is_none() || constant.is_some();
             // A register tested against a constant `null` or `undefined`: its tag decides it (`Comparison::Nullish`).
             if decodes_so && Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register)
                 && let Some(handler) = constant.and_then(|constant| nullish_jump_row::<BACKWARD>(operator, constant)) {

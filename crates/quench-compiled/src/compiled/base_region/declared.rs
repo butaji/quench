@@ -287,10 +287,7 @@ fn constant_truth(languages: u16) -> Option<bool> {
 
 /// The language of a constant operand that is `null` or `undefined`, `None` for any other operand.
 fn nullish_language(constants: &[Value], operand: Operand) -> Option<u16> {
-    if operand.kind() != Some(OperandKind::Constant) {
-        return None;
-    }
-    let word = constants.get(usize::from(operand.payload()))?.to_bits();
+    let word = constants.get(usize::from(operand.constant_index()?))?.to_bits();
     if word == Value::NULL.to_bits() {
         Some(language(ValueType::Null))
     } else if word == Value::UNDEFINED.to_bits() {
