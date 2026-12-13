@@ -55,11 +55,36 @@ pub struct Abstract {
     /// Whether a guard the words did not decide ran since the driver last asked (`Abstract::missed`):
     /// the row may leave at its miss on some run.
     missable: bool,
+    /// Whether an int32 counter step (`± 1`) that may overflow is taken as a Stable fact: its
+    /// overflow is assumed away, under the dependency the interpreter retires on the overflowing
+    /// update (`Vm::retire_int_speculation`). Off in a closed-world solve, whose facts are Static.
+    speculate: bool,
+    /// Whether the running row assumed such a step (`Abstract::speculated`).
+    speculated: bool,
 }
 
 crate::projection!(Abstract => Emit);
 
 impl Abstract {
+    /// The stage of an open-world solve of one function, as the interpreter runs it: the heap and
+    /// every callee are the rest of the program's, so every load and every call result is any
+    /// word (`escape`). With `speculate`, counter steps are Stable int32 facts (`speculate`).
+    #[cold]
+    pub fn open(speculate: bool) -> Self {
+        let mut stage = Self {
+            speculate,
+            ..Self::default()
+        };
+        stage.escape();
+        stage
+    }
+
+    /// Whether the rows run since the last ask assumed a counter step does not overflow: their
+    /// facts are Stable under the overflow's retirement, not Static.
+    pub fn speculated(&mut self) -> bool {
+        std::mem::take(&mut self.speculated)
+    }
+
     /// Whether a guard the words did not decide ran since the last ask: the row may leave at its miss.
     pub fn missed(&mut self) -> bool {
         std::mem::take(&mut self.missable)

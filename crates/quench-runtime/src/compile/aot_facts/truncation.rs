@@ -59,7 +59,15 @@ fn integral(instruction: WideInstruction) -> bool {
 fn truncates(instruction: WideInstruction) -> bool {
     matches!(
         Operation::<u64, ()>::decode_completed(instruction, crate::staged::DecodeContext::EMPTY),
-        Some((Operation::Number(NumberOperation::Bitwise(_)), _))
+        Some((
+            Operation::Number(NumberOperation::Bitwise(
+                crate::staged::numeric::BitwiseOperation {
+                    mode: crate::staged::numeric::ArithmeticMode::Canonical,
+                    ..
+                }
+            )),
+            _
+        ))
     )
 }
 

@@ -49,11 +49,15 @@ impl ElementFacts {
     /// The object has been used as a prototype (`Object::mark_as_prototype`): a change to its
     /// elements retires its dependents' proofs, which a native store does not.
     pub(crate) const PROTOTYPE: u8 = crate::staged::object_encoding::PROTOTYPE_FACT;
+    /// Readers hold the object's values (`Object::observes_value_writes`): a prototype's, a read
+    /// global object's. Set once, with the reader's subject.
+    pub(crate) const OBSERVED_VALUES: u8 = crate::staged::object_encoding::OBSERVED_VALUES_FACT;
     /// The facts that keep elements from being ordinary and dense.
     pub(crate) const NOT_ORDINARY: u8 =
         Self::INDEXED_DESCRIPTORS | Self::LENGTH_DESCRIPTOR | Self::SPARSE_ELEMENTS;
     /// Every defined bit.
-    pub(crate) const ALL: u8 = Self::NOT_ORDINARY | Self::SIDE_DESCRIPTORS | Self::PROTOTYPE;
+    pub(crate) const ALL: u8 =
+        Self::NOT_ORDINARY | Self::SIDE_DESCRIPTORS | Self::PROTOTYPE | Self::OBSERVED_VALUES;
 
     #[inline]
     pub(crate) fn has(self, bit: u8) -> bool {

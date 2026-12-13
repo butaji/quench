@@ -62,7 +62,6 @@ mod substitution;
 mod symbol_match;
 mod symbol_replace;
 mod symbol_split;
-use matcher_cache::LAZY_MATCHERS;
 pub(super) use matcher_cache::RegExpMatcherCache;
 use source_text::{escape_regexp_source, regexp_parser_source};
 const REGEXP_ESCAPE: u16 = b'\\' as u16;

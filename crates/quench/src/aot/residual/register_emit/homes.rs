@@ -38,6 +38,8 @@ pub(super) struct Registers<'v> {
     pub(super) null_zero: bool,
     /// Whether the step is arithmetic that reads a text the build holds as its Number (`ops::reads_text_as_number`).
     pub(super) text_numbers: bool,
+    /// Whether the step reads an `undefined` operand as its Number, NaN (`Emitter::undefined_nan`).
+    pub(super) undefined_nan: bool,
 }
 
 /// The word of the Number StringToNumber reads `text` as (`ops::text_number`): an int32's, else a binary64's.
@@ -67,6 +69,7 @@ impl Registers<'_> {
             }
             Val::Null => Some((code::constant(builder, self.pointer, 0), Rep::Word)),
             Val::Text(text) if self.text_numbers => text_number_word(builder, &text.get()),
+            Val::Undefined if self.undefined_nan => Some((code::number(builder, f64::NAN), Rep::Float64)),
             Val::Undefined => {
                 let word = if self.loose { 0 } else { UNDEFINED_WORD };
                 Some((code::constant(builder, self.pointer, word), Rep::Word))

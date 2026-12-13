@@ -21,12 +21,17 @@ pub(super) fn bitwise_value<S: NumericStage, F: ArithFrame<S>>(
         left,
         right,
         operation,
+        mode,
     } = op;
     let miss = frame.miss();
-    let Some(left) = bitwise_word(stage, frame, left, miss).map(Int32::word) else {
+    let read = match mode {
+        ArithmeticMode::Canonical => bitwise_word::<S, F>,
+        ArithmeticMode::Exact => exact_bitwise_word::<S, F>,
+    };
+    let Some(left) = read(stage, frame, left, miss).map(Int32::word) else {
         return Step::Unresolved;
     };
-    let Some(right) = bitwise_word(stage, frame, right, miss).map(Int32::word) else {
+    let Some(right) = read(stage, frame, right, miss).map(Int32::word) else {
         return Step::Unresolved;
     };
     if operation == NumberBitwise::ShiftRightUnsigned

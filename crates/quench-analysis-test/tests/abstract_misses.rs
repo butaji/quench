@@ -40,6 +40,7 @@ fn bitwise(operation: NumberBitwise) -> NumberOperation {
         left: Operand::register(LEFT),
         right: Operand::register(RIGHT),
         operation,
+        mode: quench_runtime::staged::numeric::ArithmeticMode::Canonical,
     })
 }
 
@@ -95,7 +96,9 @@ fn a_negation_of_a_range_across_zero_keeps_it_signed() {
 
 #[test]
 fn a_sum_across_zero_never_overflows() {
-    use quench_runtime::staged::numeric::{ArithmeticMode, ArithmeticOperation, NegativeZero, Overflow};
+    use quench_runtime::staged::numeric::{
+        ArithmeticMode, ArithmeticOperation, NegativeZero, Overflow,
+    };
     use quench_runtime::vm::operations::NumberArithmetic;
     let add = NumberOperation::Arithmetic(ArithmeticOperation {
         destination: RESULT,

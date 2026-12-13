@@ -9,13 +9,13 @@ impl Vm {
     /// cannot change. A proof for the RegExp's shape while the prototype's cell holds names the
     /// slot to read (`RegExpExecProof`).
     pub(super) fn regexp_builtin_exec_matcher(
-        &self,
+        &mut self,
         regexp: Value,
     ) -> Option<Rc<quench_regexp::Regex>> {
         let Some(Cell::RegExp { meta, .. }) = self.heap.get(regexp) else {
             return None;
         };
-        let matcher = Self::regexp_matcher(meta).ok()?;
+        let matcher = Self::regexp_matcher(&mut self.regexp.matchers, meta).ok()?;
         self.regexp_exec_is_builtin(regexp).then_some(matcher)
     }
 
@@ -84,7 +84,7 @@ impl Vm {
     > {
         match self.heap.get(this) {
             Some(Cell::RegExp { meta, .. }) => Ok((
-                Self::regexp_matcher(meta)?,
+                Self::regexp_matcher(&mut self.regexp.matchers, meta)?,
                 meta.flags,
                 meta.legacy_constructor,
             )),

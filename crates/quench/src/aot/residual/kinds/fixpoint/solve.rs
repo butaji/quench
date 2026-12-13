@@ -384,12 +384,7 @@ impl<'a, 'o> Solver<'a, 'o> {
             crate::aot::residual::stdin_lines::unrouted(function, code, &states)
                 .map_err(|reason| format!("{reason} (function {})", cx.function))?;
         }
-        let state_unions = crate::aot::residual::union::last_distinct(
-            states
-                .values()
-                .filter_map(crate::aot::residual::union::array_union)
-                .collect(),
-        );
+        let state_unions = live_unions(&cx, code, &states);
         Ok(FunctionKinds {
             params: current.params.clone(),
             this: current.this,
@@ -405,6 +400,31 @@ impl<'a, 'o> Solver<'a, 'o> {
             state_unions,
         })
     }
+}
+
+/// The unions of arrays the function's states hold where a later read may see them: a register no path reads before
+/// writing it again (a temporary reused for two arrays, joined at a loop head) links no arrays (`union::link_arrays`).
+fn live_unions(
+    cx: &Context<'_>,
+    code: &[WideInstruction],
+    states: &crate::aot::residual::states::States,
+) -> Vec<std::rc::Rc<[(u32, u32)]>> {
+    let live = |pc: usize, slot: usize| match quench_runtime::bytecode::Register::try_from(slot) {
+        Ok(register) if slot < cx.registers => {
+            !crate::aot::residual::split_fold::dead_at(cx.program, code, pc, register)
+        }
+        _ => true,
+    };
+    let mut unions = Vec::new();
+    for (pc, state) in states.iter().enumerate() {
+        for (slot, kind) in state.iter().flat_map(|state| state.iter().enumerate()) {
+            match crate::aot::residual::union::array_union(kind) {
+                Some(sites) if live(pc, slot) => unions.push(sites),
+                _ => {}
+            }
+        }
+    }
+    crate::aot::residual::union::last_distinct(unions)
 }
 
 /// The slot a handler stores the thrown value in: a register, or a local past the registers.
