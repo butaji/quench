@@ -33,7 +33,7 @@ use crate::compiled::exit_protocol::{ExitTable, RegionRun};
 use crate::compiled::base_body::image_body;
 use crate::compiled::lane_facts::bind_callees as bind_region_callees;
 use crate::compiled::osr_compile::{
-    CallCode, LoopCompile, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart,
+    CallCode, LoopCompile, OsrCompile, PendingOsrRegion, RegionCalls, RegionStart,
     start_osr_region,
 };
 use quench_runtime::typed_ir;

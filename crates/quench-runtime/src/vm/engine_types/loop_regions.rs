@@ -217,33 +217,9 @@ pub struct LoopTier {
     /// Runs in a row that left inside the loop before its first backward edge (`LoopTier::weigh_run`): code that
     /// pays its entry for no iteration, whose site gives up its native code past `widen_after_leaves` of them.
     pub fruitless: u16,
-    /// Whether the current code (or the compile under way) is a b-jit region the default mode
-    /// picked (`loop_model::base_region`), which moves to u-jit once its iterations repay that
-    /// compile (`promote`).
-    pub base: bool,
-    /// The iterations at which a b-jit region is due to move to u-jit (`loop_model::promotion_taken`),
-    /// where the default mode picked b-jit for the region; none where u-jit never gets ahead.
-    pub promote_at: Option<u64>,
-    /// Whether the site moves from its b-jit region to u-jit (`promote`): the stencil code runs
-    /// until the u-jit region publishes in its place.
-    pub promoting: bool,
     /// The entries up to which the site is known to repay its native code (`LoopSite::settle`):
     /// the iterations only add, so until the entries pass this count the check is not due.
     pub settle_at: u64,
-    /// The current code's native runs and those that left inside the loop: what the u-jit region a
-    /// promotion publishes is measured against (`LoopTier::weigh_run`).
-    pub tier_runs: u32,
-    pub tier_left: u32,
-    /// The current code's entries its guards declined, which ran no iteration (`LoopTier::weigh_declines`).
-    pub tier_declined: u32,
-    /// The b-jit region's share of runs that left, per mille, measured when the u-jit region took its
-    /// place; none before a promotion publishes.
-    pub base_left_permille: Option<u32>,
-    /// Whether the u-jit region left more often than the b-jit region it replaced: the site keeps the
-    /// b-jit region from then on (`loop_model::base_region` is not asked again).
-    pub demoted: bool,
-    /// Whether BaseJIT declined the site's b-jit region in the default mode: the site compiles u-jit regions only.
-    pub stencil_declined: bool,
 }
 
 /// A loop a region runs itself (`VectorRegion::looping`): its closing jump's comparison of

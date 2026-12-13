@@ -28,7 +28,6 @@ impl LoopTier {
     /// Weighs a run that took `backedges` backward edges; `left` where it left inside the loop rather than at its
     /// exit. Runs that each leave before their first backward edge, `widen_after_leaves` in a row, pay their entry
     /// for nothing: the code goes and the site compiles no more, so its backward jump stays the interpreter's.
-    /// A run that keeps the code may move it to u-jit (`promote`).
     pub(crate) fn weigh_run(&mut self, tiers: &Tiers, backedges: u64, left: bool) {
         self.runs = self.runs.saturating_add(1);
         // A run does not clear `entry_misses`: a site whose published code misses its entry guard and then
@@ -40,82 +39,12 @@ impl LoopTier {
         } else {
             0
         };
-        self.tier_runs = self.tier_runs.saturating_add(1);
-        self.tier_left = self.tier_left.saturating_add(u32::from(left));
-        self.demote_if_worse(tiers);
         if self.fruitless >= tiers.loops.widen_after_leaves {
             self.compilations = tiers.loops.max_compilations;
             if let Some(code) = self.code.take() {
                 code.retire();
             }
         }
-        self.promote(tiers);
-    }
-
-    /// Measured: the u-jit region leaves more often than the b-jit region it replaced (`demotes`), so
-    /// each of its runs pays more exits than its code saves. The site goes back to b-jit for good.
-    fn demote_if_worse(&mut self, tiers: &Tiers) {
-        if self.demotes(tiers) {
-            self.demote();
-        }
-    }
-
-    /// The site goes back to its b-jit region for good: the current code retires.
-    fn demote(&mut self) {
-        self.demoted = true;
-        self.base = true;
-        self.promote_at = None;
-        if let Some(code) = self.code.take() {
-            code.retire();
-        }
-    }
-
-    /// The run share that left inside the loop, per mille, of the current code's runs.
-    fn left_permille(&self) -> u32 {
-        (u64::from(self.tier_left) * quench_runtime::vm::tier_policy::PER_MILLE
-            / u64::from(self.tier_runs.max(1))) as u32
-    }
-
-    /// Whether the u-jit region a promotion published has left more often than the b-jit region it
-    /// replaced (`base_left_permille`), over a window of `loops.warmup_taken` runs, where a compilation remains.
-    fn demotes(&self, tiers: &Tiers) -> bool {
-        let Some(base) = self.base_left_permille else {
-            return false;
-        };
-        !self.base
-            && !self.demoted
-            && self.compilations < tiers.loops.max_compilations
-            && self.tier_runs >= tiers.loops.warmup_taken
-            && self.left_permille() > base
-    }
-
-    /// Moves a b-jit region the default mode picked to u-jit once the loop's iterations reach
-    /// `promote_at` (`loop_model::promotion_taken`): the stencil code goes, and the next entry compiles
-    /// the u-jit region, where a compilation remains.
-    pub(crate) fn promote(&mut self, tiers: &Tiers) {
-        let due = self.promote_at.is_some_and(|at| self.iterations >= at);
-        if !self.base || self.compilations >= tiers.loops.max_compilations || !due {
-            return;
-        }
-        // The stencil code keeps running while the u-jit region compiles (`promoting`): the
-        // entry that finds it ready publishes it in the stencil code's place.
-        self.base = false;
-        self.promoting = true;
-    }
-
-    /// The backward edges a run of the current code may take before it leaves to move to u-jit
-    /// (`LoopEntry::set_backedge_budget`): for a b-jit region the default mode picked, the
-    /// iterations left until the u-jit region is ahead of it; none otherwise.
-    pub(crate) fn backedge_budget(&self, tiers: &Tiers) -> Option<u64> {
-        if !self.base || self.compilations >= tiers.loops.max_compilations {
-            return None;
-        }
-        self.promote_at.map(|at| at.saturating_sub(self.iterations))
-    }
-
-    /// Whether the u-jit region of a promoted site is still to start compiling.
-    pub(crate) fn promotion_due(&self) -> bool {
-        self.promoting && self.pending.is_none()
     }
 
     /// Counts an entry the published code's guards declined: past `widen_after_leaves` over the code's life,
@@ -144,21 +73,8 @@ impl LoopTier {
         retires
     }
 
-    pub(crate) fn weigh_declines(&mut self, tiers: &Tiers, declines: u32) {
+    pub(crate) fn weigh_declines(&mut self, declines: u32) {
         self.declined = self.declined.saturating_add(declines);
-        self.tier_declined = self.tier_declined.saturating_add(declines);
-        // A u-jit region whose every entry declined, over the window a promoted one is measured on,
-        // ran nothing its code was for: the site takes the b-jit region (richards' schedule loop
-        // declined each entry of its u-jit region and ran interpreted from then on).
-        if !self.base
-            && !self.demoted
-            && !self.stencil_declined
-            && self.tier_runs == 0
-            && self.tier_declined >= tiers.loops.warmup_taken
-            && self.compilations < tiers.loops.max_compilations
-        {
-            self.demote();
-        }
     }
 
     /// The entries made, native runs and declined ones, and the iterations the runs took.
@@ -328,7 +244,7 @@ impl LoopTier {
                 // A region that lowered no code (it is lowered off the loop's thread) or whose
                 // code failed retires the site, as one declined at the start does.
                 self.compilations = site.tiers.loops.max_compilations;
-                self.promoting = false;
+
                 if !self.is_published() {
                     site.entering.set(false);
                 }
@@ -360,9 +276,9 @@ impl LoopTier {
         self.wait = 0;
         if self.pending.is_none() {
             self.compilations = site.tiers.loops.max_compilations;
-            self.promoting = false;
+
             // A declined or failed region retires the site now: later entries build no entry
-            // record. A promoted site keeps entering the stencil code it has.
+            // record.
             if !self.is_published() {
                 site.entering.set(false);
             }
@@ -372,16 +288,9 @@ impl LoopTier {
 
     /// Publishes `region` while the facts its code names hold (`ProgramStore::publish_region`).
     fn publish(&mut self, vm: &mut Vm, region: crate::compiled::CompiledOsrRegion) {
-        // A promoted site's stencil code goes as the u-jit region takes its place.
         if let Some(replaced) = self.code.take() {
             replaced.retire();
         }
-        // The b-jit region's measured exits, which the u-jit region taking its place is held to (`demotes`).
-        if self.promoting {
-            self.base_left_permille = Some(self.left_permille());
-        }
-        (self.tier_runs, self.tier_left, self.tier_declined) = (0, 0, 0);
-        self.promoting = false;
         self.code = Some({
             let (mut facts, programs) = vm.fact_watch();
             programs.publish_region(region, &mut facts)
@@ -401,14 +310,14 @@ pub(crate) fn method_call_region_in_lane(
 ) -> Option<LoopRegion> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let (function_index, function, decoded, constants) = loop_function_in_lane(cx, code)?;
+    let (function_index, function, decoded) = loop_function_in_lane(cx, code)?;
     // The lane run owns the VM here.
     let machine = unsafe { vm(cx) };
     let natives = inline_native_calls(machine, code, function_index, &decoded);
     crate::compiled::analyze_osr_region_detailed(
         function,
         &decoded,
-        &constants,
+        machine.programs.constants(unsafe { (*cx).program }),
         &code.field_sites,
         code.shared_register_root_masks(function_index),
         site.header,

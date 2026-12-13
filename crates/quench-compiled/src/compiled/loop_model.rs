@@ -79,12 +79,7 @@ fn spare_ns(priors: &Priors, loops: &Loops, span: u64, entries: u64, iterations:
 /// The further entries the loop's native code repays after `entries` and `iterations`, each
 /// costing one region entry from the spare (`spare_ns`), or `None` where the entries already cost
 /// more. Iterations only add, so until the entries pass this count the site keeps entering.
-pub fn repaid_entries(
-    tiers: &Tiers,
-    span: u64,
-    entries: u64,
-    iterations: u64,
-) -> Option<u64> {
+pub fn repaid_entries(tiers: &Tiers, span: u64, entries: u64, iterations: u64) -> Option<u64> {
     let spare = u64::try_from(spare_ns(
         &tiers.priors,
         &tiers.loops,
@@ -141,7 +136,7 @@ pub fn body_taken(tiers: &Tiers, span: u64, ir: usize, unplanned: bool) -> u64 {
     }
     let priors = &tiers.priors;
     let plan = if unplanned { priors.plan_ns_per_ir } else { 0 };
-    // The compile charged whole, as `promotion_taken`'s, against what an iteration saves over the tier below: the
+    // The compile charged whole against what an iteration saves over the tier below: the
     // b-jit region where the default mode runs one, the interpreter otherwise (TOD-2194).
     let outlay = priors.region_entry_ns
         + super::tier_model::outlay_ns(ir, plan, priors.compile_ns_per_ir, PER_MILLE);
@@ -163,34 +158,3 @@ pub fn body_taken(tiers: &Tiers, span: u64, ir: usize, unplanned: bool) -> u64 {
 fn base_saved_per_iteration(priors: &Priors, span: u64) -> u64 {
     interpreted_ns(priors.interpreter_ns, span, priors.base_body_share)
 }
-
-/// Whether a loop `span` bytecodes long whose regions took `native` iterations compiles to a b-jit
-/// region (stencils) rather than a u-jit one: under `--b-jit` always, under
-/// `--u-jit`/`--q-jit` never. In the default mode the b-jit region is the loop's first tier, by
-/// construction, so the default never costs more than b-jit: the loop takes u-jit only once its
-/// native iterations reach the point where the u-jit compile is repaid over the stencil region
-/// (`promotion_taken`), counted in compiled code, not guessed from the interpreter's jumps.
-pub fn base_region(tiers: &Tiers, span: u64, native: u64) -> bool {
-    let _ = (tiers, span, native);
-    true
-}
-
-/// The fewest iterations in all after which a u-jit region of a loop `span` bytecodes long is
-/// ahead of its b-jit region (`ultra_ahead_of_base`), or `None` where it never is.
-pub fn promotion_taken(tiers: &Tiers, span: u64) -> Option<u64> {
-    let priors = &tiers.priors;
-    let gain = saved_per_iteration(priors, span)
-        .checked_sub(base_saved_per_iteration(priors, span))
-        .filter(|gain| *gain > 0)?;
-    // The b-jit region already runs, so the u-jit compile is all extra work, charged whole whichever thread runs it
-    // (TOD-2194: savings over the remaining runs against the whole compile), not at the second core's wall share.
-    // Its IR is the region compiles' measured ratio over the span (`lane_facts::measured_ir_per_bytecode`).
-    let outlay = span
-        .saturating_mul(super::lane_facts::measured_ir_per_bytecode(
-            &tiers.loops,
-            super::lane_facts::Lowers::Region,
-        ))
-        .saturating_mul(priors.compile_ns_per_ir);
-    Some((outlay / gain + 1).saturating_mul(priors.remaining_divisor))
-}
-

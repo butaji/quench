@@ -27,7 +27,7 @@ struct LoopFacts {
 impl LoopFacts {
     /// The facts `input`'s region and program hold at the start of its compile.
     fn of(input: &mut LoopCompile<'_>) -> Self {
-        let globals = (input.base && input.region.inlining.is_none() && input.stores).then(|| {
+        let globals = (input.region.inlining.is_none() && input.stores).then(|| {
             (input.global_reads)(
                 &loop_unit(input.program.function(input.function_id as usize)),
                 GlobalTable::Base,
@@ -40,31 +40,29 @@ impl LoopFacts {
             globals,
             fields,
             shapes: loop_shapes(input.region, input.observation),
-            constants: loop_constants(input.program, input.online.take()),
+            constants: loop_constants(input.program),
         }
     }
 }
 
 /// The constants a non-Number `LoadConst` row writes as they are (`base_region::decode::value_row`):
-/// the VM's own where the compile has them, else the immediates alone.
-fn loop_constants(
-    program: &ResidualProgram,
-    online: Option<OsrOnline>,
-) -> Vec<quench_runtime::value::Value> {
-    online.map(|online| online.constants).unwrap_or_else(|| {
-        program
-            .constants
-            .iter()
-            .map(|constant| {
-                super::super::facts::immediate(constant)
-                    .unwrap_or(quench_runtime::value::Value::DELETED)
-            })
-            .collect()
-    })
+/// only immediate constants are valid without a runtime dependency.
+fn loop_constants(program: &ResidualProgram) -> Vec<quench_runtime::value::Value> {
+    program
+        .constants
+        .iter()
+        .map(|constant| {
+            super::super::facts::immediate(constant)
+                .unwrap_or(quench_runtime::value::Value::DELETED)
+        })
+        .collect()
 }
 
 /// Builds BaseJIT's `Known` facts over `facts` and runs `fast_pending` on them.
-fn known_pending(mut input: LoopCompile<'_>, facts: LoopFacts) -> Result<PendingOsrRegion, Refusal> {
+fn known_pending(
+    mut input: LoopCompile<'_>,
+    facts: LoopFacts,
+) -> Result<PendingOsrRegion, Refusal> {
     let reads = field_reads(&facts.fields);
     let filled = |site: u16| !reads(site).is_empty();
     let stored = input.stores;
@@ -96,7 +94,6 @@ fn known_pending(mut input: LoopCompile<'_>, facts: LoopFacts) -> Result<Pending
         input.observation,
         input.helpers,
         (input.function_id, input.calls, facts.invalidation),
-        input.base,
     )
 }
 
@@ -124,9 +121,8 @@ fn fast_pending(
     observation: &Observation,
     helpers: LaneHelpers,
     (function, calls, invalidation): (u32, RegionCalls, Invalidation),
-    base: bool,
 ) -> Result<PendingOsrRegion, Refusal> {
-    if !base || region.inlining.is_some() {
+    if region.inlining.is_some() {
         return Err(Refusal::NoTier);
     }
     let registers = known.program.function(function as usize).registers;

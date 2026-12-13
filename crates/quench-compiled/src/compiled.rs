@@ -108,7 +108,7 @@ pub use lane_facts::bind_callees as bind_region_callees;
 #[cfg(feature = "jit")]
 pub use osr_compile::loop_pending;
 pub use osr_compile::{
-    CallCode, LoopCompile, OsrCompile, OsrOnline, PendingOsrRegion, RegionCalls, RegionStart,
+    CallCode, LoopCompile, OsrCompile, PendingOsrRegion, RegionCalls, RegionStart,
     start_osr_region,
 };
 use quench_runtime::typed_ir;
