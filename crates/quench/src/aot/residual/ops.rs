@@ -4,7 +4,7 @@ use super::builtins;
 use super::heap::Facts;
 use super::integral;
 use super::kinds::{
-    Bound, Context, Cut, Intrinsic, Piece, RANK_INT32, RANK_NUMBER, Val, constant, operand,
+    Argc, Bound, Context, Cut, Intrinsic, Piece, RANK_INT32, RANK_NUMBER, Val, constant, operand,
     register,
 };
 use super::reals;
@@ -63,10 +63,6 @@ pub(super) use keys::{Keyed, keyed};
 #[path = "ops/narrow.rs"]
 mod narrow;
 pub(super) use narrow::*;
-#[path = "ops/arguments.rs"]
-mod arguments;
-pub(super) use arguments::forwarding_call;
-use arguments::*;
 #[path = "ops/operators.rs"]
 mod operators;
 #[path = "ops/rows.rs"]

@@ -341,6 +341,7 @@ miss_reasons! {
     Form => "form",
     NoScriptCalls => "no-script-calls",
     CallConstructing => "call:constructing",
+    WithScope => "with-scope",
     CallReturningNotAdmitted => "call:returning-not-admitted",
     Receiver => "receiver",
     Callee => "callee",
