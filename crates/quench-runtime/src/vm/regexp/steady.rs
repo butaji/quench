@@ -183,7 +183,8 @@ impl Vm {
             let Some(Cell::RegExp { meta, .. }) = self.heap.get(receiver) else {
                 unreachable!("a steady call's receiver is a RegExp");
             };
-            let (owner, matcher) = (meta.legacy_constructor, Self::regexp_matcher(meta)?);
+            let owner = meta.legacy_constructor;
+            let matcher = Self::regexp_matcher(&mut self.regexp.matchers, meta)?;
             self.record_regexp_legacy_pending(owner, input, matcher, matched.range.start);
             return Ok(Value::UNDEFINED);
         }

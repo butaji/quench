@@ -175,8 +175,7 @@ impl Vm {
         // transition and cache flush.
         if !keeps_shape {
             self.mark_object_dictionary(target, DictionaryTrigger::PrototypeUse);
-            self.invalidate_field_caches();
-            self.invalidate_method_caches();
+            self.invalidate_site_caches();
         }
         if (!keeps_shape
             || self
