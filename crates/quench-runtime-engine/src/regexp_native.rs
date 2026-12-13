@@ -4,7 +4,7 @@
 use crate::compiled::CodeMemory;
 use crate::compiled::admission::CompiledUnit;
 use crate::compiled::emit_machine::raw;
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, MemFlagsData, types};
 use cranelift_codegen::isa::TargetIsa;
 use quench_regexp::backtrack::native::{
@@ -21,7 +21,7 @@ use std::task::Poll;
 /// after `native_runs`, each where the mode runs it (`compiler`).
 /// Without the JIT's routes (`jit_routes`) no program compiles.
 pub(crate) fn enable(enabled: bool, runs: (u32, u32)) {
-    match crate::jit_routes::jit() {
+    match crate::compiled::jit_route_table::jit() {
         Some(routes) => (routes.regexp)(enabled, runs),
         None => quench_regexp::backtrack::native::enable_native_search(false),
     }

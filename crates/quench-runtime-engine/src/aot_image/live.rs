@@ -20,7 +20,7 @@ use super::{
 };
 use crate::compiled::{CodeMemory, LaneHelper};
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::code_dependencies::Invalidation;

@@ -69,7 +69,7 @@ impl Vm {
         work: LaneBodyStart<'_>,
         entry: Option<u32>,
     ) -> LaneBodyOutcome {
-        if crate::jit_routes::jit().is_none() {
+        if crate::compiled::jit_route_table::jit().is_none() {
             return LaneBodyOutcome::Declined;
         }
         // A refusal noted while the body plans happened in this function (`quench_runtime::fallback`).

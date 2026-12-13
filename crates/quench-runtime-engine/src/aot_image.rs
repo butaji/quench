@@ -18,7 +18,7 @@
 //! address of the compiling process reaches the image.
 
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 #[path = "aot_image/base.rs"]
 pub(crate) mod base;
 #[path = "aot_image/bound.rs"]

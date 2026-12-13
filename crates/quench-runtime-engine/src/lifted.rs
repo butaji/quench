@@ -3,9 +3,9 @@
 #[cfg(feature = "jit")]
 use crate::aot_image::{self, ImageTarget};
 #[allow(unused_imports)]
-use crate::engine_prelude::*;
+use crate::compiled_prelude::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::vm::engine_types::{AheadImages, LaneBody, LaneView};
 
 #[quench_macros::ext(AheadImagesLifted160)]
@@ -69,7 +69,10 @@ impl LaneView {
         self.clear_name_hints();
         for site in &self.loops {
             let tier = site.tier.borrow();
-            tier.retire_named_shapes();
+            // A compile under way names shape ids, which the compaction renumbers.
+            if let Some(pending) = &tier.pending {
+                crate::compiled::pending_osr_ref(&**pending).retire_named_shapes();
+            }
             if let Some(publication) = &tier.code
                 && publication
                     .lease()

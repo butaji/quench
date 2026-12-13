@@ -14,7 +14,7 @@
 
 use super::{AotImage, unbound_callee};
 use crate::compiled::{DirectCallee, tier_policy::POLYMORPHISM};
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_bjit::call_record::CallRecord;
 use quench_runtime::folded_roots::RootedCode;
 use quench_runtime::vm::pinned::Pinned;
@@ -173,8 +173,8 @@ unsafe fn write_record(
             captures: direct.capture_word(),
             global_this: direct.sloppy.map_or(0, quench_runtime::Value::to_bits),
             descriptor,
-            env: direct.target.context_words().0,
-            capture: direct.target.context_words().1,
+            env: crate::compiled::lane_interface::target_context_words(&direct.target).0,
+            capture: crate::compiled::lane_interface::target_context_words(&direct.target).1,
             ..*record
         };
         (*record).callee = identity;

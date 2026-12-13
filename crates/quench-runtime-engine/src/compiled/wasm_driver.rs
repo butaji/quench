@@ -103,7 +103,7 @@ impl Vm {
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
         // Without the JIT's routes (`jit_routes`) the program runs in the interpreter.
-        (crate::jit_routes::jit()?.wasm)(
+        (crate::compiled::jit_route_table::jit()?.wasm)(
             self,
             program,
             env,

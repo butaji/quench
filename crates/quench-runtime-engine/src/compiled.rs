@@ -68,6 +68,9 @@ pub(crate) fn decoded_completed(
     .map(|(operation, _)| operation)
 }
 
+/// The JIT's compile routes the compiled tiers take, installed by `jit_routes`.
+#[path = "compiled/jit_route_table.rs"]
+pub(crate) mod jit_route_table;
 /// Plain data the lane and the compiled tiers both speak, owned below both.
 #[path = "compiled/lane_types.rs"]
 pub(crate) mod lane_types;

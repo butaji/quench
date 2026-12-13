@@ -152,7 +152,7 @@ pub(crate) struct LoopCompile<'a> {
 /// no code (a typed plan hoisting no view would leave at an access), or without the JIT's routes
 /// (`jit_routes`).
 pub(crate) fn start_osr_region(compile: LoopCompile<'_>) -> Option<PendingOsrRegion> {
-    (crate::jit_routes::jit()?.region)(compile)
+    (crate::compiled::jit_route_table::jit()?.region)(compile)
 }
 
 /// `start_osr_region`'s route, which `jit_routes` installs.
