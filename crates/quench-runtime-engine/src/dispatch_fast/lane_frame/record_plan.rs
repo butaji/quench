@@ -276,6 +276,18 @@ impl RecordPlan {
         }
     }
 
+    /// The store into the own fields of an array whose layout id is `layout` (`StorePlan::Cell`): the
+    /// receiver's object part reached through the VM (`other`), as the cell read reaches it.
+    #[inline(always)]
+    pub(crate) fn cell_store(layout: u32, slot: u16, records: u64, heap: *const Vm) -> Self {
+        let store = quench_runtime::staged::property::StorePlan::Cell { id: layout, slot };
+        Self {
+            store: Some(store),
+            other: Some(heap),
+            ..Self::own_store(layout, slot, records)
+        }
+    }
+
     /// The store the hint `(layout, slot)` and the site's polymorphic entries prove
     /// (`StorePlan::Polymorphic`).
     #[inline(always)]

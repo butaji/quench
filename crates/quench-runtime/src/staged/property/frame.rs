@@ -284,6 +284,20 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// The barrier of a store of `value` into the own fields of `object`, a receiver outside the
+    /// object records (`StorePlan::Cell`): `None` where the store logs, which leaves at the miss
+    /// edge.
+    #[inline]
+    fn cell_store_gate(
+        &mut self,
+        _stage: &mut S,
+        _object: S::Word,
+        _value: S::Word,
+        _miss: S::Miss,
+    ) -> Option<()> {
+        None
+    }
+
     /// The store of `value` into `object` through the record's own hint `(id, slot)`, in a
     /// tracked store (`narrow` false) or a narrow one (`narrow`) (`StorePlan::Hinted`); `None`
     /// where the VM declines, which leaves to the plan's join.

@@ -213,6 +213,11 @@ pub(crate) const NARROW_SITE: u8 = own_site(false, OWN_FORMS.len() + 22);
 /// the untracked own store (`StorePlan::Hinted`, `hinted_primary_field_store_hit::<true>`).
 pub(crate) const TRACKED_SITE: u8 = own_site(false, OWN_FORMS.len() + 23);
 
+/// The site fact of a named store into the own fields of an array (`StorePlan::Cell`), as a Lua
+/// table with named keys keeps them: the layout guard, the array's barrier and the slot store in
+/// the row. A store instance (`store_formed_site`): a refusal retires it to the plain row.
+pub(crate) const CELL_STORE_SITE: u8 = own_site(false, OWN_FORMS.len() + 26);
+
 /// The site fact of a named store past one shape (`StorePlan::Polymorphic`): the record's hint,
 /// the site's polymorphic entries, then the proved add, all inside the row; a refusal takes
 /// `GENERAL_SITE`'s activation path.

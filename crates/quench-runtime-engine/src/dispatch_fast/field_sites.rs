@@ -142,6 +142,7 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
         || site == own_site(true, STORE_EXTRAS)
         || site == own_site(false, STORE_EXTRAS_INLINE)
         || site == own_site(true, STORE_EXTRAS_INLINE)
+        || site == CELL_STORE_SITE
 }
 
 /// The store row of opcode `OP` at the instance of the storage form `form` (`own_form_index`): the flat run's
