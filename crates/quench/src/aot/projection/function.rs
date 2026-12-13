@@ -11,7 +11,7 @@ use quench_runtime::bytecode::{
     Op, Operand, Register, WideInstruction, falls_into_next, for_each_instruction_successor,
 };
 use quench_runtime::staged::abstract_flow::Solved;
-use quench_runtime::staged::{Arguments, Callee, Invocation};
+use quench_runtime::staged::{self, Arguments, Callee, DecodeContext, Invocation};
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
 /// it returns; with the representation each register keeps over the whole function.
@@ -39,6 +39,7 @@ fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Option<Rep>>, String> {
     let solved = solved(module, index)?;
     let mut reps = vec![None; usize::from(function.registers)];
     let code: Vec<WideInstruction> = function.instructions().collect();
+    let hosts = host_paths(module.program, &code);
     for (pc, instruction) in code.iter().enumerate() {
         if solved.before.get(pc).is_none_or(Option::is_none) {
             continue;
@@ -46,7 +47,10 @@ fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Option<Rep>>, String> {
         let Some(register) = instruction.defined_register() else {
             continue;
         };
-        let mut defined = None;
+        if hosts[pc].is_some() {
+            continue;
+        }
+        let mut defined = instruction.split_return().1.then_some(solved.returned);
         for_each_instruction_successor(pc, *instruction, |successor| {
             if let Some(Some(after)) = solved.before.get(successor) {
                 defined = Some(after.slots[usize::from(register)]);
@@ -54,14 +58,16 @@ fn reps(module: &Module<'_>, index: u32) -> Result<Vec<Option<Rep>>, String> {
         });
         if let Some(slot) = defined {
             let at = usize::from(register);
-            reps[at] = homes::join(reps[at], homes::rep_of(slot).map_err(|why| format!("pc {pc}: {why}"))?)?;
+            let op = Op::NAMES[instruction.op() as usize];
+            let rep = homes::rep_of(module.stage, slot).map_err(|why| format!("pc {pc} {op}: {why}"))?;
+            reps[at] = homes::join(reps[at], rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
         }
     }
     if index != module.entry {
         if let Some(Some(entry)) = solved.before.first() {
             for (_, home) in quench_runtime::bytecode::unfold::parameter_homes(function) {
                 let at = usize::from(home);
-                reps[at] = homes::join(reps[at], homes::rep_of(entry.slots[at])?)?;
+                reps[at] = homes::join(reps[at], homes::rep_of(module.stage, entry.slots[at])?)?;
             }
         }
     }
@@ -91,7 +97,7 @@ pub(super) fn signature(module: &Module<'_>, index: u32) -> Result<Signature, St
         .iter()
         .filter_map(|&(_, home)| reps[usize::from(home)].and_then(homes::machine))
         .collect();
-    let returned = homes::rep_of(solved(module, index)?.returned)?;
+    let returned = homes::rep_of(module.stage, solved(module, index)?.returned)?;
     let returns = returned.and_then(homes::machine).into_iter().collect();
     Ok(Signature {
         params,
@@ -132,8 +138,10 @@ struct Definer<'m, 'b, 'f> {
     signature: Signature,
     vars: Vec<Option<(Variable, Rep)>>,
     blocks: Vec<Option<ir::Block>>,
-    /// The registers a host name the build holds whole was read into (`console`), by register.
-    hosts: Vec<Option<u32>>,
+    /// The host value each register holds (`host_paths`), by register.
+    hosts: Vec<Option<Vec<String>>>,
+    /// The host value each instruction defines (`host_paths`), by pc.
+    host_defs: Vec<Option<Vec<String>>>,
 }
 
 /// The function `index` as a Cranelift function, defined by its rows.
@@ -170,6 +178,7 @@ pub(super) fn define(
         vars,
         blocks,
         hosts: vec![None; usize::from(module.program.function(index as usize).registers)],
+        host_defs: host_paths(module.program, &code),
     };
     definer.enter();
     definer.body(&code)?;
@@ -233,18 +242,39 @@ impl Definer<'_, '_, '_> {
         instruction: WideInstruction,
         before: &quench_runtime::staged::abstract_frame::AbstractFrame,
     ) -> Result<bool, String> {
-        if let Some(atom) = self.host_name(instruction) {
-            self.hosts[usize::from(instruction.result_register())] = Some(atom);
+        let (instruction, returning) = instruction.split_return();
+        let falls = self.step(pc, instruction, before)?;
+        if returning {
+            self.ret(instruction.result_register(), before)?;
+            return Ok(false);
+        }
+        Ok(falls)
+    }
+
+    /// The instruction at `pc`, with no return of its own, by its row: whether control falls into the next one.
+    fn step(
+        &mut self,
+        pc: usize,
+        instruction: WideInstruction,
+        before: &quench_runtime::staged::abstract_frame::AbstractFrame,
+    ) -> Result<bool, String> {
+        if let Some(path) = self.host_defs[pc].clone().filter(|path| path != &[HOST_RESULT]) {
+            self.hosts[usize::from(instruction.result_register())] = Some(path);
             return Ok(true);
+        }
+        if self.static_fold(instruction) {
+            return Ok(falls_into_next(pc, instruction));
         }
         let plans = ClosedPlans {
             generic: true,
             call: true,
+            number: self.number_plan(instruction),
             ..ClosedPlans::default()
         };
         let mut homes = Registers {
             program: self.module.program,
             vars: &self.vars,
+            reps: &self.signature.reps,
             before,
             refused: None,
         };
@@ -253,21 +283,63 @@ impl Definer<'_, '_, '_> {
         if let Some(why) = homes.refused {
             return Err(why);
         }
-        match stepped.ok_or("no closed row")? {
+        let Some(stepped) = stepped else {
+            // An instruction no row admits whose one definition the build holds whole (a closure of the program)
+            // is a Static fold: it emits nothing.
+            let held = instruction
+                .defined_register()
+                .is_some_and(|register| self.signature.reps[usize::from(register)] == Some(Rep::Static));
+            return match held {
+                true => Ok(falls_into_next(pc, instruction)),
+                false => Err(format!("no closed row ({:?})", instruction.op().staged())),
+            };
+        };
+        match stepped {
             Stepped::Value => Ok(falls_into_next(pc, instruction)),
             Stepped::Control(flow) => self.flow(pc, instruction, flow, before),
             Stepped::Call(site) => self.call(site, before),
         }
     }
 
-    /// The atom of a host name the build holds whole that `instruction` reads (`console`): it emits nothing.
-    fn host_name(&self, instruction: WideInstruction) -> Option<u32> {
-        if !quench_runtime::staged::meaning::loads_name(instruction) {
+
+    /// The Number operation a `Binary` is on its operands' facts: its int32 row where both operands and its result
+    /// are int32s (the solve proved it, so the row's overflow and `-0` guards fold on the same facts), else the
+    /// binary64 row its decode names.
+    fn number_plan(&self, instruction: WideInstruction) -> Option<quench_runtime::staged::NumberOperation> {
+        use quench_runtime::bytecode::ImmediateRole;
+        use quench_runtime::staged::numeric::{binary_operation, int32_binary_operation};
+        if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {
             return None;
         }
-        let atom = instruction.atom_index();
-        let name = self.module.program.atoms.get(atom as usize)?;
-        (name == "console").then_some(atom)
+        let (left, right) = (instruction.operand_b(), instruction.operand_c());
+        let int32 = |operand: Operand| match operand.register_index() {
+            Some(register) => self.signature.reps.get(usize::from(register)) == Some(&Some(Rep::Int32)),
+            None => homes::constant_is_int32(self.module.program, operand),
+        };
+        let destination = instruction.result_register();
+        let result = instruction
+            .defined_register()
+            .is_none_or(|register| self.signature.reps.get(usize::from(register)) == Some(&Some(Rep::Int32)));
+        let operator = instruction.binary_operator();
+        match int32(left) && int32(right) && result {
+            true => int32_binary_operation(operator, destination, left, right),
+            false => binary_operation(operator, destination, left, right),
+        }
+    }
+
+    /// Whether `instruction` is a Static fold: it only moves a value the build holds whole (a closure of the program,
+    /// a constant) into a register or an environment slot, so it emits nothing. Every read of such a slot reads the
+    /// value whole too (its fact is the join of its stores), so no store needs to happen.
+    fn static_fold(&self, instruction: WideInstruction) -> bool {
+        use quench_runtime::bytecode::Decoder;
+        let held = |register: Register| self.signature.reps.get(usize::from(register)) == Some(&Some(Rep::Static));
+        match instruction.op().staged() {
+            Some(Decoder::Call | Decoder::Property | Decoder::Element | Decoder::Generic | Decoder::Flow) | None => false,
+            Some(Decoder::Names | Decoder::Local) if instruction.defined_register().is_none() => {
+                held(instruction.register_a())
+            }
+            Some(_) => instruction.defined_register().is_some_and(held),
+        }
     }
 
     /// The control a row ends in, realized.
@@ -333,6 +405,7 @@ impl Definer<'_, '_, '_> {
         let mut homes = Registers {
             program: self.module.program,
             vars: &self.vars,
+            reps: &self.signature.reps,
             before,
             refused: None,
         };
@@ -357,13 +430,16 @@ impl Definer<'_, '_, '_> {
             return Err("a call with a list of arguments".into());
         };
         let arguments: Vec<Register> = (0..count).map(|at| first + at).collect();
+        if let Callee::Register(register) = site.callee {
+            if let Some(path) = self.hosts[usize::from(register)].clone() {
+                return self.host_call(&path, &arguments, before);
+            }
+        }
         let callee = match site.callee {
             Callee::Known(function) => u32::from(function),
-            Callee::Register(register) => before.slots[usize::from(register)]
-                .ty
-                .body_index()
+            Callee::Register(register) => homes::closure(self.module.stage, before.slots[usize::from(register)])
                 .ok_or("a callee the facts name no one function of")?,
-            Callee::Method { atom, .. } => return self.host_call(atom, &arguments, site, before),
+            Callee::Method { .. } => return Err("a method call the facts name no function of".into()),
         };
         let (declared, signature) = self.module.declared[callee as usize]
             .clone()
@@ -385,6 +461,7 @@ impl Definer<'_, '_, '_> {
             let mut homes = Registers {
                 program: self.module.program,
                 vars: &self.vars,
+                reps: &self.signature.reps,
                 before,
                 refused: None,
             };
@@ -415,25 +492,15 @@ impl Definer<'_, '_, '_> {
         })
     }
 
-    /// A method call on a host object the build holds whole: `console.log` of Numbers, one line.
+    /// A call of a host function the build holds whole: `console.log` of Numbers, one line.
     fn host_call(
         &mut self,
-        atom: u32,
+        path: &[String],
         arguments: &[Register],
-        site: Invocation,
         before: &quench_runtime::staged::abstract_frame::AbstractFrame,
     ) -> Result<bool, String> {
-        let receiver = match site.receiver {
-            quench_runtime::staged::Receiver::Register(register) => register,
-            _ => return Err("a method call on no register".into()),
-        };
-        let host = self.hosts[usize::from(receiver)].ok_or("a method of a value the build does not hold")?;
-        let (host, method) = (
-            self.module.program.atoms.get(host as usize),
-            self.module.program.atoms.get(atom as usize),
-        );
-        if (host, method) != (Some("console"), Some("log")) {
-            return Err(format!("host method {host:?}.{method:?}"));
+        if path != ["console", "log"] {
+            return Err(format!("host function {}", path.join(".")));
         }
         for (at, &argument) in arguments.iter().enumerate() {
             if at > 0 {
@@ -464,3 +531,60 @@ impl Definer<'_, '_, '_> {
         code::call(self.builder, reference, arguments);
     }
 }
+
+/// The host value a register holds at each instruction that defines one, as the path of names it is read by from
+/// the host realm (`console`, `console.log`): the build holds it whole, it emits nothing, and a call of it is the
+/// support object's edge. `None` where the instruction defines no host value.
+pub(super) fn host_paths(
+    program: &quench_runtime::ResidualProgram,
+    code: &[WideInstruction],
+) -> Vec<Option<Vec<String>>> {
+    let mut held: Vec<Option<Vec<String>>> = Vec::new();
+    let mut at_pc = vec![None; code.len()];
+    for (pc, &instruction) in code.iter().enumerate() {
+        let Some(register) = instruction.defined_register() else {
+            continue;
+        };
+        let register = usize::from(register);
+        if held.len() <= register {
+            held.resize(register + 1, None);
+        }
+        let name = |atom: u32| program.atoms.get(atom as usize).map(|name| name.to_string());
+        let path = if quench_runtime::staged::meaning::loads_name(instruction) {
+            name(instruction.atom_index())
+                .filter(|name| HOST_ROOTS.contains(&name.as_str()))
+                .map(|name| vec![name])
+        } else if instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
+            match instruction.field_lookup() {
+                Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) => held
+                    .get(usize::from(base.0))
+                    .cloned()
+                    .flatten()
+                    .and_then(|mut path| {
+                        path.push(name(atom)?);
+                        Some(path)
+                    }),
+                _ => None,
+            }
+        } else if let Some(site) = staged::Invocation::of(instruction, DecodeContext::of(program)) {
+            // A call of a host function defines what the edge returns: `undefined`, which no later step reads.
+            match site.callee {
+                Callee::Register(callee) if held.get(usize::from(callee)).cloned().flatten().is_some() => {
+                    Some(vec![HOST_RESULT.to_owned()])
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        held[register] = path.clone();
+        at_pc[pc] = path;
+    }
+    at_pc
+}
+
+/// The path of what a host call defines: `undefined`, held whole.
+const HOST_RESULT: &str = "(host result)";
+
+/// The host realm's names the build holds whole.
+const HOST_ROOTS: [&str; 1] = ["console"];

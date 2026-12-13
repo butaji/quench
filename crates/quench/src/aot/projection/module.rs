@@ -50,6 +50,7 @@ impl Edge {
 pub(super) struct Module<'a> {
     pub(super) program: &'a ResidualProgram,
     pub(super) solved: &'a [Option<Solved>],
+    pub(super) stage: &'a Abstract,
     /// Each reached function's declaration index and signature, by function index.
     pub(super) declared: Vec<Option<(u32, Signature)>>,
     pub(super) entry: u32,
@@ -124,6 +125,7 @@ pub(super) fn object(program: &ResidualProgram, target: &NativeTarget) -> Result
     let mut module = Module {
         program,
         solved: &solved,
+        stage: &stage,
         declared: vec![None; solved.len()],
         entry,
         call_conv: isa.default_call_conv(),
@@ -134,7 +136,8 @@ pub(super) fn object(program: &ResidualProgram, target: &NativeTarget) -> Result
         .filter(|&index| solved[index as usize].is_some())
         .collect();
     for (order, &index) in reached.iter().enumerate() {
-        let signature = function::signature(&module, index)?;
+        let signature = function::signature(&module, index)
+            .map_err(|why| format!("{}: {why}", function_name(program, index)))?;
         module.declared[index as usize] = Some(((Edge::ALL.len() + order) as u32, signature));
     }
     let mut functions: Vec<NativeFunction> = Edge::ALL

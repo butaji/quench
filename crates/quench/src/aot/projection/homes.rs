@@ -7,13 +7,17 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
+use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::typed_ir::{Reals, Type};
 
 /// The representation the solve proves of a value it holds in `slot`: `None` where no path defines it (unset),
 /// `Err` where no one word holds every value it may be.
-pub(super) fn rep_of(slot: Slot) -> Result<Option<Rep>, String> {
+pub(super) fn rep_of(stage: &Abstract, slot: Slot) -> Result<Option<Rep>, String> {
     if slot == Slot::UNSET {
         return Ok(None);
+    }
+    if closure(stage, slot).is_some() {
+        return Ok(Some(Rep::Static));
     }
     if slot.ty.int_range().is_some() {
         return Ok(Some(Rep::Int32));
@@ -28,6 +32,17 @@ pub(super) fn rep_of(slot: Slot) -> Result<Option<Rep>, String> {
         return Ok(Some(Rep::Static));
     }
     Err(format!("a value of type {:?} no one word holds", slot.ty))
+}
+
+/// The one function a value names where the solve proves it a closure of one function alone: the build holds it
+/// whole (its environment is the program's own), so no word carries it.
+pub(super) fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
+    let mut functions = stage.sites(slot.value).iter().map(|&site| match stage.allocation(site) {
+        quench_runtime::staged::Allocation::Closure { function } => Some(function),
+        _ => None,
+    });
+    let first = functions.next()??;
+    functions.all(|function| function == Some(first)).then_some(first)
 }
 
 /// The representation holding both `a` and `b`: an int32 widens to a binary64; a value the build holds whole
@@ -65,6 +80,8 @@ pub(super) struct Registers<'a> {
     pub(super) program: &'a ResidualProgram,
     /// Each register's variable and representation (`None`: never defined, or held whole by the build).
     pub(super) vars: &'a [Option<(Variable, Rep)>],
+    /// Each register's representation (`Rep::Static`: a value the build holds whole, which no variable keeps).
+    pub(super) reps: &'a [Option<Rep>],
     /// The solve's frame before the step.
     pub(super) before: &'a AbstractFrame,
     /// Why a write found no home for its value, if one did.
@@ -135,7 +152,8 @@ impl Homes for Registers<'_> {
         rep: Rep,
     ) {
         let Some((variable, home)) = self.home(register) else {
-            if rep != Rep::Static {
+            let held = self.reps.get(usize::from(register)) == Some(&Some(Rep::Static));
+            if rep != Rep::Static && !held {
                 self.refused = Some(format!("register {register} has no home for a {rep:?}"));
             }
             return;
@@ -179,4 +197,14 @@ impl Homes for Registers<'_> {
         self.refused = Some("a growing array".into());
         code::constant(builder, types::I64, 0)
     }
+}
+
+/// Whether the program's constant `operand` is an int32 (not `-0`).
+pub(super) fn constant_is_int32(program: &ResidualProgram, operand: Operand) -> bool {
+    if operand.kind() != Some(OperandKind::Constant) {
+        return false;
+    }
+    super::module::constant_at(program, usize::from(operand.payload()))
+        .and_then(|constant| constant.value.as_number())
+        .is_some_and(|number| f64::from(number as i32) == number && !(number == 0.0 && number.is_sign_negative()))
 }
