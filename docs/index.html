@@ -948,7 +948,7 @@
             <div class="tile">
                 <h2>Fast and small</h2>
                 <!-- daily:perf -->
-                <p>On V8 v7, in the official board at build b598306d (13 December 2026, geometric mean of all eight benchmarks), Quench with its JIT on scores <b>1.21x Bun and 1.40x Node at 0.25x their memory</b>; regexp carries much of that, and without it the mean is 0.85x Bun. With the JIT off, it scores <b>1.45x Node --jitless</b> at 0.56x the memory of the smaller of Node and Bun. The target in every mode is <b>1.5x the score at 0.5x the memory</b>; with the JIT on, four of eight benchmarks meet it, and crypto and earley-boyer are far behind.</p>
+                <p>Measured progress, not a win: Quench counts a benchmark as won only when every tier is a pure projection, and the purity debt is 104 today (13 December 2026). On the official V8 v7 board (build b598306d), with the JIT on, <b>four of eight benchmarks</b> reach the target of <b>1.5x the score at 0.5x the memory</b> of the better of Node and Bun (regexp, raytrace, splay, richards), deltablue and navier-stokes are at about 1.2x, and crypto and earley-boyer are far behind (0.07x and 0.12x); seven of eight use under half the memory. With the JIT off, no benchmark reaches both the score and the memory target yet.</p>
                 <!-- /daily:perf -->
                 <p class="fine"><a class="tlink" href="/benchmarks/">Benchmarks and method →</a></p>
             </div>
@@ -1084,7 +1084,7 @@
             <div class="tile">
                 <h2>Follow the build</h2>
                 <ul>
-                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-13-faster-than-node-and-bun-with-the-jit-on/">Daily progress, 13 December 2026: with the JIT on, Quench's V8 v7 mean passes Node and Bun at a quarter of their memory</a></li><!-- /daily:latest -->
+                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-13-full-v8-board-and-purity-debt/">Daily progress, 13 December 2026: a full V8 v7 board with the JIT on and off, four of eight at target, purity debt 104</a></li><!-- /daily:latest -->
                     <li><a class="tlink" href="/blog/hello-world-in-4896-bytes/">Hello world in 4,896 bytes: AOT as the JIT run at build time</a></li>
                     <li><a class="tlink" href="/blog/chasing-a-sub-megabyte-readline-binary/">Chasing a sub-megabyte readline binary</a></li>
                     <li><a class="tlink" href="/blog/where-quench-stands/">Where Quench stands: JetStream 3 with the JIT off</a></li>
@@ -1120,7 +1120,7 @@
                     </details>
                     <details>
                         <summary>How does Quench compare to Node.js and Bun?</summary>
-                        <p>With JIT turned off in all three, on the 56 JetStream 3 tests that all of them finish (17 November 2026), Quench scores 34.3 against 39.7 for Node --jitless and 32.2 for Bun, and peaks at 28.5 MB of memory against 110.1 MB and 47.7 MB. On V8 v7 (official board, 13 December 2026, geometric mean of 8) Quench with its JIT on scores 1.21x Bun and 1.40x Node at 0.25x their memory (0.85x Bun without regexp), and with the JIT off 1.45x Node --jitless at 0.56x the memory, against a target of 1.5x at 0.5x.</p>
+                        <p>With JIT turned off in all three, on the 56 JetStream 3 tests that all of them finish (17 November 2026), Quench scores 34.3 against 39.7 for Node --jitless and 32.2 for Bun, and peaks at 28.5 MB of memory against 110.1 MB and 47.7 MB. On the official V8 v7 board (13 December 2026), with the JIT on, four of eight benchmarks reach the target of 1.5x the score at 0.5x the memory of the better of Node and Bun, and crypto and earley-boyer are far behind; with the JIT off, none reaches both yet. These are measured progress, not wins: the purity debt is 104, and a result counts only at 0.</p>
                     </details>
                     <details>
                         <summary>Is Quench Test262 compliant?</summary>
@@ -1265,7 +1265,7 @@
         "name": "How does Quench compare to Node.js and Bun?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "With JIT turned off in all three, on the 56 JetStream 3 tests that all of them finish (17 November 2026), Quench scores 34.3 against 39.7 for Node --jitless and 32.2 for Bun, and peaks at 28.5 MB of memory against 110.1 MB and 47.7 MB. On V8 v7 (official board, 13 December 2026, geometric mean of 8) Quench with its JIT on scores 1.21x Bun and 1.40x Node at 0.25x their memory (0.85x Bun without regexp), and with the JIT off 1.45x Node --jitless at 0.56x the memory, against a target of 1.5x at 0.5x."
+          "text": "With JIT turned off in all three, on the 56 JetStream 3 tests that all of them finish (17 November 2026), Quench scores 34.3 against 39.7 for Node --jitless and 32.2 for Bun, and peaks at 28.5 MB of memory against 110.1 MB and 47.7 MB. On the official V8 v7 board (13 December 2026), with the JIT on, four of eight benchmarks reach the target of 1.5x the score at 0.5x the memory of the better of Node and Bun, and crypto and earley-boyer are far behind; with the JIT off, none reaches both yet. These are measured progress, not wins: the purity debt is 104, and a result counts only at 0."
         }
       },
       {
