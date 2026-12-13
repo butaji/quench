@@ -2,6 +2,7 @@
 //! kernel is `kernel`; each carries the cost and effects of its parts, so fusion is specialize(compose(rows)) and
 //! never a hand-written body.
 
+use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
 use crate::{Cost, Effects};
 
@@ -18,6 +19,9 @@ pub enum Combinator {
     Guard { fact: u32, row: Box<Combinator> },
     /// `body` repeated over a trip fact (`trip` names it; `trips` is its static estimate for cost).
     Kernel { trip: u32, trips: u64, body: Box<Combinator> },
+    /// A call of a program's function (`region::Program`): its cost and effects are its region's, which the projection
+    /// that sees the whole program reads; alone it is a call's.
+    Call(FunctionId),
 }
 
 impl Combinator {
@@ -35,6 +39,9 @@ impl Combinator {
             (a, b) => Combinator::Seq(Box::new(a), Box::new(b)),
         }
     }
+    pub const fn call(function: FunctionId) -> Self {
+        Combinator::Call(function)
+    }
     pub fn guard(fact: u32, row: Combinator) -> Self {
         Combinator::Guard { fact, row: Box::new(row) }
     }
@@ -50,6 +57,7 @@ impl Combinator {
             Combinator::Seq(a, b) => a.cost(table) + b.cost(table),
             Combinator::Guard { fact, row } => table.guard_cost(*fact) + row.cost(table),
             Combinator::Kernel { trips, body, .. } => body.cost(table).times(*trips),
+            Combinator::Call(_) => table.call_cost(),
         }
     }
 
@@ -61,13 +69,14 @@ impl Combinator {
             Combinator::Seq(a, b) => a.effects(table) | b.effects(table),
             Combinator::Guard { row, .. } => row.effects(table) | Effects::MAY_EXIT,
             Combinator::Kernel { body, .. } => body.effects(table) | Effects::CONTROL,
+            Combinator::Call(_) => Effects::CONTROL | Effects::MAY_THROW | Effects::READS_HEAP | Effects::WRITES_HEAP,
         }
     }
 
     /// The rows this combinator runs, in order.
     pub fn rows(&self, out: &mut Vec<RowRef>) {
         match self {
-            Combinator::Id => {}
+            Combinator::Id | Combinator::Call(_) => {}
             Combinator::Leaf(row) => out.push(*row),
             Combinator::Seq(a, b) => {
                 a.rows(out);
@@ -93,6 +102,9 @@ mod tests {
         }
         fn guard_cost(&self, _: u32) -> Cost {
             Cost::ir(2)
+        }
+        fn call_cost(&self) -> Cost {
+            Cost::ir(10)
         }
     }
 

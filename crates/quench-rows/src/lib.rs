@@ -20,6 +20,7 @@ pub mod combinator;
 pub mod cost;
 pub mod effects;
 pub mod projection;
+pub mod region;
 pub mod row;
 
 pub use binding::{Dyn, Edge, Fact, Proven, Stable, Static};
@@ -27,4 +28,5 @@ pub use combinator::Combinator;
 pub use cost::Cost;
 pub use effects::Effects;
 pub use projection::{Projection, Tier};
+pub use region::{BlockId, FunctionId, Point, Program, Region};
 pub use row::{RowRef, RowTable};
