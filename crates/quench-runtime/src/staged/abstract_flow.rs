@@ -17,8 +17,7 @@ use crate::bytecode::{
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
-use crate::dataflow::{self, Dataflow};
-use crate::typed_ir::WIDENING_ROUNDS;
+use crate::dataflow::{self, Dataflow, widens_at};
 use std::cell::RefCell;
 
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
@@ -454,7 +453,7 @@ impl Dataflow for Flow<'_> {
     /// rounds.
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
         // Only a growth past `WIDENING_ROUNDS` widens, so only then is the frame before it kept.
-        let widens = into.rounds >= u32::from(WIDENING_ROUNDS);
+        let widens = widens_at(into.rounds + 1);
         let before = widens.then(|| into.slots.clone());
         let grew = into.join(&mut self.stage.borrow_mut(), incoming);
         if grew {

@@ -125,7 +125,7 @@ impl Scopes {
 pub struct Bindings {
     scopes: Scopes,
     cells: HashMap<Binding, Slot>,
-    rounds: HashMap<Binding, u8>,
+    rounds: crate::dataflow::Widening<Binding>,
 }
 
 impl Bindings {
@@ -180,9 +180,7 @@ impl Abstract {
         if new == old {
             return;
         }
-        let rounds = self.bindings_mut().rounds.entry(binding).or_default();
-        *rounds += 1;
-        if *rounds > crate::typed_ir::WIDENING_ROUNDS {
+        if self.bindings_mut().rounds.visit(binding) {
             new = new.widened(old);
         }
         self.bindings_mut().cells.insert(binding, new);

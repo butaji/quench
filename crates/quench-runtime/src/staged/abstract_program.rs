@@ -11,7 +11,7 @@ use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
 use super::DecodeContext;
 use crate::bytecode::ResidualProgram;
-use crate::typed_ir::WIDENING_ROUNDS;
+use crate::dataflow::widens_at;
 
 /// What the program solve knows of each function: the frame its calls enter it with, what it
 /// returns, the functions that call it, and whether it must be solved again.
@@ -19,7 +19,7 @@ use crate::typed_ir::WIDENING_ROUNDS;
 pub struct Calls {
     pub(super) entries: Vec<Option<AbstractFrame>>,
     pub(super) returned: Vec<Slot>,
-    rounds: Vec<u32>,
+    rounds: crate::dataflow::Widening<usize>,
     pub(super) callers: Vec<Vec<u32>>,
     /// What each function's calls pass past its parameters, which its `arguments` holds.
     pub(super) extras: Vec<Slot>,
@@ -32,7 +32,7 @@ impl Calls {
         Self {
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
-            rounds: vec![0; functions],
+            rounds: crate::dataflow::Widening::default(),
             callers: vec![Vec::new(); functions],
             extras: vec![Slot::UNSET; functions],
             dirty: crate::bitset::BitSet::new(functions),
@@ -49,7 +49,7 @@ impl Calls {
                 let before = known.clone();
                 let grew = known.join(stage, &frame);
                 known.rounds += u32::from(grew);
-                if known.rounds > u32::from(WIDENING_ROUNDS) {
+                if widens_at(known.rounds) {
                     known.widen(&before.slots);
                 }
                 grew
@@ -72,8 +72,7 @@ impl Calls {
         if joined == before {
             return;
         }
-        self.rounds[index] += 1;
-        if self.rounds[index] > u32::from(WIDENING_ROUNDS) {
+        if self.rounds.visit(index) {
             joined = joined.widened(before);
         }
         self.returned[index] = joined;

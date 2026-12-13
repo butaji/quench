@@ -47,7 +47,7 @@ pub struct Abstract {
     /// The program's objects (`abstract_objects`).
     pub(super) objects: super::abstract_objects::Objects,
     /// How many times each cell grew: past `WIDENING_ROUNDS` a growing cell holds any word.
-    rounds: HashMap<Cell, u8>,
+    rounds: crate::dataflow::Widening<Cell>,
     /// The program's bindings (`abstract_bindings`).
     bindings: super::abstract_bindings::Bindings,
     /// The relation the running row compared and did not decide, for its jump (`refine`).
@@ -495,7 +495,7 @@ impl Stage for Abstract {
             let mut joined = state;
             for (index, slot) in joined.iter_mut().enumerate() {
                 *slot = self.join(state[index], next[index]);
-                if round >= u32::from(crate::typed_ir::WIDENING_ROUNDS) && *slot != state[index] {
+                if crate::dataflow::widens_at(round + 1) && *slot != state[index] {
                     slot.word = AbstractWord::TOP;
                 }
             }

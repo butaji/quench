@@ -1,7 +1,3 @@
-
-/// Joins at one program point before a range that keeps growing widens (`IntRange::widen`).
-pub const WIDENING_ROUNDS: u8 = 6;
-
 /// The magnitude bits within which a signed 64-bit word holds an integer Number and the sum,
 /// difference or product of two int32s without wrapping: the span of `IntRange::WORD`.
 pub(crate) const WORD_BITS: u32 = i64::BITS - 2;
@@ -224,6 +220,7 @@ impl IntRange {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dataflow::WIDENING_ROUNDS;
 
     #[test]
     fn signed_width_encloses_bitwise_results_across_zero_and_word_boundaries() {
