@@ -50,8 +50,8 @@ fn indexes_typed_parameter(code: &[WideInstruction], is_typed: impl Fn(Register)
 /// record at `call_pc`, the loop's head, runs its kernel (`loop_kernel::enter_kernel`) over the running activation's
 /// registers, as the interpreter's head does, and the body's rows continue the loop from where it left them. A body
 /// running as a native callee runs it in its own frame, which the helper makes the context's
-/// (`native_frames::in_innermost_frame`), as every helper of a native callee does. A head the kernel stood down from,
-/// and a body running as a frameless leaf (whose records are its caller's), runs nothing here: the rows run the loop.
+/// (`native_frames::in_innermost_frame`), as every helper of a native callee does; a body entered as a leaf becomes its
+/// activation first (`kernel_ran`). A head the kernel stood down from runs nothing here: the rows run the loop.
 pub(super) unsafe extern "C" fn kernel_step_in_lane(
     _vm: u64,
     _residual: u64,
@@ -59,10 +59,6 @@ pub(super) unsafe extern "C" fn kernel_step_in_lane(
     call_pc: u64,
 ) -> u64 {
     let cx = context as usize as *mut quench_runtime::vm::engine_types::LaneContext;
-    // SAFETY: the payload holds the running lane context, live while the body runs.
-    if !unsafe { (*cx).leaf.call }.is_null() {
-        return super::LANE_CALL_COMPLETED;
-    }
     crate::compiled::lane_interface::in_innermost_frame(cx, || {
         // SAFETY: the context's records and registers are the running activation's (`in_innermost_frame`), and its
         // view holds `call_pc`.

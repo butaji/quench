@@ -135,7 +135,7 @@ fn stitch_sites(
         ending,
     );
     let heads = kernel_heads(
-        ending,
+        (ending, region.header),
         sites.function,
         spec.known.constants,
         spec.known.program.register_root_masks(spec.function),

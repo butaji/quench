@@ -204,25 +204,26 @@ pub fn plan_row(
     Ok(planned)
 }
 
-/// The loop heads of a body's `function` whose interpreter kernel (installed on the head record by
-/// `loop_kernel::install_loop_kernels`) runs the loop in fewer instructions than the rows (`LoopKernel::beats_rows`),
-/// dropped from the body's `entries`: a body is not entered at a kernel head, where the interpreter's head runs the
-/// kernel (`kernel_entries`). A region keeps them all.
+/// The loop heads of `function` whose interpreter kernel (installed on the head record by
+/// `loop_kernel::install_loop_kernels`) runs the loop in fewer instructions than the rows (`LoopKernel::beats_rows`):
+/// each such loop's entry edge runs the kernel (`kernel_entries`), in a body and in a region alike, so no tier
+/// runs a loop slower than the interpreter does. A body is not entered at a kernel head, where the interpreter's head
+/// runs the kernel, so those leave its `entries`; a region is entered at its own `header` only, whose loop it runs
+/// itself.
 pub fn kernel_heads(
-    ending: Ending,
+    (ending, header): (Ending, u32),
     function: &Function,
     constants: &[Value],
     live: Option<&quench_runtime::compile::liveness::RegisterMasks>,
     entries: &mut Vec<(u32, u32)>,
 ) -> Vec<u32> {
-    if ending != Ending::Body {
-        return Vec::new();
+    let mut heads = body_kernel_heads(function, constants, live);
+    match ending {
+        Ending::Body => entries.retain(|(pc, _)| *pc == 0 || !heads.contains(pc)),
+        Ending::Region => heads.retain(|&head| head != header),
     }
-    let heads = body_kernel_heads(function, constants, live);
-    entries.retain(|(pc, _)| *pc == 0 || !heads.contains(pc));
     heads
 }
-
 fn body_kernel_heads(
     function: &Function,
     constants: &[Value],
@@ -265,9 +266,6 @@ pub fn kernel_entries(
     planned: &mut [Planned],
     helpers: LaneHelpers,
 ) -> Result<(), Refusal> {
-    if layout.ending != Ending::Body {
-        return Ok(());
-    }
     for &header in heads {
         let Some(row) = entered_row(layout, decoded.len(), header) else {
             continue;
