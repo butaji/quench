@@ -264,12 +264,8 @@ pub fn feeds_of(text: &str) -> Option<Vec<Operand>> {
     (!feeds.is_empty()).then_some(feeds)
 }
 
-/// A pattern as the stitcher matches it: the key of each node and the producer>consumer links.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Shape {
-    pub keys: Vec<Key>,
-    pub links: Vec<(usize, usize)>,
-}
+/// A validated chain. Its links are implicit in row order.
+pub type Shape = [Key; NODES];
 
 fn kind_of(operator: &str) -> Option<u8> {
     operator_kinds()
@@ -326,7 +322,10 @@ pub fn parse(pattern: &str, families: &[(&str, Family)]) -> Option<Shape> {
         .iter()
         .enumerate()
         .all(|(at, link)| *link == (at, at + 1));
-    (chain && keys.len() == NODES && links.len() + 1 == NODES).then_some(Shape { keys, links })
+    if !chain || links.len() + 1 != NODES {
+        return None;
+    }
+    keys.try_into().ok()
 }
 
 /// The hole roles a row reads through, as a bit mask: a place below `PIN` is a frame slot, an
@@ -370,11 +369,11 @@ fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[
     let &[between, a, b, other, dst] = choice else {
         return None;
     };
-    let (Key::Number(kind), false) = (*shape.keys.last()?, [a, b, other, dst].contains(&between))
+    let (Key::Number(kind), false) = (shape[NODES - 1], [a, b, other, dst].contains(&between))
     else {
         return None;
     };
-    let first = match *shape.keys.first()? {
+    let first = match shape[0] {
         Key::Number(kind) => Node::Number(canonical((kind, between, a, b, true))),
         Key::Heap(heap) => Node::Heap(heap_canonical((heap, entry, between, a, b))),
     };
@@ -388,9 +387,7 @@ fn rows_of(shape: &Shape, feed: Operand, entry: bool, choice: &[u8]) -> Option<[
 }
 
 /// Every row pair a supernode instantiates.
-pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<[Node; NODES]> {
-    let shape =
-        parse(supernode.pattern, families).expect("a supernode pattern in the miner's format");
+pub fn variants(supernode: &Supernode, shape: &Shape) -> BTreeSet<[Node; NODES]> {
     let [first, second] = &supernode.places;
     let mut found = BTreeSet::new();
     for &feed in supernode.feeds {
@@ -404,7 +401,7 @@ pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<
             .filter(|&entry| first.entry & entry_bit(entry) != 0)
         {
             for choice in product(&[first.dst, first.a, first.b, other, second.dst]) {
-                found.extend(rows_of(&shape, feed, entry, &choice));
+                found.extend(rows_of(shape, feed, entry, &choice));
             }
         }
     }
@@ -412,10 +409,10 @@ pub fn variants(supernode: &Supernode, families: &[(&str, Family)]) -> BTreeSet<
 }
 
 /// Every supernode stencil the list holds, once.
-pub fn instances(supernodes: &[Supernode], families: &[(&str, Family)]) -> Vec<[Node; NODES]> {
-    supernodes
+pub fn instances(entries: &[(Supernode, Shape)]) -> Vec<[Node; NODES]> {
+    entries
         .iter()
-        .flat_map(|supernode| variants(supernode, families))
+        .flat_map(|(supernode, shape)| variants(supernode, shape))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()

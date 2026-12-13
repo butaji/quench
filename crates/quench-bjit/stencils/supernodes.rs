@@ -14,6 +14,14 @@ pub use rules::*;
 include!(env!("QUENCH_SUPERNODES"));
 
 #[cfg(test)]
+pub fn listed_variants() -> std::collections::BTreeSet<[Node; NODES]> {
+    SUPERNODES
+        .iter()
+        .flat_map(|entry| variants(entry, &parse(entry.pattern, FAMILIES).expect(entry.pattern)))
+        .collect()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::numeric::library::*;
@@ -22,42 +30,29 @@ mod tests {
     #[test]
     fn the_checked_in_list_parses_and_fits_its_budgets() {
         assert!(SUPERNODES.len() <= MAX_SUPERNODES);
-        for supernode in SUPERNODES {
+        for (index, supernode) in SUPERNODES.iter().enumerate() {
             let shape = parse(supernode.pattern, FAMILIES).expect(supernode.pattern);
-            assert!(
-                matches!(shape.keys[1], Key::Number(_)),
-                "{}",
-                supernode.pattern
-            );
+            assert!(candidates(shape).contains(&index));
+            assert!(matches!(shape[1], Key::Number(_)), "{}", supernode.pattern);
             assert!(!supernode.feeds.is_empty() && !supernode.evidence.is_empty());
         }
         assert!(
-            instances(SUPERNODES, FAMILIES).len() <= MAX_VARIANTS,
+            listed_variants().len() <= MAX_VARIANTS,
             "{}",
-            instances(SUPERNODES, FAMILIES).len()
+            listed_variants().len()
         );
     }
 
     #[test]
     fn miner_patterns_parse_to_keys_and_links() {
         let shape = parse("Binary(>>) ; Binary(&) [0>1]", FAMILIES).unwrap();
+        assert_eq!(shape, [Key::Number(SHR), Key::Number(AND)]);
         assert_eq!(
-            shape,
-            Shape {
-                keys: vec![Key::Number(SHR), Key::Number(AND)],
-                links: vec![(0, 1)]
-            }
-        );
-        assert_eq!(
-            parse("GetIndex ; NumericAdd(+) [0>1]", FAMILIES)
-                .unwrap()
-                .keys[0],
+            parse("GetIndex ; NumericAdd(+) [0>1]", FAMILIES).unwrap()[0],
             Key::Heap(INDEX_ROW)
         );
         assert_eq!(
-            parse("Binary(<<) ; JumpBinaryFalse(>=) [0>1]", FAMILIES)
-                .unwrap()
-                .keys[1],
+            parse("Binary(<<) ; JumpBinaryFalse(>=) [0>1]", FAMILIES).unwrap()[1],
             Key::Number(GE)
         );
     }
@@ -80,7 +75,7 @@ mod tests {
     #[test]
     fn a_variant_keeps_the_value_between_rows_in_its_own_pin_and_the_hole_roles_apart() {
         let mut names = BTreeSet::new();
-        for nodes in instances(SUPERNODES, FAMILIES) {
+        for nodes in listed_variants() {
             let (Node::Number((_, dst, a0, b0, _)) | Node::Heap((_, _, dst, a0, b0))) = nodes[0];
             assert!((PIN..=LAST_INT_PIN).contains(&dst), "{nodes:?}");
             assert_eq!(roles(&nodes[0]) & roles(&nodes[1]), 0, "{nodes:?}");

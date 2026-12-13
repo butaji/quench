@@ -1,8 +1,5 @@
-//! Tiling: maximal munch of supernodes (`quench-bjit/stencils/supernodes.rs`) over the rows of a
-//! straight-line block. At each row, left to right, the largest supernode whose pattern matches
-//! the rows from there (kinds, and the dataflow edge: the first row's result is read by exactly
-//! one operand of the next and is dead afterwards) replaces them by one stencil; else the row
-//! stands alone.
+//! A pair of consecutive caller rows can share a stencil when its intermediate value
+//! feeds one operand and dies at the end of the pair.
 //!
 //! A tile is one `Planned` at its first row's index followed by `skipped` rows (no code) for the
 //! rest, so row indices, branch targets and `link`'s tables keep one entry per row. No branch may
@@ -14,32 +11,8 @@
 use super::function::skipped;
 use super::*;
 use quench_bjit::HOLES;
-use quench_bjit::numeric::supernodes::{self, Key, Node, Operand, Shape, Supernode};
+use quench_bjit::numeric::supernodes::{self, Key, NODES, Node, Operand, Supernode};
 use quench_runtime::bitset::BitSet;
-use std::sync::OnceLock;
-
-struct Candidate {
-    shape: Shape,
-    supernode: &'static Supernode,
-}
-
-/// The library's supernodes with their shapes, the largest first.
-fn candidates() -> &'static [Candidate] {
-    static LIST: OnceLock<Vec<Candidate>> = OnceLock::new();
-    LIST.get_or_init(|| {
-        let mut list: Vec<Candidate> = supernodes::SUPERNODES
-            .iter()
-            .filter_map(|supernode| {
-                Some(Candidate {
-                    shape: supernodes::parse(supernode.pattern, supernodes::FAMILIES)?,
-                    supernode,
-                })
-            })
-            .collect();
-        list.sort_by_key(|candidate| std::cmp::Reverse(candidate.shape.keys.len()));
-        list
-    })
-}
 
 /// What a row is in the supernode vocabulary: none for a row that is a step (a call, a helper, a
 /// leave), which no supernode names.
@@ -69,25 +42,16 @@ fn fed_operand(producer: &Decoded, consumer: &Decoded) -> Option<Operand> {
     }
 }
 
-/// The operand of the last row that reads the first row's value, when `shape` matches the rows
-/// from `at`: the kinds agree, no branch enters past the first row, the first row is no branch
-/// and its value is dead after the last.
-pub(crate) fn match_at(
-    shape: &Shape,
-    rows: &[Decoded],
-    at: usize,
-    facts: &Block,
-) -> Option<Operand> {
-    let window = rows.get(at..at + shape.keys.len())?;
-    let (producer, consumer) = (window.first()?, window.last()?);
-    let keyed = window
-        .iter()
-        .zip(&shape.keys)
-        .all(|(row, key)| key_of(row) == Some(*key));
-    let entered_inside = (at + 1..at + window.len()).any(|row| facts.targets.contains(row));
+/// Resolve the static shape first. Only matching pairs need a proof of the live range.
+fn match_at(rows: &[Decoded], at: usize, facts: &Block) -> Option<(&'static [usize], Operand)> {
+    let producer = rows.get(at)?;
+    let consumer = rows.get(at + 1)?;
+    let candidates = supernodes::candidates([key_of(producer)?, key_of(consumer)?]);
+    if candidates.is_empty() || producer.target.is_some() || facts.targets.contains(at + 1) {
+        return None;
+    }
     let fed = fed_operand(producer, consumer)?;
-    let dead = (facts.dead_after)(at + window.len() - 1, producer.dst?);
-    (keyed && !entered_inside && producer.target.is_none() && dead).then_some(fed)
+    (facts.dead_after)(at + 1, producer.dst?).then_some((candidates, fed))
 }
 
 /// Whether `web` is live at none of `successors`.
@@ -202,26 +166,26 @@ fn caller_run(layout: &Layout, at: usize, len: usize) -> bool {
     (0..len).all(|k| layout.origins.get(at + k) == Some(&Origin::Caller(first + k as u32)))
 }
 
-/// The tile starting at row `at` and the rows it covers.
+/// The tile starting at row `at`.
 fn tile_at(
     layout: &Layout,
     decoded: &[Decoded],
     singles: &[Planned],
     facts: &Block,
     at: usize,
-) -> Option<(Planned, usize)> {
-    candidates().iter().find_map(|candidate| {
-        let width = candidate.shape.keys.len();
-        let fed = match_at(&candidate.shape, decoded, at, facts)
-            .filter(|_| caller_run(layout, at, width))?;
-        let tile = fuse(
+) -> Option<Planned> {
+    let (candidates, fed) = match_at(decoded, at, facts)?;
+    if !caller_run(layout, at, NODES) {
+        return None;
+    }
+    candidates.iter().find_map(|&index| {
+        fuse(
             at as u32,
-            singles.get(at)?,
-            singles.get(at + 1)?,
+            &singles[at],
+            &singles[at + 1],
             fed,
-            candidate.supernode,
-        )?;
-        Some((tile, width))
+            &supernodes::SUPERNODES[index],
+        )
     })
 }
 
@@ -238,18 +202,17 @@ pub(crate) fn tiled(
         targets: &targets,
         dead_after: &dead,
     };
-    let mut body = Vec::with_capacity(decoded.len());
     let mut at = 0;
-    while at < decoded.len() {
-        let (planned, width) = match tile_at(layout, decoded, &singles, &facts, at) {
-            Some(tile) => tile,
-            None => (std::mem::replace(&mut singles[at], skipped()), 1),
-        };
-        body.push(planned);
-        body.extend((1..width).map(|_| skipped()));
-        at += width;
+    while at + NODES <= decoded.len() {
+        if let Some(tile) = tile_at(layout, decoded, &singles, &facts, at) {
+            singles[at] = tile;
+            singles[at + 1..at + NODES].fill_with(skipped);
+            at += NODES;
+        } else {
+            at += 1;
+        }
     }
-    body
+    singles
 }
 
 #[cfg(test)]

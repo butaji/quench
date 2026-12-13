@@ -97,11 +97,7 @@ pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String,
         .map(Node::Number)
         .chain(library::heap_library().into_iter().map(Node::Heap))
         .map(|row| stencil(&[row]))
-        .chain(
-            supernodes::instances(listed)
-                .into_iter()
-                .map(|nodes| stencil(&nodes)),
-        )
+        .chain(listed.variants.iter().map(|nodes| stencil(nodes)))
         .collect()
 }
 
