@@ -40,42 +40,58 @@ macro_rules! layout_result_accessors {
                 self.a() & REGISTER_MASK
             }
 
-            /// The register this instruction writes, for an op whose A field is a result
-            /// register; `None` when A holds something else, including a numeric
-            /// result stored directly into a local rather than a register.
-            #[allow(dead_code)]
+            /// The register this instruction writes through its result: A, for an op whose A field is a
+            /// result register. `None` when A holds something else; when the result is a numeric local
+            /// (a local slot, not a register); and when the instruction returns its result from the
+            /// frame (`RETURN_REGISTER`), which writes no register of this frame.
             #[inline]
             pub fn defined_register(self) -> Option<Register> {
                 (self.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister
-                    && !self.writes_numeric_local())
+                    && !self.writes_numeric_local()
+                    && !self.returns_from_frame())
                 .then(|| self.a() & REGISTER_MASK)
             }
 
-            /// Register outputs described by the operand layout. Numeric-local
-            /// results live in a different index space; optional outputs use
-            /// their decoded register, not the biased field encoding.
-            #[allow(dead_code)]
+            /// Every register this instruction writes: its result (`defined_register`), its write and
+            /// read-write fields, its optional register, its numeric-local store register, the window
+            /// a register fill writes (`REGISTER_FILL`), and the pair a `yield*` resumes into
+            /// (`DEFINES_REGISTER_PAIR`). Windows, counts and construct arguments are reads.
             #[inline]
             pub fn written_registers(self) -> impl Iterator<Item = Register> {
-                InstructionField::ALL
+                let fields = InstructionField::ALL
                     .iter()
                     .copied()
-                    .filter_map(move |field| {
-                        let layout = self.op().field_layout(field);
-                        match layout {
-                            FieldLayout::ResultRegister => self.defined_register(),
-                            FieldLayout::OptionalRegister => {
-                                debug_assert_eq!(
-                                    field,
-                                    InstructionField::B,
-                                    "optional outputs use field B's biased encoding"
-                                );
-                                self.optional_register_b()
-                            }
-                            _ if layout.writes_register() => Some(self.field_value(field)),
-                            _ => None,
+                    .filter_map(move |field| match self.op().field_layout(field) {
+                        FieldLayout::ResultRegister => self.defined_register(),
+                        FieldLayout::OptionalRegister => {
+                            debug_assert_eq!(
+                                field,
+                                InstructionField::B,
+                                "optional outputs use field B's biased encoding"
+                            );
+                            self.optional_register_b()
                         }
-                    })
+                        FieldLayout::NumericLocalTarget => self
+                            .numeric_local_store_target()
+                            .map(|target| target.register),
+                        layout if layout.writes_register() => Some(self.field_value(field)),
+                        _ => None,
+                    });
+                let fill = self
+                    .op()
+                    .traits()
+                    .has(Traits::REGISTER_FILL)
+                    .then(|| self.register_window())
+                    .into_iter()
+                    .flat_map(|window| window.base..window.base.saturating_add(window.count));
+                let pair = self
+                    .op()
+                    .traits()
+                    .has(Traits::DEFINES_REGISTER_PAIR)
+                    .then(|| self.register_pair())
+                    .into_iter()
+                    .flat_map(|(first, second)| [first, second]);
+                fields.chain(fill).chain(pair)
             }
 
             #[inline(always)]

@@ -215,11 +215,6 @@ pub const fn wasm_f64_unary(op: Op) -> bool {
 pub const fn wasm_instance_binding(op: Op) -> bool {
     matches!(op, Op::WasmInstanceBinding)
 }
-/// Fills a Wasm function's registers (`WasmFillRegisters`).
-#[inline]
-pub const fn wasm_fill_registers(op: Op) -> bool {
-    matches!(op, Op::WasmFillRegisters)
-}
 /// Awaits a value (`Await`).
 #[inline]
 pub const fn awaits(op: Op) -> bool {

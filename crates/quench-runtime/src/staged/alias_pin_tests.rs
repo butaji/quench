@@ -10,7 +10,7 @@ use super::wasm_float::WasmFloatOperation;
 use super::wasm_simd::VectorOperation;
 use super::wasm_state::WasmStateOperation;
 use super::{Constant, DecodeContext, Operation};
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{Op, Traits, WideInstruction};
 
 /// The aliases `crate_alias_failures` checks: one per wasm row that has an alias.
 const ALIAS_CASES: usize = 11;
@@ -69,9 +69,11 @@ const ALIASES: [(&str, fn(Op) -> bool, Is); ALIAS_CASES] = [
             Operation::WasmState(WasmStateOperation::InstanceBinding { .. })
         )
     }),
-    ("wasm_fill_registers", super::wasm_fill_registers, |o| {
-        matches!(o, Operation::WasmState(WasmStateOperation::Fill { .. }))
-    }),
+    (
+        "wasm_fill_registers",
+        |op| op.traits().has(Traits::REGISTER_FILL),
+        |o| matches!(o, Operation::WasmState(WasmStateOperation::Fill { .. })),
+    ),
     (
         "wasm_array_new_defaulted",
         super::wasm_array_new_defaulted,
