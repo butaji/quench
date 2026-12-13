@@ -47,15 +47,15 @@ fn element_or_absent(
         stage.builder.create_block(),
     );
     let word = stage.builder.append_block_param(join, absent.ty());
-    stage.branch_if(staged, present, (loaded, &[]), (missing, &[]));
+    quench_runtime::staged::emitted_words::branch_if(stage, present, (loaded, &[]), (missing, &[]));
     stage.builder.switch_to_block(loaded);
     stage.builder.seal_block(loaded);
     let element = load(stage);
-    stage.goto(staged, join, &[element]);
+    quench_runtime::staged::emitted_words::goto(stage, join, &[element]);
     stage.builder.switch_to_block(missing);
     stage.builder.seal_block(missing);
     let hole = absent.materialize(stage.builder);
-    stage.goto(staged, join, &[hole]);
+    quench_runtime::staged::emitted_words::goto(stage, join, &[hole]);
     stage.builder.switch_to_block(join);
     stage.builder.seal_block(join);
     word

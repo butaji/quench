@@ -22,11 +22,11 @@ pub(super) fn emit_js_box_number_word(
     let mut stage = object_slots::emit(builder);
     let (whole_or_nan, bits) =
         quench_runtime::staged::value::number_bits_unless_whole(&mut stage, number);
-    stage.branch_if(staged, whole_or_nan, (cold, &[]), (join, &[bits]));
+    quench_runtime::staged::emitted_words::branch_if(&mut stage, whole_or_nan, (cold, &[]), (join, &[bits]));
     stage.builder.switch_to_block(cold);
     stage.builder.seal_block(cold);
     let encoded = quench_runtime::staged::value::number_word(&mut stage, number);
-    stage.goto(staged, join, &[encoded]);
+    quench_runtime::staged::emitted_words::goto(&mut stage, join, &[encoded]);
     builder.switch_to_block(join);
     builder.seal_block(join);
     result
@@ -65,7 +65,7 @@ pub(super) fn emit_js_guard(
     let passed = builder.create_block();
     // The forced-deopt switch may arm this guard to fail every time: both successors leave.
     let taken = if forced_miss::next() { fallback } else { passed };
-    object_slots::emit(builder).branch_if(staged, condition, (taken, &[]), (fallback, &[]));
+    quench_runtime::staged::emitted_words::branch_if(&mut object_slots::emit(builder), condition, (taken, &[]), (fallback, &[]));
     builder.switch_to_block(passed);
     builder.seal_block(passed);
 }

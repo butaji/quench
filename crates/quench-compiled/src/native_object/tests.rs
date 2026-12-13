@@ -64,7 +64,7 @@ fn call_target_result(builder: &mut FunctionBuilder, target: u32) -> ir::Value {
         patchable: false,
     });
     // The program's entry, a direct call the machine makes (`MachineAccess::call_function`).
-    quench_runtime::staged::machine::MachineAccess::call_function(staged,
+    quench_runtime::staged::scalar_stage_rules::call_direct(
         crate::compiled::emit_machine::raw(builder),
         target,
         &[],
