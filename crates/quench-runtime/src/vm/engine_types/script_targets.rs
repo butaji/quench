@@ -2,17 +2,6 @@
 
 use super::*;
 
-/// The per-VM storage of the callee admission cache.
-#[derive(Default)]
-pub struct CalleeAdmissions {
-    /// The cache, made by its first admission (`cache_mut`): a VM that runs no native body keeps
-    /// none, and one that does commits only the pages its admissions reach (`zeroed_boxed_slice`).
-    pub cache: std::sync::OnceLock<Box<[FramelessCallEntry]>>,
-    /// Each function's last admission, by function index, with its program and closure
-    /// environment: a fresh closure of it shares all but its callee and captures (`admit`).
-    pub functions: Vec<(u32, Value, FramelessCallEntry)>,
-}
-
 /// A compiled body a frameless activation runs directly (`Vm::direct_tier_entry`): the
 /// artifact, held weakly so that the tier retiring it ends the direct run,
 /// and the `Return` its result completes. The artifact owns the input signature.
@@ -378,17 +367,6 @@ impl Admission {
     /// (`script_call_prove_miss`) also tests the proof; every other test of an entry ignores it
     /// (`Admission::admits`).
     pub const UNPROVEN: u64 = 1 << 61;
-}
-
-impl CalleeAdmissions {
-    /// Forgets every admission (`Vm::clear_call_targets`).
-    #[inline]
-    pub fn clear(&mut self) {
-        if let Some(cache) = self.cache.get_mut() {
-            cache.fill(FramelessCallEntry::default());
-        }
-        self.functions.clear();
-    }
 }
 
 impl Admission {

@@ -23,6 +23,7 @@ pub struct WasmIntOperation {
 
 /// The operation `instruction` denotes: an i32 or i64 binary in its register or immediate form, an
 /// i32 or i64 unary, or a bit-field extraction. `None` for any other opcode.
+#[inline(always)]
 pub(crate) fn decode(instruction: WideInstruction) -> Option<WasmIntOperation> {
     let operation = WasmOperation::of(instruction.op(), instruction.imm())?;
     let integer_row = match operation {
@@ -41,6 +42,7 @@ pub(crate) fn decode(instruction: WideInstruction) -> Option<WasmIntOperation> {
 
 /// The representation a scalar of `width` takes in a register frame: an i64 is its raw word where
 /// `raw` (`staged::raw_representation`), else boxed where untagged.
+#[inline(always)]
 const fn rep_of(width: Width, raw: bool) -> WasmRep {
     match width {
         Width::I32 => WasmRep::Int32,

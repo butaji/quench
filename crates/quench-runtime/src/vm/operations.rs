@@ -20,7 +20,7 @@ mod native_dispatch;
 mod native_table;
 mod operator_probes;
 mod string_relations;
-pub(super) use native_dispatch::NativeFamily;
+pub(super) use native_dispatch::Route;
 
 // The operator codes the shared rows name (`number_rows::binary_operator`, `unary_operator`) are the parser's.
 const _: () = assert!(
