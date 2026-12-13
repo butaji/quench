@@ -293,7 +293,10 @@ fn assert_depth_and_register_refusals() {
     assert_eq!(plan(&sum(), &mut deep), Some(Refused::Depth));
     let mut high = Context::root(CALLER, BASE, &TierRows::Measured.table().stitch);
     high.top = high.limit;
-    assert_eq!(plan(&sum(), &mut high), Some(Refused::Registers));
+    assert_eq!(
+        plan(&sum(), &mut high),
+        Some(Refused::Unfold(unfold::Refused::Registers))
+    );
 }
 
 fn assert_argument_and_identity_refusals() {
@@ -311,7 +314,7 @@ fn assert_argument_and_identity_refusals() {
             &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch)
         )
         .err(),
-        Some(Refused::Arguments)
+        Some(Refused::Unfold(unfold::Refused::Arguments))
     );
     let record = DirectFacts {
         callee: IDENTITY + 1,
@@ -397,7 +400,10 @@ fn a_register_read_before_it_is_written_keeps_the_call() {
         &callee(&code, &HOMES, &live),
         &mut Context::root(CALLER, BASE, &TierRows::Measured.table().stitch),
     );
-    assert_eq!(plan.err(), Some(Refused::Uninitialized));
+    assert_eq!(
+        plan.err(),
+        Some(Refused::Unfold(unfold::Refused::Uninitialized))
+    );
 }
 
 #[test]

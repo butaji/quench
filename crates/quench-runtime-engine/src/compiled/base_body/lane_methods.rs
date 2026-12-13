@@ -138,9 +138,12 @@ fn base_stable(body: &mut Body) -> StableFacts {
 
 /// Whether a base body of `body` pays for its entry: it loops, covers enough instructions, or makes direct calls.
 fn base_amortizes(tiers: &Tiers, body: &Body, direct: &[DirectCallee]) -> bool {
-    body.loops
-        || body.covered >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
-        || !direct.is_empty()
+    crate::compiled::lane_facts::EntryWork {
+        loops: body.loops,
+        calls: !direct.is_empty(),
+        length: body.covered,
+    }
+    .amortizes(tiers, crate::compiled::admission::Tier::Base)
 }
 
 /// Whether any direct callee of a base body is a body that polls by fault.

@@ -79,9 +79,11 @@ impl Emitter<'_> {
     /// A loose test of a register against `null` or `undefined` that jumps where it fails (`x == null`, `x != null`): the
     /// nullish jump row, as a function's own does (`decode::test_row`).
     fn nullish_row(&self, renamed: WideInstruction) -> Option<Decoded> {
-        if !crate::compiled::meaning_compiled::is_jump_binary_false(renamed) {
+        let Some((_, left, right)) = quench_runtime::staged::meaning_facts::compared_operands(
+            crate::compiled::decoded(renamed).as_ref(),
+        ) else {
             return None;
-        }
+        };
         let nullish = |operand: quench_runtime::bytecode::Operand| {
             (operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant))
                 .then(|| {
@@ -94,7 +96,6 @@ impl Emitter<'_> {
                 .flatten()
                 .filter(|value| value.is_null() || value.is_undefined())
         };
-        let (left, right) = (renamed.operand_b(), renamed.operand_c());
         let source = nullish(right)
             .and_then(|_| left.register_index())
             .or_else(|| nullish(left).and_then(|_| right.register_index()))?;
@@ -187,7 +188,9 @@ impl Emitter<'_> {
     /// The row of the unfolded `instruction` from callee `pc`.
     fn row(&self, pc: u32, instruction: WideInstruction) -> Result<Decoded, Refused> {
         if stores_plain_receiver(instruction) {
-            let object = instruction.field_store_register().ok_or(Refused::Row(pc))?;
+            let object = instruction
+                .field_store_register()
+                .ok_or(Refused::Unfold(unfold::Refused::Row(pc)))?;
             return Ok(site_store_row(
                 object,
                 instruction.cache_site_index(),
@@ -203,13 +206,13 @@ impl Emitter<'_> {
             .or_else(|| self.value_row(instruction))
             .or_else(|| self.nullish_row(instruction))
             .or_else(|| self.element_row(instruction))
-            .ok_or(Refused::Row(pc))?;
+            .ok_or(Refused::Unfold(unfold::Refused::Row(pc)))?;
         // A row behind which a step helper runs names its record by the running function's PC
         // (`Layout::record`), which an inlined callee's instruction has none of: the helper would make
         // whatever instruction of the caller sits at the row's index (a `p === 0` callee reset the
         // caller's counter, or spun its loop). Such a callee keeps its call.
         if row.step.is_some_and(|step| step.runs_helper()) {
-            return Err(Refused::Row(pc));
+            return Err(Refused::Unfold(unfold::Refused::Row(pc)));
         }
         Ok(row)
     }
@@ -231,7 +234,7 @@ impl Emitter<'_> {
             // A leave between the computation and the return resumes at the instruction, which a row
             // reading what it wrote would apply twice.
             if returning && first && rereads(&decoded) {
-                return Err(Refused::Row(pc));
+                return Err(Refused::Unfold(unfold::Refused::Row(pc)));
             }
             let value = (completes && decoded.kind == Kind::Move)
                 .then(|| decoded.a.and_then(register_of))

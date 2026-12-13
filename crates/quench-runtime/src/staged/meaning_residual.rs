@@ -44,11 +44,6 @@ pub fn is_for_in_start_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_for_in_start()
 }
 
-/// Whether `instruction` is a `ForInNext` record (a `for-in`'s next key, or its exit).
-pub fn is_for_in_next_opcode(instruction: WideInstruction) -> bool {
-    instruction.op().is_for_in_next()
-}
-
 /// Whether `instruction` is a `GetEnumerated` record (`object[key]` of a key its `for-in` enumerates).
 pub fn is_get_enumerated_opcode(instruction: WideInstruction) -> bool {
     instruction.op().is_get_enumerated()

@@ -13,11 +13,8 @@
 use super::add::{Edge, admitted};
 use super::entry::plain_value;
 use super::object::Form;
-use super::region::Region;
-use super::slot_store::store_slot;
 use super::{Stage, StagedRecordSpace};
 use crate::heap::{NATIVE_FUNCTION_LAYOUT as FUNCTION, NATIVE_OBJECT_LAYOUT as OBJECT};
-use crate::typed_ir::Representation;
 
 /// The storage form the name slot is in: a slot below the inline count is packed or an arena run
 /// as the record says at run time; any other is an arena run. The slot already holds a value, so
@@ -59,36 +56,7 @@ pub(crate) fn set_function_name<S: Stage>(
     let moved = stage.sub(current, empty);
     let unnamed = stage.eq_imm(moved, 0u32);
     stage.guard(unnamed, miss)?;
-    commit_function_name(stage, record, payload, edge, form, name, miss)
-}
-
-/// The write of `set_function_name`, once admitted: the name takes the slot, then the record moves to the after-shape.
-#[inline(always)]
-fn commit_function_name<S: Stage>(
-    stage: &mut S,
-    record: S::Word,
-    payload: S::Word,
-    edge: Edge<S::Word>,
-    form: Form,
-    name: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    store_slot(
-        stage,
-        record,
-        payload,
-        edge.slot,
-        form,
-        (name, Representation::Tagged),
-        miss,
-    )?;
-    stage.store_u32(
-        Region::ShapeWord.mutable(),
-        record,
-        OBJECT.layout_offset as i32,
-        edge.after,
-    );
-    Some(())
+    super::add::write_added(stage, record, payload, edge, form, name, miss)
 }
 
 /// `set_function_name` for the function word `function` of the function record table at `records`,

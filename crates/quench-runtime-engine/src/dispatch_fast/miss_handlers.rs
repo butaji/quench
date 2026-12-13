@@ -87,7 +87,7 @@ pub(crate) fn general_step(cx: *mut LaneContext, r: Registers, ip: Ip, view: Car
         // A record that returns its result (`RETURN_REGISTER`, a returning `a == b`): its value
         // completes the activation as a returning row's does, with no exit from the lane.
         Ok(StepResult::Return(value)) if returns => {
-            if instruction.op().traits().has(Traits::MAY_ALLOCATE) {
+            if instruction.op().may_allocate() {
                 note_allocation(vm);
             }
             return return_value_general_in_lane(cx, ip, value);
@@ -119,7 +119,7 @@ fn frame_record(
 
 /// The lane's continuation past a record its general step ran at `pc` and continued at `next`.
 /// A step that may allocate or call guest code can make a collection due. An opcode without
-/// `Traits::MAY_ALLOCATE` allocates nothing, so no collection can have become due by it.
+/// `Op::may_allocate` allocates nothing, so no collection can have become due by it.
 fn stepped_on(
     cx: *mut LaneContext,
     r: Registers,
@@ -128,7 +128,7 @@ fn stepped_on(
     pc: usize,
     next: usize,
 ) -> Resumed {
-    if instruction.op().traits().has(Traits::MAY_ALLOCATE) {
+    if instruction.op().may_allocate() {
         note_allocation(unsafe { vm(cx) });
     }
     // SAFETY: the step continues at a record of the running frame's view.
