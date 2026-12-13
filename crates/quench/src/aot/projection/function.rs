@@ -40,44 +40,7 @@ pub(super) struct Signature {
     reps: Vec<Reps>,
     /// The representation each parameter of `homes` is passed in.
     passed: Vec<Rep>,
-    /// Reserve the storage needed by every reached definition, including a fused return's temporary.
-fn plan_definitions(
-    module: &Module<'_>,
-    solved: &Solved,
-    code: &[WideInstruction],
-    reps: &mut [Reps],
-) -> Result<(), String> {
-    let hosts = host_paths(module.program, code);
-    for (pc, instruction) in code.iter().enumerate() {
-        if solved.before.get(pc).is_none_or(Option::is_none) {
-            continue;
-        }
-        // Emission splits a fused return into a definition followed by a read of its result.
-        let (operation, returning) = instruction.split_return();
-        let Some(register) = operation.defined_register() else {
-            continue;
-        };
-        if hosts[pc].is_some() {
-            continue;
-        }
-        let mut defined = returning.then_some(solved.returned);
-        for_each_instruction_successor(pc, *instruction, |successor| {
-            if let Some(Some(after)) = solved.before.get(successor) {
-                defined = Some(after.slots[usize::from(register)]);
-            }
-        });
-        if let Some(slot) = defined {
-            let at = usize::from(register);
-            let op = Op::NAMES[instruction.op() as usize];
-            let rep =
-                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op}: {why}"))?;
-            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
-        }
-    }
-    Ok(())
-}
-
-/// Each pc's wrapped register (`wraps::wraps`): an int32 sum the pc before defined for this pc's ToInt32 alone.
+    /// Each pc's wrapped register (`wraps::wraps`): an int32 sum the pc before defined for this pc's ToInt32 alone.
     wraps: Vec<Option<Register>>,
     /// Whether the function takes its `this`, a record's address, as its first parameter.
     this: bool,
@@ -116,6 +79,43 @@ fn reps(module: &Module<'_>, index: u32) -> Result<(Vec<Reps>, Vec<Option<Regist
         }
     }
     Ok((reps, wraps))
+}
+
+/// Reserve the storage needed by every reached definition, including a fused return's temporary.
+fn plan_definitions(
+    module: &Module<'_>,
+    solved: &Solved,
+    code: &[WideInstruction],
+    reps: &mut [Reps],
+) -> Result<(), String> {
+    let hosts = host_paths(module.program, code);
+    for (pc, instruction) in code.iter().enumerate() {
+        if solved.before.get(pc).is_none_or(Option::is_none) {
+            continue;
+        }
+        // Emission splits a fused return into a definition followed by a read of its result.
+        let (operation, returning) = instruction.split_return();
+        let Some(register) = operation.defined_register() else {
+            continue;
+        };
+        if hosts[pc].is_some() {
+            continue;
+        }
+        let mut defined = returning.then_some(solved.returned);
+        for_each_instruction_successor(pc, *instruction, |successor| {
+            if let Some(Some(after)) = solved.before.get(successor) {
+                defined = Some(after.slots[usize::from(register)]);
+            }
+        });
+        if let Some(slot) = defined {
+            let at = usize::from(register);
+            let op = Op::NAMES[instruction.op() as usize];
+            let rep =
+                homes::rep_of(&*module.stage(), slot).map_err(|why| format!("pc {pc} {op}: {why}"))?;
+            reps[at] = reps[at].with(rep).map_err(|why| format!("pc {pc} {op}: {why}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Each pc's wrapped register (`wraps::wraps`) over the function's `code`, whose operands are int32 where the solve
