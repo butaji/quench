@@ -63,15 +63,8 @@ pub(super) fn emit_js_guard(
     fallback: ir::Block,
 ) {
     let passed = builder.create_block();
-    // A test arms one guard of a compile to fail every time: both successors leave.
-    #[cfg(test)]
-    let taken = if forced_miss::next() {
-        fallback
-    } else {
-        passed
-    };
-    #[cfg(not(test))]
-    let taken = passed;
+    // The forced-deopt switch may arm this guard to fail every time: both successors leave.
+    let taken = if forced_miss::next() { fallback } else { passed };
     object_slots::emit(builder).branch_if(condition, (taken, &[]), (fallback, &[]));
     builder.switch_to_block(passed);
     builder.seal_block(passed);

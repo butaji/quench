@@ -156,13 +156,7 @@ impl crate::dataflow::Dataflow for Definite<'_> {
     }
 
     fn join(&self, into: &mut Vec<u64>, incoming: &Vec<u64>) -> bool {
-        let mut grew = false;
-        for (word, &bits) in into.iter_mut().zip(incoming) {
-            let next = *word | bits;
-            grew |= next != *word;
-            *word = next;
-        }
-        grew
+        join_words(into, incoming)
     }
 
     fn transfer(&mut self, block: usize, state: &Vec<u64>) -> Vec<u64> {
@@ -183,6 +177,31 @@ impl crate::dataflow::Dataflow for Definite<'_> {
             Some(offset) => exits.snapshots[offset..offset + out.len()].to_vec(),
         }
     }
+
+    fn join_edge_at(
+        &self,
+        block: usize,
+        index: usize,
+        out: &Vec<u64>,
+        into: &mut Vec<u64>,
+    ) -> bool {
+        let exits = &self.exits[block];
+        match exits.carried[index] {
+            None => join_words(into, out),
+            Some(offset) => join_words(into, &exits.snapshots[offset..offset + out.len()]),
+        }
+    }
+}
+
+/// Joins the bits of `incoming` into `into`; true when `into` changed.
+fn join_words(into: &mut [u64], incoming: &[u64]) -> bool {
+    let mut grew = false;
+    for (word, &bits) in into.iter_mut().zip(incoming) {
+        let next = *word | bits;
+        grew |= next != *word;
+        *word = next;
+    }
+    grew
 }
 
 /// The read-only facts of one sweep over a function's blocks.
