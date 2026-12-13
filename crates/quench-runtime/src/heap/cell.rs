@@ -48,8 +48,8 @@ pub use global_values::{
 pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
 #[allow(unused_imports)]
 pub use prototype_values::{
-    PrototypeValueWatch, hold_prototype_values, subscribe_prototype_layouts,
-    subscribe_prototype_values, watch_prototype_values,
+    PrototypeValueWatch, subscribe_prototype_layouts, subscribe_prototype_values,
+    watch_prototype_values,
 };
 pub(crate) use typed_array_kind::for_each_typed_array;
 pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};

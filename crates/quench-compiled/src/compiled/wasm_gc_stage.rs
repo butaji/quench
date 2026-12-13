@@ -358,17 +358,17 @@ impl Emitter<'_, '_> {
         };
         let reference = self.read(reference, Kind::Reference);
         let index = self.field_index(index, field);
+        let offset = if structure {
+            static_offset(instruction.c())
+        } else {
+            None
+        };
         if write {
             let value = self.field_store_bits(data, kind);
             infallible(field_write(
-                self, aggregate, reference, index, field, value, None,
+                self, aggregate, reference, index, field, value, offset,
             ));
         } else {
-            let offset = if structure {
-                static_offset(instruction.c())
-            } else {
-                None
-            };
             let word = infallible(field_read(
                 self, aggregate, reference, index, field, access, offset,
             ));

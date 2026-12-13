@@ -3,7 +3,7 @@
 //! tiers' lowering.
 
 #[allow(unused_imports)]
-pub use super::wasm_simd_rules::{Lanes, Native, NativeOp, WasmSimd, simd, simd_scalar};
+pub use super::wasm_simd_rules::{Lanes, Native, NativeOp, WasmSimd, native_of, simd, simd_scalar};
 
 // The vector steps' classes and operands read bytecode and the Wasm kernels: runtime only.
 #[cfg(not(stencil_build))]
@@ -93,25 +93,27 @@ impl Simd {
 pub use operation::{VectorOperation, step};
 #[cfg(not(stencil_build))]
 pub mod operation {
+    use crate::WasmType;
     use crate::bytecode::{Op, Register};
     use crate::staged::register_frame::WasmRep;
-    use crate::staged::wasm_simd_concrete::{ConcreteSimd, execute};
-    use crate::staged::wasm_simd_rules::WasmSimd;
+    use crate::staged::wasm_simd_concrete::ConcreteSimd;
+    use crate::staged::wasm_simd_rules::{Native, WasmSimd, native_of, simd};
     use crate::staged::{Concrete, Constant, DecodeContext, Fields, Operation, Step, WasmFrame};
     use crate::wasm::simd::SimdKernel;
-    use crate::{WasmType, WasmValue};
 
     /// A Wasm vector operation on the lane's registers: a SIMD operator on its operands, or a byte
     /// shuffle of two vectors by a constant's lane indices.
     #[derive(Clone, Copy)]
     pub enum VectorOperation {
         /// `destination = operator(left, right)`, the operator and its lane immediate `selector`
-        /// (`WasmSimd`); `right` is read only where the operator takes two operands.
+        /// (`WasmSimd`), and the machine row `native` that computes it (`native_of`), decided here
+        /// once rather than per step; `right` is read only where the operator takes two operands.
         Operator {
             destination: Register,
             left: Register,
             right: Register,
             selector: u32,
+            native: Option<Native>,
         },
         /// `destination = shuffle(left, right)` by the sixteen lane indices of `indices`
         /// (`WasmSimdShuffle`).
@@ -138,6 +140,7 @@ pub mod operation {
                     left: wide.b(),
                     right: wide.c(),
                     selector: wide.imm(),
+                    native: native_of(wide.imm()),
                 },
                 Op::WasmSimdShuffle => Self::Shuffle {
                     destination: wide.a(),
@@ -175,7 +178,8 @@ pub mod operation {
                 left,
                 right,
                 selector,
-            } => operator_step(stage, frame, destination, left, right, selector),
+                native,
+            } => operator_step(stage, frame, destination, left, right, selector, native),
             VectorOperation::Shuffle {
                 destination,
                 left,
@@ -186,7 +190,7 @@ pub mod operation {
     }
 
     /// A SIMD operator on its operands: the kernel's operands are read at its static types, then
-    /// the operator's vector is defined in `destination`.
+    /// the operator's vector is defined in `destination`. A scalar result is left to the general step.
     #[inline(always)]
     fn operator_step<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
@@ -195,24 +199,26 @@ pub mod operation {
         left: Register,
         right: Register,
         selector: u32,
+        native: Option<Native>,
     ) -> Step<u64, F::Control> {
         let Some((kernel, _)) = SimdKernel::of(selector) else {
             return Step::Unresolved;
         };
-        let Some(left) = vector_operand(stage, frame, left, kernel.left) else {
+        if kernel.result != WasmType::V128 {
+            return Step::Unresolved;
+        }
+        let Some(left) = vector_bits(stage, frame, left, kernel.left) else {
             return Step::Unresolved;
         };
         let right = match kernel.right {
             None => None,
-            Some(ty) => match vector_operand(stage, frame, right, ty) {
+            Some(ty) => match vector_bits(stage, frame, right, ty) {
                 Some(right) => Some(right),
                 None => return Step::Unresolved,
             },
         };
-        match execute(kernel, selector, left, right) {
-            WasmValue::V128(bits) => store_vector(stage, frame, destination, bits),
-            _ => Step::Unresolved,
-        }
+        let bits = simd(&mut ConcreteSimd, selector, native, left, right);
+        store_vector(stage, frame, destination, bits)
     }
 
     /// A byte shuffle of two vectors by the lane indices of the constant `indices`.
@@ -240,21 +246,20 @@ pub mod operation {
         store_vector(stage, frame, destination, shuffled)
     }
 
-    /// A SIMD operand of static type `ty` read from `register`: a vector, or an i32 read as the frame
-    /// holds it; any other scalar type is `None`, which leaves the row to its miss.
-    fn vector_operand<F: WasmFrame<Concrete>>(
+    /// A SIMD operand of static type `ty` read from `register` as its bits: a vector whole, or an
+    /// i32 in its low word as the frame holds it; any other scalar type is `None`, which leaves the
+    /// row to its miss.
+    fn vector_bits<F: WasmFrame<Concrete>>(
         stage: &mut Concrete,
         frame: &mut F,
         register: Register,
         ty: WasmType,
-    ) -> Option<WasmValue> {
+    ) -> Option<u128> {
         match ty {
-            WasmType::V128 => frame
-                .vector(stage, register)
-                .map(|bytes| WasmValue::V128(u128::from_le_bytes(bytes))),
+            WasmType::V128 => frame.vector(stage, register).map(u128::from_le_bytes),
             WasmType::I32 => frame
                 .wasm_read(stage, register, WasmRep::Int32)
-                .map(|word| WasmValue::I32(word as u32 as i32)),
+                .map(|word| u128::from(word as u32)),
             _ => None,
         }
     }

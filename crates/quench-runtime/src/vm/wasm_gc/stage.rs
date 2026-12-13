@@ -60,7 +60,38 @@ impl WasmGc for HeapStage<'_> {
         }
     }
 
-    /// `field_slot` for a store into the field: the write barrier is passed before the address is
+    /// `field_slot` at a struct field's static payload `offset` (the lowering's): the record's payload
+    /// plus the offset, with no layout lookup. The offset is the same in every subtype of the field's
+    /// struct, so a validated reference reads its field there; a miss is 0, as `field_slot`'s.
+    fn struct_slot(&mut self, reference: u64, index: u64, offset: Option<u32>) -> u64 {
+        let Some(offset) = offset else {
+            return self.field_slot(reference, index);
+        };
+        let Some(record) = self.vm.heap.wasm_gc(Value::from_bits(reference)) else {
+            return 0;
+        };
+        record
+            .fields()
+            .address_at(offset as usize)
+            .map_or(0, |slot| slot as usize as u64)
+    }
+
+    /// `struct_slot` for a store into the field: the write barrier is passed before the address is
+    /// given, as `field_slot_for_write` does.
+    fn struct_slot_for_write(&mut self, reference: u64, index: u64, offset: Option<u32>) -> u64 {
+        let Some(offset) = offset else {
+            return self.field_slot_for_write(reference, index);
+        };
+        let Some(record) = self.vm.heap.wasm_gc_mut(Value::from_bits(reference)) else {
+            return 0;
+        };
+        record
+            .fields_mut()
+            .slot_at(offset as usize)
+            .map_or(0, |slot| slot as usize as u64)
+    }
+
+    /// `field_slot_for_write` for a store into the field: the write barrier is passed before the address is
     /// given, so the object is logged as the store into it requires.
     fn field_slot_for_write(&mut self, reference: u64, index: u64) -> u64 {
         let index = usize::try_from(index).unwrap_or(usize::MAX);
@@ -174,6 +205,7 @@ impl WasmGc for HeapStage<'_> {
         u64::from(valid)
     }
 
+    #[inline(always)]
     fn reject_when(&mut self, flag: u64, reason: &'static str) -> Result<(), JsError> {
         if flag == 0 {
             Ok(())

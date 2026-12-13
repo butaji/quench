@@ -21,7 +21,7 @@ use crate::typed_ir::{Representation, Type};
 /// the values are plain with no test, and the word is the id. Any other `shape` is a recorded
 /// one, which the word equals without its form bits, and the extras bit is tested apart.
 #[inline(always)]
-fn admitted_word<S: Stage>(
+pub(crate) fn admitted_word<S: Stage>(
     stage: &mut S,
     record: S::Word,
     shape: u32,

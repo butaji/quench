@@ -5,14 +5,15 @@
 use super::wasm_machine::ConcreteInstance;
 use super::wasm_memory::effective_address;
 use super::wasm_simd::{Lanes, Native, NativeOp, Simd, WasmSimd};
-use super::wasm_simd_concrete::{ConcreteSimd, execute};
-use super::wasm_simd_rules::{NATIVE, native, simd};
+use super::wasm_simd_concrete::ConcreteSimd;
+use super::wasm_simd_rules::{NATIVE, native, native_of, simd};
 use super::wasm_step::Step;
 use super::wasm_tests::Probe;
+use crate::WasmType;
 use crate::bytecode::{InstructionField, Op, WideInstruction};
 use crate::wasm::V128_BYTES;
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
-use crate::wasm::simd::{SimdKernel, SimdOperator, bits_of, value_of};
+use crate::wasm::simd::{SimdKernel, SimdOperator};
 
 const VECTORS: [u128; 7] = [
     0,
@@ -101,8 +102,8 @@ fn an_operator_with_a_row_is_native_and_any_other_runs_its_kernel() {
     let mut route = Route::default();
     let and = SimdOperator::V128And.selector(0);
     let swizzle = SimdOperator::I8x16Swizzle.selector(0);
-    simd(&mut route, and, (), Some(()));
-    simd(&mut route, swizzle, (), Some(()));
+    simd(&mut route, and, native_of(and), (), Some(()));
+    simd(&mut route, swizzle, native_of(swizzle), (), Some(()));
     assert_eq!(
         route.0,
         [
@@ -195,17 +196,23 @@ fn an_executed_operator_is_its_kernel_typed_by_its_table_entry() {
     for operator in operators {
         let selector = operator.selector(0);
         let (kernel, lane) = SimdKernel::of(selector).expect("an operator");
+        let native = native_of(selector);
+        // An i32 operand is its low word, as the frame reads it.
+        let operand = |ty: WasmType, bits: u128| match ty {
+            WasmType::I32 => u128::from(bits as u32),
+            _ => bits,
+        };
         for (left, right) in VECTORS.iter().zip(VECTORS.iter().rev()) {
-            let left = value_of(kernel.left, *left);
-            let right = kernel.right.map(|ty| value_of(ty, *right));
-            assert_eq!(
-                execute(kernel, selector, left, right),
-                value_of(
-                    kernel.result_type(lane),
-                    kernel.apply_bits(bits_of(left), right.map_or(0, bits_of), lane)
-                ),
-                "{operator:?} {left:?} {right:?}"
-            );
+            let left = operand(kernel.left, *left);
+            let right = kernel.right.map(|ty| operand(ty, *right));
+            let expected = kernel.apply_bits(left, right.unwrap_or(0), lane);
+            let bits = simd(&mut ConcreteSimd, selector, native, left, right);
+            // A scalar result is its low word, as the stage holds it.
+            let (bits, expected) = match kernel.result {
+                WasmType::V128 => (bits, expected),
+                _ => (bits as u64 as u128, expected as u64 as u128),
+            };
+            assert_eq!(bits, expected, "{operator:?} {left:x} {right:x?}");
         }
     }
 }

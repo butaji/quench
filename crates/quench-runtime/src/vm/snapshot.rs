@@ -382,12 +382,8 @@ impl Vm {
     fn rebuild_program_cache_layouts(&mut self) {
         self.program.cache_layouts.clear();
         self.program.free_cache_layouts.clear();
-        self.field.caches.clear();
+        self.field.clear_all();
         self.field.holder_hints.probes.clear();
-        self.field.megamorphic_indices.clear();
-        self.field.add_indices.clear();
-        self.field.inherited_indices.clear();
-        self.field.accessor_indices.clear();
         self.field.accessors.clear();
         self.method.caches.clear();
         self.shape.object.clear();

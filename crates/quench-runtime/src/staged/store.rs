@@ -6,7 +6,7 @@ use super::Stage;
 use super::narrow::{narrow_form, packed_form, storable_form};
 use super::object::{HALF_BYTES, inline_storage};
 use super::region::Region;
-use super::slot_store::{admitted_payload, gate_open, store_flat};
+use super::slot_store::{admitted_payload, admitted_word, gate_open, store_flat};
 use super::value::{upper_is_int, upper_word};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::{Representation, Type};
@@ -43,6 +43,33 @@ pub(crate) fn own_store<S: Stage>(
         return own_store_formed(stage, (record, payload, slot), value, packed, miss);
     }
     own_store_with(stage, (record, payload, slot), (value, Type::ANY), miss)
+}
+
+/// Stores `value` at `slot` of the object part at `record` of a receiver outside the object
+/// records, whose layout id is `shape`: the layout guard (`admitted_word`), then `gate`, the
+/// receiver's own barrier, then the store in the form the id names, as `own_store` makes it.
+#[inline(always)]
+pub(crate) fn cell_own_store<S: Stage>(
+    stage: &mut S,
+    record: S::Word,
+    (shape, slot): (u32, u16),
+    value: S::Word,
+    miss: S::Miss,
+    gate: impl FnOnce(&mut S, S::Miss) -> Option<()>,
+) -> Option<()> {
+    admitted_word(stage, record, shape, true, miss)?;
+    gate(stage, miss)?;
+    let form = super::ic::layout_form(shape);
+    if form & OBJECT.extras_form != 0 {
+        return own_store_behind_extras(stage, record, form, slot, value);
+    }
+    let payload = stage.load_u64(
+        Region::Payload.mutable(),
+        record,
+        OBJECT.payload_offset as i32,
+    );
+    let packed = form & OBJECT.inline_form != 0;
+    own_store_formed(stage, (record, payload, slot), value, packed, miss)
 }
 
 /// The store of `value` at `slot` of the record at `record` whose layout id, of storage-form
