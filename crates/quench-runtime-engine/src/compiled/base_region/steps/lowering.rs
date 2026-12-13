@@ -208,7 +208,7 @@ fn packed_words(
     helpers: LaneHelpers,
 ) -> Option<[u64; 2]> {
     let covered = step == Step::Helper
-        && crate::dispatch_fast::family_helpers::covers(instruction)
+        && crate::compiled::lane_interface::family_covers(instruction)
         && call_plan::helper_address(helpers, LaneHelper::StepPacked).is_some();
     covered.then(|| {
         let (first, imm) = instruction.words();

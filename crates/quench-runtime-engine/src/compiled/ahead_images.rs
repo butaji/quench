@@ -8,7 +8,7 @@ use crate::aot_image::{
     live::{self, LiveImage},
 };
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::compile::aot_facts::AotFacts;
 #[cfg(feature = "jit")]
 #[path = "ahead_images/fields.rs"]

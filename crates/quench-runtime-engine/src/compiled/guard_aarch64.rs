@@ -1,7 +1,7 @@
 //! arm64 Darwin and Linux native-entry recovery. Only owned guard/poll faults are ours.
 use super::{ACTIVE_CONTEXT, CallContext, GuardSupport, TERMINATED_STATUS, WasmEntry, trap_status};
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use std::sync::OnceLock;
 
 // AAPCS64 preserves x19..x28, fp/lr and the low halves of v8..v15.

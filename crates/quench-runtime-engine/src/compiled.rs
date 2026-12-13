@@ -23,10 +23,10 @@
 //! interpreter's `WasmTrap`, and an imported call is a callout through which
 //! the VM makes the call exactly as the interpreter would (`import_callout`).
 
-use crate::dispatch_fast::{frame_word, set_frame_word};
-use crate::engine_prelude::*;
+use crate::compiled::lane_interface::{frame_word, set_frame_word};
+use crate::compiled_prelude::*;
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
 use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
 #[cfg(test)]
@@ -68,6 +68,9 @@ pub(crate) fn decoded_completed(
     .map(|(operation, _)| operation)
 }
 
+/// Everything the compiled tiers take from the lane, named once (the boundary of the two contexts).
+#[path = "compiled/lane_interface.rs"]
+pub(crate) mod lane_interface;
 /// What an instruction means to the compiled tiers, classified from the shared decode (`staged/meaning_compiled.rs`).
 #[path = "compiled/meaning_compiled.rs"]
 pub(crate) mod meaning_compiled;

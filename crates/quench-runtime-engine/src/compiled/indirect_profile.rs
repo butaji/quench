@@ -5,7 +5,7 @@
 //! cache keeps a second copy of it.
 
 use super::{CompiledProgram, MAX_JIT_PROFILED_INDIRECT_TARGETS, ProgramId, Vm};
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::Value;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::tier_surface::{Cell, TableTarget};

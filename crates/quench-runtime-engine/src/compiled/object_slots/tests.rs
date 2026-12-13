@@ -13,6 +13,7 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
         function_shape: false,
         formed: None,
         holder_id: None,
+        absent: false,
     };
     assert!(field.valid());
     for shape in [

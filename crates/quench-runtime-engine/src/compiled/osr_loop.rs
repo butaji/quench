@@ -28,7 +28,7 @@
 //! Collection debt exits with live values restored before the VM can collect. Other effect
 //! boundaries exit before their effects.
 
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 use quench_runtime::bytecode::{
     FieldBase, FieldLayout, FieldLookup, FieldSite, Function, ImmediateLayout, InstructionField,
     Operand, OperandKind, Register, WideInstruction,

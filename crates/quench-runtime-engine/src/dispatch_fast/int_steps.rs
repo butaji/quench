@@ -22,7 +22,10 @@ fn int_counter(
     let counter =
         facts::incremented_in_place(quench_runtime::staged::meaning::performed(step).as_ref())?;
     let kind = kinds.of(pc, counter);
-    (kind != int_kinds::Kind::Tagged).then_some((counter, kind == int_kinds::Kind::Speculative))
+    (kind != quench_runtime::typed_ir::BindingTime::Dynamic).then_some((
+        counter,
+        kind == quench_runtime::typed_ir::BindingTime::Stable,
+    ))
 }
 
 /// Gives each `(IncDec, Jump)` back edge over an int32 counter that its target's test compares its `PROVEN_STEP` form; a

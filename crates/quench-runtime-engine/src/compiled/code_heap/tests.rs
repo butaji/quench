@@ -1,6 +1,6 @@
 use super::{Block, CHUNK_BYTES, CODE_GRANULE, Chunk, CodeHeap, CodeMemory, REGION_CHUNKS, Views};
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 
 fn chunk(heap: &CodeHeap, block: Block) -> Chunk {
     heap.regions[block.region as usize].chunks[block.chunk()]

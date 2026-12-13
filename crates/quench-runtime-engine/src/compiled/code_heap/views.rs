@@ -7,7 +7,7 @@
 //! only the writing thread to write access for the duration of a fill.
 
 #[allow(unused_imports)]
-use crate::ext_traits::*;
+use crate::compiled_ext_traits::*;
 pub(crate) use quench_runtime::vm::engine_types::Views;
 /// The hints tried, one span apart, when a near free span is searched for.
 #[cfg(target_os = "linux")]

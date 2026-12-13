@@ -28,8 +28,8 @@ impl Emitter<'_, '_> {
             ),
             other => return Err(format!("an element store into {other:?}")),
         };
-        let element = self.module.analysis.facts.values(site);
         let grown = self.module.analysis.facts.grown(site).is_some();
+        let element = self.stored_element(state, instruction, site, !grown && !shared);
         let grow = if grown {
             self.element_grow(at, state, instruction, (site, shared), &element)?
         } else {
@@ -47,6 +47,24 @@ impl Emitter<'_, '_> {
             }),
             ..ClosedPlans::default()
         })
+    }
+
+    /// The kind a store into the array at `site` writes in: a fixed literal's (`fixed`) element at an index the build
+    /// fixes is held in that element's own form, as its reads and the literal's construction hold it
+    /// (`fixed_or_masked_plan`, `constant_array`); any other store's in the form of the join of every element.
+    fn stored_element(
+        &self,
+        state: &[Val],
+        instruction: WideInstruction,
+        site: (u32, u32),
+        fixed: bool,
+    ) -> Val {
+        let facts = &self.module.analysis.facts;
+        fixed
+            .then(|| ops::fixed_index(&self.context(), state, instruction.operand_c(), site))
+            .flatten()
+            .and_then(|index| facts.element(site, index).cloned())
+            .unwrap_or_else(|| facts.values(site))
     }
 
     /// The growth a store into a growing array (`site`, `shared` where its register holds several arrays) needs, where

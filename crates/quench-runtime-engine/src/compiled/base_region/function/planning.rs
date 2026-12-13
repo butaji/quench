@@ -238,7 +238,7 @@ fn body_kernel_heads(
         .enumerate()
         .filter(|&(backedge, &word)| jump(word) && (word.jump_target() as usize) < backedge)
         .filter(|&(backedge, &word)| {
-            crate::dispatch_fast::loop_kernel::LoopKernel::beats_rows(
+            crate::compiled::lane_interface::LoopKernel::beats_rows(
                 &code,
                 constants,
                 function,

@@ -4,7 +4,6 @@
 //! interpreter's.
 use super::*;
 use crate::compiled::entry_cell::EntryCellOps1 as _;
-use crate::dispatch_fast::LaneViewOps2 as _;
 use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
 use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
