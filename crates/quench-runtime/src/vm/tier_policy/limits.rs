@@ -4,7 +4,8 @@
 /// The backward jumps a JavaScript activation takes in the general path before its function's
 /// lane view is derived and the lane runs its loop (`Vm::note_back_edge`). Deriving a view
 /// costs some hundreds of instructions per instruction of the function; a module body that
-/// loops a few times (over its exports, say) ran faster without one.
+/// loops a few times (over its exports, say) ran faster without one. It stays a literal, not a
+/// multiple of `WARMUP_RUNS`: it counts taken back edges, which nothing measured ties to the runs.
 pub(crate) const HOT_LOOP_BACK_EDGES: u16 = 16;
 
 /// The loop work, in instructions its back edges span per instruction of the function, after
@@ -30,12 +31,15 @@ pub const RECURRENT_TICKS: u32 = 256;
 /// The most times a dropped body doubles the warm-up of the next.
 pub const MAX_DOUBLINGS: u8 = 7;
 
-/// The runs a function makes on the general path before it derives its lane view, which costs
-/// about a thousand instructions per bytecode instruction, so a function that runs fewer times
-/// costs no view. Measured in instructions against deriving at the second run: four takes 3.3%
-/// from the jiti npm scenario (Babel's many functions that run a few times) and 0.1-0.6% from
-/// semver, ajv, Babel, color-convert and typescript-eslint; eight adds at most 0.3%.
-pub(crate) const LANE_VIEW_DEFERRED_RUNS: u8 = 4;
+/// The runs a function must make before the cost model prices it: the sample size it needs before
+/// it derives a lane view or lowers an unlowered function. A run count, not a separate threshold.
+/// A lane view costs about a thousand instructions per bytecode instruction, so a function that
+/// runs fewer times costs no view; lowering lands before the view derives. Measured in
+/// instructions against deriving at the second run: four takes 3.3% from the jiti npm scenario
+/// (Babel's many functions that run a few times) and 0.1-0.6% from semver, ajv, Babel,
+/// color-convert and typescript-eslint; eight adds at most 0.3%. Lowering at four rather than two:
+/// Octane code-load instructions -9.8% versus -8.2%; mobx-startup -0.5% at both.
+pub(crate) const WARMUP_RUNS: u8 = 4;
 
 // OSR loop regions: compile admission (compiled/osr_loop, osr_compile)
 /// The most instructions a region spans. Native code polls termination only at backward
