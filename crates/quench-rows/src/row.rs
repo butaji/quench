@@ -25,4 +25,8 @@ pub trait RowTable {
     fn effects(&self, row: RowRef) -> Effects;
     /// What checking a fact costs where it is not proven (the guard of a quickened form).
     fn guard_cost(&self, fact: u32) -> Cost;
+    /// What a call costs apart from its callee's body (the frame, the arguments).
+    fn call_cost(&self) -> Cost {
+        Cost::ZERO
+    }
 }
