@@ -44,6 +44,7 @@ use quench_runtime::bytecode::{
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::value::Value;
+use quench_runtime::staged::row_facts::RowFacts;
 
 /// A callee the stitcher may inline, as its function and the call site's records show it.
 pub struct Callee<'f> {
@@ -186,7 +187,7 @@ fn admit(
     // site's own rows), and the `Return` that becomes a move and a jump to the continuation.
     // A receiver read is a move of the call's `this` or a site read on it (`Emitter::receiver_row`).
     match callee.code.iter().find(|instruction| {
-        !crate::compiled::meaning_compiled::stitchable(**instruction)
+        !quench_runtime::staged::meaning::stitchable(**instruction)
             && !reads_plain_receiver(**instruction)
             && !stores_plain_receiver(**instruction)
             && !reads_plain_field(**instruction)
@@ -266,7 +267,7 @@ fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Op
 
 /// Whether `instruction` reads the callee's `this`: a `LoadThis`, or a field read whose base is `this`.
 fn reads_receiver(instruction: WideInstruction) -> bool {
-    crate::compiled::meaning_compiled::is_load_this(instruction)
+    RowFacts::of(instruction).load_this
         || matches!(
             quench_runtime::staged::meaning_facts::read_field_lookup(
                 quench_runtime::staged::meaning::performed(instruction).as_ref()
@@ -313,7 +314,7 @@ fn stores_plain_receiver(instruction: WideInstruction) -> bool {
 fn reads_plain_receiver(instruction: WideInstruction) -> bool {
     reads_receiver(instruction)
         && instruction.result_flags() == 0
-        && (crate::compiled::meaning_compiled::is_load_this(instruction)
+        && (RowFacts::of(instruction).load_this
             || matches!(instruction.field_lookup(), Some(FieldLookup::Atom { .. })))
 }
 

@@ -2,6 +2,7 @@
 //! shape of a method call's site.
 
 use super::*;
+use quench_runtime::staged::row_facts::RowFacts;
 
 /// How a body makes a call, by the instruction's operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +47,7 @@ impl CallForm {
         };
         let op = instruction.op();
         let calls = op.makes_script_call()
-            && !crate::compiled::meaning_compiled::is_call_known(instruction)
+            && RowFacts::of(instruction).call != Some(quench_runtime::staged::row_facts::CallForm::Known)
             && instruction.result_flags() & !bound_this == 0;
         calls.then(|| Self::shaped(instruction))
     }
@@ -54,11 +55,12 @@ impl CallForm {
     /// The form of a script call `instruction` (`of`).
     fn shaped(instruction: WideInstruction) -> Self {
         let in_place = instruction.writes_current_this() || instruction.resolves_dynamic_scope();
-        if crate::compiled::meaning_compiled::is_call(instruction) && !in_place {
+        let row = RowFacts::of(instruction);
+        if row.plain_call && !in_place {
             Self::Plain
-        } else if crate::compiled::meaning_compiled::is_construct(instruction)
+        } else if row.construct
             && !in_place
-            && !crate::compiled::meaning_compiled::is_super_construct(instruction)
+            && !instruction.is_super_construct()
             && !ImmediateLayout::construct_array_arguments(instruction.imm())
         {
             Self::Construct
@@ -140,7 +142,7 @@ impl CallShape {
 /// Whether `instruction` is no method call a direct row takes: one that writes `this` or resolves its scope
 /// dynamically, or that evals.
 fn method_call_refused(instruction: WideInstruction) -> bool {
-    !quench_runtime::staged::meaning_residual::is_method_call_opcode(instruction)
+    !RowFacts::of(instruction).method_call
         || instruction.writes_current_this()
         || instruction.resolves_dynamic_scope()
         || instruction.direct_eval()

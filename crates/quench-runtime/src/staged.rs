@@ -163,6 +163,7 @@ pub mod meaning_fast;
 mod meaning_instructions;
 mod meaning_parts;
 pub mod meaning_residual;
+pub mod row_facts;
 pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};

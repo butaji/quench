@@ -183,14 +183,17 @@ impl Module<'_> {
 /// (`commonjs::WRAPPER_PREFIX`); a program no wrapper made is its own body.
 fn module_body(program: &ResidualProgram) -> u32 {
     use quench_runtime::staged::meaning_facts::made_closure_function;
-    use quench_runtime::staged::meaning_residual::{is_load_const_opcode, is_return_opcode};
+    use quench_runtime::staged::row_facts::RowFacts;
     let code: Vec<_> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..]
             if program.kind != quench_runtime::bytecode::ProgramKind::Module
                 && rest
                     .iter()
-                    .all(|i| is_load_const_opcode(*i) || is_return_opcode(*i)) =>
+                    .all(|i| {
+                        let facts = RowFacts::of(*i);
+                        facts.load_constant || facts.return_record
+                    }) =>
         {
             made_closure_function(*make).unwrap_or(0)
         }

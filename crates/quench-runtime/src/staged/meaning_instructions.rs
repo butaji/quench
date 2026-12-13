@@ -24,7 +24,7 @@ pub fn global_name_store(instruction: WideInstruction) -> Option<bool> {
 
 /// Whether `instruction` is a by-name read (`LoadName`, or a call's `LoadNameCall`) of a global name.
 #[cfg(not(stencil_build))]
-pub fn is_load_name(instruction: WideInstruction) -> bool {
+pub(crate) fn is_load_name(instruction: WideInstruction) -> bool {
     loaded_name_atom(instruction).is_some()
 }
 
@@ -39,7 +39,7 @@ pub fn loaded_name_atom(instruction: WideInstruction) -> Option<u32> {
 
 /// Whether `instruction` is a by-name read (`LoadName`) that takes no receiver.
 #[cfg(not(stencil_build))]
-pub fn is_receiverless_load_name(instruction: WideInstruction) -> bool {
+pub(crate) fn is_receiverless_load_name(instruction: WideInstruction) -> bool {
     matches!(
         Operation::<(), ()>::decode_load_name(instruction, ()),
         Some(Operation::LoadName { receiver: None, .. })
@@ -59,7 +59,7 @@ pub fn string_case_constants(instruction: WideInstruction) -> Option<std::ops::R
 }
 
 /// Whether `instruction` is a binary operator (`Binary`), by its meaning.
-pub fn is_binary_instruction(instruction: WideInstruction) -> bool {
+pub(crate) fn is_binary_instruction(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::Binary)
 }
 

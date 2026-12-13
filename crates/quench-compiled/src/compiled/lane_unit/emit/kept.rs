@@ -2,6 +2,7 @@
 //! rename does not take them (`kept_in_lane`).
 
 use super::*;
+use quench_runtime::staged::row_facts::RowFacts;
 
 /// An inlined callee's instruction the lowering runs with its own operands where the general rename does not take them:
 /// an exit-only operation (`inlinable`), whose registers rename for the analyses as the lowering leaves at it and
@@ -22,7 +23,7 @@ pub(super) fn kept_in_lane(
             instruction.c(),
             instruction.imm(),
         ),
-        _ if super::super::super::meaning_compiled::is_construct(instruction) => {
+        _ if RowFacts::of(instruction).construct => {
             super::super::super::meaning_compiled::construct_record(
                 register(instruction.a()),
                 register(instruction.b()),
@@ -38,7 +39,7 @@ pub(super) fn kept_in_lane(
 /// Whether `instruction` is a throw or a `LoadName` without a receiver: an exit-only operation the lowering leaves at.
 fn is_exit_or_unreceivered_load(instruction: WideInstruction) -> bool {
     Operation::<u64, ()>::is_throw(instruction)
-        || quench_runtime::staged::meaning_facts::is_receiverless_load_name(instruction)
+        || RowFacts::of(instruction).receiverless_load_name
 }
 
 /// The kept field read of a `site_field_read` instruction: a returning lookup renames only its

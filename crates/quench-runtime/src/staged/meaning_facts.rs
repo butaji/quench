@@ -25,7 +25,7 @@ pub fn reads_int32_facts(instruction: WideInstruction) -> bool {
 }
 
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).
-pub fn is_compare_jump(instruction: WideInstruction) -> bool {
+pub(crate) fn is_compare_jump(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::CompareJump)
 }
 
