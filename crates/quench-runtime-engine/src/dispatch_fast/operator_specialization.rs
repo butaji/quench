@@ -225,37 +225,17 @@ fn operand_form(
 }
 
 /// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
-/// (`specialize_operator_record`).
+/// (`specialize_operator_record`): the projection of `guard(form, Binary at acc and operator)`.
 fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<LaneRow> {
-    macro_rules! pick {
-        ($op:expr) => {
-            match acc {
-                0 => operator_form_row::<ACC_NONE, { $op as u8 }>(form),
-                1 => operator_form_row::<ACC_B, { $op as u8 }>(form),
-                _ => operator_form_row::<ACC_C, { $op as u8 }>(form),
-            }
-        };
-    }
-    arithmetic_operators!(operator, pick)
+    project_operator(
+        OPERATOR_ACCS[acc.min(OPERATOR_ACCS.len() - 1)],
+        operator,
+        form,
+    )
 }
 
-/// The row of arithmetic operator `OPERATOR` at accumulator `ACC` for the operand form `form`
-/// (`OPERANDS_*`): the form is a runtime choice among the instances of one operator row.
-fn operator_form_row<const ACC: u8, const OPERATOR: u8>(form: u8) -> LaneRow {
-    use lane_frame::{
-        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
-        OPERANDS_REGISTERS,
-    };
-    match form {
-        OPERANDS_REGISTERS => binary_instance::<ACC, OPERATOR, OPERANDS_REGISTERS>(),
-        OPERANDS_REGISTER_INT32 => binary_instance::<ACC, OPERATOR, OPERANDS_REGISTER_INT32>(),
-        OPERANDS_REGISTER_CONSTANT => {
-            binary_instance::<ACC, OPERATOR, OPERANDS_REGISTER_CONSTANT>()
-        }
-        OPERANDS_INT32 => binary_instance::<ACC, OPERATOR, OPERANDS_INT32>(),
-        _ => binary_instance::<ACC, OPERATOR, OPERANDS_ANY>(),
-    }
-}
+/// The accumulators an operator row takes, by the record's accumulator index.
+const OPERATOR_ACCS: [u8; 3] = [ACC_NONE, ACC_B, ACC_C];
 
 /// The instance of the `BINARY_ROW` operator row for accumulator `ACC`, operator `OPERATOR` and
 /// operand form `FORM` (`OPERANDS_*`).
@@ -267,6 +247,83 @@ const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() ->
         OPERATOR,
         FORM
     )
+}
+
+/// Every quickened form of one arithmetic operator the specializer installs: its plain operand forms at
+/// each accumulator, its proven forms and its guarded form.
+macro_rules! operator_forms {
+    ($op:expr) => {{
+        use lane_frame::{
+            OPERANDS_ANY, OPERANDS_GUARDED, OPERANDS_INT32, OPERANDS_PROVEN, OPERANDS_PROVEN_INT32,
+            OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
+        };
+        macro_rules! at {
+            ($acc:expr) => {
+                [
+                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_ANY>(),
+                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTERS>(),
+                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_CONSTANT>(),
+                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_REGISTER_INT32>(),
+                    binary_instance::<{ $acc }, { $op as u8 }, OPERANDS_INT32>(),
+                ]
+            };
+        }
+        let [none, b, c] = [at!(ACC_NONE), at!(ACC_B), at!(ACC_C)];
+        let proven = [
+            binary_instance::<ACC_NONE, { $op as u8 }, OPERANDS_PROVEN>(),
+            binary_instance::<ACC_NONE, { $op as u8 }, OPERANDS_PROVEN_INT32>(),
+            binary_instance::<ACC_NONE, { $op as u8 }, OPERANDS_GUARDED>(),
+        ];
+        let mut forms = [LaneRow::NONE; OPERATOR_FORMS];
+        let runs = [none, b, c];
+        let mut k = 0;
+        while k < OPERATOR_FORMS {
+            forms[k] = if k < PLAIN_FORMS {
+                runs[k / OPERAND_FORMS][k % OPERAND_FORMS]
+            } else {
+                proven[k - PLAIN_FORMS]
+            };
+            k += 1;
+        }
+        forms
+    }};
+}
+
+/// The plain operand forms of an operator row (`operand_form`).
+const OPERAND_FORMS: usize = 5;
+/// The proven forms of an operator row: proven, proven int32 and guarded (`ACC_NONE` only).
+const PROVEN_FORMS: usize = 3;
+/// The plain forms of one operator at every accumulator.
+const PLAIN_FORMS: usize = OPERATOR_ACCS.len() * OPERAND_FORMS;
+/// The quickened forms of one operator.
+const OPERATOR_FORMS: usize = PLAIN_FORMS + PROVEN_FORMS;
+
+/// The quickened operator rows that exist, per arithmetic operator (`operator_forms!`): the rows a guard
+/// projects to.
+const OPERATOR_GUARDS: [[LaneRow; OPERATOR_FORMS]; ARITHMETIC_OPERATORS] =
+    arithmetic_operators!(all operator_forms);
+macro_rules! one_operator {
+    ($op:expr) => {
+        $op
+    };
+}
+/// The arithmetic operators (`arithmetic_operators!`).
+const ARITHMETIC_OPERATORS: usize = arithmetic_operators!(all one_operator).len();
+
+/// The interpreter's projection of `guard(form, Binary at acc and operator)`: the quickened operator row
+/// whose image is that combinator (`RowKind::guard`); `None` where no such row exists.
+fn project_operator(acc: u8, operator: u32, form: u8) -> Option<LaneRow> {
+    let guard = quench_runtime::vm::engine_types::GuardRow {
+        op: quench_runtime::bytecode::BINARY_ROW as u16,
+        acc,
+        operator: u8::try_from(operator).ok()?,
+        fact: u16::from(form),
+    };
+    OPERATOR_GUARDS
+        .as_flattened()
+        .iter()
+        .copied()
+        .find(|row| row.kind().guard() == Some(guard))
 }
 
 /// The proven form of the generic operator record `record` at `pc` (`specialize_plain_operators`), or
@@ -343,23 +400,7 @@ fn speculative_register(
 
 /// The proven arithmetic row of `operator` at `proven_form` (`proven_operand_form`).
 fn proven_operator_row(proven_form: u8, operator: u32) -> Option<LaneRow> {
-    macro_rules! proven_at {
-        ($op:expr) => {
-            proven_form_row::<{ $op as u8 }>(proven_form)
-        };
-    }
-    arithmetic_operators!(operator, proven_at)
-}
-
-/// The instance of the proven operator row of `OPERATOR` at `proven_form` (`OPERANDS_PROVEN` or
-/// `OPERANDS_PROVEN_INT32`).
-fn proven_form_row<const OPERATOR: u8>(proven_form: u8) -> LaneRow {
-    use lane_frame::{OPERANDS_PROVEN, OPERANDS_PROVEN_INT32};
-    if proven_form == OPERANDS_PROVEN {
-        binary_instance::<ACC_NONE, OPERATOR, OPERANDS_PROVEN>()
-    } else {
-        binary_instance::<ACC_NONE, OPERATOR, OPERANDS_PROVEN_INT32>()
-    }
+    project_operator(ACC_NONE, operator, proven_form)
 }
 
 /// The guarded form of a register pair's operator record (`OPERANDS_GUARDED`): the same operator's
@@ -373,25 +414,10 @@ fn specialize_guarded_operator(
     acc: usize,
 ) {
     use lane_frame::{OPERANDS_GUARDED, OPERANDS_REGISTERS};
-    macro_rules! guarded_at {
-        ($op:expr) => {
-            lane_row!(
-                operator_row::<
-                    { quench_runtime::bytecode::BINARY_ROW as u16 },
-                    ACC_NONE,
-                    { $op as u8 },
-                    OPERANDS_GUARDED
-                >;
-                quench_runtime::bytecode::BINARY_ROW as u16,
-                ACC_NONE,
-                $op as u8,
-                OPERANDS_GUARDED
-            )
-        };
-    }
     if form == OPERANDS_REGISTERS
         && acc == 0
-        && let Some(guarded_row) = arithmetic_operators!(instruction.binary_operator(), guarded_at)
+        && let Some(guarded_row) =
+            project_operator(ACC_NONE, instruction.binary_operator(), OPERANDS_GUARDED)
     {
         rewrite::draft(record, guarded_row);
     }
