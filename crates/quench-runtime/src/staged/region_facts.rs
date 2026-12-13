@@ -16,18 +16,20 @@
 
 use super::DecodeContext;
 use super::abstract_flow::{self, Solved};
+use super::int32_facts::Int32Facts;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::Abstract;
 use crate::bytecode::Function;
-use crate::typed_ir::{BindingTime, Type};
+use crate::typed_ir::BindingTime;
 
-/// One function's facts at every instruction, by binding time.
+/// One function's facts at every instruction, by binding time. It keeps each solve's int32 bits
+/// only: the solves' frames are dropped as each returns.
 pub struct RegionFacts {
     /// The solve under no assumption: its facts are Static.
-    proved: Solved,
+    proved: Int32Facts,
     /// The solve that assumes counter steps do not overflow, where it assumed one: the facts it
-    /// adds to `proved` are Stable.
-    assumed: Option<Solved>,
+    /// adds to `proved` are Stable, and the instructions whose rows took the assumption.
+    assumed: Option<(Int32Facts, Vec<u32>)>,
 }
 
 impl RegionFacts {
@@ -41,16 +43,7 @@ impl RegionFacts {
         entry_live: &dyn Fn(usize) -> bool,
         speculate: bool,
     ) -> Self {
-        let registers = usize::from(function.registers);
-        let entry = || {
-            let mut frame = AbstractFrame::new(registers, Slot::ANY);
-            for (register, slot) in frame.slots.iter_mut().enumerate() {
-                if entry_live(register) {
-                    *slot = Slot::ANY;
-                }
-            }
-            frame
-        };
+        let entry = || entry_frame(usize::from(function.registers), entry_live);
         let solve = |speculate| {
             abstract_flow::solve_open(
                 &mut Abstract::open(speculate),
@@ -59,16 +52,13 @@ impl RegionFacts {
                 (index, entry()),
             )
         };
-        let assumed = solve(speculate);
-        if assumed.speculated.is_empty() {
-            return Self {
-                proved: assumed,
-                assumed: None,
-            };
+        let Solved { int32, speculated, .. } = solve(speculate);
+        if speculated.is_empty() {
+            return Self { proved: int32, assumed: None };
         }
         Self {
-            proved: solve(false),
-            assumed: Some(assumed),
+            proved: solve(false).int32,
+            assumed: Some((int32, speculated)),
         }
     }
 
@@ -76,17 +66,17 @@ impl RegionFacts {
     pub fn speculated(&self) -> &[u32] {
         self.assumed
             .as_ref()
-            .map_or(&[], |assumed| assumed.speculated.as_slice())
+            .map_or(&[], |(_, speculated)| speculated.as_slice())
     }
 
     /// When `register` is known to hold an int32 before the instruction at `pc`: `Dynamic` where
     /// no solve proves it, or where no path reaches `pc` or defines the register there.
     pub fn int32(&self, pc: usize, register: usize) -> BindingTime {
-        if holds_int32(&self.proved, pc, register) {
+        if self.proved.holds(pc, register) {
             return BindingTime::Static;
         }
         match &self.assumed {
-            Some(assumed) if holds_int32(assumed, pc, register) => BindingTime::Stable,
+            Some((assumed, _)) if assumed.holds(pc, register) => BindingTime::Stable,
             _ => BindingTime::Dynamic,
         }
     }
@@ -95,20 +85,19 @@ impl RegionFacts {
     pub fn reaches(&self, pc: usize) -> bool {
         self.assumed
             .as_ref()
-            .unwrap_or(&self.proved)
-            .before
-            .get(pc)
-            .is_some_and(Option::is_some)
+            .map_or(&self.proved, |(assumed, _)| assumed)
+            .reaches(pc)
     }
 }
 
-/// Whether `solved` proves `register` an int32 before the instruction at `pc`. A register no path
-/// defined (`Type::NEVER`) holds nothing to read.
-fn holds_int32(solved: &Solved, pc: usize, register: usize) -> bool {
-    solved
-        .before
-        .get(pc)
-        .and_then(Option::as_ref)
-        .and_then(|frame| frame.slots.get(register))
-        .is_some_and(|slot| slot.ty != Type::NEVER && slot.ty.is_subtype(Type::INT32))
+/// The frame an open solve enters with: any word in each of its `registers` that `entry_live`
+/// names, and in the others too, until an instruction defines them.
+fn entry_frame(registers: usize, entry_live: &dyn Fn(usize) -> bool) -> AbstractFrame {
+    let mut frame = AbstractFrame::new(registers, Slot::ANY);
+    for (register, slot) in frame.slots.iter_mut().enumerate() {
+        if entry_live(register) {
+            *slot = Slot::ANY;
+        }
+    }
+    frame
 }

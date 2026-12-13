@@ -50,7 +50,7 @@ impl Calls {
                 let grew = known.join(stage, &frame);
                 known.rounds += u32::from(grew);
                 if known.rounds > u32::from(WIDENING_ROUNDS) {
-                    known.widen(&before);
+                    known.widen(&before.slots);
                 }
                 grew
             }

@@ -46,6 +46,7 @@ pub mod abstract_word;
 #[cfg(not(stencil_build))]
 pub mod guided;
 #[cfg(not(stencil_build))]
+pub mod int32_facts;
 pub mod region_facts;
 mod concrete;
 pub mod numeric;
