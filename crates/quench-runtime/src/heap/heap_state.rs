@@ -167,18 +167,14 @@ pub struct Heap {
 pub(super) struct HeapFlags(u8);
 
 impl HeapFlags {
-    /// Whether plain objects' property runs take the narrow form (`value_vec::NARROW_FORM`) at
-    /// promotion and compaction: only the interpreter reads one in place, so only a run without
-    /// native tiers (`Heap::set_narrow_runs`) makes them.
-    pub(super) const NARROW_RUNS: u8 = 1 << 0;
     /// Whether a function record took a young run since the last collection
     /// (`finished_run_object`): only then does a minor sweep visit live functions to list
     /// their young survivors (`YoungOwner::Function`).
-    pub(super) const YOUNG_FUNCTION_RUNS: u8 = 1 << 1;
+    pub(super) const YOUNG_FUNCTION_RUNS: u8 = 1 << 0;
     /// Whether any store gate input is on: a concurrent cycle's snapshot barrier or the arena's
     /// slot observation (`Heap::refresh_store_watch`). Off, a store of a
     /// value naming no heap record passes the gate on this byte and the value's tag alone.
-    pub(super) const STORE_WATCHED: u8 = 1 << 2;
+    pub(super) const STORE_WATCHED: u8 = 1 << 1;
 
     #[inline]
     pub(super) fn get(&self, bit: u8) -> bool {

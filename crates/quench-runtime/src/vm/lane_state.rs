@@ -11,9 +11,6 @@ pub struct LaneState {
     /// (`Vm::nested_lane_run`): a fresh stack reserves its whole value and activation room and
     /// starts with no call target resolved.
     pub spare_stacks: Vec<crate::vm::pinned::Pinned<crate::vm::engine_types::LaneStack>>,
-    /// Whether any compiled tier may run under this execution mode and memory policy, decided at
-    /// the first lane run after either changes (`Vm::lane_tiers_run`): none until then.
-    pub tiers_run: Option<bool>,
     /// Whether the lane's rows may trust every activation's `this` as a direct object
     /// (`dispatch_fast::note_lane_this`): 1 trusted from the start (every tier checks the `this` it binds
     /// once, `CallFrame::call_this_bound`, and the lane each frame it takes over), 2 retired for good.
@@ -41,7 +38,6 @@ impl LaneState {
         Self {
             roots: Vec::new(),
             spare_stacks: Vec::new(),
-            tiers_run: None,
             this_trust: std::cell::Cell::new(1),
             completion: LaneCompletion::None,
             raise_site: 0,

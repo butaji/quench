@@ -147,7 +147,6 @@ fn lower_growth_module(caller: Vec<Operator<'static>>) -> quench_runtime::WasmMo
     let kept_before =
         quench_runtime::wasm::COMPILED_CALLS_KEPT_FOR_TEST.with(|kept| kept.replace(true));
     let module = quench_runtime::Engine::lower_wasm_module_for(
-        quench_runtime::ExecutionMode::Compiled,
         "compiled-call-growth",
         growth_bodies(caller),
         &quench_runtime::WasmTypes::from_functions([wasmparser::FuncType::new(

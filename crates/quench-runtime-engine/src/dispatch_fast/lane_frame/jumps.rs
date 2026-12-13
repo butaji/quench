@@ -204,7 +204,7 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
         };
         // A Number relation decides a double itself, so no miss sees it: it notes its operand pair where
         // either is no int32 (`note_unless_int32`). A proven, nullish or Boolean instance tests none.
-        if const { notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) && crate::dispatch_fast::operand_feedback::recorded(cx) {
+        if const { notes_compare_operands(OP, FLAG) } && !matches!(step, Step::Unresolved) {
             let operands = compare_jump_operands::<FLAG>(cx, r, i);
             // SAFETY: the record is this comparison record of the running view.
             unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, operands.0) };

@@ -126,10 +126,6 @@ pub struct LaneContext {
     /// `new` may activate its callee without a frame too: the run's frame is an ordinary
     /// body, from which the general loop pushes constructions (`Vm::inline_construct_target`).
     pub script_constructs: bool,
-    /// Whether a compiled tier may run (`Vm::tier_may_run`), decided once when the run starts: the
-    /// execution mode, memory policy and JIT mode hold for the whole run, so a call reads this
-    /// instead of asking the policy again.
-    pub tiers_run: bool,
     /// Whether the run's program has a loaded ahead-of-time image, which is what a body call's rebind of
     /// an image record serves (`proven_callees::rebind_body_call`). Decided once when the run starts: a
     /// program with no image has no record to rebind, so its calls skip the rebind.

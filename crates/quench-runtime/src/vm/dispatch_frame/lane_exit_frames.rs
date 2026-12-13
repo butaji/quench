@@ -13,9 +13,8 @@ impl Vm {
         id: u32,
     ) -> *const crate::vm::engine_types::LaneView {
         let program = self.active.program;
-        let runs_in_lane = (Self::FRAME_ENTRY_LANE_RUNS
-            || self.programs.ahead_images(program, p).is_some())
-            && !self.tier_may_run(crate::jit_mode::Tier::ANY);
+        let runs_in_lane = Self::FRAME_ENTRY_LANE_RUNS
+            || self.programs.ahead_images(program, p).is_some();
         if !runs_in_lane
             || !self.call.coroutines.active.is_empty()
             || p.kind == crate::bytecode::ProgramKind::Wasm

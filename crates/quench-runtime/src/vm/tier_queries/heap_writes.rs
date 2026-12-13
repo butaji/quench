@@ -105,11 +105,6 @@ impl Vm {
     pub fn charge_payload_growth(&mut self, bytes: usize) {
         self.heap.charge_payload_growth(bytes)
     }
-    /// Whether array runs stay narrow (`Heap::set_narrow_runs`).
-    #[inline(always)]
-    pub fn set_narrow_runs(&mut self, narrow: bool) {
-        self.heap.set_narrow_runs(narrow)
-    }
     /// Visits every Wasm table's elements for a store (`Heap::for_each_wasm_table_mut`).
     #[inline(always)]
     pub fn for_each_wasm_table_mut(

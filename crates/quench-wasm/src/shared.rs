@@ -108,7 +108,6 @@ fn lower_functions(
             &sections.tags,
         ),
         None => Engine::lower_wasm_module_for(
-            mode,
             name,
             sections.function_inputs()?,
             &sections.types,

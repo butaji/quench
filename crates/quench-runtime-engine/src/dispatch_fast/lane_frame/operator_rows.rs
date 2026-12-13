@@ -261,8 +261,7 @@ script_handler! {
         // A Number form completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it notes its
         // operand pair where the step left int32 (`note_unless_int32`), read before the step writes its register.
         // An int32 or proven form completes int32s only.
-        let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY }
-            && crate::dispatch_fast::operand_feedback::recorded(cx);
+        let notes = const { FORM == OPERANDS_REGISTERS || FORM == OPERANDS_REGISTER_CONSTANT || FORM == OPERANDS_ANY };
         let operands = if notes { crate::dispatch_fast::operand_feedback::row_operands(cx, r, i) } else { (Value::integer(0), Value::integer(0)) };
         match step_binary_number::<OPERATOR, _, _>(&mut stage, &mut frame, number) {
             Step::Value(value) => {

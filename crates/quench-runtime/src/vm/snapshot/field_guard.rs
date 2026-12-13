@@ -152,7 +152,6 @@ macro_rules! vm_field_guard {
             lane: LaneState {
                 roots: _,
                 spare_stacks: _,
-                tiers_run: _,
                 this_trust: _,
                 completion: _,
                 raise_site: _,

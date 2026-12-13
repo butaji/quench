@@ -22,8 +22,6 @@ pub(super) struct SweepFlags {
     pub(super) full: bool,
     pub(super) age: PromotionAge,
     pub(super) compacts: bool,
-    /// Whether an interpreted run keeps narrow arrays (`narrow_runs`).
-    pub(super) narrow_arrays: bool,
     /// Whether a function's own properties took a young run since the last sweep.
     pub(super) young_function_runs: bool,
     /// The young range of the property arena before any record is swept.
@@ -271,7 +269,7 @@ fn list_surviving_array(
     if let Some(elements) = array.elements_if_backed() {
         if elements.is_young() {
             lists.young_arrays.push(record_id);
-        } else if flags.full && flags.narrow_arrays && elements.may_narrow() {
+        } else if flags.full && elements.may_narrow() {
             lists.narrowable_arrays.push(record_id);
         }
     }
