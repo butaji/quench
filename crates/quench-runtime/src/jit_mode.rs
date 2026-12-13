@@ -6,7 +6,7 @@
 use crate::ExecutionMode;
 
 /// Which tiers run: the interpreter alone, BaseJIT (stencils) alone, or the residual program over
-/// BaseJIT (`--u-jit` and the default).
+/// BaseJIT (`--u-jit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JitMode {
     /// `--no-jit`: the interpreter alone.
@@ -15,7 +15,7 @@ pub enum JitMode {
     BaseOnly,
     /// `--u-jit`: the residual program where the analysis keeps the script, BaseJIT otherwise.
     UltraOnly,
-    /// No flag: the residual program and BaseJIT, as `--u-jit`.
+    /// No flag: start the engine directly, with BaseJIT available.
     #[default]
     Full,
 }

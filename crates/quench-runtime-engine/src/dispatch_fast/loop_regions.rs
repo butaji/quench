@@ -37,8 +37,8 @@ pub(super) fn loop_run_in_lane(
     loop_run_left_in_lane(cx, r, site, region, entry, &code, run)
 }
 
-/// Compiles the region of `site` into `tier` while it has no published code, and again when its
-/// promotion is due; `Compiling` where the code it starts has not published yet.
+/// Compiles the region of `site` into `tier` when it has no published code.
+/// Returns `Compiling` where the code it starts has not published yet.
 fn loop_tier_ready_in_lane(
     cx: *mut LaneContext,
     r: Registers,
