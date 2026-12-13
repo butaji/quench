@@ -17,6 +17,9 @@ pub(crate) mod image;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod builtin_families;
 mod compiler;
+mod image_link;
+mod jones;
+mod projection;
 mod variant;
 pub use compiler::{
     CompiledSource, CompiledSources, DeferredSourceSyntaxError, ImageHost, SourceManifest,
