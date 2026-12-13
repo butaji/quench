@@ -82,7 +82,7 @@ fn a_leaf_returning_construction_completes() {
 #[test]
 fn leaf_plan_follows_record_changes() {
     use quench_runtime::vm::engine_types::{
-        LaneRow, LeafReadClass, RecordDraft, SpecializedRegion, set_record_row,
+        LaneRow, LeafReadClass, RecordDraft, SpecializedRegion,
     };
     for feedback in [false, true] {
         let records = SpecializedRegion::new(

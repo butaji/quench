@@ -37,9 +37,7 @@ use quench_runtime::staged::ConcreteWasm;
 use quench_runtime::staged::Stage as _;
 use quench_runtime::staged::frame::{CONTEXT_BODY, CONTEXT_THIS};
 use quench_runtime::staged::js_step_head::JsStepHead;
-use quench_runtime::staged::machine::{
-    MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,
-};
+use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::{Width, integer_binary};
 use quench_runtime::staged::wasm_call::Call as WasmCall;
 use quench_runtime::staged::wasm_flow::Flow;

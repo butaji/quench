@@ -6,7 +6,7 @@ use super::super::Edge;
 use super::super::abstract_stage::AbstractValue;
 use super::super::abstract_stage::refine::{self, Pending};
 use super::{AbstractFrame, int_type};
-use crate::bytecode::{Operand, OperandKind, Register};
+use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
 
 /// The entries of a branch table a selector may pick: the inclusive range `first..=last` of entry
@@ -58,7 +58,7 @@ fn edge_of(taken: bool) -> Edge {
 
 /// The register an operand names, where it is one.
 fn register_of(operand: Operand) -> Option<Register> {
-    matches!(operand.kind(), Some(OperandKind::Register)).then(|| operand.payload())
+    operand.register_index()
 }
 
 impl AbstractFrame {

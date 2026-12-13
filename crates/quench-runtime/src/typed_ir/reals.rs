@@ -110,18 +110,30 @@ impl Reals {
         }
     }
 
-    /// `self` widened from `before`, a loop's earlier round: a bound that moved goes to its
-    /// infinity and a flag that rose stays, so a growing interval settles in one more round.
+    /// `self` widened from `before`, a loop's earlier round: a bound that moved goes to the next
+    /// threshold past it (0, then int32's bound, then its infinity) and a flag that rose stays, so
+    /// a growing interval settles in at most three more rounds. A bound that keeps moving past a
+    /// threshold moves on at the next round, so the thresholds only keep ranges a fixpoint proves.
     pub fn widen(self, before: Self) -> Self {
         let grown = self.hull(before);
+        let below = |low: f64| match low {
+            low if low >= 0.0 => 0.0,
+            low if low > INT32_BELOW => f64::from(i32::MIN),
+            _ => f64::NEG_INFINITY,
+        };
+        let above = |high: f64| match high {
+            high if high <= 0.0 => 0.0,
+            high if high < INT32_ABOVE => f64::from(i32::MAX),
+            _ => f64::INFINITY,
+        };
         Self {
             low: if grown.low < before.low {
-                f64::NEG_INFINITY
+                below(grown.low)
             } else {
                 grown.low
             },
             high: if grown.high > before.high {
-                f64::INFINITY
+                above(grown.high)
             } else {
                 grown.high
             },

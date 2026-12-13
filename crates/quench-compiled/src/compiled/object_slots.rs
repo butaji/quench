@@ -5,7 +5,6 @@
 //! displacements. Layout proofs never freeze writable property contents.
 
 use super::*;
-use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use quench_runtime::tier_surface::PlainPropertyStorage;
 
 /// The stage whose residual `staged` operations that address no arena emit into `builder`.
@@ -20,78 +19,14 @@ pub fn emit<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
 
 pub use quench_runtime::vm::engine_types::NativeFieldLoad;
 
-/// The widest span of shape ids one shape-set guard tests by bitset, in 64-bit words
-/// (`shape_in_set`); a wider set compares each shape.
-const SHAPE_SET_WORDS: usize = 8;
-const SHAPE_SET_WORD_BITS: u32 = u64::BITS;
-
-/// Whether the 32-bit header word `shape` is one of `shapes` (sorted, non-empty): one
-/// compare for one shape, a range check and a bit of a constant bitset over the span the
-/// shapes cover, else a compare per shape. Flag bits above the shape id put a header outside
-/// every span.
+/// Whether the 32-bit header word `shape` is one of `shapes` (sorted, non-empty), a staged rule
+/// over the stage's machine (`emitted_words::shape_in_set`).
 pub fn shape_in_set(
     builder: &mut FunctionBuilder<'_>,
     shape: ir::Value,
     shapes: &[u32],
 ) -> ir::Value {
-    let (low, high) = (shapes[0], shapes[shapes.len() - 1]);
-    let span = u64::from(high - low) + 1;
-    if shapes.len() == 1 || span > SHAPE_SET_WORDS as u64 * u64::from(SHAPE_SET_WORD_BITS) {
-        return any_shape_compare(builder, shape, shapes);
-    }
-    bitset_membership(builder, shape, shapes, low, span)
-}
-
-/// `shape` compared equal to each of `shapes` (non-empty), the comparisons or-ed together.
-fn any_shape_compare(
-    builder: &mut FunctionBuilder<'_>,
-    shape: ir::Value,
-    shapes: &[u32],
-) -> ir::Value {
-    let mut tests = shapes
-        .iter()
-        .map(|&known| emit(builder).raw_compare_imm(Relation::Equal, shape, i64::from(known)));
-    let first = tests.next().expect("a shape set is non-empty");
-    let rest: Vec<_> = tests.collect();
-    rest.into_iter().fold(first, |any, test| {
-        emit(builder).raw_binary(Binary::Or, any, test)
-    })
-}
-
-/// `shape` within the `span` of shape ids from `low` that `shapes` covers, and a bit of the
-/// constant bitset of those `shapes` at its offset.
-fn bitset_membership(
-    builder: &mut FunctionBuilder<'_>,
-    shape: ir::Value,
-    shapes: &[u32],
-    low: u32,
-    span: u64,
-) -> ir::Value {
-    let mut words = [0_u64; SHAPE_SET_WORDS];
-    for &known in shapes {
-        let offset = known - low;
-        words[(offset / SHAPE_SET_WORD_BITS) as usize] |= 1 << (offset % SHAPE_SET_WORD_BITS);
-    }
-    let used = span.div_ceil(u64::from(SHAPE_SET_WORD_BITS)) as usize;
-    let offset = emit(builder).raw_binary_imm(Binary::Add, shape, -i64::from(low));
-    let in_span = emit(builder).raw_compare_imm(Relation::UnsignedLess, offset, span as i64);
-    let offset = emit(builder).raw_unary(Unary::ZeroExtend(Lane::I64), offset);
-    let index = emit(builder).raw_binary_imm(
-        Binary::ShiftRightUnsigned,
-        offset,
-        i64::from(SHAPE_SET_WORD_BITS.trailing_zeros()),
-    );
-    let mut word = emit(builder).raw_const(Lane::I64, words[used - 1] as i64);
-    for (position, &bits) in words[..used - 1].iter().enumerate().rev() {
-        let here = emit(builder).raw_compare_imm(Relation::Equal, index, position as i64);
-        let bits = emit(builder).raw_const(Lane::I64, bits as i64);
-        word = emit(builder).raw_select(here, bits, word);
-    }
-    let bit = emit(builder).raw_binary_imm(Binary::And, offset, i64::from(SHAPE_SET_WORD_BITS - 1));
-    let bit = emit(builder).raw_binary(Binary::ShiftRightUnsigned, word, bit);
-    let bit = emit(builder).raw_binary_imm(Binary::And, bit, 1);
-    let member = emit(builder).raw_compare_imm(Relation::NotEqual, bit, 0);
-    emit(builder).raw_binary(Binary::And, in_span, member)
+    quench_runtime::staged::emitted_words::shape_in_set(&mut emit(builder), shape, shapes)
 }
 
 pub use quench_runtime::vm::engine_types::InheritedConstant;
@@ -116,7 +51,6 @@ impl InheritedConstant {
 
 #[quench_macros::ext(NativeFieldLoadOps1)]
 impl NativeFieldLoad {
-
     /// Whether the shape is an ahead image's guess (`ic::SYMBOLIC_SHAPE`), never an observation:
     /// its miss asks the VM's caches and goes on, so no fact of the receiver follows from it, and
     /// its id is a symbol only the guard itself emits.
@@ -141,9 +75,7 @@ impl NativeFieldLoad {
         self.guessed() && self.holder.is_none() && self.ty != quench_runtime::typed_ir::Type::ANY
     }
 
-    pub fn slot_dependency(
-        self,
-    ) -> Option<quench_runtime::code_dependencies::SlotDependency> {
+    pub fn slot_dependency(self) -> Option<quench_runtime::code_dependencies::SlotDependency> {
         use quench_runtime::typed_ir::Type;
         (self.ty != Type::ANY && self.ty != Type::NEVER).then_some(
             quench_runtime::code_dependencies::SlotDependency {
@@ -181,7 +113,6 @@ impl NativeFieldLoad {
                     <= quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count)
     }
 }
-
 
 pub mod emit;
 pub use emit::Emit;

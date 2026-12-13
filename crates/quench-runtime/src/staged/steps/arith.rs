@@ -27,7 +27,7 @@ const ARITH_OUTSIDE_KINDS: &[u16] = &[
 
 /// `step` of a `Binary` or `Unary` row (`RowStep::Arith`): only the operations those decode to.
 #[inline(always)]
-pub(crate) fn step_arith_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+pub fn step_arith_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

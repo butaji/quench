@@ -1,5 +1,6 @@
 //! Value-word reads every tier shares: which heap family a value names.
 
+use super::machine::Staged;
 use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::narrow::UPPER_WORD;
@@ -422,11 +423,11 @@ pub(crate) fn immediate_typeof_string<S: Stage>(
 /// fractions, nonfinite values, saturation and -0. Returns `(integer, exact)`.
 #[inline(always)]
 pub fn exact_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Word, M::Word) {
-    let integer = machine.raw_unary(Unary::ToSignedSaturating(Lane::I32), number);
-    let round_trip = machine.raw_unary(Unary::FromSigned(Lane::F64), integer);
-    let bits = machine.raw_unary(Unary::Bitcast(Lane::I64), number);
-    let round_trip_bits = machine.raw_unary(Unary::Bitcast(Lane::I64), round_trip);
-    let exact = machine.raw_compare(Relation::Equal, bits, round_trip_bits);
+    let integer = machine.raw_unary(Staged::WITNESS, Unary::ToSignedSaturating(Lane::I32), number);
+    let round_trip = machine.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), integer);
+    let bits = machine.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), number);
+    let round_trip_bits = machine.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), round_trip);
+    let exact = machine.raw_compare(Staged::WITNESS, Relation::Equal, bits, round_trip_bits);
     (integer, exact)
 }
 
@@ -435,14 +436,14 @@ pub fn exact_int32<M: MachineScalar>(machine: &mut M, number: M::Word) -> (M::Wo
 #[inline(always)]
 pub fn number_word<M: MachineScalar>(machine: &mut M, number: M::Word) -> M::Word {
     let (integer, is_integer) = exact_int32(machine, number);
-    let bits = machine.raw_unary(Unary::Bitcast(Lane::I64), number);
-    let integer_bits = machine.raw_unary(Unary::ZeroExtend(Lane::I64), integer);
-    let int_tag = machine.raw_const(Lane::I64, ValueLayout::INT_TAG as i64);
-    let integer_bits = machine.raw_binary(Binary::Or, integer_bits, int_tag);
-    let encoded = machine.raw_select(is_integer, integer_bits, bits);
-    let is_nan = machine.raw_compare(Relation::FloatUnordered, number, number);
-    let canonical_nan = machine.raw_const(Lane::I64, ValueLayout::CANONICAL_NAN as i64);
-    machine.raw_select(is_nan, canonical_nan, encoded)
+    let bits = machine.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), number);
+    let integer_bits = machine.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), integer);
+    let int_tag = machine.raw_const(Staged::WITNESS, Lane::I64, ValueLayout::INT_TAG as i64);
+    let integer_bits = machine.raw_binary(Staged::WITNESS, Binary::Or, integer_bits, int_tag);
+    let encoded = machine.raw_select(Staged::WITNESS, is_integer, integer_bits, bits);
+    let is_nan = machine.raw_compare(Staged::WITNESS, Relation::FloatUnordered, number, number);
+    let canonical_nan = machine.raw_const(Staged::WITNESS, Lane::I64, ValueLayout::CANONICAL_NAN as i64);
+    machine.raw_select(Staged::WITNESS, is_nan, canonical_nan, encoded)
 }
 
 /// The double bits of `number` and whether they are its cold encoding: a whole, signed-zero or NaN
@@ -452,9 +453,9 @@ pub fn number_bits_unless_whole<M: MachineScalar>(
     machine: &mut M,
     number: M::Word,
 ) -> (M::Word, M::Word) {
-    let bits = machine.raw_unary(Unary::Bitcast(Lane::I64), number);
-    let truncated = machine.raw_unary(Unary::Truncate, number);
-    let cold = machine.raw_compare(Relation::FloatUnorderedEqual, truncated, number);
+    let bits = machine.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), number);
+    let truncated = machine.raw_unary(Staged::WITNESS, Unary::Truncate, number);
+    let cold = machine.raw_compare(Staged::WITNESS, Relation::FloatUnorderedEqual, truncated, number);
     (cold, bits)
 }
 

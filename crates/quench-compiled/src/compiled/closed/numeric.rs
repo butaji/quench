@@ -3,6 +3,18 @@ use super::frame::ClosedFrame;
 use super::*;
 
 impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// A constant operand's value, as the caller's decode context types it (`DecodeContext::constant_at`): the row
+    /// folds it as the stage's own constant (`i32_constant`, `f64_constant`), so the facts of a guard on it are exact.
+    fn constant_operand(&mut self, operand: Operand) -> Option<quench_runtime::Value> {
+        if operand.kind() != Some(quench_runtime::bytecode::OperandKind::Constant) {
+            return None;
+        }
+        let constant = (self.context.constant_at?)(usize::from(operand.payload()))?;
+        // A string's word is the image's to place: the build holds no value for it.
+        let text = quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::String);
+        (!constant.ty.is_subtype(text)).then_some(constant.value)
+    }
+
     /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
     fn general_unary(
         &mut self,

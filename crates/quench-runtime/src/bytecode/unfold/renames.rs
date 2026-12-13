@@ -1,6 +1,7 @@
 //! Renaming a callee instruction over the caller's registers, for the unfolding.
 
 use super::*;
+use crate::bytecode::OperandRef;
 
 /// `instruction` with each register `register` renames, a `this` field base made the `this`
 /// register, and a jump target `target` renames; `None` for a field it cannot rename, or a
@@ -65,10 +66,10 @@ fn renamed_field(
 /// The operand word `raw` with its register renamed; `None` for a field or local operand.
 fn renamed_operand(raw: u16, register: &dyn Fn(Register) -> Register) -> Option<u16> {
     let operand = Operand(raw);
-    match operand.kind()? {
-        OperandKind::Register => Some(Operand::register(register(operand.payload())).0),
-        OperandKind::Constant => Some(raw),
-        OperandKind::Field | OperandKind::Local => None,
+    match operand.decode()? {
+        OperandRef::Register(source) => Some(Operand::register(register(source)).0),
+        OperandRef::Constant(_) => Some(raw),
+        OperandRef::Field(_) | OperandRef::Local(_) => None,
     }
 }
 

@@ -1,7 +1,3 @@
-
-/// Joins at one program point before a range that keeps growing widens (`IntRange::widen`).
-pub const WIDENING_ROUNDS: u8 = 6;
-
 /// The magnitude bits within which a signed 64-bit word holds an integer Number and the sum,
 /// difference or product of two int32s without wrapping: the span of `IntRange::WORD`.
 pub(crate) const WORD_BITS: u32 = i64::BITS - 2;
@@ -94,10 +90,13 @@ impl IntRange {
         }
     }
 
-    /// Open upward: the maximum to int32's, or from there to `WORD`'s.
+    /// Open upward: the maximum to 0 (a count down that stops at zero), to int32's, or from there
+    /// to `WORD`'s.
     pub(crate) fn widen_up(self) -> Self {
         Self {
-            max: if self.max <= Self::FULL.max {
+            max: if self.max <= 0 {
+                0
+            } else if self.max <= Self::FULL.max {
                 Self::FULL.max
             } else {
                 Self::WORD.max
@@ -106,10 +105,13 @@ impl IntRange {
         }
     }
 
-    /// Open downward: the minimum to int32's, or from there to `WORD`'s.
+    /// Open downward: the minimum to 0 (a count that never goes below zero, as a recursion on
+    /// `n - 1` guarded by `n < k` does), to int32's, or from there to `WORD`'s.
     pub(crate) fn widen_down(self) -> Self {
         Self {
-            min: if self.min >= Self::FULL.min {
+            min: if self.min >= 0 {
+                0
+            } else if self.min >= Self::FULL.min {
                 Self::FULL.min
             } else {
                 Self::WORD.min
@@ -224,6 +226,7 @@ impl IntRange {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dataflow::WIDENING_ROUNDS;
 
     #[test]
     fn signed_width_encloses_bitwise_results_across_zero_and_word_boundaries() {

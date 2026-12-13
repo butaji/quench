@@ -11,7 +11,7 @@ use super::*;
 use crate::compiled::object_slots::Emit;
 use crate::compiled::emit_machine::raw;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
-use quench_runtime::staged::machine::{Lane, MachineFlow, MachineScalar, Relation, Unary};
+use quench_runtime::staged::machine::Lane;
 use quench_runtime::staged::DecodeContext;
 use quench_runtime::staged::abstract_frame::Slot;
 use quench_runtime::typed_ir::{IntRange, Reals, Type};
@@ -167,18 +167,13 @@ pub enum Flow {
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
-    match value.as_number() {
-        Some(number)
-            if number == f64::from(number as i32)
-                && !(number == 0.0 && number.is_sign_negative()) =>
-        {
-            (
-                stage.raw_const(Lane::I32, i64::from(number as i32)),
-                Rep::Int32,
-            )
-        }
-        Some(number) => (
-            stage.raw_const(Lane::F64, number.to_bits() as i64),
+    match value.number_int32() {
+        Some(int) => (
+            staged::closed_access::lane_constant(stage, Lane::I32, i64::from(int)),
+            Rep::Int32,
+        ),
+        None if value.as_number().is_some() => (
+            staged::closed_access::lane_constant(stage, Lane::F64, value.to_bits() as i64),
             Rep::Float64,
         ),
         None if value.is_null() => (stage.constant(0), Rep::Word),
@@ -199,7 +194,7 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
         (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
         // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
         (word, Rep::Optional) => {
-            let int32 = stage.raw_unary(Unary::Narrow(Lane::I32), word);
+            let int32 = staged::closed_access::narrow_int32(stage, word);
             Some(stage.ne_imm(int32, 0u64))
         }
         (number, Rep::Float64) => Some(quench_runtime::staged::number_machine::number_truthy(
@@ -223,7 +218,7 @@ fn int32_word(
         }
         (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
         // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
-        (word, Rep::Optional) => stage.raw_unary(Unary::Narrow(Lane::I32), word),
+        (word, Rep::Optional) => staged::closed_access::narrow_int32(stage, word),
         _ => return None,
     })
 }
@@ -238,7 +233,7 @@ fn optional_int_of(
         (word, Rep::Int32) => Some((word, None)),
         (word, Rep::Optional) => {
             let present = closed_code::optional_present(stage.builder, word);
-            Some((stage.raw_unary(Unary::Narrow(Lane::I32), word), Some(present)))
+            Some((staged::closed_access::narrow_int32(stage, word), Some(present)))
         }
         _ => None,
     }
@@ -257,7 +252,7 @@ fn widened(stage: &mut Emit<'_, '_>, value: ir::Value, held: staged::sealed::Hel
 /// (the condition a comparison defines, `Rep::Byte`).
 fn byte_of(builder: &mut FunctionBuilder<'_>, word: ir::Value, rep: Rep) -> ir::Value {
     if rep == Rep::Byte && builder.func.dfg.value_type(word) != ir::types::I8 {
-        return raw(builder).raw_compare_imm(Relation::NotEqual, word, 0);
+        return staged::closed_access::is_nonzero(raw(builder), word);
     }
     word
 }
@@ -282,19 +277,10 @@ pub fn branch(
     on: ir::Block,
 ) {
     if let Some(word) = zero_test(&builder.func.dfg, condition) {
-        raw(builder).branch_if(word, (on, &[]), (taken, &[]));
+        staged::closed_access::branch_if(raw(builder), word, on, taken);
         return;
     }
-    raw(builder).branch_if(condition, (taken, &[]), (on, &[]));
-}
-
-/// Goes to `entries[index]`, or to the last entry for an index past them (a `Flow::Table` the caller realizes).
-pub fn table(builder: &mut FunctionBuilder<'_>, index: ir::Value, entries: &[ir::Block]) {
-    let Some((last, cases)) = entries.split_last() else {
-        return;
-    };
-    let jump_table = raw(builder).jump_table(cases, (*last, &[]));
-    raw(builder).dispatch(index, jump_table);
+    staged::closed_access::branch_if(raw(builder), condition, taken, on);
 }
 
 /// The word `condition` tests for zero (`icmp eq word, 0`), if it is such a test.

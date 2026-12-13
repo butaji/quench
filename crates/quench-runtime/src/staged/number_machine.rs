@@ -4,6 +4,7 @@
 //! (`vm/compiled/emit_machine`). A Number is a binary64 word, or an int32 word where `Domain`
 //! says so.
 
+use super::machine::Staged;
 use super::machine::{Binary, Lane, MachineAccess, MachineScalar, Relation, Unary};
 use super::Domain;
 
@@ -31,7 +32,7 @@ pub fn number_relation<M: MachineScalar>(
         NumberRelation::GreaterThan => (Relation::SignedGreater, Relation::FloatGreater),
         NumberRelation::GreaterEqual => (Relation::SignedGreaterEqual, Relation::FloatGreaterEqual),
     };
-    machine.raw_compare(
+    machine.raw_compare(Staged::WITNESS,
         match domain {
             Domain::Int32 => integer,
             Domain::Float64 => float,
@@ -48,7 +49,7 @@ pub fn float_arithmetic<M: MachineScalar>(
     left: M::Word,
     right: M::Word,
 ) -> M::Word {
-    machine.raw_binary(arithmetic_rows(operation).0, left, right)
+    machine.raw_binary(Staged::WITNESS, arithmetic_rows(operation).0, left, right)
 }
 
 /// Each arithmetic operation's machine rows, one row per operation: its binary64 row, and its integer
@@ -76,7 +77,7 @@ pub fn checked_int32_arithmetic<M: MachineScalar>(
     left: M::Word,
     right: M::Word,
 ) -> (M::Word, M::Word) {
-    machine.raw_binary_overflow(integer_row(operation), left, right)
+    machine.raw_binary_overflow(Staged::WITNESS, integer_row(operation), left, right)
 }
 
 /// `operation` of two integer words of one lane as their wrapping bits: int32 words, where a caller
@@ -88,7 +89,7 @@ pub fn wrapping_int32_arithmetic<M: MachineScalar>(
     left: M::Word,
     right: M::Word,
 ) -> M::Word {
-    machine.raw_binary(integer_row(operation), left, right)
+    machine.raw_binary(Staged::WITNESS, integer_row(operation), left, right)
 }
 
 /// The int32 bits `operation` makes of two int32 words; a shift's count is its low five bits.
@@ -107,13 +108,13 @@ pub fn int32_bitwise<M: MachineScalar>(
         NumberBitwise::ShiftRightUnsigned => (Binary::ShiftRightUnsigned, true),
     };
     let right = if counted {
-        let lane = machine.raw_lane(right);
-        let mask = machine.raw_const(lane, i64::from(WORD32_SHIFT_MASK));
-        machine.raw_binary(Binary::And, right, mask)
+        let lane = machine.raw_lane(Staged::WITNESS, right);
+        let mask = machine.raw_const(Staged::WITNESS, lane, i64::from(WORD32_SHIFT_MASK));
+        machine.raw_binary(Staged::WITNESS, Binary::And, right, mask)
     } else {
         right
     };
-    machine.raw_binary(row, left, right)
+    machine.raw_binary(Staged::WITNESS, row, left, right)
 }
 
 /// `int32_bitwise` as the binary64 Number it denotes: signed, but for a zero-fill shift, whose
@@ -126,10 +127,10 @@ pub fn number_bitwise<M: MachineScalar>(
 ) -> M::Word {
     let bits = int32_bitwise(machine, operation, left, right);
     if operation == NumberBitwise::ShiftRightUnsigned {
-        let unsigned = machine.raw_unary(Unary::ZeroExtend(Lane::I64), bits);
-        machine.raw_unary(Unary::FromUnsigned(Lane::F64), unsigned)
+        let unsigned = machine.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), bits);
+        machine.raw_unary(Staged::WITNESS, Unary::FromUnsigned(Lane::F64), unsigned)
     } else {
-        machine.raw_unary(Unary::FromSigned(Lane::F64), bits)
+        machine.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), bits)
     }
 }
 
@@ -144,25 +145,25 @@ pub fn integral_remainder_operands<M: MachineScalar>(
 ) -> (M::Word, M::Word, M::Word) {
     let limit = crate::vm::operations::SAFE_INTEGER_LIMIT;
     let integral = |machine: &mut M, value: M::Word| {
-        let integer = machine.raw_unary(Unary::ToSignedSaturating(Lane::I64), value);
-        let back = machine.raw_unary(Unary::FromSigned(Lane::F64), integer);
-        let exact = machine.raw_compare(Relation::FloatEqual, back, value);
-        let shifted = machine.raw_binary_imm(Binary::Add, integer, limit);
-        let small = machine.raw_compare_imm(
+        let integer = machine.raw_unary(Staged::WITNESS, Unary::ToSignedSaturating(Lane::I64), value);
+        let back = machine.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), integer);
+        let exact = machine.raw_compare(Staged::WITNESS, Relation::FloatEqual, back, value);
+        let shifted = machine.raw_binary_imm(Staged::WITNESS, Binary::Add, integer, limit);
+        let small = machine.raw_compare_imm(Staged::WITNESS,
             Relation::UnsignedLessEqual,
             shifted,
             UNSIGNED_RANGE_FACTOR * limit,
         );
-        (integer, machine.raw_binary(Binary::And, exact, small))
+        (integer, machine.raw_binary(Staged::WITNESS, Binary::And, exact, small))
     };
     let (dividend, dividend_ok) = integral(machine, left);
     let (divisor, divisor_ok) = integral(machine, right);
-    let nonzero = machine.raw_compare_imm(Relation::NotEqual, divisor, 0);
-    let both = machine.raw_binary(Binary::And, dividend_ok, divisor_ok);
+    let nonzero = machine.raw_compare_imm(Staged::WITNESS, Relation::NotEqual, divisor, 0);
+    let both = machine.raw_binary(Staged::WITNESS, Binary::And, dividend_ok, divisor_ok);
     (
         dividend,
         divisor,
-        machine.raw_binary(Binary::And, both, nonzero),
+        machine.raw_binary(Staged::WITNESS, Binary::And, both, nonzero),
     )
 }
 
@@ -173,9 +174,9 @@ pub fn integral_remainder_value<M: MachineScalar>(
     (dividend, divisor): (M::Word, M::Word),
     left: M::Word,
 ) -> M::Word {
-    let remainder = machine.raw_binary(Binary::RemainderSigned, dividend, divisor);
-    let magnitude = machine.raw_unary(Unary::FromSigned(Lane::F64), remainder);
-    machine.raw_binary(Binary::FloatCopySign, magnitude, left)
+    let remainder = machine.raw_binary(Staged::WITNESS, Binary::RemainderSigned, dividend, divisor);
+    let magnitude = machine.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), remainder);
+    machine.raw_binary(Staged::WITNESS, Binary::FloatCopySign, magnitude, left)
 }
 
 /// The parameter lanes of the remainder leaf: its dividend and its divisor.
@@ -187,7 +188,7 @@ pub fn float_remainder<M: MachineAccess>(
     left: M::Word,
     right: M::Word,
 ) -> M::Word {
-    machine.call_leaf_lanes(
+    machine.call_leaf_lanes(Staged::WITNESS,
         super::machine::RuntimeSlowPath::NumberRemainder,
         (REMAINDER_PARAMETERS.as_slice(), Lane::F64),
         &[left, right],
@@ -202,19 +203,19 @@ impl<M: MachineScalar> NumberTruthinessStage<M::Word> for Truthiness<'_, M> {
     type Predicate = M::Word;
 
     fn zero(&mut self) -> M::Word {
-        self.0.raw_const(Lane::F64, 0.0_f64.to_bits() as i64)
+        self.0.raw_const(Staged::WITNESS, Lane::F64, 0.0_f64.to_bits() as i64)
     }
 
     fn equal(&mut self, left: M::Word, right: M::Word) -> M::Word {
-        self.0.raw_compare(Relation::FloatEqual, left, right)
+        self.0.raw_compare(Staged::WITNESS, Relation::FloatEqual, left, right)
     }
 
     fn not_equal(&mut self, left: M::Word, right: M::Word) -> M::Word {
-        self.0.raw_compare(Relation::FloatNotEqual, left, right)
+        self.0.raw_compare(Staged::WITNESS, Relation::FloatNotEqual, left, right)
     }
 
     fn and(&mut self, left: M::Word, right: M::Word) -> M::Word {
-        self.0.raw_binary(Binary::And, left, right)
+        self.0.raw_binary(Staged::WITNESS, Binary::And, left, right)
     }
 }
 
@@ -232,8 +233,8 @@ pub fn within_word<M: MachineScalar>(
     min: i64,
     max: i64,
 ) -> M::Word {
-    let biased = machine.raw_binary_imm(Binary::Add, word, -min);
-    machine.raw_compare_imm(Relation::UnsignedLessEqual, biased, max - min)
+    let biased = machine.raw_binary_imm(Staged::WITNESS, Binary::Add, word, -min);
+    machine.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLessEqual, biased, max - min)
 }
 
 /// The bias that makes a product exact: `|product| < 2^52`, so the biased product is an unsigned
@@ -248,15 +249,15 @@ pub fn truncated_int32_product<M: MachineScalar>(
     left: M::Word,
     right: M::Word,
 ) -> (M::Word, M::Word) {
-    let left = machine.raw_unary(Unary::SignExtend(Lane::I64), left);
-    let right = machine.raw_unary(Unary::SignExtend(Lane::I64), right);
-    let product = machine.raw_binary(Binary::Mul, left, right);
+    let left = machine.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), left);
+    let right = machine.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), right);
+    let product = machine.raw_binary(Staged::WITNESS, Binary::Mul, left, right);
     let exact = within_word(
         machine,
         product,
         -PRODUCT_EXACT_BIAS,
         PRODUCT_EXACT_BIAS - 1,
     );
-    (machine.raw_unary(Unary::Narrow(Lane::I32), product), exact)
+    (machine.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), product), exact)
 }
 

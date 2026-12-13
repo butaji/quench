@@ -82,8 +82,8 @@ fn rewrite_operands(
             continue;
         }
         let operand = Operand(instruction.field_value(field));
-        if operand.kind() == Some(OperandKind::Local)
-            && let Some(target) = register(usize::from(operand.payload()))
+        if let Some(slot) = operand.local_index()
+            && let Some(target) = register(usize::from(slot))
         {
             let operand = Operand::register(target);
             if field == InstructionField::B {

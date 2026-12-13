@@ -1,6 +1,7 @@
 //! The code unit of a flat string at an index, as a staged read of its units: the one read the interpreter's string
 //! builtins (`builtins::char_code_at`, `char_at_ascii`) and the b-jit's string rows (`heap_rows`) both run.
 
+use super::machine::Staged;
 use super::Stage;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Unary};
 use super::region::Region;
@@ -34,9 +35,9 @@ pub fn wide_unit<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     units: <S as Stage>::Word,
     index: <S as Stage>::Word,
 ) -> <S as Stage>::Word {
-    let index = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
+    let index = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
     let unit = code_unit(stage, true, units, index);
-    stage.raw_unary(Unary::Narrow(Lane::I32), unit)
+    stage.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), unit)
 }
 
 /// The binary64 of the wide unit at the int32 `index` of the `count` units at `units`, NaN where `index` lies outside
@@ -49,13 +50,13 @@ pub fn unit_or_nan<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     index: <S as Stage>::Word,
     count: i64,
 ) -> <S as Stage>::Word {
-    let inside = stage.raw_compare_imm(Relation::UnsignedLess, index, count);
-    let first = stage.raw_const(Lane::I32, 0);
-    let read = stage.raw_select(inside, index, first);
+    let inside = stage.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLess, index, count);
+    let first = stage.raw_const(Staged::WITNESS, Lane::I32, 0);
+    let read = stage.raw_select(Staged::WITNESS, inside, index, first);
     let unit = wide_unit(stage, units, read);
-    let number = stage.raw_unary(Unary::FromSigned(Lane::F64), unit);
-    let nan = stage.raw_const(Lane::F64, f64::NAN.to_bits() as i64);
-    stage.raw_select(inside, number, nan)
+    let number = stage.raw_unary(Staged::WITNESS, Unary::FromSigned(Lane::F64), unit);
+    let nan = stage.raw_const(Staged::WITNESS, Lane::F64, f64::NAN.to_bits() as i64);
+    stage.raw_select(Staged::WITNESS, inside, number, nan)
 }
 
 /// The bytes of the ASCII string of `length` bytes at `bytes` past its first `start`: none where `start` lies past them
@@ -66,11 +67,11 @@ pub fn suffix<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     (bytes, length): (<S as Stage>::Word, <S as Stage>::Word),
     start: i64,
 ) -> (<S as Stage>::Word, <S as Stage>::Word) {
-    let start = stage.raw_const(Lane::I64, start);
-    let past = stage.raw_compare(Relation::UnsignedLess, length, start);
-    let skipped = stage.raw_select(past, length, start);
-    let rest = stage.raw_binary(Binary::Sub, length, skipped);
-    (stage.raw_binary(Binary::Add, bytes, skipped), rest)
+    let start = stage.raw_const(Staged::WITNESS, Lane::I64, start);
+    let past = stage.raw_compare(Staged::WITNESS, Relation::UnsignedLess, length, start);
+    let skipped = stage.raw_select(Staged::WITNESS, past, length, start);
+    let rest = stage.raw_binary(Staged::WITNESS, Binary::Sub, length, skipped);
+    (stage.raw_binary(Staged::WITNESS, Binary::Add, bytes, skipped), rest)
 }
 
 /// The address of record `index` of the `count` records of `1 << shift` bytes from `records`, `outside` where the int32
@@ -83,9 +84,9 @@ pub fn record_or<S: Stage + MachineScalar<Word = <S as Stage>::Word>>(
     (count, shift): (i64, i64),
     outside: <S as Stage>::Word,
 ) -> <S as Stage>::Word {
-    let inside = stage.raw_compare_imm(Relation::UnsignedLess, index, count);
-    let wide = stage.raw_unary(Unary::ZeroExtend(Lane::I64), index);
-    let offset = stage.raw_binary_imm(Binary::ShiftLeft, wide, shift);
-    let address = stage.raw_binary(Binary::Add, records, offset);
-    stage.raw_select(inside, address, outside)
+    let inside = stage.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLess, index, count);
+    let wide = stage.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), index);
+    let offset = stage.raw_binary_imm(Staged::WITNESS, Binary::ShiftLeft, wide, shift);
+    let address = stage.raw_binary(Staged::WITNESS, Binary::Add, records, offset);
+    stage.raw_select(Staged::WITNESS, inside, address, outside)
 }

@@ -2125,6 +2125,7 @@ dependencies = [
  "quench-layers",
  "quench-lua",
  "quench-regexp",
+ "quench-rows",
  "quench-runtime",
  "quench-stack",
  "quench-wasm",

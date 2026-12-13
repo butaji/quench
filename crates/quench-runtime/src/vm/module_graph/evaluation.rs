@@ -177,7 +177,7 @@ impl Vm {
             Some(crate::compile::StaticModuleOutcome::Exports(exports)) => {
                 let exports = exports
                     .into_iter()
-                    .map(|(name, value)| (name, self.module_static_value(value)))
+                    .map(|(name, value)| (name, self.materialize_constant(&value)))
                     .collect();
                 Some(self.module_namespace(exports))
             }

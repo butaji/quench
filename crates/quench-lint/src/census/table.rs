@@ -23,6 +23,23 @@ const ENGINE: &str = "crates/quench-runtime-engine/src";
 /// The compiled tiers, cut out of the engine crate: scanned wherever the engine is.
 const COMPILED_CRATE: &str = "crates/quench-compiled/src";
 const LANE_DISPATCH: &str = "crates/quench-runtime-engine/src/dispatch_fast";
+const STAGED: &str = "crates/quench-runtime/src/staged";
+/// The lane's own staged rows (`dispatch_fast/lane_frame/staged_ops`): staged code the engine holds beside `STAGED`.
+const LANE_STAGED: &str = "crates/quench-runtime-engine/src/dispatch_fast/lane_frame/staged_ops";
+const BJIT_SRC: &str = "crates/quench-bjit/src";
+const BJIT_STENCILS: &str = "crates/quench-bjit/stencils";
+/// The AOT compiler's code (`quench/src/aot`, which holds the residual kinds and the fixpoint solvers); the `quench`
+/// crate's other modules are the runtime's host, not tier code.
+const AOT: &str = "crates/quench/src/aot";
+/// Every tree tier code can live in: a metric over tier code scans all of them, so no tier is left unscanned.
+const TIER_TREES: &[Source] = &[
+    Source::Tree(RUNTIME, &[]),
+    Source::Tree(ENGINE, &[]),
+    Source::Tree(COMPILED_CRATE, &[]),
+    Source::Tree(BJIT_SRC, &[]),
+    Source::Tree(BJIT_STENCILS, &[]),
+    Source::Tree(AOT, &[]),
+];
 
 pub(super) const METRICS: &[Metric] = &[
     // TOD-2417 (check once, facts travel, rows trust them): every guard a staged row takes itself is a re-check
@@ -30,7 +47,7 @@ pub(super) const METRICS: &[Metric] = &[
     Metric {
         name: "staged_rechecks",
         direction: Direction::Down,
-        sources: &[Source::Tree("crates/quench-runtime/src/staged", &[])],
+        sources: &[Source::Tree(STAGED, &[]), Source::Tree(LANE_STAGED, &[])],
         extract: Extract::Text(extract::staged_rechecks),
     },
     // TOD-2417 (one handler definition for every tier): each place the u-jit composes Emit-stage words itself, instead
@@ -48,7 +65,7 @@ pub(super) const METRICS: &[Metric] = &[
     Metric {
         name: "variant_rows",
         direction: Direction::Down,
-        sources: &[Source::Tree("crates/quench-runtime/src/staged", &[])],
+        sources: &[Source::Tree(STAGED, &[]), Source::Tree(LANE_STAGED, &[])],
         extract: Extract::Text(extract::variant_rows),
     },
     // TOD-2417 step 3: a staged row's call into a helper no tier specializes (`vm_step`, `call_out`, `call_helper`,
@@ -56,7 +73,7 @@ pub(super) const METRICS: &[Metric] = &[
     Metric {
         name: "opaque_helper_calls",
         direction: Direction::Down,
-        sources: &[Source::Tree("crates/quench-runtime/src/staged", &[])],
+        sources: &[Source::Tree(STAGED, &[]), Source::Tree(LANE_STAGED, &[])],
         extract: Extract::Text(extract::opaque_helper_calls),
     },
     // TOD-2417 step 3: raw memory lines written by hand in the stencils (not projected from a staged row). Target 0.
@@ -106,8 +123,10 @@ pub(super) const METRICS: &[Metric] = &[
         direction: Direction::Down,
         sources: &[
             Source::Tree("crates/quench-runtime/src/vm", &[]),
-            Source::Tree("crates/quench-runtime-engine/src", &[]),
+            Source::Tree(ENGINE, &[]),
             Source::Tree(COMPILED_CRATE, &[]),
+            Source::Tree(BJIT_SRC, &[]),
+            Source::Tree(AOT, &[]),
         ],
         extract: Extract::Syntax(extract::frame_structs),
     },
@@ -155,25 +174,25 @@ pub(super) const METRICS: &[Metric] = &[
     Metric {
         name: "fact_homes",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
+        sources: TIER_TREES,
         extract: Extract::Syntax(extract::fact_homes),
     },
     Metric {
         name: "epoch_fields",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
+        sources: TIER_TREES,
         extract: Extract::Syntax(extract::epoch_fields),
     },
     Metric {
         name: "guest_reentries",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
+        sources: TIER_TREES,
         extract: Extract::Syntax(extract::guest_reentries),
     },
     Metric {
         name: "wall_clock_reads",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
+        sources: TIER_TREES,
         extract: Extract::Syntax(extract::wall_clock_reads),
     },
     Metric {
@@ -183,13 +202,15 @@ pub(super) const METRICS: &[Metric] = &[
             Source::Outside(RUNTIME, MODE_POLICY),
             Source::Outside(ENGINE, MODE_POLICY),
             Source::Outside(COMPILED_CRATE, MODE_POLICY),
+            Source::Outside(BJIT_SRC, MODE_POLICY),
+            Source::Outside(AOT, MODE_POLICY),
         ],
         extract: Extract::Syntax(extract::mode_reads),
     },
     Metric {
         name: "stable_epoch_reads",
         direction: Direction::Down,
-        sources: &[Source::Tree(RUNTIME, &[]), Source::Tree(ENGINE, &[]), Source::Tree(COMPILED_CRATE, &[])],
+        sources: TIER_TREES,
         extract: Extract::Syntax(extract::stable_epoch_reads),
     },
     Metric {
@@ -198,8 +219,9 @@ pub(super) const METRICS: &[Metric] = &[
         sources: &[
             Source::Tree(ENGINE, &[]),
             Source::Tree(COMPILED_CRATE, &[]),
-            Source::Tree("crates/quench-bjit/src", &[]),
-            Source::Tree("crates/quench-bjit/stencils", &[]),
+            Source::Tree(BJIT_SRC, &[]),
+            Source::Tree(BJIT_STENCILS, &[]),
+            Source::Tree(AOT, &[]),
             Source::File("crates/quench-runtime/src/tier_surface.rs"),
         ],
         extract: Extract::Text(extract::runtime_internals),

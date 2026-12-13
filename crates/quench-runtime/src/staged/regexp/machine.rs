@@ -2,6 +2,7 @@
 //! functions, the interpreter's own, run here with the program's operands static, so each
 //! instruction's code is derived from the semantics rather than written beside it. A flag the
 //! machine requires branches to the backtrack block; a choice branches and finishes both paths.
+use crate::staged::machine::Staged;
 use super::FRAME_BYTES;
 use super::{Emit, RESTORE, RegexpMachine, Resume};
 use crate::staged::machine::Lane;
@@ -32,7 +33,7 @@ impl<M: RegexpMachine> Emit<'_, M> {
             Step::Fail => self.fail(),
             Step::Accept => {
                 let position = self.position();
-                self.b.leave(&[position]);
+                self.b.leave(Staged::WITNESS, &[position]);
             }
             Step::Branched => {}
         }
@@ -50,27 +51,27 @@ impl<M: RegexpMachine> Emit<'_, M> {
             return equal;
         }
         // An ASCII unit and its case partner are one character where folding says so.
-        let differ = self.b.raw_binary(Binary::Xor, left, right);
+        let differ = self.b.raw_binary(Staged::WITNESS, Binary::Xor, left, right);
         let partners = self.compare_constant(Relation::Equal, differ, i64::from(CASE_BIT));
         let folds = self.in_mask(self.plan.folds[usize::from(unicode)], left);
-        let folded = self.b.raw_binary(Binary::And, partners, folds);
-        self.b.raw_binary(Binary::Or, equal, folded)
+        let folded = self.b.raw_binary(Staged::WITNESS, Binary::And, partners, folds);
+        self.b.raw_binary(Staged::WITNESS, Binary::Or, equal, folded)
     }
 
     /// Pushes the choice frames of a class run's shorter matches, which `ends` counts, from
     /// the stack `top`; returns whether the run matched at all.
     fn push_class_choices(&mut self, ends: M::Word, top: M::Word) -> M::Word {
         let found = self.compare_constant(Relation::NotEqual, ends, CLASS_NONE as i64);
-        let count = self.b.raw_binary_imm(
+        let count = self.b.raw_binary_imm(Staged::WITNESS,
             Binary::ShiftRightUnsigned,
             ends,
             i64::from(CLASS_COUNT_SHIFT),
         );
         let zero = self.constant(0);
-        let count = self.b.raw_select(found, count, zero);
-        let pushed = self.b.raw_binary_imm(Binary::Mul, count, FRAME_BYTES);
-        let top = self.b.raw_binary(Binary::Add, top, pushed);
-        self.b.define_variable(self.top, top);
+        let count = self.b.raw_select(Staged::WITNESS, found, count, zero);
+        let pushed = self.b.raw_binary_imm(Staged::WITNESS, Binary::Mul, count, FRAME_BYTES);
+        let top = self.b.raw_binary(Staged::WITNESS, Binary::Add, top, pushed);
+        self.b.define_variable(Staged::WITNESS, self.top, top);
         found
     }
 }
@@ -102,9 +103,9 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         }
         let reach = self
             .b
-            .raw_binary_imm(Binary::Add, position, i64::from(count));
+            .raw_binary_imm(Staged::WITNESS, Binary::Add, position, i64::from(count));
         let within = self.compare(Relation::UnsignedLess, reach, self.length);
-        self.b.raw_select(within, reach, self.length)
+        self.b.raw_select(Staged::WITNESS, within, reach, self.length)
     }
 
     fn push_restore(&mut self, register: u32, old: M::Word) {
@@ -148,15 +149,15 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
     }
 
     fn pick(&mut self, flag: M::Word, then: M::Word, otherwise: M::Word) -> M::Word {
-        self.b.raw_select(flag, then, otherwise)
+        self.b.raw_select(Staged::WITNESS, flag, then, otherwise)
     }
 
     fn plus(&mut self, left: M::Word, right: M::Word) -> M::Word {
-        self.b.raw_binary(Binary::Add, left, right)
+        self.b.raw_binary(Staged::WITNESS, Binary::Add, left, right)
     }
 
     fn minus(&mut self, left: M::Word, right: M::Word) -> M::Word {
-        self.b.raw_binary(Binary::Sub, left, right)
+        self.b.raw_binary(Staged::WITNESS, Binary::Sub, left, right)
     }
 
     fn reach_back(&mut self, position: M::Word, count: u32) -> M::Word {
@@ -166,8 +167,8 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         }
         let count = Emit::constant(self, i64::from(count));
         let within = self.compare(Relation::UnsignedLess, position, count);
-        let reach = self.b.raw_binary(Binary::Sub, position, count);
-        self.b.raw_select(within, zero, reach)
+        let reach = self.b.raw_binary(Staged::WITNESS, Binary::Sub, position, count);
+        self.b.raw_select(Staged::WITNESS, within, zero, reach)
     }
 
     fn run_start(&mut self, test: UnitTest, from: M::Word, to: M::Word) -> M::Word {
@@ -181,32 +182,32 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         (ignore_case, unicode): (bool, bool),
     ) -> M::Word {
         let (head, body, step, done) = (
-            self.b.new_block(),
-            self.b.new_block(),
-            self.b.new_block(),
-            self.b.new_block(),
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
+            self.b.new_block(Staged::WITNESS),
         );
         let (expected, actual) = (
-            self.b.block_parameter(head, Lane::I64),
-            self.b.block_parameter(head, Lane::I64),
+            self.b.block_parameter(Staged::WITNESS, head, Lane::I64),
+            self.b.block_parameter(Staged::WITNESS, head, Lane::I64),
         );
-        let same = self.b.block_parameter(done, Lane::I8);
-        let (held, failed) = (self.b.raw_const(Lane::I8, 1), self.b.raw_const(Lane::I8, 0));
-        self.b.goto(head, &[from, at]);
-        self.b.enter_open(head);
+        let same = self.b.block_parameter(Staged::WITNESS, done, Lane::I8);
+        let (held, failed) = (self.b.raw_const(Staged::WITNESS, Lane::I8, 1), self.b.raw_const(Staged::WITNESS, Lane::I8, 0));
+        self.b.goto(Staged::WITNESS, head, &[from, at]);
+        self.b.enter_open(Staged::WITNESS, head);
         let inside = self.compare(Relation::UnsignedLess, expected, to);
-        self.b.branch_if(inside, (body, &[]), (done, &[held]));
-        self.b.enter_open(body);
+        self.b.branch_if(Staged::WITNESS, inside, (body, &[]), (done, &[held]));
+        self.b.enter_open(Staged::WITNESS, body);
         let (left, right) = (self.unit_at(expected), self.unit_at(actual));
         let equal = self.unit_equal((left, right), (ignore_case, unicode));
-        self.b.branch_if(equal, (step, &[]), (done, &[failed]));
-        self.b.enter_open(step);
+        self.b.branch_if(Staged::WITNESS, equal, (step, &[]), (done, &[failed]));
+        self.b.enter_open(Staged::WITNESS, step);
         let (expected, actual) = (
-            self.b.raw_binary_imm(Binary::Add, expected, 1),
-            self.b.raw_binary_imm(Binary::Add, actual, 1),
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, expected, 1),
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, actual, 1),
         );
-        self.b.goto(head, &[expected, actual]);
-        self.b.enter_open(done);
+        self.b.goto(Staged::WITNESS, head, &[expected, actual]);
+        self.b.enter_open(Staged::WITNESS, done);
         same
     }
 
@@ -261,12 +262,12 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
             .filter(|interval| interval.lo < NATIVE_ASCII_UNITS)
         {
             let hit = self.in_range(unit, (interval.lo, interval.hi.min(NATIVE_ASCII_UNITS - 1)));
-            let (taken, next) = (self.b.new_block(), self.b.new_block());
+            let (taken, next) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
             self.branch(hit, taken, next);
-            self.b.enter_open(taken);
+            self.b.enter_open(Staged::WITNESS, taken);
             let step = arm(self, (interval.first, interval.count));
             self.finish_step(step);
-            self.b.enter_open(next);
+            self.b.enter_open(Staged::WITNESS, next);
         }
         self.fail();
         Step::Branched
@@ -295,32 +296,32 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         ];
         let ends = self
             .b
-            .call_leaf(RegexpSlowPath::NativeClassEnds, &arguments);
+            .call_leaf(Staged::WITNESS, RegexpSlowPath::NativeClassEnds, &arguments);
         let overflowed = self.compare_constant(Relation::Equal, ends, CLASS_OVERFLOW as i64);
-        let fits = self.b.new_block();
+        let fits = self.b.new_block(Staged::WITNESS);
         self.branch(overflowed, self.overflow, fits);
-        self.b.enter_open(fits);
+        self.b.enter_open(Staged::WITNESS, fits);
         let found = self.push_class_choices(ends, top);
         let end = self
             .b
-            .raw_binary_imm(Binary::And, ends, i64::from(u32::MAX));
+            .raw_binary_imm(Staged::WITNESS, Binary::And, ends, i64::from(u32::MAX));
         (found, end)
     }
 
     fn require(&mut self, flag: M::Word) -> bool {
-        let held = self.b.new_block();
+        let held = self.b.new_block(Staged::WITNESS);
         self.branch(flag, held, self.backtrack);
-        self.b.enter_open(held);
+        self.b.enter_open(Staged::WITNESS, held);
         true
     }
 
     fn when(&mut self, flag: M::Word, effect: impl FnOnce(&mut Self)) {
-        let (run, done) = (self.b.new_block(), self.b.new_block());
+        let (run, done) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
         self.branch(flag, run, done);
-        self.b.enter_open(run);
+        self.b.enter_open(Staged::WITNESS, run);
         effect(self);
-        self.b.goto(done, &[]);
-        self.b.enter_open(done);
+        self.b.goto(Staged::WITNESS, done, &[]);
+        self.b.enter_open(Staged::WITNESS, done);
     }
 
     fn choose(
@@ -329,12 +330,12 @@ impl<M: RegexpMachine> Machine for Emit<'_, M> {
         then: impl FnOnce(&mut Self) -> Step<M::Word>,
         otherwise: impl FnOnce(&mut Self) -> Step<M::Word>,
     ) -> Step<M::Word> {
-        let (first, second) = (self.b.new_block(), self.b.new_block());
+        let (first, second) = (self.b.new_block(Staged::WITNESS), self.b.new_block(Staged::WITNESS));
         self.branch(flag, first, second);
-        self.b.enter_open(first);
+        self.b.enter_open(Staged::WITNESS, first);
         let step = then(self);
         self.finish_step(step);
-        self.b.enter_open(second);
+        self.b.enter_open(Staged::WITNESS, second);
         let step = otherwise(self);
         self.finish_step(step);
         Step::Branched

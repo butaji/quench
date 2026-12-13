@@ -418,7 +418,7 @@ impl Vm {
         thrown: crate::compile::StaticModuleThrow,
     ) -> Result<Value, JsError> {
         let reason = match thrown {
-            crate::compile::StaticModuleThrow::Value(value) => self.module_static_value(value),
+            crate::compile::StaticModuleThrow::Value(value) => self.materialize_constant(&value),
             crate::compile::StaticModuleThrow::Error { name, message } => {
                 let kind = match name.as_str() {
                     "EvalError" => Native::EvalError,
@@ -430,7 +430,7 @@ impl Vm {
                     _ => Native::Error,
                 };
                 let arguments = message
-                    .map(|message| self.module_static_value(message))
+                    .map(|message| self.materialize_constant(&message))
                     .into_iter()
                     .collect::<Vec<_>>();
                 self.construct_error_native(p, kind, &arguments)?

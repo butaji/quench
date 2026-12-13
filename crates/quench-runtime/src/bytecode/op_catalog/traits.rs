@@ -346,6 +346,9 @@ impl Traits {
     /// A lane view's synthetic record, which no bytecode holds and the validator refuses: the edges from
     /// the interpreter into native code. Tagged: `TierPrologue`, `BodyEntry`.
     pub(crate) const LANE_RECORD: Self = Self(0, 1 << 23);
+    /// An op whose packed register pair (its immediate) it writes, as well as reads: `YieldStar`, which
+    /// resumes its delegate's state and `next` method into the pair. Tagged: `YieldStar`.
+    pub(crate) const DEFINES_REGISTER_PAIR: Self = Self(0, 1 << 24);
 
     #[inline]
     pub const fn has(self, other: Self) -> bool {

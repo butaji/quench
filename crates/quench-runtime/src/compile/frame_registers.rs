@@ -12,7 +12,7 @@ use super::rewrite::relocate;
 use crate::bytecode::initialization;
 use crate::bytecode::{
     EvalBindingLocation, Function, ImmediateRole, Instr, InstructionField, Op, Operand,
-    OperandKind, REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot, Traits,
+    REGISTER_MASK, REGISTER_MOVE, Register, Superinstruction, ThrownValueSlot, Traits,
     WITH_ENTER_BINDING, WideInstruction, the_op,
 };
 

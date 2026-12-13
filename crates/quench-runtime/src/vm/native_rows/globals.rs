@@ -25,11 +25,13 @@ pub enum Global {
 
 /// What constructing a realm constructor makes, as far as running no guest code: a fresh record
 /// of its prototype holding its arguments as elements (`Array`), its object argument or else a
-/// fresh record (`Object`), or what code the abstract solve does not see makes.
+/// fresh record (`Object`), a fresh record of its prototype holding a time value, a Number (`Date`;
+/// called, it answers a String), or what code the abstract solve does not see makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Made {
     Elements,
     Wraps,
+    Time,
     Opaque,
 }
 
@@ -61,7 +63,7 @@ pub const GLOBAL_HOLDERS: [(&str, Holder, Global); 12] = [
     (
         "Date",
         Holder::DateConstructor,
-        Global::Constructor(Some(Holder::DatePrototype), Made::Opaque),
+        Global::Constructor(Some(Holder::DatePrototype), Made::Time),
     ),
     (
         "Symbol",

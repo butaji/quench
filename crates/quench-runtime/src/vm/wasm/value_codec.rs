@@ -35,8 +35,8 @@ impl Vm {
                     return value;
                 }
                 // JS host numbers in the signed i31 range have the canonical immediate representation.
-                if let Some(int) = value.as_number().and_then(crate::value::exact_int32)
-                    && (crate::wasm::i31::SIGNED_MIN..=crate::wasm::i31::SIGNED_MAX).contains(&int)
+                if let Some(int) = value.number_int32()
+                    &&(crate::wasm::i31::SIGNED_MIN..=crate::wasm::i31::SIGNED_MAX).contains(&int)
                 {
                     return Value::integer(int & crate::wasm::i31::I31_MASK);
                 }

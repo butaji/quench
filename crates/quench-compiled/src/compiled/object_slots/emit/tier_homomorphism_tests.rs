@@ -282,7 +282,11 @@ impl staged::ArithFrame<Emit<'_, '_>> for EmitNumberFrame {
     ) -> Option<Int32<ir::Value>> {
         let word = match self.operand(operand) {
             (word, Domain::Int32) => word,
-            (word, Domain::Float64) => stage.raw_unary(Unary::ToSignedSaturating(Lane::I32), word),
+            (word, Domain::Float64) => quench_runtime::staged::emit_stage_rules::unary(
+                stage,
+                Unary::ToSignedSaturating(Lane::I32),
+                word,
+            ),
         };
         Some(Int32::by_fact(word, IntFact::int32_home()))
     }

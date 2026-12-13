@@ -13,22 +13,25 @@ use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Frame, Operation, Step};
 use crate::bytecode::{
-    ControlEdge, Decoder, OperandKind, ResidualProgram, Successors, WideInstruction,
+    ControlEdge, Decoder, ResidualProgram, Successors, WideInstruction,
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
-use crate::dataflow::{self, Dataflow};
-use crate::typed_ir::WIDENING_ROUNDS;
+use crate::dataflow::{self, Dataflow, widens_at};
 use std::cell::RefCell;
 
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
 /// reaches it) and the join of every word it returns.
+#[derive(Clone)]
 pub struct Solved {
     pub entries: Vec<Option<AbstractFrame>>,
     /// Which registers hold an int32 before each instruction at the fixpoint, and which
     /// instructions a path reaches. Bits, not frames: a frame per instruction is the solve's
     /// largest allocation by far and its readers want only these.
     pub int32: Int32Facts,
+    /// The frame before each instruction at the fixpoint (`None` where no path reaches it), which the closed
+    /// projection reads (`solve`, with a program); the open solve keeps none, since its readers want only `int32`.
+    pub before: Vec<Option<AbstractFrame>>,
     pub returned: Slot,
     /// The instructions whose rows took a Stable fact (`Abstract::speculated`): every fact the
     /// solve derived through them holds until the interpreter retires the speculation.
@@ -91,6 +94,9 @@ fn solve_code<'a>(
         ..entry
     };
     let mut flow = Flow::new(code, context, blocks, stage, entry);
+    if program.is_some() {
+        flow.before = vec![None; code.len()];
+    }
     flow.program = program;
     let entries = dataflow::solve(&mut flow);
     let mut speculated = flow.speculated;
@@ -99,6 +105,7 @@ fn solve_code<'a>(
     Solved {
         entries,
         int32: flow.int32,
+        before: flow.before,
         returned: flow.returned,
         speculated,
     }
@@ -112,8 +119,8 @@ fn constants(code: &[WideInstruction], context: DecodeContext<'_>) -> Constants 
         .iter()
         .flat_map(|instruction| [instruction.operand_b(), instruction.operand_c()]);
     let pooled: Vec<usize> = operands
-        .filter(|operand| operand.kind() == Some(OperandKind::Constant))
-        .map(|operand| usize::from(operand.payload()))
+        .filter_map(|operand| operand.constant_index())
+        .map(usize::from)
         .collect();
     let mut typed = vec![None; pooled.iter().max().map_or(0, |&last| last + 1)];
     for index in pooled {
@@ -137,6 +144,9 @@ struct Flow<'a> {
     /// The int32 facts before each instruction at the block's last transfer, which at the
     /// fixpoint ran from the block's final entry.
     int32: Int32Facts,
+    /// The frame before each instruction at the block's last transfer, kept for a closed solve alone
+    /// (`Solved::before`).
+    before: Vec<Option<AbstractFrame>>,
     /// The program, this function's index in it, and the calls the solve realizes.
     program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
     /// The instructions whose rows took a Stable fact (`Solved::speculated`).
@@ -169,6 +179,7 @@ impl<'a> Flow<'a> {
             sent: vec![Vec::new(); count],
             returned: Slot::UNSET,
             int32,
+            before: Vec::new(),
             program: None,
             speculated: Vec::new(),
         }
@@ -184,11 +195,21 @@ impl<'a> Flow<'a> {
             frame.bounds.clear();
             frame.compared = super::abstract_frame::NOTHING_COMPARED;
             self.stage.get_mut().take_pending();
+            self.stage.get_mut().missed();
             frame.at.1 = pc as u32;
             self.int32.record(pc, frame);
+            if let Some(before) = self.before.get_mut(pc) {
+                *before = Some(frame.clone());
+            }
             control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
-            if self.stage.get_mut().speculated() {
+            // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
+            // row that may miss defines what the VM's general operation does there.
+            let speculated = self.stage.get_mut().speculated();
+            let missed = self.stage.get_mut().missed();
+            if speculated {
                 self.speculated.push(pc as u32);
+            } else if missed {
+                self.missed_int(frame, pc);
             }
             match (frame.called.take(), self.program.as_mut()) {
                 (Some(site), Some((program, caller, calls))) => realize(
@@ -210,6 +231,24 @@ impl<'a> Flow<'a> {
             }
         }
         control
+    }
+
+    /// A row whose int32 path ran a guard the words did not decide (an overflow) may leave at its
+    /// miss, where the VM's general operation defines the result as any Number: an int32 it
+    /// defined is that Number too.
+    #[cold]
+    fn missed_int(&mut self, frame: &mut AbstractFrame, pc: usize) {
+        let Some(register) = self.code[pc].defined_register() else {
+            return;
+        };
+        let at = usize::from(register);
+        let Some(&slot) = frame.slots.get(at) else {
+            return;
+        };
+        if slot.ty != crate::typed_ir::Type::NEVER && slot.ty.is_int32() {
+            let general = Slot::of_type(crate::typed_ir::Type::NUMBER);
+            frame.slots[at] = slot.join(self.stage.get_mut(), general);
+        }
     }
 
     /// The edges `block` sends `out` along after ending in `control`: a decided branch only its
@@ -449,14 +488,26 @@ impl Dataflow for Flow<'_> {
     fn entry_state(&self, block: usize) -> Option<AbstractFrame> {
         (block == 0).then(|| self.entry.clone())
     }
-    /// The join of the frames reaching a block; once it has grown `WIDENING_ROUNDS` times, every
-    /// word that grows again widens to any word, so each block's frame settles in finitely many
-    /// rounds.
     fn join(&self, into: &mut AbstractFrame, incoming: &AbstractFrame) -> bool {
+        into.join(&mut self.stage.borrow_mut(), incoming)
+    }
+    /// The join of the frames reaching a block along `from`'s `index`th edge. An edge running back
+    /// (to a block at or before `from`) closes a cycle: once the join there has grown
+    /// `WIDENING_ROUNDS` times, every word that grows again widens, so each cycle settles in
+    /// finitely many rounds. A forward join only hulls, so a range a branch proved on each arm
+    /// survives where the arms meet.
+    fn join_edge_at(
+        &self,
+        from: usize,
+        index: usize,
+        _out: &AbstractFrame,
+        into: &mut AbstractFrame,
+    ) -> bool {
+        let back = self.edges(from)[index] <= from;
         // Only a growth past `WIDENING_ROUNDS` widens, so only then is the frame before it kept.
-        let widens = into.rounds >= u32::from(WIDENING_ROUNDS);
+        let widens = back && widens_at(into.rounds + 1);
         let before = widens.then(|| into.slots.clone());
-        let grew = into.join(&mut self.stage.borrow_mut(), incoming);
+        let grew = self.join(into, &self.sent[from][index]);
         if grew {
             into.rounds += 1;
             if let Some(before) = before {
@@ -473,14 +524,5 @@ impl Dataflow for Flow<'_> {
     }
     fn transfer_edge_at(&self, block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
         self.sent[block][index].clone()
-    }
-    fn join_edge_at(
-        &self,
-        block: usize,
-        index: usize,
-        _out: &AbstractFrame,
-        into: &mut AbstractFrame,
-    ) -> bool {
-        self.join(into, &self.sent[block][index])
     }
 }

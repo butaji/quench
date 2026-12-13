@@ -4,6 +4,12 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use proc_macro2::{TokenStream, TokenTree};
+
+/// The runtime's fallback kinds and their names, mounted from its one definition (no runtime dependency).
+#[path = "../../quench-runtime/src/fallback/kind.rs"]
+#[allow(dead_code)]
+mod fallback_kind;
+use fallback_kind::Fallback;
 use syn::{Item, visit::Visit};
 
 use crate::catalog::{self, is_punct};
@@ -225,23 +231,25 @@ pub fn opcode_name_debt(text: &str) -> usize {
 }
 
 /// The listed fallbacks of one kind (`crates/quench-tier-corpus/fallbacks.txt`, lines `kind operation (reason)`).
-fn fallbacks_of(text: &str, kind: &str) -> usize {
+/// The kind's name is the runtime's (`Fallback::name`), the one definition the setting, the report and this count share.
+fn fallbacks_of(text: &str, kind: Fallback) -> usize {
+    let kind = kind.name();
     text.lines()
         .filter(|line| line.split_once(' ').is_some_and(|(first, _)| first == kind))
         .count()
 }
 
 pub fn fallback_jit_rejects(text: &str) -> usize {
-    fallbacks_of(text, "jit-reject")
+    fallbacks_of(text, Fallback::JitReject)
 }
 pub fn fallback_helper_calls(text: &str) -> usize {
-    fallbacks_of(text, "helper-call")
+    fallbacks_of(text, Fallback::HelperCall)
 }
 pub fn fallback_deopts(text: &str) -> usize {
-    fallbacks_of(text, "deopt")
+    fallbacks_of(text, Fallback::Deopt)
 }
 pub fn fallback_opaque_natives(text: &str) -> usize {
-    fallbacks_of(text, "opaque-native")
+    fallbacks_of(text, Fallback::OpaqueNative)
 }
 
 /// What the tier crates still take of the runtime's internals: Value words made from raw bits, outside

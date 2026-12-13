@@ -18,16 +18,16 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::wasm_gc_allocate::operand_value;
-use super::wasm_gc_allocate::{BITS_SECTION, OPERAND_SECTIONS};
 use super::wasm_instance_stage::value_kind;
 use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, Slot, Value, Vm, finish_callout,
 };
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::{MachineAccess as _, MachineStage as _};
+use quench_runtime::staged::machine::MachineStage as _;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_exception::{Exception, PayloadType};
+use quench_runtime::staged::wasm_gc_rules::{self as rules, BITS_SECTION};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::tag::ExceptionInput;
 
@@ -210,12 +210,7 @@ pub(super) unsafe extern "C" fn exception_throw_callout(
 
 impl Emitter<'_, '_> {
     /// Lowers an exception step; whether control falls through to the next instruction.
-    pub fn exception_op(
-        &mut self,
-        pc: usize,
-        instruction: WideInstruction,
-        op: Exception,
-    ) -> bool {
+    pub fn exception_op(&mut self, pc: usize, instruction: WideInstruction, op: Exception) -> bool {
         match op {
             Exception::New => {
                 self.exception_new(pc, instruction);
@@ -241,55 +236,25 @@ impl Emitter<'_, '_> {
     fn exception_new(&mut self, pc: usize, instruction: WideInstruction) {
         let plan = self.plan;
         let spilled = &plan.gc_reads[pc];
-        let count = spilled.len();
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
-                WORD.trailing_zeros() as u8,
-            ));
-        self.spill_exception_operands(slot, spilled);
+        let slot = self.operand_block(spilled.len());
+        let operands = self.operand_words(spilled);
         let Slot::Binding(tag_slot) = self.plan.operand(pc) else {
             unreachable!("the analysis admits a construction whose tag is a binding");
         };
         let context = self.body.core.context;
         let tag = self.constant(Width::I64, i64::from(tag_slot));
-        let operands = self.slot_address(slot, 0);
-        let count_word = self.constant(Width::I64, count as i64);
-        let out = self.slot_address(slot, (OPERAND_SECTIONS * count * WORD) as i32);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
-        let status = self.call_leaf(target, &[context, tag, operands, count_word, out]);
+        let (status, out) = rules::operand_callout(
+            self,
+            target,
+            &[context, tag],
+            slot,
+            MemFlagsData::trusted(),
+            &operands,
+        );
         self.propagate(status);
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
         self.write(instruction.a(), Kind::Reference, bits);
-    }
-
-    /// Spills each operand of a construction into `slot`: its register, its kind and its Wasm bits,
-    /// each in its own run of `count` words (`OPERAND_SECTIONS` runs in all).
-    fn spill_exception_operands(&mut self, slot: ir::StackSlot, spilled: &[(u16, Kind)]) {
-        let count = spilled.len();
-        for (index, (register, kind)) in spilled.iter().enumerate() {
-            let bits = match kind {
-                Kind::I32 => {
-                    let value = self.read(*register, Kind::I32);
-                    self.zero_extend(value)
-                }
-                Kind::I64 | Kind::Reference => self.read(*register, *kind),
-            };
-            let kind_word = self.constant(Width::I64, *kind as i64);
-            let register_word = self.constant(Width::I64, i64::from(*register));
-            for (word, value) in [
-                (index, register_word),
-                (count + index, kind_word),
-                (BITS_SECTION * count + index, bits),
-            ] {
-                let address = self.slot_address(slot, (word * WORD) as i32);
-                self.store_word(MemFlagsData::trusted(), value, address, 0);
-            }
-        }
     }
 
     /// The catch's test as `exception_match_callout`: the flag is written as an i32.
@@ -306,11 +271,11 @@ impl Emitter<'_, '_> {
                 WORD.trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = self.slot_address(slot, 0);
+        let out = rules::slot_address(self, slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionMatch;
-        let status = self.call_leaf(target, &[context, exception, tag, out]);
+        let status = rules::call_leaf(self, target, &[context, exception, tag, out]);
         self.propagate(status);
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
         let flag = self.convert(Conversion::WrapI64, bits);
         self.write(instruction.a(), Kind::I32, flag);
     }
@@ -331,12 +296,12 @@ impl Emitter<'_, '_> {
                 WORD.trailing_zeros() as u8,
             ));
         let context = self.body.core.context;
-        let out = self.slot_address(slot, 0);
+        let out = rules::slot_address(self, slot, 0);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionPayload;
-        let status = self.call_leaf(target, &[context, exception, index, code, out]);
+        let status = rules::call_leaf(self, target, &[context, exception, index, code, out]);
         self.propagate(status);
         let kind = payload_kind(PayloadType::of_code(instruction.c()).expect("planned"));
-        let bits = self.load_word(Width::I64, MemFlagsData::trusted(), out, 0);
+        let bits = rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
         let value = match kind {
             Kind::I32 => self.convert(Conversion::WrapI64, bits),
             Kind::I64 | Kind::Reference => bits,
@@ -350,7 +315,7 @@ impl Emitter<'_, '_> {
         let exception = self.read(instruction.a(), Kind::Reference);
         let context = self.body.core.context;
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionThrow;
-        let status = self.call_leaf(target, &[context, exception]);
+        let status = rules::call_leaf(self, target, &[context, exception]);
         self.propagate(status);
         self.leave_raised(status);
     }

@@ -60,9 +60,7 @@ mod rows;
 #[path = "steps/values.rs"]
 mod values;
 
-pub use arith::step_arith;
-#[cfg(stencil_build)]
-pub(crate) use arith::step_arith_of;
+pub use arith::{step_arith, step_arith_of};
 pub use dispatch::{step, step_of};
 pub use guards::step_back_edge_of;
 #[cfg(not(stencil_build))]
@@ -71,10 +69,11 @@ pub use rows::{
     step_element, step_flow, step_generic, step_keyed, step_local, step_names, step_number,
     step_property, step_value,
 };
+pub use rows::step_number_of;
 #[cfg(stencil_build)]
 pub(crate) use rows::{
-    step_flow_of, step_generic_of, step_keyed_of, step_local_of, step_names_of, step_number_of,
-    step_property_of, step_value_of,
+    step_flow_of, step_generic_of, step_keyed_of, step_local_of, step_names_of, step_property_of,
+    step_value_of,
 };
 
 /// The out-of-line step shards a frame's `STEP_SHARD` picks among.

@@ -1,6 +1,7 @@
 //! The type lattice the facts analysis joins over: joining rows of register types, relations between registers, and the operand and operator queries the transfer function asks.
 
 use super::*;
+use quench_runtime::bytecode::OperandRef;
 
 /// Joins the `incoming` types into the `known` row, widening a range that grows where `widening`;
 /// whether the row changed. Most edges bring a row equal to the one held, register by register:
@@ -80,10 +81,10 @@ pub fn operand_type(
     operand: Operand,
     register_type: impl Fn(Register) -> Type,
 ) -> Type {
-    match operand.kind() {
-        Some(OperandKind::Register) => register_type(operand.payload()),
-        Some(OperandKind::Constant) => constants
-            .get(usize::from(operand.payload()))
+    match operand.decode() {
+        Some(OperandRef::Register(register)) => register_type(register),
+        Some(OperandRef::Constant(index)) => constants
+            .get(usize::from(index))
             .map_or(Type::ANY, constant_type),
         _ => Type::ANY,
     }

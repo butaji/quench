@@ -244,9 +244,9 @@ fn field_base_fits(value: u16, registers: u16) -> bool {
 }
 
 fn operand_fits(value: u16, registers: u16) -> bool {
-    let operand = quench_runtime::bytecode::Operand(value);
-    operand.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
-        || operand.payload() < registers
+    quench_runtime::bytecode::Operand(value)
+        .register_index()
+        .is_none_or(|register| register < registers)
 }
 
 /// Whether the result register of `instruction` (`op`) is one the frame reads back: a lane call's

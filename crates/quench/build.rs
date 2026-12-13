@@ -267,7 +267,7 @@ fn build_replay_support() {
     println!("cargo:rerun-if-changed=build/unwind_tables.rs");
     println!("cargo:rerun-if-changed=src/aot/replay_support");
     println!("cargo:rerun-if-changed=../quench-alloc/src/region_bytes.rs");
-    println!("cargo:rerun-if-changed=src/aot/residual/unwind.rs");
+    println!("cargo:rerun-if-changed=src/aot/unwind.rs");
     println!("cargo:rerun-if-changed=src/modules/readline_rules.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential");
