@@ -121,10 +121,7 @@ pub fn closure_of(instruction: WideInstruction, function: u32) -> Option<WideIns
 
 /// Whether `instruction` returns its result from the frame as it computes it.
 pub fn returns_result(instruction: WideInstruction) -> bool {
-    instruction.result_flags() == super::RETURN_REGISTER
-        && !crate::staged::returns(instruction.op())
-        && instruction.op().field_layout(InstructionField::A) == FieldLayout::ResultRegister
-        && instruction.defined_register().is_some()
+    instruction.split_return().1
 }
 
 /// A callee as the unfolding reads it: its instructions, registers and parameter homes (`parameter_homes`).
@@ -213,7 +210,9 @@ fn unwritten_after(merged: &BitSet, instruction: WideInstruction) -> BitSet {
 /// The registers the reached instructions of `code` write.
 fn live_written_registers(code: &[WideInstruction], reached: &BitSet) -> Vec<Register> {
     live_code(code, reached)
-        .flat_map(|(_, instruction)| instruction.written_registers())
+        // A fused return writes a temporary after unfolding. Never alias that
+        // destination to the caller's original argument.
+        .flat_map(|(_, instruction)| instruction.split_return().0.written_registers())
         .collect()
 }
 
@@ -402,12 +401,7 @@ pub fn into(
         complete(frame, (frame.register)(instruction.register_a()), &mut out);
         return Some(out);
     }
-    let returning = returns_result(instruction);
-    let plain = if returning {
-        instruction.without_result_flags()
-    } else {
-        instruction
-    };
+    let (plain, returning) = instruction.split_return();
     out.push(this_or_renamed(plain, frame)?);
     if returning {
         complete(
@@ -473,6 +467,7 @@ fn reads(instruction: WideInstruction) -> Vec<Register> {
 /// The registers `instruction` reads: every register it names, windows whole, but its result (field A, named first);
 /// `Err` with those named so far where the renamer refuses it.
 pub fn read_registers(instruction: WideInstruction) -> Result<Vec<Register>, Vec<Register>> {
+    let (instruction, _) = instruction.split_return();
     let named = std::cell::RefCell::new(Vec::new());
     let record = |register: Register| {
         named.borrow_mut().push(register);
