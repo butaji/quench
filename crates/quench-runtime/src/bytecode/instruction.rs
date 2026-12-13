@@ -1,5 +1,5 @@
 use super::{
-    ConstructArguments, Effect, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
+    ConstructArguments, Effects, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
     ImmediateRole, InstructionField, Op, Operand, REGISTER_MASK, RETURN_REGISTER, Register,
     RegisterWindow, ResultLayout, SET_THIS_REGISTER,
 };

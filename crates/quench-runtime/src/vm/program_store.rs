@@ -104,6 +104,26 @@ impl WasmModuleCompile {
     }
 }
 
+/// A root slot of a program (`ProgramEntry::root_slots`): what it holds for the reads through it, and
+/// where its global binding was last found (`RootBindingHint`).
+struct RootSlot {
+    rule: crate::bytecode::RootSlotRule,
+    hint: std::cell::Cell<RootBindingHint>,
+}
+
+/// Where a global var or global lexical root slot's binding was last found, so a read takes it
+/// without the by-name walk. A hint is checked on each use (`Vm::plain_projected_root_binding`): a
+/// shape or index that no longer names the binding misses, and the read refills it.
+#[derive(Clone, Copy)]
+pub(in crate::vm) enum RootBindingHint {
+    /// Not found yet, or not reachable as a hint: the next read looks the binding up.
+    Unknown,
+    /// A global var: the own data property of the global object that this hint names.
+    Var(crate::vm::FieldCache),
+    /// A global lexical binding: its index in the realm's global lexical bindings.
+    Lexical(u16),
+}
+
 struct ProgramEntry {
     residual: Residual,
     wasm_signatures: Option<Rc<crate::wasm::WasmSignatures>>,
@@ -128,8 +148,9 @@ struct ProgramEntry {
     module_environment: Option<Value>,
     import_meta: Option<Value>,
     module_imports: Vec<(u16, ModuleImport)>,
-    /// Each root slot's rule, derived from the residual and `module_imports` on first read.
-    root_slots: std::cell::OnceCell<Box<[crate::bytecode::RootSlotRule]>>,
+    /// Each root slot's rule and binding hint (`RootSlot`), derived from the residual and
+    /// `module_imports` on first read.
+    root_slots: std::cell::OnceCell<Box<[RootSlot]>>,
     /// Whether every root slot is the binding itself (`ProgramStore::root_slots_are_bindings`),
     /// derived with `root_slots`.
     root_bindings: std::cell::OnceCell<bool>,

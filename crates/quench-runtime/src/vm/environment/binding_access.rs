@@ -1,6 +1,8 @@
 //! Vm environment: binding access.
 
 use super::*;
+use crate::bytecode::RootSlotRule;
+use super::super::program_store::RootBindingHint;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -92,24 +94,67 @@ impl Vm {
     }
 
     /// `load_projected_environment_binding` where reading runs no guest code and throws
-    /// nothing: a global var held as a data property of the global object or its prototypes
-    /// (`Vm::plain_named_get`), or an initialized retained global
-    /// lexical binding (`root_global_lexical_value`). `None` for any other projection or
-    /// read.
+    /// nothing: a global var held as a data property of the global object (its cached hint,
+    /// else `Vm::plain_named_get`), or an initialized retained global lexical binding (its cached
+    /// index, else the realm's record). `None` for any other projection or read. A miss reads
+    /// the binding by name and refills the slot's hint (`refill_root_binding`).
     pub fn plain_projected_root_binding(&self, env: Value, slot: u16) -> Option<Value> {
-        let crate::heap::EnvironmentRecord {
-            function, scope, ..
-        } = self.heap.environment(env)?;
+        let crate::heap::EnvironmentRecord { function, scope, .. } = self.heap.environment(env)?;
+        if *function != super::super::ROOT_FUNCTION_ID {
+            return None;
+        }
         let owner_id = scope
             .program()
             .map_or(self.active.program, super::super::ProgramId::from_raw);
-        let owner = self.programs.residual(owner_id)?;
-        if let Some(atom) = self.root_global_var_atom(owner, owner_id, *function, usize::from(slot))
-        {
-            return self.plain_named_get(self.realm.globals, atom);
+        match self.programs.root_binding_hint(owner_id, slot) {
+            RootBindingHint::Var(hint) if self.eval.direct_var_program != Some(owner_id) => {
+                if let Some(value) = self.global_field_hint_hit(hint) {
+                    return Some(value);
+                }
+            }
+            RootBindingHint::Lexical(index) => {
+                if let RootSlotRule::GlobalLexical(atom) = self.programs.root_slot(owner_id, slot)
+                    && let Some(value) = self.global_lexical_at(atom, index)
+                {
+                    return Some(value);
+                }
+            }
+            RootBindingHint::Var(_) | RootBindingHint::Unknown => {}
         }
-        self.root_global_lexical_value(owner, *function, usize::from(slot))
-            .filter(|value| !value.is_deleted())
+        self.refill_root_binding(owner_id, slot)
+    }
+
+    /// The by-name read of root `slot` of `owner` that `plain_projected_root_binding` misses on,
+    /// which fills the slot's hint with the global object property or realm index it found.
+    fn refill_root_binding(&self, owner: super::super::ProgramId, slot: u16) -> Option<Value> {
+        match self.programs.root_slot(owner, slot) {
+            RootSlotRule::GlobalVar(atom) if self.eval.direct_var_program != Some(owner) => {
+                let hint = self.own_data_field_hint::<false>(self.realm.globals, atom);
+                self.programs.set_root_binding_hint(
+                    owner,
+                    slot,
+                    hint.map_or(RootBindingHint::Unknown, RootBindingHint::Var),
+                );
+                self.plain_named_get(self.realm.globals, atom)
+            }
+            RootSlotRule::GlobalLexical(atom) => {
+                if let Some(index) = self
+                    .realm
+                    .global_lexical_bindings
+                    .get_index_of(&atom)
+                    .and_then(|index| u16::try_from(index).ok())
+                {
+                    self.programs
+                        .set_root_binding_hint(owner, slot, RootBindingHint::Lexical(index));
+                }
+                self.realm
+                    .global_lexical_bindings
+                    .get(&atom)
+                    .copied()
+                    .filter(|value| !value.is_deleted())
+            }
+            RootSlotRule::GlobalVar(_) | RootSlotRule::Binding | RootSlotRule::Import => None,
+        }
     }
 
     /// The capture write when the binding is an initialized slot of a nested function's own
