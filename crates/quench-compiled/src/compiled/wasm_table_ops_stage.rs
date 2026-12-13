@@ -10,9 +10,10 @@ use super::{CallContext, Emitter, Kind, Slot, Vm, finish_callout};
 use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
 use cranelift_codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::machine::{MachineAccess, MachineStage};
+use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_table_ops::TableOp;
+use quench_runtime::staged::wasm_table_rules;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 /// The mask of a table request's operand, once shifted down.
 const REQUEST_OPERAND_MASK: u64 = 0xffff;
@@ -354,16 +355,16 @@ impl Emitter<'_, '_> {
                 WORD,
                 WORD.trailing_zeros() as u8,
             ));
-        let out = self.slot_address(staged, slot, 0);
+        let out = wasm_table_rules::slot_address(self, slot, 0);
         let request = self.constant(Width::I64, request as i64);
         let target = crate::compiled::slow_paths::EngineSlowPath::TableOp;
         // The callout runs the table's operation, which may run JS (a grow's or fill's
         // conversions), so the frame's references are held across it.
         let roots = self.root();
-        let status = self.call_leaf(staged, target, &[context, request, a, b, c, value, out]);
+        let status = wasm_table_rules::call_leaf(self, target, &[context, request, a, b, c, value, out]);
         self.unroot(roots);
         self.propagate(status);
-        let result = self.load_word(staged, Width::I64, MemFlagsData::trusted(), out, 0);
+        let result = wasm_table_rules::load_word(self, Width::I64, MemFlagsData::trusted(), out, 0);
         self.write_callout_result(instruction, op, result);
     }
 

@@ -27,16 +27,15 @@ impl Emitter<'_, '_> {
         offset: i32,
         slow: ir::Block,
     ) -> quench_runtime::staged::machine::CallTarget<ir::Value> {
-        let body = self.entry_target(staged,
+        let enter = self.body.core.builder.create_block();
+        let body = wasm_table_rules::present_body(
+            self,
             crate::compiled::slow_paths::EngineEntry::WasmTableBody,
             MemFlagsData::trusted(),
             base,
             offset,
+            (enter, slow),
         );
-        let none = self.constant(Width::I64, 0);
-        let compiled = self.operate(Binary::NotEqual, Width::I64, body.word(), none);
-        let enter = self.body.core.builder.create_block();
-        self.branch_if(staged, compiled, (enter, &[]), (slow, &[]));
         self.enter(enter);
         body
     }
@@ -64,7 +63,7 @@ impl Emitter<'_, '_> {
             .collect();
         let (status, bits) = self.call_body_values(body, signature, &values, (base, length));
         if !signature.results.is_empty() {
-            self.store_word(staged, MemFlagsData::trusted(), bits, out, 0);
+            wasm_table_rules::store_word(self, MemFlagsData::trusted(), bits, out, 0);
         }
         status
     }
@@ -87,7 +86,7 @@ impl Emitter<'_, '_> {
         );
         let callee = self.body.core.builder.import_signature(callee);
         let roots = self.root();
-        let results = self.call_signature(staged, callee, body, &arguments);
+        let results = wasm_table_rules::call_signature(self, callee, body, &arguments);
         self.unroot(roots);
         let bits = match signature.results.first() {
             Some(result) => match Kind::of(*result).expect("planned") {
@@ -131,6 +130,6 @@ impl Emitter<'_, '_> {
         );
         let callee = self.body.core.builder.import_signature(callee);
         self.interrupt_safepoint();
-        self.tail_call_indirect(staged, callee, body, &arguments);
+        wasm_table_rules::tail_call_indirect(self, callee, body, &arguments);
     }
 }

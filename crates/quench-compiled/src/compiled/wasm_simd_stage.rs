@@ -13,8 +13,7 @@ use cranelift_codegen::ir::{self, types};
 use cranelift_frontend::Variable;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
-use quench_runtime::staged::machine::{MachineAccess, MachineStage, MachineVector};
-use quench_runtime::staged::wasm::Width;
+use quench_runtime::staged::wasm_table_rules;
 use quench_runtime::staged::wasm_memory::effective_address;
 use quench_runtime::staged::wasm_memory_vector::{load_vector, store_vector};
 use quench_runtime::staged::wasm_simd::{Lanes, Native, Simd, WasmSimd, native_of, simd, simd_scalar};
@@ -26,7 +25,7 @@ impl WasmSimd for Emitter<'_, '_> {
     type Scalar = ir::Value;
 
     fn constant_vector(&mut self, bits: u128) -> ir::Value {
-        self.vector_immediate(staged, bits)
+        wasm_table_rules::vector_immediate(self, bits)
     }
 
     /// One machine instruction with exactly the row's semantics.
@@ -36,7 +35,7 @@ impl WasmSimd for Emitter<'_, '_> {
         left: ir::Value,
         right: Option<ir::Value>,
     ) -> ir::Value {
-        self.operation_in_lane(staged, native, left, right)
+        wasm_table_rules::operation_in_lane(self, native, left, right)
     }
 
     /// The operator's own kernel (`SimdKernel::apply_bits`), which the interpreter runs too.
@@ -64,7 +63,7 @@ impl WasmSimd for Emitter<'_, '_> {
         left: ir::Value,
         right: ir::Value,
     ) -> ir::Value {
-        self.vector_shuffle_lanes(staged, lanes, left, right)
+        wasm_table_rules::vector_shuffle_lanes(self, lanes, left, right)
     }
 }
 
@@ -72,23 +71,22 @@ impl Emitter<'_, '_> {
     /// The kernel callout: the operands go to words, `compiled_simd_kernel` computes, and the
     /// result comes back typed by the kernel (a vector, or a scalar of its result type).
     fn kernel(&mut self, selector: u32, left: ir::Value, right: Option<ir::Value>) -> ir::Value {
-        let (kernel, lane) = SimdKernel::of(selector).expect("an admitted selector");
         let slot = self.kernel_words();
-        self.spill_operand(staged, slot, SIMD_KERNEL_LEFT, left);
-        if let Some(right) = right {
-            self.spill_operand(staged, slot, SIMD_KERNEL_RIGHT, right);
-        }
         let signature = crate::compiled::call_signature::typed_signature(
             self.call_conv,
             &[types::I64, types::I64],
             &[],
         );
         let signature = self.body.core.builder.import_signature(signature);
-        let target = self.slow_path_target(staged, crate::compiled::slow_paths::EngineSlowPath::SimdKernel);
-        let selector = self.constant(Width::I64, i64::from(selector));
-        let words = self.slot_address(staged, slot, 0);
-        self.call_signature(staged, signature, target, &[selector, words]);
-        self.reload_result(staged, slot, SIMD_KERNEL_RESULT, kernel.result_type(lane))
+        wasm_table_rules::kernel_call(
+            self,
+            crate::compiled::slow_paths::EngineSlowPath::SimdKernel,
+            signature,
+            slot,
+            (left, right),
+            selector,
+            (SIMD_KERNEL_LEFT, SIMD_KERNEL_RIGHT, SIMD_KERNEL_RESULT),
+        )
     }
 
     /// The SIMD variable of `register`.
@@ -112,7 +110,7 @@ impl Emitter<'_, '_> {
 
     /// Define `register` as the vector `value`, of any lane shape.
     pub fn write_vector(&mut self, register: u16, value: ir::Value) {
-        let value = self.vector_view(staged, Lanes::Bits, value);
+        let value = wasm_table_rules::vector_view(self, Lanes::Bits, value);
         let variable = self.vector(register);
         self.known.retain(|(known, _)| *known != register);
         self.body.core.builder.def_var(variable, value);
