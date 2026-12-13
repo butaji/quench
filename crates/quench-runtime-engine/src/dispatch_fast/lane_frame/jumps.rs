@@ -199,7 +199,11 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
             compare_form!(operator);
             // A comparison instance's operation is a `CompareJump` by its decode (`compare_jump_with`): its
             // step is that kind's alone, not every operator's.
-            operator.step_of::<OP, { compare_jump_kind(FLAG) }>(operation)
+            if const { compares_alone(FLAG) } {
+                operator.step_of::<OP, { quench_runtime::staged::op_kind::COMPARE_JUMP }>(operation)
+            } else {
+                operator.step::<OP>(operation)
+            }
         } else {
             let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
             compare_form!(frame);
@@ -231,12 +235,8 @@ sharded_handler! { view_handler, row_jump_shards, row_jump_handler, [OP];
     }
 }
 
-/// The operation kind a comparison-jump instance with flag `flag` steps: `COMPARE_JUMP` where its decode keeps
-/// only a `CompareJump` (a nullish, Boolean or relational flag), else any.
-const fn compare_jump_kind(flag: u8) -> u16 {
-    if nullish_flag(flag).is_some() || boolean_flag(flag).is_some() || compare_flag(flag).is_some() {
-        quench_runtime::staged::op_kind::COMPARE_JUMP
-    } else {
-        quench_runtime::staged::op_kind::ANY
-    }
+/// Whether a comparison-jump instance with flag `flag` decodes only a `CompareJump` (a nullish, Boolean or
+/// relational flag), so it steps that kind alone.
+const fn compares_alone(flag: u8) -> bool {
+    nullish_flag(flag).is_some() || boolean_flag(flag).is_some() || compare_flag(flag).is_some()
 }
