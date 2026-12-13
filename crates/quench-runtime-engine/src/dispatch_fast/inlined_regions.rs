@@ -59,17 +59,7 @@ pub(super) fn inlined_continuation_in_lane(
 /// views of its arrays (`loop_tier::loop_arrays_in_lane`), when its arrays and captures pass the
 /// region's guards: each capture an initialized binding resolved without guest code by the
 /// same lookup as LoadCapture (`capture_read_value`).
-/// The entry record of `region` (`loop_entry_checked_in_lane`), without the reason of a decline.
-pub(super) fn loop_entry_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    region: &crate::compiled::LoopRegion,
-    entry: &mut crate::compiled::LoopEntry,
-) -> Option<crate::compiled::ElementViews> {
-    loop_entry_checked_in_lane(cx, r, region, entry).ok()
-}
-
-/// `loop_entry_in_lane`, where each check that fails names its `RegionDecline`.
+/// Each check that fails names its `RegionDecline`.
 #[inline(never)]
 pub(super) fn loop_entry_checked_in_lane(
     cx: *mut LaneContext,

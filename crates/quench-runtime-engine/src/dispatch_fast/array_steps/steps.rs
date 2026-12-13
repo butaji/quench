@@ -169,7 +169,7 @@ pub(super) fn push_array_step_in_lane(
     }
     vm.lane_stack.steps.push(step);
     let admitted = match &step.header {
-        Some(header) => admit_step_header(cx, header, shape.room),
+        Some(header) => super::prepared_entries::admit_header::<true>(cx, header, shape.room),
         None => admit_prepared_in_lane(cx, &shape.activation, shape.room),
     };
     let Some(window) = admitted else {
@@ -187,17 +187,6 @@ pub(super) fn push_array_step_in_lane(
             window,
         )
     })
-}
-
-/// `admit_prepared_in_lane` of an array step's callback header (`LaneStack::push_step_header`):
-/// the callback family's admission row, then the header over a window at the values' top.
-#[inline(always)]
-fn admit_step_header(
-    cx: *mut LaneContext,
-    header: &CallbackHeader,
-    room: usize,
-) -> Option<*mut Value> {
-    super::prepared_entries::admit_header::<true>(cx, header, room)
 }
 
 script_handler! {
