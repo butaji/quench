@@ -118,6 +118,20 @@ pub(crate) unsafe fn note_unless_int32(
     }
 }
 
+/// Whether the record's byte holds every class its operator form can still add: a Number form's
+/// steps add only Number kinds, so `Number` is final for it (a pair past Numbers widens the form,
+/// which notes on its own); the any form's is final once `settled`. The form requickens to its
+/// non-noting twin then (`OPERANDS_NOTED`).
+///
+/// # Safety
+/// As `note_operands`.
+#[inline(always)]
+pub(crate) unsafe fn form_noted(cx: *mut LaneContext, ip: Ip, any: bool) -> bool {
+    // SAFETY: the caller's contract.
+    let kinds = unsafe { feedback_cell(cx, ip) }.get();
+    if any { kinds.settled() } else { kinds.class() == OperandClass::Number }
+}
+
 /// Whether the record's byte already holds the kinds of two operands their words decide
 /// (`OperandKinds::of_word`), other than two int32s, whose pair `of_pair` widens: the `===` of two
 /// objects or a double's relation, repeated, reads one byte rather than noting out of line.
