@@ -187,7 +187,8 @@ macro_rules! leaf_row_of_form {
 /// The protocol row of a leaf call of `leaf` form and argument count `argc` (the `Call` record's
 /// `LEAF_CALL` miss is `script_call_leaf_prove_miss` of the same form and count, `leaf_call_miss_of`), or,
 /// for no leaf or an argument count past `FIXED_ARGUMENT_COPIES`, `script_call_full_miss`.
-fn leaf_arm(leaf: LeafForm, argc: u16) -> LaneRow {
+pub(super) fn leaf_arm(leaf: LeafForm, argc: u16) -> LaneRow {
+    const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
     match leaf {
         PLAIN_LEAF => leaf_row_of_form!(PLAIN_LEAF, argc),
         CAPTURE_LEAF => leaf_row_of_form!(CAPTURE_LEAF, argc),
@@ -198,21 +199,6 @@ fn leaf_arm(leaf: LeafForm, argc: u16) -> LaneRow {
             )
         }
     }
-}
-
-/// The form a call record `i` whose linked target is a leaf (`entry`) calls it with: the
-/// protocol row of its entry and argument count, whose `LEAF_CALL` miss is the
-/// `script_call_leaf_prove_miss` instantiation of the same form and count (`leaf_call_miss_of`), or,
-/// for a record past `FIXED_ARGUMENT_COPIES` or returning its completion, which completes its
-/// caller too, the row whose miss is `script_call_full_miss`, which activates the leaf.
-pub(crate) fn leaf_call_handler(entry: CallEntry, i: &LaneInstruction) -> LaneRow {
-    const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
-    if i.a & quench_runtime::bytecode::RETURN_REGISTER != 0 {
-        return call_row::<
-            { protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 },
-        >();
-    }
-    leaf_arm(entry.leaf_form(), ImmediateLayout::argument_count(i.imm()))
 }
 
 /// Whether `direct_call_this_in_lane` binds `receiver` for `target`, without the binding: any

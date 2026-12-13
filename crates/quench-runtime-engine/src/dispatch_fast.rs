@@ -173,7 +173,7 @@ use wasm_instance::lane_instance_binding_memory;
 pub(crate) mod inlined_views;
 pub(crate) mod leaf_calls;
 use leaf_calls::{
-    AdmittedWindow, complete_leaf_in_lane, lane_enter_leaf, leaf_call_handler,
+    AdmittedWindow, complete_leaf_in_lane, lane_enter_leaf, leaf_arm,
     materialize_running_leaf_in_lane,
 };
 pub(crate) mod named_keys;
