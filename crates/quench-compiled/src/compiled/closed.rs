@@ -44,7 +44,7 @@ pub use step::{Stepped, step};
 
 /// The representation a closed register holds its value in, which its Static fact names: an int32 as
 /// `i32`, a binary64 as `f64`, an int32 or `undefined`/`null` as a word (`Optional`: the int32 sign-extended, absent
-/// `closed_code::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
+/// `ValueLayout::ABSENT_INT32`), an object's address (or 0 for `null`) as a word, a boolean as a byte; a value the
 /// build knows, or one no single word holds, is no register word at all (`Static`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rep {
@@ -190,7 +190,7 @@ fn truthy(stage: &mut Emit<'_, '_>, operand: (ir::Value, Rep)) -> Option<ir::Val
     match operand {
         (word, Rep::Byte) => Some(word),
         (word, Rep::Word | Rep::Int32) => Some(stage.ne_imm(word, 0u64)),
-        // An absent int32's word has a low half of 0 (`closed_code::ABSENT_INT32`), so the low half decides.
+        // An absent int32's word has a low half of 0 (`ValueLayout::ABSENT_INT32`), so the low half decides.
         (word, Rep::Optional) => {
             let int32 = staged::closed_access::narrow_int32(stage, word);
             Some(stage.ne_imm(int32, 0u64))
@@ -215,13 +215,13 @@ fn int32_word(
             quench_runtime::staged::int32::truncated_int32(stage, word)
         }
         (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage, word),
-        // ToInt32 of `undefined` and `null` is 0, the low half of their word (`closed_code::ABSENT_INT32`).
+        // ToInt32 of `undefined` and `null` is 0, the low half of their word (`ValueLayout::ABSENT_INT32`).
         (word, Rep::Optional) => staged::closed_access::narrow_int32(stage, word),
         _ => return None,
     })
 }
 
-/// An int32 register as itself; an int32-or-absent word (`closed_code::ABSENT_INT32`) as its low half, with the
+/// An int32 register as itself; an int32-or-absent word (`ValueLayout::ABSENT_INT32`) as its low half, with the
 /// test that it is present.
 fn optional_int_of(
     stage: &mut Emit<'_, '_>,

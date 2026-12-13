@@ -133,10 +133,10 @@ pub unsafe extern "C" fn quench_text_end(length: *mut usize) -> *const u8 {
     }
 }
 
-/// Bytes of a string's length word, before its bytes (`closed_code::STRING_LENGTH_BYTES`).
-const STRING_LENGTH_BYTES: usize = 8;
-/// The length word's flag of a string with a unit past ASCII (`closed_code::STRING_NON_ASCII`).
-const STRING_NON_ASCII: usize = 1 << (usize::BITS - 1);
+/// Bytes of a string's length word, before its bytes (`ValueLayout::STRING_LENGTH_BYTES`).
+const STRING_LENGTH_BYTES: usize = super::super::value_encoding::ValueLayout::STRING_LENGTH_BYTES as usize;
+/// The length word's flag of a string with a unit past ASCII (`ValueLayout::STRING_NON_ASCII`).
+const STRING_NON_ASCII: usize = super::super::value_encoding::ValueLayout::STRING_NON_ASCII as usize;
 
 /// Ends the text as a string value: an arena copy of its length word, flagged where a byte lies past ASCII, then its
 /// bytes (`kinds::Val::Str`).
@@ -176,8 +176,8 @@ fn is_ascii(bytes: &[u8]) -> bool {
         == 0
 }
 
-/// `undefined`'s word (`staged::closed_words`): it and `null`'s 0 lie below every string value's address.
-pub(crate) const UNDEFINED_WORD: usize = super::super::closed_words::UNDEFINED_WORD as usize;
+/// `undefined`'s word (`ValueLayout::UNDEFINED_WORD`): it and `null`'s 0 lie below every string value's address.
+pub(crate) const UNDEFINED_WORD: usize = super::super::value_encoding::ValueLayout::UNDEFINED_WORD as usize;
 
 /// The text of the string value word `string`: its bytes, or what `undefined` and `null` read as.
 ///

@@ -4,18 +4,12 @@
 //! branches, selections and dispatch of a closed function's blocks. Each rule is written once over `MachineScalar`
 //! or `MachineFlow`; a backend (the Cranelift builder of `quench-compiled`'s `closed_code`) only supplies the
 //! primitives. The absent words a closed function's values hold are
-//! `closed_words`' (the one home, which the image support object includes too).
+//! `ValueLayout`'s (the one home, which the image support object includes too).
 
-use super::closed_words::{ABSENT_INT32, NULL_INT32, UNDEFINED_WORD};
+use super::value_encoding::ValueLayout;
 use super::machine::{Binary, Lane, MachineScalar, Relation, Staged, Unary};
 #[cfg(not(stencil_build))]
 use super::machine::MachineFlow;
-
-/// The binary64 a Number-or-absent value holds `null` as: a quiet NaN of its own payload, so the word tells `null`
-/// (which a relation and arithmetic read as 0) from `undefined` (the canonical NaN, read as NaN), and every equality
-/// with a Number is false for both, as NaN's is. No Number the residual computes carries this payload: its NaNs are
-/// the canonical one, and it declines the typed arrays that could build another.
-const NULL_NUMBER: u64 = super::value_encoding::ValueLayout::CANONICAL_NAN | 1;
 
 // ---- Numbers: the representations of a Number-or-absent value ----
 
@@ -26,11 +20,11 @@ pub enum Absent {
     Null,
 }
 
-/// The word `absent` is among objects and strings (`closed::Rep::Word`): 0 for `null`, `UNDEFINED_WORD` for
+/// The word `absent` is among objects and strings (`closed::Rep::Word`): 0 for `null`, `ValueLayout::UNDEFINED_WORD` for
 /// `undefined`, both below every record's address.
 const fn absent_bits(absent: Absent) -> i64 {
     match absent {
-        Absent::Undefined => UNDEFINED_WORD,
+        Absent::Undefined => ValueLayout::UNDEFINED_WORD,
         Absent::Null => 0,
     }
 }
@@ -71,18 +65,18 @@ pub fn present<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     m.raw_compare(Staged::WITNESS, Relation::FloatEqual, number, number)
 }
 
-/// The Number a relation or arithmetic reads an int32-or-absent word as: its int32, 0 for `null` (`NULL_INT32`, whose
+/// The Number a relation or arithmetic reads an int32-or-absent word as: its int32, 0 for `null` (`ValueLayout::NULL_INT32`, whose
 /// low half is 0), NaN for `undefined`.
 pub fn optional_null_zero<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     let int32 = m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
     let value = widen(m, int32);
     let nan = number(m, f64::NAN);
-    let undefined = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, ABSENT_INT32);
+    let undefined = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, ValueLayout::ABSENT_INT32);
     m.raw_select(Staged::WITNESS, undefined, nan, value)
 }
 
 /// The Number a relation or arithmetic reads a Number-or-absent binary64 `number` as: 0 where it holds `null`
-/// (`NULL_NUMBER`), else itself (`undefined`'s NaN stays NaN).
+/// (`ValueLayout::NULL_NUMBER`), else itself (`undefined`'s NaN stays NaN).
 pub fn null_as_zero<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     let null = null_number(m, number);
     // The bits of +0.0 are 0.
@@ -90,7 +84,7 @@ pub fn null_as_zero<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     m.raw_select(Staged::WITNESS, null, zero, number)
 }
 
-/// Whether an int32-or-absent word (`ABSENT_INT32`) holds an int32.
+/// Whether an int32-or-absent word (`ValueLayout::ABSENT_INT32`) holds an int32.
 pub fn optional_present<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     // A sign-extended int32 is at least `i32::MIN`; both absent words lie below it.
     m.raw_compare_imm(Staged::WITNESS, Relation::SignedGreaterEqual, word, i64::from(i32::MIN))
@@ -107,31 +101,31 @@ pub fn optional_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
 }
 
 /// A binary64 that holds an int32 or NaN for an absent value as the int32-or-absent word: `null`'s NaN
-/// (`NULL_NUMBER`) as `NULL_INT32`, any other NaN as `undefined`'s `ABSENT_INT32`.
+/// (`ValueLayout::NULL_NUMBER`) as `ValueLayout::NULL_INT32`, any other NaN as `undefined`'s `ValueLayout::ABSENT_INT32`.
 pub fn optional_of_number<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     let int32 = m.raw_unary(Staged::WITNESS, Unary::ToSignedSaturating(Lane::I32), number);
     let word = m.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), int32);
     let null = null_number(m, number);
-    let null_word = m.raw_const(Staged::WITNESS, Lane::I64, NULL_INT32);
-    let undefined_word = m.raw_const(Staged::WITNESS, Lane::I64, ABSENT_INT32);
+    let null_word = m.raw_const(Staged::WITNESS, Lane::I64, ValueLayout::NULL_INT32);
+    let undefined_word = m.raw_const(Staged::WITNESS, Lane::I64, ValueLayout::ABSENT_INT32);
     let absent = m.raw_select(Staged::WITNESS, null, null_word, undefined_word);
     let present = present(m, number);
     m.raw_select(Staged::WITNESS, present, word, absent)
 }
 
-/// The IEEE bits of the binary64 `number`, which tell `undefined`'s NaN from `null`'s (`NULL_NUMBER`).
+/// The IEEE bits of the binary64 `number`, which tell `undefined`'s NaN from `null`'s (`ValueLayout::NULL_NUMBER`).
 pub fn number_bits<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     m.raw_unary(Staged::WITNESS, Unary::Bitcast(Lane::I64), number)
 }
 
-/// Whether the Number-or-absent binary64 `number` is `null` (`NULL_NUMBER`).
+/// Whether the Number-or-absent binary64 `number` is `null` (`ValueLayout::NULL_NUMBER`).
 pub fn null_number<M: MachineScalar>(m: &mut M, number: M::Word) -> M::Word {
     let bits = number_bits(m, number);
-    m.raw_compare_imm(Staged::WITNESS, Relation::Equal, bits, NULL_NUMBER as i64)
+    m.raw_compare_imm(Staged::WITNESS, Relation::Equal, bits, ValueLayout::NULL_NUMBER as i64)
 }
 
 /// Whether two Number-or-absent binary64s are equal, strictly or loosely: equal numbers (NaN is no number such a value
-/// holds), or, strictly, one absent value twice (its NaN's bits, `undefined`'s or `null`'s `NULL_NUMBER`), loosely,
+/// holds), or, strictly, one absent value twice (its NaN's bits, `undefined`'s or `null`'s `ValueLayout::NULL_NUMBER`), loosely,
 /// any two absent values (`undefined == null`).
 pub fn absent_equal<M: MachineScalar>(m: &mut M, [left, right]: [M::Word; 2], strict: bool) -> M::Word {
     let numbers = m.raw_compare(Staged::WITNESS, Relation::FloatEqual, left, right);
@@ -147,20 +141,20 @@ pub fn absent_equal<M: MachineScalar>(m: &mut M, [left, right]: [M::Word; 2], st
 }
 
 /// An int32-or-absent word as the binary64 Number-or-absent value that holds it: its int32, `null`'s NaN
-/// (`NULL_NUMBER`) for `NULL_INT32`, `undefined`'s for `ABSENT_INT32`. A conversion of the value, which keeps `null`
+/// (`ValueLayout::NULL_NUMBER`) for `ValueLayout::NULL_INT32`, `undefined`'s for `ValueLayout::ABSENT_INT32`. A conversion of the value, which keeps `null`
 /// apart, where `optional_number` is a read of it.
 pub fn optional_as_number<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
     let value = optional_number(m, word);
-    let null = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, NULL_INT32);
-    let null_value = m.raw_const(Staged::WITNESS, Lane::F64, NULL_NUMBER as i64);
+    let null = m.raw_compare_imm(Staged::WITNESS, Relation::Equal, word, ValueLayout::NULL_INT32);
+    let null_value = m.raw_const(Staged::WITNESS, Lane::F64, ValueLayout::NULL_NUMBER as i64);
     m.raw_select(Staged::WITNESS, null, null_value, value)
 }
 
-/// `word`, an object's address, `null`'s 0 or `undefined`'s `UNDEFINED_WORD`, with `undefined` read as `null`: the one
+/// `word`, an object's address, `null`'s 0 or `undefined`'s `ValueLayout::UNDEFINED_WORD`, with `undefined` read as `null`: the one
 /// word a loose equality or a truthiness test reads both as. An object's address is word aligned (its low bit is 0),
 /// so clearing the low bit keeps it and makes `undefined` `null`: one instruction, no compare.
 pub fn absent_as_null<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
-    m.raw_binary_imm(Staged::WITNESS, Binary::And, word, !UNDEFINED_WORD)
+    m.raw_binary_imm(Staged::WITNESS, Binary::And, word, !ValueLayout::UNDEFINED_WORD)
 }
 
 // ---- Arithmetic: the integer operations of int64 and int32 values ----
@@ -222,10 +216,10 @@ pub fn is_null<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
 
 // ---- Control: the transfers, selections and dispatch of a closed function's blocks ----
 
-/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`UNDEFINED_WORD`), else to `present`.
+/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`ValueLayout::UNDEFINED_WORD`), else to `present`.
 #[cfg(not(stencil_build))]
 pub fn branch_on_nullish<M: MachineFlow>(m: &mut M, word: M::Word, present: M::Block, absent: M::Block) {
-    let nullish = m.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLessEqual, word, UNDEFINED_WORD);
+    let nullish = m.raw_compare_imm(Staged::WITNESS, Relation::UnsignedLessEqual, word, ValueLayout::UNDEFINED_WORD);
     m.branch_if(Staged::WITNESS, nullish, (absent, &[]), (present, &[]));
 }
 

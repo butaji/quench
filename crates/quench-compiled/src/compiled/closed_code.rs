@@ -10,7 +10,6 @@ pub mod ir;
 pub use float_live::keep_floats;
 pub mod trivial_params;
 pub use trivial_params::remove_trivial_params;
-pub use quench_runtime::staged::closed_access::{STRING_LENGTH_BYTES, STRING_NON_ASCII};
 
 mod numbers;
 pub use numbers::{

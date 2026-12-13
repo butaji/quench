@@ -6,7 +6,7 @@ use crate::compiled::emit_machine::raw;
 use cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::closed_numbers as staged;
 
-/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`UNDEFINED_WORD`), else to `present`.
+/// Goes to `absent` where the pointer `word` is `null` (0) or `undefined` (`ValueLayout::UNDEFINED_WORD`), else to `present`.
 pub fn branch_on_nullish(
     builder: &mut FunctionBuilder<'_>,
     word: ir::Value,

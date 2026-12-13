@@ -37,10 +37,10 @@ mod edges;
 mod frames;
 #[path = "../../../quench-runtime/src/number_shortest.rs"]
 mod number_shortest;
-/// The words a closed value holds where it is absent, the rows' own (`staged::closed_words`).
-#[path = "../../../quench-runtime/src/staged/closed_words.rs"]
+/// The value encoding, the rows' own (`staged::value_encoding::ValueLayout`). It reads `crate::float_layout` below.
+#[path = "../../../quench-runtime/src/staged/value_encoding.rs"]
 #[allow(dead_code)]
-mod closed_words;
+mod value_encoding;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
 #[cfg(all(
     target_os = "linux",
