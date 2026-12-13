@@ -85,6 +85,13 @@ impl Effects {
         ..Self::NONE
     };
 
+    /// A step that may run guest code: a call, a getter, setter, proxy trap or conversion method, a
+    /// resumption.
+    pub(crate) const CALLS_JS: Self = Self {
+        may_call_js: true,
+        ..Self::NONE
+    };
+
     /// A transfer of control: a jump, a return, a throw.
     pub(crate) const CONTROL: Self = Self {
         control: true,

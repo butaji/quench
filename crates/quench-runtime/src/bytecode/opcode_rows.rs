@@ -28,9 +28,15 @@ representative! {
     BODY_ENTRY => BodyEntry,
 }
 
-pub(super) const READ_THROW: Effects = Effects::HEAP_READ.union(Effects::THROWS);
-pub(super) const WRITE_THROW: Effects = Effects::HEAP_WRITE.union(Effects::THROWS);
+/// A heap read or write that may throw: its getter, setter, proxy trap or conversion may run guest code.
+pub(super) const READ_THROW: Effects = Effects::HEAP_READ.union(Effects::THROWS).union(Effects::CALLS_JS);
+pub(super) const WRITE_THROW: Effects = Effects::HEAP_WRITE.union(Effects::THROWS).union(Effects::CALLS_JS);
 pub(super) const CALL_EFFECT: Effects = READ_THROW.union(Effects::HEAP_WRITE);
+/// A closure's construction: a call's reads and writes, but it runs no guest code.
+pub(super) const CLOSURE_EFFECT: Effects = Effects {
+    may_call_js: false,
+    ..CALL_EFFECT
+};
 
 opcodes!($;
     Nop => Effects::NONE; layout Scalar; meaning Unused; js Noop; class Nop; staged Flow; traits LEAF_VALUE SCALAR_REGION FRAME_ONLY NO_OP NO_STEP, @ Register, @ fields(Unused, Unused, Unused),
@@ -59,7 +65,7 @@ opcodes!($;
     LoadThis => READ_THROW.union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; class LoadThis; staged Value; traits UNIT_REWRITTEN THIS_LEAF ROW_HANDLER BOXED_RESULT LOWERS_IN_LOOP CARRIES_BOXED_VALUE, @ Register, @ fields(ResultRegister, Unused, Unused),
     LoadCallee => Effects::MAY_ALLOC; layout Scalar; meaning Unused; class LoadCallee; staged Value; step Body; traits DISTANT_PRODUCER ROW_HANDLER, @ Register, @ fields(ResultRegister, Unused, Unused),
     LoadImportMeta => Effects::HEAP_READ.union(Effects::HEAP_WRITE).union(Effects::MAY_ALLOC); layout Scalar; meaning Unused; staged Names; step Body, @ Register, @ fields(ResultRegister, Unused, Unused),
-    MakeClosure => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning ClosureFunctionIndex; class MakeClosure; staged Literal; step Body; traits MAKES_CLOSURE ENVIRONMENT_CAPTURE ROW_HANDLER, @ Register, @ fields(ResultRegister, Unused, Unused),
+    MakeClosure => CLOSURE_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning ClosureFunctionIndex; class MakeClosure; staged Literal; step Body; traits MAKES_CLOSURE ENVIRONMENT_CAPTURE ROW_HANDLER, @ Register, @ fields(ResultRegister, Unused, Unused),
     MakeArray => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning ArrayLength; class MakeArray; staged Literal; step Body; traits WASM_LOWERED ARRAY_MAKE DISTANT_PRODUCER ROW_HANDLER ALLOCATES, @ Register, @ fields(ResultRegister, BooleanFlag, BooleanFlag),
     MakeConstArray => CALL_EFFECT.union(Effects::MAY_ALLOC); layout Scalar; meaning ConstantIndex; class MakeConstArray; staged Literal; step Body; traits CONST_ARRAY_OBJECT2_HEAD DISTANT_PRODUCER ROW_HANDLER, @ Register, @ fields(ResultRegister, ElementCount, Unused),
     // `a` = the position among the `b` string constants from `imm` of the first strictly equal
