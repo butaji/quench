@@ -38,8 +38,8 @@ $ ./app
 ## Why Quench
 
 - **Conformant first.** Test262 passes 53,353 tests with zero failures, with the JIT off and on. The WebAssembly spec suite passes 67,124 of 67,124.
-- **Small.** With the JIT off, Quench peaks at 0.43x the memory of the smaller of Node and Bun on V8-v7 (geometric mean, 28 November 2026, commit c33c6c44e3); the JIT modes use 0.26x to 0.36x.
-- **Fast without a JIT.** On V8-v7 the interpreter alone scores 1.37x the best of `node --jitless` and Bun with its JIT off (same run; three of eight benchmarks at 1.5x or more, earley-boyer at 0.44x). The goal in every mode, JIT on included, is 1.5x the score at 0.5x the memory; with the JITs on Quench is at 0.08x the score today, and a shrink-only tier-order gate tracks the fix.
+- **Small.** On the official V8-v7 board (13 December 2026, build `b598306d`), seven of eight benchmarks run with the JIT on in under half the memory of the smaller of Node and Bun.
+- **Measured progress, not wins yet.** A benchmark counts as won only when every tier is a pure projection of the staged rows; the purity debt is 104 (13 December 2026). On the same board, with the JIT on, four of eight V8-v7 benchmarks reach the target of 1.5x the score at 0.5x the memory of the better of Node and Bun; crypto (0.07x) and earley-boyer (0.12x) are far behind. With the JIT off, none reaches both the score and the memory target yet.
 - **One semantics.** The interpreter, b-jit, u-jit and AOT derive each opcode's meaning from one shared definition, so the tiers agree about what a program means. The few hand-written exceptions left are tracked in a list that may only shrink.
 - **TypeScript types are kept.** Types are not erased before execution. A type annotation, or JSDoc in plain JavaScript, becomes a fact that is checked once and trusted by every tier, so typed code can start out specialized.
 - **Native hot module replacement.** `quench --hmr app.ts` swaps an edited module in place when it or its importers accept the update through `import.meta.hot` or `module.hot`, and restarts the process otherwise. No bundler or dev server.
@@ -146,7 +146,7 @@ The Test262 runner reports every raw outcome. 53 cases fail in exactly the way N
 
 - [x] Test262 with zero unexplained failures, JIT off and on
 - [x] WebAssembly spec suite, 100%
-- [ ] Interpreter ahead of `node --jitless` and Bun JIT-off on every V8-v7 row (met 14 November 2026; earley-boyer and deltablue are behind at c33c6c44e3)
+- [ ] Interpreter ahead of `node --jitless` and Bun JIT-off on every V8-v7 row (met 14 November 2026; earley-boyer is behind at b598306d, 13 December 2026)
 - [ ] Interpreter at 1.5x the best peer's score and half its memory on every V8-v7 and JetStream 3 row
 - [ ] Each native tier faster than the one below it (a shrink-only tier-order gate: 26 violations on 28 November), with every u-jit operation at most 3x the equivalent C plus 6 instructions
 - [ ] AOT executables within 5x of C on JetStream, under 1 MB, starting in 1 ms

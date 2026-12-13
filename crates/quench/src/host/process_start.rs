@@ -43,26 +43,6 @@ pub fn begin_main() -> Result<(), String> {
     Ok(())
 }
 
-/// The start code a run maps at once (`start_text::populate`), by the frontend it chose and the
-/// tiers it runs: the effect of that choice.
-#[derive(Clone, Copy)]
-pub enum StartSpan {
-    /// Every function a JavaScript start executes, the JIT's included.
-    JavaScript,
-    /// The functions a JavaScript start executes under `--no-jit`.
-    JavaScriptInterpreter,
-    /// The functions a Lua start executes under `--no-jit`.
-    Lua,
-}
-
-/// Maps the code of the start `start` in one call.
-pub fn map_start(start: StartSpan) {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    super::start_text::populate(start);
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-    let _ = start;
-}
-
 /// The standard descriptors.
 #[cfg(unix)]
 const STANDARD_STREAMS: libc::c_int = 3;

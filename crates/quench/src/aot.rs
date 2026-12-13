@@ -145,9 +145,6 @@ pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'stat
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
     let status = match crate::host::process_start::begin_main()
-        .inspect(|()| {
-            crate::host::process_start::map_start(crate::host::process_start::StartSpan::JavaScript)
-        })
         .and_then(|()| crate::shared_run::run_node_worker(run))
     {
         Ok(status) => status,

@@ -148,7 +148,12 @@ view_handler! {
         }
         if store {
             let script: *mut LaneContext = view.memory.bytes.cast();
-            if unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) } { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
+            let general = if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                unsafe { typed_nil_store(script, r, i) && typed_key_store_misses(script, r, i, this_store, false) }
+            } else {
+                unsafe { typed_key_store_misses(script, r, i, this_store, const { FLAG == crate::dispatch_fast::ADD_SITE }) }
+            };
+            if general { sibling!(general_step_in_lane, r, ip, Carried::script_in(script, view)) }
             // The live record table: a direct object receiver proves it reserved, and any other
             // receiver leaves at the row's family test before it is addressed.
             let records = unsafe { vm(script) }.heap_reads().live_object_records() as u64;

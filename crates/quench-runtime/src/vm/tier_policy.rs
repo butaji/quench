@@ -40,14 +40,10 @@ pub struct Tiers {
 
 // The priors the model tests pin their arithmetic to.
 
-/// The runs a loop-free function makes unlowered before a later call lowers it
-/// (`bytecode::tier0`): the runs a lane view waits for (`LANE_VIEW_DEFERRED_RUNS`), so the
-/// lowering lands before its view derives. Octane-code-load instructions against lowering
-/// at the first read: -9.8% at four, -8.2% at two; mobx-startup -0.5% at both.
-pub(crate) const TIER0_RUNS: u8 = 4;
-
-/// The calls past `TIER0_RUNS` whose lowering a live frame of the function blocked, after
+/// The calls past `WARMUP_RUNS` whose lowering a live frame of the function blocked, after
 /// which its lane view derives from the unlowered record (`ResidualProgram::tier0_blocked`).
+/// It stays a literal, not a multiple of `WARMUP_RUNS`: nothing measured ties the blocked-frame
+/// wait to the warm-up, so the two move independently.
 pub(crate) const TIER0_BLOCKED_RUNS: u8 = 16;
 
 /// Stitch-inlining: the callee rows the b-jit stitcher splices in place of a direct-cell call row

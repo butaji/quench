@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, OnceCell};
 use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
@@ -22,7 +23,7 @@ const SHAPE_MEMO_ENTRIES: usize = 1 << 10;
 /// recorded on becomes resident: writing every entry empty had made the whole table
 /// resident at its first record (the symbol-load proofs' 224 KiB on every V8-v7 row).
 pub(super) struct DirectMappedTable<T: Copy, const ENTRIES: usize> {
-    entries: OnceCell<ZeroedEntries<T>>,
+    entries: OnceCell<ZeroedEntries<Entry<T>>>,
 }
 
 /// One entry: empty while `full` is false, which is its zero bits.
@@ -31,31 +32,67 @@ struct Entry<T: Copy> {
     value: Cell<MaybeUninit<T>>,
 }
 
-/// A table's entries, in a zeroed mapping it owns.
-struct ZeroedEntries<T: Copy> {
-    base: NonNull<Entry<T>>,
+/// A table's `len` entries of `E`, and optionally one `U` word beside each entry, in a zeroed
+/// mapping it owns. The words follow the entries in the same mapping. Zero bits are a valid
+/// empty entry and word.
+pub(super) struct ZeroedEntries<E, U = ()> {
+    base: NonNull<E>,
     len: usize,
+    words: PhantomData<U>,
 }
 
-impl<T: Copy> ZeroedEntries<T> {
+impl<E, U> ZeroedEntries<E, U> {
     fn bytes(len: usize) -> usize {
-        (len * size_of::<Entry<T>>()).next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES)
+        (len * (size_of::<E>() + size_of::<U>()))
+            .next_multiple_of(super::site_table::MAPPING_GRANULE_BYTES)
     }
 
-    fn new(len: usize) -> Self {
-        const { assert!(align_of::<Entry<T>>() <= super::site_table::MAPPING_GRANULE_BYTES) };
+    pub(super) fn new(len: usize) -> Self {
+        const {
+            assert!(
+                align_of::<E>() <= super::site_table::MAPPING_GRANULE_BYTES
+                    && align_of::<U>() <= super::site_table::MAPPING_GRANULE_BYTES
+            )
+        };
         let base = super::site_table::storage::map_zeroed(Self::bytes(len)).cast();
-        Self { base, len }
+        Self {
+            base,
+            len,
+            words: PhantomData,
+        }
     }
 
     #[inline(always)]
-    fn entries(&self) -> &[Entry<T>] {
+    pub(super) fn base(&self) -> NonNull<E> {
+        self.base
+    }
+
+    #[inline(always)]
+    pub(super) fn entries(&self) -> &[E] {
         // SAFETY: the mapping holds `len` entries, and zero bits are a valid (empty) entry.
         unsafe { std::slice::from_raw_parts(self.base.as_ptr(), self.len) }
     }
+
+    /// The entry at `index`, which the caller keeps below `len`.
+    #[inline(always)]
+    pub(super) fn at(&self, index: usize) -> &E {
+        debug_assert!(index < self.len);
+        // SAFETY: `index` is below the mapping's entry count.
+        unsafe { &*self.base.as_ptr().add(index) }
+    }
+
+    /// The word of entry `index` of a table of `LEN` entries, beside the entries in the same
+    /// mapping. `LEN` is the table's `len` as a compile-time constant, so the word's offset is
+    /// not a runtime load.
+    #[inline(always)]
+    pub(super) fn word_of<const LEN: usize>(&self, index: usize) -> &U {
+        debug_assert!(LEN == self.len && index < LEN);
+        // SAFETY: the words follow the `LEN` entries in the mapping, and `index` is below `LEN`.
+        unsafe { &*self.base.as_ptr().add(LEN).cast::<U>().add(index) }
+    }
 }
 
-impl<T: Copy> Drop for ZeroedEntries<T> {
+impl<E, U> Drop for ZeroedEntries<E, U> {
     fn drop(&mut self) {
         // SAFETY: the mapping is this table's, and nothing reads it after the drop.
         unsafe { super::site_table::storage::unmap(self.base.cast(), Self::bytes(self.len)) };
@@ -63,7 +100,7 @@ impl<T: Copy> Drop for ZeroedEntries<T> {
 }
 
 // SAFETY: the entries own their mapping as a `Box` owns its slice.
-unsafe impl<T: Copy + Send> Send for ZeroedEntries<T> {}
+unsafe impl<E: Send, U: Send> Send for ZeroedEntries<E, U> {}
 
 impl<T: Copy, const ENTRIES: usize> Default for DirectMappedTable<T, ENTRIES> {
     fn default() -> Self {
@@ -104,7 +141,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     /// `--jit` about 8%.
     #[cold]
     #[inline(never)]
-    fn allocate(&self) -> &ZeroedEntries<T> {
+    fn allocate(&self) -> &ZeroedEntries<Entry<T>> {
         let () = Self::POWER_OF_TWO;
         self.entries.get_or_init(|| ZeroedEntries::new(ENTRIES))
     }
