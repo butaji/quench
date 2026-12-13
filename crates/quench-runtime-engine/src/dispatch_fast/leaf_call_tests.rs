@@ -119,3 +119,41 @@ fn region_feedback_and_entry_plan_are_disjoint() {
     assert_eq!(second.get(), OperandKinds::TYPED);
     assert!(records.operands(records.len()).is_none());
 }
+
+#[test]
+fn a_polymorphic_forwarder_observes_method_and_prototype_changes() {
+    let source = r#"
+        function run(x) { return this.item.get(x); }
+        function via(h, x) { return h.run(x); }
+        const p = {get(x) { return this.x + x; }};
+        const q = {get(x) { return this.y - x; }};
+        const a = Object.assign(Object.create(p), {x: 7});
+        const b = Object.assign(Object.create(q), {y: 13});
+        const h = {run, item: a};
+        let total = 0;
+        for (let i = 0; i < 1000; i++) {
+            h.item = (i & 1) ? b : a;
+            total += via(h, 2);
+        }
+        print(total);
+        q.get = function (x) { return this.y * x; };
+        print(via(h, 2));
+        let reads = 0;
+        Object.defineProperty(q, 'get', {get() { reads++; return p.get; }});
+        b.x = 11;
+        print(via(h, 2)); print(reads);
+        Object.setPrototypeOf(b, {get() { throw 'changed'; }});
+        try { via(h, 2); } catch (e) { print(e); }
+    "#;
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));
+    let program = quench_runtime::Engine::specialize(source, "forward.js").unwrap();
+    quench_runtime::jit_mode::with_mode(quench_runtime::JitMode::Interp, || {
+        quench_runtime::test_support::execute(&mut vm, &program)
+    })
+    .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["10000", "26", "13", "1", "changed"]
+    );
+}
