@@ -2,8 +2,8 @@
 //! growth edge (`Homes::grow`), and the write goes on among the values the header then holds. The store row's two
 //! paths (in place, and grown) share the write (`write_element`).
 use super::*;
+use crate::compiled::emit_machine::raw;
 use crate::compiled::object_slots::Emit;
-use quench_runtime::staged::machine::{Lane, MachineScalar, Unary};
 
 /// A growing array's store past its length: the growth edge `edge` makes room for the 64-bit `key` (an int32 key
 /// sign-extended, an integral Number's exact value) among the array's words, which the int32 `length` bounds (`key` in
@@ -44,8 +44,8 @@ pub(super) fn store_past_length<H: Homes>(
     place: staged::sealed::Place,
     word: ir::Value,
 ) {
-    let within = closed_code::wide_in_bounds(stage.builder, grow.key, grow.length);
-    let index = closed_code::narrowed_index(stage.builder, grow.key);
+    let within = staged::closed_access::wide_in_bounds(raw(stage.builder), grow.key, grow.length);
+    let index = staged::closed_access::narrowed_index(raw(stage.builder), grow.key);
     let (in_place, past, settled) = (
         stage.builder.create_block(),
         stage.builder.create_block(),
@@ -57,28 +57,12 @@ pub(super) fn store_past_length<H: Homes>(
     write_element(stage, elements, index, place, word);
     closed_code::jump(stage.builder, settled, &[]);
     stage.builder.switch_to_block(past);
-    let element = element_word(stage.builder, place, word);
-    homes.grow(stage.builder, grow, element);
-    closed_code::jump(stage.builder, settled, &[]);
-    stage.builder.switch_to_block(settled);
-}
-
-/// The 64-bit word an element at `place` holds for `word`: every element takes a word at its index (`sealed::element`),
-/// an int32 sign-extended, a binary64 its bits, a boolean its byte widened.
-fn element_word(
-    builder: &mut FunctionBuilder<'_>,
-    place: staged::sealed::Place,
-    word: ir::Value,
-) -> ir::Value {
     debug_assert_eq!(
         place.offset, 0,
         "a growing array's element is the word its key indexes"
     );
-    let machine = crate::compiled::emit_machine::raw(builder);
-    match place.held {
-        staged::sealed::Held::Word => word,
-        staged::sealed::Held::Float64 => machine.raw_unary(Unary::Bitcast(Lane::I64), word),
-        staged::sealed::Held::Int32 => machine.raw_unary(Unary::SignExtend(Lane::I64), word),
-        staged::sealed::Held::Byte => machine.raw_unary(Unary::ZeroExtend(Lane::I64), word),
-    }
+    let element = staged::closed_access::element_word(raw(stage.builder), place.held, word);
+    homes.grow(stage.builder, grow, element);
+    closed_code::jump(stage.builder, settled, &[]);
+    stage.builder.switch_to_block(settled);
 }

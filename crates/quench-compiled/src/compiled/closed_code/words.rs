@@ -18,11 +18,6 @@ pub const NULL_INT32: i64 = i64::MIN + (1 << 32);
 pub const NULL_NUMBER: u64 = quench_runtime::staged::value_encoding::ValueLayout::CANONICAL_NAN | 1;
 
 /// An int32 as the 64-bit integer an edge row's ABI takes.
-/// `undefined`'s word where a word holds it among objects and `null` (0): apart from `null`'s, so a strict equality
-/// tells them apart, and on the first page, so a field access through it faults as through `null`.
-pub const UNDEFINED_WORD: i64 = 1;
-
-/// What a closure's record is aligned to, and the low bits of a closure set's word that hold its member's tag, which
-/// that alignment frees.
-pub const CLOSURE_RECORD_ALIGN: i64 = 16;
-pub const CLOSURE_TAG_MASK: i64 = CLOSURE_RECORD_ALIGN - 1;
+// `undefined`'s word, and a closure set's record alignment and member tag mask: defined once in the staged rules
+// (`staged::closed_access`), which the closed projection reads.
+pub use quench_runtime::staged::closed_access::{CLOSURE_RECORD_ALIGN, CLOSURE_TAG_MASK, UNDEFINED_WORD};
