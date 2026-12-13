@@ -121,6 +121,19 @@ impl Vm {
             .map(|(_, value)| *value)
     }
 
+    /// The value of the active realm's initialized `const` global binding `atom`, which it keeps
+    /// for the realm's life; `Err(true)` while it may still become one (undeclared,
+    /// or in its temporal dead zone), `Err(false)` where it never will (a mutable binding).
+    pub fn global_const(&self, atom: Atom) -> Result<Value, bool> {
+        let realm = &self.realm;
+        match realm.global_lexical_bindings.get(&atom) {
+            None => Err(true),
+            Some(_) if !realm.immutable_global_lexical_bindings.contains(atom as usize) => Err(false),
+            Some(value) if value.is_deleted() => Err(true),
+            Some(value) => Ok(*value),
+        }
+    }
+
     /// The store of `value` to the global lexical binding `atom` through its realm index slot, where
     /// `global_lexical_at`'s guard holds and the binding is mutable and initialized: the store the
     /// by-name path makes (`store_global_lexical_assignment`), without its lookup. Otherwise `false`,
