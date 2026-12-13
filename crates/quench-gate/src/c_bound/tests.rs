@@ -38,12 +38,6 @@ fn rows_parse_kernels_and_reasons() {
 }
 
 #[test]
-fn the_bound_is_three_c_plus_six() {
-    assert_eq!(bound(3.0), 15.0);
-    assert_eq!(bound(0.0), 6.0);
-}
-
-#[test]
 fn rows_within_the_bound_pass_and_unmeasured_rows_are_listed() {
     let judgement = judge(
         &rows(),

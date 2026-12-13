@@ -1,6 +1,6 @@
 //! The C floor of the ir-budget step: C-shaped code runs as C. The interpreter may spend on an
 //! op only its C twin's instructions plus a fixed dispatch and decode allowance per record it
-//! dispatches (`DISPATCH_ALLOWANCE`); every instruction above that floor is waste, and the report
+//! dispatches (`crate::cost_law::DISPATCH`); every instruction above that floor is waste, and the report
 //! names the layer that owns it. The JIT tiers' target is the op's budget in `ir_budget.txt`
 //! (C parity: max(C + 1, 1.25x C), the same budget the interpreter rows are held to); their ceilings ratchet toward it.
 //!
@@ -14,13 +14,9 @@
 use std::{collections::BTreeMap, fs};
 
 use crate::config::Config;
-use crate::ir_budget::SAME_COUNT;
-use crate::ir_budget::SAME_FRACTION;
+use crate::ir_budget::{SAME_COUNT, above};
 
 pub const FLOORS: &str = "crates/quench-tier-corpus/ir_floor.txt";
-/// Instructions per dispatched record the interpreter may add to C: the next record's handler
-/// load and jump (2) and its operands' decode and register-file reads and write (4).
-pub const DISPATCH_ALLOWANCE: f64 = 6.0;
 /// A records count within this of its recorded value is the same count.
 const SAME_RECORDS: f64 = 0.5;
 /// The scale a ratcheted count rounds to: one decimal place.
@@ -28,10 +24,6 @@ const TENTHS: f64 = 10.0;
 /// The columns of a floor row after the op's name: its records, then the b-jit and default ceilings.
 const B_JIT_COLUMN: usize = 2;
 const DEFAULT_JIT_COLUMN: usize = 3;
-
-fn tolerance(ceiling: f64) -> f64 {
-    SAME_COUNT.max(ceiling * SAME_FRACTION)
-}
 
 /// One op's row in the floor file.
 #[derive(Clone, Copy, Default)]
@@ -176,7 +168,7 @@ pub fn interpreter(
         let floor_row = floors.entry(op.name.to_owned()).or_default();
         let measured = (op.records * TENTHS).round() / TENTHS;
         let records = settle_records(floor_row, op, measured, every_op, &mut grown);
-        let floor = c + records * DISPATCH_ALLOWANCE;
+        let floor = c + records * crate::cost_law::DISPATCH;
         let waste = (op.count - floor).max(0.0);
         total += op.count;
         waste_total += waste;
@@ -192,7 +184,8 @@ pub fn interpreter(
         "op", "Ir/iter", "C", "records", "floor", "waste", "x", "owner", "largest handler"
     );
     let summary = format!(
-        "C floor: interpreter = C + records x {DISPATCH_ALLOWANCE} (dispatch and decode); {waste_total:.0} of {total:.0} Ir/iter summed over ops is above it"
+        "C floor: interpreter = C + records x {} (dispatch and decode); {waste_total:.0} of {total:.0} Ir/iter summed over ops is above it",
+        crate::cost_law::DISPATCH
     );
     (table_text(summary, head, rows), grown)
 }
@@ -301,7 +294,7 @@ pub fn jit(
         let row = floors.entry(name.clone()).or_default();
         let top = split.first().map_or("-", |(handler, _)| handler.as_str());
         match row.jit[index] {
-            Some(ceiling) if *count > ceiling + tolerance(ceiling) => grown.push(format!("{name}: {mode} {count:.1} Ir/iter, ceiling {ceiling:.1} (budget {budget:.1}) -> {}", owner(top))),
+            Some(ceiling) if above(ceiling, *count) => grown.push(format!("{name}: {mode} {count:.1} Ir/iter, ceiling {ceiling:.1} (budget {budget:.1}) -> {}", owner(top))),
             Some(ceiling) if *count + SAME_COUNT < ceiling && every_op => row.jit[index] = Some(floor.max(budget.min(ceiling))),
             Some(_) => {}
             None => row.jit[index] = Some(floor.max(budget)),

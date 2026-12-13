@@ -18,8 +18,9 @@
 use std::{collections::BTreeMap, fs};
 
 use crate::{
+    cost_law::row_bound,
     config::Config,
-    ir_budget::{SAME_COUNT, tolerance},
+    ir_budget::{SAME_COUNT, above, tolerance},
 };
 
 /// Every staged row and its twin, generated from the code.
@@ -29,15 +30,6 @@ pub const ALLOWANCE: &str = "crates/quench-tier-corpus/c_bound_allowance.txt";
 /// Each staged row's static fast-path prediction (S1.12): `row insns facts`, or `row - reason`.
 pub const PREDICTIONS: &str = "crates/quench-tier-corpus/ir_predict.txt";
 
-/// The bound's factor on the C twin's count (user rule, S1.17: 3C + 6).
-const C_FACTOR: f64 = 3.0;
-/// The bound's fixed allowance in instructions (user rule, S1.17: 3C + 6).
-const FIXED: f64 = 6.0;
-
-/// The most a row may cost in the default mode, its C twin costing `c`.
-pub fn bound(c: f64) -> f64 {
-    C_FACTOR * c + FIXED
-}
 
 /// A row's twin as the rows file states it.
 #[derive(Clone, Debug, PartialEq)]
@@ -186,7 +178,7 @@ fn checked(
             prediction.ok_or_else(|| {
                 (
                     format!("{kernel} not measured, no prediction"),
-                    Some(bound(c)),
+                    Some(row_bound(c)),
                 )
             })?,
             true,
@@ -196,7 +188,7 @@ fn checked(
         row: row.to_owned(),
         kernel: kernel.clone(),
         c,
-        bound: bound(c),
+        bound: row_bound(c),
         measured: count,
         predicted,
     })
@@ -241,7 +233,7 @@ impl Judgement {
                 if !write { keep(allowance) }
                 self.shrinks.push(format!("shrink {row}: {count:.1} Ir/iter, within 3C+6 = {bound:.1}; remove it from {ALLOWANCE}"));
             }
-            Some(allowance) if *count > allowance + tolerance(allowance) => {
+            Some(allowance) if above(allowance, *count) => {
                 keep(allowance);
                 self.failures.push(format!("{row}: {count:.1} Ir/iter default, past its allowance {allowance:.1} (3C+6 = {bound:.1}, {kernel})"));
             }
