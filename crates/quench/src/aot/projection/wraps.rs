@@ -77,9 +77,6 @@ fn live(code: &[WideInstruction], registers: usize) -> Vec<Vec<bool>> {
             if let Some(defined) = instruction.defined_register() {
                 now[usize::from(defined)] = false;
             }
-            if instruction.split_return().1 {
-                now[usize::from(instruction.result_register())] = true;
-            }
             match reads(instruction) {
                 Ok(read) => read.into_iter().for_each(|register| now[usize::from(register)] = true),
                 Err(_) => now.fill(true),
