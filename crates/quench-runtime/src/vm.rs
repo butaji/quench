@@ -1,5 +1,6 @@
 pub mod builtin_table;
 pub mod engine_types;
+pub mod rewrite;
 pub mod fact_edge;
 pub mod jit_backend;
 mod host_intrinsic;
