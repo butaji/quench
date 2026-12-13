@@ -14,10 +14,13 @@ use quench_runtime::bytecode::{
     Operand, OperandKind, Register, ResidualProgram, WideInstruction,
     for_each_instruction_successor,
 };
+use quench_runtime::staged::meaning::performed;
+use quench_runtime::staged::meaning_facts::{
+    compare_jump_target, copied_register, inc_dec_source, jump_destination, loaded_constant_index,
+};
 use quench_runtime::staged::meaning_facts::is_binary_instruction;
 use quench_runtime::staged::meaning_residual::{
-    is_arguments_length_opcode, is_inc_dec_opcode, is_jump_binary_false_opcode, is_jump_opcode,
-    is_load_const_opcode, is_make_closure_opcode, is_move_opcode,
+    is_arguments_length_opcode, is_make_closure_opcode,
 };
 use quench_runtime::vm::tier_policy::{
     RESIDUAL_UNROLL_INSTRUCTIONS, RESIDUAL_UNROLL_LOOPS, RESIDUAL_UNROLL_TRIPS,
@@ -87,10 +90,7 @@ fn sources_of(code: &[WideInstruction]) -> Vec<Vec<usize>> {
 /// The head of the loop `latch` closes: an unconditional jump back to an earlier pc.
 fn back_edge(code: &[WideInstruction], latch: usize) -> Option<usize> {
     let instruction = code[latch];
-    if !is_jump_opcode(instruction) {
-        return None;
-    }
-    let head = usize::try_from(instruction.jump_target()).ok()?;
+    let head = jump_destination(instruction)?;
     (head < latch).then_some(head)
 }
 
@@ -183,10 +183,7 @@ fn plan(
     (head, latch): (usize, usize),
 ) -> Option<Plan> {
     let test = code[head];
-    if !is_jump_binary_false_opcode(test) || shape.guarded {
-        return None;
-    }
-    let exit = usize::try_from(test.jump_target()).ok()?;
+    let exit = compare_jump_target(test).filter(|_| !shape.guarded)?;
     if exit != latch + 1 {
         return None;
     }
@@ -258,8 +255,7 @@ fn induction(body: &[WideInstruction], counter: Register) -> Option<(usize, i64)
         .filter(|(_, instruction)| instruction.written_registers().any(|r| r == counter));
     let (at, step) = steps.next()?;
     if steps.next().is_some()
-        || !is_inc_dec_opcode(*step)
-        || step.register_b() != counter
+        || inc_dec_source(performed(*step).as_ref()) != Some(counter)
         || step.result_register() != counter
     {
         return None;
@@ -336,12 +332,12 @@ fn evaluate(
     regs: &mut [Option<i64>],
     instruction: WideInstruction,
 ) {
-    let value = if is_load_const_opcode(instruction) {
-        integer_constant(program, instruction.constant_index())
+    let value = if let Some(index) = loaded_constant_index(instruction) {
+        integer_constant(program, index)
     } else if is_arguments_length_opcode(instruction) {
         shape.argc.map(i64::from)
-    } else if is_move_opcode(instruction) {
-        operand_value(program, regs, Operand::register(instruction.register_b()))
+    } else if let Some(source) = copied_register(performed(instruction).as_ref()) {
+        operand_value(program, regs, Operand::register(source))
     } else if is_binary_instruction(instruction) {
         binary_value(program, regs, instruction)
     } else {

@@ -27,8 +27,8 @@ pub(super) const BUMP_IMPORT: u32 = EDGES.len() as u32;
 pub(crate) const ENGINE_ENTRY: &str = "quench_residual_main";
 
 /// The entry's symbol: the process's `main` in an image of its own, else `ENGINE_ENTRY`.
-fn entry_symbol() -> &'static str {
-    match super::heap::fallback() {
+fn entry_symbol(module: &Module<'_>) -> &'static str {
+    match module.analysis.facts.run.fallback() {
         true => ENGINE_ENTRY,
         false => "main",
     }
@@ -271,7 +271,7 @@ fn define_functions<T>(
         };
         provenance += emitted;
         let name = match index == module.analysis.entry {
-            true => entry_symbol().to_owned(),
+            true => entry_symbol(module).to_owned(),
             false => super::symbol_name(module, index),
         };
         if refusals.is_empty() {

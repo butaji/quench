@@ -7,7 +7,7 @@
 use super::kinds::{Context, Val};
 use super::ops::loaded_local;
 use quench_runtime::bytecode::{Traits, WideInstruction};
-use quench_runtime::staged::meaning;
+use quench_runtime::staged::{meaning, meaning_facts};
 use quench_runtime::typed_ir::IntRange;
 
 /// The largest `c` of a row that keeps `x` below `y`'s bound: `x <= y + c` with `c` at most 0.
@@ -192,10 +192,8 @@ pub(super) fn self_step(
     instruction: WideInstruction,
     written: usize,
 ) -> Option<i32> {
-    if !meaning::is_inc_dec(instruction) || usize::from(instruction.result_register()) != written {
-        return None;
-    }
-    let source = instruction.register_b();
+    let source = meaning_facts::inc_dec_source(meaning::performed(instruction).as_ref())
+        .filter(|_| usize::from(instruction.result_register()) == written)?;
     let own = usize::from(source) == written || loaded_local(cx, pc, source) == Some(written);
     if !own {
         return None;
@@ -306,10 +304,8 @@ pub(super) fn settle(
 
 /// The `(dst, src, step)` of an `IncDec` that writes `src` plus or minus `STEP` to another register `dst`.
 pub(super) fn increment(instruction: WideInstruction) -> Option<(u16, u16, i32)> {
-    if !meaning::is_inc_dec(instruction) {
-        return None;
-    }
-    let (dst, src) = (instruction.result_register(), instruction.register_b());
+    let src = meaning_facts::inc_dec_source(meaning::performed(instruction).as_ref())?;
+    let dst = instruction.result_register();
     if dst == src {
         return None;
     }
@@ -372,9 +368,12 @@ fn copy_source(cx: &Context<'_>, pc: usize, key: u16) -> Option<usize> {
         .enumerate()
         .rev()
         .find(|(_, instruction)| instruction.defined_register() == Some(key))?;
-    let copies =
-        meaning::is_move(*def) || meaning::is_inc_dec(*def) || meaning::is_to_numeric(*def);
-    copies.then(|| usize::from(def.register_b()))
+    let operation = meaning::performed(*def);
+    let operation = operation.as_ref();
+    meaning_facts::copied_register(operation)
+        .or_else(|| meaning_facts::inc_dec_source(operation))
+        .or_else(|| meaning_facts::to_numeric_source(operation))
+        .map(usize::from)
 }
 
 /// The registers the function indexes an array with: each array access's key register, and the local it was loaded from

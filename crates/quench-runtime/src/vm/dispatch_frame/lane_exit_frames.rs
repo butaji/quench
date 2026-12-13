@@ -312,24 +312,20 @@ impl Vm {
         instruction: Option<WideInstruction>,
         pc: usize,
     ) -> Option<FrameOutcome> {
-        let instruction =
-            instruction.filter(|instruction| crate::staged::meaning::is_await(*instruction))?;
-        self.await_value_in_lane(
-            p,
-            frame,
-            instruction.register_b(),
-            instruction.result_register(),
-            pc,
-        )
-        .map(|value| {
-            FrameOutcome::Suspend(
-                Suspended::Await {
-                    value,
-                    destination: instruction.result_register(),
-                },
-                None,
-            )
-        })
+        let instruction = instruction?;
+        let awaited = crate::staged::meaning_facts::awaited_register(
+            crate::staged::meaning::performed(instruction).as_ref(),
+        )?;
+        self.await_value_in_lane(p, frame, awaited, instruction.result_register(), pc)
+            .map(|value| {
+                FrameOutcome::Suspend(
+                    Suspended::Await {
+                        value,
+                        destination: instruction.result_register(),
+                    },
+                    None,
+                )
+            })
     }
 
     /// `stop_awaits_in_lane` of the `Await` at `pc` that reads register `awaited` and resumes into

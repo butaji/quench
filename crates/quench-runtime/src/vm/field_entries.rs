@@ -73,7 +73,7 @@ pub(in crate::vm) struct AccessorFieldCache {
     /// The site's next older entry in `Vm::accessor_fields`, or `NO_ACCESSOR_FIELD`.
     pub(in crate::vm) next: u32,
     /// The accessor function whose call `answer` stands for, or undefined: a read site's
-    /// getter (`Vm::getter_entry_read`), a store site's setter (`Vm::setter_entry_forward`).
+    /// getter (`Vm::getter_entry_read`).
     /// The forward holds while the holder still holds this function: its body, and so what
     /// `answer` derived from it, is the function's own.
     pub(in crate::vm) getter: Value,
@@ -83,9 +83,8 @@ pub(in crate::vm) struct AccessorFieldCache {
 }
 
 /// What an accessor entry's function does for a receiver of its layout
-/// (`AccessorFieldCache::answer`), recognized once from its body: a field read or store at a
-/// fixed slot, a constant, or the receiver itself. `None` is no forward: the call runs (a
-/// store site's `None` beside its setter records that the setter's body forwards nothing).
+/// (`AccessorFieldCache::answer`), recognized once from its body: a field read at a
+/// fixed slot, a constant, or the receiver itself. `None` is no forward: the call runs.
 #[derive(Clone, Copy)]
 pub enum AccessorForward {
     None,
@@ -97,12 +96,6 @@ pub enum AccessorForward {
     Constant(Value),
     /// `return this` of a function with its own `this` binding.
     Receiver,
-    /// `this.f = v` of the setter's first parameter, then `return`: the store entry of `f`
-    /// (an own data field of the receiver's exact shape) and its name.
-    Store {
-        cache: FieldCache,
-        atom: crate::bytecode::Atom,
-    },
 }
 
 /// A cache site without an accessor entry (`Vm::accessor_field_indices`).

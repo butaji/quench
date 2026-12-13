@@ -216,17 +216,19 @@ pub(in crate::aot::residual) fn absence(
 
 /// The rank a comparison by `operator` reads `left` and `right` at (`compared_rank`), or why it reads them at none.
 pub(in crate::aot::residual) fn comparison(
+    run: &crate::aot::residual::heap::Run,
     operator: u32,
     left: &Val,
     right: &Val,
 ) -> Result<u8, String> {
-    compared_rank(operator, left, right)
+    compared_rank(run, operator, left, right)
         .ok_or_else(|| format!("comparison operator {operator} of {left:?} and {right:?}"))
 }
 
 /// The rank a comparison by `operator` reads `left` and `right` at: their numeric kinds' wider, or an address's
 /// (`heap::pointer_rank`); `None` where it compares them as neither.
 pub(in crate::aot::residual) fn compared_rank(
+    run: &crate::aot::residual::heap::Run,
     operator: u32,
     left: &Val,
     right: &Val,
@@ -235,7 +237,7 @@ pub(in crate::aot::residual) fn compared_rank(
         return Some(0);
     }
     if null_relation(operator, left, right) {
-        let (left, right) = numeric_pair(operator, left, right);
+        let (left, right) = numeric_pair(run, operator, left, right);
         return left.rank().zip(right.rank()).map(|(a, b)| a.max(b));
     }
     if string_equality(operator, left, right) {
@@ -248,12 +250,17 @@ pub(in crate::aot::residual) fn compared_rank(
     {
         return super::super::heap::pointer_rank(operator, left, right);
     }
-    numeric_relation_rank(operator, left, right)
+    numeric_relation_rank(run, operator, left, right)
 }
 
 /// The rank of a relation of two Numbers' kinds, where the operator is one a comparison of Numbers answers.
-fn numeric_relation_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
-    let (left, right) = &numeric_pair(operator, left, right);
+fn numeric_relation_rank(
+    run: &crate::aot::residual::heap::Run,
+    operator: u32,
+    left: &Val,
+    right: &Val,
+) -> Option<u8> {
+    let (left, right) = &numeric_pair(run, operator, left, right);
     let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b))?;
     let known = [
         B::LessThan,
@@ -276,6 +283,7 @@ fn numeric_relation_rank(operator: u32, left: &Val, right: &Val) -> Option<u8> {
 /// the run as the engine's on one (`Emitter::present_operands`). Read as NaN instead, a sum of an array's elements
 /// with holes is a Number, which stored back widens the array's elements to Numbers for good.
 pub(in crate::aot::residual) fn checked_present(
+    run: &crate::aot::residual::heap::Run,
     operator: u32,
     kind: &Val,
     other: &Val,
@@ -285,6 +293,6 @@ pub(in crate::aot::residual) fn checked_present(
         return None;
     };
     let numeric = other.rank().is_some() || matches!(other, Val::Optional(..));
-    (arithmetic.iter().any(|op| *op as u32 == operator) && numeric && super::super::heap::assume())
+    (arithmetic.iter().any(|op| *op as u32 == operator) && numeric && run.assume())
         .then_some(Val::Int(*range))
 }

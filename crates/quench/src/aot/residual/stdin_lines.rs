@@ -22,6 +22,7 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::staged::Operation;
 use quench_runtime::staged::meaning;
+use quench_runtime::staged::meaning_facts::awaited_register;
 use quench_runtime::typed_ir::IntRange;
 
 /// The exports of Node's built-in modules the residual gives a meaning (`Val::Export`): module, then export.
@@ -40,17 +41,6 @@ pub(super) const UNITS: IntRange = IntRange {
     min: 0,
     max: u16::MAX as i64,
 };
-
-std::thread_local! {
-    /// Whether the build-time run proved standard input the sole pending source, set by `begin`.
-    static STDIN_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Starts the analysis of a program whose build-time run proved (`stdin_alone`) or did not prove standard input its
-/// sole pending source.
-pub(super) fn begin(stdin_alone: bool) {
-    STDIN_ALONE.with(|cell| cell.set(stdin_alone));
-}
 
 /// Binds the program's imports in the environment of its module body `entry`, as the linker does before the body
 /// runs: the local each import declares (the body's slot of that name) holds what the import names (`export`).
@@ -86,8 +76,8 @@ fn export(module: &str, imported: &ModuleImportName) -> Val {
 
 /// Whether async `function` runs as a plain one: the build-time run proved standard input the sole pending source,
 /// so each of its awaits, which `transfer` admits only of a step, resumes at once.
-pub(super) fn plain_async(function: &Function) -> bool {
-    function.is_async && STDIN_ALONE.with(std::cell::Cell::get)
+pub(super) fn plain_async(function: &Function, host: super::kinds::Host) -> bool {
+    function.is_async && host == super::kinds::Host::Image { stdin_alone: true }
 }
 
 /// Checks that no `finally` routing of `function` runs (`Handler::return_target`, which no row states): no state
@@ -334,10 +324,9 @@ fn interface(cx: &Context<'_>, class: u32) -> Result<Val, String> {
 
 /// Whether the instruction is an await of a step, which resumes with the step's result (`ClosedPlans::resumes`).
 pub(super) fn resumes(state: &[Val], instruction: WideInstruction) -> bool {
-    if !meaning::is_await(instruction) {
+    let Some(value) = awaited_register(meaning::performed(instruction).as_ref()) else {
         return false;
-    }
-    let value = instruction.register_b();
+    };
     state.get(usize::from(value)) == Some(&Val::LinePromise)
 }
 

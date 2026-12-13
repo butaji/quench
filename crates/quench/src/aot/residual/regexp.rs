@@ -2,7 +2,7 @@
 //! site's pattern and flags; its `lastIndex`, which only its matcher reads (a program's read of the field declines),
 //! the site's matcher keeps (`regexp_edges`). `exec`, `split` and `match` answer what nothing reads, and `replace`
 //! of a string by a text holding no `$` pattern a string. Each call goes to the in-process matcher of its site
-//! (`regexp_edges`); a search it does not serve restarts the run as the engine's (`fallback`). Only `Host::Engine` runs them (`heap::assume`): an image of its own links no matcher.
+//! (`regexp_edges`); a search it does not serve restarts the run as the engine's (`fallback`). Only `Host::Engine` runs them (`heap::Run::assume`): an image of its own links no matcher.
 use super::emit::{Emitter, Held};
 use super::kinds::Val;
 use super::lower::Edge;
@@ -71,11 +71,14 @@ fn texts(program: &ResidualProgram, site: u32) -> Result<(&str, &str), String> {
 }
 
 /// The object of literal site `site`, where the run has an exact fallback and its pattern compiles.
-pub(super) fn literal(program: &ResidualProgram, site: u32) -> Result<Val, String> {
+pub(super) fn literal(
+    (program, facts): (&ResidualProgram, &super::heap::Facts),
+    site: u32,
+) -> Result<Val, String> {
     let (pattern, flags) = texts(program, site)?;
     quench_regexp::Regex::with_flags(pattern, quench_regexp::Flags::from(flags))
         .map_err(|error| format!("the RegExp literal /{pattern}/{flags}: {error}"))?;
-    match super::heap::assume() {
+    match facts.run.assume() {
         true => Ok(Val::RegExp(site)),
         false => Err("a RegExp literal in an image of its own".into()),
     }

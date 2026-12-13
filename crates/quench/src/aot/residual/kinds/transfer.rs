@@ -376,7 +376,7 @@ fn compare_decided(
     if crate::aot::residual::ops::decided(cx.facts, operator, &left, &right).is_none()
         && !crate::aot::residual::ops::tested_by_value(cx.facts, operator, &left, &right)
     {
-        crate::aot::residual::ops::comparison(operator, &left, &right)?;
+        crate::aot::residual::ops::comparison(&cx.facts.run, operator, &left, &right)?;
     }
     Ok(())
 }

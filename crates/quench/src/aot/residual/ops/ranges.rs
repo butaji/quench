@@ -17,6 +17,7 @@ pub(in crate::aot::residual) const CHECKED_PRODUCT_BITS: u32 = 40;
 /// Whether `operation` of two int32s computes as the int32 one with its overflow checked, where the run has an exact
 /// fallback to restart from: a sum, a difference, or a product within `CHECKED_PRODUCT_BITS`.
 pub(in crate::aot::residual) fn checked_int32(
+    run: &crate::aot::residual::heap::Run,
     operation: NumberArithmetic,
     kinds: (&Val, &Val),
 ) -> bool {
@@ -35,7 +36,7 @@ pub(in crate::aot::residual) fn checked_int32(
         NumberArithmetic::Multiply => bits(kinds.0) + bits(kinds.1) <= CHECKED_PRODUCT_BITS,
         NumberArithmetic::Divide => false,
     };
-    checked && int32_words(kinds) && super::super::heap::assume()
+    checked && int32_words(kinds) && run.assume()
 }
 
 /// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic), where `operand`
