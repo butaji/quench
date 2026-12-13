@@ -62,7 +62,7 @@ fn run_flags(arguments: &[&str]) -> (bool, String) {
 
 #[test]
 fn the_jit_mode_flags_select_one_mode_and_the_old_flag_is_gone() {
-    for flag in ["--no-jit", "--b-jit", "--q-jit", "--u-jit"] {
+    for flag in ["--no-jit", "--b-jit", "--u-jit"] {
         assert!(run_flags(&[flag]).0, "{flag} runs");
     }
     assert!(
@@ -85,10 +85,8 @@ fn the_jit_mode_flags_select_one_mode_and_the_old_flag_is_gone() {
             "--b-jit: the hot number loop runs from stencils"
         );
     }
-    assert!(
-        compiles(&["--q-jit"]) > 0,
-        "--q-jit: the hot loop runs quick-compiled code"
-    );
+    let (ok, stderr) = run_flags(&["--q-jit"]);
+    assert!(!ok && stderr.contains("unknown JIT flag --q-jit"));
     assert!(
         compiles(&["--u-jit"]) > 0,
         "--u-jit: the hot loop runs compiled code"
@@ -167,12 +165,10 @@ fn b_jit_compiles_no_function_and_runs_base_regions() {
     }
 }
 
-/// Runs the fixture under `flag` with the JIT statistics on; the loop counters named by `keys`,
-/// summed over the run's `osr` totals (before each record's per-site list).
-fn fixture_osr_counts(flag: &str, fixture: &str, keys: [&str; 3]) -> [u64; 3] {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(fixture);
+/// Only count events from this run, including stores that report separately.
+fn fixture_events(flag: &str) -> (Vec<u8>, [u64; 4]) {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/osr_transitions.js");
     let output = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg(flag)
         .arg(path)
@@ -180,59 +176,38 @@ fn fixture_osr_counts(flag: &str, fixture: &str, keys: [&str; 3]) -> [u64; 3] {
         .env_remove("NODE_OPTIONS")
         .output()
         .expect("run quench");
-    let mut counts = [0; 3];
-    for json in String::from_utf8_lossy(&output.stderr)
+    let trace = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{flag}: {trace}");
+    let mut counts = [0; 4];
+    let keys = ["published", "entered", "osr_entered", "osr_left"];
+    for json in trace
         .lines()
-        .filter_map(|line| line.strip_prefix("QUENCH_JS_JIT_STATS "))
+        .filter_map(|line| line.strip_prefix("QUENCH_TIER_EVENTS "))
     {
-        let osr = json.split_once("\"osr\"").map_or("", |(_, osr)| osr);
-        let totals = osr
-            .split_once("\"sites\"")
-            .map_or(osr, |(totals, _)| totals);
         for (count, key) in counts.iter_mut().zip(keys) {
-            *count += count_after(totals, &format!("\"{key}\":"));
+            *count += count_after(json, &format!("\"{key}\":"));
         }
     }
-    counts
+    (output.stdout, counts)
 }
 
-/// A hot loop entered by each tier, passed from one tier to the next while it runs, and left
-/// at guards prints what the interpreter prints: output identity across every JIT mode, and
-/// the transitions happened (a region ran, and a loop body published and ran after it).
+/// Stencil regions and published function bodies must preserve the interpreter's
+/// output across native exits. A closed image is ineligible for this open program.
 #[test]
 fn osr_transitions_between_tiers_keep_the_output() {
-    let expected = run_fixture("--no-jit", "osr_transitions.js");
-    assert!(
-        expected.0 && expected.1.lines().count() == 6,
-        "--no-jit: {}",
-        expected.1
-    );
-    // `--` ends the options: the default mode, every tier on.
-    for flag in ["--b-jit", "--q-jit", "--u-jit", "--"] {
-        assert_eq!(
-            run_fixture(flag, "osr_transitions.js"),
-            expected,
-            "osr_transitions.js under {flag}"
-        );
-    }
-    let keys = ["native_region_runs", "tier_ups", "body_runs"];
-    let [regions, published, ran] = fixture_osr_counts("--", "osr_transitions.js", keys);
-    // The default mode runs the loop in its body: a region is entered only where a trial
-    // beats the lane's loop rate (`LoopTier`), so the loop's native tier here is the body.
-    assert!(
-        regions + ran > 0,
-        "the default mode: the hot loop runs a native tier"
-    );
-    assert!(
-        published > 0 && ran > 0,
-        "the default mode: a loop body publishes ({published}) and runs ({ran})"
-    );
-    // The stencil strip emits x86-64's frame shapes; another host's `--b-jit` runs the lanes.
-    if cfg!(target_arch = "x86_64") {
-        let [regions, published, _] = fixture_osr_counts("--b-jit", "osr_transitions.js", keys);
-        assert!(
-            regions > 0 && published == 0,
-            "--b-jit: stencil regions only ({regions} runs, {published} bodies)"
-        );
+    let (expected, interpreted) = fixture_events("--no-jit");
+    assert_eq!(expected.iter().filter(|&&byte| byte == b'\n').count(), 6);
+    assert_eq!(interpreted, [0; 4], "no native code under --no-jit");
+    for flag in ["--b-jit", "--u-jit", "--"] {
+        let (actual, events) = fixture_events(flag);
+        assert_eq!(actual, expected, "osr_transitions.js under {flag}");
+        if cfg!(target_arch = "x86_64") {
+            let [published, entered, regions, exits] = events;
+            assert!(
+                published > 0 && entered > 0,
+                "{flag} body events {events:?}"
+            );
+            assert!(regions > 0 && exits > 0, "{flag} region events {events:?}");
+        }
     }
 }

@@ -199,11 +199,26 @@ pub struct RecordPlan {
     /// overflows, and the lane retires them once native code, whose updates retire nothing,
     /// hands it an activation (`retire_after_native`).
     pub speculates: bool,
+    /// Only a VM that permits online compilation can install native loop entries.
+    pub loops: LoopPlacement,
 }
 
-/// The record plan of every function, whatever the execution mode: the records never differ by mode.
-pub fn record_plan() -> RecordPlan {
+#[derive(Clone, Copy)]
+pub enum LoopPlacement {
+    Rows,
+    NativeSites,
+}
+
+/// Capture mode and program kind before the lane is derived. Fusion and loop
+/// installation must agree on whether to reserve a standalone back edge.
+pub fn record_plan(vm: &Vm, kind: quench_runtime::bytecode::ProgramKind) -> RecordPlan {
+    let loops = if vm.execution.compiles() && kind != quench_runtime::bytecode::ProgramKind::Wasm {
+        LoopPlacement::NativeSites
+    } else {
+        LoopPlacement::Rows
+    };
     RecordPlan {
+        loops,
         speculates: crate::compiled::lane_words::speculation_allowed(),
     }
 }
