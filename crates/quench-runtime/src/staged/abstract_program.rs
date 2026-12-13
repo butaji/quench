@@ -131,7 +131,8 @@ pub fn solve(
 /// The atoms function `index` stores on `this` in its entry's straight line, before `this` is
 /// read, passed or branched past: a construction's fresh record is reached by no other code
 /// until then, so no read can see it without them. The line ends at the first instruction
-/// other than a register or local move, a constant, a Number operation or such a store.
+/// other than a register, local or environment move, a constant, a Number operation or such a
+/// store.
 #[cold]
 fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<u32> {
     use super::Operation;
@@ -146,6 +147,8 @@ fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeConte
                 | Operation::StoreLocalPlain { .. }
                 | Operation::InitializeLocal { .. }
                 | Operation::LoadCallee { .. }
+                | Operation::LoadCapture { .. }
+                | Operation::LoadEnvLocal { .. }
                 | Operation::Number(_),
             ) => {}
             _ => break,

@@ -258,6 +258,17 @@ impl Drop for NativeContext<'_> {
 }
 
 impl<H: crate::Host> Runtime<H> {
+    /// The string names of the active realm's global object's own properties: every global the
+    /// realm and its host bind.
+    pub fn global_names(&mut self) -> Vec<String> {
+        let mut context = NativeContext::new(&mut self.vm);
+        let global = context.global_object();
+        let keys = context.own_keys_rooted(global).unwrap_or_default();
+        keys.into_iter()
+            .filter_map(|key| context.string_text(key).ok().flatten())
+            .collect()
+    }
+
     /// Create a persistent native callable from this host's stable table.
     pub fn host_function(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
         match self.vm.create_host_function(id) {

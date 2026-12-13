@@ -142,7 +142,7 @@ fn kept(rep: Option<Rep>) -> bool {
 }
 
 /// The word a field of representation `rep` keeps.
-fn held_of(rep: Rep) -> Option<Held> {
+pub(super) fn held_of(rep: Rep) -> Option<Held> {
     match rep {
         Rep::Int32 => Some(Held::Int32),
         Rep::Float64 => Some(Held::Float64),

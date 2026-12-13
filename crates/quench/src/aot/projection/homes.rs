@@ -348,6 +348,12 @@ impl Homes for Registers<'_> {
         rep: Rep,
     ) {
         let at = usize::from(register);
+        // A definition of a value the build holds whole (`undefined` beside int32 definitions) keeps no word where no
+        // home of its class exists: its readers fold it by fact (`held`).
+        let homeless = class(rep).is_some_and(|class| self.vars.get(at).is_some_and(|vars| vars[class].is_none()));
+        if homeless && self.reps.get(at).is_some_and(|reps| reps.held) {
+            return;
+        }
         let Some((variable, home)) = self.vars.get(at).and_then(|vars| var_for(vars, rep)) else {
             let held = self.reps.get(at).is_some_and(|reps| reps.one() == Some(Rep::Static));
             if rep != Rep::Static && !held {

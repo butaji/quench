@@ -311,7 +311,17 @@ impl Definer<'_, '_, '_> {
             Some(Ok(plans)) => plans,
             None => (None, None),
         };
+        let slot = match self.module.cells {
+            Some(cells) if super::statics::Statics::touches(self.module, self.index, instruction) => {
+                let address = self.data_address(cells);
+                let reps = &self.signature.reps;
+                let written = |register: Register| reps[usize::from(register)].at(before.slots[usize::from(register)]);
+                self.module.statics.plan(self.module, (self.index, instruction), (address, written))
+            }
+            _ => None,
+        };
         let plans = ClosedPlans {
+            slot,
             generic: true,
             call: true,
             number: self.number_plan(instruction),

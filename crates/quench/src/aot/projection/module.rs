@@ -121,6 +121,9 @@ pub(super) struct Module<'a> {
     /// The one function each reached method call (`Callee::Method`) calls, by (function, pc): what the receiver's
     /// method atom reads where the solve proves it one closure.
     pub(super) methods: std::collections::HashMap<(u32, usize), u32>,
+    /// The module body's environment as static cells (`statics`), and the data index of the cells, if any.
+    pub(super) statics: super::statics::Statics,
+    pub(super) cells: Option<u32>,
     /// Why each instruction that reads a Date as other than its time value refuses (`dates`).
     pub(super) misread_dates: std::collections::HashMap<(u32, usize), String>,
     /// The records of each allocation site (`objects`).
@@ -235,6 +238,7 @@ pub(super) fn object(
     );
     frame.slots.fill(Slot::ANY);
     let mut stage = Abstract::default();
+    stage.close_host(host_names());
     let solved = abstract_program::solve(&mut stage, program, context, (entry, frame));
     let methods = method_callees(&mut stage, program, &solved, context);
     let viewed = super::dates::view(&stage, program, context, &solved);
@@ -243,6 +247,8 @@ pub(super) fn object(
         program,
         solved: &viewed.solved,
         misread_dates: viewed.refused,
+        statics: super::statics::Statics::default(),
+        cells: None,
         facts: &facts,
         declared: vec![None; solved.len()],
         entry,
@@ -257,6 +263,12 @@ pub(super) fn object(
         )),
     };
     module.layouts = super::objects::Layouts::of(&module)?;
+    module.statics = super::statics::Statics::of(&module)?;
+    if let Some(cells) = module.statics.data() {
+        let mut data = module.data.borrow_mut();
+        module.cells = Some(data.0.len() as u32);
+        data.0.push(cells);
+    }
     let reached: Vec<u32> = (0..solved.len() as u32)
         .filter(|&index| solved[index as usize].is_some())
         .collect();
@@ -291,6 +303,13 @@ pub(super) fn object(
     }
     let data = module.data.into_inner().0;
     emit_native_module_with_sites("quench_image", functions, data, isa, None)
+}
+
+/// The global names the Node host binds, the realm's included, read from a host of the build's own: a name the
+/// program reads past these and its own raises.
+fn host_names() -> Vec<String> {
+    let host = crate::host::NodeHost::with_capabilities(Vec::new(), crate::host::HostCapabilities::all());
+    quench_runtime::Runtime::new(host).global_names()
 }
 
 /// The one closure each reached method call calls (`Module::methods`), read from its receiver's facts once the solve

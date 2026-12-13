@@ -285,6 +285,11 @@ fn native_effect(
         }
         return Some(number);
     }
+    if all(Native::joins_elements) {
+        let elements = stage.element_of(receiver);
+        stage.converted([elements, passed.at(0)]);
+        return Some(Slot::of_type(Type::language(crate::ValueType::String)));
+    }
     if all(Native::answers_time_value) && stage.time_value(receiver) {
         return Some(number);
     }

@@ -164,6 +164,15 @@ impl Abstract {
         }
     }
 
+    /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
+    fn host_lacks(&self, atom: u32) -> bool {
+        let (Some(names), Some(name)) = (&self.host_names, self.objects.names.get(atom as usize))
+        else {
+            return false;
+        };
+        names.binary_search_by(|known| (**known).cmp(&**name)).is_err()
+    }
+
     /// Whether `binding` has one instance: a script's global, or a slot of the function entered
     /// once. A store to such a binding is the store every later read on its path reads.
     fn single(&self, binding: Binding) -> bool {
@@ -183,7 +192,12 @@ impl Abstract {
         let start = match self.bindings().scopes.initial(binding) {
             _ if self.escaped() => return Slot::ANY,
             Initial::Host => match binding {
-                Binding::Name(atom) => return self.realm_global(atom).unwrap_or(Slot::ANY),
+                Binding::Name(atom) => match self.realm_global(atom) {
+                    Some(realm) => return realm,
+                    // A name the closed host does not bind: a read before a store raises.
+                    None if self.host_lacks(atom) => Slot::UNSET,
+                    None => return Slot::ANY,
+                },
                 Binding::Slot { .. } => return Slot::ANY,
             },
             Initial::Nothing => Slot::UNSET,

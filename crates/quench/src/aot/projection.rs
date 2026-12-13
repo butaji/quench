@@ -17,6 +17,8 @@ mod homes;
 mod module;
 #[path = "projection/objects.rs"]
 mod objects;
+#[path = "projection/statics.rs"]
+mod statics;
 
 use serde_json::{Value, json};
 use std::path::Path;
