@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// Each field of the record's mode holds a one-based hint index. Empty arms
+/// remain available for insertion, and a retired arm can reuse its allocation.
+#[inline]
+fn holder_arms(mode: u64) -> impl Iterator<Item = (u32, Option<u16>)> {
+    (0..u64::BITS / u16::BITS).map(move |slot| {
+        let shift = slot * u16::BITS;
+        (shift, ((mode >> shift) as u16).checked_sub(1))
+    })
+}
+
 impl Vm {
     /// The data field of a direct object, or of its immediate prototype held in an object
     /// record, among the site's megamorphic entries, which include the primary entry:
@@ -17,14 +27,24 @@ impl Vm {
             .map(|(value, _)| value)
     }
 
-    /// The value prototype-held hint `index` (`hold_holder_hint`) holds for a read of `atom`
-    /// from the direct object or array `object`: a receiver of its shape and prototype reads it
-    /// again while the hint's watch holds, whose prototype, marked, has changed neither layout
-    /// nor values since. `None` for any other receiver or name, a retired watch, or no such
-    /// hint.
-    #[inline(always)]
-    pub fn holder_hint_hit(&self, index: u16, atom: Atom, object: Value) -> Option<Value> {
-        self.holder_hint_hit_in(index, atom, self.hinted_receiver(object)?)
+    /// Resolve the receiver once for the primary hint and all alternative prototypes.
+    /// Each candidate still requires the staged layout proof and a live watch.
+    #[inline]
+    pub fn holder_hint_hit(
+        &self,
+        primary: Option<u16>,
+        mode: u64,
+        atom: Atom,
+        object: Value,
+    ) -> Option<Value> {
+        if primary.is_none() && mode == 0 {
+            return None;
+        }
+        let receiver = self.hinted_receiver(object)?;
+        let read = |index| self.holder_hint_hit_in(index, atom, receiver);
+        primary
+            .and_then(read)
+            .or_else(|| holder_arms(mode).find_map(|(_, arm)| arm.and_then(read)))
     }
 
     /// The operands of prototype hint `index` for a read of `atom` (`IcOp::Held`): its guard
@@ -44,7 +64,7 @@ impl Vm {
 
     /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
     #[inline(always)]
-    pub(in crate::vm) fn holder_hint_hit_in(
+    fn holder_hint_hit_in(
         &self,
         index: u16,
         atom: Atom,
@@ -62,30 +82,24 @@ impl Vm {
         })?
     }
 
-    /// `holder_hint_hit` over the up to four prototype hints `arms` names, sixteen bits each,
-    /// an index plus one (zero for none): a polymorphic read whose receivers' prototypes each hold
-    /// the name (`polymorphic_entry`). The receiver's object part is resolved once.
-    #[inline(always)]
-    pub fn holder_arms_hit(&self, arms: u64, atom: Atom, object: Value) -> Option<Value> {
-        if arms == 0 {
-            return None;
-        }
-        let receiver = self.hinted_receiver(object)?;
-        let mut rest = arms;
-        while rest != 0 {
-            let arm = rest as u16;
-            if arm != 0
-                && let Some(value) = self.holder_hint_hit_in(arm - 1, atom, receiver)
-            {
-                return Some(value);
-            }
-            rest >>= u16::BITS;
-        }
-        None
+    /// Keep the primary hint while it is live. Update only the first free or
+    /// invalidated arm, leaving the record unchanged on exhaustion.
+    pub fn hold_holder_arm(
+        &mut self,
+        mode: u64,
+        atom: Atom,
+        object: Value,
+        value: Value,
+    ) -> Option<u64> {
+        let (shift, owned) = holder_arms(mode)
+            .find(|(_, arm)| arm.is_none_or(|index| !self.holder_hint_live(index)))?;
+        let index = self.hold_holder_hint(owned, atom, object, value, u16::MAX - 1)?;
+        let mask = u64::from(u16::MAX) << shift;
+        Some((mode & !mask) | (u64::from(index + 1) << shift))
     }
 
     /// Whether the holder hint `index` is held and its watch still published.
-    #[inline(always)]
+    #[inline]
     pub fn holder_hint_live(&self, index: u16) -> bool {
         self.field
             .holder_hints

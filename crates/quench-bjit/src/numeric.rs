@@ -278,7 +278,7 @@ mod supernode_tests {
     /// Every supernode the library names was built, and has the successors a row chains by.
     #[test]
     fn the_supernodes_are_built() {
-        for nodes in supernodes::instances(supernodes::SUPERNODES, supernodes::FAMILIES) {
+        for nodes in supernodes::listed_variants() {
             let stencil = supernode_stencil(nodes).unwrap_or_else(|| panic!("{nodes:?}"));
             assert!(
                 stencil

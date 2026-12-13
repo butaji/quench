@@ -138,14 +138,14 @@ pub(super) fn relocations(arch: Arch, row: &ObjectRow) -> Vec<(u16, u8, u8, i32)
     row.relocs
         .iter()
         .map(|reloc| {
-            let index = hole_index(&row.name, &reloc.symbol, reloc.class);
+            let (encoding, index) = hole(&row.name, &reloc.symbol, reloc.class);
             if is_successor(reloc.class) {
                 check_transfer(arch, &row.name, &row.code, reloc.offset, reloc.class);
             }
             check_value_field(arch, &row.name, &row.code, reloc.offset, reloc.class);
             (
                 u16::try_from(reloc.offset).expect("a stencil under 64 KiB"),
-                reloc.class,
+                encoding,
                 u8::try_from(index).expect("a small hole index"),
                 i32::try_from(reloc.addend).expect("a small addend"),
             )
@@ -172,9 +172,9 @@ pub(super) fn check_movw_groups(row: &ObjectRow) {
 /// The suffix a hole's symbol carries where a branch names it (`stencils/call_rows.rs`).
 pub(super) const HOLE_BRANCH_SUFFIX: &str = "_BRANCH";
 
-/// The hole index of a relocation. Value hole `HOLE_V<n>` is index n; `HOLE_NEXT` 0, `HOLE_TAKEN` 1,
+/// The encoding and hole index of a relocation. Value hole `HOLE_V<n>` is index n; `HOLE_NEXT` 0, `HOLE_TAKEN` 1,
 /// `HOLE_EXIT<k>` 2 + k (the successor indexes of `quench_bjit`).
-pub(super) fn hole_index(row: &str, symbol: &str, class: u8) -> u32 {
+fn hole(row: &str, symbol: &str, class: u8) -> (u8, u32) {
     let rest = symbol
         .strip_prefix("HOLE_")
         .unwrap_or_else(|| panic!("stencil {row}: relocation against {symbol}, not a hole"));
@@ -183,7 +183,7 @@ pub(super) fn hole_index(row: &str, symbol: &str, class: u8) -> u32 {
             .parse::<u32>()
             .unwrap_or_else(|_| panic!("stencil {row}: bad hole {symbol}"))
     };
-    match (is_successor(class), rest) {
+    let index = match (is_successor(class), rest) {
         (true, "NEXT") => NEXT,
         (true, "TAKEN") => TAKEN,
         (true, exit) if exit.starts_with("EXIT") => EXIT_BASE + number(&exit[EXIT_PREFIX..]),
@@ -192,11 +192,16 @@ pub(super) fn hole_index(row: &str, symbol: &str, class: u8) -> u32 {
         // carries the suffix, so no definition of the hole's own name can leave an addend in the
         // branch (ld64 refuses a B/BL with one).
         (true, value) if value.starts_with('V') && value.ends_with(HOLE_BRANCH_SUFFIX) => {
-            number(&value[1..value.len() - HOLE_BRANCH_SUFFIX.len()])
+            assert_eq!(class, class::BRANCH26);
+            return (
+                class::CALL26,
+                number(&value[1..value.len() - HOLE_BRANCH_SUFFIX.len()]),
+            );
         }
         (false, value) if value.starts_with('V') => number(&value[1..]),
         _ => panic!("stencil {row}: hole {symbol} used in the wrong way"),
-    }
+    };
+    (class, index)
 }
 
 /// The table of a target without stencils: the watched triggers, and every variant's table empty.

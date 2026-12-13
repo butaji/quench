@@ -359,7 +359,6 @@ pub(crate) mod ext_traits {
     pub use crate::dispatch_fast::native_frames::DispatchFastNativeFramesVm as _;
     pub use crate::dispatch_fast::native_frames::LaneStackOps6 as _;
     pub use crate::dispatch_fast::on_demand_metadata::DispatchFastOnDemandMetadataVm as _;
-    pub use crate::dispatch_fast::operand_feedback::LaneViewOpsX2 as _;
     pub use crate::dispatch_fast::operand_feedback::OperandFeedbackVm as _;
     pub use crate::dispatch_fast::operand_feedback::OperandKindsOps1 as _;
     pub use crate::dispatch_fast::proven_callees::DispatchFastProvenCalleesVm as _;

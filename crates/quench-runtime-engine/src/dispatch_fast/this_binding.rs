@@ -1,6 +1,6 @@
 //! How a lane call target binds `this`.
 
-pub(crate) use quench_runtime::vm::engine_types::{LeafReadClass, TargetBinding, ThisBinding};
+pub(crate) use quench_runtime::vm::engine_types::{LeafReadClass, ThisBinding};
 
 #[quench_macros::ext(ThisBindingOps1)]
 impl ThisBinding {

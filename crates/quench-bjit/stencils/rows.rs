@@ -129,7 +129,8 @@ mod staged;
 #[macro_use]
 mod staged_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod supernode_rows;
+#[path = "../../quench-runtime/src/staged/composition.rs"]
+mod composition;
 mod wasm;
 /// The status of a Wasm call past the context's stack limit (its first word), which the entry
 /// returns before it touches the stack, as the u-jit's entry does.
@@ -213,40 +214,13 @@ macro_rules! go {
 #[cfg(fixed_rows)]
 row_entry!(exit_here, s, { go!(HOLE_EXIT0, s) });
 
-macro_rules! number_row {
-    ($name:ident, $k:expr, $d:expr, $a:expr, $b:expr, $spec:expr) => {
+/// The pinned register state flows only along NEXT. The planner admits a chain
+/// only when its intermediate writes are dead at the common exit PC and its
+/// hole roles are disjoint. A single row uses the same projection.
+macro_rules! stencil_row {
+    ($name:ident, $($row:path),+ $(,)?) => {
         row_entry!($name, s, {
-            match numeric::run::<{ $k }, { $d }, { $a }, { $b }, { $spec }>(s) {
-                Out::Next(s) => go!(HOLE_NEXT, s),
-                Out::Taken(s) => go!(HOLE_TAKEN, s),
-                Out::Exit(s) => {
-                    core::hint::cold_path();
-                    go!(HOLE_EXIT0, s)
-                }
-            }
-        });
-    };
-}
-
-macro_rules! heap_row {
-    ($name:ident, $k:expr, $entry:expr, $d:expr, $a:expr, $b:expr) => {
-        row_entry!($name, s, {
-            match heap_rows::run::<{ $k }, { $entry }, { $d }, { $a }, { $b }>(s) {
-                Out::Next(s) => go!(HOLE_NEXT, s),
-                Out::Taken(s) => go!(HOLE_TAKEN, s),
-                Out::Exit(s) => {
-                    core::hint::cold_path();
-                    go!(HOLE_EXIT0, s)
-                }
-            }
-        });
-    };
-}
-
-macro_rules! supernode_row {
-    ($name:ident, $first:ty, $second:ty) => {
-        row_entry!($name, s, {
-            match supernode_rows::fuse::<$first, $second>(s) {
+            match specialize_rows!(Out::Next(s) => $($row(s)),+) {
                 Out::Next(s) => go!(HOLE_NEXT, s),
                 Out::Taken(s) => go!(HOLE_TAKEN, s),
                 Out::Exit(s) => {

@@ -8,24 +8,46 @@ use crate::Value;
 /// The byte order of the host, which a typed array's elements are read and written in.
 pub const NATIVE_LITTLE_ENDIAN: bool = cfg!(target_endian = "little");
 
-/// The Stage row of the element of `kind`; `None` for Float16 and the BigInt kinds, which have
-/// none (Float16 converts through `staged::math`'s binary16, the BigInt kinds take BigInts).
-#[inline(always)]
-fn element_of(kind: TypedArrayKind) -> Option<Element> {
-    Some(match kind {
-        TypedArrayKind::Int8 => Element::Integer(Integer::Signed8),
-        TypedArrayKind::Uint8 => Element::Integer(Integer::Unsigned8),
-        TypedArrayKind::Uint8Clamped => Element::Integer(Integer::Clamped8),
-        TypedArrayKind::Int16 => Element::Integer(Integer::Signed16),
-        TypedArrayKind::Uint16 => Element::Integer(Integer::Unsigned16),
-        TypedArrayKind::Int32 => Element::Integer(Integer::Signed32),
-        TypedArrayKind::Uint32 => Element::Integer(Integer::Unsigned32),
-        TypedArrayKind::Float32 => Element::Float32,
-        TypedArrayKind::Float64 => Element::Float64,
-        TypedArrayKind::Float16 | TypedArrayKind::BigInt64 | TypedArrayKind::BigUint64 => {
-            return None;
-        }
-    })
+impl NativeKind {
+    /// A run specializes the same Number loads as a single element. Its caller
+    /// proved the complete index range, including negative strides, at entry.
+    ///
+    /// # Safety
+    /// Every selected element must lie inside the live backing at `base`.
+    #[inline]
+    pub unsafe fn load_run(self, base: *const u8, first: i64, step: i64, out: &mut [f64]) {
+        self.specialize(|native| {
+            let mut stage = Concrete::new(std::ptr::null());
+            for (k, result) in out.iter_mut().enumerate() {
+                let index = first + step * k as i64;
+                let bits = access::read_element(&mut stage, base as u64, index as u64, native);
+                *result = f64::from_bits(bits);
+            }
+        });
+    }
+
+    /// The kernel already has Number bits. Only the element conversion remains.
+    ///
+    /// # Safety
+    /// Every selected element lies in the exclusively writable backing at `base`.
+    #[inline]
+    pub unsafe fn store_run(
+        self,
+        base: *mut u8,
+        first: isize,
+        step: isize,
+        numbers: impl Iterator<Item = f64>,
+    ) {
+        self.specialize(|native| {
+            let mut stage = Concrete::new(std::ptr::null());
+            for (k, number) in numbers.enumerate() {
+                let index = first + step * k as isize;
+                let operands = (base as u64, index as u64, number.to_bits());
+                let stored = access::write_element(&mut stage, operands, native, ());
+                debug_assert!(stored.is_some(), "Concrete stores every Number");
+            }
+        });
+    }
 }
 
 /// The bytes of `field` in native order, in an eight-byte word whose first `field.len()` bytes
@@ -52,7 +74,7 @@ pub fn native_word(field: &[u8], little_endian: bool) -> [u8; TYPED_FIELD_WORD_B
 #[inline(always)]
 pub fn element_number(kind: TypedArrayKind, field: &[u8], little_endian: bool) -> f64 {
     if little_endian == NATIVE_LITTLE_ENDIAN
-        && let Some(element) = element_of(kind)
+        && let Some(NativeKind { element, .. }) = NativeKind::new(kind)
     {
         // Native bytes need no word: the load reads the field's `kind.width()` bytes in place.
         debug_assert_eq!(field.len(), kind.width());
@@ -66,7 +88,9 @@ pub fn element_number(kind: TypedArrayKind, field: &[u8], little_endian: bool) -
     match kind {
         TypedArrayKind::Float16 => half_to_f64(u16::from_ne_bytes([word[0], word[1]])),
         _ => {
-            let element = element_of(kind).expect("a BigInt element is no Number");
+            let element = NativeKind::new(kind)
+                .expect("a BigInt element is no Number")
+                .element;
             f64::from_bits(load_number(
                 &mut Concrete::new(std::ptr::null()),
                 element,
@@ -81,7 +105,7 @@ pub fn element_number(kind: TypedArrayKind, field: &[u8], little_endian: bool) -
 /// integer load (`load_integer`), with no Number made of it.
 #[inline(always)]
 pub(crate) fn element_integer(kind: TypedArrayKind, field: &[u8]) -> Option<i32> {
-    match element_of(kind)? {
+    match NativeKind::new(kind)?.element {
         Element::Integer(Integer::Unsigned32) | Element::Float32 | Element::Float64 => None,
         Element::Integer(integer) => {
             // Native bytes need no word: the load reads the field's `kind.width()` bytes in place.
@@ -106,7 +130,9 @@ pub(crate) fn element_word(kind: TypedArrayKind, number: f64) -> [u8; TYPED_FIEL
             word[..TYPED_FLOAT16_BYTES].copy_from_slice(&f64_to_half(number).to_ne_bytes())
         }
         _ => {
-            let element = element_of(kind).expect("a BigInt element takes a BigInt");
+            let element = NativeKind::new(kind)
+                .expect("a BigInt element takes a BigInt")
+                .element;
             let stored = store_number(
                 &mut Concrete::new(std::ptr::null()),
                 element,

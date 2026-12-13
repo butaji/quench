@@ -116,9 +116,7 @@ pub(crate) fn skipped() -> Planned {
         code: Vec::new(),
         relocs: Vec::new(),
         imm32: Vec::new(),
-        next_jump: None,
-        tail_len: 0,
-        raw_len: 0,
+        tail: None,
         hot_len: 0,
     };
     Planned::single(&EMPTY, [0; HOLES], None, None)

@@ -10,7 +10,7 @@ pub(crate) struct Span {
     pub readable: usize,
     pub writable: usize,
     /// A typed array's element kind, and its buffer's bytes (which other views may share).
-    pub typed: Option<(TypedArrayKind, (usize, usize))>,
+    pub typed: Option<(NativeKind, (usize, usize))>,
     /// An array's double backing: its words are f64 bits, a hole `Value::DELETED`'s word.
     pub double: bool,
     /// Logical element index of physical slot 0 (`1` for 1-based arrays, `0` otherwise).
