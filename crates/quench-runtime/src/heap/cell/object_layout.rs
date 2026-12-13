@@ -168,7 +168,6 @@ impl Object {
     }
 
     pub fn set_proto(&mut self, proto: Value) {
-        self.keep_metatable_apart_from_prototype();
         self.note_constant_write();
         self.note_prototype_layout_change();
         self.set_meta((self.meta() & !PROTO_INDEX_BITS) | Self::encode_proto(proto));
@@ -263,14 +262,8 @@ impl Object {
         // retire here, and the new word carries no mark.
         self.note_constant_write();
         let (meta, current) = (self.meta(), self.aux());
-        // So is a metatable the layout names (`PROTO_METATABLE`), which no array has.
-        let kept = if meta & OBJECT_ARRAY == 0 {
-            crate::value_vec::EXOTIC_ACCESS | PROTO_METATABLE
-        } else {
-            crate::value_vec::EXOTIC_ACCESS
-        };
-        let auxiliary =
-            (auxiliary & !(crate::value_vec::CONSTANT_FORM | PROTO_METATABLE)) | (current & kept);
+        let kept = crate::value_vec::EXOTIC_ACCESS;
+        let auxiliary = (auxiliary & !crate::value_vec::CONSTANT_FORM) | (current & kept);
         let flags = meta & !(VALUE_VEC_INTEGRITY_BITS | OBJECT_INLINE_STORAGE);
         let position = start & VALUE_VEC_START_BITS;
         if properties.has_inline_property_storage() {

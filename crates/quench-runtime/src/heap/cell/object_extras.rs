@@ -20,12 +20,6 @@ pub(super) enum PrototypeLookupState {
 pub(super) struct ObjectExtras {
     pub(super) head: ObjectExtrasHead<DisplacedInline, super::super::ArrayElements>,
     pub(super) prototype_lookup: PrototypeLookupState,
-    /// Marked true when this object is attached as another object's meta-descriptor.
-    pub(super) is_meta_descriptor: bool,
-    /// Per-instance meta-behavior descriptor object: every Lua table under a metatable holds one,
-    /// so it sits here rather than in `RareExtras`, whose box would cost each such table hundreds
-    /// of bytes.
-    pub(super) meta_descriptor: Option<Value>,
     /// A prototype's subject in its heap's dependency table, which its layout and element
     /// changes retire (`Object::note_prototype_layout_change`).
     pub(super) watch: super::super::dependencies::Watch,

@@ -208,17 +208,8 @@ const _: () = assert!(LEGACY_SLOT_CAPACITY <= PROTO_OBJECT_RECORD_BASE as usize)
 
 use crate::staged::object_encoding::{
     DENSE_ORIGIN_ONE, EXTRAS_TAG, EXTRAS_TAG_MASK, NARROW_RUN_TAG, OBJECT_ARRAY,
-    OBJECT_INLINE_STORAGE, PROTO_METATABLE,
+    OBJECT_INLINE_STORAGE,
 };
-// A plain object's `PROTO_METATABLE` is the bit no shape and no storage form uses.
-const _: () = assert!(
-    PROTO_METATABLE
-        & (crate::value_vec::STORAGE_FORM
-            | crate::value_vec::CONSTANT_FORM
-            | crate::value_vec::DICTIONARY_STORAGE
-            | crate::value_vec::EXOTIC_ACCESS)
-        == 0
-);
 const _: () = assert!(
     PROTO_INDEX_BITS & (OBJECT_ARRAY | OBJECT_INLINE_STORAGE | VALUE_VEC_INTEGRITY_BITS) == 0
         && (OBJECT_ARRAY | OBJECT_INLINE_STORAGE) & VALUE_VEC_INTEGRITY_BITS == 0

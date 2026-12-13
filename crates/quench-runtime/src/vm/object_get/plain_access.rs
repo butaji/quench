@@ -181,7 +181,7 @@ impl Vm {
         match self.heap.property_get(data, slot) {
             Some(value)
                 if self.proto_mutated_after_nil()
-                    && data.has_meta_descriptor()
+                    && self.has_metatable(data)
                     && value.is_undefined() =>
             {
                 ControlFlow::Continue(())

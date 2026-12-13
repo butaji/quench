@@ -257,7 +257,7 @@ impl Vm {
     fn has_mutated_meta_index(&self, object: Value, private_target: Value) -> bool {
         self.atom.meta_hooks.index_mutated
             && object == private_target
-            && self.object_data(object).is_some_and(Object::has_meta_descriptor)
+            && self.object_data(object).is_some_and(|data| self.has_metatable(data))
     }
 
     /// The read of a link that is a Proxy: forwarded to its target, which private names never reach.
@@ -333,7 +333,7 @@ impl Vm {
         own_slot: Option<usize>,
     ) -> Option<Value> {
         let hidden_retained_nil = self.proto_mutated_after_nil()
-            && self.object_data(object).is_some_and(Object::has_meta_descriptor);
+            && self.object_data(object).is_some_and(|data| self.has_metatable(data));
         self.own_property_at(object, atom, own_slot)
             .filter(|v| !(hidden_retained_nil && v.is_undefined()))
             .or_else(|| self.string_wrapper_unit(object, PropertyKey::string(atom)))

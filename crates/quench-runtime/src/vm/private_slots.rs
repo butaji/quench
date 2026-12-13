@@ -134,7 +134,7 @@ impl Vm {
     }
 
     /// Adds private `key` with `value` to `object` of `shape`, which lacks it.
-    fn append_private_slot(&mut self, object: Value, shape: u32, key: PropertyKey, value: Value) {
+    pub(in crate::vm) fn append_private_slot(&mut self, object: Value, shape: u32, key: PropertyKey, value: Value) {
         let next = self.transition_data_property_shape(shape, key, PRIVATE_ATTRIBUTES);
         self.heap.property_add(object, value, next);
     }
