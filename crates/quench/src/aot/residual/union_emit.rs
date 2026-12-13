@@ -107,7 +107,10 @@ impl Emitter<'_, '_> {
         targets
             .iter()
             .fold(Val::Unset, |kind, target| match target {
-                Target::Call(_, function) => kind.join(&self.returns_of(*function)),
+                Target::Call(_, function) => kind.join(
+                    &self.returns_of(*function),
+                    &self.context().facts.run.lattice,
+                ),
                 Target::Throws(_) => kind,
             })
     }
@@ -333,7 +336,7 @@ impl Emitter<'_, '_> {
             return Ok(None);
         };
         let (offset, field) = self.module.analysis.field_place(&holders, atom)?;
-        let absent_kind = absent_kind(result, &field)?;
+        let absent_kind = absent_kind(result, &field, &self.context().facts.run.lattice)?;
         let Held::Pointer(object) = self.read(slot, kind) else {
             return Err("a union's field read of no object".into());
         };
@@ -432,7 +435,7 @@ fn nil_word(field: &Val) -> Result<Absent, String> {
 }
 
 /// The hole a read of a union's field `field` takes, past the classes lacking it, as a read of kind `result` holds it.
-fn absent_kind(result: &Val, field: &Val) -> Result<Absent, String> {
+fn absent_kind(result: &Val, field: &Val, lattice: &kinds::Lattice) -> Result<Absent, String> {
     let int32 = field.held_rank() == Some(kinds::RANK_INT32);
     Ok(match (result, field) {
         (Val::Optional(..), _) if int32 => Absent::Int32,
@@ -443,7 +446,9 @@ fn absent_kind(result: &Val, field: &Val) -> Result<Absent, String> {
             Absent::Nan
         }
         // A pointer field whose read joins `undefined` in: the classes lacking it read `undefined` as the kind does.
-        (result, field) if field.is_pointer() && field.join(&Val::Undefined) == *result => {
+        (result, field)
+            if field.is_pointer() && field.join(&Val::Undefined, lattice) == *result =>
+        {
             Absent::Word(undefined_word(result))
         }
         _ => return Err(format!("a union's field of {field:?} read as {result:?}")),

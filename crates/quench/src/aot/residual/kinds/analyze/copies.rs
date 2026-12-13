@@ -16,26 +16,33 @@ struct Rounds {
     unboxed: Option<String>,
 }
 
-/// Sets the solve's run-wide state from `program` (the unbound state, the thresholds, the work budget), and returns the
-/// program's instruction count and the run of an image `host` runs, which every solve of it shares.
+/// What a failed solve leaves its retry (`retry_solve`): the splits it named, the enumerations the round kept, and the
+/// function count they were counted past.
+type Retry = (
+    Vec<crate::aot::residual::bodies::Specialized>,
+    Vec<crate::aot::residual::enumerate::Enumeration>,
+    usize,
+);
+
+impl Rounds {
+    /// Adds the enumerations and overwrites the last solve proved (`proved`): whether it added one.
+    fn proved(&mut self) -> bool {
+        proved(&mut self.enumerations, &mut self.overwrites)
+    }
+}
+
+/// The run of an image `host` runs over `program`, which every solve of it shares: its instruction count and work
+/// budget, its unbound names and its lattice.
 fn begin_solve(
     program: &mut ResidualProgram,
     host: Host,
-) -> (usize, std::rc::Rc<crate::aot::residual::heap::Run>) {
-    set_thresholds(program);
+) -> std::rc::Rc<crate::aot::residual::heap::Run> {
     crate::aot::residual::kinds::HOLDERS.with(|holders| holders.borrow_mut().clear());
     let instructions: usize = (0..program.function_count())
         .map(|index| program.function(index).instructions().count())
         .sum();
-    fund(instructions);
-    STATE_LIMIT.with(|limit| {
-        limit.set(
-            instructions as u64
-                * quench_runtime::vm::tier_policy::RESIDUAL_STATE_VALUES_PER_INSTRUCTION,
-        )
-    });
-    UNBOUND.with(|cell| *cell.borrow_mut() = crate::aot::residual::unbound_atoms(program));
-    (instructions, crate::aot::residual::heap::Run::of(host))
+    let unbound = crate::aot::residual::unbound_atoms(program);
+    crate::aot::residual::heap::Run::of(host, instructions, unbound, Lattice::of(program))
 }
 
 /// The bodies of the next round over `rounds`' copies and enumerations, with the enumerations a retry keeps and the
@@ -71,7 +78,7 @@ pub(super) fn analyze_copies(
     program: &mut ResidualProgram,
     host: Host,
 ) -> Result<Analysis, String> {
-    let (instructions, run) = begin_solve(program, host);
+    let run = begin_solve(program, host);
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut rounds = Rounds::default();
@@ -97,11 +104,11 @@ pub(super) fn analyze_copies(
                 rounds.enumerations.clear();
                 rounds.carried.clear();
             }
-            Err(reason) if exhausted() && crate::aot::residual::dynamic::admitted() => {
+            Err(reason) if run.exhausted() && run.lattice.boxes() => {
                 return Err(reason);
             }
-            Err(_) if !exhausted() && proved(&mut rounds.enumerations, &mut rounds.overwrites) => {}
-            Err(reason) => retry_solve(&mut rounds, splits, kept, count, reason, instructions)?,
+            Err(_) if !run.exhausted() && rounds.proved() => {}
+            Err(reason) => retry_solve(&mut rounds, (splits, kept, count), reason, &run)?,
         }
     };
     finish(program, first, rounds)
@@ -113,24 +120,22 @@ pub(super) fn analyze_copies(
 /// its copies split only what boxing cannot join.
 fn retry_solve(
     rounds: &mut Rounds,
-    mut splits: Vec<crate::aot::residual::bodies::Specialized>,
-    kept: Vec<crate::aot::residual::enumerate::Enumeration>,
-    count: usize,
+    (mut splits, kept, count): Retry,
     reason: String,
-    instructions: usize,
+    run: &crate::aot::residual::heap::Run,
 ) -> Result<(), String> {
     splits.retain(|split| !rounds.clones.contains(split));
     let copies = crate::aot::residual::bodies::copies_of(&rounds.clones).len()
         + crate::aot::residual::bodies::copies_of(&splits).len();
-    let spent = exhausted() || splits.is_empty() || copies > MOST_COPIES;
-    if spent && !crate::aot::residual::dynamic::admitted() {
-        crate::aot::residual::dynamic::admit(true);
+    let spent = run.exhausted() || splits.is_empty() || copies > MOST_COPIES;
+    if spent && !run.lattice.boxes() {
+        run.lattice.admit_boxes();
         *rounds = Rounds {
             unboxed: Some(reason),
             ..Rounds::default()
         };
-        fund_at(
-            instructions,
+        run.fund_at(
+            run.instructions,
             quench_runtime::vm::tier_policy::RESIDUAL_BOXED_WORK_PER_INSTRUCTION,
         );
         return Ok(());
@@ -180,7 +185,7 @@ fn finish(
     );
     crate::aot::residual::unread::fold_unread(program, &mut solved);
     // The joins past the solve (the emitter's) stop at thresholds again.
-    WIDENING.with(|cell| cell.set(Widening::Every));
+    solved.facts.run.lattice.set_stage(Widening::Every);
     solved.facts.restarts = solved.facts.run.assumed();
     Ok(solved)
 }

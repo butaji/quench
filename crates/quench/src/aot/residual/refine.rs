@@ -43,7 +43,7 @@ fn with_constant_copies(
     let all: Vec<_> = clones.iter().chain(&splits).copied().collect();
     if splits.is_empty()
         || super::bodies::copies_of(&all).len() > super::kinds::MOST_COPIES
-        || super::kinds::exhausted()
+        || first.facts.run.exhausted()
     {
         return None;
     }
@@ -52,7 +52,13 @@ fn with_constant_copies(
         .unrolled(program)
         .enumerated(program, enumerations);
     let (bodies, _) = super::splice::unfolded_into(bodies, program, first);
-    super::kinds::analyze_bodies(program, bodies.overwriting(overwrites), &mut Vec::new(), &first.facts.run).ok()
+    super::kinds::analyze_bodies(
+        program,
+        bodies.overwriting(overwrites),
+        &mut Vec::new(),
+        &first.facts.run,
+    )
+    .ok()
 }
 
 /// `solved`, with its calls unfolded (`splice::unfolded`) and the spliced bodies solved again; `solved` where no call
@@ -64,11 +70,11 @@ fn unfolded(program: &ResidualProgram, solved: Analysis) -> Analysis {
     // An unfolding is optional: its solve takes a budget of its own, over the bodies it solves, rather than what the
     // rounds before it left. Spent by them, it failed and dropped every unfold (deltablue at a 26-bytecode inline
     // bound: 0.64x the iterations, its accessors called again in its hottest loop).
-    super::kinds::fund(
+    let run = solved.facts.run.clone();
+    run.fund(
         (0..bodies.count() as u32)
             .map(|f| bodies.code(f).len())
             .sum(),
     );
-    let run = solved.facts.run.clone();
     super::kinds::analyze_bodies(program, bodies, &mut Vec::new(), &run).unwrap_or(solved)
 }

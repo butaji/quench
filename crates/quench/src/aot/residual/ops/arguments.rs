@@ -113,6 +113,6 @@ pub(super) fn argument_get(
         let param = params
             .get(at as usize)
             .ok_or("an argument past the parameters")?;
-        Ok(joined.join(param))
+        Ok(joined.join(param, &cx.facts.run.lattice))
     })
 }
