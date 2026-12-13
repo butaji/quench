@@ -25,6 +25,11 @@ pub fn narrow(builder: &mut FunctionBuilder<'_>, number: ir::Value) -> ir::Value
     staged::narrow(raw(builder), number)
 }
 
+/// The word of an absent value (`staged::closed_numbers::absent_word`).
+pub fn absent(builder: &mut FunctionBuilder<'_>, absent: staged::Absent) -> ir::Value {
+    staged::absent_word(raw(builder), absent)
+}
+
 /// `builder` as the scalar machine the staged rows are written over (`staged::machine`), so a
 /// code generator outside the engine runs a staged row (`staged::value::exact_int32`) rather
 /// than a copy of it.

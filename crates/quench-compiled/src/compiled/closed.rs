@@ -167,6 +167,7 @@ pub enum Flow {
 /// A constant's word and representation by its value alone: an int32 (not -0) as `i32`, any other
 /// number as `f64`, `null` as the word 0; anything else is Static, no word.
 fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir::Value, Rep) {
+    use quench_runtime::staged::closed_numbers::{Absent, absent_word};
     match value.number_int32() {
         Some(int) => (
             staged::closed_access::lane_constant(stage, Lane::I32, i64::from(int)),
@@ -176,11 +177,8 @@ fn constant_word(stage: &mut Emit<'_, '_>, value: quench_runtime::Value) -> (ir:
             staged::closed_access::lane_constant(stage, Lane::F64, value.to_bits() as i64),
             Rep::Float64,
         ),
-        None if value.is_null() => (stage.constant(0), Rep::Word),
-        None if value.is_undefined() => (
-            stage.constant(quench_runtime::staged::closed_words::UNDEFINED_WORD as u64),
-            Rep::Word,
-        ),
+        None if value.is_null() => (absent_word(stage, Absent::Null), Rep::Word),
+        None if value.is_undefined() => (absent_word(stage, Absent::Undefined), Rep::Word),
         None => (stage.constant(0), Rep::Static),
     }
 }

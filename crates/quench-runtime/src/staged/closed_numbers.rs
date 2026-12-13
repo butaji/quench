@@ -15,9 +15,35 @@ use super::machine::MachineFlow;
 /// (which a relation and arithmetic read as 0) from `undefined` (the canonical NaN, read as NaN), and every equality
 /// with a Number is false for both, as NaN's is. No Number the residual computes carries this payload: its NaNs are
 /// the canonical one, and it declines the typed arrays that could build another.
-pub const NULL_NUMBER: u64 = super::value_encoding::ValueLayout::CANONICAL_NAN | 1;
+const NULL_NUMBER: u64 = super::value_encoding::ValueLayout::CANONICAL_NAN | 1;
 
 // ---- Numbers: the representations of a Number-or-absent value ----
+
+/// A value a closed word holds whole, with no record of its own: `undefined` or `null`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Absent {
+    Undefined,
+    Null,
+}
+
+/// The word `absent` is among objects and strings (`closed::Rep::Word`): 0 for `null`, `UNDEFINED_WORD` for
+/// `undefined`, both below every record's address.
+const fn absent_bits(absent: Absent) -> i64 {
+    match absent {
+        Absent::Undefined => UNDEFINED_WORD,
+        Absent::Null => 0,
+    }
+}
+
+/// The word of `absent` (`absent_bits`).
+pub fn absent_word<M: MachineScalar>(m: &mut M, absent: Absent) -> M::Word {
+    m.raw_const(Staged::WITNESS, Lane::I64, absent_bits(absent))
+}
+
+/// The bytes a data cell holds `absent` in, as its word (`absent_bits`).
+pub const fn absent_bytes(absent: Absent) -> [u8; 8] {
+    absent_bits(absent).to_le_bytes()
+}
 
 /// The integer constant `bits` of `lane` (an int32, a word, a byte).
 pub fn constant<M: MachineScalar>(m: &mut M, lane: Lane, bits: i64) -> M::Word {
