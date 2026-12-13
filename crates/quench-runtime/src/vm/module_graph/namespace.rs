@@ -142,8 +142,7 @@ impl Vm {
             target.set_module_bindings(source.module_bindings().to_vec());
             target.set_deferred_module(None);
         }
-        self.invalidate_field_caches();
-        self.invalidate_method_caches();
+        self.invalidate_site_caches();
         Ok(())
     }
 

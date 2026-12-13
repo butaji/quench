@@ -17,8 +17,7 @@ impl Vm {
         self.shape.promise_then_memo.take();
         self.heap.dependencies_mut().retire_all();
         self.shape.enumerable_keys.clear();
-        self.shape.enumerable_key_lists.clear();
-        self.shape.enumerable_key_value_lists.clear();
+        self.shape.enumerable_key_table.clear();
         self.field.add_sets.clear();
         self.field.keyed_adds.clear();
         self.field.add_chains.clear();
