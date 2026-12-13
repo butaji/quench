@@ -14,7 +14,7 @@ use quench_runtime::vm::jit_backend::NativeTarget;
 pub(super) const CLOSED_WORLD: u32 = 0;
 
 /// The facts of a closed program: the closed world itself, at every point.
-pub(super) struct ClosedWorld;
+struct ClosedWorld;
 
 impl quench_rows::projection::Facts for ClosedWorld {
     fn holds(&self, fact: u32) -> bool {
@@ -22,11 +22,22 @@ impl quench_rows::projection::Facts for ClosedWorld {
     }
 }
 
-/// The AOT projection of `program`, for `target`, its entry script named `path`.
-pub(super) struct Aot<'a> {
-    pub(super) program: &'a ResidualProgram,
-    pub(super) target: &'a NativeTarget,
-    pub(super) path: String,
+/// Derive the graph once and lend it to the projection for the lifetime of its source.
+pub(super) fn project_closed(
+    program: &ResidualProgram,
+    target: &NativeTarget,
+    path: &str,
+) -> super::Built {
+    let graph = regions(program);
+    let mut aot = Aot { program, graph: &graph, target, path };
+    aot.project_program(&graph, &ClosedWorld)
+}
+
+struct Aot<'a> {
+    program: &'a ResidualProgram,
+    graph: &'a Program,
+    target: &'a NativeTarget,
+    path: &'a str,
 }
 
 quench_stack::projection!([] Aot<'_> => Emit);
@@ -54,16 +65,16 @@ impl Projection for Aot<'_> {
         if !facts.holds(CLOSED_WORLD) {
             return Err("an open world".into());
         }
-        if *program != regions(self.program) {
+        if !std::ptr::eq(program, self.graph) && program != self.graph {
             return Err("a program that is not the closed program's own regions".into());
         }
-        super::module::object(self.program, self.target, &self.path)
+        super::module::object(self.program, self.target, self.path)
     }
 }
 
 /// The closed program's functions as regions of rows: each block the rows of its instructions in order, left by the
 /// edge its last instruction takes.
-pub(super) fn regions(program: &ResidualProgram) -> Program {
+fn regions(program: &ResidualProgram) -> Program {
     let regions = (0..program.functions.len()).map(|index| region(program, index)).collect();
     Program { regions, entry: FunctionId(0) }
 }
