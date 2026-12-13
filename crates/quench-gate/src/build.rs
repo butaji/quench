@@ -18,8 +18,12 @@ pub const WASM_SUITE: &str = "run";
 pub const TEST262_PACKAGE: &str = "quench-test262";
 pub const WASM_PACKAGE: &str = "quench-wasm-test";
 
-/// The binaries the gate runs: the linter, the JavaScript host, and the conformance runners.
-pub const BINARIES: [&str; 5] = [LINT, NODE, TEST262_SUITE, TEST262_CASE, WASM_SUITE];
+/// The benchmark and cross-tier differential runner (`differential`).
+pub const BENCH: &str = "quench-bench";
+
+/// The binaries the gate runs: the linter, the JavaScript host, the conformance runners and the
+/// differential runner.
+pub const BINARIES: [&str; 6] = [LINT, NODE, TEST262_SUITE, TEST262_CASE, WASM_SUITE, BENCH];
 /// The directory, under the target directory, the AOT-enabled binaries are built into.
 pub const AOT_TARGET: &str = "aot";
 

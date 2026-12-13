@@ -123,7 +123,7 @@ use comparison::{relation, relation_value};
 #[cfg(not(stencil_build))]
 pub(crate) use decode::binary64_value;
 #[cfg(not(stencil_build))]
-pub use decode::{binary_operation, int32_binary_operation};
+pub use decode::{binary64_operator, binary_operation, int32_binary_operation};
 use int_arithmetic::{int_arithmetic_result, negative_zero};
 use intrinsic::{extreme, imul, math};
 pub(super) use operands::bitwise_word;

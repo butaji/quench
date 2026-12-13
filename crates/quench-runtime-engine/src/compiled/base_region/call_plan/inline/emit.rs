@@ -188,7 +188,9 @@ impl Emitter<'_> {
     /// The row of the unfolded `instruction` from callee `pc`.
     fn row(&self, pc: u32, instruction: WideInstruction) -> Result<Decoded, Refused> {
         if stores_plain_receiver(instruction) {
-            let object = instruction.field_store_register().ok_or(Refused::Row(pc))?;
+            let object = instruction
+                .field_store_register()
+                .ok_or(Refused::Unfold(unfold::Refused::Row(pc)))?;
             return Ok(site_store_row(
                 object,
                 instruction.cache_site_index(),
@@ -204,13 +206,13 @@ impl Emitter<'_> {
             .or_else(|| self.value_row(instruction))
             .or_else(|| self.nullish_row(instruction))
             .or_else(|| self.element_row(instruction))
-            .ok_or(Refused::Row(pc))?;
+            .ok_or(Refused::Unfold(unfold::Refused::Row(pc)))?;
         // A row behind which a step helper runs names its record by the running function's PC
         // (`Layout::record`), which an inlined callee's instruction has none of: the helper would make
         // whatever instruction of the caller sits at the row's index (a `p === 0` callee reset the
         // caller's counter, or spun its loop). Such a callee keeps its call.
         if row.step.is_some_and(|step| step.runs_helper()) {
-            return Err(Refused::Row(pc));
+            return Err(Refused::Unfold(unfold::Refused::Row(pc)));
         }
         Ok(row)
     }
@@ -232,7 +234,7 @@ impl Emitter<'_> {
             // A leave between the computation and the return resumes at the instruction, which a row
             // reading what it wrote would apply twice.
             if returning && first && rereads(&decoded) {
-                return Err(Refused::Row(pc));
+                return Err(Refused::Unfold(unfold::Refused::Row(pc)));
             }
             let value = (completes && decoded.kind == Kind::Move)
                 .then(|| decoded.a.and_then(register_of))

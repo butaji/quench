@@ -4,13 +4,13 @@
 macro_rules! layout_result_accessors {
     ($instruction:ty) => {
         impl $instruction {
-            pub(crate) fn effect(self) -> Effect {
+            pub(crate) fn effect(self) -> Effects {
                 let mut effect = self.op().effect();
                 if self.writes_current_this() {
-                    effect = effect.union(Effect::WRITES_HEAP);
+                    effect = effect.union(Effects::HEAP_WRITE);
                 }
                 if self.returns_from_frame() {
-                    effect = effect.union(Effect::CONTROL);
+                    effect = effect.union(Effects::CONTROL);
                 }
                 effect
             }
@@ -19,7 +19,7 @@ macro_rules! layout_result_accessors {
             #[inline]
             pub fn observable(self) -> bool {
                 let effect = self.effect();
-                effect.contains(Effect::WRITES_HEAP) || effect.contains(Effect::THROWS)
+                effect.writes_heap() || effect.may_throw
             }
 
             #[inline]
