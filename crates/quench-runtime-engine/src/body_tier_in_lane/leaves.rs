@@ -38,7 +38,7 @@ fn verdict(
 /// (a bound, as the caller's completed runs need not reach each call).
 fn credit_native_callees(method: &quench_runtime::vm::engine_types::PublishedLaneMethod) {
     let Some(body) = method.lease() else { return };
-    for callee in body.direct.iter() {
+    for callee in body.calls.callees() {
         // SAFETY: the caller's body owns the callee it named; the view outlives the run.
         unsafe { &*callee.target.view }
             .entry

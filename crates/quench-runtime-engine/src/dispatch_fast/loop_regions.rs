@@ -139,7 +139,7 @@ fn loop_run_left_in_lane(
     use crate::compiled::{LaneExit, RegionRun};
     let RegionRun { exit, nested } = run;
     if run.entered_nothing() {
-        return loop_entry_missed_in_lane(cx, site, exit);
+        return loop_entry_missed_in_lane(site, exit);
     }
     if matches!(exit, LaneExit::Terminated) {
         return LoopContinuation::Safepoint;
@@ -164,20 +164,15 @@ fn loop_run_left_in_lane(
 /// The entry guard of a native run missed: registers are untouched, so the backward jump runs in the
 /// interpreter.
 fn loop_entry_missed_in_lane(
-    cx: *mut LaneContext,
     site: &LoopSite,
     exit: crate::compiled::LaneExit,
 ) -> LoopContinuation {
     site.tier.borrow_mut().missed_entry(site.tiers);
-    crate::dispatch_fast::fallback_sites::entry_refused(
-        cx,
-        site,
-        if matches!(exit, crate::compiled::LaneExit::Stub) {
-            RegionDecline::Stub
-        } else {
-            RegionDecline::EntryContract
-        },
-    )
+    site.declined(if matches!(exit, crate::compiled::LaneExit::Stub) {
+        RegionDecline::Stub
+    } else {
+        RegionDecline::EntryContract
+    })
 }
 
 /// The lane's continuation for a native run that left at `exit`, not nested (`loop_run_left_in_lane`).

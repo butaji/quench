@@ -33,6 +33,40 @@ pub struct LaneArrayStep {
     pub caller_base: Ip,
 }
 
+/// The calls a body's code makes by callee entries, fixed when it is published: none; an AOT
+/// image's proven calls (`DirectSite::Proven`, `AotImage::calls`), which name no callee but bind
+/// shadow frames; or the direct callees its code names. A run reads the form, never re-derives it.
+pub enum BodyCalls {
+    None,
+    Proven,
+    Direct(Box<[DirectCallee]>),
+}
+
+impl BodyCalls {
+    /// The form of `direct` callees, and of image `proven` calls where there are none.
+    pub fn of(direct: Box<[DirectCallee]>, proven: bool) -> Self {
+        match (direct.is_empty(), proven) {
+            (false, _) => Self::Direct(direct),
+            (true, true) => Self::Proven,
+            (true, false) => Self::None,
+        }
+    }
+
+    /// The callees the code names by their entries.
+    pub fn callees(&self) -> &[DirectCallee] {
+        match self {
+            Self::Direct(direct) => direct,
+            Self::None | Self::Proven => &[],
+        }
+    }
+
+    /// Whether a run binds the shadow frames its calls push (`Vm::stack_words_in_lane`).
+    #[inline(always)]
+    pub fn binds_frames(&self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
 pub struct LaneMethod {
     /// The slot observations and holder shapes its code relies on (`LaneDependencies`).
     pub dependencies: LaneDependencies,
@@ -76,12 +110,8 @@ pub struct LaneMethod {
     pub frame_reach: usize,
     /// Whether a call's entry of it pays for itself (`LaneMethod::amortizes_entry`).
     pub amortizes: bool,
-    /// The callees it calls by their compiled entries, which its code names.
-    pub direct: Box<[DirectCallee]>,
-    /// Whether its code calls callees by their entries through an AOT image's call records
-    /// (`DirectSite::Proven`, `AotImage::calls`), which name no `direct` callee: its runs bind the
-    /// shadow frames those calls push, as a body with `direct` callees does (`Vm::stack_words_in_lane`).
-    pub proven_calls: bool,
+    /// The calls its code makes by callee entries, fixed at publish (`BodyCalls`).
+    pub calls: BodyCalls,
     /// Whether every call of it that has run is inlined or direct: under a direct caller's native
     /// frames the lane's helper call misses (`dispatch_fast::body_call_helper`), so only such
     /// a body is called directly.

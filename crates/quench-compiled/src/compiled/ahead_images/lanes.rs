@@ -272,9 +272,6 @@ fn lane_exit_table(lane: &aot_image::LaneImage) -> ExitTable {
     ExitTable {
         sigs: lane.exits.sigs.clone(),
         sites: lane.exits.sites.clone(),
-        crossings: (0..lane.exits.sites.len())
-            .map(|_| std::cell::Cell::new(0))
-            .collect(),
     }
 }
 

@@ -312,7 +312,6 @@ pub struct ImageBody {
 
 /// The base body of `function` for an AOT image, over the program and its closed-world `facts`.
 pub fn image_body(program: &ResidualProgram, function: u32) -> Result<ImageBody, BuildRefusal> {
-    let _focus = quench_runtime::fallback::focus(program, function, 0);
     let body = program
         .function_get(function as usize)
         .ok_or(BuildRefusal::NoUnit)?;

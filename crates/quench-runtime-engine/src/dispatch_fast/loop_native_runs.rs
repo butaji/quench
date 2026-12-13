@@ -40,7 +40,7 @@ pub(super) fn loop_run_native_in_lane(
     // The tier's state is borrowed only here, so the dispatch after it holds no borrow.
     let continuation = loop_run_in_lane(cx, r, site, region, entry, views, site.header);
     count_continuation(cx, &continuation);
-    note_run_continuation(cx, site, &continuation);
+    note_run_continuation(site, &continuation);
     Some(continuation)
 }
 
@@ -61,11 +61,8 @@ fn decline_entry(site: &LoopSite, decline: RegionDecline) {
     site.note_decline();
 }
 
-/// Notes a run's continuation at its site: under the fallback sites' diagnostics, and a taken jump declines.
-fn note_run_continuation(cx: *mut LaneContext, site: &LoopSite, continuation: &LoopContinuation) {
-    if quench_runtime::fallback::on() {
-        crate::dispatch_fast::fallback_sites::loop_left(cx, site, continuation);
-    }
+/// Notes a run's continuation at its site: a taken jump declines.
+fn note_run_continuation(site: &LoopSite, continuation: &LoopContinuation) {
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
     }

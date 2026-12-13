@@ -395,8 +395,6 @@ mod lane_thread_state;
 mod lane_views;
 mod leaf_reads;
 mod loop_continuation;
-/// The expensive fallbacks a run takes, noted where the fallback switch is on.
-pub(crate) mod fallback_sites;
 /// The lane entries the compiled tiers call over plain types (`compiled::lane_interface`).
 mod compiled_entries;
 mod materialization;

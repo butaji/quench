@@ -439,12 +439,16 @@ fn plan_call(
         choice,
     } = call_plan::plan_call(&plan)?;
     name_image_records(layout, shape, helpers, &mut parts, &record);
-    note_call(layout, shape, choice);
+    note_call(choice);
+    #[cfg(feature = "test-support")]
+    if choice == Choice::Direct {
+        super::note_fast(shape.op);
+    }
     chained(parts, spills.len(), record)
 }
 
-/// Notes a planned call: its direct or helper row in the totals, a helper row at the focus of the fallback trace.
-fn note_call(layout: &Layout, shape: CallShape, choice: Choice) {
+/// Notes a planned call: its direct or helper row in the totals.
+fn note_call(choice: Choice) {
     note(|totals, _| {
         if choice == Choice::Direct {
             totals.direct_calls += 1
@@ -452,18 +456,6 @@ fn note_call(layout: &Layout, shape: CallShape, choice: Choice) {
             totals.helper_calls += 1
         }
     });
-    if choice != Choice::Direct && quench_runtime::fallback::on() {
-        quench_runtime::fallback::note_at_focus(
-            quench_runtime::fallback::Fallback::HelperCall,
-            format_args!("call through the helper row"),
-            layout.id,
-            shape.call_pc,
-        );
-    }
-    #[cfg(feature = "test-support")]
-    if choice == Choice::Direct {
-        super::note_fast(shape.op);
-    }
 }
 
 #[path = "steps/branches.rs"]

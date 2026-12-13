@@ -115,11 +115,6 @@ setting! {
         /// counts (`--dump-before=quench_ir_mark`): the per-primitive instruction budget
         /// (`quench-gate`'s `ir-budget` step) measures each primitive between two marks.
         IrMark = "ir-mark",
-        /// Every expensive fallback (a refused compile, a helper call, a deopt, an opaque native
-        /// in compiled code) stops the process naming its operation and source location;
-        /// `=report` lists them all at exit instead, `=deopt+helper-call` stops at those kinds
-        /// only (`crate::fallback`). Not an experiment: the development check that keeps them out.
-        StrictFallback = "strict-fallback",
         /// `force-guard=N`: in a `tier-stress` build, the Nth guard each thread's compiles emit
         /// always leaves (`compiled::forced_miss`): the differential's forced-deopt legs.
         ForceGuard = "force-guard",
